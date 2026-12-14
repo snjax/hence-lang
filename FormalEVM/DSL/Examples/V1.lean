@@ -8,7 +8,7 @@ open scoped FormalEVM.DSL.Syntax
    routing, deadlines, LP token transfer or later liquidity operations.
    The deployment profile binds the pool and both token addresses. -/
 contract V1 {
-  const pool = address(10)
+  const pool = address(256)
   const assetA = address(30)
   const assetB = address(40)
   entity Provider(owner: address) { units: Nat }

@@ -10,7 +10,7 @@ def BorrowerABI : Interface := {
 open scoped FormalEVM.DSL.Syntax
 
 contract Flash {
-  const lender = address(10)
+  const lender = address(256)
   const asset = address(30)
   state fees: Nat
   event Settled(indexed address, Nat, Nat)
