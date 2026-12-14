@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from liquidity import Liquidity
+from linked_deploy import net_permille
 from run import MAX, chain, check_gas_schedule, hexfile, toolchain
 from v1 import ETH, SUPPLY, amount, trades, words
 
@@ -75,7 +76,8 @@ def run(folder):
             assert not calls and not rc["logs"]
         state(x, y, x, extra=17)
         shares = x
-        for method, n, limit, dx, dy, forward, x, y in trades(x, y):
+        rate = net_permille(manifest, "V1" if name == "v1" else "Liquidity")
+        for method, n, limit, dx, dy, forward, x, y in trades(x, y, net_permille=rate):
             paid, sent = (a, b) if forward else (b, a)
             rc, calls = h.call(pool, method, n, limit, reply=words(limit))
             h.nested(calls, [(paid, True, dx, True), (sent, False, dy, True)])

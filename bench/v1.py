@@ -40,20 +40,20 @@ def amount(receipt):
     return int(receipt["gasUsed"], 16)
 
 
-def quote(x, y, n, buy):
+def quote(x, y, n, buy, *, net_permille=997):
     if buy:
-        return 1000 * x * n // (997 * (y - n)) + 1
-    return 997 * n * y // (1000 * x + 997 * n)
+        return 1000 * x * n // (net_permille * (y - n)) + 1
+    return net_permille * n * y // (1000 * x + net_permille * n)
 
 
-def trades(a, b):
+def trades(a, b, *, net_permille=997):
     """Use tight bounds in both directions. Each quote uses the actual post-trade reserves."""
     for name, n in [("swapA", ETH // 10), ("swapB", ETH // 20),
                     ("buyB", ETH // 50), ("buyA", ETH // 100)]:
         forward = name in ("swapA", "buyB")
         buy = name.startswith("buy")
         x, y = (a, b) if forward else (b, a)
-        answer = quote(x, y, n, buy)
+        answer = quote(x, y, n, buy, net_permille=net_permille)
         dx, dy = (answer, n) if buy else (n, answer)
         x, y = x + dx, y - dy
         a, b = (x, y) if forward else (y, x)

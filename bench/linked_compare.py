@@ -15,7 +15,7 @@ COMPILERS = ("candidate", "solc", "solar", "lithe")
 
 
 def sources(package, folder):
-    """Keep the benchmark sources and compiler settings, changing only the asset constants."""
+    """Keep the benchmark sources and compiler settings, matching the asset and pricing constants."""
     hashes = {}
     for suffix in ("sol", "lithe"):
         filename = package.name + "." + suffix
@@ -30,6 +30,13 @@ def sources(package, folder):
                 before, after = f"0x{old:040x}", value
             assert program.count(before) == 1, (filename, before)
             program = program.replace(before, after)
+        if package.name == "V1" and package.net_permille != 997:
+            # Use only the two pricing factors. Leave unrelated constants untouched.
+            formulas = (("997 * (y - dy)", "997 * (dx >> 161") if suffix == "sol" else
+                        ("Uint.wrappingMul(997, capped)", "Uint.wrappingMul(997, Uint.wrappingSub(y, dy))"))
+            for formula in formulas:
+                assert program.count(formula) == 1
+                program = program.replace(formula, formula.replace("997", str(package.net_permille)))
         (folder / filename).write_text(program)
         hashes[filename] = digest(program.encode())
     return hashes
@@ -70,12 +77,14 @@ def run(folder):
             if package.name == "Stable":
                 calls, failures = linked_stable.history(h, package.addresses, extended=True)
             else:
-                calls, failures = linked_pair.history(h, package.addresses, lp=package.name == "Liquidity")
+                calls, failures = linked_pair.history(h, package.addresses, lp=package.name == "Liquidity",
+                                                       net_permille=package.net_permille)
         creation, runtime = images
         results.append(dict(settings=settings, creation_sha256=digest(creation), runtime_sha256=digest(runtime),
                             init_bytes=len(creation), runtime_bytes=len(runtime), deploy=gas,
                             calls=flatten(calls), reverts=failures))
-    return dict(profile=package.name, fork="cancun", tools=versions, addresses=package.addresses,
+    pricing = {"netPermille": package.net_permille} if package.net_permille != 997 else {}
+    return dict(profile=package.name, **pricing, fork="cancun", tools=versions, addresses=package.addresses,
                 linked_sha256=package.hashes, source_sha256=hashes, results=results)
 
 
