@@ -44,6 +44,9 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         raise ValueError(f"{name}: expected instruction boundaries, got [{start},{end})")
     stack = stack.split()
     mem = list(memory)
+    scratch = mem[:1] == ["scratch"]
+    if scratch:
+        mem.pop(0)
     if any(not (x.isalpha() or x.isdecimal()) for x in stack + ([] if mem == ["*"] else mem)):
         raise ValueError(f"{name}: expected names or decimal literals")
     pc, fee, lines = start, 0, []
@@ -58,6 +61,8 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         binder += " (m : Bytes)"
 
     def memexpr():
+        if scratch:
+            return "scratch [" + ",".join(mem) + "]"
         return "m" if mem == ["*"] else " ++ ".join("write 32 " + v for v in mem) or "[]"
 
     def frame():
@@ -154,14 +159,27 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
             cost = 2
         elif op == 0x51:
             off = int(pop())
-            require(mem == ["*"], "MLOAD requires arbitrary allocated memory")
-            minimum = max(minimum, off + 32)
-            proof = "(Storage.step_next (loadPaid rfl (by omega) rfl))"
-            push(f"(read 32 (m.drop {off}))")
+            if scratch:
+                require(off % 32 == 0 and off < len(mem)*32, "MLOAD outside scratch")
+                v = mem[off // 32]
+                bound = "(by decide)" if v.isdecimal() else f"word{pc}"
+                if not v.isdecimal():
+                    constraints.append(f"({bound} : {v} < modulus)")
+                proof = ("(Storage.step_next (loadPaid rfl (by simp) "
+                         f"(scratch_read rfl (by decide) {bound})))")
+                push(v)
+            else:
+                require(mem == ["*"], "MLOAD requires arbitrary allocated memory")
+                minimum = max(minimum, off + 32)
+                proof = "(Storage.step_next (loadPaid rfl (by omega) rfl))"
+                push(f"(read 32 (m.drop {off}))")
         elif op == 0x52:
             off, val = int(pop()), pop()
             n = len(mem) * 32
-            require(mem != ["*"] and off % 32 == 0 and off <= n, "expected aligned MSTORE")
+            require(mem != ["*"] and off % 32 == 0 and (off <= n or scratch), "expected aligned MSTORE")
+            if off > n:
+                require(off <= 4096, "split large sparse memory into separate lemmas")
+                mem.extend(["0"] * ((off - n) // 32))
             mem[off // 32:off // 32 + 1] = [val]
             cost += mem_cost(len(mem)) - mem_cost(n // 32)
             proof = f"(Storage.mstore (n := {n}) rfl (by simp) (by decide) rfl)"

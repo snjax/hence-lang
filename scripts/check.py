@@ -23,6 +23,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "V1.Order.live", "V1.Order.Paid.children", "V1.Job.afterCalls",
     *upgrade.ROOTS,
     "Stable.rejected", "Stable.unambiguous", "Stable.complete", "Stable.View.certified",
+    "Stable.Seed.prepare", "Stable.Seed.denied", "Stable.Seed.readonly", "Stable.beginPrice",
+    "Stable.Transfer.Valid.checkedCall", "Stable.Loop.solve",
     "Stable.enter", "Stable.deployment", "V1.Order.liveBound",
     "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
     "V1.unambiguous", "V1.deployment", "V1.representation",
@@ -163,14 +165,15 @@ def main():
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_views.json",
-        "--output", "FormalEVM/V1/ViewPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_commit.json",
-        "--output", "FormalEVM/V1/CommitPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "backend/v1-seed.json",
-        "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/stable_views.json",
-        "--output", "FormalEVM/Stable/ViewPaths.lean", "--check")
+    segments = {
+        "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
+        "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
+        "scripts/stable_entry": "Stable/SeedPaths", "scripts/stable_loop": "Stable/LoopPaths",
+        "scripts/stable_hint": "Stable/HintPaths", "scripts/stable_predicate": "Stable/PredicatePaths",
+    }
+    for spec, output in segments.items():
+        run(sys.executable, "scripts/segments.py", "--spec", spec + ".json",
+            "--output", f"FormalEVM/{output}.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:
