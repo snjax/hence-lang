@@ -74,6 +74,11 @@ def certificate(raw, plan, creation, runtime):
     if plan["router"] == "standard":
         module, theorem = "Certificate", "standard"
         table = f"Table := ⟨{rows}, target, {fail}⟩"
+    elif plan["router"] == "constant":
+        module, theorem = "Constant", "Constant.compact"
+        method, = plan["order"]
+        rep = f"Derived.rep scheme ⟨{name(plan['derived'])}, slot⟩"
+        table = f"Constant.Route := ⟨{name(method)}, {fail}, {nat(plan['offsets'][method])}⟩"
     elif plan["router"] == "sized":
         module, theorem = "Sized", "sized"
         order = plan["order"]
@@ -133,7 +138,7 @@ def check_plan(package, parsed):
     if sorted(plan["order"]) != sorted(names) or set(plan["offsets"]) != names:
         raise ValueError("Incomplete order or offset table")
     if "derived" in plan:
-        if ("kept" in plan or plan["router"] != "sized" or
+        if ("kept" in plan or plan["router"] not in {"sized", "constant"} or
                 plan["derived"] not in parsed["slots"] or
                 set(plan["layout"]) != set(parsed["slots"]) - {plan["derived"]}):
             raise ValueError("Invalid derived field or layout")
