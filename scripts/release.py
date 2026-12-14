@@ -38,13 +38,20 @@ def export(source, target, revision, evidence):
     for path in sorted((source / "FormalEVM/Upgrade").glob("*.init.hex")):
         name = path.name.split(".")[0]
         entries[name] = (path, path.with_name(name + ".runtime.hex"))
+    images = {}
     for path in sorted((source / "examples").glob("*.fem")):
         folder = source / ".work" / path.stem
         dest = target / path.stem
         dest.mkdir()
-        for filename in ("Certificate.lean", "creation.hex", "runtime.hex"):
+        for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "abi.json"):
             shutil.copyfile(folder / filename, dest / filename)
-    images = {}
+        info = {"abi": f"{path.stem}/abi.json", "source": f"examples/{path.name}"}
+        for label in ("creation", "runtime"):
+            raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
+            if not raw:
+                raise ValueError(path)
+            info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{path.stem}/{label}.hex"}
+        images[path.stem] = info
     for name, files in entries.items():
         info = {}
         for label, file in zip(("creation", "runtime"), files):
@@ -52,7 +59,11 @@ def export(source, target, revision, evidence):
             if not raw:
                 raise ValueError(file)
             (target / f"{name}.{label}.hex").write_text("0x" + raw.hex() + "\n")
-            info[label] = {"bytes": len(raw), "sha256": sha(raw)}
+            info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}.{label}.hex"}
+        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash"):
+            info["abi"] = name.capitalize() + ".abi.json"
+            if not (target / info["abi"]).is_file():
+                raise ValueError(info["abi"])
         images[name] = info
     dump(target / "manifest.json", {
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),

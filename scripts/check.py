@@ -169,6 +169,8 @@ def check_imports(sources):
             continue
         seen.add(name)
         for dep in re.findall(r"^\s*(?:public\s+)?import\s+(FormalEVM[.\w]*)", paths[name].read_text(), re.M):
+            if name.startswith("FormalEVM.DSL.") and not (dep == "FormalEVM.DSL" or dep.startswith("FormalEVM.DSL.")):
+                raise SystemExit(f"Specification imports a backend: {name} -> {dep}")
             pending.append(dep)
     if missing := sorted(paths.keys() - seen):
         raise SystemExit(f"Not imported by FormalEVM.lean: {missing}")

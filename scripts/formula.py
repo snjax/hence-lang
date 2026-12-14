@@ -89,7 +89,7 @@ end FormalEVM.Certificates.{name}
 #print axioms FormalEVM.Certificates.{name}.deployment
 """
     package = {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n"}
-    verify.check(body, package, folder)
+    package["abi.json"] = verify.check(body, package, folder)
     print(f"{name}.{key} {sig}  init {len(init)} B  runtime {len(runtime)} B  "
           f"deploy {price}  {values['MODE']}  {root}")
     return package
@@ -104,7 +104,7 @@ def main():
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.Syntax"], check=True, cwd=ROOT)
+                    "FormalEVM.DSL.Syntax", "FormalEVM.DSL.Json"], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
         package = checked(args.source.read_text(), Path(tmp))
         if not args.check:

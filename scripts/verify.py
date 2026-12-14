@@ -1,5 +1,6 @@
 """Verify a pure-method package against a separate Lean DSL source without running a compiler."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ def obligation(source, init, runtime):
     name = match[1]
     return f"""import Certificate
 import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.Json
 import FormalEVM.Proof.Deployment
 
 namespace FormalEVM.Request
@@ -36,6 +38,7 @@ theorem delivered :
   ⟨_,_,_,_,_,_,_,_, Certificates.{name}.certified, Certificates.{name}.deployment⟩
 
 #print axioms FormalEVM.Request.delivered
+#eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
 
 end FormalEVM.Request
 """
@@ -60,16 +63,23 @@ def check(source, package, folder):
                        proc.stdout, re.M)
     if len(match) != 1 or set(match[0].split(", ")) - ALLOWED:
         raise SystemExit("Unexpected axioms in delivery proof\n" + proc.stdout)
+    emitted = re.findall(r"^ABI (.*)$", proc.stdout, re.M)
+    if len(emitted) != 1:
+        raise SystemExit("Missing or ambiguous ABI")
+    abi = json.loads(emitted[0])
+    if "abi.json" in package and json.loads(package["abi.json"]) != abi:
+        raise SystemExit("ABI differs from the independent specification")
     replay = subprocess.run(["leanchecker", "-v", "Certificate", "Request"], cwd=ROOT,
                             env=env, capture_output=True, text=True)
     seen = re.findall(r"^replaying (\S+)$", replay.stdout, re.M)
     if replay.returncode or sorted(seen) != ["Certificate", "Request"]:
         raise SystemExit("Replay failed\n" + replay.stdout + replay.stderr)
+    return json.dumps(abi, indent=2, sort_keys=True) + "\n"
 
 
 def read(folder):
     return {file: (folder / file).read_text()
-            for file in ("creation.hex", "runtime.hex", "Certificate.lean")}
+            for file in ("creation.hex", "runtime.hex", "Certificate.lean", "abi.json")}
 
 
 def main():
@@ -80,7 +90,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         check(args.source.read_text(), read(args.package), Path(tmp))
-    print("Verified source, initcode, runtime and deployment price. Replayed Certificate and Request.")
+    print("Verified source, ABI, initcode, runtime and deployment price. Replayed Certificate and Request.")
 
 
 if __name__ == "__main__":
