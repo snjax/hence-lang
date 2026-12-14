@@ -1,0 +1,74 @@
+# Linking a verified two-token Liquidity pool
+
+Use the pool specification in [Liquidity.lean](../../FormalEVM/DSL/Examples/Liquidity.lean)
+and bind its three named endpoints in [Linked.fem](Linked.fem). The fixed-supply
+Token implementation is shared. The two deployments have distinct ledgers
+and can have different creators. Each endpoint must be distinct, above
+the Cancun precompiles and smaller than 2^160. Both decimal and hex work.
+
+Run from the project root with the pinned Lean toolchain.
+
+```sh
+python3 scripts/link.py examples/pools/Linked.fem --output .work/Pair
+python3 scripts/verify_link.py examples/pools/Linked.fem --output .work/Pair
+```
+
+The second command reads candidate hex as data, rebuilds a fresh proof
+project from local templates and checks that all package files match.
+It does not import the assembler or execute delivered Lean source or build
+files. Both commands build the specialized modules, check theorem roots
+with Lean at trust level zero, restrict the axiom set to propext,
+Classical.choice and Quot.sound, and replay every generated module with
+leanchecker. The repository and its shared EVM, Token and DSL definitions
+are local inputs. Run the repository audit for the shared dependencies.
+The fast parser, relocation and tampering tests run separately with
+`python3 scripts/test_link.py`.
+
+## Consecutive CREATE transactions
+
+The optional sender mode derives the addresses from a creator and the
+first nonce. The first two transactions create assetA and assetB, the
+third creates the pool. An explicit link file can be supplied as a further
+check. The standard local Anvil sender starts at nonce zero.
+
+```sh
+sender=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+python3 scripts/link.py --sender "$sender" --nonce 0
+python3 scripts/verify_link.py examples/pools/Anvil.fem --sender "$sender" --nonce 0
+python3 bench/toolchain.py
+python3 bench/linked_liquidity.py
+```
+
+The last command starts a disposable Cancun chain. It checks deployment
+addresses and code, all twelve methods, rollback on a failed second
+transfer, a direct donation, two LPs and a new epoch after full redemption.
+For this sender and nonce the pool uses 401516 deployment gas and each
+token uses 231713. Deployment gas can change with the addresses.
+
+## Certificate and boundary
+
+The default output directory is `.work/PoolLink`. It contains the link,
+four byte images, both ABIs exported from the DSL, generated Lean sources
+and a manifest with SHA-256 digests and theorem dependencies.
+The output directory is reusable for an identical build. Choose a new
+directory for another deployment.
+
+Read the generated `PoolLink.lean` first. The theorem
+`FormalEVM.Liquidity.delivered` identifies the DSL link, initializers and
+runtime bytes. It proves pool pricing, implementation of the pool and token
+specifications and a trace from creation through the entire supplied list
+of calls. The final ledger still contains all three runtimes at the
+requested addresses. Changes to immediates, byte offsets, jump tables and
+gas are checked in Lean for each supplied image. The optional theorem
+`FormalEVM.Liquidity.sequential` connects that trace to the CREATE addresses
+at the requested creator nonces.
+
+The model starts with fresh, separately deployed accounts. Transaction
+signatures, sender funding, admission to the chain and occupancy of the
+addresses in an existing chain are outside this result. The decidable
+`applicable` condition checks creator restrictions, deployment budgets,
+direct call destinations and disjointness of the actual token storage
+keys used by the history. Direct calls target one of the three accounts.
+Token calls by the pool occur as children of a pool call. Reverts and
+out-of-gas receipts are included. Replacing either asset with a different
+token implementation requires a new certificate.
