@@ -12,9 +12,7 @@ contract Liquidity {
   endpoint Asset using TokenABI certified Token
   links distinct { pool: address assetA: Asset assetB: Asset }
   entity Provider(owner: address) { units: Nat }
-  state reserveA: Nat
-  state reserveB: Nat
-  state shares: Nat
+  state reserveA, reserveB, shares: Nat
 
   invariant sum(Provider.units) = shares
 
@@ -29,11 +27,8 @@ contract Liquidity {
   }
 
   external seed(a: Nat, b: Nat) {
-    require shares == 0
-    require a > 0
-    require b > 0
-    require msg.sender != zero
-    require msg.sender != pool
+    require shares == 0 && a > 0 && b > 0
+    require msg.sender != zero && msg.sender != pool
     let lp = Provider(msg.sender)
     collect(assetA, a)
     collect(assetB, b)
@@ -45,16 +40,12 @@ contract Liquidity {
   }
 
   external provide(units: Nat, maxA: Nat, maxB: Nat) {
-    require shares > 0
-    require units > 0
-    require units <= 10^36 - shares
-    require msg.sender != zero
-    require msg.sender != pool
+    require shares > 0 && units > 0 && units <= 10^36 - shares
+    require msg.sender != zero && msg.sender != pool
     let lp = Provider(msg.sender)
     let a = (reserveA * units + shares - 1) / shares
     let b = (reserveB * units + shares - 1) / shares
-    require a <= maxA
-    require b <= maxB
+    require a <= maxA && b <= maxB
     collect(assetA, a)
     collect(assetB, b)
     lp.units += units
@@ -66,15 +57,11 @@ contract Liquidity {
 
   external remove(units: Nat, minA: Nat, minB: Nat) {
     let lp = Provider(msg.sender)
-    require units > 0
-    require units <= lp.units
-    require msg.sender != zero
-    require msg.sender != pool
+    require units > 0 && units <= lp.units
+    require msg.sender != zero && msg.sender != pool
     let a = reserveA * units / shares
     let b = reserveB * units / shares
-    require a >= minA
-    require b >= minB
-    require a + b > 0
+    require a >= minA && b >= minB && a + b > 0
     require call assetA.transfer(msg.sender, a)
     require call assetB.transfer(msg.sender, b)
     lp.units -= units
@@ -86,9 +73,7 @@ contract Liquidity {
 
   external transfer(to: Provider, amount: Nat) {
     let src = Provider(msg.sender)
-    require src != zero
-    require to != zero
-    require to != pool
+    require src != zero && to != zero && to != pool
     require amount <= src.units
     src.units = ?
     to.units += amount
@@ -102,8 +87,7 @@ contract Liquidity {
   external view balanceOf(lp: Provider) = lp.units
 
   transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
-    require x > 0
-    require minimum > 0
+    require x > 0 && minimum > 0
     let net = 997 * dx
     let dy = net * y / (1000 * x + net)
     require dy >= minimum
@@ -111,9 +95,7 @@ contract Liquidity {
   }
 
   transition exactOutput(x: Nat, y: Nat, dy: Nat, maximum: Nat) {
-    require x > 0
-    require dy > 0
-    require dy < y
+    require x > 0 && dy > 0 && dy < y
     let dx = 1000 * x * dy / (997 * (y - dy)) + 1
     require dx <= maximum
     return dx
@@ -126,37 +108,28 @@ contract Liquidity {
     emit Swap(msg.sender, input, dx, dy)
   }
 
-  external swapA(amount: Nat, minimum: Nat) {
-    let dy = exactInput(reserveA, reserveB, amount, minimum)
-    settle(assetA, assetB, amount, dy)
-    reserveA += amount
-    reserveB -= dy
+  transition sell(input: Asset, output: Asset, x: storage Nat, y: storage Nat,
+                  amount: Nat, minimum: Nat) {
+    let dy = exactInput(x, y, amount, minimum)
+    settle(input, output, amount, dy)
+    x += amount
+    y -= dy
     return dy
   }
 
-  external swapB(amount: Nat, minimum: Nat) {
-    let dy = exactInput(reserveB, reserveA, amount, minimum)
-    settle(assetB, assetA, amount, dy)
-    reserveB += amount
-    reserveA -= dy
-    return dy
-  }
-
-  external buyB(amount: Nat, maximum: Nat) {
-    let dx = exactOutput(reserveA, reserveB, amount, maximum)
-    settle(assetA, assetB, dx, amount)
-    reserveA += dx
-    reserveB -= amount
+  transition buy(input: Asset, output: Asset, x: storage Nat, y: storage Nat,
+                 amount: Nat, maximum: Nat) {
+    let dx = exactOutput(x, y, amount, maximum)
+    settle(input, output, dx, amount)
+    x += dx
+    y -= amount
     return dx
   }
 
-  external buyA(amount: Nat, maximum: Nat) {
-    let dx = exactOutput(reserveB, reserveA, amount, maximum)
-    settle(assetB, assetA, dx, amount)
-    reserveB += dx
-    reserveA -= amount
-    return dx
-  }
+  external swapA(amount: Nat, minimum: Nat) = sell(assetA, assetB, reserveA, reserveB, amount, minimum)
+  external swapB(amount: Nat, minimum: Nat) = sell(assetB, assetA, reserveB, reserveA, amount, minimum)
+  external buyB(amount: Nat, maximum: Nat) = buy(assetA, assetB, reserveA, reserveB, amount, maximum)
+  external buyA(amount: Nat, maximum: Nat) = buy(assetB, assetA, reserveB, reserveA, amount, maximum)
 }
 
 link Liquidity nonzero outsideCancunPrecompiles { pool := 256, assetA := 30, assetB := 40 }

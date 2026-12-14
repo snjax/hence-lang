@@ -33,6 +33,7 @@ syntax:50 fExp:51 " == " fExp:51 : fExp
 syntax:50 fExp:51 " != " fExp:51 : fExp
 
 syntax ident ":" ident : fArg
+syntax ident ":" &"storage" ident : fArg
 scoped syntax ("indexed")? ident : fEventArg
 scoped syntax "event" ident "(" fEventArg,* ")" : fApi
 scoped syntax "error" ident "(" ident,* ")" : fApi
@@ -48,7 +49,7 @@ syntax "let " ident ":" ident " = " fCall : fRule
 syntax fCall : fRule
 syntax "let " ident " = " fExp : fRule
 scoped syntax "require" fCall ("else" ident "(" fExp,* ")")? : fRule
-scoped syntax "require" fExp ("else" ident "(" fExp,* ")")? : fRule
+scoped syntax "require" fExp ("&&" fExp)* ("else" ident "(" fExp,* ")")? : fRule
 scoped syntax "emit" ident "(" fExp,* ")" : fRule
 syntax fExp " = " fExp : fRule
 syntax fExp " = " "?" : fRule
@@ -62,7 +63,7 @@ scoped syntax "endpoint" ident fBinding : fItem
 scoped syntax "links" (&"distinct")? "{" fArg+ "}" : fItem
 scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" (fBinding)? "{" fArg* "}" : fItem
 scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
-scoped syntax "state" ident ":" ident : fItem
+scoped syntax "state" ident,+ ":" ident : fItem
 scoped syntax "const" ident (":" ident)? "=" fExp : fItem
 scoped syntax "event" ident "(" fEventArg,* ")" : fItem
 scoped syntax "error" ident "(" ident,* ")" : fItem
@@ -73,6 +74,7 @@ scoped syntax "constructor" "(" ")" "{" fRule* "}" : fItem
 scoped syntax "transition" ident "(" fArg,* ")" "{" fRule* ("return" fExp)? "}" : fItem
 scoped syntax "external" &"pure" ident "(" fArg,* ")" "=" fExp : fItem
 scoped syntax "external" &"view" ident "(" fArg,* ")" "=" fExp : fItem
+scoped syntax "external" ident "(" fArg,* ")" "=" ident "(" ident,* ")" : fItem
 scoped syntax "external" ident "(" fArg,* ")" "{" fRule* ("return" fExp)? "}" : fItem
 scoped syntax "contract" ident (&"implements" ident)? "{" fItem* "}" : command
 scoped syntax "link" ident ("as" ident)? (&"nonzero")? (&"outsideCancunPrecompiles")?
@@ -103,6 +105,8 @@ private structure Env where
   objectName : Option Name := none
   fields : Array Name := #[]
   scalars : Array Name := #[]
+  -- Formal parameter ↦ contract state name, resolved across nested transitions.
+  slots : List (Name × Name) := []
   addresses : Array Name := #[]
   relations : Array Name := #[]
   bindings : List (Name × Value) := []
@@ -293,7 +297,8 @@ private def predicate (s : Env) (e : E) : MacroM Term := do
 private def write (s : Env) (x : E) (effect : Term) : MacroM Term := do
   match x with
   | `(fExp| $n:ident) =>
-    if n.getId.isAtomic && !(s.scalars.contains n.getId || s.addresses.contains n.getId) then
+    if n.getId.isAtomic && !(s.scalars.contains n.getId || s.addresses.contains n.getId ||
+        (s.slots.lookup n.getId).isSome) then
       Macro.throwErrorAt n "assign to a state variable, entity field or relation"
   | `(fExp| $n:ident($_:fExp, $_:fExp)) =>
     unless s.relations.contains n.getId do Macro.throwErrorAt n "expected a relation"
@@ -302,9 +307,6 @@ private def write (s : Env) (x : E) (effect : Term) : MacroM Term := do
 
 private def simple (s : Env) (x : R) : MacroM Term := do
   match x with
-  | `(fRule| require $p:fExp else $n:ident($args,*)) =>
-    `(Clause.require $(← predicate s p) (some $(← notice s n args.getElems)))
-  | `(fRule| require $p:fExp) => `(Clause.require $(← predicate s p) none)
   | `(fRule| emit $n:ident($args,*)) => `(Clause.emit $(← notice s n args.getElems))
   | `(fRule| $i:fExp = ?) => write s i (← `(Change.unknown))
   | `(fRule| $i:fExp = $v:fExp) => write s i (← `(Change.assign $((← expr s v).code)))
@@ -312,19 +314,53 @@ private def simple (s : Env) (x : R) : MacroM Term := do
   | `(fRule| $i:fExp -= $v:fExp) => write s i (← `(Change.debit $((← expr s v).code)))
   | _ => Macro.throwErrorAt x "unknown action"
 
-private def arguments (s : Env) (args : Array Arg) (values : Option (Array Value) := none) :
-    MacroM (Env × Array Term) := do
-  let mut env := if values.isSome then s else {s with arity := args.size}
+private def plain (arg : Arg) : MacroM (Ident × Ident) := do
+  let `(fArg| $n:ident : $t:ident) := arg
+    | Macro.throwErrorAt arg "storage parameters are internal to a transition"
+  return (n,t)
+
+/-- Only a named state variable or a forwarded storage parameter has a
+    writable location. A by-value parameter and a let binding never do. -/
+private def slot (s : Env) (e : E) : Option Name := do
+  let `(fExp| $n:ident) := e | none
+  if s.scalars.contains n.getId then return n.getId
+  s.slots.lookup n.getId
+
+private def arguments (s : Env) (args : Array Arg) (internal := false)
+    (actual : Option (Array (Value × Option Name)) := none) : MacroM (Env × Array Term) := do
+  let mut env := if actual.isSome then s else {s with arity := args.size}
   let mut inputs := #[]
   for arg in args, i in [0:args.size] do
-    let `(fArg| $n:ident : $t:ident) := arg | Macro.throwUnsupported
+    let (n,t) ← if let `(fArg| $n:ident : storage $t:ident) := arg then do
+      unless internal do Macro.throwErrorAt arg "storage parameters are internal to a transition"
+      unless t.getId == `Nat do Macro.throwErrorAt t "storage parameters use Nat"
+      let key ← match actual with
+        | none => pure n.getId
+        | some vs => do
+          let some key := vs[i]!.2
+            | Macro.throwErrorAt arg "pass a Nat state variable to a storage parameter"
+          pure key
+      if env.slots.any (·.2 == key) then
+        Macro.throwErrorAt arg "storage parameters must refer to different state variables"
+      env := {env with slots := (n.getId,key) :: env.slots}
+      pure (n,t)
+    else plain arg
     let ty ← typ s t
-    let v ← match values with
-      | some vs => do pure (← checkTy arg vs[i]! ty)
+    let v ← match actual with
+      | some vs => do pure (← checkTy arg vs[i]!.1 ty)
       | none => `(Expr.arg $(number i))
     inputs := inputs.push (← tyTerm ty)
     env := asRemote (← bind env n ⟨ty, v⟩) n t.getId
   return (env,inputs)
+
+private def instantiate (s : Env) (fn : Ident) (tr : Transition) (es : Array E) :
+    MacroM (Env × Array Value) := do
+  if tr.args.size != es.size then Macro.throwErrorAt fn "wrong transition argument count"
+  let args ← es.mapM fun e => do return (← expr s e, slot s e)
+  let above := (s.transitions.dropWhile (·.name != tr.name)).drop 1
+  let locals := {s with bindings := s.constants, receivers := s.fixed, transitions := above, slots := []}
+  let (inner,_) ← arguments locals tr.args true (some args)
+  return (inner, args.map (·.1))
 
 private def interaction (s : Env) (x : TSyntax `fCall) (ty : Ty) : MacroM Term := do
   if !s.guards.isEmpty then
@@ -390,6 +426,13 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
       rules := rules.push (← rule s (← `(Clause.require $test $failure)))
       s := {s with calls := s.calls + 1}
       continue
+    if let `(fRule| require $p:fExp $[&& $ps:fExp]* $[else $err:ident($args,*)]?) := x then
+      let failure ← match err, args with
+        | some n,some values => `(some $(← notice s n values.getElems))
+        | _,_ => `(none)
+      for condition in #[p] ++ ps do
+        rules := rules.push (← rule s (← `(Clause.require $(← predicate s condition) $failure)))
+      continue
     if let `(fRule| let $id:ident : $t:ident = $op:fCall) := x then
       let ty ← typ s t
       rules := rules.push (← interaction s op ty)
@@ -406,13 +449,9 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
       | _ => none
     if let some (id,fn,es) := invocation then
       if let some tr := s.transitions.find? (·.name == fn.getId) then
-        if tr.args.size != es.size then Macro.throwErrorAt fn "wrong transition argument count"
-        let args ← es.mapM (expr s)
+        let (inner,args) ← instantiate s fn tr es
         for v in args do
           rules := rules.push (← rule s (← `(Clause.check $(v.code))))
-        let above := (s.transitions.dropWhile (·.name != tr.name)).drop 1
-        let locals := {s with bindings := s.constants, receivers := s.fixed, transitions := above}
-        let (inner,_) ← arguments locals tr.args (some args)
         let (rs,result,calls,bindings) ← block inner tr.rules tr.result
         lets := lets ++ bindings
         s := {s with calls}
@@ -439,14 +478,18 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
     rules := rules.push (← rule s (← simple s x))
   return (rules, ← ret.mapM (expr s), s.calls, lets)
 
-private def expandMethod (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
+private def finishMethod (s : Env) (id : Ident) (inputs : Array Term) (mode : Term)
     (body : Array R) (ret : Option E) : MacroM Term := do
-  let (inner, inputs) ← arguments s args
-  let (rules, result, _, lets) ← block inner body ret
+  let (rules, result, _, lets) ← block s body ret
   let v := result.getD ⟨.unit, ← `(Expr.lit 0)⟩
   let statements ← if s.transient then `(guardCalls [$rules,*]) else `([$rules,*])
   wrap lets (← `(Method.mk (Signature.mk $(string id.getId) [$inputs,*] $(← tyTerm v.ty) $mode)
     $statements $(v.code)))
+
+private def expandMethod (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
+    (body : Array R) (ret : Option E) : MacroM Term := do
+  let (inner, inputs) ← arguments s args
+  finishMethod inner id inputs mode body ret
 
 private def method (s : Env) (m : Item) : MacroM Term := do
   match m with
@@ -454,6 +497,18 @@ private def method (s : Env) (m : Item) : MacroM Term := do
     expandMethod s id args.getElems (← `(Mutability.pure)) #[] (some e)
   | `(fItem| external view $id:ident($args,*) = $e:fExp) =>
     expandMethod s id args.getElems (← `(Mutability.view)) #[] (some e)
+  | `(fItem| external $id:ident($args,*) = $fn:ident($names:ident,*)) =>
+    -- Specialization substitutes total names only. Ordinary calls inside
+    -- the template still check partial arithmetic before running the body.
+    let some tr := s.transitions.find? (·.name == fn.getId)
+      | Macro.throwErrorAt fn "use an earlier internal transition here"
+    let (outer,inputs) ← arguments s args.getElems
+    let es ← names.getElems.mapM fun (name : Ident) => do
+      unless name.getId.isAtomic || name.getId == `msg.sender do
+        Macro.throwErrorAt name "pass a name to specialize a transition"
+      `(fExp| $name:ident)
+    let (inner,_) ← instantiate outer fn tr es
+    finishMethod inner id inputs (← `(Mutability.nonpayable)) tr.rules tr.result
   | `(fItem| external $id:ident($args,*) { $xs:fRule* $[return $v:fExp]? }) =>
     expandMethod s id args.getElems (← `(Mutability.nonpayable)) xs v
   | _ => Macro.throwErrorAt m "expected an external method"
@@ -539,7 +594,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       unless linkedFields.isEmpty do Macro.throwErrorAt item "duplicate links"
       distinct := d.isSome
       for field in fields do
-        let `(fArg| $name:ident : $kind:ident) := field | Macro.throwUnsupported
+        let (name,kind) ← plain field
         unless (← typ s kind) == .address do
           Macro.throwErrorAt kind "a linked role must be an address, endpoint or entity"
         s ← bind s name ⟨.address, ← `(Expr.addr $cfg.$name)⟩
@@ -555,16 +610,20 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       if s.objectName.isSome then Macro.throwErrorAt n "only one entity type is supported"
       s := {s with objectName := some n.getId}
       for f in fields do
-        let `(fArg| $name:ident : $t:ident) := f | Macro.throwUnsupported
+        let (name,t) ← plain f
         if t.getId != `Nat then Macro.throwErrorAt t "entity fields use Nat"
         s := {s with fields := s.fields.push name.getId}
-    | `(fItem| state $n:ident : $t:ident) =>
-      if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "state shadows a binding"
-      match ← typ s t with
-      | .uint => s := {s with scalars := s.scalars.push n.getId}
-      | .address =>
-        s := asRemote {s with addresses := s.addresses.push n.getId} n t.getId true
-      | _ => Macro.throwErrorAt t "state variables use Nat or address"
+    | `(fItem| state $ns:ident,* : $t:ident) =>
+      let ty ← typ s t
+      for n in ns.getElems do
+        if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "state shadows a binding"
+        if s.scalars.contains n.getId || s.addresses.contains n.getId then
+          Macro.throwErrorAt n "duplicate state variable"
+        match ty with
+        | .uint => s := {s with scalars := s.scalars.push n.getId}
+        | .address =>
+          s := asRemote {s with addresses := s.addresses.push n.getId} n t.getId true
+        | _ => Macro.throwErrorAt t "state variables use Nat or address"
     | `(fItem| relation $n:ident ($a:ident, $b:ident) : Nat) =>
       if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "relation shadows a binding"
       if s.objectName != some a.getId || s.objectName != some b.getId then
@@ -609,7 +668,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "transition shadows a binding"
       if s.transitions.any (·.name == n.getId) || s.relations.contains n.getId then
         Macro.throwErrorAt n "duplicate transition or relation"
-      let (inner,_) ← arguments s args.getElems
+      let (inner,_) ← arguments s args.getElems true
       let _ ← block inner xs v
       s := {s with transitions := ⟨n.getId,args.getElems,xs,v⟩ :: s.transitions}
     | _ => methods := methods.push (← method s item)
