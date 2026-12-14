@@ -1,0 +1,15 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function value(const x : uint; const y : uint) : uint raises forwarded is {
+  const d : uint := 1000000000000000000;
+  const q : uint := x / d;
+  const head : uint := Uint.wrappingMul(q, y);
+  if y <> 0 and head / y <> q then { const reason : bytes := 0x; forward reason; }
+  const r : uint := x % d;
+  const tail : uint := Uint.wrappingAdd(Uint.wrappingMul(r, y / d), Uint.wrappingMul(r, y % d) / d);
+  const z : uint := Uint.wrappingAdd(head, tail);
+  if z < head then { const reason : bytes := 0x; forward reason; }
+} with z
