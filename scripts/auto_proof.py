@@ -456,8 +456,6 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             st = f"({st}.store e {slot} {value})"
             hints.stored[slot] = value
             cost = None
-        elif op == 0x19 and image.packing and stack[0].isdigit():
-            stack[0] = str((2**256-1) ^ int(stack[0]))
         elif op == 0x1c and image.packing:
             stack[:2] = [str(int(stack[1]) >> int(stack[0]))]
         elif op == 0x16 and image.packing:
@@ -530,6 +528,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 sym = {0x10:"<", 0x11:">", 0x14:"="}[op]
                 t = f"flag ({x} {sym} {y})"
             stack.insert(0, f"({t})")
+        elif op == 0x19:
+            x = stack[0]
+            stack[0] = str(2**256-1-int(x)) if x.isdigit() else f"(modulus-1-{x})"
         elif op == 0x15:
             stack[0] = f"(flag ({stack[0]} = 0))"
         elif op == 0x17:
@@ -784,6 +785,8 @@ def discharge(j, kind, indent, hints, slots, factors):
 {indent}  Storage.State.touch, *]"""
     if factors:
         yield indent + "all_goals try simp only [coefficient_eq]"
+        if hints.local:
+            yield indent + "all_goals try simp [-Nat.add_eq_zero_iff, *]"
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.

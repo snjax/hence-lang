@@ -8,7 +8,7 @@ def main (paths : List String) : IO Unit := do
     let raw := bytes.data.toList.map UInt8.toNat
     let parsed ← match DSL.Source.parse raw with
       | .ok p => pure (IR.Auto.exportJson p)
-      | .error _ => do
-        let .ok f := DSL.Source.Factory.parse raw | throw (IO.userError s!"{path}: invalid DSL")
+      | .error why => do
+        let .ok f := DSL.Source.Factory.parse raw | throw (IO.userError s!"{path}: invalid DSL ({why})")
         pure (IR.Auto.exportJson f.program f.entry)
     IO.println parsed.compress

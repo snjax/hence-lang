@@ -126,6 +126,9 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
         if views is not None and views["mode"] == "views":
             import view_router
             view_router.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
+        elif views is not None and views["mode"] == "paired":
+            import view_link
+            view_link.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
         elif views is not None:
             import library_forward
             library_forward.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
@@ -183,8 +186,14 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine)
         candidate = info.get("candidate")
         engine = info["engine"]
-        if engine == "static" and len(info["methods"]) > 1:
-            views = info
+        if engine == "static":
+            if len(info["methods"]) > 1:
+                views = info
+            # A pinned scalar package selects the Auto verifier, even for signatures
+            # also supported by a pure library. No fallback on verification error.
+            package = getattr(args, "peer_package", None)
+            if info["mode"] == "certified" and package and (package / "AutoProof.lean").is_file():
+                views = dict(info, mode="paired")
         if args.engine and args.engine != engine:
             raise ValueError(f"expected profile {args.engine}, source selects {engine}")
         print(f"Profile  {engine} ({ENGINES[engine]})\n"
@@ -200,10 +209,13 @@ def perform(args, source):
                 print(f"Peer  {info['peer']} (--at required)")
                 hint = {"abi":"ABI only", "assumed":"conditional result requires a promise",
                         "views":"per-method ABI and explicit assumptions for successful replies",
+                        "paired":"scalar peer (--peer source.fem and --peer-package DIR required, strict)",
                         "certified":"checked bytecode (--peer source.fem required, --peer-package DIR pins a build)"}
                 if views:
                     hint["certified"] = "binary pure library (--peer source.fem required, --peer-package DIR pins a build)"
                 print(f"Evidence  {hint[info['mode']]}")
+                if info["mode"] == "certified":
+                    print("A strict scalar peer requires both --peer and --peer-package.")
             if engine == "update":
                 print(f"Fields  {', '.join(info['fields'])}")
                 print(f"Writes  {', '.join(info['writes']) or 'none'}")
@@ -272,9 +284,9 @@ def main():
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
             cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
-            cmd.add_argument("--peer", type=Path, help="approved checked or pure library source for via ... certified")
+            cmd.add_argument("--peer", type=Path, help="approved source for via ... certified")
             cmd.add_argument("--peer-package", type=Path,
-                             help="pin the exact strict checked or library package for --peer in certified mode")
+                             help="pin the strict peer package, required for scalar peers")
         if name == "build":
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")

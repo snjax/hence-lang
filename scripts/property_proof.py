@@ -214,7 +214,10 @@ def branch(j, method, fields, tactics, known, branches):
         for i in range(len(method["inputs"])):
             atoms[f"arg{i}"] = f"ctx.args[{i}]?.getD 0"
         yield "    all_goals first | " + tactics.arithmetic + " |"
-        for line in polynomial(quotients, atoms, ["inv"]):
+        # Guards can specify both sides of a bound on a local quotient.
+        # Normalize in the same coordinates as the target polynomial.
+        premises = ["inv", *(f"pre{i}" for i in range(len(facts)))]
+        for line in polynomial(quotients, atoms, premises):
             yield "      " + line
     else:
         yield "    all_goals " + tactics.arithmetic

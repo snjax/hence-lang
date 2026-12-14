@@ -63,11 +63,13 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                   | .error forward =>
                     match LibraryForward.parse raw with
                     | .ok s => profile "static" s.name s.methods
-                        [("mode",toJson "certified"),("peer",toJson s.target),("arity",toJson 2)]
+                        [("mode",toJson "certified"),("peer",toJson s.target),("arity",toJson 2),
+                         ("evidence",ViewRouter.report (ViewRouter.description raw))]
                     | .error library =>
                       match ViewRouter.parse raw with
                       | .ok g => profile "static" g.name (g.rows.map (·.method))
-                          [("mode",toJson "views"),("peer",toJson g.target),("evidence",ViewRouter.report g)]
+                          [("mode",toJson (if g.linked then "paired" else "views")),
+                           ("peer",toJson g.target),("evidence",ViewRouter.report g)]
                       | .error group => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
                           ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
                           ("update", toJson update), ("inventory", toJson inventory),

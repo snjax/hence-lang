@@ -3,6 +3,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from test_auto import WORK, sample, trial
+from test_auto_branches import ops
+
+
+TOTALS = b"""
+contract Totals {
+  external pure sum(x: Nat, y: Nat) = x + y
+  external pure twice(x: Nat) = x + x
+}
+"""
+
+
+def wrong_limit(image):
+    # Keep the ABI, layout, arity and stack height intact.
+    pc = next(pc for pc, op in ops(image.runtime, image.starts[0]) if op == 0x19)
+    image.runtime = image.runtime[:pc] + b"\x15" + image.runtime[pc+1:]
 
 
 PICK = b"""
@@ -47,6 +62,10 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp)
+        image = trial(root / "sums", "Full-width sums at the ABI boundary", TOTALS)
+        body = [op for _, op in ops(image.runtime, min(image.starts))]
+        assert body.count(0x19) == 2 and 0x7f not in body
+        trial(root / "wrong-limit", "Changed ABI word limit", TOTALS, fault=wrong_limit, reject=True)
         trial(root / "pick", "Unused address and bool result", PICK)
         for label, fault in (
             ("unused", corrupt(4, 160, 161)),

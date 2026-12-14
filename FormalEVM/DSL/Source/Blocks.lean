@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Source.Expressions
+import FormalEVM.DSL.Source.Round
 
 namespace FormalEVM.DSL.Source
 
@@ -152,6 +152,9 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
     if args.any (·.kind == .bytes32) then throw "bytes32 event argument"
     let event : Notice := ⟨name,args.map (·.kind.wire),args.map (·.expr)⟩
     return ([⟨[],.emit event⟩],env,calls,rest)
+  | "let" :: x :: "=" :: "?" :: "{" :: more =>
+    let (rules,inner,rest) ← Round.localP types env x more
+    return (rules,inner,calls,rest)
   | "let" :: x :: "=" :: more =>
     let (v,rest) ← localValueP arity types env more
     return ([⟨[],.check v.expr⟩],← bindLocal types env x v,calls,rest)

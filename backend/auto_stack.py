@@ -236,6 +236,8 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
             if s[n] != s[0]:
                 t = (s[n],) + s[1:n] + (s[0],) + s[n+1:]
                 offer(paid + 5, i, t, path + (bytes([0x8f+n]),), penalty)
+        if s and (x := ("sub", ("lit", 2**256 - 1), s[0])) in parts[i]:
+            offer(paid + 5, i, (x,) + s[1:], path + (b"\x19",), penalty)
         if len(s) >= 2:
             for k, (op, gas) in ARITH.items():
                 x = k, s[0], s[1]

@@ -122,8 +122,8 @@ and replays the proof with the Lean kernel and `leanchecker`. The multi-view
 profile supports distinct method names and selectors, zero through seven
 `Nat` arguments per method and a single returned word. Methods of the same
 arity share a block. An `assume` clause can change the theorem and report
-without changing either bytecode image. Certified methods use the separate
-library profile below. Mixing the profiles in one client is unsupported.
+without changing either bytecode image. A client that selects a certified peer
+must mark every forwarded method `certified`.
 
 The unconditional theorem `Proof.ViewRouter.Delivery.calls` describes each
 eligible request under the repository's `World.Execution` semantics, given
@@ -144,6 +144,62 @@ python3 scripts/test_view_router.py
 # Optional deployment, gas, reply, all-width and bytecode regressions
 python3 scripts/test_view_router.py --anvil --wide --controls
 ```
+
+## Read a certified scalar contract
+
+Build the peer first. The client may expose any ordered subset of its
+`external view` or `external pure` methods with up to seven `Nat` inputs
+and one `uint256` result. Names and argument order must agree with the
+peer. Parameter names can differ. A single view and methods of different
+arities use the same checker. The peer can also have state and writes.
+The example leaves the peer's `book` method out of the client ABI.
+
+```text
+contract LimitsView {
+  external view remaining(amount: Nat) via Limits certified
+  external view available() via Limits certified
+}
+```
+
+```sh
+at=0x5fbdb2315678afecb367f032d93f642f64180aa3
+peer=examples/static/Limits.fem
+client=examples/static/LimitsView.fem
+python3 scripts/fem.py build "$peer" .work/Limits
+python3 scripts/fem.py build "$client" .work/LimitsView --at "$at" \
+    --peer "$peer" --peer-package .work/Limits
+python3 scripts/fem.py verify "$client" .work/LimitsView --at "$at" \
+    --peer "$peer" --peer-package .work/Limits
+cat .work/LimitsView/assumptions.json
+python3 scripts/test_view_link.py --anvil --controls --wide
+```
+
+Client build and verification require the exact strict `auto` package and
+the approved source. Peers with constructor arguments or a native or SMT trust policy
+are outside this profile. The linker reconstructs the peer proof, checks
+the supplied files against it and replays both contracts together. The
+delivery theorem pins both source files, both creation images, both
+runtime images and the target address. The peer manifest only checks file
+integrity. An independently elaborated Lean request checks both ABIs.
+The `--controls` test changes a byte image in the required theorem while
+retaining a valid certificate. Lean rejects this binding. The `--wide`
+test repeats the build for a second contract with two binary methods
+and a seven-argument method.
+
+`Proof.ViewRouter.Linked.resolve` relates an eligible call to its actual
+`STATICCALL` in `World.Execution`. On success the returned word is the
+peer's DSL result with the same arguments and the client frame owner as
+`msg.sender`. The execution covers arbitrary gas budgets. Depth limits,
+rejections and insufficient gas can prevent success. The client locally
+rejects calldata outside its public ABI, including hidden selectors.
+
+The deployment assumptions in `assumptions.json` matter at each call.
+An ordinary frame must execute the verified client. The target must hold
+the pinned peer runtime, its storage must satisfy `IR.Auto.Good` for the
+verified layout, and its transaction-original words must fit in 256 bits.
+The peer creation theorem establishes `Good` on successful initialization.
+The client does no on-chain code hash check. Replacing the target code or
+using an incompatible storage layout invalidates the linked result claim.
 
 ## Several views of the same certified library
 

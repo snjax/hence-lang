@@ -1,4 +1,4 @@
-"""Generate and replay a read-only router with independent per-method promises."""
+"""Compile and replay read-only routers with ABI, assumed or certified results."""
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -16,6 +16,8 @@ def show(rows):
     for r in rows:
         claim = r["assume"]
         evidence = f"unproved, on valid reply assume {claim}" if claim else "ABI only, result unrestricted"
+        if r["mode"] == "certified":
+            evidence = "requires certified peer bytecode"
         print(f"  0x{r['selector']:08x}  {r['method']}({', '.join(r['arguments'])})  {evidence}", flush=True)
 
 
@@ -45,10 +47,8 @@ def router(address, rows):
     return bytes(code)
 
 
-def documents(raw, address, init, rt, base, total):
-    cert = f"""import {MODULE}
-
-namespace FormalEVM.StaticViews
+def client(raw, address, init, rt, base, total, *, linked=False):
+    return f"""namespace FormalEVM.StaticViews
 open EVM Proof DSL.ViewRouter
 {checked.SETTINGS}
 def source : List Nat := {list(raw)}
@@ -60,13 +60,17 @@ def rt : Bytes := {list(rt)}
 
 theorem valid : ((description source).contract dest.val).valid = true := by decide +kernel
 
-theorem certified : Proof.ViewRouter.Delivery source dest init rt {base} {total} :=
-  Proof.ViewRouter.certify (by decide +kernel) valid
+theorem certified : Proof.ViewRouter.Delivery source dest init rt {base} {total}{' true' if linked else ''} :=
+  Proof.ViewRouter.{'certifyFor' if linked else 'certify'} (by decide +kernel) valid
     (Deployment.ofBoot (Proof.initSpec valid rfl rfl rfl) creation (by decide +kernel))
     (by decide +kernel) (by decide +kernel)
 
 end FormalEVM.StaticViews
 """
+
+
+def documents(raw, address, init, rt, base, total):
+    cert = f"import {MODULE}\n\n" + client(raw, address, init, rt, base, total)
     expected = f"""import {MODULE}
 import {REPORT}
 namespace FormalEVM.Request
@@ -92,23 +96,24 @@ end FormalEVM.Request
     return cert, expected, binding
 
 
-def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False):
-    if peer is not None or peer_package is not None:
-        raise ValueError("--peer and --peer-package require a certified method")
-    address = static_forward.target(at)
-    raw = source.read_bytes()
-    rows = views["evidence"]
-    rt = router(address, rows)
+def compile_router(raw, address, views, assumptions, statements, *peer):
+    rt = router(address, views["evidence"])
     init = checked.initcode(rt)
     base, _, total = prove.prices(rt, init)
-    cert, expected, binding = documents(raw, address, init, rt, base, total)
+    cert, expected, binding = statements(raw, address, init, rt, base, total, *peer)
     package = {
         "runtime.hex": rt.hex() + "\n",
         "creation.hex": init.hex() + "\n",
         "meter.json": checked.dumps(dict(creationIntrinsic=base, deployment=total, target=address)),
-        "assumptions.json": checked.dumps(dict(peer=views["peer"], target=address, methods=rows)),
+        "assumptions.json": checked.dumps(assumptions),
         "Certificate.lean": cert,
     }
+    return package, expected, binding, total
+
+
+def deliver(folder, views, module, package, expected, binding, *, verify_only):
+    """Compare bytes before replay, then match every ABI and premise with the
+    independent Lean report before writing or accepting the package."""
     if verify_only:
         if {p.name for p in folder.iterdir()} != {*package, "abi.json"}:
             raise ValueError("unexpected or missing forwarding package files")
@@ -116,12 +121,15 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
             if (folder / k).read_bytes() != v.encode():
                 raise ValueError(f"forwarding package differs from reconstruction in {k}")
     checked.WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", MODULE, REPORT], cwd=checked.ROOT, check=True)
+    subprocess.run(["lake", "build", module, REPORT], cwd=checked.ROOT, check=True)
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         reports = verify.replay(package, Path(tmp), expected, binding)
-    abi, claims, name = checked.loads(reports)
-    if checked.dumps(claims) != checked.dumps(rows) or name != views["peer"]:
+    abi, claims, name, *extra = checked.loads(reports)
+    if checked.dumps(claims) != checked.dumps(views["evidence"]) or name != views["peer"]:
         raise ValueError("parsed premises differ from the independent verification report")
+    peer = [package["peer-abi.json"]] if "peer-abi.json" in package else []
+    if [checked.dumps(a) for a in extra] != peer:
+        raise ValueError("peer ABI differs from the independent verification report")
     package["abi.json"] = checked.dumps(abi)
     if verify_only:
         verify.compare_abi({"abi.json": (folder / "abi.json").read_text()}, abi)
@@ -129,6 +137,17 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
         folder.mkdir()
         for k, v in package.items():
             (folder / k).write_text(v)
+
+
+def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False):
+    if peer is not None or peer_package is not None:
+        raise ValueError("--peer and --peer-package require a certified method")
+    address = static_forward.target(at)
+    raw = source.read_bytes()
+    rows = views["evidence"]
+    assumptions = dict(peer=views["peer"], target=address, methods=rows)
+    package, expected, binding, total = compile_router(raw, address, views, assumptions, documents)
+    deliver(folder, views, MODULE, package, expected, binding, verify_only=verify_only)
     print(f"Kernel replay completed. Target  {address}\nGas  deployment {total}")
     print("Peer code unrestricted. Successful calls forward the first returned word.")
     if any(r["assume"] is not None for r in rows):
