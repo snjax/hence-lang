@@ -13,6 +13,10 @@ EXAMPLES = {
     "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
     "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
     "AutoBooking": ("auto", "examples/auto/Booking.fem"),
+    "AutoGuardian": ("auto", "examples/auto/Guardian.fem"),
+    "AutoGuardianV2": ("auto", "examples/auto/GuardianV2.fem"),
+    "AutoTreasury": ("auto", "examples/auto/Treasury.fem"),
+    "AutoTreasuryV2": ("auto", "examples/auto/TreasuryV2.fem"),
     "AutoOwner": ("auto", "examples/auto/Owner.fem"),
     "AutoAuthority": ("auto", "examples/auto/Authority.fem"),
     "AutoRegistration": ("auto", "examples/auto/Registration.fem"),
@@ -29,6 +33,11 @@ EXAMPLES = {
     "LedgerSplit": ("ledger", "examples/ledgers/Split.fem"),
     "LedgerCredits": ("ledger", "examples/ledgers/Credits.fem"),
     "LedgerLiquidity": ("ledger", "examples/historical/LiquidityToken.fem"),
+}
+MIGRATIONS = {
+    "AutoReserveUpgrade": ("AutoReserve", "AutoReserveV2"),
+    "AutoGuardianUpgrade": ("AutoGuardian", "AutoGuardianV2"),
+    "AutoTreasuryUpgrade": ("AutoTreasury", "AutoTreasuryV2"),
 }
 PROOFS = {
     "auto": ("AutoProof.lean", "FormalEVM.Generated.verified"),
@@ -49,7 +58,6 @@ def files(profile):
 
 
 def run(label, profile, src):
-    path = WORK / label
     with TemporaryDirectory(dir=WORK) as tmp:
         fresh = Path(tmp) / label
         if profile == "solver":
@@ -58,24 +66,48 @@ def run(label, profile, src):
             args = ["scripts/fem.py", "build", src, fresh, "--engine", profile]
         if label == "UpdatePoolView":
             args.extend(["--layout", Path(src).with_suffix(".layout.json")])
-        if label == "AutoReserveV2":
-            args.extend(["--layout-from", WORK / "AutoReserve"])
+        for first, second in MIGRATIONS.values():
+            if label == second:
+                args.extend(["--layout-from", WORK / first])
         subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
-        expected = files(profile)
-        if {p.name for p in fresh.iterdir()} != expected:
-            raise ValueError(f"unexpected {profile} contents")
-        data = {p: (fresh / p).read_bytes() for p in expected}
-        if path.is_symlink():
-            raise ValueError(f"unexpected symlink at {path}")
-        if path.exists():
-            if ({p.name for p in path.iterdir()} != expected or
-                    any((path / k).is_symlink() or (path / k).read_bytes() != v
-                        for k, v in data.items())):
-                raise ValueError(f"generated package differs from {path}, move it and retry")
+        publish(label, fresh, files(profile))
+
+
+def publish(label, fresh, expected):
+    path = WORK / label
+    if {p.name for p in fresh.iterdir()} != expected:
+        raise ValueError(f"unexpected {label} contents")
+    data = {p: (fresh / p).read_bytes() for p in expected}
+    if path.is_symlink():
+        raise ValueError(f"unexpected symlink at {path}")
+    if path.exists():
+        if ({p.name for p in path.iterdir()} != expected or
+                any((path / k).is_symlink() or (path / k).read_bytes() != v
+                    for k, v in data.items())):
+            raise ValueError(f"generated package differs from {path}, move it and retry")
+    else:
+        fresh.rename(path)
+    digest = {k: hashlib.sha256(v).hexdigest() for k, v in data.items()}
+    print(f"Replayed {label}. SHA256 " + json.dumps(digest, sort_keys=True), flush=True)
+
+
+def migration(label, first, second):
+    # Record the exact pair of packages checked by the CLI. No previous
+    # release or pre-existing migration certificate is needed.
+    inputs = {name: hashlib.sha256((WORK / name / "manifest.json").read_bytes()).hexdigest()
+              for name in (first, second)}
+    with TemporaryDirectory(dir=WORK) as tmp:
+        fresh = Path(tmp) / label
+        fresh.mkdir()
+        if label == "AutoTreasuryUpgrade":
+            args = ["scripts/test_auto_batch.py", "--packages", WORK / first, WORK / second]
         else:
-            fresh.rename(path)
-        digest = {k: hashlib.sha256(v).hexdigest() for k, v in data.items()}
-        print(f"Replayed {label}. SHA256 " + json.dumps(digest, sort_keys=True), flush=True)
+            args = ["scripts/fem.py", "upgrade", EXAMPLES[first][1], WORK / first,
+                    EXAMPLES[second][1], WORK / second]
+        subprocess.run([sys.executable, "-B", *args, "--out", fresh / "Upgrade.lean"],
+                       cwd=ROOT, check=True)
+        (fresh / "pair.json").write_text(json.dumps(inputs, sort_keys=True) + "\n")
+        publish(label, fresh, {"Upgrade.lean", "pair.json"})
 
 
 if __name__ == "__main__":
@@ -84,6 +116,5 @@ if __name__ == "__main__":
         run(name, engine, source)
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "prove", EXAMPLES["AutoProduct"][1],
                     "--nondecreasing", "x * y", "--package", WORK / "AutoProduct"], cwd=ROOT, check=True)
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", EXAMPLES["AutoReserve"][1],
-                    WORK / "AutoReserve", EXAMPLES["AutoReserveV2"][1], WORK / "AutoReserveV2"],
-                   cwd=ROOT, check=True)
+    for label, (first, second) in MIGRATIONS.items():
+        migration(label, first, second)

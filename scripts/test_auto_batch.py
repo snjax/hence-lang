@@ -44,7 +44,7 @@ def controls(base):
             raise AssertionError("accepted unsupported parameter or assignment")
 
 
-def cli(base, packages):
+def cli(base, packages, out=None):
     def run(*args, fail=None):
         cmd = [sys.executable, "-B", "scripts/fem.py", *args]
         if fail is None:
@@ -71,7 +71,7 @@ def cli(base, packages):
     changed = base/"edit.fem"
     changed.write_bytes(sample("Treasury").replace(b"vault = recipient", b"vault = initial"))
     run("verify", changed, a, fail="source mismatch")
-    proof = base/"upgrade.lean"
+    proof = out or base/"upgrade.lean"
     run("upgrade", FIRST, a, SECOND, b, "--out", proof)
     assert "ReplacementFor true true" in proof.read_text()
     print("Batch CLI bound both sources, ABIs and deployments to one layout migration.")
@@ -83,10 +83,13 @@ if __name__ == "__main__":
     mode.add_argument("--linked", action="store_true", help="build both CLI packages and prove the upgrade")
     mode.add_argument("--packages", nargs=2, type=Path, metavar=("FIRST", "SECOND"),
                       help="check the upgrade from two already built Treasury packages")
+    parser.add_argument("--out", type=Path, help="keep the joint Lean proof on success")
     args = parser.parse_args()
+    if args.out is not None and not (args.linked or args.packages):
+        parser.error("--out requires either --linked or --packages")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         if args.linked or args.packages:
-            cli(Path(tmp), args.packages)
+            cli(Path(tmp), args.packages, args.out.resolve() if args.out else None)
         else:
             controls(Path(tmp))
