@@ -18,16 +18,6 @@ theorem expand_eq {xs : List Nat} {n : Nat} (h : xs.length = n) : expand n xs = 
   | nil => rfl
   | cons x xs ih => simp [expand,ih]
 
-theorem succeed {σ : Type} {p : Plan} {r : World.Execution.Creation.Request} {args : List Nat}
-    {encode : σ → List Nat} {inv : σ → Prop} {a : σ} {n : Nat}
-    (bound : (p.slot :: p.writes.map Binding.key).all (· < n) = true)
-    (slots : (List.range n).map (state p r args).current = encode a)
-    (lim : ∀ x ∈ encode a, x < modulus) (good : inv a) :
-    ∃ b, Flow.done a = Flow.done b ∧ Exact (encode b) (state p r args) ∧
-        (state p r args).Valid ∧ inv b :=
-  let h := exactOf bound slots
-  ⟨a,rfl,h,h.valid lim,good⟩
-
 theorem empty_clean : clean [] [] = true := rfl
 
 theorem byResult {σ : Type} {p : Plan} {ctor : DSL.Fixed.Constructor σ}
@@ -83,11 +73,23 @@ elab "abstract_duration" : tactic => withMainContext do
      rw [eqn]
      clear eqn)))
 
-macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident ", " width:num
+/-- Infer the checked prefix from the *result* of the DSL action. In particular
+    the generator cannot give an artificially short prefix to hide a write. -/
+theorem succeedEncoded {σ : Type} {p : Plan} {r : World.Execution.Creation.Request} {args : List Nat}
+    {encode : σ → List Nat} {inv : σ → Prop} {a : σ}
+    (bound : p.keys.all (· < (encode a).length) = true)
+    (slots : (List.range (encode a).length).map (state p r args).current = encode a)
+    (lim : ∀ x ∈ encode a, x < modulus) (good : inv a) :
+    ∃ b, Flow.done a = Flow.done b ∧ Exact (encode b) (state p r args) ∧
+        (state p r args).Valid ∧ inv b :=
+  let h := exactOf bound slots
+  ⟨a,rfl,h,h.valid lim,good⟩
+
+macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
     " with " "[" rules:ident,* "]" : tactic =>
   `(tactic| (
     unfold $ctor:ident
-    abstract_duration
+    try abstract_duration
     dsimp only [retime, $plan:ident]
     apply byResult
     intro r args out e
@@ -104,24 +106,45 @@ macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident ", " wid
     simp only [clean_cons, empty_clean, DSL.Ty.fits, Nonzero.clean,
       Bool.and_eq_true, decide_eq_true_eq, List.all_cons, List.all_nil, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some, bne_iff_ne, and_true]
-    simp only [Bind.bind, Pure.pure, guardBind, bindIf, liftIf, Normalize.liftSome, Normalize.liftNone,
+    try simp only [Bind.bind, Pure.pure, guardBind, bindIf, liftIf, Normalize.liftSome, Normalize.liftNone,
       Normalize.done, Normalize.failed, nested, and_assoc, true_and, and_true, ↓reduceIte] at e
-    try simp only [and_assoc, true_and, and_true]
+    try simp only [and_assoc, true_and, and_true, Nat.add_zero, Fin.isLt, ↓reduceIte] at e ⊢
     have senderBound := r.sender.isLt
-    split
-    · rename_i ok
-      rw [ite_eq_left ok] at e
-      rw [← e]
-      apply succeed (n := $width)
+    try split
+    all_goals try
+      rename_i test
+      first | rw [ite_eq_left test] at e | (rw [ite_eq_right test] at e; exact e.symm)
+    · rw [← e]
+      apply succeedEncoded
       · rfl
       · rfl
       · simp only [$slots:ident, $[$rules:ident],*, List.forall_mem_cons, List.not_mem_nil,
             false_implies, forall_const, and_true, Bool.false_eq_true, ↓reduceIte, modulus]
         repeat' first | apply And.intro | assumption | omega
       · try simp only [$[$rules:ident],*]
-        repeat' first | apply And.intro | assumption | exact True.intro | omega
-    · rename_i deny
-      rw [ite_eq_right deny] at e
-      exact e.symm))
+        repeat' first | apply And.intro | assumption | exact True.intro | omega))
+
+/- Read the proposed plan and the source declarations from the goal.
+    The invariant is included among the simplification rules automatically. -/
+open Lean Elab Tactic in
+elab "verify_constructor" cached:(" using " ident)? " with " "[" rules:ident,* "]" : tactic =>
+  withMainContext do
+    let goal ← instantiateMVars (← getMainTarget)
+    unless goal.isAppOfArity ``Verified 7 do throwError "expected Timed.Verified"
+    let args := goal.getAppArgs
+    let decl (i : Nat) : TacticM Ident := do
+      let some name := args[i]!.constName? | throwError "expected a named declaration in {args[i]!}"
+      pure (mkIdent (Name.append `_root_ name))
+    let plan ← decl 3
+    let ctor ← decl 4
+    let slots ← decl 5
+    let inv ← decl 6
+    if let some h := cached then
+      let proof : Ident := ⟨h.raw[1]⟩
+      evalTactic (← `(tactic| refine ⟨($proof:ident).1, ($proof:ident).2, by decide +kernel, ?_⟩))
+    else
+      evalTactic (← `(tactic| refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩))
+    let simpRules := #[inv] ++ rules.getElems
+    evalTactic (← `(tactic| replay_constructor $plan:ident, $ctor:ident, $slots:ident with [$simpRules:ident,*]))
 
 end FormalEVM.IR.Auto.Batch.Timed

@@ -1,4 +1,4 @@
-"""Untrusted routing and getter hints from named Fixed DSL declarations."""
+"""Untrusted routing, constructor and getter hints from named Fixed DSL declarations."""
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -7,6 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "scripts/FixedCatalogue.lean"
+CONSTRUCTOR = ROOT / "scripts/FixedConstructor.lean"
 GETTERS = ROOT / "scripts/FixedGetters.lean"
 
 
@@ -36,13 +37,25 @@ def _lake(*args, source=None):
     return result.stdout
 
 
-def _evaluate(module, declaration, driver, action, *dependencies):
-    for name in (module, declaration):
+def validate_names(*names):
+    for name in names:
         if not all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part) for part in name.split(".")):
             raise ValueError(f"expected a Lean declaration name, got {name!r}")
+
+
+def _evaluate(module, declaration, driver, action, *dependencies):
+    validate_names(module, declaration)
     _lake("build", module, *dependencies)
     source = f"import {module}\n{driver.read_text()}\n#eval {action} {declaration}\n"
     return json.loads(_lake("env", "lean", "--stdin", source=source))
+
+
+def infer_constructor(module, ctor, encode):
+    """Propose writes and width. The certificate rechecks both on symbolic inputs."""
+    validate_names(ctor)
+    data = _evaluate(module, encode, CONSTRUCTOR, f"FormalEVM.IR.Auto.Batch.Timed.printPlan {ctor}",
+                     "FormalEVM.IR.Auto.Batch.Infer")
+    return data.pop("width"), data
 
 
 def load(module, interface):

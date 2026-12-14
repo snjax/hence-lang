@@ -24,7 +24,7 @@ private def order : Binding → Binding → Bool
   | _,⟨_,.arg _⟩ => false
   | _,_ => true
 
-def propose {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Option Plan := do
+def infer {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Option (Plan × Nat) := do
   let types ← (ctor.inputs.flatMap Field.layout).mapM fieldType
   let ids := List.range types.length
   let inputs := fun n : Nat => ids.map (fun i => n + 10 + i)
@@ -48,7 +48,10 @@ def propose {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Opt
     else if left ≥ 1000 && right == left + 8000 && deadline.isNone then
       deadline := some (slot,left-1000)
     else return ← none
-  let (slot,delay) ← deadline
-  return ⟨types,nonzero,delay,slot,writes.toList.mergeSort order⟩
+  let (slot,delay) := deadline.getD (0,0)
+  return (⟨types,nonzero,delay,slot,writes.toList.mergeSort order,deadline.isSome⟩,x.length)
+
+def propose {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Option Plan :=
+  (infer ctor encode).map Prod.fst
 
 end FormalEVM.IR.Auto.Batch.Timed

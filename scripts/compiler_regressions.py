@@ -52,7 +52,7 @@ def init : EVM.Bytes := {list(init)}
 -- Check the supplied plan independently of the Python renderer.
 example : creationPlan =
     ⟨[.uint, .address, .address], [0,2], 86400, 5,
-      [⟨2,.arg 0⟩, ⟨3,.arg 0⟩, ⟨1,.arg 1⟩, ⟨0,.caller⟩, ⟨6,.lit 42⟩]⟩ := rfl
+      [⟨2,.arg 0⟩, ⟨3,.arg 0⟩, ⟨1,.arg 1⟩, ⟨0,.caller⟩, ⟨6,.lit 42⟩],true⟩ := rfl
 """
     if infer:
         source += """
@@ -67,8 +67,7 @@ def exampleCtor : Constructor (List Nat) :=
 def encode (xs : List Nat) := xs
 def inv (_ : List Nat) := True
 theorem certified : Timed.Verified init runtime creationPlan exampleCtor encode inv := by
-  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩
-  replay_constructor creationPlan, exampleCtor, encode, 7 with [inv]
+  verify_constructor with []
 
 -- Executable inference is a separate proposal, never a proof premise.
 #guard (Timed.propose exampleCtor id).map (Timed.checked init runtime) == some true

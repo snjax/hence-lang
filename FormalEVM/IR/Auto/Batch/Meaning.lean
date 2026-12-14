@@ -22,7 +22,7 @@ theorem Exact.fits {a : σ} {s : Storage.State} (h : Exact (encode a) s) :
 /-- Check a finite list of equalities by symbolic reduction. Prove once
     that keys beyond that list are untouched even for arbitrary arguments. -/
 theorem exactOf {ws : List Nat} {n : Nat}
-    (bound : (p.slot :: p.writes.map Binding.key).all (· < n) = true)
+    (bound : p.keys.all (· < n) = true)
     (slots : (List.range n).map (state p r args).current = ws) :
     Exact ws (state p r args) := by
   subst ws
@@ -32,9 +32,14 @@ theorem exactOf {ws : List Nat} {n : Nat}
   · rw [List.getElem?_map,List.getElem?_eq_getElem (by simpa using inside),
         List.getElem_range]; rfl
   · rw [List.getElem?_eq_none (by simpa using Nat.le_of_not_gt inside)]
-    simp only [List.all_eq_true,List.forall_mem_cons,decide_eq_true_eq] at bound
+    cases ht : p.timed
+    · simp only [Plan.keys,ht,Bool.false_eq_true,↓reduceIte,List.all_eq_true,decide_eq_true_eq] at bound
+      have fresh : k ∉ p.writes.map Binding.key := fun h => inside (bound k h)
+      simp only [state,stamp,ht,Bool.false_eq_true,↓reduceIte,untouched fresh]
+      rfl
+    simp only [Plan.keys,ht,↓reduceIte,List.all_eq_true,List.forall_mem_cons,decide_eq_true_eq] at bound
     have fresh : k ∉ p.writes.map Binding.key := fun h => inside (bound.2 k h)
-    unfold state stamp
+    simp only [state,stamp,ht,↓reduceIte]
     rw [untouched fresh,Storage.State.store_other _ _ (by omega)]
     rfl
 
@@ -113,7 +118,7 @@ theorem Exact.valid {ws : List Nat} {s : Storage.State} (h : Exact ws s)
 def required (c rt : Bytes) (p : Plan) (args : List Nat) (r : Request) :=
   let abi := 29 + loadFee (rt.length + 32*p.types.length) + checks p.types args
   intrinsic (c ++ Batch.encode args) r +
-    (abi + Nonzero.checks p.nonzero args + 2 + writeFee p r args) + Deployment.deposit rt
+    (abi + Nonzero.checks p.nonzero args + p.clockFee + writeFee p r args) + Deployment.deposit rt
 
 theorem Verified.progress (v : Verified c rt p ctor encode inv)
     {a : σ} (len : args.length = p.types.length) (ok : invoke ctor r args = .done a)

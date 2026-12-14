@@ -1,7 +1,5 @@
 """Untrusted candidate for DSL.ThreePool, targeting Cancun."""
 from functools import lru_cache
-import json
-import subprocess
 
 if __package__:
     from . import bucket, constructor, fixed, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
@@ -58,11 +56,9 @@ def call(name, site, *args):
 @lru_cache(maxsize=1)
 def creation_plan():
     """Obtain hints from the source constructor and storage projection."""
-    root = bucket.ROOT
-    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Batch.Infer", "FormalEVM.ThreePool.Storage"],
-                   cwd=root, stdout=subprocess.DEVNULL, check=True)
-    return json.loads(subprocess.check_output(
-        ["lake", "env", "lean", "--run", "scripts/InferThreePool.lean"], cwd=root))
+    _, plan = fixed.infer_constructor("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.init",
+                                      "FormalEVM.ThreePool.storage")
+    return plan
 
 
 def creation(code):
