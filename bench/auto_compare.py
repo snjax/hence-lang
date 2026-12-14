@@ -192,9 +192,10 @@ def measure(rpc, init, rt, layout, derived, state, tags, cases):
                   for k, i in layout.items()}
         decoded = {k: decode(tree, stored) for k, tree in derived.items()}
         assert stored | decoded == values, (stored, decoded, values)
-        view = {"to": address, "data": "0x"+tags["available"].hex()}
-        reads = [("eth_call", [view, "latest"], raw(available(values))),
-                  ("eth_getBalance", [address, "latest"], "0x0")]
+        reads = [("eth_getBalance", [address, "latest"], "0x0")]
+        if "available" in tags:
+            view = {"to": address, "data": "0x"+tags["available"].hex()}
+            reads.append(("eth_call", [view, "latest"], raw(available(values))))
         rpc.check(reads, "committed storage, view and balance")
 
     check(state)

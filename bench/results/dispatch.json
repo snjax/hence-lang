@@ -1,0 +1,467 @@
+{
+  "anvil": "1.4.4+05794498",
+  "hardfork": "Cancun",
+  "Product": {
+    "default": "local",
+    "source_sha256": "6706a942ef6007668786aa4cede9ca329d19f9d6c51e9161e8092cb31c72c702",
+    "initial": {
+      "x": 1000000,
+      "y": 5000000
+    },
+    "slots": {
+      "x": 0,
+      "y": 1
+    },
+    "derived": {},
+    "cases": {
+      "first": {
+        "input": "0xe4849b3200000000000000000000000000000000000000000000000000000000000004b0",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000001756",
+        "static": "staticViolation",
+        "state": {
+          "x": 1001200,
+          "y": 4994026
+        }
+      },
+      "again": {
+        "input": "0xe4849b3200000000000000000000000000000000000000000000000000000000000002bcff",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000d96",
+        "static": "staticViolation",
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "zero": {
+        "input": "0xe4849b320000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "static": "staticViolation",
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "max": {
+        "input": "0xe4849b32ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "short": {
+        "input": "0xe4849b3200000000000000000000000000000000000000000000000000000000000004",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "value": {
+        "input": "0xe4849b3200000000000000000000000000000000000000000000000000000000000004b0",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "unknown": {
+        "input": "0xe5849b3200000000000000000000000000000000000000000000000000000000000004b0",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "noSelector": {
+        "input": "0x",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "x": 1001900,
+          "y": 4990548
+        }
+      },
+      "afterFailures": {
+        "input": "0xe4849b3200000000000000000000000000000000000000000000000000000000000004b0",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000001740",
+        "static": "staticViolation",
+        "state": {
+          "x": 1003100,
+          "y": 4984596
+        }
+      }
+    },
+    "measurements": {
+      "local": {
+        "init_bytes": 113,
+        "runtime_bytes": 87,
+        "init_sha256": "f98ca82f94e3aff2cf88efeeaa33b8438a3e069778002132831e36d52133465f",
+        "runtime_sha256": "86a33162c0fb4480a83645dab621e1a79d394fd3972826f20cd64a0425f49060",
+        "deploy_value": 54836,
+        "deploy": 116476,
+        "gas": {
+          "first": 31380,
+          "again": 31396,
+          "zero": 25756,
+          "max": 23763,
+          "short": 21251,
+          "value": 21267,
+          "unknown": 21267,
+          "noSelector": 21051,
+          "afterFailures": 31380
+        }
+      },
+      "fused": {
+        "init_bytes": 114,
+        "runtime_bytes": 88,
+        "init_sha256": "82869d1ed57e3d831b35ec3c071ad322bae5ab9438c63b1c756992054fe1152f",
+        "runtime_sha256": "c05b36084857ca8179477b2ba636653be6c54a5f14cb40b7c032429b3aaef9ef",
+        "deploy_value": 54852,
+        "deploy": 116692,
+        "gas": {
+          "first": 31385,
+          "again": 31401,
+          "zero": 25761,
+          "max": 23768,
+          "short": 21256,
+          "value": 21272,
+          "unknown": 21272,
+          "noSelector": 21056,
+          "afterFailures": 31385
+        }
+      }
+    }
+  },
+  "Allocation": {
+    "default": "fused",
+    "source_sha256": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
+    "initial": {
+      "free": 10000,
+      "reserved": 0,
+      "fees": 0
+    },
+    "slots": {
+      "free": 0,
+      "reserved": 1
+    },
+    "derived": {
+      "fees": [
+        "sub",
+        [
+          "lit",
+          10000
+        ],
+        [
+          "add",
+          [
+            "scalar",
+            "free"
+          ],
+          [
+            "scalar",
+            "reserved"
+          ]
+        ]
+      ]
+    },
+    "cases": {
+      "initial": {
+        "input": "0x48a0d754",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+        "static": "return",
+        "state": {
+          "free": 10000,
+          "reserved": 0,
+          "fees": 0
+        }
+      },
+      "first": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000004b0000000000000000000000000000000000000000000000000000000000000001e",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8770,
+          "reserved": 1200,
+          "fees": 30
+        }
+      },
+      "again": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000002bc0000000000000000000000000000000000000000000000000000000000000003",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8067,
+          "reserved": 1900,
+          "fees": 33
+        }
+      },
+      "zero": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8067,
+          "reserved": 1900,
+          "fees": 33
+        }
+      },
+      "feeOnly": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001ff00",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "maxAmount": {
+        "input": "0x172cfa4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "maxFee": {
+        "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "excessFee": {
+        "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000001f820000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "all": {
+        "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000001f810000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "empty": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "final": {
+        "input": "0x48a0d754dead",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "static": "return",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "allocate.short": {
+        "input": "0x172cfa4c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "allocate.value": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "allocate.unknown": {
+        "input": "0x172cfa4d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "available.short": {
+        "input": "0x48a0d7",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "available.value": {
+        "input": "0x48a0d754",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "available.unknown": {
+        "input": "0x48a0d755",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "noSelector": {
+        "input": "0x",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      }
+    },
+    "measurements": {
+      "local": {
+        "init_bytes": 97,
+        "runtime_bytes": 79,
+        "init_sha256": "05c2d7a279dc81873e459c1ae16c9b7f38b5f6072f0a72c5f5dd93709cc38ce1",
+        "runtime_sha256": "d43d838afb646f01787d5af16bb0c6bd8df4662b551fad682e4f60c7ed9d660f",
+        "deploy_value": 54580,
+        "deploy": 92514,
+        "gas": {
+          "initial": 23235,
+          "first": 48590,
+          "again": 31490,
+          "zero": 25854,
+          "feeOnly": 28686,
+          "maxAmount": 23941,
+          "maxFee": 23941,
+          "excessFee": 23581,
+          "all": 26690,
+          "empty": 23557,
+          "final": 23267,
+          "allocate.short": 21381,
+          "allocate.value": 21385,
+          "allocate.unknown": 21382,
+          "available.short": 21110,
+          "available.value": 21126,
+          "available.unknown": 21126,
+          "noSelector": 21062
+        }
+      },
+      "fused": {
+        "init_bytes": 96,
+        "runtime_bytes": 78,
+        "init_sha256": "040084eb7cff55462238b7b30010c8cbd2626a2912c21e8d27797ee4809d5f59",
+        "runtime_sha256": "42dae716e0da134911af1e614b2118b236753d10d5969c878f53b12a9d685444",
+        "deploy_value": 54562,
+        "deploy": 92296,
+        "gas": {
+          "initial": 23240,
+          "first": 48595,
+          "again": 31495,
+          "zero": 25859,
+          "feeOnly": 28691,
+          "maxAmount": 23946,
+          "maxFee": 23946,
+          "excessFee": 23586,
+          "all": 26695,
+          "empty": 23562,
+          "final": 23272,
+          "allocate.short": 21386,
+          "allocate.value": 21387,
+          "allocate.unknown": 21387,
+          "available.short": 21115,
+          "available.value": 21131,
+          "available.unknown": 21131,
+          "noSelector": 21067
+        }
+      }
+    }
+  }
+}
