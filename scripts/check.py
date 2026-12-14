@@ -193,6 +193,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Account.Package.history", "Proof.Account.Timeline.committed", "Proof.Account.Timeline.outside",
     "Proof.Account.Package.proofs", "Proof.Account.Audit.sum", "Proof.Account.Audit.error",
     "Proof.Account.Timeline.outputs", "Proof.Account.Audit.meanOutputs", "Proof.Account.certify",
+    "Proof.Account.Early.run", "Proof.Account.Early.certify",
     "Proof.Account.Deferred.certify", "Proof.Account.Package.exits", "Proof.Account.dispatch",
     "DSL.Account.Shape.writable", "DSL.Account.Shape.read_iff", "DSL.Account.Shape.transferWrite",
     "DSL.Account.Committed.transport", "DSL.Account.Committed.append",
@@ -654,6 +655,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")
     run(sys.executable, "-B", "scripts/test_audit_output.py")
+    run(sys.executable, "-B", "scripts/test_account_gate.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")
