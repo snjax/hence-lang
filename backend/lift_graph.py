@@ -79,13 +79,13 @@ class Graph:
                 if name in ("next", "go", "clock", "store", "xor", "dup", "swap"):
                     inst = "." + " ".join(map(str, (name,) + args))
                     name, args = "op", (f"({inst})" if args else inst,)
-                elif profile == "Remote" and name == "kernel":
+                elif name == "kernel":
                     args = args[:2]
-                elif profile == "Remote" and name == "calc":
+                elif name == "calc":
                     args = ("." + args[0], args[1])
-                elif name == "move" and profile == "Remote.Sequence":
+                elif name in ("move", "reason", "log") and profile == "Remote.Sequence":
                     pass
-                elif name in ("reply", "mload", "mul", "shl") and profile == "Remote":
+                elif name in ("mload", "mstore", "mul", "shl") or (name == "reply" and profile == "Remote"):
                     pass
                 elif name not in ("branch", "word", "invoke", "self", "done", "revert"):
                     raise ValueError(f"unsupported {profile} step {name} at pc {op.pc}")
@@ -147,6 +147,13 @@ def lift(code, start, *, kernels=None, effects=False, arithmetic=True, fuel=4096
         op, nxt = code[pc], pc + 1
         if not effects and op == 0xf3 and stack[-2:] == (32, 0):
             return "reply", (), ()
+        if effects and op == 0xfd:
+            require(2)
+            return "reason", (), ()
+        if effects and 0xa0 <= op <= 0xa4:
+            k = op - 0xa0
+            require(k + 2)
+            return "log", (k,), ((nxt, stack[:-2-k]),)
         if op == 0x5a:
             if effects and code.startswith(b"\x5a\xf1", pc):
                 ack = lift_ack.recover(code, pc, stack)
@@ -177,9 +184,13 @@ def lift(code, start, *, kernels=None, effects=False, arithmetic=True, fuel=4096
         elif op == 0x52:
             require(2)
             off = stack[-1]
-            if off is None or off % 32:
+            if off is None:
+                kind, args = "mstore", ()
+            elif off % 32:
                 raise ValueError(f"expected aligned MSTORE at pc {pc}")
-            kind, args, out = "word", (off // 32,), stack[:-2]
+            else:
+                kind, args = "word", (off // 32,)
+            out = stack[:-2]
         elif op == 0x51:
             require(1)
             kind, args, out = "mload", (), stack[:-1] + (None,)
