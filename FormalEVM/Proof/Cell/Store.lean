@@ -12,7 +12,7 @@ def writeResult (s : Storage.State) (e : Storage.Env) (prefixCost result gas : N
   if e.static || decide (gas < prefixCost + max 2301 (fee + 13)) then (.exception,s)
   else (.done false (write 32 result) (gas - (prefixCost + fee + 13)),s.store e 0 result)
 
-private theorem warmStore (s : Storage.State) (e : Storage.Env) (result : Nat) :
+theorem warmStore (s : Storage.State) (e : Storage.Env) (result : Nat) :
     (s.touch 0).store e 0 result = s.store e 0 result := by
   have warm : (s.touch 0).touch 0 = s.touch 0 := by
     simp [Storage.State.touch]
