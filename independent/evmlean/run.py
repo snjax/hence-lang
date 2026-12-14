@@ -1,5 +1,7 @@
 """Build the optional, pinned EVMLean bridge without touching the root lakefile."""
 
+import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from prove import proofs
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 EXTERNAL = ROOT / ".work/evmlean"
@@ -16,9 +20,10 @@ REVISION = "771bd5bfa1043f8bfec69bba2f6f4c71e12fdcc0"
 REPOSITORY = "https://github.com/lefterislazar/EVMLean.git"
 LOCAL = ["FormalEVM/EVM/" + name for name in ("Bytes", "Machine", "Replay", "Path", "Wide")]
 LOCAL.append("FormalEVM/Stable/Code")
-BRIDGE = ["Word", "Frame", "Step", "Block", "Stable"]
+BRIDGE = ["Word", "Frame", "Step", "Block", "Stable", "Encoding", "Pure", "Inputs",
+          "Branches", "Output", "Copy", "Table", "Transport"]
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
-ROOTS = {"aligned", "Block.path", "Block.transfer", "stableProduct"}
+ROOTS = {"aligned", "Block.path", "Block.transfer", "stableProduct", "Pure.Equivalent.certifies"}
 ENV = dict(os.environ)
 ENV.pop("LEAN_PATH", None)
 ENV.setdefault("LEAN_NUM_THREADS", "2")
@@ -59,7 +64,7 @@ def prepare():
     return [str((EXTERNAL / p).resolve()) for p in paths.split(os.pathsep)]
 
 
-def check_report(text):
+def check_report(text, expected):
     print(text, flush=True)
     seen = set()
     for name, ax in re.findall(r"'FormalEVM\.Bridge\.([\w.]+)' depends on axioms: \[([^\]]*)\]", text):
@@ -67,33 +72,116 @@ def check_report(text):
         extra = set(ax.split(", ")) - ALLOWED
         if extra:
             raise SystemExit(f"unexpected axioms for {name}: {extra}")
-    if seen != ROOTS:
+    if seen != expected:
         raise SystemExit(f"unexpected roots {seen}")
 
 
-def verify(path, paths):
+def inputs(dirs, packages):
+    if not dirs and not packages:
+        fixtures = json.loads((HERE / "examples.json").read_text())
+        for name, pair in fixtures.items():
+            yield name, {key: bytes.fromhex(value) for key, value in pair.items()}, None
+    for path in [*dirs, *packages]:
+        pair = {key: bytes.fromhex((path / (key + ".hex")).read_text())
+                for key in ("runtime", "creation")}
+        name, spec = path.name, None
+        if path in packages:
+            spec = (path / "Certificate.lean").read_text()
+            m = re.search(r"^theorem certified : (?:Binary|Certified) Examples\.([A-Z]\w*) ",
+                          spec, re.M)
+            if not m:
+                raise SystemExit(f"expected Binary or LibraryABI certificate in {path}")
+            name = m.group(1)
+        yield name, pair, spec
+
+
+def link(name, spec):
+    cert = f"FormalEVM.Certificates.{name}"
+    if "theorem certified : Binary " in spec:
+        kind, args, proof = "Single", "", ""
+    else:
+        m = re.search(r"run init i gas = \(boot rt (\d+) i\).settle gas", spec)
+        if not m:
+            raise SystemExit(f"missing constructor invoice for {name}")
+        kind, args, proof = "Multiple", " " + m.group(1), f" {cert}.creation"
+    return kind, f"""import {kind}
+import DSL{name}
+import Bytes{name}
+namespace FormalEVM.Bridge.Pure.{name}
+
+theorem linked : {kind} {cert}.certified{args} :=
+  {kind.lower()} {cert}.certified{proof} Constructor.runtime runtime
+
+end FormalEVM.Bridge.Pure.{name}
+"""
+
+
+def verify(path, paths, dirs, packages):
     toolchain = (EXTERNAL / "lean-toolchain").read_text().strip()
     lean = ["lean", "+" + toolchain]
     env = {**ENV, "LEAN_PATH": os.pathsep.join([str(path), *paths])}
-    for module in [*LOCAL, *BRIDGE, "Audit"]:
+
+    built = set()
+
+    def build(module, text):
+        if module in built:
+            return
+        for parent in re.findall(r"^import (FormalEVM\.[\w.]+)", text, re.M):
+            if parent not in built:
+                build(parent, (ROOT / (parent.replace(".", "/") + ".lean")).read_text())
+        built.add(module)
         print(f"Checking {module}", flush=True)
-        source = Path(module + ".lean")
-        origin = (ROOT if module in LOCAL else HERE) / source
+        source = Path(module.replace(".", "/") + ".lean")
         (path / source).parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(origin, path / source)
-        log = run(*lean, "-s", "65536", "-DElab.async=false", "-o", module + ".olean",
-                  source, cwd=path, capture=(module == "Audit"), env=env)
-        if module == "Audit":
-            check_report(log)
+        (path / source).write_text(text)
+        return run(*lean, "-s", "65536", "-DElab.async=false", "-o",
+                   source.with_suffix(".olean"), source, cwd=path,
+                   capture=(module == "Audit"), env=env)
+
+    for module in [*LOCAL, *BRIDGE]:
+        origin = ROOT if module in LOCAL else HERE
+        build(module.replace("/", "."), (origin / (module + ".lean")).read_text())
+    roots = set(ROOTS)
+    generated = []
+    for name, pair, spec in inputs(dirs, packages):
+        module = "Bytes" + name
+        if module in generated:
+            raise SystemExit(f"duplicate name {name}")
+        for key, data in pair.items():
+            print(f"{name} {key} ({len(data)} bytes) sha256 {hashlib.sha256(data).hexdigest()}",
+                  flush=True)
+        build(module, proofs(name, **pair))
+        generated.append(module)
+        roots.add(f"Pure.{name}.runtime")
+        if "creation" in pair:
+            roots.add(f"Pure.{name}.Constructor.runtime")
+        if spec is not None:
+            kind, linked = link(name, spec)
+            if kind not in generated:
+                build(kind, (HERE / (kind + ".lean")).read_text())
+                generated.append(kind)
+            build("DSL" + name, spec)
+            build("Linked" + name, linked)
+            generated.extend(["DSL" + name, "Linked" + name])
+            roots.add(f"Pure.{name}.linked")
+    audit = "".join(f"import {m}\n" for m in generated) + (HERE / "Audit.lean").read_text()
+    audit += "".join(f"#print axioms FormalEVM.Bridge.{r}\n" for r in sorted(roots - ROOTS))
+    check_report(build("Audit", audit), roots)
     checker = Path(run(*lean, "--print-prefix", cwd=path, capture=True)) / "bin/leanchecker"
     # Keep imports in one process per module. Concurrent olean replays of
     # these large imports can crash the 4.36.0 checker on some systems.
-    for module in BRIDGE:
+    for module in [*BRIDGE, *generated]:
         run(checker, "-v", module, cwd=path, env={**env, "LEAN_NUM_THREADS": "1"})
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bytes", type=Path, action="append", default=[],
+                        help="directory with runtime.hex and creation.hex (repeatable)")
+    parser.add_argument("--package", type=Path, action="append", default=[],
+                        help="verify byte pair against Certificate.lean (repeatable)")
+    args = parser.parse_args()
     run(sys.executable, "-B", HERE / "inventory.py", cwd=ROOT)
     deps = prepare()
     with tempfile.TemporaryDirectory(dir=ROOT / ".work", prefix="evmlean-check-") as tmp:
-        verify(Path(tmp), deps)
+        verify(Path(tmp), deps, args.bytes, args.package)

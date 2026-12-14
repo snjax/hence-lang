@@ -57,7 +57,7 @@ class Proof:
                 if index[1] >= 256:
                     raise ValueError("index mask exceeds 8 bits")
                 return "hit", lambda n: n
-            operations = {1: int.__add__, 2: int.__mul__, 0x17: int.__or__,
+            operations = {1: int.__add__, 2: int.__mul__, 3: int.__sub__, 0x17: int.__or__,
                           0x1B: lambda a, b: b << a if a < 256 else 0}
             if op not in operations:
                 raise ValueError(f"unsupported arithmetic {op:#x} in jump table")
@@ -191,9 +191,11 @@ class Proof:
             state = f"⟨{pc},[{','.join(stack)}],{memory}⟩"
             emit(f"refine proceed (fee:={fee}) (b:={state}) rfl (by simp) ({rule}) ?_")
 
-    def render(self, name):
+    def render(self, name, constructor=False):
         if not re.fullmatch("[A-Z][a-zA-Z0-9_]*", name):
             raise ValueError(f"invalid library name {name}")
+        if constructor:
+            name += ".Constructor"
         self.visit()
         targets = "\n".join(f"private theorem target{n} : Destination rt {n} := "
                             "by constructor <;> decide +kernel" for n in sorted(self.targets))
@@ -210,11 +212,10 @@ class Proof:
             targets += "\n".join(f"private theorem target{n} : Destination rt {n} := "
                                  "⟨by decide +kernel,by rw [table]; decide +kernel⟩"
                                  for n in sorted(self.targets))
-        return f"""-- Untrusted producer: independent/evmlean/prove.py
-import Inputs
-import Copy
-import Table
-namespace FormalEVM.Bridge.Pure.{name}
+        imports = "" if constructor else (
+            "-- Untrusted producer: independent/evmlean/prove.py\n"
+            "import Inputs\nimport Copy\nimport Table\n")
+        return f"""{imports}namespace FormalEVM.Bridge.Pure.{name}
 open FormalEVM.EVM
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 16000
@@ -232,9 +233,19 @@ end FormalEVM.Bridge.Pure.{name}
 """
 
 
+def proofs(name, runtime, creation=None):
+    """Generate separately delimited constructors to keep private names local."""
+    module = Proof(runtime).render(name)
+    if creation is not None:
+        module += "\n" + Proof(creation).render(name, constructor=True)
+    return module
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("name")
     cli.add_argument("runtime", type=Path)
+    cli.add_argument("--creation", type=Path)
     args = cli.parse_args()
-    print(Proof(bytes.fromhex(args.runtime.read_text())).render(args.name), end="")
+    print(proofs(args.name, bytes.fromhex(args.runtime.read_text()),
+                 bytes.fromhex(args.creation.read_text()) if args.creation else None), end="")
