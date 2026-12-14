@@ -21,6 +21,19 @@ def intent(method, address):
         raise ValueError("Expected a nonzero, non-precompile 20-byte address")
 
 
+def derive(sender, nonce):
+    if not re.fullmatch(r"0x[0-9a-fA-F]{40}", sender) or int(sender,16) <= 10:
+        raise ValueError("Expected a 20-byte sender outside the precompiles")
+    if not 0 <= nonce <= (1 << 64) - 4:
+        raise ValueError("Not enough nonces for three creations")
+    output = formula.lean("--run", "scripts/ComputeCreate.lean", str(int(sender,16)), str(nonce))
+    addresses = [f"0x{int(n):040x}" for n in output.splitlines()]
+    if len(addresses) != 3:
+        raise ValueError("Expected three CREATE addresses")
+    return dict(sender=sender.lower(), nonce=nonce,
+                library=addresses[0], inline=addresses[1], static=addresses[2])
+
+
 def model(name, index):
     return f"""namespace FormalEVM.Examples
 def {name}Client : DSL.Contract :=
@@ -115,7 +128,7 @@ end FormalEVM.Certificates.{name}Remote
             "meter.json":json.dumps(report, indent=2, sort_keys=True)+"\n"}
 
 
-def obligation(source, method, address, files):
+def obligation(source, method, address, files, plan=None):
     """The client selection is supplied by the user, independent of compiler output."""
     intent(method, address)
     name = binary_source.name(source)
@@ -145,9 +158,30 @@ def obligation(source, method, address, files):
     def code(key):
         return list(bytes.fromhex(files[key+".hex"]))
 
-    return f"""import FormalEVM.Proof.LibraryPlacement
+    extra = ""
+    conclusion = "FormalEVM.Request.claim"
+    if plan is not None:
+        if address != plan["library"] or files.get("plan.json") != encode_plan(plan):
+            raise ValueError("Package does not match the requested CREATE sequence")
+        sites = f"⟨{address},{plan['inline']},{plan['static']}⟩"
+        extra = f""" ∧
+  Proof.LibraryClient.Program target "{method}" {sites} {plan["sender"]} {plan["nonce"]}
+    {code("library-creation")} {code("library-runtime")}
+    {code("inline-creation")} {code("inline-runtime")}
+    {code("static-creation")} {code("static-runtime")}
+    {rows["creationIntrinsic"]} {rows["deployment"]}
+    {local["creationIntrinsic"]} {local["deployment"]}
+    {remote["creationIntrinsic"]} {remote["deployment"]}
+    {data["selector"]} {local["successFrame"]} {local["revertFrame"]}
+    {row["successFrame"]} {row["revertFrame"]}"""
+        conclusion = f"""by
+  refine ⟨FormalEVM.Request.claim,FormalEVM.Proof.LibraryClient.Delivery.program
+    FormalEVM.Request.claim.2.2 FormalEVM.Certificates.{name}.certified ?_⟩
+  unfold FormalEVM.Proof.LibraryClient.Sites.derived FormalEVM.EVM.Create.Sequence
+  decide +kernel"""
+    return f"""import FormalEVM.Proof.LibraryCreate
 {library_goal}
-def Delivery : Prop :=
+def Claim : Prop :=
   Installed ∧
   (∀ j : World.Execution.State, j.warm ⟨{address},by decide⟩ = false →
     Proof.LibraryClient.linkedPrice j ⟨{address},by decide⟩
@@ -162,6 +196,8 @@ def Delivery : Prop :=
     {local["creationIntrinsic"]} {local["deployment"]}
     {remote["creationIntrinsic"]} {remote["deployment"]}
 
+def Delivery : Prop := Claim{extra}
+
 def client := Proof.LibraryClient.project target (target.methods[{index}]'(by decide +kernel))
 #eval IO.println ("ABI " ++ (DSL.abiJson client.abi).compress)
 end FormalEVM.Request
@@ -170,7 +206,7 @@ import Certificate
 
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
+theorem FormalEVM.Request.claim : FormalEVM.Request.Claim := by
   refine ⟨{library_term},?_,⟨FormalEVM.Certificates.{name}.row{index}, rfl, rfl, rfl, ?_,
     FormalEVM.Certificates.{name}Remote.localPrice,
     FormalEVM.Certificates.{name}Remote.price,
@@ -181,27 +217,33 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
     decide +kernel
   · decide +kernel
 
+theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := {conclusion}
+
 #print axioms FormalEVM.Request.delivered
 """
 
-def artifacts(files):
+def encode_plan(plan):
+    return json.dumps(plan,indent=2,sort_keys=True)+"\n"
+
+
+def artifacts(files, plan):
     rows = json.loads(files["library-meter.json"], object_pairs_hook=verify.unique)
-    return {"Certificate.lean", "abi.json", "meter.json", "library-meter.json",
+    return {*({"plan.json"} if plan else set()), "Certificate.lean", "abi.json", "meter.json", "library-meter.json",
             *(kind+"-"+role+".hex" for kind in ["library","inline","static"]
               for role in ["creation","runtime"]),
             *("library-inline-"+name+".hex" for name in verify.library_order(rows))}
 
 
-def read(root):
+def read(root, plan):
     if root.is_symlink() or any(p.is_symlink() or not p.is_file() for p in root.iterdir()):
         raise ValueError("Expected regular files")
     files = {p.name:p.read_bytes().decode("utf-8") for p in root.iterdir()}
-    if set(files) != artifacts(files):
+    if set(files) != artifacts(files, plan):
         raise ValueError("Unexpected files or incomplete placement")
     return files
 
 
-def controls(source, method, address, files, folder):
+def controls(source, method, address, files, folder, plan):
     cases = [(source, address, files), (source+"\n",address,files)]
     new = f"0x{int(address,16) ^ 16 if int(address,16)>31 else int(address,16)+1:040x}"
     info = json.loads(files["meter.json"])
@@ -227,7 +269,11 @@ def controls(source, method, address, files, folder):
         cases.append((source.replace("x / y","x + y"),address,files))
     blocks = ["import Request"]
     for j,(src,addr,data) in enumerate(cases):
-        spec = obligation(src,method,addr,data)[0]
+        request = plan
+        if plan is not None and addr != address:
+            request = {**plan,"library":addr}
+            data = {**data,"plan.json":encode_plan(request)}
+        spec = obligation(src,method,addr,data,request)[0]
         goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("def client :=")]
         ns = f"FormalEVM.Change{j}"
         goal = goal.replace("FormalEVM.Request",ns)
@@ -235,18 +281,31 @@ def controls(source, method, address, files, folder):
         assertion = f"example : Delivery := {proof}" if j == 0 else (
             f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
         blocks.append(f"{goal}\n{assertion}\nend {ns}\n")
+    if plan is not None:
+        for field in ["nonce", "inline", "static"]:
+            changed = {**plan,field:(plan[field]+1 if field == "nonce" else address)}
+            data = {**files,"plan.json":encode_plan(changed)}
+            spec = obligation(source,method,address,data,changed)[0]
+            ns = "FormalEVM.Alter"+field
+            goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("def client :=")]
+            blocks.append(goal.replace("FormalEVM.Request",ns) +
+                          f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n"
+                          f"  trivial\nend {ns}\n")
     path = folder / "Alterations.lean"
     path.write_text("\n".join(blocks))
     subprocess.run(["lean", "--trust=0", f"--root={folder}", path],
                    cwd=formula.ROOT, env=verify.environment(folder), check=True)
-    print(f"Lean rejected {len(cases)-1} altered placements")
+    print(f"Lean rejected {len(blocks)-2} altered placements")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--method", required=True)
-    parser.add_argument("--at", required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--at", help="address with a certified library already installed")
+    target.add_argument("--sender", help="derive and certify three CREATE addresses")
+    parser.add_argument("--nonce", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--controls", action="store_true")
     mode = parser.add_mutually_exclusive_group()
@@ -255,27 +314,32 @@ def main():
     args = parser.parse_args()
     root = args.output or formula.WORK / (args.source.stem+"-"+args.method)
     source = args.source.read_bytes().decode("utf-8")
-    address = args.at.lower()
-    intent(args.method, address)
-    subprocess.run(["lake","build","FormalEVM.Proof.LibraryPlacement","FormalEVM.Proof.LibraryFast",
+    if args.at and args.nonce is not None:
+        parser.error("--nonce requires --sender")
+    subprocess.run(["lake","build","FormalEVM.Proof.LibraryCreate","FormalEVM.Proof.LibraryFast",
                     "FormalEVM.Proof.Relocate","FormalEVM.Proof.Average","FormalEVM.Proof.Guarded",
                     "FormalEVM.DSL.Json","FormalEVM.DSL.BinarySource","FormalEVM.IR.Formula"],
                    cwd=formula.ROOT, check=True)
+    plan = derive(args.sender, args.nonce or 0) if args.sender else None
+    address = plan["library"] if plan else args.at.lower()
+    intent(args.method, address)
     formula.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=formula.WORK) as tmp:
         folder = Path(tmp)
         if args.verify:
-            files = read(root)
+            files = read(root, plan)
         else:
             files = package(source,args.method,address,folder)
-        goal = obligation(source,args.method,address,files)
+            if plan:
+                files["plan.json"] = encode_plan(plan)
+        goal = obligation(source,args.method,address,files,plan)
         abi = verify.replay(files,folder,*goal)
         if not args.verify:
             files["abi.json"] = abi
         if args.controls:
-            controls(source,args.method,address,files,folder)
+            controls(source,args.method,address,files,folder,plan)
         if args.check:
-            if read(root) != files:
+            if read(root, plan) != files:
                 raise ValueError("Changed artifacts")
         elif not args.verify:
             if root.is_symlink() or (root.exists() and any(

@@ -33,11 +33,13 @@ python3 bench/pool_math.py .work/PoolMath --check bench/results/pool_math/fast
 
 ```sh
 python3 scripts/place.py examples/libraries/PoolMath.fem --method ratio \
-  --at 0x5fbdb2315678afecb367f032d93f642f64180aa3 --output .work/Ratio --controls
+  --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 --output .work/Ratio --controls
 python3 scripts/place.py examples/libraries/PoolMath.fem --method ratio \
-  --at 0x5fbdb2315678afecb367f032d93f642f64180aa3 --output .work/Ratio --check
+  --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 --output .work/Ratio --check
 python3 bench/placement.py .work/Ratio --check bench/results/placement.tsv
 ```
+
+`--sender` и начальный `--nonce` (по умолчанию 0) дают `plan.json` с тремя последовательными адресами CREATE. Сначала развёртывается библиотека, затем встроенный и внешний клиенты. [Delivery.deploy](../../FormalEVM/Proof/LibraryCreate.lean) связывает адреса, байты создания и полученный код. [Ready.history](../../FormalEVM/Proof/LibraryHistory.lean) проверяет любую конечную последовательность вызовов этих трёх адресов, включая разные транзакции, ошибочные запросы и недостаточный газ. При этом содержимое постоянного хранилища сохраняется. Требуются свободные адреса, допустимые транзакции создания и достаточный газ для каждого развёртывания. Расчёт комиссий с отправителем и обновление его nonce относятся к окружению. Для уже установленной библиотеки замените `--sender` на `--at 0x5fbdb2315678afecb367f032d93f642f64180aa3` и укажите отдельный каталог вывода.
 
 `--check` воспроизводит пакет с нуля. Для локального сертификата `--verify` пропускает генерацию и запускает Lean с полученным файлом `Certificate.lean`. Эти режимы взаимоисключающие. Для чужого пакета используйте `--check`. Ключ `--controls` проверяет, что доказательство отвергает изменения исходника, адреса, байтов создания, исполняемого кода и цен.
 

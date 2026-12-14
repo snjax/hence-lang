@@ -103,7 +103,9 @@ def export_placement(source, target, evidence):
     label = "Ratio"
     methods = ("average", "difference", "total", "ratio")
     modes = ("inline","static","library")
-    files = {"Certificate.lean", "abi.json", "meter.json", "library-meter.json",
+    create = "--sender" in (source / "scripts/check.py").read_text().partition('"scripts/place.py"')[2].split(')',1)[0]
+    files = {*({"plan.json"} if create else set()),
+             "Certificate.lean", "abi.json", "meter.json", "library-meter.json",
              *(kind+"-"+role+".hex" for kind in modes for role in ("creation","runtime")),
              *("library-inline-"+name+".hex" for name in methods)}
     data = export_checked(source, target, evidence, label, files)
@@ -118,6 +120,8 @@ def export_placement(source, target, evidence):
     return {"source":"examples/libraries/PoolMath.fem", "abi":label + "/abi.json",
             "proof":label + "/Certificate.lean", "meter":label + "/meter.json",
             "dependency":prices["target"], "method":prices["method"],
+            **({"plan":label + "/plan.json", "delivery":"FormalEVM.Request.delivered",
+                "history":"FormalEVM.Proof.LibraryClient.Delivery.deploy"} if create else {}),
             "theorem":"FormalEVM.Certificates.PoolMathRemote.paired",
             **{kind:{role:image(f"{kind}-{role}.hex") for role in ("creation","runtime")}
                for kind in modes}}

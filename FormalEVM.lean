@@ -111,6 +111,7 @@ import FormalEVM.Proof.LibraryHistory
 import FormalEVM.Proof.LibraryCreate
 import FormalEVM.DSL.Json
 import FormalEVM.DSL.BinarySource
+import FormalEVM.DSL.CellSource
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
 import FormalEVM.Upgrade.Template

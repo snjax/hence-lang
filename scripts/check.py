@@ -498,7 +498,7 @@ def checks(args):
                 run(sys.executable, "scripts/test_library_fast.py")
                 run(sys.executable, "scripts/test_pool_project.py")
                 run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.fem",
-                    "--method", "ratio", "--at", "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+                    "--method", "ratio", "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
                     "--controls", "--output", WORK / "Ratio")
                 bundle.result()
                 trace.result()

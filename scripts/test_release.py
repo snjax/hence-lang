@@ -143,7 +143,8 @@ class Bundle(unittest.TestCase):
 
     def test_placement_export(self):
         methods = ("average", "difference", "total", "ratio")
-        files = {"Certificate.lean":"-- proof", "abi.json":"[]", "library-meter.json":"{}",
+        self.write("scripts/check.py", 'run("scripts/place.py", "--sender")')
+        files = {"Certificate.lean":"-- proof", "abi.json":"[]", "library-meter.json":"{}", "plan.json":"{}",
                  "meter.json":json.dumps({"target":"0x5fbdb2315678afecb367f032d93f642f64180aa3",
                                           "method":"ratio"}),
                  **{kind+"-"+role+".hex":"60" for kind in ("static","inline","library")
@@ -156,6 +157,7 @@ class Bundle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             image = release.export_placement(self.root, Path(tmp), evidence)
             self.assertEqual(image["static"]["runtime"]["bytes"], 1)
+            self.assertEqual(image["plan"], "Ratio/plan.json")
         for n,text in files.items():
             self.write(".work/Ratio/"+n,text+" ")
             with self.subTest(name=n), self.assertRaisesRegex(ValueError, "Unexpected Ratio proof"):
