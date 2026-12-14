@@ -1,4 +1,4 @@
-import FormalEVM.Market.Runtime
+import FormalEVM.Market.Meter
 
 namespace FormalEVM.Market
 open World World.Execution
@@ -17,6 +17,7 @@ structure Delivery (lp base actions : List Nat) (create installed : EVM.Bytes) :
   surface : (Operation.all.map Operation.endpoint).Perm DSL.Exchange.Full.program.endpoints
   image : create = init ∧ installed = code
   one : Runtime
+  metered : ∀ {live j f s} (h : Ready live j f s), Metered live j f s h.valid
   many : ∀ {scope : LP.Scope} {owner : Address} {qs : List Exchange.Invocation}
     {last : EVM.Storage.State} (sender gas : Nat) (access : EVM.Deployment.AccessList),
     742708 + EVM.Deployment.accessFee access ≤ gas → LP.Separate scope →
@@ -29,7 +30,7 @@ structure Delivery (lp base actions : List Nat) (create installed : EVM.Bytes) :
 
 theorem delivery : Delivery DSL.LP.raw DSL.Exchange.raw DSL.Exchange.Full.raw init code :=
   ⟨⟨rfl,rfl,rfl⟩,DSL.LP.translated,DSL.Exchange.translated,DSL.Exchange.Full.translated,
-    DSL.Exchange.Full.valid,Operation.surface,⟨rfl,rfl⟩,runtime,lifetime⟩
+    DSL.Exchange.Full.valid,Operation.surface,⟨rfl,rfl⟩,runtime,Ready.metered,lifetime⟩
 
 end FormalEVM.Market
 

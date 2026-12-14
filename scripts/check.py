@@ -79,7 +79,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Allowed.base", "Market.Allowed.liquidity", "Market.Allowed.direct", "Market.Allowed.routed",
     "Market.delivery", "Market.runtime", "Market.lifetime", "Market.Conforms.advances", "Market.iterate",
     "Market.Ready.trades", "Market.Ready.receiver", "Market.Ready.routed", "Market.Ready.liquidity",
-    "Market.Direct.checked", "Market.Direct.admits_iff", "Market.Route.checked", "Market.Route.admits_iff",
+    "Market.checkedFrame", "Market.Ready.metered", "Market.Direct.exact", "Market.Direct.checked", "Market.Direct.admits_iff", "Market.Route.checked", "Market.Route.admits_iff",
     "Market.Liquidity.addLiquidity", "Market.Liquidity.removeLiquidity",
     "Market.Exact.find", "Market.Route.certified", "Market.Route.exactResult",
     "Market.Route.body", "Market.Route.factory", "Market.Route.resolve", "Market.Direct.launched",
@@ -644,6 +644,9 @@ def checks(args):
             run(sys.executable, "bench/token_proxy_compare.py", "--offline")
             mutation(tmp)
             if bundle:
+                market = WORK / "Market"
+                run(sys.executable, "scripts/verify_market.py", "examples/historical", market,
+                    *([] if market.exists() else ["--export"]))
                 run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
