@@ -67,6 +67,22 @@ def export_checked(source, target, evidence, label, files):
     return data
 
 
+def export_inventory(source, target, evidence, label, example):
+    files = {"abi.json", "source.fem", "creation.hex", "runtime.hex", "plan.json",
+             "manifest.json", "InventoryBundle.lean"}
+    data = export_checked(source, target, evidence, label, files)
+    src = f"examples/inventory/{example}.fem"
+    if data["source.fem"] != (source / src).read_bytes():
+        raise ValueError("Inventory source changed")
+    info = {"source": src, "abi": label + "/abi.json", "plan": label + "/plan.json",
+            "proof": label + "/InventoryBundle.lean", "theorem": "InventoryBundle.delivered"}
+    for kind in ("creation", "runtime"):
+        path = kind + ".hex"
+        raw = bytes.fromhex(data[path].decode()[2:])
+        info[kind] = {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
+    return info
+
+
 def export_allowance(source, target, evidence):
     label = "FlashAllowance"
     files = {"creation.hex", "runtime.hex", "scenario.json", "Certificate.lean"}
@@ -316,6 +332,10 @@ def export(source, target, revision, evidence, *, linked=False):
             images[label] = export_oracle(source, target, evidence, label)
     if "scripts/place.py" in (source / "scripts/check.py").read_text():
         additions["placements"] = {"Ratio": export_placement(source, target, evidence)}
+    if (source / "scripts/test_inventory.py").is_file():
+        for label in ("InventorySingle", "InventoryPair", "InventoryWarehouse"):
+            example = "Warehouse" if label == "InventoryWarehouse" else "Inventory"
+            images[label] = export_inventory(source, target, evidence, label, example)
     if (source / "scripts/allowance.py").is_file():
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():

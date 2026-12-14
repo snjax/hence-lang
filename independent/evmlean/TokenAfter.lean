@@ -80,7 +80,7 @@ theorem Ready.budget (h : Ready s p coin other tail) :
 
 def count (b : ByteArray) := (min (⟨32⟩ : UInt256) (UInt256.ofNat b.size)).toNat
 
-private theorem short (d : ByteArray) : count d ≤ 32 ∧ count d ≤ d.size := by
+theorem short (d : ByteArray) : count d ≤ 32 ∧ count d ≤ d.size := by
   have len : (UInt256.ofNat d.size).toNat ≤ d.size := Nat.mod_le _ _
   unfold count
   have eq : min (⟨32⟩ : UInt256) (UInt256.ofNat d.size) =

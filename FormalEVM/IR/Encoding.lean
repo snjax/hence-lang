@@ -49,25 +49,31 @@ end Encoding
 
 variable {c : Bytes} {i : Input} {pc x : Nat}
 
-theorem sendWord {v : Nat}
+theorem sendWithTail {v : Nat} {tail : List Nat} (limit : tail.length ≤ 1022)
     (ok : sees c pc [.op 0x5f,.op 0x52,.lit 1 32,.op 0x5f,.op 0xf3] = true) :
-    Path c i ⟨pc,[v,x],[]⟩ 13 ⟨pc+5,[0,32,x],write 32 v⟩ ∧
-    step c i ⟨pc+5,[0,32,x],write 32 v⟩ = .halt 0 false (write 32 v) := by
+    Path c i ⟨pc,v::tail,[]⟩ 13 ⟨pc+5,0::32::tail,write 32 v⟩ ∧
+    step c i ⟨pc+5,0::32::tail,write 32 v⟩ = .halt 0 false (write 32 v) := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨a,b,⟨d,f⟩,j,z,_⟩ := ok
   constructor
-  · refine Path.first (g := 2) (b := ⟨pc+1,[0,v,x],[]⟩) ?_ (by simp) ?_
+  · refine Path.first (g := 2) (b := ⟨pc+1,0::v::tail,[]⟩) ?_ (by simp; omega) ?_
     · simp only [step,a]
-    refine Path.first (g := 6) (b := ⟨pc+2,[x],write 32 v⟩) ?_ (by simp) ?_
+    refine Path.first (g := 6) (b := ⟨pc+2,tail,write 32 v⟩) ?_ (by simp; omega) ?_
     · simp only [step,b]
-      change Action.next 6 ⟨pc+2,[x],put [] 0 (write 32 v)⟩ = _
+      change Action.next 6 ⟨pc+2,tail,put [] 0 (write 32 v)⟩ = _
       have nonempty : write 32 v ≠ [] := by intro h; have len := congrArg List.length h; simp at len
       simp [put,slice,nonempty]
-    refine Path.first (Proof.Steps.push1 d f) (by simp) ?_
-    refine Path.first (g := 2) ?_ (by simp) (.refl _)
+    refine Path.first (Proof.Steps.push1 d f) (by simp; omega) ?_
+    refine Path.first (g := 2) ?_ (by simp; omega) (.refl _)
     simp only [step,j]
   · simp only [step,z]
     simp [expand,slice,List.take_of_length_le]
     <;> rfl
+
+theorem sendWord {v : Nat}
+    (ok : sees c pc [.op 0x5f,.op 0x52,.lit 1 32,.op 0x5f,.op 0xf3] = true) :
+    Path c i ⟨pc,[v,x],[]⟩ 13 ⟨pc+5,[0,32,x],write 32 v⟩ ∧
+    step c i ⟨pc+5,[0,32,x],write 32 v⟩ = .halt 0 false (write 32 v) :=
+  sendWithTail (by simp) ok
 
 end FormalEVM.IR.Region

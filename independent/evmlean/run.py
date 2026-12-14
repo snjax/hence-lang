@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from prove import proofs
-from tokenproof import proofs as token_proofs
+from tokenproof import pool_proofs, proofs as token_proofs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -175,16 +175,25 @@ def verify(path, paths, dirs, packages, token=False):
         build("TokenBytes", token_proofs(ROOT / "backend"))
         links = ["TokenLink", "TokenLiteral", "TokenState", "TokenCreate", "Static", "StaticStep",
                  "Message", "TokenMessage", "TokenCall", "TokenSite",
-                 "TokenCheck", "TokenGate", "TokenAfter", "TokenPass"]
+                 "TokenCheck", "TokenGate", "TokenAfter", "TokenPass", "TokenPrepare",
+                 "TokenIntervals", "TokenResume", "TokenPair", "PoolEntry", "PoolRouter",
+                 "PoolDispatch", "StoragePath", "PoolPath", "PoolAddress"]
         for module in links:
             build(module, (HERE / (module + ".lean")).read_text())
         v1 = bytes.fromhex((ROOT / "backend/v1.runtime.hex").read_text().strip().removeprefix("0x"))
         print(f"V1 runtime ({len(v1)} bytes) sha256 {hashlib.sha256(v1).hexdigest()}", flush=True)
-        build("V1Literal", f"""import TokenPass
+        build("PoolBytes", pool_proofs(ROOT / "backend"))
+        pool = ["PoolViews", "PoolPricing", "PoolPrepare", "PoolTemp", "PoolFill", "PoolLock",
+                "PoolTrace", "PoolRelease", "PoolStores", "PoolSettlement", "PoolSchedule",
+                "PoolRun", "PoolComplete", "PoolClosed", "PoolMessage", "PoolAssets", "PoolPayments",
+                "PoolModel", "PoolSeed", "PoolSeedResult", "PoolSwap", "PoolSound"]
+        for module in pool:
+            build(module, (HERE / (module + ".lean")).read_text())
+        build("V1Literal", f"""import PoolSound
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
-        generated.extend([*TOKEN, "TokenBytes", *links, "V1Literal"])
+        generated.extend([*TOKEN, "TokenBytes", *links, "PoolBytes", *pool, "V1Literal"])
         roots.update({"Keccak.agrees", "Keccak.abi", "Keccak.verified", "Slots.Token.Runtime.equivalent",
                       "Slots.Token.Creation.equivalent", "ERC20.classified", "ERC20.initializes",
                       "ERC20.effective", "ERC20.activate", "Slots.Message.execute",
@@ -195,7 +204,21 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.Ready.moves", "ERC20.Pool.Ready.refused",
                       "ERC20.Pool.Check.run", "ERC20.Pool.Ready.validate",
                       "ERC20.Pool.Ready.passes", "ERC20.Pool.Ready.fails",
-                      "ERC20.Pool.Ready.accepted", "ERC20.Pool.Ready.rejected"})
+                      "ERC20.Pool.Ready.accepted", "ERC20.Pool.Ready.rejected",
+                      "ERC20.Pool.Link.seed", "ERC20.Pool.Link.trade",
+                      "ERC20.Pool.Ready.secondCall", "ERC20.Pool.Ready.pair",
+                      "ERC20.Pool.guarded", "ERC20.Pool.blocked", "ERC20.Pool.decoded",
+                      "ERC20.Pool.malformed", "ERC20.Pool.dispatch", "ERC20.Pool.views",
+                      "ERC20.Pool.seedEntry", "ERC20.Pool.tradeEntry", "ERC20.Pool.Access.protect",
+                      "ERC20.Pool.Pair.finish", "ERC20.Pool.Protected.schedule",
+                      "ERC20.Pool.seedPacked", "ERC20.Pool.tradePacked",
+                      "ERC20.Pool.seedFinish", "ERC20.Pool.tradeFinish",
+                      "ERC20.Pool.seedCalls", "ERC20.Pool.tradeCalls",
+                      "ERC20.Pool.runSeed", "ERC20.Pool.runTrade", "ERC20.Pool.complete",
+                      "ERC20.Pool.Classified.closed", "ERC20.Pool.message",
+                      "ERC20.Pool.Ready.paid", "ERC20.Pool.Schedule.succeeds",
+                      "ERC20.Pool.readOnly.sound", "ERC20.Pool.seed.sound", "ERC20.Pool.trade.sound",
+                      "ERC20.Pool.Classified.sound", "ERC20.Pool.ensemble"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name

@@ -6,6 +6,7 @@ open Ethereum (State UInt256 Account)
 open FormalEVM.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
+  {k : Scheme code i}
   {stack next : List Nat} {st : Storage.State} {op : UInt8} {arity : Nat}
 
 open Ethereum.EVM (memoryExpansionCost)
@@ -26,10 +27,10 @@ theorem memory (ready : Ready code i pc stack m s) (h : Mirror s st) (hit : code
     (nonempty : 0 < n) (limit : off+n ≤ 2^32)
     (external : refStep s = if gas s < fee then .error .OutOfGass else
       .ok (memAdvance s fee ts raw off n,.none))
-    (tail : Complete code i (pc+1) next) : Move s st code i pc stack m := by
+    (tail : Proves k (pc+1) next) : Move k.goal s st code i pc stack m := by
   refine ⟨fee,0,false,pc+1,next,data,memAdvance s fee ts raw off n,st,pos,height,edge,?_,
     ⟨ready.installed,ready.args,?_,args,contents,?_,ready.size,ready.bound,?_⟩,
-    Ethereum.Sat256.subNat_toNat _ _,.same ⟨rfl,rfl,rfl⟩,h.same ⟨rfl,rfl,rfl⟩,tail⟩
+    Ethereum.Sat256.subNat_toNat _ _,.same ⟨rfl,rfl,rfl⟩,h.same ⟨rfl,rfl,rfl⟩,?_,tail⟩
   · simpa only [Bool.false_eq_true,Nat.not_lt_zero,↓reduceIte]
   · simp only [memAdvance,advance,Word.add,show (⟨1⟩ : UInt256).toNat = 1 from rfl,
       Nat.mod_eq_of_lt (ready.small hit)]; rw [ready.pos]
@@ -39,6 +40,7 @@ theorem memory (ready : Ready code i pc stack m s) (h : Mirror s st) (hit : code
       (Mbound ready.limit (by omega : off < modulus) (by omega : n < modulus)),
       length,Mwords nonempty]
   · rw [length]; exact max_le ready.limit limit
+  · intro e; rw [e,List.length_nil] at length; omega
 
 theorem twoFees {α : Type} (r : α) (err : α) (g one two : Nat) :
     (if g < one then err else if g - one < two then err else r) =
@@ -46,8 +48,8 @@ theorem twoFees {α : Type} (r : α) (err : α) (g one two : Nat) :
   split_ifs <;> first | rfl | omega
 
 theorem mstore {value : Nat} (hit : code[pc]? = some 0x52) (height : stack.length ≤ 1024)
-    (span : off+32 ≤ 2^32) (tail : Complete code i (pc+1) stack) :
-    Complete code i pc (off::value::stack) := by
+    (span : off+32 ≤ 2^32) (tail : Proves k (pc+1) stack) :
+    Proves k pc (off::value::stack) := by
   apply proceed
   intro m s st ready h
   obtain ⟨a,u,ha,whereAt,u⟩ := Pure.map_cons ready.stackEq
@@ -77,7 +79,7 @@ theorem mstore {value : Nat} (hit : code[pc]? = some 0x52) (height : stack.lengt
 
 theorem codecopy {src : Nat} (hit : code[pc]? = some 0x39) (height : stack.length ≤ 1024)
     (size : code.length-src = n) (positive : 0 < n) (span : off+n ≤ 2^32)
-    (tail : Complete code i (pc+1) stack) : Complete code i pc (off::src::n::stack) := by
+    (tail : Proves k (pc+1) stack) : Proves k pc (off::src::n::stack) := by
   apply proceed
   intro m s st ready h
   obtain ⟨a,u,ha,whereAt,u⟩ := Pure.map_cons ready.stackEq
@@ -113,7 +115,7 @@ theorem codecopy {src : Nat} (hit : code[pc]? = some 0x39) (height : stack.lengt
     rfl
 
 theorem msize (hit : code[pc]? = some 0x59) (height : stack.length+1 ≤ 1024)
-    (tail : ∀ n, Complete code i (pc+1) (n::stack)) : Complete code i pc stack := by
+    (tail : ∀ n, Proves k (pc+1) (n::stack)) : Proves k pc stack := by
   apply proceed
   intro m s st ready h
   let x := s.machineState.activeWords * (⟨32⟩ : UInt256)

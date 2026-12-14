@@ -323,7 +323,7 @@
       "FormalEVM/Flash/GrantAddress.lean": "e04af1d54817edd027904f9caf4b5ed2ab7c19ed9e1b343045fe93ef51a6dd7f",
       "FormalEVM/Flash/GrantCode.lean": "28de973d7a0f8842fe12bf4308be672e30b5d4ce10f0923b63ec6b5dd3f231cd",
       "FormalEVM/Flash/GrantDemo.lean": "7716af4d3dee4d0ca1a43f0c9a1464c7cb43c61e9430fef3d01bcb401a779932",
-      "FormalEVM/Flash/GrantFunding.lean": "f7c1d4c263bf3ce0f41827695ae3b38d9f58ec8d1c03cd6f47e4ba98f76e1ce5",
+      "FormalEVM/Flash/GrantFunding.lean": "d82da2c1f6ba3d07f8bf5eff52369d21fe9801b0dcf1a55c546c77e989fd5ba9",
       "FormalEVM/Flash/GrantPlay.lean": "c571a23ad61886dd892692d4c8054b654bb00e7a567e9cf7bf422cbeb0d4603d",
       "FormalEVM/Flash/GrantSetup.lean": "51a0ec01349fb2875ebe8db23ca367e16574ee9ad9576623472708e4bfd7c7c2",
       "FormalEVM/Flash/Live.lean": "019d3f390c297059eade368ff6f8694dca1ddda447110292673dacfaff40940e",
@@ -342,7 +342,7 @@
       "bench/flash_grant.py": "83a11e4fbab4d768fda42011e2262ca42c6a08de0a89246aa7bd0d179d1ea005",
       "bench/run.py": "47b7da33467a47f88c6c98da3dcf6160450a91e46336e6d4940769c032c4df15",
       "bench/toolchain.py": "4fc83c169268935201e1ab9b57344d623fb54469e0a1856267518c160bbf1674",
-      "bench/v1.py": "6fbb63ce3a8dacee1dacfa37d32c2a71841898ccd4830ab02eb2bd94b87b755e",
+      "bench/v1.py": "6ffea2a70a10d97b916df8b8ca55ec2d3a2d46cac49829e795572500cbdf1470",
       "experiment/erc20/chain.py": "b9ef62f8d59176d83753971285b522a307ad30a2c8018c8bc3a3fe91c1643fe9"
     },
     "tools": {

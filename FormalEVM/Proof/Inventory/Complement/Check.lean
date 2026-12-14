@@ -36,7 +36,7 @@ private theorem prepare
   exact Storage.join (Storage.join (Storage.Path.ofPure (p.trans pre)) (load f (by simp)))
     (Storage.Path.ofPure dup)
 
-private theorem compareAmount {a : Nat}
+theorem compareAmount {a : Nat}
     (h : sees c pc [.op 0x10,.lit 1 dest,.op 0x57] = true) (bad : reject c dest = true) :
     Path c i ⟨pc,[a,n,v,n,x],[]⟩ 16 ⟨if n ≤ a then pc+4 else dest,[v,n,x],[]⟩ := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at h

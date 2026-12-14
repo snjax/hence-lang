@@ -1,0 +1,189 @@
+"""Link the V1 ledger, setup, metadata and four live quote methods."""
+import argparse
+import csv
+import json
+
+import bucket
+import lp
+import price
+from generate import Image, lean_module
+
+ROOT = lp.ROOT
+ORDER = """totalSupply balanceOf allowance transfer approve transferFrom
+setup factoryAddress tokenAddress name symbol decimals
+getEthToTokenInputPrice getEthToTokenOutputPrice getTokenToEthInputPrice getTokenToEthOutputPrice""".split()
+
+
+def entries():
+    # This table proposes tags. Lean separately recomputes each from the parsed DSL.
+    with (ROOT / "bench/results/history/abi-current.tsv").open() as stream:
+        rows = {r["signature"].split("(")[0]: (int(r["selector_or_topic"], 16), 4 + 32 * (
+                0 if r["signature"].endswith("()") else 1 + r["signature"].count(",")))
+                for r in csv.DictReader(stream, delimiter="\t")
+                if r["contract"] == "ExchangeSpec" and r["kind"] == "function"}
+    if set(ORDER) != rows.keys() or len({v[0] for v in rows.values()}) != len(ORDER):
+        raise ValueError("ambiguous or incomplete method table")
+    return {name: rows[name] for name in ORDER}
+
+
+def runtime():
+    rows = entries()
+    tags = [tag for tag, _ in rows.values()]
+    mode = bucket.choose(tags, False)
+    size = len(bucket.prefix(dict.fromkeys(tags, 0), None, mode))
+    image = Image()
+    emit = image.emit
+    emit("0 " * 48 + "reject: " + "0 " * (size - 48))
+    emit("reply: DEST 0 STORE 32 0 halt: RETURN")
+
+    def method(name):
+        n = rows[name][1]
+        emit(f"{name}: DEST POP VALUE")
+        if n > 4:
+            emit(f"{n} SIZE LT OR")
+        emit(f"@reject JUMPI {name}.body:")
+
+    lp.ledger(emit, method)
+    # Slot 0 is free. Factory sits above every direct balance and below all limits.
+    factory = "3 159 SHL"
+    method("setup")
+    emit("4 LOAD DUP1 160 SHR @reject JUMPI cleanAsset:")
+    emit(f"0 oldToken: SLOAD readToken: {factory} oldFactory: SLOAD readFactory:")
+    emit("OR DUP2 ISZERO OR @reject JUMPI setAsset: 0 assetWrite: SSTORE")
+    emit(f"setCreator: CALLER {factory} creatorWrite: SSTORE installed: STOP")
+    method("factoryAddress")
+    emit(f"{factory} factorySlot: SLOAD factoryRead: @reply JUMP endFactory:")
+    method("tokenAddress")
+    emit("0 tokenSlot: SLOAD tokenRead: @reply JUMP endToken:")
+    for name, value in [("name", "0x556e6973776170205631 176 SHL"),
+                        ("symbol", "0x554e492d5631 208 SHL"), ("decimals", "18")]:
+        method(name)
+        emit(f"0 {name}Slot: SLOAD {name}Read: ISZERO ISZERO {value} MUL @reply JUMP {name}End:")
+    for name in ORDER[12:]:
+        method(name)
+        emit(f"@{name}.price @reserve JUMP {name}.price: DEST")
+        emit("0 MLOAD SELFBALANCE" if "EthToToken" in name else "SELFBALANCE 0 MLOAD")
+        emit("@priceInput JUMP" if "Input" in name else "@priceOutput JUMP")
+    emit("reserve: DEST 4 LOAD DUP1 ISZERO @reject JUMPI")
+    emit("query: 0x70a08231 224 SHL 0 STORE ADDRESS 4 STORE")
+    emit("32 0 36 0 0 reserveToken: SLOAD getGas: GAS queryCall: STATICCALL")
+    emit("answered: ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI priced: SWAP1 JUMP")
+    price.emit(image)
+    payload = image.link()
+    labels = image.labels
+    router = bucket.prefix({tag: labels[name] for name, (tag, _) in rows.items()}, None, mode)
+    if len(router) != size:
+        raise ValueError("unstable relocation")
+    return router + payload[size:], labels, mode
+
+
+def sections(labels):
+    def path(name, start, end, stack=""):
+        return name, labels[start], labels[end], stack, ()
+
+    result = lp.ledger_paths(labels) + [
+        path("asset", "setup.body", "cleanAsset"),
+        path("getAsset", "cleanAsset", "oldToken", "a"),
+        path("getCreator", "readToken", "oldFactory", "t a"),
+        path("fresh", "readFactory", "setAsset", "f t a"),
+        path("assetUpdate", "setAsset", "assetWrite", "a"),
+        path("creatorUpdate", "setCreator", "creatorWrite"),
+    ]
+    for name, key in [("factoryAddress", "factory"), ("tokenAddress", "token"),
+                      ("name", "name"), ("symbol", "symbol"), ("decimals", "decimals")]:
+        cap = key.capitalize()
+        end = "end" + cap if name.endswith("Address") else name + "End"
+        result.extend([path("get" + cap, name + ".body", key + "Slot"),
+                       path("send" + cap, key + "Read", end, "v")])
+    return result
+
+
+def table(labels, mode):
+    tags = entries()
+    pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
+    rows = ", ".join("." + name for name in ORDER)
+    listing = "\n".join(f"  | {name}" for name in ORDER)
+    indices = "\n".join(f"  | .{name} => {j}" for j, name in enumerate(ORDER))
+    entries_lean = "\n".join(f"  | .{name} => ⟨0x{tags[name][0]:08x},{labels[name]}⟩" for name in ORDER)
+    return f"""import FormalEVM.Exchange.Code
+import FormalEVM.IR.StaticABI
+import FormalEVM.DSL.Exchange.Source
+
+namespace FormalEVM.Exchange
+open EVM IR
+set_option maxRecDepth 48000
+set_option maxHeartbeats 12000000
+
+inductive Method where
+{listing}
+  deriving DecidableEq, Repr
+
+def rows : List Method := [{rows}]
+
+def index : Method → Nat
+{indices}
+
+def entry : Method → Bucket.Method
+{entries_lean}
+
+def plan : Bucket.Plan := ⟨{pick},rows.map entry,none⟩
+
+def method (m : Method) :=
+  DSL.Exchange.program.contract.methods[index m]'(by cases m <;> decide +kernel)
+
+theorem complete : rows.map method = DSL.Exchange.program.contract.methods := by rfl
+
+theorem checked : Bucket.check code plan = true := by decide +kernel
+
+theorem selectors (m : Method) :
+    methodID (method m).toSignature.canonical = (entry m).tag := by
+  cases m <;> decide +kernel
+
+def router : StaticABI.Table Method code where
+  rows := rows
+  entry := entry
+  method := method
+  plan := plan
+  complete := by intro m; cases m <;> decide
+  contents := rfl
+  injective := by intro m n; cases m <;> cases n <;> decide
+  selectors := selectors
+  checked := checked
+  bounded := by decide +kernel
+  closed := rfl
+  reject := by decide +kernel
+  gates := by intro m; cases m <;> decide +kernel
+
+end FormalEVM.Exchange
+"""
+
+
+
+
+
+def artifacts():
+    rt, labels, mode = runtime()
+    init = lp.creation({"slots": [], "initial": []}, {}, rt)
+    yield "backend/exchange.runtime.hex", rt.hex() + "\n"
+    yield "backend/exchange.creation.hex", init.hex() + "\n"
+    yield "backend/exchange.json", json.dumps(labels, indent=2) + "\n"
+    yield "FormalEVM/Exchange/Code.lean", lean_module("Exchange", rt, init, labels["reject"])
+    yield "FormalEVM/Exchange/Table.lean", table(labels, mode)
+    yield "FormalEVM/Exchange/Binding.lean", lp.binding("FormalEVM.Exchange", labels)
+    yield "FormalEVM/Exchange/Segments.lean", lp.render(
+        "FormalEVM.Exchange.Paths", sections(labels), code=rt,
+        imports=["FormalEVM.Exchange.Code", "FormalEVM.Proof.Blocks"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    for name, data in artifacts():
+        target = ROOT / name
+        if args.check:
+            if target.read_text() != data:
+                raise SystemExit("Stale file " + name)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(data)

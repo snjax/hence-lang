@@ -7,9 +7,14 @@
 | [ERC‑20 Reference](../../../experiment/erc20/Reference.sol) | [Token](../../../FormalEVM/DSL/FixedToken.lean) | 9 | 9 / 9 | 9 / 9 | 2 / 2 | 6 / 6 |
 | [Exchange](uniswap.tsv) | V1 | 9 | 1 / 34 | 1 / 34 | 0 / 6 | — |
 | [Exchange](uniswap.tsv) | Liquidity | 12 | 2 / 34 | 2 / 34 | 1 / 6 | — |
+| [Exchange](uniswap.tsv) | [LP](../../../examples/historical/LiquidityToken.fem) | 9 | 9 / 34 | 9 / 34 | 2 / 6 | — |
+| [Exchange](uniswap.tsv) | [ExchangeSpec](../../../examples/historical/Exchange.fem) | 16 | 16 / 34 | 16 / 34 | 2 / 6 | — |
 | [StableSwap3Pool](curve.tsv) | Stable | 10 | 0 / 38 | 0 / 38 | 0 / 11 | — |
 | [CurveTokenV2](curve_lp.tsv) | Token | 9 | 9 / 14 | 8 / 14 | 2 / 2 | — |
 | Доли Exchange, выборка ERC‑20 | Token | 9 | 9 / 9 | 6 / 9 | 2 / 2 | — |
+| Доли Exchange, выборка ERC‑20 | LP | 9 | 9 / 9 | 9 / 9 | 2 / 2 | — |
+
+Для LP проверены [исполнение байткода](../../../FormalEVM/LP/Certified.lean) и [истории вызовов](../../../FormalEVM/LP/History.lean) по спецификации долей. Отдельный образ начинает с нулевой эмиссии и не имеет метода выпуска. В [сравнении вызовов](../v1-lp/README.md) оба контракта получили согласованные начальные остатки. Старый Vyper допускает отсутствие последнего слова, LP отклоняет такие запросы. Строка ExchangeSpec отражает только декларации двух файлов DSL и не входит в число сертифицированных образов.
 
 [Сводка](coverage.tsv) сравнивает контракты по отдельности. В 34 функции не включён payable fallback Exchange. В 38 и 14 не входят конструкторы. Все три точки входа вынесены в отдельные строки подробных таблиц. Для Exchange совпадают `balanceOf(address)` в обоих профилях, дополнительно `transfer(address,uint256)` и событие `Transfer` в Liquidity. В частности, исторический перевод долей допускает адреса, которые исключает Liquidity. Отдельный Token служит ориентиром для LP-токена Curve. Профиль Stable такого контракта не создаёт.
 
@@ -17,7 +22,7 @@
 
 ## Независимая проверка ABI
 
-[Дополнительная сводка](abi-summary.tsv) разделяет совпадение первых четырёх байтов Keccak и полное совпадение деклараций. В [каталоге](abi-current.tsv) приведены все методы, события и типизированные ошибки четырёх профилей и [архивного эталона ERC‑20](../../../experiment/erc20/Reference.sol) на OpenZeppelin Contracts 5.4.0. Сравнение одностороннее. Знаменатель каждой строки определяется эталоном. Число дополнительных элементов в профиле можно проверить по каталогу.
+[Дополнительная сводка](abi-summary.tsv) разделяет совпадение первых четырёх байтов Keccak и полное совпадение деклараций. В [каталоге](abi-current.tsv) приведены все методы, события и типизированные ошибки профилей и спецификаций и [архивного эталона ERC‑20](../../../experiment/erc20/Reference.sol) на OpenZeppelin Contracts 5.4.0. Сравнение одностороннее. Знаменатель каждой строки определяется эталоном. Число дополнительных элементов в профиле можно проверить по каталогу.
 
 Последняя строка таблицы выделяет из ABI Exchange только сигнатуры девяти методов и двух событий ERC‑20. Отдельного контракта для этих долей в Exchange нет. Эту строку в покрытие Exchange не включаем. В Exchange функции `name()` и `symbol()` возвращают `bytes32`, в Token — `string`. Функция `decimals()` возвращает `uint256` в Exchange и CurveTokenV2, `uint8` в Token.
 
@@ -105,7 +110,7 @@
 Для таблиц достаточно Python 3.10+, установленного toolchain проекта и локальных артефактов.
 
 ```sh
-lake build FormalEVM.DSL.Examples.V1 FormalEVM.DSL.Examples.Liquidity FormalEVM.DSL.Examples.Stable FormalEVM.DSL.Examples.Token FormalEVM.DSL.Json FormalEVM.EVM.Keccak
+lake build FormalEVM.DSL.Exchange.Source FormalEVM.DSL.Source.Json FormalEVM.DSL.Examples.V1 FormalEVM.DSL.Examples.Liquidity FormalEVM.DSL.Examples.Stable FormalEVM.DSL.Examples.Token FormalEVM.DSL.Json FormalEVM.EVM.Keccak
 python3 bench/history.py
 ```
 
