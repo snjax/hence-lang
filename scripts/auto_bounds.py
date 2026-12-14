@@ -66,6 +66,7 @@ class Hints:
             self.terms[argument(n)] = ("arg", n)
         self.products = {}
         self.quotients = {}
+        self.stored = {}
         self.seen = set()
 
     def lookup(self, x):
@@ -105,6 +106,24 @@ class Hints:
                 yield (f"try have flipped{pc} : {out} < {p} := by "
                        f"rw [Nat.mul_comm {p} {q}]; exact Nat.div_lt_of_lt_mul "
                        "(Nat.mul_lt_mul_of_pos_right (by omega) (by omega))")
+
+    def decoded(self, image):
+        """DIV can disappear from a write when its output is derived. Rebuild
+        the two operands from actual SSTOREs and the independent layout, so
+        the ordinary floor/ceiling proof works even without an executed DIV."""
+        def value(t):
+            if t[0] == "lit":
+                return str(t[1])
+            if t[0] == "scalar":
+                slot = str(image.slots[t[1]])
+                return self.stored.get(slot, f"(s.current {slot})")
+            if t[0] == "add":
+                return f"({value(t[1])}+{value(t[2])})"
+            raise ValueError("unsupported dynamic quotient operand")
+
+        for i, t in enumerate(image.derived.values()):
+            if t[0] == "div" and t[2][0] != "lit":
+                self.quotients[f"Decoded{i}"] = value(t[1]), value(t[2])
 
     def linear_division(self):
         """Omega handles floors by positive literal divisors directly."""

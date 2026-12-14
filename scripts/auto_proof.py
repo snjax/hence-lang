@@ -408,6 +408,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 static = True
             yield f"  have {hyp} := {path}.store (by rfl) writable (by simp)"
             st = f"({st}.store e {slot} {value})"
+            hints.stored[slot] = value
             cost = None
         elif op in (1, 2, 3, 4, 0x10, 0x11, 0x14):
             x, y = stack[:2]
@@ -655,6 +656,8 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     if hints.tactics.solver:
         store += f" | {hints.tactics.solver}"
     proofs.append(pad + store)
+    if kind == "write":
+        hints.decoded(image)
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), sorted(set(coefficients(m)))))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
@@ -721,6 +724,11 @@ def discharge(j, kind, indent, hints, slots, factors):
         normalize = "all_goals try simp only [Nat.add_comm]"
         if floors:
             yield indent + normalize
+        elif kind == "view" and hints.quotients:
+            # Normalize a commuted denominator before discharging the
+            # output word bound via the DIV operand's Nat.div_le_self.
+            yield indent + normalize
+            yield indent + "all_goals try simp (disch := omega) only [ltYes, ltNo]"
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals"
         yield indent + "  first"

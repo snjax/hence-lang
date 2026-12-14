@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_affine import fail
+from test_affine import compile_ast, fail
 from test_affine_ranges import measure
 from test_auto import WORK, auto, checked_image, literal, parse, sample, trial
 from verify_auto import audit
@@ -108,7 +108,17 @@ def main(linked, gas, history):
             folder.mkdir()
             auto.prepare(folder, raw, parsed)
             image = checked_image(folder, parsed)
-            assert not image.derived
+            if name in ("Rate", "Offset"):
+                # A pinned prior layout must keep its observable physical slot.
+                full = compile_ast(parsed, compact=False)
+                pinned = compile_ast(parsed, pinned=full.slots)
+                assert pinned.slots == full.slots and not pinned.derived
+                divisor = (("scalar", "units") if name == "Rate" else
+                           ("add", ("scalar", "points"), ("lit", 3)))
+                assert image.derived == {"rate": ("div", ("scalar", "budget"), divisor)}
+                assert "rate" not in image.slots
+            else:
+                assert not image.derived
             init = literal(folder, "creation.hex", 49152)
             print(name, len(init), "creation bytes,", len(image.runtime), "runtime bytes", flush=True)
             if gas:
@@ -125,6 +135,10 @@ def main(linked, gas, history):
         if linked:
             trial(base/"fault", "Incorrect rounding in deployed bytes",
                   source("Boundary"), fault=corrupt, reject=True)
+            def misdecode(image):
+                image.derived["rate"] = ("div", ("scalar", "budget"), ("scalar", "budget"))
+            trial(base/"wrong", "Decoder with a different divisor",
+                  source("Rate"), fault=misdecode, reject=True)
             trial(base/"zero", "Allowed post-state divisor of zero",
                   source("Rate").replace(b"units += count", b"units = count"), reject=True)
 
