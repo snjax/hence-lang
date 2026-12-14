@@ -13,7 +13,7 @@ inductive Route where
   | premium (n : Nat)
 
 namespace Route
-def pc : Route → Nat | .probe => 29 | .principal _ => 57 | .premium _ => 86
+def pc : Route → Nat | .probe => 48 | .principal _ => 76 | .premium _ => 105
 def pays : Route → Bool | .probe => false | _ => true
 def amount : Route → Nat | .probe => 0 | .principal n | .premium n => n
 def selector (c : Route) := if c.pays then Flash.id .repay else Flash.id .fees

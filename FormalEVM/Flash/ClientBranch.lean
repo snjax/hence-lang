@@ -47,7 +47,7 @@ theorem startCall (installed : image p = code) :
     exact .inr (.inl ⟨deep,path⟩)
   exact .inr (.inr ⟨by omega,by rw [enter,ite_eq_right deep]⟩)
 
-def after : Route → Nat | .probe => 33 | .principal _ => 62 | .premium _ => 91
+def after : Route → Nat | .probe => 52 | .principal _ => 81 | .premium _ => 110
 def charge : Route → Nat | .probe => 13 | _ => 16
 def proceed := next p c.charge ⟨c.after,[],c.memory⟩ p.journal
 
@@ -67,8 +67,8 @@ theorem branch (installed : image p = code)
   V1.aborted (c.branchStraight p installed cpu)
 
 theorem revertEmpty {p : Process} {mem : Bytes} (installed : image p = code)
-    (cpu : p.cpu = ⟨99,[],mem⟩) : V1.Abort p := by
-  let q := next p 5 ⟨102,[0,0],mem⟩ p.journal
+    (cpu : p.cpu = ⟨118,[],mem⟩) : V1.Abort p := by
+  let q := next p 5 ⟨121,[0,0],mem⟩ p.journal
   have a : Straight p 5 q := Straight.unchanged (by
     rw [installed,cpu]; exact Block.deny _ _ _ _)
   rcases V1.aborted a with abort|path
@@ -83,7 +83,7 @@ theorem revertEmpty {p : Process} {mem : Bytes} (installed : image p = code)
 
 theorem fail (pay : c.pays = true) (installed : image p = code)
     (cpu : p.cpu = ⟨c.pc+1,[0],c.memory⟩) : V1.Abort p := by
-  let q := next p 16 ⟨99,[],c.memory⟩ p.journal
+  let q := next p 16 ⟨118,[],c.memory⟩ p.journal
   have h : Straight p 16 q := Straight.unchanged (by
     rw [cpu,installed]
     cases c

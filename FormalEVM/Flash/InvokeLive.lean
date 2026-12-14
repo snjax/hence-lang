@@ -33,7 +33,7 @@ private theorem borrowerLive (profile : Profile k j f) (sent : Funded k s j f 20
     (hook 20 n (owed s n)).budgeted (opened 20 p) reserve
       (by change 91996 ≤ p.env.gas - 180; omega)
   exact live (ready profile sent req) profile.keys (by rfl)
-    (sent.owner.trans profile.lender) principal premium one two depth gas
+    (authorized (s := s) (n := n) (sent.owner.trans profile.lender)) principal premium one two depth gas
 
 /-- Resume the lender after the concrete borrower returns. The call tree
     includes a denied STATICCALL and two separate repayment CALLs, each

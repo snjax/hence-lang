@@ -25,7 +25,7 @@ variable {k : Token.Scope} {s : DSL.State} {z n b : Nat} {f : Frame} {j : State}
     principal and fee through distinct nested CALLs. Each of those makes a
     further token CALL. A late failure rolls back the earlier repayment. -/
 theorem checked (h : Ready k s z (start j f)) (layout : Layout k)
-    (native : precompile f.codeAt = false) (sender : f.sender = 256)
+    (native : precompile f.codeAt = false) (sender : Authorized f)
     (principal : arg (Pure.input f) 4 = n) (premium : arg (Pure.input f) 36 = b) :
     V1.Abort (start j f) ∨ ∃ r u, run j f = some r ∧ Trace k s u z j f n b r := by
   have word : n < EVM.modulus := principal ▸ EVM.read_lt 32 _

@@ -4,14 +4,14 @@
   "imports": ["FormalEVM.Flash.ClientCode","FormalEVM.Flash.Memory"],
   "scratch_store": true,
   "fragments": [
-    ["auth",0,8,""],
-    ["probe",8,28,"",["scratch"]],
-    ["probeAfter",30,33,"v",["*"]],
-    ["principal",33,56,"",["scratch","a","b"]],
-    ["principalAfter",58,62,"v",["*"]],
-    ["fee",62,85,"",["scratch","a","b"]],
-    ["feeAfter",87,91,"v",["*"]],
-    ["done",91,98,"",["scratch","a","b"]],
-    ["deny",99,102,"",["*"]]
+    ["auth",0,27,""],
+    ["probe",27,47,"",["scratch"]],
+    ["probeAfter",49,52,"v",["*"]],
+    ["principal",52,75,"",["scratch","a","b"]],
+    ["principalAfter",77,81,"v",["*"]],
+    ["fee",81,104,"",["scratch","a","b"]],
+    ["feeAfter",106,110,"v",["*"]],
+    ["done",110,117,"",["scratch","a","b"]],
+    ["deny",118,121,"",["*"]]
   ]
 }

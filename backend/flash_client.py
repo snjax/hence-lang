@@ -1,7 +1,7 @@
 """Emit the borrower used by the compositional Lean proof and Cancun checks."""
 import argparse
 import json
-from flash import FEES, REPAY
+from flash import FEES, REPAY, ON_FLASH
 from generate import HERE, OPS, Image, lean_module
 
 
@@ -11,7 +11,8 @@ def runtime():
     OPS.setdefault("STATICCALL", 0xfa)
     # Only the lender can initiate a callback. The borrower has already
     # approved the lender. The test probes a forbidden read while active.
-    emit("CALLER 256 XOR @reject JUMPI")
+    emit("256 CALLER XOR VALUE OR 68 SIZE LT OR")
+    emit(f"0 LOAD 224 SHR {ON_FLASH} XOR OR @reject JUMPI")
     emit(f"probe: {FEES} 0 STORE 0 32 STORE 0 0 4 28 256 probe.gas: GAS probe.call: STATICCALL")
     emit("@reject JUMPI")
     for name, offset in [("principal", 4), ("fee", 36)]:

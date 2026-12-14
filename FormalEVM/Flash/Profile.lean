@@ -18,6 +18,27 @@ structure Profile (k : Token.Scope) (j : State) (f : Frame) : Prop where
 variable {k : Token.Scope} {s t u : DSL.State} {n : Nat} {p : Process}
   {f : Frame} {j : State} {r : Outcome}
 
+private theorem correctHead (rest : EVM.Bytes) :
+    0xcabcb5e8 = EVM.read 4 (EVM.write 4 0xcabcb5e8 ++ rest) := by
+  have head (front : EVM.Bytes) :
+      EVM.read front.length (front ++ rest) = EVM.read front.length front := by
+    induction front with
+    | nil => rfl
+    | cons _ _ ih => simp [EVM.read, ih]
+  have h := head (EVM.write 4 0xcabcb5e8)
+  simp only [EVM.write_length,EVM.read_write] at h
+  exact (by decide : 0xcabcb5e8 = 0xcabcb5e8 % 256^4).trans h.symm
+
+theorem authorized (owner : p.env.owner = 256) :
+    Authorized (callback s 20 n p).child := by
+  refine ⟨?_,?_,rfl,congrArg Fin.val owner⟩
+  · change EVM.methodID Examples.Flash.onFlash.method.canonical = EVM.read 4
+      (EVM.write 4 0xcabcb5e8 ++ (EVM.write 32 n ++ EVM.write 32 (fee n)))
+    rw [show EVM.methodID Examples.Flash.onFlash.method.canonical = 0xcabcb5e8 by decide +kernel]
+    exact correctHead _
+  · change 68 ≤ (EVM.write 4 0xcabcb5e8 ++ (EVM.write 32 n ++ EVM.write 32 (fee n))).length
+    simp
+
 def Request (k : Token.Scope) (s t : DSL.State) (j : State) (f : Frame)
     (n : Nat) (p : Process) :=
   ∃ x y events, Read (cash n) k s (primed j f) x ∧
@@ -84,7 +105,7 @@ theorem executes (profile : Profile k j f) (sent : Funded k s j f 20 n p) :
     change EVM.read 32 (EVM.write 32 (fee n)) = _
     rw [EVM.read_write,Nat.mod_eq_of_lt (feeWord word)]
   rcases checked (ready profile sent req) profile.keys (by rfl)
-    (sent.owner.trans profile.lender) principal premium with stop|⟨r,u,ran,done⟩
+    (authorized (s := s) (n := n) (sent.owner.trans profile.lender)) principal premium with stop|⟨r,u,ran,done⟩
   · obtain ⟨r,ran,_,no⟩ := abortRun (by rfl) stop
     exact ⟨r,ran,fun yes => False.elim (Bool.false_ne_true (no.symm.trans yes))⟩
   exact ⟨r,ran,fun _ => ⟨t,u,req,done⟩⟩
