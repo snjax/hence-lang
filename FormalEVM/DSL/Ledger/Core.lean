@@ -1,6 +1,7 @@
 import FormalEVM.DSL.Ledger.Term
 import FormalEVM.DSL.Ledger.Portion
 import FormalEVM.DSL.Source
+import FormalEVM.DSL.Ledger.Policy
 
 /- Recognize ordinary typed method bodies independently of their names, order,
    and external selectors. Each exposed action may be omitted or aliased. -/
@@ -15,6 +16,7 @@ inductive Op
 structure Entry where
   name : String
   op : Op
+  conditions : List Condition := []
   deriving Repr, DecidableEq
 
 def Op.prototype : Op → Method
@@ -28,7 +30,10 @@ def Op.prototype : Op → Method
   | .spend => LP.transferFromMethod
   | .word n => LP.read "" [] (.lit n)
 
-def Entry.method (m : Entry) := {m.op.prototype with name := m.name}
+def Entry.base (m : Entry) := {m.op.prototype with name := m.name}
+
+def Entry.method (m : Entry) := Condition.attach m.conditions m.base
+def Entry.valid (m : Entry) := m.conditions.all (Condition.fits m.base.inputs.length)
 
 def Op.fits (grant : Nat) : Op → Bool
   | .split f => f.safe grant
@@ -57,12 +62,19 @@ def Scheme.program (d : Scheme) : Source.Program := ⟨d.contract,d.bytes32Outpu
 
 def Scheme.check (d : Scheme) : Bool :=
   d.contract.valid && decide (d.grant.getD 0 < 2^256) &&
-  d.rows.all (fun m => m.op.fits (d.grant.getD 0) && d.contract.method m.name == some m.method)
+  d.rows.all (fun m => m.op.fits (d.grant.getD 0) && d.contract.method m.name == some m.method) &&
+  d.rows.all Entry.valid
 
 theorem Scheme.checked {d : Scheme} (ok : d.check = true) :
     d.contract.valid = true ∧ d.grant.getD 0 < 2^256 ∧
       ∀ m ∈ d.rows, m.op.fits (d.grant.getD 0) = true ∧ d.contract.method m.name = some m.method := by
-  simpa only [check,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq,and_assoc,beq_iff_eq] using ok
+  unfold check at ok
+  simpa only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq,and_assoc,beq_iff_eq]
+    using (Bool.and_eq_true_iff.mp ok).1
+
+theorem Scheme.validEntry {d : Scheme} (ok : d.check = true) (m : Entry) (mem : m ∈ d.rows) :
+    m.valid = true :=
+  List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 m mem
 
 def identify (m : Method) : Except String Entry := do
   let candidates : List Op := [.total,.balance,.allowance,.send,.approve,.spend]
@@ -71,14 +83,15 @@ def identify (m : Method) : Except String Entry := do
     | some e, [.address] => choices ++ [Op.formula false e]
     | some e, [.address,.address] => choices ++ [Op.formula true e]
     | _, _ => choices
-  let choices := match m.body[2]? with
+  let (conditions,body) := Condition.take m.body
+  let choices := match body[2]? with
     | some ⟨_,.check e⟩ => match Portion.read e with
       | some f => choices ++ [Op.split f]
       | _ => choices
     | _ => choices
-  let some op := choices.find? (fun x => (Entry.mk m.name x).method == m)
+  let some op := choices.find? (fun x => (Entry.mk m.name x conditions).method == m)
     | throw ("unsupported ledger equations or ABI in " ++ m.name)
-  return ⟨m.name,op⟩
+  return ⟨m.name,op,conditions⟩
 
 def recognize (p : Source.Program) : Except String Scheme := do
   let c := p.contract

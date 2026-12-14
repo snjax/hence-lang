@@ -15,7 +15,8 @@ def smoke(folder):
     if plan["name"] == "LiquidityToken":
         assert plan["grant"] is None
     else:
-        assert plan["name"] in {"Credits", "Panel", "Rewards", "Split", "Rest"} and plan["grant"] == 1_000_000
+        assert plan["name"] in {"Credits", "Panel", "Rewards", "Split", "Rest",
+                                "Restricted", "Windowed"} and plan["grant"] == 1_000_000
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         alice, bob, carol, helper = rpc.call("eth_accounts")[:4]
@@ -50,12 +51,63 @@ def smoke(folder):
             assert rc["status"] == hex(int(success))
             if event is None:
                 assert not rc["logs"]
-                return
+                return int(rc["gasUsed"], 16)
             (log,) = rc["logs"]
             topic = rpc.keccak(event.encode() + b"(address,address,uint256)")
             pair = args[:2] if name == "transferFrom" else [int(sender, 16), args[0]]
             assert log["address"] == addr and log["topics"] == [topic, *map(raw, pair)]
             assert log["data"] == raw(args[-1])
+            return int(rc["gasUsed"], 16)
+
+        if plan["name"] in {"Restricted", "Windowed"}:
+            gas = {"deploy": int(receipt["gasUsed"], 16)}
+            def rejected(sender, name, args, guard_gas):
+                used = change(sender, name, args, None, funded=False)
+                data = bytes.fromhex(call(sender, name, *args)["data"][2:])
+                intrinsic = 21000 + sum(16 if b else 4 for b in data)
+                # Table.refuse prices head, selector chain, size gate, guards and REVERT.
+                head = 23 + 22 * (list(methods).index(name) + 1) + 27
+                assert used == intrinsic + head + guard_gas + 5, (name, args, used)
+                return used
+
+            # Guard prices include operand reads and the short-circuit branch.
+            gas["no recipient"] = rejected(alice, "transfer", [0, 0], 24)
+            if plan["name"] == "Windowed":
+                gas["below minimum"] = rejected(alice, "transfer", [b, 5], 24 + 28)
+                gas["over cap"] = rejected(alice, "transfer", [b, 25001], 24 + 28 + 25)
+                gas["transfer"] = change(alice, "transfer", [b, 6], "Transfer")
+                rejected(alice, "approve", [b, 50000], 24 + 27)
+                gas["approve"] = change(alice, "approve", [a, 50000], "Approval")
+                rejected(alice, "transferFrom", [a, b, 5], 24 + 24 + 28)
+                rejected(alice, "transferFrom", [a, b, 25001], 24 + 24 + 28 + 25)
+                read("allowance", a, a, expected=50000)
+                gas["transferFrom"] = change(alice, "transferFrom", [a, b, 25000], "Transfer")
+                read("allowance", a, a, expected=25000)
+                read("balanceOf", a, expected=974994)
+                read("balanceOf", b, expected=25006)
+                read("totalSupply", expected=1000000)
+                print(plan["name"], "gas including transaction", gas)
+                return
+            gas["over cap"] = rejected(alice, "transfer", [b, 100001], 24 + 25)
+            change(alice, "transfer", [1 << 160, 1], None, funded=False)
+            change(alice, "transfer", [a, 100000], "Transfer")
+            gas["transfer"] = change(alice, "transfer", [b, 100000], "Transfer")
+            change(alice, "approve", [a, 1], None, funded=False)
+            change(alice, "approve", [0, 1], None, funded=False)
+            gas["approve"] = change(alice, "approve", [b, 200000], "Approval")
+            rejected(bob, "transferFrom", [0, c, 0], 24)
+            rejected(bob, "transferFrom", [a, 0, 0], 24 + 24)
+            rejected(bob, "transferFrom", [a, c, 100001], 24 + 24 + 25)
+            change(bob, "transferFrom", [a, 1 << 160, 1], None, funded=False)
+            read("allowance", a, b, expected=200000)
+            read("balanceOf", a, expected=900000)
+            gas["transferFrom"] = change(bob, "transferFrom", [a, c, 100000], "Transfer")
+            read("allowance", a, b, expected=100000)
+            for account, expected in [(0, 0), (a, 800000), (b, 100000), (c, 100000)]:
+                read("balanceOf", account, expected=expected)
+            read("totalSupply", expected=1000000)
+            print(plan["name"], "gas including transaction", gas)
+            return
 
         if plan["name"] in {"Split", "Rest"}:
             balances = {a: 1_000_000, b: 0, c: 0, 0: 0}

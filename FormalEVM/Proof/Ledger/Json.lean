@@ -23,6 +23,17 @@ private def portion : Portion → Json
   | .rest x => .arr #[toJson "rest",portion x]
   | .fraction x k d => .arr #[toJson "fraction",portion x,toJson k,toJson d]
 
+private def operand : Operand → Json
+  | .arg i => .arr #[toJson "arg", toJson i]
+  | .addr n => .arr #[toJson "addr", toJson n]
+  | .lit n => .arr #[toJson "lit", toJson n]
+  | .sender => .arr #[toJson "sender"]
+
+private def condition (g : Condition) : Json :=
+  let op := match g.cmp with
+    | .le => "le" | .lt => "lt" | .eq => "eq" | .ne => "ne"
+  .arr #[toJson op, operand g.left, operand g.right]
+
 private def describeMethod (e : Entry) : Json :=
   let (op,value) := match e.op with
     | .split t => ("split",[("expr",portion t)])
@@ -34,15 +45,19 @@ private def describeMethod (e : Entry) : Json :=
     | .approve => ("approve",[])
     | .send => ("send",[])
     | .spend => ("spend",[])
+  let checks := if e.conditions.isEmpty then []
+    else [("conditions",toJson (e.conditions.map condition))]
   Json.mkObj ([("name",toJson e.name),("selector",toJson e.selector),
     ("length",toJson (4 + 32*e.method.inputs.length)),
-    ("signature",toJson e.method.toSignature.canonical),("op",toJson op)] ++ value)
+    ("signature",toJson e.method.toSignature.canonical),("op",toJson op)] ++ value ++ checks)
 
 def describe (raw : List Nat) : String :=
   Json.compress (match parse raw with
   | .error message => Json.mkObj [("error",toJson message)]
   | .ok d =>
     if d.rows.length > 18 then Json.mkObj [("error","at most 18 methods in linear dispatch")]
+    else if d.rows.any (fun m => decide (396 < 22 * d.rows.length + 31 * m.conditions.length)) then
+      Json.mkObj [("error","too many conditions for the 512 gas entry budget")]
     else if (d.rows.map Entry.selector).Nodup then
       Json.mkObj [("name",toJson d.name),("grant",toJson d.grant),
         ("bytes32Outputs",toJson d.bytes32Outputs),

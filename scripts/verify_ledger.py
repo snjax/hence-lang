@@ -60,6 +60,24 @@ def portion(expr):
             raise ValueError("unsupported portion expression")
 
 
+def operand(spec):
+    match spec:
+        case ["sender"]:
+            return ".sender"
+        case [tag, n] if tag in {"addr", "lit", "arg"}:
+            return f"(.{tag} {nat(n)})"
+        case _:
+            raise ValueError("unsupported ledger operand")
+
+
+def condition(spec):
+    match spec:
+        case [cmp, x, y] if cmp in {"eq", "ne", "le", "lt"}:
+            return f"⟨.{cmp}, {operand(x)}, {operand(y)}⟩"
+        case _:
+            raise ValueError("unsupported ledger condition")
+
+
 def entry(m):
     op = m["op"]
     if op == "word":
@@ -70,7 +88,8 @@ def entry(m):
         op = f"formula {flag(m['pair'])} {term(m['expr'])}"
     elif op not in {"total", "balance", "allowance", "send", "spend", "approve"}:
         raise ValueError("unsupported ledger operation")
-    return f"⟨{name(m['name'])}, .{op}⟩"
+    conditions = seq(map(condition, m.get("conditions", [])))
+    return f"⟨{name(m['name'])}, .{op}, {conditions}⟩"
 
 
 def certificate(raw, plan, init, rt):
