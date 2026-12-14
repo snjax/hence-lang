@@ -1,0 +1,5 @@
+contract	profile	functions	exact_functions	profile_functions	events	exact_events	profile_events
+uniswap	V1	34	1	9	6	0	2
+uniswap	Liquidity	34	2	12	6	1	5
+curve	Stable	38	0	10	11	0	2
+curve_lp	Token	14	8	9	2	2	2
