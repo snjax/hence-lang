@@ -27,6 +27,7 @@ structure Param where
 def parameter : Tokens → Except String (Param × Tokens)
   | x :: ":" :: "Nat" :: ts => .ok (⟨x,.nat,false⟩,ts)
   | x :: ":" :: "Provider" :: ts => .ok (⟨x,.account,false⟩,ts)
+  | x :: ":" :: "Coin" :: ts => .ok (⟨x,.coin,false⟩,ts)
   | x :: ":" :: "Asset" :: ts => .ok (⟨x,.asset,false⟩,ts)
   | x :: ":" :: "storage" :: "Nat" :: ts => .ok (⟨x,.nat,true⟩,ts)
   | _ => .error "expected parameter name and type"
@@ -35,6 +36,9 @@ def parameters (base : Bindings) (ps : List Param) (internal : Bool) : Except St
   let mut env := base
   for p in ps, i in [0:ps.length] do
     fresh env p.name
+    if p.kind == .coin && (base.lookup "coinA").isNone then throw "no Coin in this pool"
+    if (p.kind == .asset || p.kind == .account) && (base.lookup "assetA").isNone then
+      throw "no Provider or Asset in this pool"
     unless internal || (!p.storage && p.kind != .asset) do throw "internal parameter"
     env := (p.name, ⟨p.kind,.arg i,p.storage⟩) :: env
   return env
@@ -83,7 +87,7 @@ private def bindLocal (env : Bindings) (x : String) (v : Value) : Except String 
 private def interaction (env : Bindings) (target method : String) (ts : Tokens) :
     Except String (Interaction × Tokens) := do
   let asset ← resolve env target
-  unless asset.kind == .asset do throw "expected a certified Asset endpoint"
+  unless asset.kind == .asset || asset.kind == .coin do throw "expected a certified token endpoint"
   let some sig := Examples.TokenABI.select? method .bool | throw "expected a boolean TokenABI method"
   let (args,rest) ← arguments (atom env) ts
   unless sig.inputs == args.map (·.kind.wire) do throw "wrong TokenABI arguments"
@@ -92,6 +96,10 @@ private def interaction (env : Bindings) (target method : String) (ts : Tokens) 
 private def write (env : Bindings) (ts : Tokens) : Except String (Clause × Tokens) := do
   let (place,op :: more) ← atom env ts | throw "expected assignment"
   unless place.writable do throw "cannot write to a value"
+  if place.kind == .address then
+    let (v,rest) ← value env more
+    unless op == "=" && v.kind.wire == .address do throw "expected address assignment"
+    return (.write place.expr (.assign v.expr),rest)
   if let "=" :: "?" :: rest := op :: more then return (.write place.expr .unknown,rest)
   let (v,rest) ← value env more
   let n ← v.nat
@@ -102,7 +110,7 @@ private def write (env : Bindings) (ts : Tokens) : Except String (Clause × Toke
     | _ => throw "expected =, += or -="
   return (.write place.expr change,rest)
 
-private def simple (env : Bindings) (calls : Nat) (ts : Tokens) :
+private def simple (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Except String (List Rule × Bindings × Nat × Tokens) := do
   match ts with
   | "require" :: "call" :: target :: "." :: method :: more =>
@@ -113,11 +121,11 @@ private def simple (env : Bindings) (calls : Nat) (ts : Tokens) :
     let rest := match rest with | "&&" :: ts => "require" :: ts | _ => rest
     return ([⟨[],.require test none⟩],env,calls,rest)
   | "emit" :: name :: more =>
-    let (args,rest) ← arguments (atom env) more
+    let (args,rest) ← arguments (value env) more
     let event : Notice := ⟨name,args.map (·.kind.wire),args.map (·.expr)⟩
     return ([⟨[],.emit event⟩],env,calls,rest)
   | "let" :: x :: "=" :: more =>
-    let (v,rest) ← value env more
+    let (v,rest) ← localValue arity env more
     return ([⟨[],.check v.expr⟩],← bindLocal env x v,calls,rest)
   | _ =>
     let (w,rest) ← write env ts
@@ -131,7 +139,7 @@ private def invocation : Tokens → Option (Option String × String × Tokens)
 
 /-- Argument checks and result checks retain the definedness obligations of
     partial arithmetic even if inlining makes a value otherwise unused. -/
-def block (base : Bindings) : Nat → Bindings → List Transition → Nat → Tokens →
+def block (base : Bindings) (arity : Nat) : Nat → Bindings → List Transition → Nat → Tokens →
     Except String Block
   | 0, _, _, _, _ => .error "transition nesting limit"
   | _+1, _, _, calls, "}" :: ts => .ok ⟨[],none,calls,ts⟩
@@ -140,17 +148,17 @@ def block (base : Bindings) : Nat → Bindings → List Transition → Nat → T
     return ⟨[],some v,calls,rest⟩
   | n+1, env, defs, calls, ts => do
     let (rules,env,calls,rest) ← match invocation ts with
-      | none => simple env calls ts
+      | none => simple arity env calls ts
       | some (dst,fn,ts) => do
         let i ← instantiate base env defs fn ts
-        let b ← block base n i.bindings i.earlier calls i.body
+        let b ← block base arity n i.bindings i.earlier calls i.body
         let outer ← match dst,b.result with
           | none,_ => pure env
           | some x,some v => bindLocal env x v
           | some _,none => throw ("no result from " ++ fn)
         let checks := fun vs : List Value => vs.map (fun v => Rule.mk [] (.check v.expr))
         pure (checks i.args ++ b.rules ++ checks b.result.toList,outer,b.calls,i.rest)
-    let b ← block base n env defs calls rest
+    let b ← block base arity n env defs calls rest
     let all := rules ++ b.rules
     unless all.length ≤ 128 do throw "expanded transition exceeds 128 clauses"
     return {b with rules := all}

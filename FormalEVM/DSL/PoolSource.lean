@@ -1,6 +1,6 @@
 import FormalEVM.DSL.PoolSource.Blocks
 
-/- A closed parser for two-asset pool contracts. No application macros or
+/- A closed parser for two- and three-asset pool contracts. No application macros or
    Lean commands are elaborated from the user's file. The deploy block is
    separately interpreted by PoolPlan, which proves the link addresses. -/
 namespace FormalEVM.DSL.PoolSource
@@ -37,28 +37,31 @@ private def invariants (env : Bindings) : Nat → Tokens → Except String (List
     return (inv :: is,rest)
   | _, ts => .ok ([],ts)
 
-private def state : Nat → Bindings → Tokens → Except String (List String × Bindings × Tokens)
+private def state : Nat → Bindings → Tokens → Except String (List String × List String × Bindings × Tokens)
   | 0, _, _ => .error "too many state declarations"
   | n+1, env, "state" :: name :: ts => do
     fresh env name
+    if let ":" :: "address" :: more := ts then
+      let (xs,addrs,env,rest) ← state n ((name,⟨.address,.scalar name,true⟩) :: env) more
+      return (xs,name :: addrs,env,rest)
     let more ← match ts with
       | "," :: rest => pure ("state" :: rest)
       | ":" :: "Nat" :: rest => pure rest
       | _ => throw "expected state variable of type Nat"
-    let (xs,env,rest) ← state n ((name,⟨.nat,.scalar name,true⟩) :: env) more
-    return (name :: xs,env,rest)
-  | _, env, ts => .ok ([],env,ts)
+    let (xs,addrs,env,rest) ← state n ((name,⟨.nat,.scalar name,true⟩) :: env) more
+    return (name :: xs,addrs,env,rest)
+  | _, env, ts => .ok ([],[],env,ts)
 
-private def body (base env : Bindings) (defs : List Transition) (view : Bool)
+private def body (arity : Nat) (base env : Bindings) (defs : List Transition) (view : Bool)
     (ts : Tokens) : Except String Block := do
   match view,ts with
   | true, "=" :: more =>
     let (v,rest) ← value env more
     return ⟨[],some v,0,rest⟩
-  | false, "{" :: more => block base 64 env defs 0 more
+  | false, "{" :: more => block base arity 64 env defs 0 more
   | false, "=" :: fn :: more =>
     let i ← instantiate base env defs fn more
-    let b ← block base 64 i.bindings i.earlier 0 i.body
+    let b ← block base arity 64 i.bindings i.earlier 0 i.body
     return {b with rest := i.rest}
   | _,_ => throw "expected an external method body"
 
@@ -71,7 +74,7 @@ private def method (base : Bindings) (defs : List Transition) (ts : Tokens) :
   fresh base name
   let (ps,more) ← arguments parameter ts
   let env ← parameters base ps false
-  let b ← body base env defs view more
+  let b ← body ps.length base env defs view more
   let (ty,result) := match b.result with
     | some v => (v.kind.wire,v.expr)
     | none => (Ty.unit,Expr.lit 0)
@@ -86,7 +89,7 @@ private def methods (base : Bindings) : Nat → List Transition → Tokens → E
     if defs.any (·.name == name) then throw "duplicate transition"
     let (ps,"{" :: more) ← arguments parameter ts | throw "expected transition body"
     let env ← parameters base ps true
-    let b ← block base 64 env defs 0 more
+    let b ← block base ps.length 64 env defs 0 more
     let tr : Transition := ⟨name,ps,more.take (more.length - b.rest.length)⟩
     methods base n (tr :: defs) b.rest
   | n+1, defs, "external" :: ts => do
@@ -94,30 +97,45 @@ private def methods (base : Bindings) : Nat → List Transition → Tokens → E
     return m :: (← methods base n defs rest)
   | _, _, _ => .error "expected a transition, external method or end of contract"
 
-private def links (addresses : List Nat) : Except String Bindings := do
-  let [pool,a,b] := addresses | throw "expected pool, assetA and assetB"
+private def schema (addresses : List Nat) (ts : Tokens) :
+    Except String (List String × Bindings × Tokens) := do
   unless addresses.all (fun n => 10 < n && n < 2^160) && decide addresses.Nodup do
-    throw "pool needs three distinct nonzero addresses outside Cancun precompiles"
-  return [("pool",⟨.address,.addr pool,false⟩),("assetA",⟨.asset,.addr a,false⟩),
-          ("assetB",⟨.asset,.addr b,false⟩)]
+    throw "pool needs distinct nonzero addresses outside Cancun precompiles"
+  match addresses, ts with
+  | [pool,a,b], "endpoint" :: "Asset" :: "using" :: "TokenABI" :: "certified" :: "Token" ::
+      "links" :: "distinct" :: "{" :: "pool" :: ":" :: "address" ::
+      "assetA" :: ":" :: "Asset" :: "assetB" :: ":" :: "Asset" :: "}" ::
+      "entity" :: "Provider" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
+      "{" :: "units" :: ":" :: "Nat" :: "}" :: rest =>
+    return (["units"],[("pool",⟨.address,.addr pool,false⟩),("assetA",⟨.asset,.addr a,false⟩),
+            ("assetB",⟨.asset,.addr b,false⟩)],rest)
+  | [pool,a,b,c], "const" :: scale :: "=" :: more =>
+    let (factor, "entity" :: "Coin" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
+        "using" :: "TokenABI" :: "certified" :: "Token" :: "{" :: "reserve" :: ":" :: "Nat" ::
+        "accrued" :: ":" :: "Nat" :: "}" :: "links" :: "distinct" :: "{" ::
+        "pool" :: ":" :: "address" :: "coinA" :: ":" :: "Coin" :: "coinB" :: ":" :: "Coin" ::
+        "coinC" :: ":" :: "Coin" :: "}" :: rest) ← value [] more
+      | throw "expected a Coin schema and three certified links"
+    let bindings : Bindings := [("pool",⟨.address,.addr pool,false⟩),("coinA",⟨.coin,.addr a,false⟩),
+      ("coinB",⟨.coin,.addr b,false⟩),("coinC",⟨.coin,.addr c,false⟩)]
+    fresh bindings scale
+    unless factor.kind == .nat do throw "expected Nat scale"
+    return (["reserve","accrued"],(scale,factor) :: bindings,rest)
+  | _,_ => throw "expected a certified token schema with matching link count"
 
 /-- Parse the contract after the deployment block and specialize its links.
     Builds an ordinary Contract, independently of all compiled pool models. -/
 def parse (raw addresses : List Nat) : Except String Contract := do
-  let "contract" :: name :: "{" :: "guard" :: "transient" ::
-      "endpoint" :: "Asset" :: "using" :: "TokenABI" :: "certified" :: "Token" ::
-      "links" :: "distinct" :: "{" :: "pool" :: ":" :: "address" ::
-      "assetA" :: ":" :: "Asset" :: "assetB" :: ":" :: "Asset" :: "}" ::
-      "entity" :: "Provider" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
-      "{" :: "units" :: ":" :: "Nat" :: "}" :: ts ← tokens raw
-    | throw "expected guarded pool with two certified Token endpoints and Provider.units"
+  let "contract" :: name :: "{" :: "guard" :: "transient" :: ts ← tokens raw
+    | throw "expected a pool contract with guard transient"
   fresh [] name
-  let (xs,env,ts) ← state 16 (← links addresses) ts
+  let (fields,base,ts) ← schema addresses ts
+  let (xs,addrs,env,ts) ← state 16 base ts
   let (is,ts) ← invariants env 16 ts
   let (es,ts) ← events 16 ts
   let ms ← methods env 32 [] ts
   let c : Contract :=
-    {name,scalars := xs,fields := ["units"],invariants := is,
+    {name,scalars := xs,addresses := addrs,fields,invariants := is,
      events := es,methods := ms,transient := true}
   unless c.valid do throw "invalid pool methods, invariants or ABI"
   return c
