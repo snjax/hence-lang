@@ -73,6 +73,15 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Exchange.Service.Full.invalid", "Exchange.Service.Full.receive", "Exchange.Service.Full.peer",
     "Exchange.queryStart", "Exchange.zeroQuote", "Exchange.quoteSpec", "World.Execution.Balance.Site.execute",
     "World.Execution.Balance.ledger", "World.Execution.eval_storage", "World.Execution.eval_enter",
+    "Exchange.injectLocal", "Exchange.local_iff", "Exchange.localSpec", "Market.localAgreement",
+    "Market.localFrame", "Market.localVerified", "Market.decode", "Market.guarded", "Market.rejected",
+    "Market.isolation", "Market.dispatch", "Market.unknown", "Market.receive", "Market.Price.run",
+    "Market.Query.prepare", "Market.Query.site", "Market.Token.prepared", "Market.Token.checked",
+    "Market.Token.returned", "Market.Find.checked", "Market.Send.withdraw", "Market.Send.refund",
+    "Market.Send.payment", "World.Execution.Gate.Linear.storage", "World.Execution.Gate.Installed.receipt",
+    "World.Execution.Gate.Installed.exception", "World.Execution.StaticRead.Site.checkedWord",
+    "World.Execution.PeerCall.Site.checked", "DSL.Exchange.Full.Route.guarded_iff",
+    "DSL.Exchange.Full.Liquidity.add_guarded_iff", "DSL.Exchange.Full.Liquidity.remove_guarded_iff",
     "Market.checked", "Market.wired", "Market.installed", "Market.bounded", "Market.fragment",
     "Market.creation", "Market.deploy", "Market.priceInputChecked", "Market.priceOutputChecked",
     "Market.proportionChecked", "IR.GatedBucket.dispatch", "IR.GatedBucket.denied", "IR.GatedService.opened",
@@ -570,6 +579,7 @@ def checks(args):
         "scripts/stable_calc": "Stable/CalcPaths",
         "scripts/stable_pay": "Stable/PayPaths",
         "scripts/stable_entry": "Stable/SeedPaths", "scripts/stable_loop": "Stable/LoopPaths",
+        "scripts/market_liquidity": "Market/LiquidityPaths",
         "scripts/stable_hint": "Stable/HintPaths", "scripts/stable_predicate": "Stable/PredicatePaths",
     }
     for spec, output in segments.items():
