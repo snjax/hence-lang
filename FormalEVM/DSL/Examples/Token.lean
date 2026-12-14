@@ -57,7 +57,9 @@ contract Token implements TokenABI {
     require allowed >= value else ERC20InsufficientAllowance(spender, allowed, value)
     require owner != zero else ERC20InvalidApprover(owner)
     require spender != zero else ERC20InvalidSpender(spender)
-    if allowed != unlimited { limit(owner, spender) -= value }
+    if value != 0 {
+      if allowed != unlimited { limit(owner, spender) -= value }
+    }
     move(owner, to, value)
     return true
   }
