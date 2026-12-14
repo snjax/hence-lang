@@ -14,7 +14,7 @@ ENGINES = {
     "solver": "checked arithmetic with bounded iteration",
     "inventory": "conserved balances in named slots",
     "ledger": "balances and allowances indexed by account",
-    "static": "one view forwarded to a fixed external address",
+    "static": "views forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar compilation",
     "bundle": "explicit CREATE plan and linked calls",
 }
@@ -28,7 +28,7 @@ def discover(source: Path, *, candidate=False, engine=None):
         from verify_auto import SUPPORT
         support = SUPPORT
     run(ROOT, "build", "FormalEVM.DSL.Source.CheckedUpdate", "FormalEVM.DSL.Inventory.Source",
-        "FormalEVM.DSL.Ledger.Core", "FormalEVM.IR.Auto.Export", "FormalEVM.DSL.StaticForward", *support)
+        "FormalEVM.DSL.Ledger.Core", "FormalEVM.IR.Auto.Export", "FormalEVM.DSL.LibraryForward", *support)
     opts = ["--candidate"] if candidate else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source), *opts))
     if "error" in info:
@@ -101,7 +101,7 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
-            at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None):
+            at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None, views=None):
     if trust and engine != "auto":
         raise ValueError("--trust requires a scalar contract (auto)")
     if router is not None and engine != "auto":
@@ -119,8 +119,12 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     elif engine == "static":
         if at is None:
             raise ValueError("specify the approved external address with --at 0x...")
-        import static_forward
-        static_forward.execute(source, folder, at, peer, peer_package=peer_package, verify_only=verify)
+        if views is not None:
+            import library_forward
+            library_forward.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
+        else:
+            import static_forward
+            static_forward.execute(source, folder, at, peer, peer_package=peer_package, verify_only=verify)
     elif engine == "ledger":
         if verify:
             from verify_ledger import verify as replay
@@ -156,6 +160,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
 
 def perform(args, source):
     candidate = None
+    views = None
     if args.engine == "bundle":
         import bundle
         bundle.build()
@@ -171,6 +176,8 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine)
         candidate = info.get("candidate")
         engine = info["engine"]
+        if engine == "static" and len(info["methods"]) > 1:
+            views = info
         if args.engine and args.engine != engine:
             raise ValueError(f"expected profile {args.engine}, source selects {engine}")
         print(f"Profile  {engine} ({ENGINES[engine]})\n"
@@ -181,6 +188,8 @@ def perform(args, source):
                 print(f"Arguments  {info['arity']} uint256\nPeer  {info['peer']} (--at required)")
                 hint = {"abi":"ABI only", "assumed":"conditional result requires a promise",
                         "certified":"checked bytecode (--peer source.fem required, --peer-package DIR pins a build)"}
+                if views:
+                    hint["certified"] = "binary pure library (--peer source.fem required, --peer-package DIR pins a build)"
                 print(f"Evidence  {hint[info['mode']]}")
             if engine == "update":
                 print(f"Fields  {', '.join(info['fields'])}")
@@ -213,7 +222,7 @@ def perform(args, source):
                       candidate=candidate)
     elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer,
-                peer_package=peer_package, trust=args.trust)
+                peer_package=peer_package, trust=args.trust, views=views)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
@@ -223,7 +232,7 @@ def perform(args, source):
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
                     layout=layout, at=args.at, peer=args.peer, peer_package=peer_package,
                     router=args.router, trust=args.trust,
-                    candidate=candidate)
+                    candidate=candidate, views=views)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -250,9 +259,9 @@ def main():
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
             cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
-            cmd.add_argument("--peer", type=Path, help="approved checked source for via ... certified")
+            cmd.add_argument("--peer", type=Path, help="approved checked or pure library source for via ... certified")
             cmd.add_argument("--peer-package", type=Path,
-                             help="pin the exact strict checked package for --peer in certified mode")
+                             help="pin the exact strict checked or library package for --peer in certified mode")
         if name == "build":
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),

@@ -90,8 +90,8 @@ def library_order(meter):
     return order
 
 
-def library_obligation(source, files):
-    """Only the source and the artifact fields enter the independent goal."""
+def library_fields(source, files):
+    """Typed inputs to both the standalone and the linked library obligations."""
     name = binary_source.name(source)
     meter = json.loads(files["meter.json"], object_pairs_hook=unique)
     order = library_order(meter)
@@ -127,6 +127,19 @@ def library_obligation(source, files):
       {nat(m['successFrame'])},{nat(m['revertFrame'])},{code('inline-'+key)},
       {str(m['plain']).lower()},{nat(m['inlineGas'])},{nat(m['inlinePeak'])}⟩""")
         names.append(f'"{key}"')
+    translation = f"""DSL.BinarySource.Translation target.sourceBytes target ∧
+  (target.methods.map (·.name) = [{','.join(names)}]) ∧
+  (∀ i gas, EVM.run {code("creation")} i gas =
+    (Proof.boot {code("runtime")} {nat(meter['creationFrame'])} i).settle gas)"""
+    peer = f"""target {code("creation")} {code("runtime")}
+    {nat(meter['creationIntrinsic'])} {nat(meter['deployment'])}
+    {policy} [{','.join(rows)}]"""
+    return name, translation, peer
+
+
+def library_obligation(source, files):
+    """Only the source and the artifact fields enter the independent goal."""
+    name, translation, peer = library_fields(source, files)
     return f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.DSL.Json
 import FormalEVM.Proof.LibraryHash
@@ -137,13 +150,8 @@ namespace FormalEVM.Request
 set_option maxRecDepth 12000
 
 def Delivery : Prop :=
-  DSL.BinarySource.Translation target.sourceBytes target ∧
-  (target.methods.map (·.name) = [{','.join(names)}]) ∧
-  (∀ i gas, EVM.run {code("creation")} i gas =
-    (Proof.boot {code("runtime")} {nat(meter['creationFrame'])} i).settle gas) ∧
-  Proof.LibraryABI.Certified target {code("creation")} {code("runtime")}
-    {nat(meter['creationIntrinsic'])} {nat(meter['deployment'])}
-    {policy} [{','.join(rows)}]
+  {translation} ∧
+  Proof.LibraryABI.Certified {peer}
 
 #eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
 end FormalEVM.Request

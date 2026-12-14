@@ -1,0 +1,4 @@
+contract SelectedMath {
+  external view ratio(x: Nat, y: Nat) via PoolMath certified
+  external view average(a: Nat, b: Nat) via PoolMath certified
+}

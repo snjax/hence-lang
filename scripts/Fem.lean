@@ -2,7 +2,7 @@ import FormalEVM.DSL.Source.CheckedUpdate
 import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
 import FormalEVM.IR.Auto.Export
-import FormalEVM.DSL.StaticForward
+import FormalEVM.DSL.LibraryForward
 import Lean.Data.Json
 
 /- Select the most specific recognized source language. Discovery is advisory.
@@ -56,9 +56,14 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                       | .certified => "certified"
                     profile "static" s.name [s.method]
                       [("mode",toJson mode),("peer",toJson s.target),("arity",toJson s.arity)]
-                  | .error forward => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
-                      ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
-                      ("update", toJson update), ("inventory", toJson inventory), ("static", toJson forward)]
+                  | .error forward =>
+                    match LibraryForward.parse raw with
+                    | .ok s => profile "static" s.name s.methods
+                        [("mode",toJson "certified"),("peer",toJson s.target),("arity",toJson 2)]
+                    | .error library => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
+                        ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
+                        ("update", toJson update), ("inventory", toJson inventory),
+                        ("static", toJson (forward ++ " / " ++ library))]
               | .ok p =>
                 match Ledger.recognize p with
                 | .ok d => profile "ledger" d.name (d.rows.map (·.name))
