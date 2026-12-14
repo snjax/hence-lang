@@ -1,0 +1,90 @@
+"""End-to-end CLI tests with real packages, fresh verifiers and negative controls."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "scripts/fem.py"
+SAMPLES = {
+    "checked": ROOT / "examples/checked/Square.fem",
+    "inventory": ROOT / "examples/inventory/Inventory.fem",
+    "ledger": ROOT / "examples/ledgers/Credits.fem",
+    "auto": ROOT / "examples/auto/Reserve.fem",
+}
+
+
+def run(directory, *args, success=True, contains=""):
+    proc = subprocess.run([sys.executable, CLI, *args], cwd=directory, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if (proc.returncode == 0) != success or contains not in proc.stdout or "Traceback (" in proc.stdout:
+        raise AssertionError(f"Unexpected result for {args}\n{proc.stdout}")
+    return proc.stdout
+
+
+def exercise(root, engine, source, *, explain_only=False):
+    print(f"Testing {engine}", flush=True)
+    work = root / engine
+    work.mkdir()
+    if engine == "bundle":
+        item = dict(name="Receiver", runtime="stop.hex")
+        (work / "stop.hex").write_text("00")
+        src = work / "input.json"
+        src.write_text(json.dumps(dict(sender="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+                                       nonce=0, items=[item])))
+        options = ["--engine", "bundle"]
+        run(work, "explain", src, success=False, contains="--engine bundle")
+    else:
+        # Keep the exact bytes, including the final newline. No name-based dispatch.
+        src = work / "unrelated name.fem"
+        src.write_bytes(source.read_bytes())
+        options = []
+        mismatch = "ledger" if engine != "ledger" else "checked"
+        run(work, "explain", src, "--engine", mismatch, success=False, contains="source selects")
+
+    out = "fresh package"
+    run(work, "explain", src, *options, contains=f"Profile  {engine} ")
+    if explain_only:
+        return
+    run(work, "build", src, out, *options, contains="Verified  ")
+    run(work, "verify", src, out, *options, contains="Verified  ")
+    run(work, "build", src, out, *options, success=False, contains="already exists")
+    if engine == "bundle":
+        (work / "stop.hex").write_text("01")
+    else:
+        src.write_bytes(source.read_bytes() + b"\n")
+    run(work, "verify", src, out, *options, success=False)
+    if engine == "bundle":
+        (work / "stop.hex").write_text("00")
+        code = work / out / "Receiver.runtime.hex"
+    else:
+        src.write_bytes(source.read_bytes())
+        code = work / out / "runtime.hex"
+    encoded = code.read_bytes()
+    start = 2 if encoded.startswith(b"0x") else 0
+    code.write_bytes(encoded[:start] + (b"0" if encoded[start] != 48 else b"1") + encoded[start+1:])
+    run(work, "verify", src, out, *options, success=False)
+    print(f"Passed {engine}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", choices=[*SAMPLES, "bundle"], action="append")
+    parser.add_argument("--explain-only", action="store_true",
+                        help="exercise profile selection without issuing packages")
+    args = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bad = root / "invalid.fem"
+        bad.write_bytes(b"contract Broken { external checked f(n: Nat) = n + }")
+        run(root, "build", bad, "invalid", success=False, contains="did not parse")
+        if (root / "invalid").exists():
+            raise AssertionError("published a failed build")
+        for kind in dict.fromkeys(args.engine or [*SAMPLES, "bundle"]):
+            exercise(root, kind, SAMPLES.get(kind), explain_only=args.explain_only)
+
+
+if __name__ == "__main__":
+    main()
