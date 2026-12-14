@@ -8,7 +8,7 @@ set_option maxRecDepth 5000
 variable {slot v u : String} {c : DSL.Contract} {g : Bool} {expr : DSL.Expr}
   {prices : Prices} {rt : EVM.Bytes} {fee : Nat}
 
-private theorem single (shape : DSL.Cell.Shape c slot v u expr g)
+theorem single (shape : DSL.Cell.Shape c slot v u expr g)
     (diff : methodID (v ++ "()") ≠ methodID (u ++ "(uint256)")) (i : Input)
     (ok : i.value = 0 ∧
       ((4 ≤ i.data.length ∧ read 4 i.data = methodID (v ++ "()")) ∨
@@ -33,29 +33,43 @@ private theorem single (shape : DSL.Cell.Shape c slot v u expr g)
       · exact False.elim (diff ((id.trans (congrArg methodID viewId)).symm.trans sel))
       · rfl
 
+/-- Complete malformed-ABI behavior for the storage interpreter,
+    independently of the journal into which this frame is embedded. -/
+def Rejects (c : DSL.Contract) (rt : EVM.Bytes) : Prop :=
+  ∀ (i : Input) (e : Storage.Env) (gas : Nat) (s : Storage.State), ¬ Surface.Single c i →
+    ∃ cost, Storage.run rt i e gas s = refused s cost gas
+
+theorem Exact.rejects (actual : Exact prices rt v u expr fee)
+    (shape : DSL.Cell.Shape c slot v u expr g)
+    (diff : methodID (v ++ "()") ≠ methodID (u ++ "(uint256)")) :
+    Rejects c rt := by
+  intro i e gas s bad
+  rw [actual,receipt]
+  · split
+    next write =>
+      split
+      next ok => exact (bad (single shape diff _ ⟨ok.1,.inr ⟨ok.2,write⟩⟩)).elim
+      exact ⟨_,rfl⟩
+    · split
+      next ok => exact (bad (single shape diff _ ⟨ok.1,.inl ok.2⟩)).elim
+      exact ⟨_,rfl⟩
+  · intro write ok
+    exact (bad (single shape diff _ ⟨ok.1,.inr ⟨ok.2,write⟩⟩)).elim
+
 theorem closed (shape : DSL.Cell.Shape c slot v u expr g)
     (diff : methodID (v ++ "()") ≠ methodID (u ++ "(uint256)"))
     (actual : Exact prices rt v u expr fee) : Surface.Closed c rt := by
   intro j f native installed bad
-  have no : ∃ cost, localRun j f = refused (project j f.owner) cost f.gas := by
+  obtain ⟨cost,h⟩ := actual.rejects shape diff (Pure.input f) (context j f) f.gas
+    (project j f.owner) bad
+  have eq : localRun j f = refused (project j f.owner) cost f.gas := by
     unfold localRun
-    rw [installed,actual,receipt]
-    · split
-      next write =>
-        split
-        next ok => exact (bad (single shape diff _ ⟨ok.1,.inr ⟨ok.2,write⟩⟩)).elim
-        exact ⟨_,rfl⟩
-      · split
-        next ok => exact (bad (single shape diff _ ⟨ok.1,.inl ok.2⟩)).elim
-        exact ⟨_,rfl⟩
-    · intro write ok
-      exact (bad (single shape diff _ ⟨ok.1,.inr ⟨ok.2,write⟩⟩)).elim
-  obtain ⟨cost,h⟩ := no
+    rw [installed,h]
   refine Surface.refused ⟨cost,?_⟩
-  rw [run_storage native,h]
+  rw [run_storage native,eq]
   · simp only [observe,refused]
     split <;> simp only [patch_project] <;> rfl
-  · rw [h,refused]
+  · rw [eq,refused]
     split <;> simp
 
 def Live (prices : Prices) (rt : EVM.Bytes) (v u : String) (expr : DSL.Expr) (fee : Nat) :=
