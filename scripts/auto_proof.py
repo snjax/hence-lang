@@ -182,6 +182,9 @@ def execution(j, m, image, proofs, contract):
             cost = 2 if op == 0x5f else 3
         elif 0x80 <= op <= 0x8f:
             stack.insert(0, stack[op-0x80])
+        elif 0x90 <= op <= 0x9f:
+            depth = op - 0x8f
+            stack[0], stack[depth] = stack[depth], stack[0]
         elif op == 0x35:
             n = (int(stack[0])-4) // 32
             if n not in range(len(m["inputs"])):

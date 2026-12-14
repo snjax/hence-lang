@@ -6,7 +6,7 @@ including those relied on by optimizations, from the entry invariant.
 """
 from collections import Counter
 from scripts.auto_ast import Image, expr, initial, rules
-from backend import bucket, auto_compact
+from backend import bucket, auto_compact, auto_stack
 from backend.generate import OPS, push
 
 
@@ -213,6 +213,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     checks = list(dict.fromkeys(checks))
     answers = [] if m["output"] == "unit" else [expr(m["result"])]
     outputs = answers + list(reversed(writes.values()))
+
+    planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads)
+    if planned is not None:
+        return planned
 
     def leaves(x):
         if x[0] in ("scalar", "arg"):
