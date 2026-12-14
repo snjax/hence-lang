@@ -74,8 +74,8 @@ def export(source, target, revision, evidence):
                 raise ValueError(file)
             (target / f"{name}.{label}.hex").write_text("0x" + raw.hex() + "\n")
             info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}.{label}.hex"}
-        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity"):
-            info["abi"] = name.capitalize() + ".abi.json"
+        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client"):
+            info["abi"] = ("FlashClient" if name == "flash_client" else name.capitalize()) + ".abi.json"
             if not (target / info["abi"]).is_file():
                 raise ValueError(info["abi"])
         if name == "liquidity":

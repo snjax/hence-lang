@@ -16,6 +16,8 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Flash.Client.closedABI",
+    "Flash.deployment", "Flash.Client.deployment", "Flash.Client.specification", "Flash.View.checked",
     "World.Surface.closed_iff", "World.Surface.Index.iff",
     "Token.closedABI", "V1.closedABI", "Stable.closedABI", "Liquidity.closedABI", "Flash.closedABI",
     "V1.lockedABI", "Stable.lockedABI", "Liquidity.lockedABI",
@@ -143,6 +145,13 @@ def audit(tmp):
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
         stable = literal(ROOT / f"backend/stable.{kind}.hex")
         lines.append(f"example : Stable.{name} = {stable} := by decide +kernel")
+    client = literal(ROOT / "backend/flash_client.runtime.hex")
+    lines.append(f"example : World.Surface.Closed DSL.Examples.FlashClient {client} := Flash.Client.closedABI")
+    for ns, spec, file, fees in [("Flash", "Flash", "flash", "60952 157073"),
+                                ("Flash.Client", "FlashClient", "flash_client", "55186 79641")]:
+        init = literal(ROOT / f"backend/{file}.creation.hex")
+        rt = literal(ROOT / f"backend/{file}.runtime.hex")
+        lines.append(f"example : Proof.Deployment.Price DSL.Examples.{spec} {init} {rt} {fees} := {ns}.deployment")
     for profile in ("Token", "V1", "Stable", "Liquidity", "Flash"):
         rt = literal(ROOT / f"backend/{profile.lower()}.runtime.hex")
         lines.append(f"example : World.Surface.Closed DSL.Examples.{profile} {rt} := {profile}.closedABI")
