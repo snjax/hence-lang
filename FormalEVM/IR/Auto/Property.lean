@@ -8,18 +8,20 @@ variable {c : Bytes} {i : Input} {e : Storage.Env} {s t : Storage.State}
   {d : DSL.Contract} {l : Layout} {raw query : List Nat} {m : DSL.Method}
   {r : DSL.Result} {measure : DSL.Expr}
 
-private theorem outcomes {cap rev data} (p : Finished c i e s cap rev data t) (gas : Nat) :
+theorem outcomes {cap rev data} (p : Finished c i e s cap rev data t) (gas : Nat) :
     (Storage.run c i e gas s).2 = s ∨ (Storage.run c i e gas s).2 = t := by
   obtain ⟨_,_,_,_,run⟩ := p
   rw [Storage.run, run gas]
   split <;> simp
 
-private theorem settled (p : Settles c i e s m r t) (gas : Nat) :
+theorem settled {errors} (p : Settles c i e s m r t errors) (gas : Nat) :
     (Storage.run c i e gas s).2 = s ∨ (Storage.run c i e gas s).2 = t := by
   match r with
   | .failure .staticViolation => exact .inl (congrArg Prod.snd (p.2.2 gas))
   | .failure .empty => exact .inl ((outcomes p.2.choose_spec gas).elim id id)
-  | .failure (.typed ..) => contradiction
+  | .failure (.typed ..) =>
+    obtain ⟨_,_,_,_,_,run⟩ := p
+    exact .inl ((outcomes run gas).elim id id)
   | .success _ => exact outcomes p.2.2.choose_spec gas
 
 /-- Calls may have arbitrary gas, calldata and caller, and transaction-local
@@ -45,7 +47,7 @@ theorem Verified.histories {xs init} (v : Verified raw d l xs init c)
   | @next prev start i e gas _ same well env ih =>
     rw [← same] at ih
     have ok : Good d l start := ⟨well, same.symm ▸ ih.1.2⟩
-    rcases v.runtime i e start env ok with bad | ⟨m,_,_,_,r,u,adm,good,run⟩
+    rcases v.runtime i e start env ok with bad | ⟨m,_,_,_,r,u,adm,good,run,_⟩
     · rcases outcomes bad.2 gas with h|h <;> rw [h] <;> exact ⟨ok,ih.2⟩
     · rcases settled run gas with h|h
       · rw [h]; exact ⟨ok,ih.2⟩

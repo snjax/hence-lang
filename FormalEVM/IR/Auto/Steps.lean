@@ -97,7 +97,7 @@ def Meets (m : DSL.Method) (ctx : DSL.Context) (d : DSL.Contract)
   | some plan => plan.result = r ∧ plan.trace = [] ∧ plan.realizes d a b
 
 theorem complete {d l m r} (good : Good d l s) (settled : Settles c i e s m r t d.errors)
-    (valid : t.Valid)
+    (preserved : Preserves l s t) (valid : t.Valid)
     (refinePlan : Meets m (context l s e m i) d (state l s) (state l t) r) :
     Refines d l c m i e s t r := by
   unfold Meets at refinePlan
@@ -109,7 +109,7 @@ theorem complete {d l m r} (good : Good d l s) (settled : Settles c i e s m r t 
   next p h =>
     rw [h] at refinePlan
     obtain ⟨a,b,ok⟩ := refinePlan
-    refine ⟨a,b,ok,⟨valid,?_⟩,settled⟩
+    refine ⟨a,b,ok,⟨valid,?_⟩,settled,preserved⟩
     unfold DSL.Plan.realizes at ok
     split at ok
     · exact ok ▸ good.2
@@ -119,10 +119,11 @@ theorem combine {d l m r args} (good : Good d l s)
     (settled : Settles c i e s m r t d.errors) (inputs : StaticABI.args m i = args)
     (result : t.Valid ∧ Meets m
       {args, sender := e.caller, read := state l s, static := e.static}
-      d (state l s) (state l t) r) :
+      d (state l s) (state l t) r)
+    (preserved : Preserves l s t) :
     ∃ t' r', Refines d l c m i e s t' r' := by
   cases inputs
-  exact ⟨t,r,complete good settled result.1 result.2⟩
+  exact ⟨t,r,complete good settled preserved result.1 result.2⟩
 
 theorem absentState {l : Layout} (k : DSL.Key)
     (absent : ∀ x ∈ l.map Prod.fst, k ≠ DSL.Key.scalar x) : state l t k = 0 := by

@@ -10,6 +10,29 @@ inductive Location where
 
 abbrev Layout := List (String × Location)
 
+/-- Physical addresses occupied by this implementation. A derived field
+is a decoder and grants no write authority. -/
+def occupied (layout : Layout) : List Nat :=
+  layout.filterMap fun (_,location) =>
+    match location with
+    | .direct k => some k
+    | .derived _ => none
+
+def Preserves (l : Layout) (s t : Storage.State) : Prop :=
+  ∀ k, k ∉ occupied l → t.current k = s.current k
+
+theorem Preserves.refl {l : Layout} {s : Storage.State} : Preserves l s s :=
+  fun _ _ => rfl
+
+theorem Preserves.touch {l : Layout} {s t : Storage.State} {k : Nat}
+    (p : Preserves l s t) : Preserves l s (t.touch k) := p
+
+theorem Preserves.store {l : Layout} {s t : Storage.State} {k n : Nat} {e : Storage.Env}
+    (inside : k ∈ occupied l) (p : Preserves l s t) : Preserves l s (t.store e k n) := by
+  intro a ha
+  have ne : a ≠ k := fun eq => ha (eq.symm ▸ inside)
+  simp [Storage.State.store,ne,p a ha]
+
 def state (layout : Layout) (s : Storage.State) : DSL.State
   | .scalar field => match layout.lookup field with
     | none => 0
@@ -49,7 +72,7 @@ def Settles (c : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State)
 def Named (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
     (i : Input) (e : Storage.Env) (s : Storage.State) :=
   ∃ r t, d.admits m.name (context l s e m i) [] ⟨r,[]⟩ (state l t) ∧
-    Good d l t ∧ Settles c i e s m r t d.errors
+    Good d l t ∧ Settles c i e s m r t d.errors ∧ Preserves l s t
 
 def Runtime (d : DSL.Contract) (l : Layout) (c : Bytes) : Prop :=
   ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
@@ -62,7 +85,7 @@ def Refines (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
   match m.execute (context l s e m i) [] with
   | none => False
   | some p => p.result = r ∧ p.trace = [] ∧ p.realizes d (state l s) (state l t) ∧
-    Good d l t ∧ Settles c i e s m r t d.errors
+    Good d l t ∧ Settles c i e s m r t d.errors ∧ Preserves l s t
 
 variable {d : DSL.Contract} {l : Layout} {c : Bytes} {i : Input} {m : DSL.Method}
   {e : Storage.Env} {s t : Storage.State} {r : DSL.Result}

@@ -380,7 +380,8 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
-    yield indent + f"exact combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)})"
+    yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
+    yield indent + "repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try decide +kernel"
 
 
 def discharge(j, kind, indent, hints, slots):
@@ -437,7 +438,7 @@ theorem runtime : Runtime spec layout code := by
 def assignments : Proof.Inventory.Boot.Assignments := {assignments}
 
 theorem verified : Verified source spec layout assignments creation code := by
-  refine ⟨parsed, deploy (by decide +kernel) (by decide +kernel), ?_, runtime⟩
+  refine ⟨parsed, deploy (by decide +kernel) (by decide +kernel), ?_, runtime, by decide +kernel⟩
   intro sender addr access valid
   dsimp only
   have good : Good spec layout
