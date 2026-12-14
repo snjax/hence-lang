@@ -1,0 +1,307 @@
+{
+  "name": "uniswap",
+  "lookup": {
+    "base": 29,
+    "stride": 26,
+    "modulus": 31,
+    "multiplier": 1,
+    "shift": 18
+  },
+  "search": [
+    [
+      52.27352941176471,
+      809,
+      11.823529411764707,
+      2,
+      31,
+      1,
+      18
+    ],
+    [
+      52.57352941176471,
+      595,
+      22.823529411764707,
+      3,
+      16,
+      1,
+      11
+    ]
+  ],
+  "receive": 835,
+  "entries": [
+    {
+      "signature": "setup(address)",
+      "selector": "0x66d38203",
+      "slot": 8,
+      "oldEntry": 822,
+      "guard": 1621,
+      "body": 1642
+    },
+    {
+      "signature": "addLiquidity(uint256,uint256,uint256)",
+      "selector": "0x422f1043",
+      "slot": 19,
+      "oldEntry": 844,
+      "guard": 1674,
+      "body": 1682
+    },
+    {
+      "signature": "removeLiquidity(uint256,uint256,uint256,uint256)",
+      "selector": "0xf88bf15a",
+      "slot": 3,
+      "oldEntry": 103,
+      "guard": 847,
+      "body": 859
+    },
+    {
+      "signature": "ethToTokenSwapInput(uint256,uint256)",
+      "selector": "0xf39b5b9b",
+      "slot": 28,
+      "oldEntry": 161,
+      "guard": 974,
+      "body": 982
+    },
+    {
+      "signature": "ethToTokenTransferInput(uint256,uint256,address)",
+      "selector": "0xad65d76d",
+      "slot": 30,
+      "oldEntry": 441,
+      "guard": 1305,
+      "body": 1322
+    },
+    {
+      "signature": "ethToTokenSwapOutput(uint256,uint256)",
+      "selector": "0x6b1d4db7",
+      "slot": 4,
+      "oldEntry": 816,
+      "guard": 1608,
+      "body": 1616
+    },
+    {
+      "signature": "ethToTokenTransferOutput(uint256,uint256,address)",
+      "selector": "0x0b573638",
+      "slot": 12,
+      "oldEntry": 1093,
+      "guard": 1851,
+      "body": 1868
+    },
+    {
+      "signature": "tokenToEthSwapInput(uint256,uint256,uint256)",
+      "selector": "0x95e3c50b",
+      "slot": 13,
+      "oldEntry": 690,
+      "guard": 1478,
+      "body": 1490
+    },
+    {
+      "signature": "tokenToEthTransferInput(uint256,uint256,uint256,address)",
+      "selector": "0x7237e031",
+      "slot": 24,
+      "oldEntry": 717,
+      "guard": 1530,
+      "body": 1551
+    },
+    {
+      "signature": "tokenToEthSwapOutput(uint256,uint256,uint256)",
+      "selector": "0x013efd8b",
+      "slot": 17,
+      "oldEntry": 1209,
+      "guard": 1998,
+      "body": 2010
+    },
+    {
+      "signature": "tokenToEthTransferOutput(uint256,uint256,uint256,address)",
+      "selector": "0xd4e4841d",
+      "slot": 16,
+      "oldEntry": 338,
+      "guard": 1195,
+      "body": 1216
+    },
+    {
+      "signature": "tokenToTokenSwapInput(uint256,uint256,uint256,uint256,address)",
+      "selector": "0xddf7e1a7",
+      "slot": 7,
+      "oldEntry": 270,
+      "guard": 1086,
+      "body": 1107
+    },
+    {
+      "signature": "tokenToTokenTransferInput(uint256,uint256,uint256,uint256,address,address)",
+      "selector": "0xf552d91b",
+      "slot": 14,
+      "oldEntry": 108,
+      "guard": 863,
+      "body": 893
+    },
+    {
+      "signature": "tokenToTokenSwapOutput(uint256,uint256,uint256,uint256,address)",
+      "selector": "0xb040d545",
+      "slot": 27,
+      "oldEntry": 429,
+      "guard": 1273,
+      "body": 1294
+    },
+    {
+      "signature": "tokenToTokenTransferOutput(uint256,uint256,uint256,uint256,address,address)",
+      "selector": "0xf3c0efe9",
+      "slot": 7,
+      "oldEntry": 137,
+      "guard": 921,
+      "body": 951
+    },
+    {
+      "signature": "tokenToExchangeSwapInput(uint256,uint256,uint256,uint256,address)",
+      "selector": "0xb1cb43bf",
+      "slot": 1,
+      "oldEntry": 420,
+      "guard": 1244,
+      "body": 1265
+    },
+    {
+      "signature": "tokenToExchangeTransferInput(uint256,uint256,uint256,uint256,address,address)",
+      "selector": "0xec384a3e",
+      "slot": 21,
+      "oldEntry": 181,
+      "guard": 1001,
+      "body": 1031
+    },
+    {
+      "signature": "tokenToExchangeSwapOutput(uint256,uint256,uint256,uint256,address)",
+      "selector": "0xea650c7d",
+      "slot": 28,
+      "oldEntry": 261,
+      "guard": 1057,
+      "body": 1078
+    },
+    {
+      "signature": "tokenToExchangeTransferOutput(uint256,uint256,uint256,uint256,address,address)",
+      "selector": "0x981a1327",
+      "slot": 0,
+      "oldEntry": 565,
+      "guard": 1407,
+      "body": 1437
+    },
+    {
+      "signature": "getEthToTokenInputPrice(uint256)",
+      "selector": "0xcd7724c3",
+      "slot": 5,
+      "oldEntry": 415,
+      "guard": 1228,
+      "body": 1240
+    },
+    {
+      "signature": "getEthToTokenOutputPrice(uint256)",
+      "selector": "0x59e94862",
+      "slot": 19,
+      "oldEntry": 839,
+      "guard": 1658,
+      "body": 1670
+    },
+    {
+      "signature": "getTokenToEthInputPrice(uint256)",
+      "selector": "0x95b68fe7",
+      "slot": 2,
+      "oldEntry": 712,
+      "guard": 1514,
+      "body": 1526
+    },
+    {
+      "signature": "getTokenToEthOutputPrice(uint256)",
+      "selector": "0x2640f62c",
+      "slot": 30,
+      "oldEntry": 929,
+      "guard": 1705,
+      "body": 1717
+    },
+    {
+      "signature": "tokenAddress()",
+      "selector": "0x9d76ea58",
+      "slot": 2,
+      "oldEntry": 549,
+      "guard": 1388,
+      "body": 1400
+    },
+    {
+      "signature": "factoryAddress()",
+      "selector": "0x966dae0e",
+      "slot": 17,
+      "oldEntry": 588,
+      "guard": 1459,
+      "body": 1471
+    },
+    {
+      "signature": "balanceOf(address)",
+      "selector": "0x70a08231",
+      "slot": 16,
+      "oldEntry": 730,
+      "guard": 1563,
+      "body": 1584
+    },
+    {
+      "signature": "transfer(address,uint256)",
+      "selector": "0xa9059cbb",
+      "slot": 29,
+      "oldEntry": 516,
+      "guard": 1343,
+      "body": 1364
+    },
+    {
+      "signature": "transferFrom(address,address,uint256)",
+      "selector": "0x23b872dd",
+      "slot": 23,
+      "oldEntry": 934,
+      "guard": 1721,
+      "body": 1751
+    },
+    {
+      "signature": "approve(address,uint256)",
+      "selector": "0x095ea7b3",
+      "slot": 10,
+      "oldEntry": 1106,
+      "guard": 1880,
+      "body": 1901
+    },
+    {
+      "signature": "allowance(address,address)",
+      "selector": "0xdd62ed3e",
+      "slot": 1,
+      "oldEntry": 282,
+      "guard": 1118,
+      "body": 1148
+    },
+    {
+      "signature": "name()",
+      "selector": "0x06fdde03",
+      "slot": 13,
+      "oldEntry": 1194,
+      "guard": 1980,
+      "body": 1992
+    },
+    {
+      "signature": "symbol()",
+      "selector": "0x95d89b41",
+      "slot": 11,
+      "oldEntry": 696,
+      "guard": 1495,
+      "body": 1507
+    },
+    {
+      "signature": "decimals()",
+      "selector": "0x313ce567",
+      "slot": 20,
+      "oldEntry": 913,
+      "guard": 1686,
+      "body": 1698
+    },
+    {
+      "signature": "totalSupply()",
+      "selector": "0x18160ddd",
+      "slot": 22,
+      "oldEntry": 1024,
+      "guard": 1832,
+      "body": 1844
+    }
+  ],
+  "sourceSHA256": "04197ac3e1697de773ea798523a479dccec6ce732480d2ca8fd9f144678c6608",
+  "runtimeSHA256": "c0103c77e708e4bda6d0f3de4a33ca6de57f6b66e538db0286c4e44184c195fe"
+}

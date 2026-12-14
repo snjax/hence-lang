@@ -1,0 +1,254 @@
+{
+  "variants": {
+    "original": {
+      "creation": {
+        "bytes": 21711,
+        "sha256": "e332f955bf662ee1b9f43f50a1b077209d46a099cc46bb068aa00a0d778d25f4"
+      },
+      "runtime": {
+        "bytes": 21199,
+        "sha256": "eb09f8e03f107e5355ad85ec428609a1d8cb47bc30509c80455a2c8a108cac0d"
+      },
+      "deploy": 4853946,
+      "successfulGas": 2418528,
+      "totalGas": 2632674
+    },
+    "strict": {
+      "creation": {
+        "bytes": 19685,
+        "sha256": "f9834c69e6ba82eba9e88cc08a3df83968d3f3f6cab0f0103abbb204eafa3561"
+      },
+      "runtime": {
+        "bytes": 19173,
+        "sha256": "b7785e6561cb5bea2ff5a14b6c4d81dcaa7ba72b69b16cfdd117bb10b43dc7d2"
+      },
+      "deploy": 4422487,
+      "successfulGas": 2322194,
+      "totalGas": 2486460
+    },
+    "certified": {
+      "creation": {
+        "bytes": 20153,
+        "sha256": "61785980dbf48e79ece9a79ad7217d1e02332479d4034145f831bbbeacb5b031"
+      },
+      "runtime": {
+        "bytes": 19641,
+        "sha256": "980ad266f9faa37de9528351b0564bc3bd63817b94a661b713290a43d6a42933"
+      },
+      "deploy": 4523708,
+      "successfulGas": 2331483,
+      "totalGas": 2497076
+    }
+  },
+  "successes": 30,
+  "receipts": 34,
+  "calls": {
+    "initial_add": {
+      "success": true,
+      "original": 299966,
+      "strict": 296172,
+      "certified": 296172
+    },
+    "get_dy": {
+      "success": true,
+      "original": 49629,
+      "strict": 46767,
+      "certified": 48094
+    },
+    "get_dy_underlying": {
+      "success": true,
+      "original": 49509,
+      "strict": 46638,
+      "certified": 47965
+    },
+    "exchange_0_1": {
+      "success": true,
+      "original": 111940,
+      "strict": 106869,
+      "certified": 108196
+    },
+    "exchange_1_0": {
+      "success": true,
+      "original": 115162,
+      "strict": 108553,
+      "certified": 109880
+    },
+    "exchange_2_0": {
+      "success": true,
+      "original": 117025,
+      "strict": 110397,
+      "certified": 111724
+    },
+    "get_dy_skewed": {
+      "success": true,
+      "original": 52322,
+      "strict": 48031,
+      "certified": 49358
+    },
+    "slippage_revert": {
+      "success": false,
+      "original": 105852,
+      "strict": 79559,
+      "certified": 80886
+    },
+    "same_index_revert": {
+      "success": false,
+      "original": 31324,
+      "strict": 30557,
+      "certified": 30557
+    },
+    "overflow_revert": {
+      "success": false,
+      "original": 30480,
+      "strict": 29759,
+      "certified": 29759
+    },
+    "get_virtual_price": {
+      "success": true,
+      "original": 49760,
+      "strict": 46674,
+      "certified": 46674
+    },
+    "calc_token_amount": {
+      "success": true,
+      "original": 68212,
+      "strict": 62000,
+      "certified": 62000
+    },
+    "add_one": {
+      "success": true,
+      "original": 163630,
+      "strict": 151968,
+      "certified": 151968
+    },
+    "remove_balanced": {
+      "success": true,
+      "original": 118911,
+      "strict": 116454,
+      "certified": 116454
+    },
+    "remove_imbalance": {
+      "success": true,
+      "original": 146120,
+      "strict": 134319,
+      "certified": 134319
+    },
+    "calc_withdraw_one": {
+      "success": true,
+      "original": 81803,
+      "strict": 76015,
+      "certified": 76015
+    },
+    "remove_one": {
+      "success": true,
+      "original": 124562,
+      "strict": 116649,
+      "certified": 116649
+    },
+    "withdraw_fees": {
+      "success": true,
+      "original": 88031,
+      "strict": 87235,
+      "certified": 87235
+    },
+    "exchange_1_2": {
+      "success": true,
+      "original": 114621,
+      "strict": 108121,
+      "certified": 109448
+    },
+    "donate_fees": {
+      "success": true,
+      "original": 56673,
+      "strict": 55923,
+      "certified": 55923
+    },
+    "kill": {
+      "success": true,
+      "original": 48359,
+      "strict": 47609,
+      "certified": 47609
+    },
+    "disabled_revert": {
+      "success": false,
+      "original": 46490,
+      "strict": 24391,
+      "certified": 24391
+    },
+    "unkill": {
+      "success": true,
+      "original": 24366,
+      "strict": 23586,
+      "certified": 23586
+    },
+    "ramp_up": {
+      "success": true,
+      "original": 77976,
+      "strict": 77487,
+      "certified": 77487
+    },
+    "read_ramp": {
+      "success": true,
+      "original": 30163,
+      "strict": 30071,
+      "certified": 30071
+    },
+    "stop_ramp": {
+      "success": true,
+      "original": 45698,
+      "strict": 45120,
+      "certified": 45120
+    },
+    "queue_fee": {
+      "success": true,
+      "original": 92362,
+      "strict": 91828,
+      "certified": 91828
+    },
+    "cancel_fee": {
+      "success": true,
+      "original": 24134,
+      "strict": 23564,
+      "certified": 23564
+    },
+    "queue_fee_again": {
+      "success": true,
+      "original": 52562,
+      "strict": 52028,
+      "certified": 52028
+    },
+    "apply_fee": {
+      "success": true,
+      "original": 39808,
+      "strict": 39288,
+      "certified": 39288
+    },
+    "queue_owner": {
+      "success": true,
+      "original": 70195,
+      "strict": 69619,
+      "certified": 69619
+    },
+    "cancel_owner": {
+      "success": true,
+      "original": 24221,
+      "strict": 23564,
+      "certified": 23564
+    },
+    "queue_owner_again": {
+      "success": true,
+      "original": 50295,
+      "strict": 49719,
+      "certified": 49719
+    },
+    "apply_owner": {
+      "success": true,
+      "original": 30513,
+      "strict": 29926,
+      "certified": 29926
+    }
+  },
+  "extra": {
+    "observations": 3
+  }
+}

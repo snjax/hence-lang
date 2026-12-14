@@ -1,0 +1,6 @@
+asttokens==2.0.3
+pycryptodome==3.24.1
+semantic-version==2.8.5
+setuptools==70.3.0
+six==1.17.0
+vyper==0.2.4

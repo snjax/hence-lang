@@ -1,0 +1,5 @@
+name = "formal-evm"
+defaultTargets = ["FormalEVM"]
+
+[[lean_lib]]
+name = "FormalEVM"

@@ -1,0 +1,221 @@
+{
+  "ERC-20": {
+    "variants": {
+      "original": {
+        "creation": {
+          "bytes": 3346,
+          "sha256": "1caeb02f4ef37e8c89a7ef2e9e7b47661da841770eeb2bed983f18299eea8441"
+        },
+        "runtime": {
+          "bytes": 2377,
+          "sha256": "099a7e19876d2f654e8deabf446a5403070da7a551b14d35b59a94cd39b92da4"
+        },
+        "deploy": 670782,
+        "successfulGas": 1017602,
+        "totalGas": 1501681
+      },
+      "previous": {
+        "creation": {
+          "bytes": 980,
+          "sha256": "0582c30db40204c56c04024a67704ad326625a75387ac41b768fea0cdfb0c1e7"
+        },
+        "runtime": {
+          "bytes": 879,
+          "sha256": "9ff3a42550a75e7ef12760ecd9a2cd00660ba521fa4869ea0fe6156e6cd5c24e"
+        },
+        "deploy": 268403,
+        "successfulGas": 973952,
+        "totalGas": 1454919
+      },
+      "checked": {
+        "creation": {
+          "bytes": 1100,
+          "sha256": "065b41728b21ffca5b6388487a7fc0969d0421585de035c696892f9c3c563bd2"
+        },
+        "runtime": {
+          "bytes": 999,
+          "sha256": "35a958a01d0b871cdd5bda310ba872d671fb469625af985e1fa8fbabd1c7d3bf"
+        },
+        "deploy": 293828,
+        "successfulGas": 972151,
+        "totalGas": 1452378
+      }
+    },
+    "results": [
+      {
+        "measure": "runtime_bytes",
+        "baseline": 2377,
+        "candidate": 999,
+        "savedPercent": 57.972
+      },
+      {
+        "measure": "creation_bytes",
+        "baseline": 3346,
+        "candidate": 1100,
+        "savedPercent": 67.125
+      },
+      {
+        "measure": "deploy_gas",
+        "baseline": 670782,
+        "candidate": 293828,
+        "savedPercent": 56.196
+      },
+      {
+        "measure": "32_successful",
+        "baseline": 1017602,
+        "candidate": 972151,
+        "savedPercent": 4.466
+      }
+    ],
+    "deltaFromPrevious": {
+      "runtimeBytes": 120,
+      "successfulGas": -1801
+    }
+  },
+  "Uniswap V1": {
+    "variants": {
+      "original": {
+        "creation": {
+          "bytes": 12468,
+          "sha256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f"
+        },
+        "runtime": {
+          "bytes": 12440,
+          "sha256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+        },
+        "deploy": 2734471,
+        "successfulGas": 1618712,
+        "totalGas": 1618712
+      },
+      "previous": {
+        "creation": {
+          "bytes": 3780,
+          "sha256": "ba7e0c5a56783cf3362f5b2ff9c1e28933d9d817280754edae6fe6c02540b3bd"
+        },
+        "runtime": {
+          "bytes": 3768,
+          "sha256": "04197ac3e1697de773ea798523a479dccec6ce732480d2ca8fd9f144678c6608"
+        },
+        "deploy": 866497,
+        "successfulGas": 1557554,
+        "totalGas": 1557554
+      },
+      "checked": {
+        "creation": {
+          "bytes": 4580,
+          "sha256": "ff0e18877dc98ca215ac98333c9dfc1ad92a7be99474fe5c2929067b8d78f900"
+        },
+        "runtime": {
+          "bytes": 4568,
+          "sha256": "c0103c77e708e4bda6d0f3de4a33ca6de57f6b66e538db0286c4e44184c195fe"
+        },
+        "deploy": 1037337,
+        "successfulGas": 1557698,
+        "totalGas": 1557698
+      }
+    },
+    "results": [
+      {
+        "measure": "runtime_bytes",
+        "baseline": 12440,
+        "candidate": 4568,
+        "savedPercent": 63.28
+      },
+      {
+        "measure": "creation_bytes",
+        "baseline": 12468,
+        "candidate": 4580,
+        "savedPercent": 63.266
+      },
+      {
+        "measure": "deploy_gas",
+        "baseline": 2734471,
+        "candidate": 1037337,
+        "savedPercent": 62.064
+      },
+      {
+        "measure": "23_successful",
+        "baseline": 1618712,
+        "candidate": 1557698,
+        "savedPercent": 3.769
+      }
+    ],
+    "deltaFromPrevious": {
+      "runtimeBytes": 800,
+      "successfulGas": 144
+    }
+  },
+  "Curve 3pool": {
+    "variants": {
+      "original": {
+        "creation": {
+          "bytes": 21711,
+          "sha256": "e332f955bf662ee1b9f43f50a1b077209d46a099cc46bb068aa00a0d778d25f4"
+        },
+        "runtime": {
+          "bytes": 21199,
+          "sha256": "eb09f8e03f107e5355ad85ec428609a1d8cb47bc30509c80455a2c8a108cac0d"
+        },
+        "deploy": 4853946,
+        "successfulGas": 2418528,
+        "totalGas": 2632674
+      },
+      "previous": {
+        "creation": {
+          "bytes": 19400,
+          "sha256": "bda18faadd5806f3294836bb452576639be53960a4e62dd0bcb83f9957bea444"
+        },
+        "runtime": {
+          "bytes": 18888,
+          "sha256": "a459383bc2ba0ebd5509925ec40fd030d3365663b9c039c5ede5f8031702dcbf"
+        },
+        "deploy": 4362370,
+        "successfulGas": 2333048,
+        "totalGas": 2497930
+      },
+      "checked": {
+        "creation": {
+          "bytes": 19685,
+          "sha256": "f9834c69e6ba82eba9e88cc08a3df83968d3f3f6cab0f0103abbb204eafa3561"
+        },
+        "runtime": {
+          "bytes": 19173,
+          "sha256": "b7785e6561cb5bea2ff5a14b6c4d81dcaa7ba72b69b16cfdd117bb10b43dc7d2"
+        },
+        "deploy": 4422487,
+        "successfulGas": 2322194,
+        "totalGas": 2486460
+      }
+    },
+    "results": [
+      {
+        "measure": "runtime_bytes",
+        "baseline": 21199,
+        "candidate": 19173,
+        "savedPercent": 9.557
+      },
+      {
+        "measure": "creation_bytes",
+        "baseline": 21711,
+        "candidate": 19685,
+        "savedPercent": 9.332
+      },
+      {
+        "measure": "deploy_gas",
+        "baseline": 4853946,
+        "candidate": 4422487,
+        "savedPercent": 8.889
+      },
+      {
+        "measure": "30_successful",
+        "baseline": 2418528,
+        "candidate": 2322194,
+        "savedPercent": 3.983
+      }
+    ],
+    "deltaFromPrevious": {
+      "runtimeBytes": 285,
+      "successfulGas": -10854
+    }
+  }
+}

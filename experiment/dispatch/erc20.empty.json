@@ -1,0 +1,116 @@
+{
+  "name": "erc20",
+  "lookup": {
+    "base": 20,
+    "stride": 26,
+    "modulus": 7,
+    "multiplier": 1,
+    "shift": 0
+  },
+  "search": [
+    [
+      16.433333333333334,
+      182,
+      7.333333333333333,
+      2,
+      7,
+      1,
+      0
+    ],
+    [
+      16.65,
+      213,
+      6.0,
+      1,
+      14,
+      1,
+      17
+    ],
+    [
+      20.28333333333333,
+      259,
+      7.333333333333333,
+      3,
+      7,
+      1,
+      0
+    ]
+  ],
+  "receive": null,
+  "entries": [
+    {
+      "signature": "allowance(address,address)",
+      "selector": "0xdd62ed3e",
+      "slot": 6,
+      "oldEntry": 178,
+      "guard": 313,
+      "body": 343
+    },
+    {
+      "signature": "approve(address,uint256)",
+      "selector": "0x095ea7b3",
+      "slot": 1,
+      "oldEntry": 266,
+      "guard": 419,
+      "body": 440
+    },
+    {
+      "signature": "balanceOf(address)",
+      "selector": "0x70a08231",
+      "slot": 0,
+      "oldEntry": 234,
+      "guard": 380,
+      "body": 401
+    },
+    {
+      "signature": "decimals()",
+      "selector": "0x313ce567",
+      "slot": 5,
+      "oldEntry": 168,
+      "guard": 281,
+      "body": 293
+    },
+    {
+      "signature": "name()",
+      "selector": "0x06fdde03",
+      "slot": 3,
+      "oldEntry": 135,
+      "guard": 237,
+      "body": 249
+    },
+    {
+      "signature": "symbol()",
+      "selector": "0x95d89b41",
+      "slot": 6,
+      "oldEntry": 111,
+      "guard": 202,
+      "body": 214
+    },
+    {
+      "signature": "totalSupply()",
+      "selector": "0x18160ddd",
+      "slot": 5,
+      "oldEntry": 173,
+      "guard": 297,
+      "body": 309
+    },
+    {
+      "signature": "transfer(address,uint256)",
+      "selector": "0xa9059cbb",
+      "slot": 3,
+      "oldEntry": 502,
+      "guard": 673,
+      "body": 694
+    },
+    {
+      "signature": "transferFrom(address,address,uint256)",
+      "selector": "0x23b872dd",
+      "slot": 2,
+      "oldEntry": 382,
+      "guard": 542,
+      "body": 572
+    }
+  ],
+  "sourceSHA256": "a50cf1a8ce11e4b7e0a5ab84237e014d93bd7fb9783dd7ea76389843e5aa535a",
+  "runtimeSHA256": "701e015d3f9ad6c578319a7f64353a5f1e9136822e3ca023650a948a4711973c"
+}

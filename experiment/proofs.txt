@@ -1,0 +1,259 @@
+Lean 4.35.0
+
+Checking generated/ABI
+
+Checking ProtocolCore
+'Protocol.Equations.agree' depends on axioms: [propext, Quot.sound]
+'Protocol.Answer.initializes.default_zero' depends on axioms: [propext]
+'Protocol.empty_initialization' depends on axioms: [propext, Quot.sound]
+
+Checking Protocol
+
+Checking FixedToken
+
+Checking Notation
+
+Checking Contracts
+
+Checking Quotations
+
+Checking Stable
+
+Checking TokenProofs
+'ERC20.diagnostic' depends on axioms: [propext]
+'ERC20.debit_domain' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ERC20.insufficient' depends on axioms: [propext]
+'ERC20.exact_transfer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ERC20.alias' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ERC20.supply_preserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ERC20.approve_exact' does not depend on any axioms
+'ERC20.allowance_exact' depends on axioms: [propext, Quot.sound]
+
+Checking UniProofs
+'Uni.in_correct' depends on axioms: [propext, Quot.sound]
+'Uni.out_correct' depends on axioms: [propext, Quot.sound]
+'Uni.in_product' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Uni.out_product' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Uni.add_correct' depends on axioms: [propext, Quot.sound]
+'Uni.burn_correct' depends on axioms: [propext]
+'Uni.burn_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking CurveProofs
+'Curve.exchange_correct' depends on axioms: [propext]
+'Curve.quote_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Curve.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Curve.witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Curve.Sample.pool_balanced' does not depend on any axioms
+'Curve.Sample.calculated' does not depend on any axioms
+'Curve.Sample.surface_error' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Surface
+'Curve.bracket_settles' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Curve.Sample.exchange_on_surface' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking generated/Reserves
+
+Checking Grid
+'Curve.Grid.checked' depends on axioms: [propext]
+'Curve.Grid.same_surface' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Fragment
+
+Checking TokenCode
+'Fragment.Token.branch' depends on axioms: [propext, Quot.sound]
+'Fragment.Token.writes_refine' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fragment.Token.transfer_code' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking UniCode
+'Fragment.Prices.input_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fragment.Prices.output_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking curve/Lowering
+'CurveLowering.add_checked' depends on axioms: [propext, Quot.sound]
+'CurveLowering.sub_checked' depends on axioms: [propext, Quot.sound]
+'CurveLowering.div_checked' depends on axioms: [propext]
+'CurveLowering.mul_checked' depends on axioms: [propext, Quot.sound]
+
+Checking Dispatch
+'Dispatch.correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking dispatch/Instances
+'Dispatch.erc20.entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.erc20_empty.entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.uniswap.entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.curve.entry' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking dispatch/Classification
+'Dispatch.reject_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.erc20.reverted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.erc20_empty.reverted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.uniswap.reverted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dispatch.curve.reverted' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking token/VM
+
+Checking token/Direct
+'Fixed.direct' depends on axioms: [propext, Quot.sound]
+
+Checking token/Raw
+
+Checking token/Model
+
+Checking token/Ledger
+
+Checking token/Refine
+'Fixed.exact_call' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking token/Actions
+
+Checking token/Invariants
+
+Checking token/Complete
+'Fixed.artifact' does not depend on any axioms
+'Fixed.entry_clean' does not depend on any axioms
+'Fixed.linked' does not depend on any axioms
+'Fixed.copied' does not depend on any axioms
+'Fixed.deploy_zero' depends on axioms: [propext, Quot.sound]
+'Fixed.constructor_ok' depends on axioms: [propext, Quot.sound]
+'Fixed.reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fixed.action_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fixed.single' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fixed.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking token/Keccak
+'Fixed.keccak_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking token/Deploy
+'Fixed.Strict.copied' does not depend on any axioms
+'Fixed.Strict.constructor' depends on axioms: [propext, Quot.sound]
+'Fixed.Strict.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking token/Equations
+'Fixed.Certificate.implied_debit' depends on axioms: [propext, Quot.sound]
+
+Checking token/Binding
+'FixedToken.completeABI' depends on axioms: [propext]
+'Fixed.Certificate.dispatch_eq' depends on axioms: [propext]
+'Fixed.Certificate.observations' depends on axioms: [propext, Quot.sound]
+
+Checking token/Certified
+'Fixed.Certificate.equivalent' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fixed.Certificate.determined' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fixed.Certificate.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Fragment
+
+Checking TokenCode
+'Fragment.Token.branch' depends on axioms: [propext, Quot.sound]
+'Fragment.Token.writes_refine' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fragment.Token.transfer_code' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking UniCode
+'Fragment.Prices.input_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Fragment.Prices.output_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+Checking Lowering
+'CurveLowering.add_checked' depends on axioms: [propext, Quot.sound]
+'CurveLowering.sub_checked' depends on axioms: [propext, Quot.sound]
+'CurveLowering.div_checked' depends on axioms: [propext]
+'CurveLowering.mul_checked' depends on axioms: [propext, Quot.sound]
+
+Signature hashes and finite layout checks with native_decide
+
+Checking dispatch/Selectors
+'Dispatch.tokenIds' depends on axioms: [propext, Quot.sound, tokenIds._native.native_decide.ax_1_1]
+'Dispatch.plainIds' depends on axioms: [propext, Quot.sound, plainIds._native.native_decide.ax_1_1]
+'Dispatch.exchangeIds' depends on axioms: [propext, Quot.sound, exchangeIds._native.native_decide.ax_1_1]
+'Dispatch.poolIds' depends on axioms: [propext, Quot.sound, poolIds._native.native_decide.ax_1_1]
+
+Checking token/ABI
+'Fixed.binding' does not depend on any axioms
+'Fixed.abi_shape' depends on axioms: [propext]
+'Fixed.method_ids' depends on axioms: [propext, Quot.sound, method_ids._native.native_decide.ax_1_1]
+'Fixed.events' depends on axioms: [propext, Quot.sound, events._native.native_decide.ax_1_1]
+'Fixed.errors' depends on axioms: [propext, Quot.sound, errors._native.native_decide.ax_1_1]
+'Fixed.sample_layout' depends on axioms: [propext, Quot.sound, sample_layout._native.native_decide.ax_1_1]
+
+Concrete execution with native_decide
+
+Checking Checks
+'Replay.token_calls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ token_calls._native.native_decide.ax_1_1]
+'Replay.exchange_calls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ exchange_calls._native.native_decide.ax_1_1]
+'Replay.curve_calls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve_calls._native.native_decide.ax_1_1]
+'Replay.negative_controls' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ negative_controls._native.native_decide.ax_1_1]
+
+Checking token/CrossCheck
+'Fixed.CrossCheck.all_frames' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ all_frames._native.native_decide.ax_1_1]
+
+Kernel replay with leanchecker -v token
+replaying token.ABI
+replaying token.Certified
+replaying token.Binding
+replaying token.Equations
+replaying token.Deploy
+replaying token.Keccak
+replaying token.Complete
+replaying token.Invariants
+replaying token.Actions
+replaying token.Refine
+replaying token.Ledger
+replaying token.Model
+replaying token.Raw
+replaying token.Direct
+replaying token.VM
+replaying token.CrossCheck
+
+Kernel replay with leanchecker -v ProtocolCore Protocol FixedToken TokenProofs
+replaying TokenProofs
+replaying FixedToken
+replaying Protocol
+replaying ProtocolCore
+
+Bytecode and DSL controls
+Lean rejected modified bytes: selector, destination, size, address
+Lean rejected altered execution in transfer_raw, from_raw
+Lean rejected altered execution in deploy_raw, decimals_raw, approve_raw, from_raw
+Lean rejected altered execution in raw
+Lean proved NoConstructor
+Lean proved ImpossibleSupply
+Lean proved UnspecifiedKeys
+Lean proved TransitionResult
+Lean rejected AssignTransition
+Lean rejected TransitionInView
+Lean rejected BindVoidTransition
+Lean rejected MissingView
+Lean rejected ExtraSender
+Lean rejected WrongEventType
+Lean rejected ExternalAsTransition
+Lean rejected WrongSender
+Lean proved DebitWithoutRequire
+Lean rejected LostCredit
+
+Optional diagnostic, no-require.sh
+No require. Theorems, deployment, receipts and bare-revert runtime verified.
+
+Anvil Cancun, token/anvil.py
+main 56 steps matched
+deployment gas 670782 293955
+original gas for successful calls 1017602
+checked gas for successful calls 972151
+validation 35 steps matched
+reference deployment with 1 wei reverted
+previous deployment with 1 wei accepted
+strict deployment with 1 wei reverted

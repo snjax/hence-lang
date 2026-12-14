@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+object "FixedToken" {
+    code {
+        if iszero(caller()) {
+            mstore(0, @ERC20InvalidReceiver@)
+            revert(28, 36)
+        }
+        mstore(0, caller())
+        sstore(keccak256(0, 64), @supply@)
+        mstore(0, @supply@)
+        log3(0, 32, @Transfer@, 0, caller())
+        datacopy(0, dataoffset("Runtime"), datasize("Runtime"))
+        return(0, datasize("Runtime"))
+    }
+    object "Runtime" {
+        code {
+            function requireSize(n) {
+                if lt(calldatasize(), n) { revert(0, 0) }
+            }
+            function addressAt(i) -> a {
+                a := calldataload(i)
+                if shr(160, a) { revert(0, 0) }
+            }
+            function rejectAddress(selector) {
+                mstore(0, selector)
+                mstore(32, 0)
+                revert(28, 36)
+            }
+            function insufficient(selector, account, available, needed) {
+                mstore(0, selector)
+                mstore(32, account)
+                mstore(64, available)
+                mstore(96, needed)
+                revert(28, 100)
+            }
+            function result(v) {
+                mstore(0, v)
+                return(0, 32)
+            }
+            function balanceSlot(a) -> key {
+                mstore(0, a)
+                mstore(32, 0)
+                key := keccak256(0, 64)
+            }
+            function allowanceSlot(owner, spender) -> key {
+                mstore(0, owner)
+                mstore(32, 1)
+                mstore(32, keccak256(0, 64))
+                mstore(0, spender)
+                key := keccak256(0, 64)
+            }
+            function move(from, to, amount) {
+                if iszero(to) { rejectAddress(@ERC20InvalidReceiver@) }
+                if amount {
+                    let src := balanceSlot(from)
+                    let funds := sload(src)
+                    if lt(funds, amount) { @onShortBalance@ }
+                    // При from == to проверили баланс, обе записи лишние.
+                    if xor(from, to) {
+                        sstore(src, sub(funds, amount))
+                        let dest := balanceSlot(to)
+                        sstore(dest, add(sload(dest), amount))
+                    }
+                }
+                mstore(0, amount)
+                log3(0, 32, @Transfer@, from, to)
+                result(1)
+            }
+            if callvalue() { revert(0, 0) }
+            // Селекторы всех методов оканчиваются ненулевым байтом.
+            switch shr(224, calldataload(0))
+            case @transfer@ {
+                requireSize(68)
+                let to := addressAt(4)
+                if iszero(caller()) { rejectAddress(@ERC20InvalidSender@) }
+                move(caller(), to, calldataload(36))
+            }
+            case @transferFrom@ {
+                requireSize(100)
+                let from := addressAt(4)
+                let to := addressAt(36)
+                let amount := calldataload(68)
+                // Для адреса 0 разрешение всегда равно нулю.
+                switch amount
+                case 0 {
+                    if iszero(from) { rejectAddress(@ERC20InvalidApprover@) }
+                    if iszero(caller()) { rejectAddress(@ERC20InvalidSpender@) }
+                }
+                default {
+                    let key := allowanceSlot(from, caller())
+                    let limit := sload(key)
+                    if lt(limit, amount) {
+                        insufficient(@ERC20InsufficientAllowance@, caller(), limit, amount)
+                    }
+                    if not(limit) { sstore(key, sub(limit, amount)) }
+                }
+                move(from, to, amount)
+            }
+            case @approve@ {
+                requireSize(68)
+                let spender := addressAt(4)
+                let amount := calldataload(36)
+                if iszero(caller()) { rejectAddress(@ERC20InvalidApprover@) }
+                if iszero(spender) { rejectAddress(@ERC20InvalidSpender@) }
+                sstore(allowanceSlot(caller(), spender), amount)
+                mstore(0, amount)
+                log3(0, 32, @Approval@, caller(), spender)
+                result(1)
+            }
+            case @balanceOf@ {
+                requireSize(36)
+                result(sload(balanceSlot(addressAt(4))))
+            }
+            case @allowance@ {
+                requireSize(68)
+                result(sload(allowanceSlot(addressAt(4), addressAt(36))))
+            }
+            case @totalSupply@ { result(@supply@) }
+            case @decimals@ { result(@precision@) }
+            case @name@ { @encodedName@ }
+            case @symbol@ { @encodedSymbol@ }
+            default { revert(0, 0) }
+        }
+    }
+}

@@ -1,0 +1,787 @@
+{
+  "states": [
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "1000000000000000000000000",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": []
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "1000000000000000000000000",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639934"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "0",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "1000000000000000000000000",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640563039457584007913129639934"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "0",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "1000000000000000000000000",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640563039457584007913129639934"
+        },
+        {
+          "owner": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "1000000000000000000000000",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640563039457584007913129639934"
+        },
+        {
+          "owner": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "0",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "1000000000000000000000000",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640563039457584007913129639934"
+        },
+        {
+          "owner": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "1000000000000000000000000",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640563039457584007913129639934"
+        },
+        {
+          "owner": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "label": "approve.belowInfinity",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe"
+        }
+      ],
+      "before": 0,
+      "after": 1,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 46242,
+        "typed": 46224,
+        "empty": 46224
+      }
+    },
+    {
+      "label": "transferFrom.allowanceBoundary",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "logs": [],
+      "before": 1,
+      "after": 1,
+      "returndataEmpty": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "gas": {
+        "reference": 24954,
+        "typed": 24880,
+        "empty": 24880
+      }
+    },
+    {
+      "label": "transferFrom.fullSupply",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          ],
+          "data": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000"
+        }
+      ],
+      "before": 1,
+      "after": 2,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 52131,
+        "typed": 51856,
+        "empty": 51844
+      }
+    },
+    {
+      "label": "transferFrom.emptySource",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 29937,
+        "typed": 29697,
+        "empty": 29656
+      }
+    },
+    {
+      "label": "allowance.decremented",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xdd62ed3e000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0xffffffffffffffffffffffffffffffffffffffffffff2c3de43133125efffffe",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0xffffffffffffffffffffffffffffffffffffffffffff2c3de43133125efffffe",
+      "gas": {
+        "reference": 24483,
+        "typed": 24354,
+        "empty": 24354
+      }
+    },
+    {
+      "label": "approve.max",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      ],
+      "before": 2,
+      "after": 3,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 46242,
+        "typed": 46224,
+        "empty": 46224
+      }
+    },
+    {
+      "label": "transferFrom.infiniteFullSupply",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000"
+        }
+      ],
+      "before": 3,
+      "after": 4,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 49012,
+        "typed": 48929,
+        "empty": 48917
+      }
+    },
+    {
+      "label": "allowance.unchanged",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0xdd62ed3e0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "logs": [],
+      "before": 4,
+      "after": 4,
+      "returndataEmpty": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "gas": {
+        "reference": 24471,
+        "typed": 24342,
+        "empty": 24342
+      }
+    },
+    {
+      "label": "transfer.whole",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000"
+        }
+      ],
+      "before": 4,
+      "after": 5,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 46413,
+        "typed": 46204,
+        "empty": 46192
+      }
+    },
+    {
+      "label": "transfer.restore",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0xa9059cbb000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000"
+        }
+      ],
+      "before": 5,
+      "after": 6,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 46413,
+        "typed": 46204,
+        "empty": 46192
+      }
+    },
+    {
+      "label": "short.allowance",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xdd62ed3e00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22960,
+        "typed": 22960,
+        "empty": 22960
+      }
+    },
+    {
+      "label": "value.allowance",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xdd62ed3e00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23000,
+        "typed": 23000,
+        "empty": 23000
+      }
+    },
+    {
+      "label": "address.allowance.0",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xdd62ed3e00000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23030,
+        "typed": 23030,
+        "empty": 23030
+      }
+    },
+    {
+      "label": "address.allowance.1",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xdd62ed3e00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23030,
+        "typed": 23030,
+        "empty": 23030
+      }
+    },
+    {
+      "label": "short.approve",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22390,
+        "typed": 22390,
+        "empty": 22390
+      }
+    },
+    {
+      "label": "value.approve",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22430,
+        "typed": 22430,
+        "empty": 22430
+      }
+    },
+    {
+      "label": "address.approve.0",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22460,
+        "typed": 22460,
+        "empty": 22460
+      }
+    },
+    {
+      "label": "short.balanceOf",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x70a0823100000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22040,
+        "typed": 22040,
+        "empty": 22040
+      }
+    },
+    {
+      "label": "value.balanceOf",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x70a0823100000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22080,
+        "typed": 22080,
+        "empty": 22080
+      }
+    },
+    {
+      "label": "address.balanceOf.0",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x70a0823100000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22110,
+        "typed": 22110,
+        "empty": 22110
+      }
+    },
+    {
+      "label": "short.decimals",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x313ce5",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21120,
+        "typed": 21274,
+        "empty": 21274
+      }
+    },
+    {
+      "label": "value.decimals",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x313ce567",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21258,
+        "typed": 21160,
+        "empty": 21160
+      }
+    },
+    {
+      "label": "short.name",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x06fdde",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21120,
+        "typed": 21274,
+        "empty": 21274
+      }
+    },
+    {
+      "label": "value.name",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x06fdde03",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21168,
+        "typed": 21160,
+        "empty": 21160
+      }
+    },
+    {
+      "label": "short.symbol",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x95d89b",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21120,
+        "typed": 21274,
+        "empty": 21274
+      }
+    },
+    {
+      "label": "value.symbol",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x95d89b41",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21302,
+        "typed": 21160,
+        "empty": 21160
+      }
+    },
+    {
+      "label": "short.totalSupply",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x18160d",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21120,
+        "typed": 21274,
+        "empty": 21274
+      }
+    },
+    {
+      "label": "value.totalSupply",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x18160ddd",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21214,
+        "typed": 21160,
+        "empty": 21160
+      }
+    },
+    {
+      "label": "short.transfer",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22390,
+        "typed": 22390,
+        "empty": 22390
+      }
+    },
+    {
+      "label": "value.transfer",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22430,
+        "typed": 22430,
+        "empty": 22430
+      }
+    },
+    {
+      "label": "address.transfer.0",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22460,
+        "typed": 22460,
+        "empty": 22460
+      }
+    },
+    {
+      "label": "short.transferFrom",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x23b872dd00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23310,
+        "typed": 23310,
+        "empty": 23310
+      }
+    },
+    {
+      "label": "value.transferFrom",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x23b872dd00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23350,
+        "typed": 23350,
+        "empty": 23350
+      }
+    },
+    {
+      "label": "address.transferFrom.0",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x23b872dd00000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23380,
+        "typed": 23380,
+        "empty": 23380
+      }
+    },
+    {
+      "label": "address.transferFrom.1",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x23b872dd00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000170997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 23380,
+        "typed": 23380,
+        "empty": 23380
+      }
+    }
+  ]
+}

@@ -1,0 +1,1365 @@
+{
+  "variants": {
+    "original": {
+      "creation": {
+        "bytes": 12468,
+        "sha256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f"
+      },
+      "runtime": {
+        "bytes": 12440,
+        "sha256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+      },
+      "deploy": 2734471,
+      "successfulGas": 1618712,
+      "totalGas": 1618712
+    },
+    "strict": {
+      "creation": {
+        "bytes": 4580,
+        "sha256": "ff0e18877dc98ca215ac98333c9dfc1ad92a7be99474fe5c2929067b8d78f900"
+      },
+      "runtime": {
+        "bytes": 4568,
+        "sha256": "c0103c77e708e4bda6d0f3de4a33ca6de57f6b66e538db0286c4e44184c195fe"
+      },
+      "deploy": 1037337,
+      "successfulGas": 1557698,
+      "totalGas": 1557698
+    },
+    "ir": {
+      "creation": {
+        "bytes": 4580,
+        "sha256": "ff0e18877dc98ca215ac98333c9dfc1ad92a7be99474fe5c2929067b8d78f900"
+      },
+      "runtime": {
+        "bytes": 4568,
+        "sha256": "c0103c77e708e4bda6d0f3de4a33ca6de57f6b66e538db0286c4e44184c195fe"
+      },
+      "deploy": 1037337,
+      "successfulGas": 1557698,
+      "totalGas": 1557698
+    }
+  },
+  "successes": 23,
+  "receipts": 23,
+  "calls": {
+    "firstDeposit": {
+      "success": true,
+      "original": 118286,
+      "strict": 117876,
+      "ir": 117876
+    },
+    "addLiquidity": {
+      "success": true,
+      "original": 61175,
+      "strict": 60208,
+      "ir": 60208
+    },
+    "removeLiquidity": {
+      "success": true,
+      "original": 62546,
+      "strict": 61822,
+      "ir": 61822
+    },
+    "transfer": {
+      "success": true,
+      "original": 52173,
+      "strict": 51058,
+      "ir": 51058
+    },
+    "approve": {
+      "success": true,
+      "original": 46836,
+      "strict": 45905,
+      "ir": 45905
+    },
+    "transferFrom": {
+      "success": true,
+      "original": 57883,
+      "strict": 56716,
+      "ir": 56716
+    },
+    "fallback": {
+      "success": true,
+      "original": 44611,
+      "strict": 42003,
+      "ir": 42003
+    },
+    "ethToTokenSwapInput": {
+      "success": true,
+      "original": 44072,
+      "strict": 42510,
+      "ir": 42510
+    },
+    "tokenToEthSwapInput": {
+      "success": true,
+      "original": 56546,
+      "strict": 54890,
+      "ir": 54890
+    },
+    "tokenToTokenSwapInput": {
+      "success": true,
+      "original": 90687,
+      "strict": 87172,
+      "ir": 87172
+    },
+    "tokenToExchangeSwapInput": {
+      "success": true,
+      "original": 83104,
+      "strict": 79633,
+      "ir": 79633
+    },
+    "ethToTokenSwapOutput": {
+      "success": true,
+      "original": 51458,
+      "strict": 49453,
+      "ir": 49453
+    },
+    "tokenToEthSwapOutput": {
+      "success": true,
+      "original": 56949,
+      "strict": 54959,
+      "ir": 54959
+    },
+    "tokenToTokenSwapOutput": {
+      "success": true,
+      "original": 95458,
+      "strict": 89259,
+      "ir": 89259
+    },
+    "tokenToExchangeSwapOutput": {
+      "success": true,
+      "original": 87855,
+      "strict": 81742,
+      "ir": 81742
+    },
+    "ethToTokenTransferInput": {
+      "success": true,
+      "original": 61656,
+      "strict": 60084,
+      "ir": 60084
+    },
+    "tokenToEthTransferInput": {
+      "success": true,
+      "original": 59530,
+      "strict": 57864,
+      "ir": 57864
+    },
+    "tokenToTokenTransferInput": {
+      "success": true,
+      "original": 108225,
+      "strict": 104706,
+      "ir": 104706
+    },
+    "tokenToExchangeTransferInput": {
+      "success": true,
+      "original": 83570,
+      "strict": 80088,
+      "ir": 80088
+    },
+    "ethToTokenTransferOutput": {
+      "success": true,
+      "original": 51942,
+      "strict": 49927,
+      "ir": 49927
+    },
+    "tokenToEthTransferOutput": {
+      "success": true,
+      "original": 59933,
+      "strict": 57933,
+      "ir": 57933
+    },
+    "tokenToTokenTransferOutput": {
+      "success": true,
+      "original": 95896,
+      "strict": 89715,
+      "ir": 89715
+    },
+    "tokenToExchangeTransferOutput": {
+      "success": true,
+      "original": 88321,
+      "strict": 82175,
+      "ir": 82175
+    }
+  },
+  "extra": {
+    "profiles": [
+      {
+        "seed": 17,
+        "calls": {
+          "addLiquidity": {
+            "original": 61463,
+            "candidate": 60496,
+            "saved": 967
+          },
+          "removeLiquidity": {
+            "original": 62558,
+            "candidate": 61834,
+            "saved": 724
+          },
+          "approve": {
+            "original": 46848,
+            "candidate": 45917,
+            "saved": 931
+          },
+          "transfer": {
+            "original": 52185,
+            "candidate": 51070,
+            "saved": 1115
+          },
+          "transferFrom": {
+            "original": 57895,
+            "candidate": 56728,
+            "saved": 1167
+          },
+          "fallback": {
+            "original": 44611,
+            "candidate": 42003,
+            "saved": 2608
+          },
+          "AethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "AtokenToEthSwapInput": {
+            "original": 56558,
+            "candidate": 54902,
+            "saved": 1656
+          },
+          "AtokenToTokenSwapInput": {
+            "original": 90699,
+            "candidate": 87184,
+            "saved": 3515
+          },
+          "AtokenToExchangeSwapInput": {
+            "original": 83116,
+            "candidate": 79645,
+            "saved": 3471
+          },
+          "AethToTokenSwapOutput": {
+            "original": 51494,
+            "candidate": 49489,
+            "saved": 2005
+          },
+          "AtokenToEthSwapOutput": {
+            "original": 57273,
+            "candidate": 55283,
+            "saved": 1990
+          },
+          "AtokenToTokenSwapOutput": {
+            "original": 95806,
+            "candidate": 89607,
+            "saved": 6199
+          },
+          "AtokenToExchangeSwapOutput": {
+            "original": 88203,
+            "candidate": 82090,
+            "saved": 6113
+          },
+          "AethToTokenTransferInput": {
+            "original": 61656,
+            "candidate": 60084,
+            "saved": 1572
+          },
+          "AtokenToEthTransferInput": {
+            "original": 59542,
+            "candidate": 57876,
+            "saved": 1666
+          },
+          "AtokenToTokenTransferInput": {
+            "original": 108237,
+            "candidate": 104718,
+            "saved": 3519
+          },
+          "AtokenToExchangeTransferInput": {
+            "original": 83582,
+            "candidate": 80100,
+            "saved": 3482
+          },
+          "AethToTokenTransferOutput": {
+            "original": 51978,
+            "candidate": 49963,
+            "saved": 2015
+          },
+          "AtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "AtokenToTokenTransferOutput": {
+            "original": 96244,
+            "candidate": 90063,
+            "saved": 6181
+          },
+          "AtokenToExchangeTransferOutput": {
+            "original": 88669,
+            "candidate": 82523,
+            "saved": 6146
+          },
+          "BethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "BtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "BtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "BtokenToExchangeSwapInput": {
+            "original": 83140,
+            "candidate": 79669,
+            "saved": 3471
+          },
+          "BethToTokenSwapOutput": {
+            "original": 51494,
+            "candidate": 49489,
+            "saved": 2005
+          },
+          "BtokenToEthSwapOutput": {
+            "original": 57273,
+            "candidate": 55283,
+            "saved": 1990
+          },
+          "BtokenToTokenSwapOutput": {
+            "original": 95806,
+            "candidate": 89607,
+            "saved": 6199
+          },
+          "BtokenToExchangeSwapOutput": {
+            "original": 88215,
+            "candidate": 82102,
+            "saved": 6113
+          },
+          "BethToTokenTransferInput": {
+            "original": 44556,
+            "candidate": 42984,
+            "saved": 1572
+          },
+          "BtokenToEthTransferInput": {
+            "original": 59554,
+            "candidate": 57888,
+            "saved": 1666
+          },
+          "BtokenToTokenTransferInput": {
+            "original": 91149,
+            "candidate": 87630,
+            "saved": 3519
+          },
+          "BtokenToExchangeTransferInput": {
+            "original": 83606,
+            "candidate": 80124,
+            "saved": 3482
+          },
+          "BethToTokenTransferOutput": {
+            "original": 51978,
+            "candidate": 49963,
+            "saved": 2015
+          },
+          "BtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "BtokenToTokenTransferOutput": {
+            "original": 96244,
+            "candidate": 90063,
+            "saved": 6181
+          },
+          "BtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          }
+        }
+      },
+      {
+        "seed": 37,
+        "calls": {
+          "addLiquidity": {
+            "original": 61463,
+            "candidate": 60496,
+            "saved": 967
+          },
+          "removeLiquidity": {
+            "original": 62570,
+            "candidate": 61846,
+            "saved": 724
+          },
+          "approve": {
+            "original": 46860,
+            "candidate": 45929,
+            "saved": 931
+          },
+          "transfer": {
+            "original": 52197,
+            "candidate": 51082,
+            "saved": 1115
+          },
+          "transferFrom": {
+            "original": 53107,
+            "candidate": 51940,
+            "saved": 1167
+          },
+          "fallback": {
+            "original": 44611,
+            "candidate": 42003,
+            "saved": 2608
+          },
+          "AethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "AtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "AtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "AtokenToExchangeSwapInput": {
+            "original": 83128,
+            "candidate": 79657,
+            "saved": 3471
+          },
+          "AethToTokenSwapOutput": {
+            "original": 44641,
+            "candidate": 42613,
+            "saved": 2028
+          },
+          "AtokenToEthSwapOutput": {
+            "original": 57273,
+            "candidate": 55283,
+            "saved": 1990
+          },
+          "AtokenToTokenSwapOutput": {
+            "original": 95818,
+            "candidate": 89619,
+            "saved": 6199
+          },
+          "AtokenToExchangeSwapOutput": {
+            "original": 88215,
+            "candidate": 82102,
+            "saved": 6113
+          },
+          "AethToTokenTransferInput": {
+            "original": 61656,
+            "candidate": 60084,
+            "saved": 1572
+          },
+          "AtokenToEthTransferInput": {
+            "original": 59554,
+            "candidate": 57888,
+            "saved": 1666
+          },
+          "AtokenToTokenTransferInput": {
+            "original": 108249,
+            "candidate": 104730,
+            "saved": 3519
+          },
+          "AtokenToExchangeTransferInput": {
+            "original": 83594,
+            "candidate": 80112,
+            "saved": 3482
+          },
+          "AethToTokenTransferOutput": {
+            "original": 45137,
+            "candidate": 43099,
+            "saved": 2038
+          },
+          "AtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "AtokenToTokenTransferOutput": {
+            "original": 96256,
+            "candidate": 90075,
+            "saved": 6181
+          },
+          "AtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          },
+          "BethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "BtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "BtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "BtokenToExchangeSwapInput": {
+            "original": 83140,
+            "candidate": 79669,
+            "saved": 3471
+          },
+          "BethToTokenSwapOutput": {
+            "original": 44653,
+            "candidate": 42625,
+            "saved": 2028
+          },
+          "BtokenToEthSwapOutput": {
+            "original": 57273,
+            "candidate": 55283,
+            "saved": 1990
+          },
+          "BtokenToTokenSwapOutput": {
+            "original": 95806,
+            "candidate": 89607,
+            "saved": 6199
+          },
+          "BtokenToExchangeSwapOutput": {
+            "original": 88215,
+            "candidate": 82102,
+            "saved": 6113
+          },
+          "BethToTokenTransferInput": {
+            "original": 44556,
+            "candidate": 42984,
+            "saved": 1572
+          },
+          "BtokenToEthTransferInput": {
+            "original": 59554,
+            "candidate": 57888,
+            "saved": 1666
+          },
+          "BtokenToTokenTransferInput": {
+            "original": 91149,
+            "candidate": 87630,
+            "saved": 3519
+          },
+          "BtokenToExchangeTransferInput": {
+            "original": 83606,
+            "candidate": 80124,
+            "saved": 3482
+          },
+          "BethToTokenTransferOutput": {
+            "original": 45137,
+            "candidate": 43099,
+            "saved": 2038
+          },
+          "BtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "BtokenToTokenTransferOutput": {
+            "original": 96244,
+            "candidate": 90063,
+            "saved": 6181
+          },
+          "BtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          }
+        }
+      },
+      {
+        "seed": 101,
+        "calls": {
+          "addLiquidity": {
+            "original": 61463,
+            "candidate": 60496,
+            "saved": 967
+          },
+          "removeLiquidity": {
+            "original": 62570,
+            "candidate": 61846,
+            "saved": 724
+          },
+          "approve": {
+            "original": 46860,
+            "candidate": 45929,
+            "saved": 931
+          },
+          "transfer": {
+            "original": 52197,
+            "candidate": 51082,
+            "saved": 1115
+          },
+          "transferFrom": {
+            "original": 57907,
+            "candidate": 56740,
+            "saved": 1167
+          },
+          "fallback": {
+            "original": 44611,
+            "candidate": 42003,
+            "saved": 2608
+          },
+          "AethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "AtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "AtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "AtokenToExchangeSwapInput": {
+            "original": 83128,
+            "candidate": 79657,
+            "saved": 3471
+          },
+          "AethToTokenSwapOutput": {
+            "original": 44653,
+            "candidate": 42625,
+            "saved": 2028
+          },
+          "AtokenToEthSwapOutput": {
+            "original": 57261,
+            "candidate": 55271,
+            "saved": 1990
+          },
+          "AtokenToTokenSwapOutput": {
+            "original": 95806,
+            "candidate": 89607,
+            "saved": 6199
+          },
+          "AtokenToExchangeSwapOutput": {
+            "original": 88203,
+            "candidate": 82090,
+            "saved": 6113
+          },
+          "AethToTokenTransferInput": {
+            "original": 61656,
+            "candidate": 60084,
+            "saved": 1572
+          },
+          "AtokenToEthTransferInput": {
+            "original": 59554,
+            "candidate": 57888,
+            "saved": 1666
+          },
+          "AtokenToTokenTransferInput": {
+            "original": 108249,
+            "candidate": 104730,
+            "saved": 3519
+          },
+          "AtokenToExchangeTransferInput": {
+            "original": 83594,
+            "candidate": 80112,
+            "saved": 3482
+          },
+          "AethToTokenTransferOutput": {
+            "original": 45137,
+            "candidate": 43099,
+            "saved": 2038
+          },
+          "AtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "AtokenToTokenTransferOutput": {
+            "original": 96256,
+            "candidate": 90075,
+            "saved": 6181
+          },
+          "AtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          },
+          "BethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "BtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "BtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "BtokenToExchangeSwapInput": {
+            "original": 83140,
+            "candidate": 79669,
+            "saved": 3471
+          },
+          "BethToTokenSwapOutput": {
+            "original": 44653,
+            "candidate": 42625,
+            "saved": 2028
+          },
+          "BtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "BtokenToTokenSwapOutput": {
+            "original": 95818,
+            "candidate": 89619,
+            "saved": 6199
+          },
+          "BtokenToExchangeSwapOutput": {
+            "original": 88227,
+            "candidate": 82114,
+            "saved": 6113
+          },
+          "BethToTokenTransferInput": {
+            "original": 44556,
+            "candidate": 42984,
+            "saved": 1572
+          },
+          "BtokenToEthTransferInput": {
+            "original": 59554,
+            "candidate": 57888,
+            "saved": 1666
+          },
+          "BtokenToTokenTransferInput": {
+            "original": 91149,
+            "candidate": 87630,
+            "saved": 3519
+          },
+          "BtokenToExchangeTransferInput": {
+            "original": 83606,
+            "candidate": 80124,
+            "saved": 3482
+          },
+          "BethToTokenTransferOutput": {
+            "original": 45137,
+            "candidate": 43099,
+            "saved": 2038
+          },
+          "BtokenToEthTransferOutput": {
+            "original": 60269,
+            "candidate": 58269,
+            "saved": 2000
+          },
+          "BtokenToTokenTransferOutput": {
+            "original": 96256,
+            "candidate": 90075,
+            "saved": 6181
+          },
+          "BtokenToExchangeTransferOutput": {
+            "original": 88693,
+            "candidate": 82547,
+            "saved": 6146
+          }
+        }
+      },
+      {
+        "seed": 337,
+        "calls": {
+          "addLiquidity": {
+            "original": 61463,
+            "candidate": 60496,
+            "saved": 967
+          },
+          "removeLiquidity": {
+            "original": 62570,
+            "candidate": 61846,
+            "saved": 724
+          },
+          "approve": {
+            "original": 46860,
+            "candidate": 45929,
+            "saved": 931
+          },
+          "transfer": {
+            "original": 52197,
+            "candidate": 51082,
+            "saved": 1115
+          },
+          "transferFrom": {
+            "original": 53107,
+            "candidate": 51940,
+            "saved": 1167
+          },
+          "fallback": {
+            "original": 44611,
+            "candidate": 42003,
+            "saved": 2608
+          },
+          "AethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "AtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "AtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "AtokenToExchangeSwapInput": {
+            "original": 83128,
+            "candidate": 79657,
+            "saved": 3471
+          },
+          "AethToTokenSwapOutput": {
+            "original": 44653,
+            "candidate": 42625,
+            "saved": 2028
+          },
+          "AtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "AtokenToTokenSwapOutput": {
+            "original": 95830,
+            "candidate": 89631,
+            "saved": 6199
+          },
+          "AtokenToExchangeSwapOutput": {
+            "original": 88227,
+            "candidate": 82114,
+            "saved": 6113
+          },
+          "AethToTokenTransferInput": {
+            "original": 61656,
+            "candidate": 60084,
+            "saved": 1572
+          },
+          "AtokenToEthTransferInput": {
+            "original": 59554,
+            "candidate": 57888,
+            "saved": 1666
+          },
+          "AtokenToTokenTransferInput": {
+            "original": 108249,
+            "candidate": 104730,
+            "saved": 3519
+          },
+          "AtokenToExchangeTransferInput": {
+            "original": 83594,
+            "candidate": 80112,
+            "saved": 3482
+          },
+          "AethToTokenTransferOutput": {
+            "original": 45137,
+            "candidate": 43099,
+            "saved": 2038
+          },
+          "AtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "AtokenToTokenTransferOutput": {
+            "original": 96256,
+            "candidate": 90075,
+            "saved": 6181
+          },
+          "AtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          },
+          "BethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "BtokenToEthSwapInput": {
+            "original": 56570,
+            "candidate": 54914,
+            "saved": 1656
+          },
+          "BtokenToTokenSwapInput": {
+            "original": 90711,
+            "candidate": 87196,
+            "saved": 3515
+          },
+          "BtokenToExchangeSwapInput": {
+            "original": 83140,
+            "candidate": 79669,
+            "saved": 3471
+          },
+          "BethToTokenSwapOutput": {
+            "original": 44665,
+            "candidate": 42637,
+            "saved": 2028
+          },
+          "BtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "BtokenToTokenSwapOutput": {
+            "original": 95818,
+            "candidate": 89619,
+            "saved": 6199
+          },
+          "BtokenToExchangeSwapOutput": {
+            "original": 88227,
+            "candidate": 82114,
+            "saved": 6113
+          },
+          "BethToTokenTransferInput": {
+            "original": 44556,
+            "candidate": 42984,
+            "saved": 1572
+          },
+          "BtokenToEthTransferInput": {
+            "original": 59566,
+            "candidate": 57900,
+            "saved": 1666
+          },
+          "BtokenToTokenTransferInput": {
+            "original": 91161,
+            "candidate": 87642,
+            "saved": 3519
+          },
+          "BtokenToExchangeTransferInput": {
+            "original": 83618,
+            "candidate": 80136,
+            "saved": 3482
+          },
+          "BethToTokenTransferOutput": {
+            "original": 45125,
+            "candidate": 43087,
+            "saved": 2038
+          },
+          "BtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "BtokenToTokenTransferOutput": {
+            "original": 96244,
+            "candidate": 90063,
+            "saved": 6181
+          },
+          "BtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          }
+        }
+      },
+      {
+        "seed": 541,
+        "calls": {
+          "addLiquidity": {
+            "original": 61463,
+            "candidate": 60496,
+            "saved": 967
+          },
+          "removeLiquidity": {
+            "original": 62570,
+            "candidate": 61846,
+            "saved": 724
+          },
+          "approve": {
+            "original": 46860,
+            "candidate": 45929,
+            "saved": 931
+          },
+          "transfer": {
+            "original": 52197,
+            "candidate": 51082,
+            "saved": 1115
+          },
+          "transferFrom": {
+            "original": 53107,
+            "candidate": 51940,
+            "saved": 1167
+          },
+          "fallback": {
+            "original": 44611,
+            "candidate": 42003,
+            "saved": 2608
+          },
+          "AethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "AtokenToEthSwapInput": {
+            "original": 56582,
+            "candidate": 54926,
+            "saved": 1656
+          },
+          "AtokenToTokenSwapInput": {
+            "original": 90723,
+            "candidate": 87208,
+            "saved": 3515
+          },
+          "AtokenToExchangeSwapInput": {
+            "original": 83140,
+            "candidate": 79669,
+            "saved": 3471
+          },
+          "AethToTokenSwapOutput": {
+            "original": 44665,
+            "candidate": 42637,
+            "saved": 2028
+          },
+          "AtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "AtokenToTokenSwapOutput": {
+            "original": 95830,
+            "candidate": 89631,
+            "saved": 6199
+          },
+          "AtokenToExchangeSwapOutput": {
+            "original": 88227,
+            "candidate": 82114,
+            "saved": 6113
+          },
+          "AethToTokenTransferInput": {
+            "original": 61656,
+            "candidate": 60084,
+            "saved": 1572
+          },
+          "AtokenToEthTransferInput": {
+            "original": 59566,
+            "candidate": 57900,
+            "saved": 1666
+          },
+          "AtokenToTokenTransferInput": {
+            "original": 108261,
+            "candidate": 104742,
+            "saved": 3519
+          },
+          "AtokenToExchangeTransferInput": {
+            "original": 83606,
+            "candidate": 80124,
+            "saved": 3482
+          },
+          "AethToTokenTransferOutput": {
+            "original": 45149,
+            "candidate": 43111,
+            "saved": 2038
+          },
+          "AtokenToEthTransferOutput": {
+            "original": 60269,
+            "candidate": 58269,
+            "saved": 2000
+          },
+          "AtokenToTokenTransferOutput": {
+            "original": 96268,
+            "candidate": 90087,
+            "saved": 6181
+          },
+          "AtokenToExchangeTransferOutput": {
+            "original": 88693,
+            "candidate": 82547,
+            "saved": 6146
+          },
+          "BethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "BtokenToEthSwapInput": {
+            "original": 56582,
+            "candidate": 54926,
+            "saved": 1656
+          },
+          "BtokenToTokenSwapInput": {
+            "original": 90723,
+            "candidate": 87208,
+            "saved": 3515
+          },
+          "BtokenToExchangeSwapInput": {
+            "original": 83152,
+            "candidate": 79681,
+            "saved": 3471
+          },
+          "BethToTokenSwapOutput": {
+            "original": 44653,
+            "candidate": 42625,
+            "saved": 2028
+          },
+          "BtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "BtokenToTokenSwapOutput": {
+            "original": 95818,
+            "candidate": 89619,
+            "saved": 6199
+          },
+          "BtokenToExchangeSwapOutput": {
+            "original": 88227,
+            "candidate": 82114,
+            "saved": 6113
+          },
+          "BethToTokenTransferInput": {
+            "original": 44556,
+            "candidate": 42984,
+            "saved": 1572
+          },
+          "BtokenToEthTransferInput": {
+            "original": 59566,
+            "candidate": 57900,
+            "saved": 1666
+          },
+          "BtokenToTokenTransferInput": {
+            "original": 91161,
+            "candidate": 87642,
+            "saved": 3519
+          },
+          "BtokenToExchangeTransferInput": {
+            "original": 83618,
+            "candidate": 80136,
+            "saved": 3482
+          },
+          "BethToTokenTransferOutput": {
+            "original": 45125,
+            "candidate": 43087,
+            "saved": 2038
+          },
+          "BtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "BtokenToTokenTransferOutput": {
+            "original": 96256,
+            "candidate": 90075,
+            "saved": 6181
+          },
+          "BtokenToExchangeTransferOutput": {
+            "original": 88693,
+            "candidate": 82547,
+            "saved": 6146
+          }
+        }
+      },
+      {
+        "seed": 991,
+        "calls": {
+          "addLiquidity": {
+            "original": 61463,
+            "candidate": 60496,
+            "saved": 967
+          },
+          "removeLiquidity": {
+            "original": 62570,
+            "candidate": 61846,
+            "saved": 724
+          },
+          "approve": {
+            "original": 46860,
+            "candidate": 45929,
+            "saved": 931
+          },
+          "transfer": {
+            "original": 52197,
+            "candidate": 51082,
+            "saved": 1115
+          },
+          "transferFrom": {
+            "original": 53107,
+            "candidate": 51940,
+            "saved": 1167
+          },
+          "fallback": {
+            "original": 44611,
+            "candidate": 42003,
+            "saved": 2608
+          },
+          "AethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "AtokenToEthSwapInput": {
+            "original": 56582,
+            "candidate": 54926,
+            "saved": 1656
+          },
+          "AtokenToTokenSwapInput": {
+            "original": 90723,
+            "candidate": 87208,
+            "saved": 3515
+          },
+          "AtokenToExchangeSwapInput": {
+            "original": 83140,
+            "candidate": 79669,
+            "saved": 3471
+          },
+          "AethToTokenSwapOutput": {
+            "original": 51506,
+            "candidate": 49501,
+            "saved": 2005
+          },
+          "AtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "AtokenToTokenSwapOutput": {
+            "original": 95830,
+            "candidate": 89631,
+            "saved": 6199
+          },
+          "AtokenToExchangeSwapOutput": {
+            "original": 88227,
+            "candidate": 82114,
+            "saved": 6113
+          },
+          "AethToTokenTransferInput": {
+            "original": 61656,
+            "candidate": 60084,
+            "saved": 1572
+          },
+          "AtokenToEthTransferInput": {
+            "original": 59566,
+            "candidate": 57900,
+            "saved": 1666
+          },
+          "AtokenToTokenTransferInput": {
+            "original": 108261,
+            "candidate": 104742,
+            "saved": 3519
+          },
+          "AtokenToExchangeTransferInput": {
+            "original": 83606,
+            "candidate": 80124,
+            "saved": 3482
+          },
+          "AethToTokenTransferOutput": {
+            "original": 51990,
+            "candidate": 49975,
+            "saved": 2015
+          },
+          "AtokenToEthTransferOutput": {
+            "original": 60269,
+            "candidate": 58269,
+            "saved": 2000
+          },
+          "AtokenToTokenTransferOutput": {
+            "original": 96256,
+            "candidate": 90075,
+            "saved": 6181
+          },
+          "AtokenToExchangeTransferOutput": {
+            "original": 88681,
+            "candidate": 82535,
+            "saved": 6146
+          },
+          "BethToTokenSwapInput": {
+            "original": 44072,
+            "candidate": 42510,
+            "saved": 1562
+          },
+          "BtokenToEthSwapInput": {
+            "original": 56582,
+            "candidate": 54926,
+            "saved": 1656
+          },
+          "BtokenToTokenSwapInput": {
+            "original": 90723,
+            "candidate": 87208,
+            "saved": 3515
+          },
+          "BtokenToExchangeSwapInput": {
+            "original": 83152,
+            "candidate": 79681,
+            "saved": 3471
+          },
+          "BethToTokenSwapOutput": {
+            "original": 51506,
+            "candidate": 49501,
+            "saved": 2005
+          },
+          "BtokenToEthSwapOutput": {
+            "original": 57285,
+            "candidate": 55295,
+            "saved": 1990
+          },
+          "BtokenToTokenSwapOutput": {
+            "original": 95830,
+            "candidate": 89631,
+            "saved": 6199
+          },
+          "BtokenToExchangeSwapOutput": {
+            "original": 88239,
+            "candidate": 82126,
+            "saved": 6113
+          },
+          "BethToTokenTransferInput": {
+            "original": 44556,
+            "candidate": 42984,
+            "saved": 1572
+          },
+          "BtokenToEthTransferInput": {
+            "original": 59566,
+            "candidate": 57900,
+            "saved": 1666
+          },
+          "BtokenToTokenTransferInput": {
+            "original": 91161,
+            "candidate": 87642,
+            "saved": 3519
+          },
+          "BtokenToExchangeTransferInput": {
+            "original": 83618,
+            "candidate": 80136,
+            "saved": 3482
+          },
+          "BethToTokenTransferOutput": {
+            "original": 51990,
+            "candidate": 49975,
+            "saved": 2015
+          },
+          "BtokenToEthTransferOutput": {
+            "original": 60257,
+            "candidate": 58257,
+            "saved": 2000
+          },
+          "BtokenToTokenTransferOutput": {
+            "original": 96268,
+            "candidate": 90087,
+            "saved": 6181
+          },
+          "BtokenToExchangeTransferOutput": {
+            "original": 88705,
+            "candidate": 82559,
+            "saved": 6146
+          }
+        }
+      }
+    ],
+    "receipts": 228,
+    "cheaper": 228,
+    "totals": [
+      15750464,
+      15067920
+    ]
+  }
+}

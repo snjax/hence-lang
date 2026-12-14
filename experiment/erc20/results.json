@@ -1,0 +1,1760 @@
+{
+  "config": {
+    "decimals": 18,
+    "name": "Formal Token",
+    "supply": "1000000000000000000000000",
+    "symbol": "FMT",
+    "typedBalance": true
+  },
+  "selected": "typed",
+  "tools": {
+    "solc": "Version: 0.8.34+commit.80d5c536.Linux.g++",
+    "anvil": [
+      "anvil Version: 1.8.1",
+      "Commit SHA: 982849d3140c01fd3b72905759581a132df7aa98"
+    ],
+    "hardFork": "Cancun"
+  },
+  "controlGasEOA": {
+    "0x": 21000,
+    "0x00": 21010,
+    "0xff": 21040
+  },
+  "ordinaryLabels": [
+    "transfer.new",
+    "transfer.existing",
+    "approve.finite",
+    "transferFrom.partial",
+    "transferFrom.infinite"
+  ],
+  "contracts": {
+    "reference": {
+      "settings": {
+        "optimizer": {
+          "enabled": true,
+          "runs": 1000000
+        },
+        "evmVersion": "cancun",
+        "viaIR": true,
+        "metadata": {
+          "appendCBOR": false,
+          "bytecodeHash": "none"
+        },
+        "outputSelection": {
+          "Reference.sol": {
+            "Reference": [
+              "abi",
+              "evm.methodIdentifiers",
+              "evm.bytecode.object",
+              "evm.deployedBytecode.object",
+              "storageLayout"
+            ]
+          }
+        }
+      },
+      "sources": {
+        "vendor/OpenZeppelin/contracts/interfaces/draft-IERC6093.sol": "df936240c9a5d342582cbda70dd773b1c1d0e0dda3042b1c17b902ef0c36827b",
+        "vendor/OpenZeppelin/contracts/token/ERC20/ERC20.sol": "9f906af4cba6e7e091dc12d45e6687e1239cf82d17678198424250fd64ab96bd",
+        "vendor/OpenZeppelin/contracts/token/ERC20/IERC20.sol": "01b6f5c4fa45fd38822b286ecef6daf983d27306dd6362496fa71b3e4600b72c",
+        "vendor/OpenZeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol": "0b7132f17d14d1d84b41b0bb429be62dafdff00fd3470f68724d8018eb07f57a",
+        "vendor/OpenZeppelin/contracts/utils/Context.sol": "847fda5460fee70f56f4200f59b82ae622bb03c79c77e67af010e31b7e2cc5b6",
+        "Reference.sol": "dc508267d29ff1f6fd8ccd1004858c3f5086ce97a617704cae7c9bcfe10c94be",
+        "Params.sol": "0d6917cdb37c8651effd12c976a34e612e6a39cf90ba0cf9a01983947489dffa"
+      },
+      "creation": {
+        "bytes": 3346,
+        "sha256": "1caeb02f4ef37e8c89a7ef2e9e7b47661da841770eeb2bed983f18299eea8441",
+        "keccak256": "0x554685a167a64b79cf73cd9df7516528a8a5eaa02cc8c364c0400424edba02b4"
+      },
+      "runtime": {
+        "bytes": 2377,
+        "sha256": "099a7e19876d2f654e8deabf446a5403070da7a551b14d35b59a94cd39b92da4",
+        "keccak256": "0xbf5135dd9763b718781e670ec1272900aac27f7c45baef3164d7ba957b331dd5"
+      }
+    },
+    "typed": {
+      "settings": {
+        "optimizer": {
+          "enabled": true,
+          "runs": 10000,
+          "details": {}
+        },
+        "evmVersion": "cancun",
+        "outputSelection": {
+          "*": {
+            "*": [
+              "evm.bytecode.object",
+              "evm.deployedBytecode.object"
+            ]
+          }
+        }
+      },
+      "sources": {
+        "Candidate.yul": "062ba5f385bcc9d2785de5ad07a814b06bcd2141f080c0f32137d5c0468c3127"
+      },
+      "creation": {
+        "bytes": 980,
+        "sha256": "0582c30db40204c56c04024a67704ad326625a75387ac41b768fea0cdfb0c1e7",
+        "keccak256": "0x652ec0d3637fb8b84d9d17c881b4bc2638c0d6b48bbd599440f55646fa763970"
+      },
+      "runtime": {
+        "bytes": 879,
+        "sha256": "9ff3a42550a75e7ef12760ecd9a2cd00660ba521fa4869ea0fe6156e6cd5c24e",
+        "keccak256": "0xffa39d09e7264ef02273af6ee9942669f79ef8f29f936dfc18da3e466f4b1f3f"
+      }
+    },
+    "empty": {
+      "settings": {
+        "optimizer": {
+          "enabled": true,
+          "runs": 10000,
+          "details": {}
+        },
+        "evmVersion": "cancun",
+        "outputSelection": {
+          "*": {
+            "*": [
+              "evm.bytecode.object",
+              "evm.deployedBytecode.object"
+            ]
+          }
+        }
+      },
+      "sources": {
+        "Candidate.yul": "c477a91079bf56e0e41ea6437f80288ec5226662da64815a69f4bd78c2f6855c"
+      },
+      "creation": {
+        "bytes": 959,
+        "sha256": "25c703f6249de56a51c79132ec70a7aa821c6ce3ebdc4eadb32b231dd86fd252",
+        "keccak256": "0x6db3d63de9f9cbed47892cb861618afb7aecba72dd648740f8dbf317bcfb8efd"
+      },
+      "runtime": {
+        "bytes": 858,
+        "sha256": "a50cf1a8ce11e4b7e0a5ab84237e014d93bd7fb9783dd7ea76389843e5aa535a",
+        "keccak256": "0xab56dec1fe53b624959642e575335502bb16dbb394004d764b6b8552a021ba09"
+      }
+    }
+  },
+  "search": [
+    {
+      "label": "OZ legacy 200",
+      "successful": 1030460,
+      "successfulWriteMethods": 791318,
+      "ordinary": 227145,
+      "rejected": 488483,
+      "deploy": 528477,
+      "bytes": 1710,
+      "runtimeSha256": "13e821704fd2f97fb3b37ab7da8f9f1d4540b6bea6ec605d05e27f30b70abc54"
+    },
+    {
+      "label": "OZ legacy 10000",
+      "successful": 1027301,
+      "successfulWriteMethods": 788398,
+      "ordinary": 226461,
+      "rejected": 487233,
+      "deploy": 641717,
+      "bytes": 2246,
+      "runtimeSha256": "599a4054ff6b9a578789744f99851acbcc24cd14db396ebf1ff91312d88eae11"
+    },
+    {
+      "label": "OZ legacy 1000000",
+      "successful": 1027301,
+      "successfulWriteMethods": 788398,
+      "ordinary": 226461,
+      "rejected": 487233,
+      "deploy": 641717,
+      "bytes": 2246,
+      "runtimeSha256": "599a4054ff6b9a578789744f99851acbcc24cd14db396ebf1ff91312d88eae11"
+    },
+    {
+      "label": "OZ viaIR 200",
+      "successful": 1019105,
+      "successfulWriteMethods": 780992,
+      "ordinary": 224828,
+      "rejected": 484915,
+      "deploy": 481142,
+      "bytes": 1489,
+      "runtimeSha256": "bfb8f1dba9c8ab3b96a826cd660553ef088f81bace27029510b327764a841ee8"
+    },
+    {
+      "label": "OZ viaIR 10000",
+      "successful": 1017716,
+      "successfulWriteMethods": 779849,
+      "ordinary": 224566,
+      "rejected": 484115,
+      "deploy": 573214,
+      "bytes": 1927,
+      "runtimeSha256": "6285327bfb0f7cca4c5f90039ea36c55b4d0be973bbd23c3ad5fb26298884978"
+    },
+    {
+      "label": "OZ viaIR 1000000",
+      "successful": 1017602,
+      "successfulWriteMethods": 779783,
+      "ordinary": 224551,
+      "rejected": 484079,
+      "deploy": 670782,
+      "bytes": 2377,
+      "runtimeSha256": "099a7e19876d2f654e8deabf446a5403070da7a551b14d35b59a94cd39b92da4",
+      "selected": true
+    },
+    {
+      "label": "Solidity inline assembly",
+      "successful": 979346,
+      "successfulWriteMethods": 748293,
+      "ordinary": 225012,
+      "rejected": 482651,
+      "deploy": 457631,
+      "bytes": 1766,
+      "runtimeSha256": "983631b4b0b55ca37e0ecf188b17c5eee058fea467226d3cd47b4526bd144d67"
+    },
+    {
+      "label": "Yul",
+      "successful": 974113,
+      "successfulWriteMethods": 744080,
+      "ordinary": 223849,
+      "rejected": 480967,
+      "deploy": 270563,
+      "bytes": 889,
+      "runtimeSha256": "53e6410764dbb80da3396f398ea4d3a48ba52faa8f18ce4671e7e61ef8ea3347",
+      "options": {},
+      "stalled": 0
+    },
+    {
+      "label": "reuse scratch memory",
+      "successful": 973952,
+      "successfulWriteMethods": 743919,
+      "ordinary": 223757,
+      "rejected": 480967,
+      "deploy": 268403,
+      "bytes": 879,
+      "runtimeSha256": "9ff3a42550a75e7ef12760ecd9a2cd00660ba521fa4869ea0fe6156e6cd5c24e",
+      "options": {
+        "reuse": true
+      },
+      "stalled": 0,
+      "selected": true
+    },
+    {
+      "label": "direct branches",
+      "successful": 973952,
+      "successfulWriteMethods": 743919,
+      "ordinary": 223757,
+      "rejected": 480967,
+      "deploy": 268403,
+      "bytes": 879,
+      "runtimeSha256": "414da270a398acf4343a03e4a2e4eb96b9eadd5efde4ee3fe64b67221ace49c1",
+      "options": {
+        "reuse": true,
+        "direct": true
+      },
+      "stalled": 1
+    },
+    {
+      "label": "optimizer runs 200",
+      "successful": 973952,
+      "successfulWriteMethods": 743919,
+      "ordinary": 223757,
+      "rejected": 480967,
+      "deploy": 268403,
+      "bytes": 879,
+      "runtimeSha256": "9ff3a42550a75e7ef12760ecd9a2cd00660ba521fa4869ea0fe6156e6cd5c24e",
+      "options": {
+        "reuse": true,
+        "runs": 200
+      },
+      "stalled": 2
+    }
+  ],
+  "totals": {
+    "reference": {
+      "successful": 1017602,
+      "successfulWriteMethods": 779783,
+      "ordinary": 224551,
+      "rejected": 484079,
+      "deploy": 670782
+    },
+    "typed": {
+      "successful": 973952,
+      "successfulWriteMethods": 743919,
+      "ordinary": 223757,
+      "rejected": 480967,
+      "deploy": 268403
+    },
+    "empty": {
+      "successful": 973760,
+      "successfulWriteMethods": 743727,
+      "ordinary": 223709,
+      "rejected": 480721,
+      "deploy": 263859
+    }
+  },
+  "balanceErrorChanges": [
+    {
+      "label": "transfer.selfInsufficient",
+      "typed": "0xe450d38c00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000960000000000000000000000000000000000000000000000000000000000000097",
+      "empty": "0x",
+      "success": false,
+      "stateUnchanged": true
+    },
+    {
+      "label": "transfer.insufficient",
+      "typed": "0xe450d38c000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000d3c21bcecceda0ffff6a00000000000000000000000000000000000000000000d3c21bcecceda1000001",
+      "empty": "0x",
+      "success": false,
+      "stateUnchanged": true
+    },
+    {
+      "label": "transfer.exceedsSupply",
+      "typed": "0xe450d38c0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "empty": "0x",
+      "success": false,
+      "stateUnchanged": true
+    },
+    {
+      "label": "transferFrom.insufficient",
+      "typed": "0xe450d38c0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000000000000000000000000000000000000000000280000000000000000000000000000000000000000000000000000000000000029",
+      "empty": "0x",
+      "success": false,
+      "stateUnchanged": true
+    },
+    {
+      "label": "transferFrom.selfInsufficient",
+      "typed": "0xe450d38c0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000000000000000000000000000000000000000000280000000000000000000000000000000000000000000000000000000000000029",
+      "empty": "0x",
+      "success": false,
+      "stateUnchanged": true
+    },
+    {
+      "label": "transferFrom.infiniteInsufficient",
+      "typed": "0xe450d38c000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000d3c21bcecceda0fffef7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "empty": "0x",
+      "success": false,
+      "stateUnchanged": true
+    }
+  ],
+  "contract": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+  "accounts": [
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+    "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+  ],
+  "constructorLogs": [
+    {
+      "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "data": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+      ]
+    }
+  ],
+  "states": [
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "1000000000000000000000000",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "0",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": []
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999900",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "100",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": []
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999850",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "150",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": []
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999850",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "150",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "90"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999850",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "150",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "100"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999850",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "150",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "95"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999810",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "150",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "40",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "55"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999755",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "40",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": []
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999755",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "40",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "50"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999755",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "40",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": []
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999755",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "40",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999735",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "60",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999735",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "60",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "value": "10"
+        },
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999735",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "205",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "60",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999735",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "265",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    },
+    {
+      "totalSupply": "1000000000000000000000000",
+      "balances": {
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": "999999999999999999999736",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": "264",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": "0",
+        "0x0000000000000000000000000000000000000000": "0"
+      },
+      "allowances": [
+        {
+          "owner": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "spender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "label": "metadata.name",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x06fdde03",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000c466f726d616c20546f6b656e0000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000c466f726d616c20546f6b656e0000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 23748,
+        "typed": 21313,
+        "empty": 21313
+      }
+    },
+    {
+      "label": "metadata.symbol",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x95d89b41",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000003464d540000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000003464d540000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 23888,
+        "typed": 21332,
+        "empty": 21332
+      }
+    },
+    {
+      "label": "metadata.decimals",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0x313ce567",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000012",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000012",
+      "gas": {
+        "reference": 21302,
+        "typed": 21273,
+        "empty": 21273
+      }
+    },
+    {
+      "label": "supply",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x18160ddd",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "gas": {
+        "reference": 23361,
+        "typed": 21251,
+        "empty": 21251
+      }
+    },
+    {
+      "label": "balance.initial",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x70a08231000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x00000000000000000000000000000000000000000000d3c21bcecceda1000000",
+      "gas": {
+        "reference": 23920,
+        "typed": 23850,
+        "empty": 23850
+      }
+    },
+    {
+      "label": "balance.zeroAddress",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x70a082310000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 23680,
+        "typed": 23610,
+        "empty": 23610
+      }
+    },
+    {
+      "label": "allowance.initial",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0xdd62ed3e000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 0,
+      "after": 0,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 24483,
+        "typed": 24354,
+        "empty": 24354
+      }
+    },
+    {
+      "label": "transfer.new",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000064",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000064"
+        }
+      ],
+      "before": 0,
+      "after": 1,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 51141,
+        "typed": 50932,
+        "empty": 50920
+      }
+    },
+    {
+      "label": "transfer.existing",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000032",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000032"
+        }
+      ],
+      "before": 1,
+      "after": 2,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 34041,
+        "typed": 33832,
+        "empty": 33820
+      }
+    },
+    {
+      "label": "transfer.zero",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 28417,
+        "typed": 23577,
+        "empty": 23565
+      }
+    },
+    {
+      "label": "transfer.zeroEmpty",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 28429,
+        "typed": 23589,
+        "empty": 23577
+      }
+    },
+    {
+      "label": "transfer.self",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000096",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000096"
+        }
+      ],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 26441,
+        "typed": 25839,
+        "empty": 25827
+      }
+    },
+    {
+      "label": "transfer.selfInsufficient",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000097",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000960000000000000000000000000000000000000000000000000000000000000097",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 24219,
+        "typed": 24045,
+        "empty": 24004
+      }
+    },
+    {
+      "label": "transfer.insufficient",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000000000000000000000000d3c21bcecceda1000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000d3c21bcecceda0ffff6a00000000000000000000000000000000000000000000d3c21bcecceda1000001",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 24291,
+        "typed": 24117,
+        "empty": 24076
+      }
+    },
+    {
+      "label": "transfer.exceedsSupply",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 24591,
+        "typed": 24417,
+        "empty": 24376
+      }
+    },
+    {
+      "label": "transfer.invalidReceiver",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xec442f050000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0xec442f050000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 21800,
+        "typed": 21800,
+        "empty": 21800
+      }
+    },
+    {
+      "label": "transfer.receiverFirst",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xec442f050000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0xec442f050000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 21830,
+        "typed": 21830,
+        "empty": 21830
+      }
+    },
+    {
+      "label": "transferFrom.noApproval",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 24582,
+        "typed": 24508,
+        "empty": 24508
+      }
+    },
+    {
+      "label": "transferFrom.noApprovalZeroValue",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 31347,
+        "typed": 24045,
+        "empty": 24033
+      }
+    },
+    {
+      "label": "transferFrom.invalidApprover",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd00000000000000000000000000000000000000000000000000000000000000000000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe602df050000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0xe602df050000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 24328,
+        "typed": 22690,
+        "empty": 22690
+      }
+    },
+    {
+      "label": "transferFrom.allowanceFirst",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 24114,
+        "typed": 24040,
+        "empty": 24040
+      }
+    },
+    {
+      "label": "approve.invalidSpender",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x94280d620000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 2,
+      "after": 2,
+      "returndataEmpty": "0x94280d620000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 21830,
+        "typed": 21830,
+        "empty": 21830
+      }
+    },
+    {
+      "label": "approve.finite",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000005a",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x000000000000000000000000000000000000000000000000000000000000005a"
+        }
+      ],
+      "before": 2,
+      "after": 3,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 45870,
+        "typed": 45852,
+        "empty": 45852
+      }
+    },
+    {
+      "label": "approve.change",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000064",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000064"
+        }
+      ],
+      "before": 3,
+      "after": 4,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 28770,
+        "typed": 28752,
+        "empty": 28752
+      }
+    },
+    {
+      "label": "allowance.finite",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0xdd62ed3e000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "logs": [],
+      "before": 4,
+      "after": 4,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "gas": {
+        "reference": 24483,
+        "typed": 24354,
+        "empty": 24354
+      }
+    },
+    {
+      "label": "transferFrom.exceedsApproval",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000065",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000065",
+      "logs": [],
+      "before": 4,
+      "after": 4,
+      "returndataEmpty": "0xfb8f41b200000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000065",
+      "gas": {
+        "reference": 24582,
+        "typed": 24508,
+        "empty": 24508
+      }
+    },
+    {
+      "label": "transferFrom.invalidReceiver",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xec442f050000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 4,
+      "after": 4,
+      "returndataEmpty": "0xec442f050000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": 27508,
+        "typed": 27240,
+        "empty": 27240
+      }
+    },
+    {
+      "label": "transferFrom.self",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000000000000000000000000000000000000000000005",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000005"
+        }
+      ],
+      "before": 4,
+      "after": 5,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 32171,
+        "typed": 31503,
+        "empty": 31491
+      }
+    },
+    {
+      "label": "transferFrom.partial",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000028",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000028"
+        }
+      ],
+      "before": 5,
+      "after": 6,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 56859,
+        "typed": 56584,
+        "empty": 56572
+      }
+    },
+    {
+      "label": "transferFrom.finiteZero",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "before": 6,
+      "after": 6,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 31347,
+        "typed": 24045,
+        "empty": 24033
+      }
+    },
+    {
+      "label": "transferFrom.consume",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000037",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000037"
+        }
+      ],
+      "before": 6,
+      "after": 7,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 34971,
+        "typed": 34696,
+        "empty": 34684
+      }
+    },
+    {
+      "label": "approve.overBalance",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000032",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000032"
+        }
+      ],
+      "before": 7,
+      "after": 8,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 45870,
+        "typed": 45852,
+        "empty": 45852
+      }
+    },
+    {
+      "label": "transferFrom.insufficient",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000000000000000000000000000000000000000000029",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000000000000000000000000000000000000000000280000000000000000000000000000000000000000000000000000000000000029",
+      "logs": [],
+      "before": 8,
+      "after": 8,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 29937,
+        "typed": 29697,
+        "empty": 29656
+      }
+    },
+    {
+      "label": "transferFrom.selfInsufficient",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000029",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000000000000000000000000000000000000000000280000000000000000000000000000000000000000000000000000000000000029",
+      "logs": [],
+      "before": 8,
+      "after": 8,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 29925,
+        "typed": 29685,
+        "empty": 29644
+      }
+    },
+    {
+      "label": "allowance.afterRevert",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0xdd62ed3e0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000032",
+      "logs": [],
+      "before": 8,
+      "after": 8,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000032",
+      "gas": {
+        "reference": 24471,
+        "typed": 24342,
+        "empty": 24342
+      }
+    },
+    {
+      "label": "approve.revoke",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "before": 8,
+      "after": 9,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 23958,
+        "typed": 23940,
+        "empty": 23940
+      }
+    },
+    {
+      "label": "approve.infinite",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      ],
+      "before": 9,
+      "after": 10,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 46242,
+        "typed": 46224,
+        "empty": 46224
+      }
+    },
+    {
+      "label": "transferFrom.infinite",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc0000000000000000000000000000000000000000000000000000000000000014",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000014"
+        }
+      ],
+      "before": 10,
+      "after": 11,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 36640,
+        "typed": 36557,
+        "empty": 36545
+      }
+    },
+    {
+      "label": "transferFrom.infiniteZero",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "before": 11,
+      "after": 11,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 31040,
+        "typed": 24057,
+        "empty": 24045
+      }
+    },
+    {
+      "label": "transferFrom.infiniteSelf",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000000000000000000000000000000000000000000032",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000032"
+        }
+      ],
+      "before": 11,
+      "after": 11,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 29052,
+        "typed": 28576,
+        "empty": 28564
+      }
+    },
+    {
+      "label": "transferFrom.infiniteInsufficient",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe450d38c000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000d3c21bcecceda0fffef7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "logs": [],
+      "before": 11,
+      "after": 11,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 27202,
+        "typed": 27154,
+        "empty": 27113
+      }
+    },
+    {
+      "label": "allowance.infinite",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xdd62ed3e000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "logs": [],
+      "before": 11,
+      "after": 11,
+      "returndataEmpty": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "gas": {
+        "reference": 24483,
+        "typed": 24354,
+        "empty": 24354
+      }
+    },
+    {
+      "label": "transferFrom.ownerNoApproval",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xfb8f41b2000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [],
+      "before": 11,
+      "after": 11,
+      "returndataEmpty": "0xfb8f41b2000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 24594,
+        "typed": 24520,
+        "empty": 24520
+      }
+    },
+    {
+      "label": "approve.self",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b3000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000000000000000000000000000000000000000000a",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x000000000000000000000000000000000000000000000000000000000000000a"
+        }
+      ],
+      "before": 11,
+      "after": 12,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 45870,
+        "typed": 45852,
+        "empty": 45852
+      }
+    },
+    {
+      "label": "transferFrom.allEqual",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000000000000000000000000000000000000000000a",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x000000000000000000000000000000000000000000000000000000000000000a"
+        }
+      ],
+      "before": 12,
+      "after": 13,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 27977,
+        "typed": 26703,
+        "empty": 26691
+      }
+    },
+    {
+      "label": "transfer.drain",
+      "sender": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000003c",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+          ],
+          "data": "0x000000000000000000000000000000000000000000000000000000000000003c"
+        }
+      ],
+      "before": 13,
+      "after": 14,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 29241,
+        "typed": 29032,
+        "empty": 29020
+      }
+    },
+    {
+      "label": "transfer.trailing",
+      "sender": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "calldata": "0xa9059cbb000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000000000000000000000000000000000000000000001abcdef",
+      "value": "0x0",
+      "success": true,
+      "returndata": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [
+        {
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+            "0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000001"
+        }
+      ],
+      "before": 14,
+      "after": 15,
+      "returndataEmpty": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": 34089,
+        "typed": 33880,
+        "empty": 33868
+      }
+    },
+    {
+      "label": "abi.nonpayable",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x1",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22430,
+        "typed": 22430,
+        "empty": 22430
+      }
+    },
+    {
+      "label": "abi.empty",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21050,
+        "typed": 21226,
+        "empty": 21226
+      }
+    },
+    {
+      "label": "abi.unknown",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xffffffff",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21326,
+        "typed": 21290,
+        "empty": 21290
+      }
+    },
+    {
+      "label": "abi.short",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 22080,
+        "typed": 22080,
+        "empty": 22080
+      }
+    },
+    {
+      "label": "abi.noncanonicalAddress",
+      "sender": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "calldata": "0x095ea7b300000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x",
+      "gas": {
+        "reference": 21860,
+        "typed": 21860,
+        "empty": 21860
+      }
+    },
+    {
+      "label": "call.invalidSender",
+      "sender": "0x0000000000000000000000000000000000000000",
+      "calldata": "0xa9059cbb000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb922660000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x96c6fd1e0000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x96c6fd1e0000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": null,
+        "typed": null,
+        "empty": null
+      }
+    },
+    {
+      "label": "call.invalidApprover",
+      "sender": "0x0000000000000000000000000000000000000000",
+      "calldata": "0x095ea7b300000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xe602df050000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0xe602df050000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": null,
+        "typed": null,
+        "empty": null
+      }
+    },
+    {
+      "label": "call.invalidSpender",
+      "sender": "0x0000000000000000000000000000000000000000",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000000",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0x94280d620000000000000000000000000000000000000000000000000000000000000000",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0x94280d620000000000000000000000000000000000000000000000000000000000000000",
+      "gas": {
+        "reference": null,
+        "typed": null,
+        "empty": null
+      }
+    },
+    {
+      "label": "call.insufficientAllowance",
+      "sender": "0x0000000000000000000000000000000000000000",
+      "calldata": "0x23b872dd000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000000000000000001",
+      "value": "0x0",
+      "success": false,
+      "returndata": "0xfb8f41b2000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "logs": [],
+      "before": 15,
+      "after": 15,
+      "returndataEmpty": "0xfb8f41b2000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "gas": {
+        "reference": null,
+        "typed": null,
+        "empty": null
+      }
+    }
+  ],
+  "validationCases": 35
+}

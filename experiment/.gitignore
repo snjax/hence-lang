@@ -1,0 +1,6 @@
+.work/
+__pycache__/
+*.olean*
+*.ilean
+*.ir
+*.trace

@@ -1,0 +1,254 @@
+{
+  "variants": {
+    "original": {
+      "creation": {
+        "bytes": 21711,
+        "sha256": "e332f955bf662ee1b9f43f50a1b077209d46a099cc46bb068aa00a0d778d25f4"
+      },
+      "runtime": {
+        "bytes": 21199,
+        "sha256": "eb09f8e03f107e5355ad85ec428609a1d8cb47bc30509c80455a2c8a108cac0d"
+      },
+      "deploy": 4853946,
+      "successfulGas": 2418528,
+      "totalGas": 2632674
+    },
+    "previous": {
+      "creation": {
+        "bytes": 19400,
+        "sha256": "bda18faadd5806f3294836bb452576639be53960a4e62dd0bcb83f9957bea444"
+      },
+      "runtime": {
+        "bytes": 18888,
+        "sha256": "a459383bc2ba0ebd5509925ec40fd030d3365663b9c039c5ede5f8031702dcbf"
+      },
+      "deploy": 4362370,
+      "successfulGas": 2333048,
+      "totalGas": 2497930
+    },
+    "checked": {
+      "creation": {
+        "bytes": 19685,
+        "sha256": "f9834c69e6ba82eba9e88cc08a3df83968d3f3f6cab0f0103abbb204eafa3561"
+      },
+      "runtime": {
+        "bytes": 19173,
+        "sha256": "b7785e6561cb5bea2ff5a14b6c4d81dcaa7ba72b69b16cfdd117bb10b43dc7d2"
+      },
+      "deploy": 4422487,
+      "successfulGas": 2322194,
+      "totalGas": 2486460
+    }
+  },
+  "successes": 30,
+  "receipts": 34,
+  "calls": {
+    "initial_add": {
+      "success": true,
+      "original": 299966,
+      "previous": 296323,
+      "checked": 296172
+    },
+    "get_dy": {
+      "success": true,
+      "original": 49629,
+      "previous": 46893,
+      "checked": 46767
+    },
+    "get_dy_underlying": {
+      "success": true,
+      "original": 49509,
+      "previous": 46792,
+      "checked": 46638
+    },
+    "exchange_0_1": {
+      "success": true,
+      "original": 111940,
+      "previous": 107051,
+      "checked": 106869
+    },
+    "exchange_1_0": {
+      "success": true,
+      "original": 115162,
+      "previous": 108735,
+      "checked": 108553
+    },
+    "exchange_2_0": {
+      "success": true,
+      "original": 117025,
+      "previous": 110579,
+      "checked": 110397
+    },
+    "get_dy_skewed": {
+      "success": true,
+      "original": 52322,
+      "previous": 48157,
+      "checked": 48031
+    },
+    "slippage_revert": {
+      "success": false,
+      "original": 105852,
+      "previous": 79741,
+      "checked": 79559
+    },
+    "same_index_revert": {
+      "success": false,
+      "original": 31324,
+      "previous": 30683,
+      "checked": 30557
+    },
+    "overflow_revert": {
+      "success": false,
+      "original": 30480,
+      "previous": 29885,
+      "checked": 29759
+    },
+    "get_virtual_price": {
+      "success": true,
+      "original": 49760,
+      "previous": 46769,
+      "checked": 46674
+    },
+    "calc_token_amount": {
+      "success": true,
+      "original": 68212,
+      "previous": 62098,
+      "checked": 62000
+    },
+    "add_one": {
+      "success": true,
+      "original": 163630,
+      "previous": 152119,
+      "checked": 151968
+    },
+    "remove_balanced": {
+      "success": true,
+      "original": 118911,
+      "previous": 116736,
+      "checked": 116454
+    },
+    "remove_imbalance": {
+      "success": true,
+      "original": 146120,
+      "previous": 134607,
+      "checked": 134319
+    },
+    "calc_withdraw_one": {
+      "success": true,
+      "original": 81803,
+      "previous": 76333,
+      "checked": 76015
+    },
+    "remove_one": {
+      "success": true,
+      "original": 124562,
+      "previous": 117017,
+      "checked": 116649
+    },
+    "withdraw_fees": {
+      "success": true,
+      "original": 88031,
+      "previous": 87919,
+      "checked": 87235
+    },
+    "exchange_1_2": {
+      "success": true,
+      "original": 114621,
+      "previous": 108303,
+      "checked": 108121
+    },
+    "donate_fees": {
+      "success": true,
+      "original": 56673,
+      "previous": 56635,
+      "checked": 55923
+    },
+    "kill": {
+      "success": true,
+      "original": 48359,
+      "previous": 48327,
+      "checked": 47609
+    },
+    "disabled_revert": {
+      "success": false,
+      "original": 46490,
+      "previous": 24573,
+      "checked": 24391
+    },
+    "unkill": {
+      "success": true,
+      "original": 24366,
+      "previous": 24332,
+      "checked": 23586
+    },
+    "ramp_up": {
+      "success": true,
+      "original": 77976,
+      "previous": 77897,
+      "checked": 77487
+    },
+    "read_ramp": {
+      "success": true,
+      "original": 30163,
+      "previous": 30062,
+      "checked": 30071
+    },
+    "stop_ramp": {
+      "success": true,
+      "original": 45698,
+      "previous": 45580,
+      "checked": 45120
+    },
+    "queue_fee": {
+      "success": true,
+      "original": 92362,
+      "previous": 92316,
+      "checked": 91828
+    },
+    "cancel_fee": {
+      "success": true,
+      "original": 24134,
+      "previous": 24108,
+      "checked": 23564
+    },
+    "queue_fee_again": {
+      "success": true,
+      "original": 52562,
+      "previous": 52516,
+      "checked": 52028
+    },
+    "apply_fee": {
+      "success": true,
+      "original": 39808,
+      "previous": 39782,
+      "checked": 39288
+    },
+    "queue_owner": {
+      "success": true,
+      "original": 70195,
+      "previous": 70144,
+      "checked": 69619
+    },
+    "cancel_owner": {
+      "success": true,
+      "original": 24221,
+      "previous": 24192,
+      "checked": 23564
+    },
+    "queue_owner_again": {
+      "success": true,
+      "original": 50295,
+      "previous": 50244,
+      "checked": 49719
+    },
+    "apply_owner": {
+      "success": true,
+      "original": 30513,
+      "previous": 30482,
+      "checked": 29926
+    }
+  },
+  "extra": {
+    "observations": 3
+  }
+}

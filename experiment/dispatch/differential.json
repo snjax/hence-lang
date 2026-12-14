@@ -1,0 +1,48 @@
+{
+  "erc20": {
+    "base": 9,
+    "accepted": 28,
+    "trailing": 9,
+    "short": 9,
+    "rejected": 45,
+    "value": 9,
+    "noArgs": 5,
+    "addressOk": 7,
+    "addressBad": 7,
+    "uint256Ok": 3,
+    "unknownSlot": 7,
+    "tiny": 8
+  },
+  "uniswap": {
+    "base": 34,
+    "accepted": 165,
+    "trailing": 34,
+    "short": 34,
+    "rejected": 152,
+    "value": 34,
+    "noArgs": 28,
+    "addressOk": 24,
+    "addressBad": 24,
+    "uint256Ok": 66,
+    "unknownSlot": 31,
+    "tiny": 8
+  },
+  "curve": {
+    "base": 38,
+    "accepted": 131,
+    "trailing": 38,
+    "short": 38,
+    "rejected": 134,
+    "value": 38,
+    "noArgs": 15,
+    "uint256Ok": 29,
+    "boolOk": 1,
+    "boolBad": 1,
+    "int128Ok": 24,
+    "int128Bad": 16,
+    "addressOk": 1,
+    "addressBad": 1,
+    "unknownSlot": 17,
+    "tiny": 8
+  }
+}

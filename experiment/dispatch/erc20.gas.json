@@ -1,0 +1,374 @@
+{
+  "variants": {
+    "original": {
+      "creation": {
+        "bytes": 3346,
+        "sha256": "1caeb02f4ef37e8c89a7ef2e9e7b47661da841770eeb2bed983f18299eea8441"
+      },
+      "runtime": {
+        "bytes": 2377,
+        "sha256": "099a7e19876d2f654e8deabf446a5403070da7a551b14d35b59a94cd39b92da4"
+      },
+      "deploy": 670782,
+      "successfulGas": 1017602,
+      "totalGas": 1501681
+    },
+    "previous": {
+      "creation": {
+        "bytes": 980,
+        "sha256": "0582c30db40204c56c04024a67704ad326625a75387ac41b768fea0cdfb0c1e7"
+      },
+      "runtime": {
+        "bytes": 879,
+        "sha256": "9ff3a42550a75e7ef12760ecd9a2cd00660ba521fa4869ea0fe6156e6cd5c24e"
+      },
+      "deploy": 268403,
+      "successfulGas": 973952,
+      "totalGas": 1454919
+    },
+    "checked": {
+      "creation": {
+        "bytes": 1100,
+        "sha256": "065b41728b21ffca5b6388487a7fc0969d0421585de035c696892f9c3c563bd2"
+      },
+      "runtime": {
+        "bytes": 999,
+        "sha256": "35a958a01d0b871cdd5bda310ba872d671fb469625af985e1fa8fbabd1c7d3bf"
+      },
+      "deploy": 293828,
+      "successfulGas": 972151,
+      "totalGas": 1452378
+    }
+  },
+  "successes": 32,
+  "receipts": 52,
+  "calls": {
+    "metadata.name": {
+      "success": true,
+      "original": 23748,
+      "previous": 21313,
+      "checked": 21214
+    },
+    "metadata.symbol": {
+      "success": true,
+      "original": 23888,
+      "previous": 21332,
+      "checked": 21236
+    },
+    "metadata.decimals": {
+      "success": true,
+      "original": 21302,
+      "previous": 21273,
+      "checked": 21196
+    },
+    "supply": {
+      "success": true,
+      "original": 23361,
+      "previous": 21251,
+      "checked": 21218
+    },
+    "balance.initial": {
+      "success": true,
+      "original": 23920,
+      "previous": 23850,
+      "checked": 23770
+    },
+    "balance.zeroAddress": {
+      "success": true,
+      "original": 23680,
+      "previous": 23610,
+      "checked": 23530
+    },
+    "allowance.initial": {
+      "success": true,
+      "original": 24483,
+      "previous": 24354,
+      "checked": 24228
+    },
+    "transfer.new": {
+      "success": true,
+      "original": 51141,
+      "previous": 50932,
+      "checked": 50940
+    },
+    "transfer.existing": {
+      "success": true,
+      "original": 34041,
+      "previous": 33832,
+      "checked": 33840
+    },
+    "transfer.zero": {
+      "success": true,
+      "original": 28417,
+      "previous": 23577,
+      "checked": 23585
+    },
+    "transfer.zeroEmpty": {
+      "success": true,
+      "original": 28429,
+      "previous": 23589,
+      "checked": 23597
+    },
+    "transfer.self": {
+      "success": true,
+      "original": 26441,
+      "previous": 25839,
+      "checked": 25847
+    },
+    "transfer.selfInsufficient": {
+      "success": false,
+      "original": 24219,
+      "previous": 24045,
+      "checked": 24053
+    },
+    "transfer.insufficient": {
+      "success": false,
+      "original": 24291,
+      "previous": 24117,
+      "checked": 24125
+    },
+    "transfer.exceedsSupply": {
+      "success": false,
+      "original": 24591,
+      "previous": 24417,
+      "checked": 24425
+    },
+    "transfer.invalidReceiver": {
+      "success": false,
+      "original": 21800,
+      "previous": 21800,
+      "checked": 21800
+    },
+    "transfer.receiverFirst": {
+      "success": false,
+      "original": 21830,
+      "previous": 21830,
+      "checked": 21830
+    },
+    "transferFrom.noApproval": {
+      "success": false,
+      "original": 24582,
+      "previous": 24508,
+      "checked": 24448
+    },
+    "transferFrom.noApprovalZeroValue": {
+      "success": true,
+      "original": 31347,
+      "previous": 24045,
+      "checked": 23985
+    },
+    "transferFrom.invalidApprover": {
+      "success": false,
+      "original": 24328,
+      "previous": 22690,
+      "checked": 22690
+    },
+    "transferFrom.allowanceFirst": {
+      "success": false,
+      "original": 24114,
+      "previous": 24040,
+      "checked": 23980
+    },
+    "approve.invalidSpender": {
+      "success": false,
+      "original": 21830,
+      "previous": 21830,
+      "checked": 21830
+    },
+    "approve.finite": {
+      "success": true,
+      "original": 45870,
+      "previous": 45852,
+      "checked": 45794
+    },
+    "approve.change": {
+      "success": true,
+      "original": 28770,
+      "previous": 28752,
+      "checked": 28694
+    },
+    "allowance.finite": {
+      "success": true,
+      "original": 24483,
+      "previous": 24354,
+      "checked": 24228
+    },
+    "transferFrom.exceedsApproval": {
+      "success": false,
+      "original": 24582,
+      "previous": 24508,
+      "checked": 24448
+    },
+    "transferFrom.invalidReceiver": {
+      "success": false,
+      "original": 27508,
+      "previous": 27240,
+      "checked": 27180
+    },
+    "transferFrom.self": {
+      "success": true,
+      "original": 32171,
+      "previous": 31503,
+      "checked": 31443
+    },
+    "transferFrom.partial": {
+      "success": true,
+      "original": 56859,
+      "previous": 56584,
+      "checked": 56524
+    },
+    "transferFrom.finiteZero": {
+      "success": true,
+      "original": 31347,
+      "previous": 24045,
+      "checked": 23985
+    },
+    "transferFrom.consume": {
+      "success": true,
+      "original": 34971,
+      "previous": 34696,
+      "checked": 34636
+    },
+    "approve.overBalance": {
+      "success": true,
+      "original": 45870,
+      "previous": 45852,
+      "checked": 45794
+    },
+    "transferFrom.insufficient": {
+      "success": false,
+      "original": 29937,
+      "previous": 29697,
+      "checked": 29637
+    },
+    "transferFrom.selfInsufficient": {
+      "success": false,
+      "original": 29925,
+      "previous": 29685,
+      "checked": 29625
+    },
+    "allowance.afterRevert": {
+      "success": true,
+      "original": 24471,
+      "previous": 24342,
+      "checked": 24216
+    },
+    "approve.revoke": {
+      "success": true,
+      "original": 23958,
+      "previous": 23940,
+      "checked": 23882
+    },
+    "approve.infinite": {
+      "success": true,
+      "original": 46242,
+      "previous": 46224,
+      "checked": 46166
+    },
+    "transferFrom.infinite": {
+      "success": true,
+      "original": 36640,
+      "previous": 36557,
+      "checked": 36497
+    },
+    "transferFrom.infiniteZero": {
+      "success": true,
+      "original": 31040,
+      "previous": 24057,
+      "checked": 23997
+    },
+    "transferFrom.infiniteSelf": {
+      "success": true,
+      "original": 29052,
+      "previous": 28576,
+      "checked": 28516
+    },
+    "transferFrom.infiniteInsufficient": {
+      "success": false,
+      "original": 27202,
+      "previous": 27154,
+      "checked": 27094
+    },
+    "allowance.infinite": {
+      "success": true,
+      "original": 24483,
+      "previous": 24354,
+      "checked": 24228
+    },
+    "transferFrom.ownerNoApproval": {
+      "success": false,
+      "original": 24594,
+      "previous": 24520,
+      "checked": 24460
+    },
+    "approve.self": {
+      "success": true,
+      "original": 45870,
+      "previous": 45852,
+      "checked": 45794
+    },
+    "transferFrom.allEqual": {
+      "success": true,
+      "original": 27977,
+      "previous": 26703,
+      "checked": 26643
+    },
+    "transfer.drain": {
+      "success": true,
+      "original": 29241,
+      "previous": 29032,
+      "checked": 29040
+    },
+    "transfer.trailing": {
+      "success": true,
+      "original": 34089,
+      "previous": 33880,
+      "checked": 33888
+    },
+    "abi.nonpayable": {
+      "success": false,
+      "original": 22430,
+      "previous": 22430,
+      "checked": 22430
+    },
+    "abi.empty": {
+      "success": false,
+      "original": 21050,
+      "previous": 21226,
+      "checked": 21072
+    },
+    "abi.unknown": {
+      "success": false,
+      "original": 21326,
+      "previous": 21290,
+      "checked": 21160
+    },
+    "abi.short": {
+      "success": false,
+      "original": 22080,
+      "previous": 22080,
+      "checked": 22080
+    },
+    "abi.noncanonicalAddress": {
+      "success": false,
+      "original": 21860,
+      "previous": 21860,
+      "checked": 21860
+    }
+  },
+  "extra": {
+    "validationSteps": 35,
+    "ordinary": [
+      224551,
+      223757,
+      223595
+    ],
+    "emptyBalanceError": {
+      "successful": 971959,
+      "successfulWriteMethods": 742895,
+      "ordinary": 223547,
+      "rejected": 479981,
+      "deploy": 289283
+    }
+  }
+}

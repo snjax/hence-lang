@@ -1,0 +1,339 @@
+{
+  "name": "curve",
+  "lookup": {
+    "base": 165,
+    "stride": 37,
+    "modulus": 17,
+    "multiplier": 1,
+    "shift": 5
+  },
+  "search": [
+    [
+      53.23157894736842,
+      632,
+      21.63157894736842,
+      3,
+      17,
+      1,
+      5
+    ],
+    [
+      56.92631578947368,
+      708,
+      21.526315789473685,
+      2,
+      27,
+      87,
+      15
+    ]
+  ],
+  "receive": null,
+  "entries": [
+    {
+      "signature": "A()",
+      "selector": "0xf446c1d0",
+      "slot": 16,
+      "oldEntry": 448,
+      "guard": 1075,
+      "body": 1087
+    },
+    {
+      "signature": "get_virtual_price()",
+      "selector": "0xbb7b8b80",
+      "slot": 9,
+      "oldEntry": 2032,
+      "guard": 2647,
+      "body": 2659
+    },
+    {
+      "signature": "calc_token_amount(uint256[3],bool)",
+      "selector": "0x3883e119",
+      "slot": 15,
+      "oldEntry": 2499,
+      "guard": 3102,
+      "body": 3123
+    },
+    {
+      "signature": "add_liquidity(uint256[3],uint256)",
+      "selector": "0x4515cef3",
+      "slot": 12,
+      "oldEntry": 3268,
+      "guard": 3868,
+      "body": 3880
+    },
+    {
+      "signature": "get_dy(int128,int128,uint256)",
+      "selector": "0x5e0d443f",
+      "slot": 7,
+      "oldEntry": 6620,
+      "guard": 7208,
+      "body": 7244
+    },
+    {
+      "signature": "get_dy_underlying(int128,int128,uint256)",
+      "selector": "0x07211ef7",
+      "slot": 6,
+      "oldEntry": 7329,
+      "guard": 7929,
+      "body": 7965
+    },
+    {
+      "signature": "exchange(int128,int128,uint256,uint256)",
+      "selector": "0x3df02124",
+      "slot": 4,
+      "oldEntry": 7946,
+      "guard": 8558,
+      "body": 8594
+    },
+    {
+      "signature": "remove_liquidity(uint256,uint256[3])",
+      "selector": "0xecb586a5",
+      "slot": 10,
+      "oldEntry": 10089,
+      "guard": 10713,
+      "body": 10725
+    },
+    {
+      "signature": "remove_liquidity_imbalance(uint256[3],uint256)",
+      "selector": "0x9fdaea0c",
+      "slot": 9,
+      "oldEntry": 11009,
+      "guard": 11621,
+      "body": 11633
+    },
+    {
+      "signature": "calc_withdraw_one_coin(uint256,int128)",
+      "selector": "0xcc2b27d7",
+      "slot": 16,
+      "oldEntry": 15317,
+      "guard": 15917,
+      "body": 15941
+    },
+    {
+      "signature": "remove_liquidity_one_coin(uint256,int128,uint256)",
+      "selector": "0x1a4d01d2",
+      "slot": 5,
+      "oldEntry": 15427,
+      "guard": 16027,
+      "body": 16051
+    },
+    {
+      "signature": "ramp_A(uint256,uint256)",
+      "selector": "0x3c157e64",
+      "slot": 10,
+      "oldEntry": 16223,
+      "guard": 16823,
+      "body": 16835
+    },
+    {
+      "signature": "stop_ramp_A()",
+      "selector": "0x551a6588",
+      "slot": 0,
+      "oldEntry": 16589,
+      "guard": 17177,
+      "body": 17189
+    },
+    {
+      "signature": "commit_new_fee(uint256,uint256)",
+      "selector": "0x5b5a1467",
+      "slot": 13,
+      "oldEntry": 16730,
+      "guard": 17306,
+      "body": 17318
+    },
+    {
+      "signature": "apply_new_fee()",
+      "selector": "0x4f12fe97",
+      "slot": 7,
+      "oldEntry": 16912,
+      "guard": 17476,
+      "body": 17488
+    },
+    {
+      "signature": "revert_new_parameters()",
+      "selector": "0x226840fb",
+      "slot": 8,
+      "oldEntry": 17064,
+      "guard": 17616,
+      "body": 17628
+    },
+    {
+      "signature": "commit_transfer_ownership(address)",
+      "selector": "0x6b441a40",
+      "slot": 12,
+      "oldEntry": 17106,
+      "guard": 17646,
+      "body": 17667
+    },
+    {
+      "signature": "apply_transfer_ownership()",
+      "selector": "0x6a1c05ae",
+      "slot": 12,
+      "oldEntry": 17247,
+      "guard": 17784,
+      "body": 17796
+    },
+    {
+      "signature": "revert_transfer_ownership()",
+      "selector": "0x86fbf193",
+      "slot": 14,
+      "oldEntry": 17370,
+      "guard": 17895,
+      "body": 17907
+    },
+    {
+      "signature": "admin_balances(uint256)",
+      "selector": "0xe2e7d264",
+      "slot": 1,
+      "oldEntry": 17412,
+      "guard": 17925,
+      "body": 17937
+    },
+    {
+      "signature": "withdraw_admin_fees()",
+      "selector": "0x30c54085",
+      "slot": 11,
+      "oldEntry": 17558,
+      "guard": 18059,
+      "body": 18071
+    },
+    {
+      "signature": "donate_admin_fees()",
+      "selector": "0x524c3901",
+      "slot": 3,
+      "oldEntry": 18073,
+      "guard": 18562,
+      "body": 18574
+    },
+    {
+      "signature": "kill_me()",
+      "selector": "0xe3698853",
+      "slot": 6,
+      "oldEntry": 18248,
+      "guard": 18725,
+      "body": 18737
+    },
+    {
+      "signature": "unkill_me()",
+      "selector": "0x3046f972",
+      "slot": 15,
+      "oldEntry": 18304,
+      "guard": 18769,
+      "body": 18781
+    },
+    {
+      "signature": "coins(uint256)",
+      "selector": "0xc6610657",
+      "slot": 13,
+      "oldEntry": 18346,
+      "guard": 18799,
+      "body": 18811
+    },
+    {
+      "signature": "balances(uint256)",
+      "selector": "0x4903b0d1",
+      "slot": 16,
+      "oldEntry": 18404,
+      "guard": 18845,
+      "body": 18857
+    },
+    {
+      "signature": "fee()",
+      "selector": "0xddca3f43",
+      "slot": 14,
+      "oldEntry": 18463,
+      "guard": 18892,
+      "body": 18904
+    },
+    {
+      "signature": "admin_fee()",
+      "selector": "0xfee3f7f9",
+      "slot": 0,
+      "oldEntry": 18498,
+      "guard": 18915,
+      "body": 18927
+    },
+    {
+      "signature": "owner()",
+      "selector": "0x8da5cb5b",
+      "slot": 11,
+      "oldEntry": 18533,
+      "guard": 18938,
+      "body": 18950
+    },
+    {
+      "signature": "initial_A()",
+      "selector": "0x5409491a",
+      "slot": 2,
+      "oldEntry": 18568,
+      "guard": 18961,
+      "body": 18973
+    },
+    {
+      "signature": "future_A()",
+      "selector": "0xb4b577ad",
+      "slot": 3,
+      "oldEntry": 18603,
+      "guard": 18984,
+      "body": 18996
+    },
+    {
+      "signature": "initial_A_time()",
+      "selector": "0x2081066c",
+      "slot": 13,
+      "oldEntry": 18638,
+      "guard": 19007,
+      "body": 19019
+    },
+    {
+      "signature": "future_A_time()",
+      "selector": "0x14052288",
+      "slot": 0,
+      "oldEntry": 18673,
+      "guard": 19030,
+      "body": 19042
+    },
+    {
+      "signature": "admin_actions_deadline()",
+      "selector": "0x405e28f8",
+      "slot": 10,
+      "oldEntry": 18708,
+      "guard": 19053,
+      "body": 19065
+    },
+    {
+      "signature": "transfer_ownership_deadline()",
+      "selector": "0xe0a0b586",
+      "slot": 2,
+      "oldEntry": 18743,
+      "guard": 19076,
+      "body": 19088
+    },
+    {
+      "signature": "future_fee()",
+      "selector": "0x58680d0b",
+      "slot": 8,
+      "oldEntry": 18778,
+      "guard": 19099,
+      "body": 19111
+    },
+    {
+      "signature": "future_admin_fee()",
+      "selector": "0xe3824462",
+      "slot": 3,
+      "oldEntry": 18813,
+      "guard": 19122,
+      "body": 19134
+    },
+    {
+      "signature": "future_owner()",
+      "selector": "0x1ec0cdc1",
+      "slot": 5,
+      "oldEntry": 18848,
+      "guard": 19145,
+      "body": 19157
+    }
+  ],
+  "sourceSHA256": "a459383bc2ba0ebd5509925ec40fd030d3365663b9c039c5ede5f8031702dcbf",
+  "runtimeSHA256": "b7785e6561cb5bea2ff5a14b6c4d81dcaa7ba72b69b16cfdd117bb10b43dc7d2"
+}

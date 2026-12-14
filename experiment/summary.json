@@ -1,0 +1,182 @@
+{
+  "ERC-20": {
+    "files": {
+      "reference": {
+        "creation": {
+          "bytes": 3346,
+          "sha256": "1caeb02f4ef37e8c89a7ef2e9e7b47661da841770eeb2bed983f18299eea8441"
+        },
+        "runtime": {
+          "bytes": 2377,
+          "sha256": "099a7e19876d2f654e8deabf446a5403070da7a551b14d35b59a94cd39b92da4"
+        }
+      },
+      "typed": {
+        "creation": {
+          "bytes": 980,
+          "sha256": "0582c30db40204c56c04024a67704ad326625a75387ac41b768fea0cdfb0c1e7"
+        },
+        "runtime": {
+          "bytes": 879,
+          "sha256": "9ff3a42550a75e7ef12760ecd9a2cd00660ba521fa4869ea0fe6156e6cd5c24e"
+        }
+      }
+    },
+    "results": [
+      {
+        "measure": "runtime_bytes",
+        "baseline": 2377,
+        "candidate": 879,
+        "savedPercent": 63.021
+      },
+      {
+        "measure": "creation_bytes",
+        "baseline": 3346,
+        "candidate": 980,
+        "savedPercent": 70.711
+      },
+      {
+        "measure": "deploy_gas",
+        "baseline": 670782,
+        "candidate": 268403,
+        "savedPercent": 59.987
+      },
+      {
+        "measure": "transfer.new",
+        "baseline": 51141,
+        "candidate": 50932,
+        "savedPercent": 0.409
+      },
+      {
+        "measure": "32_successful",
+        "baseline": 1017602,
+        "candidate": 973952,
+        "savedPercent": 4.289
+      },
+      {
+        "measure": "5_ordinary",
+        "baseline": 224551,
+        "candidate": 223757,
+        "savedPercent": 0.354
+      }
+    ]
+  },
+  "Uniswap V1": {
+    "files": {
+      "original": {
+        "creation": {
+          "bytes": 12468,
+          "sha256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f"
+        },
+        "runtime": {
+          "bytes": 12440,
+          "sha256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+        }
+      },
+      "candidate": {
+        "creation": {
+          "bytes": 3780,
+          "sha256": "ba7e0c5a56783cf3362f5b2ff9c1e28933d9d817280754edae6fe6c02540b3bd"
+        },
+        "runtime": {
+          "bytes": 3768,
+          "sha256": "04197ac3e1697de773ea798523a479dccec6ce732480d2ca8fd9f144678c6608"
+        }
+      }
+    },
+    "results": [
+      {
+        "measure": "runtime_bytes",
+        "baseline": 12440,
+        "candidate": 3768,
+        "savedPercent": 69.711
+      },
+      {
+        "measure": "creation_bytes",
+        "baseline": 12468,
+        "candidate": 3780,
+        "savedPercent": 69.682
+      },
+      {
+        "measure": "deploy_gas",
+        "baseline": 2734471,
+        "candidate": 866497,
+        "savedPercent": 68.312
+      },
+      {
+        "measure": "ethToTokenSwapInput",
+        "baseline": 44072,
+        "candidate": 42519,
+        "savedPercent": 3.524
+      },
+      {
+        "measure": "23_successful",
+        "baseline": 1618712,
+        "candidate": 1557554,
+        "savedPercent": 3.778
+      },
+      {
+        "measure": "228_additional",
+        "baseline": 15750464,
+        "candidate": 15064758,
+        "savedPercent": 4.354
+      }
+    ]
+  },
+  "Curve 3pool": {
+    "files": {
+      "baseline": {
+        "creation": {
+          "bytes": 21711,
+          "sha256": "e332f955bf662ee1b9f43f50a1b077209d46a099cc46bb068aa00a0d778d25f4"
+        },
+        "runtime": {
+          "bytes": 21199,
+          "sha256": "eb09f8e03f107e5355ad85ec428609a1d8cb47bc30509c80455a2c8a108cac0d"
+        }
+      },
+      "candidate": {
+        "creation": {
+          "bytes": 19400,
+          "sha256": "bda18faadd5806f3294836bb452576639be53960a4e62dd0bcb83f9957bea444"
+        },
+        "runtime": {
+          "bytes": 18888,
+          "sha256": "a459383bc2ba0ebd5509925ec40fd030d3365663b9c039c5ede5f8031702dcbf"
+        }
+      }
+    },
+    "results": [
+      {
+        "measure": "runtime_bytes",
+        "baseline": 21199,
+        "candidate": 18888,
+        "savedPercent": 10.901
+      },
+      {
+        "measure": "creation_bytes",
+        "baseline": 21711,
+        "candidate": 19400,
+        "savedPercent": 10.644
+      },
+      {
+        "measure": "deploy_gas",
+        "baseline": 4853946,
+        "candidate": 4362370,
+        "savedPercent": 10.127
+      },
+      {
+        "measure": "exchange_0_1",
+        "baseline": 111940,
+        "candidate": 107051,
+        "savedPercent": 4.368
+      },
+      {
+        "measure": "30_successful",
+        "baseline": 2418528,
+        "candidate": 2333048,
+        "savedPercent": 3.534
+      }
+    ]
+  }
+}
