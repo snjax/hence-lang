@@ -11,18 +11,18 @@ def wordReturn (c : Bytes) (pc : Nat) :=
 def logTrue (c : Bytes) (pc : Nat) :=
   sees c pc [.op 0x5b,.lit 1 32,.op 0x5f,.op 0xa3,.lit 1 1] && wordReturn c (pc+7)
 
-variable {c : Bytes} {i : Input} {e : Storage.Env} {s t : Storage.State}
+variable {origin : Frame} {c : Bytes} {i : Input} {e : Storage.Env} {s t : Storage.State}
   {cap bound pc x : Nat} {m tail : Bytes}
 
 private theorem paid (n : Nat) (rest : Bytes) : expand (write 32 n ++ rest) 0 32 = 0 := by
   simp [expand,memCost,words]
   omega
 
-theorem Reached.reply (p : Reached c i e s cap ⟨pc,[x],m⟩ t)
+theorem ReachedFrom.reply (p : ReachedFrom origin c i e s cap ⟨pc,[x],m⟩ t)
     (ok : wordReturn c pc = true) {len fee : Nat}
     (size : m.length = len) (cost : 3 + (memCost 32 - memCost len) = fee)
     (shape : put m 0 (write 32 x) = write 32 x ++ tail) (room : cap+(2+fee+3+2) ≤ bound) :
-    Finished c i e s bound false (write 32 x) t := by
+    FinishedFrom origin c i e s bound false (write 32 x) t := by
   simp only [wordReturn,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨a,b,⟨d,v⟩,f,g,_⟩ := ok
   have start : Path c i ⟨pc,[x],m⟩ 2 ⟨pc+1,[0,x],m⟩ := by
@@ -46,10 +46,10 @@ theorem Reached.reply (p : Reached c i e s cap ⟨pc,[x],m⟩ t)
 def event (t : Storage.State) (e : Storage.Env) (tag a b n : Nat) : Storage.State :=
   { t with logs := t.logs ++ [⟨e.self,[tag,a,b],write 32 n⟩] }
 
-theorem Reached.logTrue {tag a b n : Nat}
-    (p : Reached c i e s cap ⟨pc,[tag,a,b],write 32 n ++ tail⟩ t)
+theorem ReachedFrom.logTrue {tag a b n : Nat}
+    (p : ReachedFrom origin c i e s cap ⟨pc,[tag,a,b],write 32 n ++ tail⟩ t)
     (ok : IR.logTrue c pc = true) (rw : e.static = false) (room : cap+1775 ≤ bound) :
-    Finished c i e s bound false (write 32 1) (event t e tag a b n) := by
+    FinishedFrom origin c i e s bound false (write 32 1) (event t e tag a b n) := by
   simp only [IR.logTrue,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨h,⟨d,w⟩,f,g,⟨j,z⟩,_⟩,reply⟩ := ok
   let r := write 32 n ++ tail

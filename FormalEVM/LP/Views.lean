@@ -7,12 +7,12 @@ open Token (Method arg)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 650000
 
-variable {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
+variable {origin : Frame} {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
   {x cap : Nat}
 
-theorem reply {m : Bytes} (p : Reached c i e st cap ⟨r.reply,[x],m⟩ t)
+theorem reply {m : Bytes} (p : ReachedFrom origin c i e st cap ⟨r.reply,[x],m⟩ t)
     (shape : m = [] ∨ ∃ a b, m = write 32 a ++ write 32 b) (room : cap ≤ 3000) :
-    Finished c i e st reserve false (write 32 x) t := by
+    FinishedFrom origin c i e st reserve false (write 32 x) t := by
   have beginReply : Storage.Plain c i e ⟨r.reply,[x],m⟩ t 1 ⟨r.reply+1,[x],m⟩ t :=
     Storage.one (by
       rw [Storage.step,step]
@@ -50,17 +50,17 @@ theorem decimals (ok : Decodes .decimals i) (v : DSL.LP.Valid s) (rep : Represen
   refine .success ((DSL.LP.View.decimals).fits v) v rep .none ?_
   exact reply fragment ((beginCall ok e st).fixed (Paths.readDecimals i e st)) (.inl rfl) (by decide)
 
-theorem totalSupply (entry : Reached c i e st 512 ⟨r.supply,[],[]⟩ st) (v : DSL.LP.Valid s) (rep : Represents live st s) :
-    Realization c live e i .totalSupply st s (readResult s .totalSupply) := by
+theorem totalSupply (entry : ReachedFrom origin c i e st 512 ⟨r.supply,[],[]⟩ st) (v : DSL.LP.Valid s) (rep : Represents live st s) :
+    RealizationFrom origin c live e i .totalSupply st s (readResult s .totalSupply) := by
   refine .success v.fits v (rep.same rfl) .none ?_
   have q := (entry.fixed (r.getTotal i e st)).load r.totalOp (by simp)
   have sent := q.fixed (r.sendTotal i e (st.touch 1) (st.current 1))
   rw [rep.total] at sent
   exact reply r sent (.inl rfl) (by decide)
 
-theorem balanceOf (entry : Reached c i e st 512 ⟨r.owner,[arg i 4],[]⟩ st)
+theorem balanceOf (entry : ReachedFrom origin c i e st 512 ⟨r.owner,[arg i 4],[]⟩ st)
     (ok : Decodes .balanceOf i) (v : DSL.LP.Valid s) (rep : Represents live st s) :
-    Realization c live e i .balanceOf st s (readResult s (.balanceOf (arg i 4))) := by
+    RealizationFrom origin c live e i .balanceOf st s (readResult s (.balanceOf (arg i 4))) := by
   refine .success (v.balance _) v (rep.same rfl) .none ?_
   have clean := ok.first (by simp)
   have get := r.getBalance i e st (arg i 4)
@@ -71,9 +71,9 @@ theorem balanceOf (entry : Reached c i e st 512 ⟨r.owner,[arg i 4],[]⟩ st)
   rw [show st.current k = _ from rep.funds _ clean] at sent
   exact reply r sent (.inl rfl) (by decide)
 
-theorem allowance (entry : Reached c i e st 512 ⟨r.pair,[arg i 4],[]⟩ st) (v : DSL.LP.Valid s) (rep : Represents live st s)
+theorem allowance (entry : ReachedFrom origin c i e st 512 ⟨r.pair,[arg i 4],[]⟩ st) (v : DSL.LP.Valid s) (rep : Represents live st s)
     (pair : live (arg i 4) (arg i 36)) :
-    Realization c live e i .allowance st s (readResult s (.allowance (arg i 4) (arg i 36))) := by
+    RealizationFrom origin c live e i .allowance st s (readResult s (.allowance (arg i 4) (arg i 36))) := by
   refine .success (v.limits _ _) v (rep.same rfl) .none ?_
   let a := arg i 4
   let b := arg i 36
