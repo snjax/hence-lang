@@ -6,7 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from stable import BACKEND, PAIRS, UNIT, SCALE, SUPPLY, POOL, A, Profile, chain, isolated, quote, toolchain
 
 
-def stress(pool, hints):
+def image(hints):
     sys.path.insert(0, str(BACKEND))
     try:
         spec = spec_from_file_location("stable_backend", BACKEND / "stable.py")
@@ -15,7 +15,10 @@ def stress(pool, hints):
     finally:
         sys.path.pop(0)
     files = backend.artifacts(hints)
-    init, code = [bytes.fromhex(files[f"stable.{x}.hex"].strip()[2:]) for x in ("creation", "runtime")]
+    return [bytes.fromhex(files[f"stable.{x}.hex"].strip()[2:]) for x in ("creation", "runtime")]
+
+
+def stress(pool, init, code):
     with isolated(pool.rpc):
         pool.suite(init, code)
     pool.rpc.call("anvil_setCode", POOL, "0x" + code.hex())
@@ -46,6 +49,6 @@ if __name__ == "__main__":
     with chain.anvil() as rpc:
         pool = Profile(rpc)
         with isolated(rpc):
-            actual = stress(pool, True)
-        assert stress(pool, False) == actual and actual[0] > 0
+            actual = stress(pool, *image(True))
+        assert stress(pool, *image(False)) == actual and actual[0] > 0
         print(f"{actual[0]}/100 swaps settled, both code paths agree with the integer model")
