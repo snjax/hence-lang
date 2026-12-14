@@ -15,7 +15,14 @@ inductive Trace where
   | branch (d : Nat) (no yes : Trace)
   | self (tail : Trace)
   | word (k : Nat) (tail : Trace)
+  | mstore (tail : Trace)
+  | mload (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
+  | kernel (k : Kernel) (ret : Nat) (tail : Trace)
+  | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
+  -- Raw EVM arithmetic for offsets. Unlike .calc, neither operation can branch.
+  | mul (tail : Trace)
+  | shl (tail : Trace)
   | move (mode : AbiCall.Ack) (d ret : Nat) (tail : Trace)
   | done | revert
   deriving Repr
@@ -26,7 +33,14 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
       no.check c labels (pc+1) && yes.check c labels d
   | .self tail, pc => Region.sees c pc [.op 48] && tail.check c labels (pc+1)
   | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
+  | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
+  | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
+  | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
+  | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
+      tail.check c labels (Arithmetic.nextPC pc reject binOp)
+  | .mul tail, pc => Region.sees c pc [.op 2] && tail.check c labels (pc+1)
+  | .shl tail, pc => Region.sees c pc [.op 27] && tail.check c labels (pc+1)
   | .move mode d ret tail, pc => Token.check mode c labels pc d ret && tail.check c labels ret
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -36,6 +50,13 @@ variable {σ : Type}
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     (logs : List Storage.Log) (Q : Postcondition σ) :
     Trace → List Nat → Storage.State → List Nat → DSL.Fixed.Flow (Result σ) → Prop
+  | .mul tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time logs Q ((x*y)%modulus::xs) t ws prog
+    else False
+  | .shl tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then
+      tail.eval data i e time logs Q ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws prog
+    else False
   | .op inst tail, xs, t, ws, prog =>
     safeOp true inst ∧ inst.eval data i e time
       (fun ys u zs => tail.eval data i e time logs Q ys u zs prog) xs t ws
@@ -47,8 +68,17 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .self tail, xs, t, ws, prog =>
     if xs.length < 1024 then tail.eval data i e time logs Q (e.self::xs) t ws prog else False
   | .word k tail, off::v::xs, t, ws, prog =>
-    if off = 32*k ∧ k ≤ ws.length ∧ xs.length ≤ 1024 then
-      tail.eval data i e time logs Q xs t (putWord ws k v) prog
+    if off = 32*k ∧ xs.length ≤ 1024 then
+      tail.eval data i e time logs Q xs t (Sparse.put ws k v) prog
+    else False
+  | .mstore tail, off::v::xs, t, ws, prog =>
+    if off % 32 = 0 ∧ xs.length ≤ 1024 then
+      tail.eval data i e time logs Q xs t (Sparse.put ws (off/32) v) prog
+    else False
+  | .mload tail, off::xs, t, ws, prog =>
+    if off % 32 = 0 ∧ xs.length < 1024 then
+      tail.eval data i e time logs Q (Sparse.get ws (off/32) % modulus :: xs)
+        t (Sparse.extend ws (off/32)) prog
     else False
   | .invoke _ ret tail, xs, t, ws, .call req resume =>
     let rest := xs.drop 6
@@ -66,6 +96,10 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
       ∀ clk first warm refund events,
         tail.eval data i e clk events Q rest {t with warm,refund,logs:=events}
           (first::(req.args++scratch)) (resume (.returned [1]))
+  | .kernel k ret tail, xs, t, ws, prog =>
+    k.eval ret xs (prog = .fail) (fun ys => tail.eval data i e time logs Q ys t ws prog)
+  | .calc binOp _ tail, x::y::xs, t, ws, prog =>
+    Arithmetic.eval binOp x y xs (prog = .fail) (fun ys => tail.eval data i e time logs Q ys t ws prog)
   | .done, xs, t, _, .done res =>
     if xs.length ≤ 1022 then t.logs = logs ∧ Q res t [] else False
   | .revert, xs, _, _, prog => xs.length ≤ 1022 ∧ prog = .fail
@@ -97,6 +131,20 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
   subst labels
   unfold Models at proof
   induction tr generalizing pc xs t ws prog j with
+  | mul tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine Through.pureOp (ih img ready proof ok.2) (g:=5) ?_ (by decide) (by simp; omega)
+    simp only [img,EVM.step,ok.1]
+  | shl tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine Through.pureOp (ih img ready proof ok.2) (g:=3) ?_ (by decide) (by simp; omega)
+    simp only [img,EVM.step,ok.1]
   | op step tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
@@ -115,6 +163,25 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
         exact Through.pureOp (ih img ready (proof.1 eq) ok.1.2) (by rw [img];exact path) (by decide) room
       rw [ite_eq_right eq] at path
       exact Through.pureOp (jh img ready (proof.2 eq) ok.2) (by rw [img];exact path) (by decide) room
+  | kernel k ret tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    rw [←img] at first
+    apply Kernel.resume (World.Pure.input f) (payload ws) first proof
+    · intro paid ys path deny lim bad
+      exact Through.path (Sequence.revert deny lim bad) path
+    · intro paid ys path model
+      exact Through.path (ih img ready model last) path
+  | «calc» op reject tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    rw [←img] at first
+    apply Arithmetic.paths (World.Pure.input f) (payload ws) first proof
+    · intro paid ys path deny lim bad
+      exact Through.path (Sequence.revert deny lim bad) path
+    · intro paid ys path model
+      exact Through.path (ih img ready model last) path
   | self tail ih =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
@@ -126,8 +193,22 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     split at proof <;> try contradiction
     next h =>
-      obtain ⟨rfl,bound,room⟩ := h
-      exact Through.mstore (ih img ready proof ok.2) (by rw [img];exact ok.1) bound room
+      obtain ⟨rfl,room⟩ := h
+      exact Through.storeWord (ih img ready proof ok.2) (by rw [img];exact ok.1) room
+  | mstore tail ih =>
+    rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      exact Through.storeAligned (ih img ready proof ok.2) (by rw [img];exact ok.1) h.1 h.2
+  | mload tail ih =>
+    rcases xs with _|⟨off,xs⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      exact Through.loadAligned (ih img ready proof ok.2) (by rw [img];exact ok.1) h.1 h.2
   | invoke d ret tail ih =>
     cases prog <;> try contradiction
     obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
