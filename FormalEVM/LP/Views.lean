@@ -58,11 +58,11 @@ theorem totalSupply (entry : ReachedFrom origin c i e st 512 ⟨r.supply,[],[]�
   rw [rep.total] at sent
   exact reply r sent (.inl rfl) (by decide)
 
-theorem balanceOf (entry : ReachedFrom origin c i e st 512 ⟨r.owner,[arg i 4],[]⟩ st)
-    (ok : Decodes .balanceOf i) (v : DSL.LP.Valid s) (rep : Represents live st s) :
+theorem balanceOfClean (entry : ReachedFrom origin c i e st 512 ⟨r.owner,[arg i 4],[]⟩ st)
+    (first : arg i 4 < 2^160) (v : DSL.LP.Valid s) (rep : Represents live st s) :
     RealizationFrom origin c live e i .balanceOf st s (readResult s (.balanceOf (arg i 4))) := by
   refine .success (v.balance _) v (rep.same rfl) .none ?_
-  have clean := ok.first (by simp)
+  have clean := first
   have get := r.getBalance i e st (arg i 4)
   rw [unitKey clean] at get
   let k := units (arg i 4)
@@ -84,5 +84,10 @@ theorem allowance (entry : ReachedFrom origin c i e st 512 ⟨r.pair,[arg i 4],[
   have sent := q.fixed (r.sendLimit i e (st.touch k) (st.current k) a b)
   rw [show st.current k = _ from rep.limits _ _ pair] at sent
   exact reply r sent (.inr ⟨a,b,rfl⟩) (by decide)
+
+theorem balanceOf (entry : ReachedFrom origin c i e st 512 ⟨r.owner,[arg i 4],[]⟩ st)
+    (ok : Decodes .balanceOf i) (v : DSL.LP.Valid s) (rep : Represents live st s) :
+    RealizationFrom origin c live e i .balanceOf st s (readResult s (.balanceOf (arg i 4))) :=
+  balanceOfClean r entry (ok.first (by simp)) v rep
 
 end FormalEVM.LP

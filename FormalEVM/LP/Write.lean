@@ -38,14 +38,14 @@ theorem plainLog (r : Shared c) {cap a b n : Nat} {t : Storage.State}
   rw [List.append_nil]
   exact q
 
-theorem transfer (r : Shared c) (entry : ReachedFrom origin c i e st 512 ⟨r.receiver,[arg i 4,0],[]⟩ st)
-    (ok : Decodes .transfer i) (v : DSL.LP.Valid s) (rep : Represents live st s)
+theorem transferClean (r : Shared c) (entry : ReachedFrom origin c i e st 512 ⟨r.receiver,[arg i 4,0],[]⟩ st)
+    (first : arg i 4 < 2^160) (v : DSL.LP.Valid s) (rep : Represents live st s)
     (caller : e.caller < 2^160) :
     RealizationFrom origin c live e i .transfer st s (DSL.LP.sendResult s e.caller (arg i 4) (arg i 36) e.static) := by
   let a := e.caller
   let b := arg i 4
   let n := arg i 36
-  have hb : b < 2^160 := ok.first (by simp)
+  have hb : b < 2^160 := first
   have start : ReachedFrom origin c i e st 529 ⟨r.movePC,[n,a,b,0],[]⟩ st :=
     (entry.fixed (r.sendArgs i e st b)).relax (by decide)
   change ReachedFrom origin c i e st 529 ⟨r.movePC,[arg i 36,a,b,0],[]⟩ st at start
@@ -71,5 +71,11 @@ theorem transfer (r : Shared c) (entry : ReachedFrom origin c i e st 512 ⟨r.re
     have pay := exec.fixed (r.paid i e (moved st e a b n) a b n)
     rw [r.transferTopic] at pay
     exact plainLog r pay ro (by decide)
+
+theorem transfer (r : Shared c) (entry : ReachedFrom origin c i e st 512 ⟨r.receiver,[arg i 4,0],[]⟩ st)
+    (ok : Decodes .transfer i) (v : DSL.LP.Valid s) (rep : Represents live st s)
+    (caller : e.caller < 2^160) :
+    RealizationFrom origin c live e i .transfer st s (DSL.LP.sendResult s e.caller (arg i 4) (arg i 36) e.static) :=
+  transferClean r entry (ok.first (by simp)) v rep caller
 
 end FormalEVM.LP
