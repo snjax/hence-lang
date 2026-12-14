@@ -9,8 +9,8 @@
   "fragments": [
     [
       "dSquare",
-      1369,
-      1391,
+      1365,
+      1385,
       "t hi lo tries test dest",
       [
         "*"
@@ -18,8 +18,8 @@
     ],
     [
       "dRate",
-      1391,
-      1407,
+      1385,
+      1401,
       "h l t hi lo tries test dest",
       [
         "*"
@@ -27,8 +27,8 @@
     ],
     [
       "dScale",
-      1407,
-      1441,
+      1401,
+      1433,
       "r h l t hi lo tries test dest",
       [
         "*"
@@ -36,8 +36,8 @@
     ],
     [
       "yRate",
-      1441,
-      1478,
+      1433,
+      1470,
       "t hi lo tries test dest",
       [
         "*"
@@ -45,8 +45,8 @@
     ],
     [
       "yEarly",
-      1478,
-      1505,
+      1470,
+      1495,
       "r t hi lo tries test dest",
       [
         "*"
@@ -54,8 +54,8 @@
     ],
     [
       "yLarge",
-      1505,
-      1531,
+      1495,
+      1519,
       "r t hi lo tries test dest",
       [
         "*"
@@ -63,8 +63,8 @@
     ],
     [
       "yThird",
-      1531,
-      1556,
+      1519,
+      1542,
       "h l t hi lo tries test dest",
       [
         "*"
@@ -72,8 +72,8 @@
     ],
     [
       "yCarry",
-      1556,
-      1590,
+      1542,
+      1574,
       "k l t hi lo tries test dest",
       [
         "*"
@@ -81,8 +81,8 @@
     ],
     [
       "overflow",
-      1590,
-      1599,
+      1574,
+      1583,
       "h l t hi lo tries test dest",
       [
         "*"
@@ -90,8 +90,8 @@
     ],
     [
       "dTarget",
-      1599,
-      1607,
+      1583,
+      1591,
       "h l t hi lo tries test dest",
       [
         "*"
@@ -99,8 +99,8 @@
     ],
     [
       "compare",
-      1607,
-      1621,
+      1591,
+      1603,
       "k n h l t hi lo tries test dest",
       [
         "*"

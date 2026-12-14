@@ -20,10 +20,10 @@ def seedC (sender pool : Address) (n : Nat) :=
   pull sender pool 50 n 460 [n*10^12] []
 
 def collect (sender pool asset : Address) (dx : Nat) (m : Bytes) :=
-  pull sender pool asset dx 1173 [] (m.drop 128)
+  pull sender pool asset dx 1169 [] (m.drop 128)
 
 def send (sender pool asset : Address) (dx dy : Nat) (m : Bytes) : Transfer :=
-  ⟨asset,⟨false,sender,pool,dy,dx⟩,1206,[],m.drop 128⟩
+  ⟨asset,⟨false,sender,pool,dy,dx⟩,1202,[],m.drop 128⟩
 
 variable {sender pool asset : Address} {n dx dy : Nat} {m : Bytes}
 
@@ -39,11 +39,11 @@ theorem vc : (seedC sender pool n).Valid := by
 theorem vin (aligned : m.length % 32 = 0) : (collect sender pool asset dx m).Valid := by
   refine ⟨?_,by change 0 ≤ 5; decide,?_⟩
   · change (m.drop 128).length % 32 = 0; rw [List.length_drop]; omega
-  · rw [destinations]; change 1173 ∈ _; decide
+  · rw [destinations]; change 1169 ∈ _; decide
 theorem vout (aligned : m.length % 32 = 0) : (send sender pool asset dx dy m).Valid := by
   refine ⟨?_,by change 0 ≤ 5; decide,?_⟩
   · change (m.drop 128).length % 32 = 0; rw [List.length_drop]; omega
-  · rw [destinations]; change 1206 ∈ _; decide
+  · rw [destinations]; change 1202 ∈ _; decide
 
 variable {pc v : Nat} {xs : List Nat} {i : Input}
 

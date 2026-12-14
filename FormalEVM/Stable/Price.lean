@@ -25,7 +25,7 @@ theorem invariantRoot (i : Input) (e : Storage.Env) (s : Storage.State)
     (bx : x ≤ reserveMax) (by' : y ≤ reserveMax) (bz : z ≤ reserveMax)
     (small : dx < cap) (solved : solveD x y z = some d) :
     ∃ gas l h r, Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s gas
-      ⟨887,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,x+dx,0,l,h,r]⟩ s := by
+      ⟨885,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,x+dx,0,l,h,r]⟩ s := by
   have a := reserve_word bx
   have b := reserve_word by'
   have c := reserve_word bz
@@ -59,8 +59,8 @@ theorem remainingRoot (i : Input) (e : Storage.Env) (s : Storage.State)
     (by' : y ≤ reserveMax) (bz : z ≤ reserveMax) (bound : d ≤ dMax)
     (limit : 6000*(u+y+z) < modulus) (solved : solveY u z d = some v) :
     ∃ gas dl uz w dh aux, Storage.Plain code i e
-      ⟨887,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s gas
-      ⟨1087,[min y v],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,w,wh,rate,dh,aux]⟩ s := by
+      ⟨885,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s gas
+      ⟨1083,[min y v],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,w,wh,rate,dh,aux]⟩ s := by
   have bu : u < modulus := by omega
   have bw := reserve_word bz
   have db := root_word bound

@@ -8,7 +8,7 @@ namespace FormalEVM.Stable
 open EVM DSL.Examples.StableMath
 
 def priceStart (x y z dx input output px py unitOut : Nat) : EVM.Frame :=
-  ⟨if dx < cap then 707 else 1084, if dx < cap then [dx] else [],
+  ⟨if dx < cap then 707 else 1080, if dx < cap then [dx] else [],
    scratch [x,y,z,0,input,output,px,py,unitOut]⟩
 
 def PriceResult (i : Input) (e : Storage.Env) (s : Storage.State)
@@ -18,7 +18,7 @@ def PriceResult (i : Input) (e : Storage.Env) (s : Storage.State)
   let u := if dx < cap then x+dx else 0
   ∃ cost, if read 32 (i.data.drop 36) ≤ paid then
     ∃ dl tail, Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s cost
-      ⟨1133,[0,1],scratch ([x,y,z,dl,input,output,px,py,unitOut,paid,u,charge] ++ tail)⟩ s
+      ⟨1129,[0,1],scratch ([x,y,z,dl,input,output,px,py,unitOut,paid,u,charge] ++ tail)⟩ s
   else ∃ mem, Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s cost
       ⟨54,[paid],mem⟩ s
 

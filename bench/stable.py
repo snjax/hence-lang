@@ -46,6 +46,8 @@ def quote(name, reserves, value):
 
 
 class Profile(Chain):
+    pool = POOL
+
     def __init__(self, rpc):
         self.rpc = rpc
         self.owner, self.other = rpc.call("eth_accounts")[:2]
@@ -56,7 +58,7 @@ class Profile(Chain):
         assert self.selectors == {item["signature"]: f"{item['selector']:08x}"
                                   for item in META["methods"].values()}
 
-    def state(self, r, fees, shares):
+    def state(self, r, fees, shares, blocked=None):
         checks = [(POOL, "totalShares", (), shares)]
         for token, unit in UNIT.items():
             assert r[token] % unit == 0
@@ -64,18 +66,9 @@ class Profile(Chain):
             checks.extend([(POOL, "reserves", (token,), r[token]),
                            (POOL, "adminFees", (token,), fees[token]),
                            (token, "balanceOf", (POOL,), balance),
-                           (token, "balanceOf", (self.owner,), SUPPLY-balance)])
+                           (token, "balanceOf", (self.owner,), SUPPLY-balance),
+                           (token, "allowance", (self.owner, POOL), 0 if token == blocked else MAX)])
         self.views(checks)
-
-    def nested(self, calls, steps):
-        assert len(calls) == len(steps), (calls, steps)
-        for actual, (token, pull, n, ok) in zip(calls, steps):
-            data = self.data("transferFrom", self.owner, POOL, n) if pull else self.data("transfer", self.owner, n)
-            assert actual["type"] == "CALL" and actual["from"] == POOL and actual["to"] == token
-            assert int(actual.get("value", "0x0"), 16) == 0 and not actual.get("calls")
-            assert actual["input"] == data and ("error" not in actual) == ok, actual
-            if ok:
-                assert actual["output"] == words(1)
 
     def fail(self, name, *args, steps=()):
         rc, calls = self.call(POOL, name, *args, success=False)
@@ -109,18 +102,20 @@ class Profile(Chain):
 
     def suite(self, init, runtime):
         _, deploy = self.deploy(init, runtime)
-        self.rpc.call("anvil_setCode", POOL, "0x" + runtime.hex())
+        self.install(POOL, runtime)
         self.tokens(POOL, UNIT)
         r, fees = dict.fromkeys(UNIT, 0), dict.fromkeys(UNIT, 0)
         self.state(r, fees, 0)
         lots = 10**9
+        paid, _ = quote("swapAB", dict.fromkeys(UNIT, lots*SCALE), 10**18)
+        self.closed_reads(list(UNIT), (lots,), 3*lots*SCALE, "swapAB", 10**18, paid)
         self.check_abi("seed", lots, target=POOL)
         failures = {"zero": self.fail("seed", 0), "empty": self.fail("swapAB", 1, 1),
                     "overflow": self.fail("seed", MAX)}
         self.approve(C, POOL, 0)
         failures["third"] = self.fail("seed", lots, steps=[(A, True, lots*SCALE, True),
                                     (B, True, lots, True), (C, True, lots, False)])
-        self.state(r, fees, 0)
+        self.state(r, fees, 0, blocked=C)
         self.approve(C, POOL, MAX)
         writes = {"seed": self.seed(lots)}
         r = dict.fromkeys(UNIT, lots*SCALE)

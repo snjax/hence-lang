@@ -25,7 +25,7 @@ theorem start_credit (p : Process) (asset : World.Address)
   simp only [scratch,List.flatMap_cons,
     List.append_assoc,List.cons_append,List.nil_append]
 
-theorem topic : read 32 (code.drop 1277) = swapTopic := by decide +kernel
+theorem topic : read 32 (code.drop 1273) = swapTopic := by decide +kernel
 attribute [local irreducible] swapTopic
 
 variable {dx paid charge input output px py unitOut u : Nat} {tail : List Nat}
@@ -35,16 +35,16 @@ def payload (sender dx paid charge px py unitOut u : Nat) (tail : List Nat) :=
 
 theorem logged (i : Input) (e : Storage.Env) (s : Storage.State)
     (w : e.static = false) (sender dx paid charge input output px py unitOut u : Nat) (tail : List Nat) :
-    Storage.Plain code i e ⟨1275,[input,output],payload sender dx paid charge px py unitOut u tail⟩ s
-      (11+2643+4) ⟨1316,[0,0],payload sender dx paid charge px py unitOut u tail⟩
+    Storage.Plain code i e ⟨1271,[input,output],payload sender dx paid charge px py unitOut u tail⟩ s
+      (11+2643+4) ⟨1312,[0,0],payload sender dx paid charge px py unitOut u tail⟩
       {s with logs := s.logs ++ [swapLog e.self e.caller input output dx paid charge]} := by
   let m := payload sender dx paid charge px py unitOut u tail
   have addr := topics i e s input output m
   rw [topic] at addr
-  refine Storage.join (Storage.join addr (Storage.one (g := 2643) (b := ⟨1314,[],m⟩)
+  refine Storage.join (Storage.join addr (Storage.one (g := 2643) (b := ⟨1310,[],m⟩)
     (t := {s with logs := s.logs ++ [swapLog e.self e.caller input output dx paid charge]})
     ?_ (by simp))) (unlock i e _ m)
-  change Storage.extra 0xa4 e ⟨1313,[96,96,swapTopic,e.caller,input,output],m⟩ s = _
+  change Storage.extra 0xa4 e ⟨1309,[96,96,swapTopic,e.caller,input,output],m⟩ s = _
   have fits : 96 + 96 ≤ m.length := by simp [m,payload]; omega
   have nop : Storage.extend m 96 96 = m := ite_eq_left (Or.inr fits)
   simp only [Storage.extra,w,paidMemory fits,nop,sliceTaken fits]
@@ -55,7 +55,7 @@ theorem commit (i : Input) (e : Storage.Env) (s : Storage.State)
     (tail : List Nat) :
     Storage.Measured code i e (start e.caller dx paid charge input output px py unitOut u tail) s
       (meter e s input output (firstWord px u) (secondWord py unitOut paid charge))
-      ⟨1316,[0,0],payload e.caller dx paid charge px py unitOut u tail⟩
+      ⟨1312,[0,0],payload e.caller dx paid charge px py unitOut u tail⟩
       (post e s input output (firstWord px u) (secondWord py unitOut paid charge) dx paid charge) := by
   let a := s.store e input (firstWord px u)
   let b := a.store e output (secondWord py unitOut paid charge)
@@ -72,7 +72,7 @@ theorem commit (i : Input) (e : Storage.Env) (s : Storage.State)
   exact two.trans closed
 
 theorem returned (i : Input) (sender dx paid charge px py unitOut u : Nat) (tail : List Nat) :
-    EVM.step code i ⟨1321,[128,32],payload sender dx paid charge px py unitOut u tail⟩ =
+    EVM.step code i ⟨1317,[128,32],payload sender dx paid charge px py unitOut u tail⟩ =
       .halt 0 false (write 32 paid) := by
   let m := payload sender dx paid charge px py unitOut u tail
   have fits : 128 + 32 ≤ m.length := by simp [m,payload]; omega

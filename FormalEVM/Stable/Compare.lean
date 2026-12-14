@@ -45,7 +45,7 @@ theorem y_match (hu : 0 < u) (hz : 0 < z) (hd : 0 < d)
   omega
 
 theorem comparison (h l k n t hi lo tries test dest : Nat) (words : l < modulus) (word : n < modulus) :
-    ArithmeticPath c 1607 [k,n,h,l,t,hi,lo,tries,test,dest] 1621
+    ArithmeticPath c 1591 [k,n,h,l,t,hi,lo,tries,test,dest] 1603
       [flag (n+modulus*k ≤ l+modulus*h),t,hi,lo,tries,test,dest] := by
   have p := compare c.i c.e c.s k n h l t hi lo tries test dest c.m
   rw [flag_iff (Wide.ge (h := h) (h' := k) words word)] at p
@@ -77,7 +77,7 @@ theorem dCorrect (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
     (solved : solveD x y z = some d) (sz : 480 ≤ c.m.length)
     (sum : read 32 (c.m.drop 448) = 6000*(x+y+z))
     (packed : read 32 (c.m.drop 384) + modulus*read 32 (c.m.drop 416) = weight x y z) :
-    Loop.Correct c 1369 887 d (2*(x+y+z)) := by
+    Loop.Correct c 1365 885 d (2*(x+y+z)) := by
   have bound : 2*(x+y+z) ≤ dMax := by
     simp only [reserveMax,dMax,Nat.reducePow] at *
     omega
@@ -87,11 +87,11 @@ theorem dCorrect (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
   intro t hi lo tries _ lt
   have le := Nat.le_trans (Nat.le_of_lt lt) bound
   have sq := square_fits le
-  have p := dSquare c.i c.e c.s t hi lo tries 1369 887 c.m
+  have p := dSquare c.i c.e c.s t hi lo tries 1365 885 c.m
   rw [Nat.mod_eq_of_lt sq] at p
   refine ArithmeticPath.via p ?_
   have q := dRate c.i c.e c.s (Wide.high (t*t) (t*t)) (t*t*(t*t)%modulus)
-    t hi lo tries 1369 887 c.m sz
+    t hi lo tries 1365 885 c.m sz
   rw [sum,Nat.mod_eq_of_lt (rate_fits le)] at q
   refine ArithmeticPath.via q ?_
   let r := 6000*(x+y+z)-5999*t
@@ -104,11 +104,11 @@ theorem dCorrect (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
       rw [packed,Nat.mul_comm]
       exact weight_fits bx by' bz)
   have k := dScale c.i c.e c.s r (Wide.high (t*t) (t*t)) (t*t*(t*t)%modulus)
-    t hi lo tries 1369 887 c.m (by omega)
+    t hi lo tries 1365 885 c.m (by omega)
   change wl+modulus*wh = weight x y z at packed
   rw [packed] at exactScale
   have conv := comparison (c := c) (Wide.high (t*t) (t*t)) (t*t*(t*t)%modulus)
-    (Wide.mid r wh wl) (r*wl%modulus) t hi lo tries 1369 887
+    (Wide.mid r wh wl) (r*wl%modulus) t hi lo tries 1365 885
     (Wide.low_lt _) (Wide.low_lt _)
   rw [exactScale,Wide.product sq sq,fourth_square,flag_iff (d_match solved)] at conv
   rw [←fourth_square] at conv

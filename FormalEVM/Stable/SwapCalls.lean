@@ -11,13 +11,13 @@ variable {src dst : Address} {dy : Nat} {m : Bytes}
 
 def SwapWitness (ka kb : Token.Scope) (sa sb : DSL.State) (p q : Process)
     (src dst : Address) (dy : Nat) (m : Bytes) : Prop :=
-  ∃ qa, One (debit p src m) ka sa p (locked p 1133 m) qa 72 ∧
+  ∃ qa, One (debit p src m) ka sa p (locked p 1129 m) qa 72 ∧
     One (credit p dst dy m) kb sb p qa q 57
 
 def SwapSeen (ka kb : Token.Scope) (sa sb : DSL.State) (p q : Process)
     (src dst : Address) (dy : Nat) (m : Bytes) (obs : List Observation) : Prop :=
   ∃ qa oa ob,
-    (debit p src m).Record ka sa 72 (locked p 1133 m) qa oa ∧
+    (debit p src m).Record ka sa 72 (locked p 1129 m) qa oa ∧
     (credit p dst dy m).Record kb sb 57 qa q ob ∧
     obs = p.observations ++ [oa,ob]
 
@@ -33,7 +33,7 @@ theorem SwapWitness.seen {q : Process}
 /-- Debit and then credit through two distinct certified token contracts.
     The price computation's memory from byte 128 onward survives both
     calls. This rule accepts any of the six directions. -/
-theorem swapDetailed (installed : image p = code) (cpu : p.cpu = ⟨1133,[0,1],m⟩)
+theorem swapDetailed (installed : image p = code) (cpu : p.cpu = ⟨1129,[0,1],m⟩)
     (pool : p.env.owner.val = 257) (scratch : Scratch src dst dy m)
     (distinct : src ≠ dst) (ownerNeSrc : p.env.owner ≠ src) (ownerNeDst : p.env.owner ≠ dst)
     (certA : (debit p src m).site.Enabled ka sa p)
@@ -49,7 +49,7 @@ theorem swapDetailed (installed : image p = code) (cpu : p.cpu = ⟨1133,[0,1],m
   · exact .inl fail
   have headGas := (lock installed cpu (.inr rfl) mutable).gas
   have fundA (h : R) :
-      37800 ≤ (locked p 1133 m).env.gas ∧ p.journal.depth+1 ≤ 1024 ∧
+      37800 ≤ (locked p 1129 m).env.gas ∧ p.journal.depth+1 ≤ 1024 ∧
         (debit p src m).Verified sa := by
     obtain ⟨gas,depth,_,can,_⟩ := funded h
     exact ⟨by omega,depth,can⟩
@@ -80,7 +80,7 @@ theorem swapDetailed (installed : image p = code) (cpu : p.cpu = ⟨1133,[0,1],m
     have r := capB h
     omega
 
-theorem swap (installed : image p = code) (cpu : p.cpu = ⟨1133,[0,1],m⟩)
+theorem swap (installed : image p = code) (cpu : p.cpu = ⟨1129,[0,1],m⟩)
     (pool : p.env.owner.val = 257) (scratch : Scratch src dst dy m)
     (distinct : src ≠ dst) (ownerNeSrc : p.env.owner ≠ src) (ownerNeDst : p.env.owner ≠ dst)
     (certA : (debit p src m).site.Enabled ka sa p)

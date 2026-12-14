@@ -211,7 +211,7 @@ theorem checkIn (i : Input) (e : Storage.Env) (s : Storage.State) (rate x y z a 
 
 theorem cut (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
     Storage.Plain code i e ⟨659,[],m⟩ s 41
-      ⟨if (read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))) then 1084 else 679,[],m⟩ s := by
+      ⟨if (read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))) then 1080 else 679,[],m⟩ s := by
   refine Storage.first (g := 3) (b := ⟨665,[(read 5 (code.drop 660))],m⟩) (t := s)
     rfl (by simp) ?_
   refine Storage.first (g := 2) (b := ⟨666,[0,(read 5 (code.drop 660))],m⟩) (t := s)
@@ -230,9 +230,9 @@ theorem cut (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
     rfl (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨675,[flag ((read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨678,[1084,flag ((read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨678,[1080,flag ((read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))) then 1084 else 679,[],m⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) > (((modulus - 1 - 0) >>> 15) / (read 5 (code.drop 660))) then 1080 else 679,[],m⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
@@ -255,7 +255,7 @@ theorem scaleIn (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
 
 theorem native (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
     Storage.Plain code i e ⟨693,[],m⟩ s 26
-      ⟨if ((read 32 (i.data.drop 4)) >>> 241) = 0 then 704 else 1084,[],m⟩ s := by
+      ⟨if ((read 32 (i.data.drop 4)) >>> 241) = 0 then 704 else 1080,[],m⟩ s := by
   refine Storage.first (g := 1) (b := ⟨694,[],m⟩) (t := s)
     rfl (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨696,[4],m⟩) (t := s)
@@ -266,9 +266,9 @@ theorem native (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
     rfl (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨700,[((read 32 (i.data.drop 4)) >>> 241)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨703,[1084,((read 32 (i.data.drop 4)) >>> 241)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨703,[1080,((read 32 (i.data.drop 4)) >>> 241)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if ((read 32 (i.data.drop 4)) >>> 241) = 0 then 704 else 1084,[],m⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if ((read 32 (i.data.drop 4)) >>> 241) = 0 then 704 else 1080,[],m⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
