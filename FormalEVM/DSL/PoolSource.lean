@@ -12,7 +12,7 @@ private def component : Tokens → Except String ((Ty × Bool) × Tokens)
   | "Nat" :: ts => .ok ((.uint,false),ts)
   | _ => .error "expected event argument type"
 
-private def events : Nat → Tokens → Except String (List Event × Tokens)
+def events : Nat → Tokens → Except String (List Event × Tokens)
   | 0, _ => .error "too many events"
   | n+1, "event" :: name :: ts => do
     fresh [] name
@@ -37,7 +37,7 @@ private def invariants (env : Bindings) : Nat → Tokens → Except String (List
     return (inv :: is,rest)
   | _, ts => .ok ([],ts)
 
-private def state : Nat → Bindings → Tokens → Except String (List String × List String × Bindings × Tokens)
+def state : Nat → Bindings → Tokens → Except String (List String × List String × Bindings × Tokens)
   | 0, _, _ => .error "too many state declarations"
   | n+1, env, "state" :: name :: ts => do
     fresh env name
