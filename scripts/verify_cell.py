@@ -20,6 +20,11 @@ def profile(layout):
     if layout in ("plain", "checked"):
         flag = " true" if layout == "plain" else " false"
         return "Proof.Cell.Tight", flag, "Proof.InlineResult" + flag
+    if layout in ("mixed", "deferred", "standard-mixed", "standard-deferred"):
+        compact = " false" if layout.startswith("standard-") else " true"
+        mixed = " true" if layout.endswith("mixed") else " false"
+        root = "Proof.Cell.Deferred"
+        return root, compact + mixed, root + ".InlineLast" + mixed
     raise SystemExit("Unknown cell layout")
 
 
@@ -30,11 +35,13 @@ def obligation(source, init, runtime, fragment, meter):
             type(meter[k]) is int and meter[k] >= 0 for k in fields):
         raise SystemExit("Expected exact selectors, prices and stack bound")
     root, flag, inline = profile(meter["layout"])
+    schedule = f"({root}.prices{flag})" if flag else "Proof.Cell.standard"
     name = contract(source)
     read, update = meter["readSelector"], meter["updateSelector"]
     expected = f"""import FormalEVM.DSL.Syntax
 import FormalEVM.DSL.Json
 import FormalEVM.{root}.Certified
+import FormalEVM.Proof.Cell.Automatic
 
 namespace FormalEVM.Request
 open scoped FormalEVM.DSL.Syntax
@@ -45,6 +52,8 @@ set_option maxRecDepth 8000
 def Delivery : Prop :=
   {root}.Certified{flag} {name} {list(init)} {list(runtime)}
     {meter["creationIntrinsic"]} {meter["deployment"]} {meter["inlineGas"]} ∧
+  (∃ key, {name}.scalars = [key] ∧ Proof.Cell.Strict {name} {list(runtime)} key
+    (22113+{schedule}.updateCost+{meter["inlineGas"]})) ∧
   (∀ i gas, EVM.run {list(init)} i gas = (Proof.boot {list(runtime)} {meter["creationFrame"]} i).settle gas) ∧
   ∃ slot viewName updateName, ∃ m : DSL.Method, ∃ guarded,
     DSL.Cell.Shape {name} slot viewName updateName m.result guarded ∧
@@ -61,8 +70,14 @@ import Certificate
 open FormalEVM.Certificates.{name}
 set_option maxRecDepth 8000
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨certified, creation, slot, viewName, updateName, method, guarded, shape, inlined,
+theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
+  have exits := FormalEVM.Proof.Cell.Package.exits certified (by
+    first
+    | exact .inr rfl
+    | exact .inl (FormalEVM.DSL.Cell.guardedPrecise shape)
+    | exact .inl (FormalEVM.Proof.Cell.plainPrecise (m := method) shape inlined)
+    | exact .inl precision)
+  exact ⟨certified, exits, creation, slot, viewName, updateName, method, guarded, shape, inlined,
     readID, updateID, by decide +kernel⟩
 
 #print axioms FormalEVM.Request.delivered

@@ -62,6 +62,49 @@ theorem observedUpdate (e : Storage.Env) (y : Nat)
     · simp only [updateResult,writeResult,ro,Bool.true_or,ite_true]
       exact ⟨trivial,fun _ _ => rfl,rfl,.inr rfl⟩
 
+theorem observedDelayed (e : Storage.Env) (y : Nat) (expr : DSL.Expr)
+    (price : 13 ≤ prices.updateCost) :
+    let o := DSL.Cell.outcome (z (.scalar slot)) y e.static expr false
+    o.trace = [] ∧ Observes slot s o (DSL.Cell.after z slot y e.static expr false) gas
+      (22113+prices.updateCost+fee) (delayed prices.updateCost s e fee gas
+        (expr.eval {args := [z (.scalar slot),y]})) := by
+  have := load_le s
+  dsimp only
+  unfold DSL.Cell.after DSL.Cell.outcome delayed
+  cases hv : expr.eval {args := [z (.scalar slot),y]} with
+  | none =>
+    simp only [refused]
+    refine ⟨trivial,?_⟩
+    split
+    · exact ⟨fun _ _ => rfl,rfl,.inl (by omega)⟩
+    · exact ⟨fun _ _ => rfl,rfl,rfl,.inl rfl⟩
+  | some n =>
+    have le : Storage.sstoreCost true (e.original 0) (s.current 0) (n % modulus) ≤ 20000 := by
+      unfold Storage.sstoreCost
+      rw [ite_eq_left rfl]
+      split
+      · decide
+      split <;> decide
+    cases ro : e.static
+    · by_cases fit : n < modulus
+      · rw [Nat.mod_eq_of_lt fit] at le
+        simp only [pending,ro,show n < 2^256 from fit,decide_eq_false (Nat.not_le_of_lt fit),
+          Nat.mod_eq_of_lt fit,Bool.false_and,Bool.false_or,decide_eq_true_eq,Bool.false_eq_true,
+          ite_false,ite_true]
+        refine ⟨trivial,?_⟩
+        split
+        · exact ⟨fun _ _ => rfl,rfl,.inl (by omega)⟩
+        · refine ⟨fun k h => Storage.State.store_other s e h,?_,n,rfl,rfl⟩
+          simp [Represents,DSL.Cell.put,show n < 2^256 from fit]
+      · simp only [pending,ro,show ¬ n < 2^256 from fit,decide_eq_true (Nat.le_of_not_lt fit),
+          Bool.false_and,Bool.false_or,decide_eq_true_eq,Bool.false_eq_true,ite_false,ite_true]
+        refine ⟨trivial,?_⟩
+        split
+        · exact ⟨fun _ _ => rfl,rfl,.inl (by omega)⟩
+        · exact ⟨fun _ _ => rfl,rfl,rfl,.inl rfl⟩
+    · simp only [pending,ro,Bool.false_and,Bool.true_or,Bool.false_eq_true,ite_false,ite_true]
+      exact ⟨trivial,fun _ _ => rfl,rfl,.inr rfl⟩
+
 variable {c : DSL.Contract} {viewName updateName : String} {expr : DSL.Expr} {guarded : Bool}
   {rt : Bytes}
 
@@ -74,7 +117,8 @@ abbrev Exact (prices : Prices) (rt : Bytes) (viewName updateName : String) (expr
 
 theorem refineReceipt (shape : DSL.Cell.Shape c slot viewName updateName expr guarded)
     (distinct : methodID (viewName ++ "()") ≠ methodID (updateName ++ "(uint256)"))
-    (cheap : prices.viewCost ≤ 20000) (actual : Exact prices rt viewName updateName expr fee) :
+    (cheap : prices.viewCost ≤ 20000)
+    (later : prices.late = true → guarded = false ∧ 13 ≤ prices.updateCost) (actual : Exact prices rt viewName updateName expr fee) :
     Refines c slot rt (22113+prices.updateCost+fee) := by
   intro i e gas s z method addr rep dec
   have hs : DSL.Ty.address.fits e.caller = true := decide_eq_true addr
@@ -94,7 +138,13 @@ theorem refineReceipt (shape : DSL.Cell.Shape c slot viewName updateName expr gu
     change read 4 i.data = methodID (updateName ++ "(uint256)") at sel
     have fit : DSL.Ty.uint.fits (read 32 (i.data.drop 4)) = true := decide_eq_true (read_lt 32 _)
     refine ⟨_,_,fun _ _ => DSL.Cell.update shape hs fit,?_⟩
-    rw [receipt,ite_eq_left sel,ite_eq_left ⟨val,size⟩,evaluate,rep.1]
-    exact observedUpdate _ _ _ _
+    rw [receipt,ite_eq_left sel,ite_eq_left ⟨val,size⟩,answer]
+    split
+    next yes =>
+      obtain ⟨rfl,price⟩ := later yes
+      rw [rep.1]
+      exact observedDelayed _ _ _ price
+    · rw [evaluate,rep.1]
+      exact observedUpdate _ _ _ _
 
 end FormalEVM.Proof.Cell

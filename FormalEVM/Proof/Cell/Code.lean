@@ -16,8 +16,10 @@ def front (readSelector updateSelector : Nat) : Bytes :=
 def finish : Bytes :=
   [0x60,39,0x57,0x80,0x5f,0x55,0x5f,0x52,0x60,32,0x5f,0xf3]
 
+abbrev image (r w : Nat) (body : Bytes) := front r w ++ body
+
 def runtime (readSelector updateSelector : Nat) (fragment : Bytes) : Bytes :=
-  front readSelector updateSelector ++ (fragment ++ finish)
+  image readSelector updateSelector (fragment ++ finish)
 
 theorem front_length (r w : Nat) : (front r w).length = 58 := rfl
 

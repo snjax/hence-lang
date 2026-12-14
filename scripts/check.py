@@ -22,6 +22,13 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Stable.Journal.lossA", "DSL.Examples.Stable.Journal.accounting",
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
     "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
+    "Flash.Anvil.scenario", "Flash.Anvil.Replay.final", "Flash.Anvil.history", "Flash.Anvil.future",
+    "DSL.Cell.Committed.fold", "DSL.Cell.Committed.sum", "DSL.Cell.Shape.effect",
+    "Stable.Cycle.Volume.checkedLifetime", "Stable.Cycle.Volume.noRoundTrip", "Stable.Cycle.Volume.exactAmounts", "Stable.Cycle.Volume.count",
+    "Stable.Cycle.checkedLifetime", "Stable.Cycle.noRoundTrip", "Stable.Cycle.interval",
+    "Stable.Cycle.decode_swap", "Stable.Cycle.decode_seed",
+    "Proof.Cell.plainPrecise", "Proof.Cell.bounded", "Proof.Cell.Package.exits",
+    "Proof.Cell.Deferred.run", "Proof.Cell.Deferred.certify", "Proof.Cell.Deferred.stored",
     "Flash.Anvil.protectedDeployment", "Flash.LenderGuard.series", "Flash.Client.inactiveAt",
     "Flash.Demo.protectedScenario", "Flash.Demo.Scenario.guarded", "Flash.Isolated.hidden",
     "Flash.protectedHistory", "Flash.repaymentOnly", "Flash.isolatedSeries",
@@ -348,6 +355,7 @@ def cell_suite():
     import check_cells
     check_cells.suite()
     run(sys.executable, "bench/report_cell.py", "--offline")
+    run(sys.executable, "bench/deferred.py", "--offline")
 
 
 def formula_suite(tmp):

@@ -86,11 +86,15 @@ theorem live (actual : Exact prices rt v u expr fee) : Live prices rt v u expr f
   · unfold localRun; rw [installed,eq]
   · unfold localRun
     rw [installed,eq]
-    unfold receipt updateResult refused viewed
+    unfold receipt answer updateResult delayed refused viewed
     split <;> split
     · split
-      · dsimp only; split <;> simp
-      · unfold writeResult; dsimp only; split <;> simp
+      · split
+        · dsimp only; split <;> simp
+        · unfold pending; dsimp only; split <;> simp <;> split <;> simp
+      · split
+        · dsimp only; split <;> simp
+        · unfold writeResult; dsimp only; split <;> simp
     all_goals split <;> simp
 
 end FormalEVM.Proof.Cell

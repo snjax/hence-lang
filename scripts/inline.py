@@ -25,7 +25,7 @@ def binary(op, x, y):
             24: f"({x} ^^^ {y})", 28: f"({y} >>> {x})"}[op]
 
 
-def render(name, body, plain, hint, *, tight=False):
+def render(name, body, plain, hint, *, tight=False, deferred=None):
     ops = list(decode(body))
     code, lines, stack = bytearray(), [], ["a", "b"]
     paid, peak = 0, 2
@@ -69,7 +69,7 @@ def render(name, body, plain, hint, *, tight=False):
             commute = ", Nat.and_comm b a, Nat.xor_comm a b"
         elif direct and tight and not plain and remaining == bytes.fromhex("8101809111"):
             ops = list(decode(bytes.fromhex("8101908110")))
-            hint = hint.replace("InRange.checkedAdd ", "InRange.checkedAddRight ")
+            hint = hint.replace(".checkedAdd ", ".checkedAddRight ")
         elif direct:
             emit(b"\x90")
     for v in ops:
@@ -82,17 +82,36 @@ def render(name, body, plain, hint, *, tight=False):
             emit(v)
     if plain and not single:
         emit(b"\x5f")
-    scratch = len(stack) - (1 if single else 2)
-    for _ in range(scratch):
-        emit(b"\x90" if single else b"\x91")
-        emit(b"\x50")
-    if not single and scratch % 2:
-        emit(b"\x90")
+    if deferred:
+        # Keep [overflow, word, invalid] while removing scratch values.
+        # SWAP3 POP rotates the top three words left once.
+        scratch = len(stack) - 3
+        for _ in range(scratch):
+            emit(b"\x92")
+            emit(b"\x50")
+        turns = (2 - scratch) % 3
+        for pos in ({0: (), 1: (2, 1), 2: (1, 2)})[turns]:
+            emit(bytes([0x8f + pos]))
+    else:
+        scratch = len(stack) - (1 if single else 2)
+        for _ in range(scratch):
+            emit(b"\x90" if single else b"\x91")
+            emit(b"\x50")
+        if not single and scratch % 2:
+            emit(b"\x90")
     witness = ", ".join(stack)
     spec = "InlinePlain" if single else "Inline"
+    proof, extra, tail, open_more = "Correct method.result (x i) (y i) _ _", "", "", ""
+    if deferred is not None:
+        spec = "InlineLast " + str(deferred).lower()
+        open_more = " Proof.Cell.Deferred"
+        witness = witness if deferred else "0, " + witness
+        proof = "Residue (x i) (y i) method.result _ _ _"
+        extra = "by simp, "
+        tail = "\n    simp only [flags, Bool.false_eq_true, ite_false, ite_true]"
     return bytes(code), paid, peak, f"""
 namespace FormalEVM.Certificates.{name}
-open EVM Proof
+open EVM Proof{open_more}
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 8000
 
@@ -102,10 +121,10 @@ theorem inlined : {spec} method fragment {paid} {peak} where
   fits := by decide
   execute := by
     intro a b wa wb p q mem request stk room
-    refine ⟨{witness}, ?_, ?_⟩
+    refine ⟨{witness}, ?_, {extra}?_⟩
     · let i := Inline.args a b
-      have op : Correct method.result (x i) (y i) _ _ := {hint}
-      simpa only [i, Inline.first wa, Inline.second wb, Nat.zero_or, Nat.or_zero{commute}] using op
+      have op : {proof} := {hint}
+      simpa only [i, Inline.first wa, Inline.second wb, Nat.zero_or, Nat.or_zero{commute}] using op{tail}
 {chr(10).join(lines)}
     exact .refl _
 

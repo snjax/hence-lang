@@ -18,7 +18,7 @@ inductive Op where
   | dup (depth : Nat)
   | swap (depth : Nat)
   | add | sub | mul | div | mod | lt | gt | and | xor | or | iszero | shr
-  | size | value | load | store | ret | fail | jumpi | dest | copy
+  | size | value | load | store | ret | fail | jumpi | dest | copy | pop
   deriving Repr, DecidableEq
 
 abbrev Block := List Op
@@ -33,6 +33,7 @@ def Op.bytes : Op → Bytes
   | .arg n => pushBytes (4 + n*32) ++ [0x35]
   | .dup n => [UInt8.ofNat (0x7f+n)]
   | .swap n => [UInt8.ofNat (0x8f+n)]
+  | .pop => [0x50]
   | .add => [1] | .mul => [2] | .sub => [3] | .div => [4] | .mod => [6]
   | .lt => [0x10] | .gt => [0x11] | .iszero => [0x15]
   | .and => [0x16] | .or => [0x17] | .xor => [0x18] | .shr => [0x1c]

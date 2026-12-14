@@ -28,6 +28,15 @@ def controls(source, package):
     abi[0]["stateMutability"] = "payable"
     yield "abi.json", source, {**package, "abi.json": json.dumps(abi)}
 
+    # Equal-length tails differ only in whether ABI overflow precedes SSTORE.
+    early, late = bytes.fromhex("601a57805f55"), bytes.fromhex("815f55601a57")
+    rt = bytes.fromhex(package["runtime.hex"])
+    for before, after in ((early, late), (late, early)):
+        if rt.endswith(before + bytes.fromhex("5f5260205ff3")):
+            other = rt[:-12] + after + rt[-6:]
+            yield "exit order", source, {**package, "runtime.hex": other.hex()}
+            break
+
     changed, count = re.subn(r"^(\s*let\s+\w+\s*=\s*)([^\n]+)$", r"\1(\2) + 1", source,
                              count=1, flags=re.M)
     if count != 1:
