@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import auto_parameter
 from auto_ast import Image, body_offset, formula
 from auto_proof import generate
 from verify import replay
@@ -18,7 +19,8 @@ def parse(raw):
     if not 0 < len(raw) <= 16384:
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Compact",
+    run(ROOT, "build", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
+        "FormalEVM.IR.Auto.Compact",
         "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Factory")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
@@ -59,10 +61,15 @@ def checked_image(package, parsed):
                  starts, {k: formula(v, slots) for k, v in derived.items()})
 
 
-def certify(raw, init, runtime, abi, proof):
+def certify(raw, init, runtime, abi, proof, *, batch=False):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
-    if any(x["type"] == "constructor" for x in json.loads(abi)):
+    if batch:
+        dependency = "Batch"
+        parser = "DSL.Source.Factory.parse"
+        claim = "∃ d entry l bs, IR.Auto.Constructed raw d entry l bs"
+        fields = "Generated.ctor, Generated.layout, Generated.bindings"
+    elif any(x["type"] == "constructor" for x in json.loads(abi)):
         dependency = "Parameter"
         parser = "DSL.Source.Factory.parse"
         claim = "∃ d entry l k bits, IR.Auto.Parameterized raw d entry l k bits"
@@ -126,9 +133,10 @@ def evidence(package, raw, parsed, *, create=False):
 def audit(package, raw, parsed, *, create=False):
     init, runtime, proof, manifest = evidence(package, raw, parsed, create=create)
     name = parsed["ast"]["contract"]["name"]
-    suffix = " + 32 argument" if "constructor" in parsed else ""
+    suffix = f" + {32*len(parsed['constructor']['inputs'])} argument" if "constructor" in parsed else ""
     print(f"Checking {name}, {len(init)}{suffix} creation and {len(runtime)} runtime bytes", flush=True)
-    certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof)
+    certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof,
+            batch=auto_parameter.batch(parsed))
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

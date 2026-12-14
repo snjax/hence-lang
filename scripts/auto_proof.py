@@ -21,7 +21,9 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
-    if "constructor" in data:
+    if auto_parameter.batch(data):
+        yield "import FormalEVM.IR.Auto.Batch"
+    elif "constructor" in data:
         yield "import FormalEVM.IR.Auto.Parameter"
     if d["events"]:
         yield "import FormalEVM.IR.Auto.Events"
