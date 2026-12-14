@@ -1,0 +1,3698 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "contracts": {
+    "Batches": {
+      "sources": {
+        "Batches.fem": "a95787acf5c5ac2c192435117573a4916f62d4ee4b2e48a3bf08e7e359bed744",
+        "derived/Batches.sol": "cd8e1fc8461f1f433f0b4fdf35ca9813d88c54ef33002f5927ac514578d0e3e0",
+        "derived/Batches.lithe": "5b4bc6a30997dd5a6a98e021b9a0b046a2de66f7cfa54c76e0750d0fc84e7397"
+      },
+      "selectors": {
+        "deliver(uint256)": "3bd5d173",
+        "packed()": "8f23d5f6",
+        "remaining()": "55234ec0"
+      },
+      "initial": {
+        "received": 0,
+        "boxes": 0,
+        "loose": 0
+      },
+      "cases": {
+        "initial.packed": {
+          "input": "0x8f23d5f6",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "received": 0,
+            "boxes": 0,
+            "loose": 0
+          }
+        },
+        "initial.remaining": {
+          "input": "0x55234ec0",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "received": 0,
+            "boxes": 0,
+            "loose": 0
+          }
+        },
+        "zero": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 0,
+            "boxes": 0,
+            "loose": 0
+          }
+        },
+        "first": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000031",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 49,
+            "boxes": 7,
+            "loose": 0
+          }
+        },
+        "again": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000001ab00",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 50,
+            "boxes": 7,
+            "loose": 1
+          }
+        },
+        "fraction": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000006",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 56,
+            "boxes": 8,
+            "loose": 0
+          }
+        },
+        "carry": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000007",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 63,
+            "boxes": 9,
+            "loose": 0
+          }
+        },
+        "middle.packed": {
+          "input": "0x8f23d5f6",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000009",
+          "static": "return",
+          "state": {
+            "received": 63,
+            "boxes": 9,
+            "loose": 0
+          }
+        },
+        "middle.remaining": {
+          "input": "0x55234ec0",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "received": 63,
+            "boxes": 9,
+            "loose": 0
+          }
+        },
+        "overflow": {
+          "input": "0x3bd5d173ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 63,
+            "boxes": 9,
+            "loose": 0
+          }
+        },
+        "overCap": {
+          "input": "0x3bd5d17300000000000000000000000000000000000000000000000000000000000026d2",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 63,
+            "boxes": 9,
+            "loose": 0
+          }
+        },
+        "last": {
+          "input": "0x3bd5d17300000000000000000000000000000000000000000000000000000000000026d1",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "excess": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000001",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "final.packed": {
+          "input": "0x8f23d5f600ff",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000594",
+          "static": "return",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "final.remaining": {
+          "input": "0x55234ec000ff",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000004",
+          "static": "return",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "deliver.short": {
+          "input": "0x3bd5d17300000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "deliver.value": {
+          "input": "0x3bd5d1730000000000000000000000000000000000000000000000000000000000000000",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "deliver.unknown": {
+          "input": "0x3bd5d1720000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "packed.short": {
+          "input": "0x8f23d5",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "packed.value": {
+          "input": "0x8f23d5f6",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "packed.unknown": {
+          "input": "0x8f23d5f7",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "remaining.short": {
+          "input": "0x55234e",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "remaining.value": {
+          "input": "0x55234ec0",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "remaining.unknown": {
+          "input": "0x55234ec1",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        },
+        "empty": {
+          "input": "0x",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 10000,
+            "boxes": 1428,
+            "loose": 4
+          }
+        }
+      },
+      "winner": "auto/default",
+      "measurements": [
+        {
+          "labels": [
+            "auto/default"
+          ],
+          "layout": "generated",
+          "slots": {
+            "received": 0
+          },
+          "derived": {
+            "boxes": [
+              "div",
+              [
+                "scalar",
+                "received"
+              ],
+              [
+                "lit",
+                7
+              ]
+            ],
+            "loose": [
+              "sub",
+              [
+                "scalar",
+                "received"
+              ],
+              [
+                "mul",
+                [
+                  "div",
+                  [
+                    "scalar",
+                    "received"
+                  ],
+                  [
+                    "lit",
+                    7
+                  ]
+                ],
+                [
+                  "lit",
+                  7
+                ]
+              ]
+            ]
+          },
+          "init_bytes": 107,
+          "runtime_bytes": 94,
+          "init_sha256": "4732a8b22f23a94806346d97f023c4184d942a2ed1d57dff3abbcf5a1cf5b311",
+          "runtime_sha256": "98cebe9d139e9d20d499f2e7ea3f810a3e1a030a2065116e7f102b9452fcfa90",
+          "deploy_value": 54728,
+          "deploy": 73557,
+          "gas": {
+            "initial.packed": 23252,
+            "initial.remaining": 23287,
+            "zero": 23498,
+            "first": 43410,
+            "again": 26330,
+            "fraction": 26310,
+            "carry": 26310,
+            "middle.packed": 23252,
+            "middle.remaining": 23287,
+            "overflow": 23782,
+            "overCap": 23422,
+            "last": 26322,
+            "excess": 23410,
+            "final.packed": 23272,
+            "final.remaining": 23307,
+            "deliver.short": 21258,
+            "deliver.value": 21281,
+            "deliver.unknown": 21281,
+            "packed.short": 21137,
+            "packed.value": 21153,
+            "packed.unknown": 21153,
+            "remaining.short": 21137,
+            "remaining.value": 21153,
+            "remaining.unknown": 21153,
+            "empty": 21089
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 174,
+          "runtime_bytes": 150,
+          "init_sha256": "0028dee81d6a6946992a31acadbc008890d0106b52ae9f268fb3ed7acb261df5",
+          "runtime_sha256": "c9cfa42e99e97b3987fb86a3bb88e7b05e8b4d74cbcfd10282e5654e3d0d321c",
+          "deploy_value": 55826,
+          "deploy": 85871,
+          "gas": {
+            "initial.packed": 23365,
+            "initial.remaining": 23338,
+            "zero": 23558,
+            "first": 43470,
+            "again": 26390,
+            "fraction": 26370,
+            "carry": 26370,
+            "middle.packed": 23365,
+            "middle.remaining": 23338,
+            "overflow": 23843,
+            "overCap": 23483,
+            "last": 26382,
+            "excess": 23471,
+            "final.packed": 23385,
+            "final.remaining": 23358,
+            "deliver.short": 21319,
+            "deliver.value": 21293,
+            "deliver.unknown": 21319,
+            "packed.short": 21095,
+            "packed.value": 21208,
+            "packed.unknown": 21191,
+            "remaining.short": 21095,
+            "remaining.value": 21187,
+            "remaining.unknown": 21191,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 242,
+          "runtime_bytes": 216,
+          "init_sha256": "aff17a7381f5fe2db6ed01fec64659562635d007fe884349103b68c81f8c147d",
+          "runtime_sha256": "3c7a994db8ccf3dfac467360782359adb298ee53e228472ec4b8122984726dcb",
+          "deploy_value": 56919,
+          "deploy": 100167,
+          "gas": {
+            "initial.packed": 23411,
+            "initial.remaining": 23389,
+            "zero": 23631,
+            "first": 43543,
+            "again": 26463,
+            "fraction": 26443,
+            "carry": 26443,
+            "middle.packed": 23411,
+            "middle.remaining": 23389,
+            "overflow": 23904,
+            "overCap": 23544,
+            "last": 26455,
+            "excess": 23532,
+            "final.packed": 23431,
+            "final.remaining": 23409,
+            "deliver.short": 21345,
+            "deliver.value": 21235,
+            "deliver.unknown": 21337,
+            "packed.short": 21116,
+            "packed.value": 21107,
+            "packed.unknown": 21209,
+            "remaining.short": 21116,
+            "remaining.value": 21107,
+            "remaining.unknown": 21209,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/size/200",
+            "solar/size/10000",
+            "solar/size/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 108,
+          "runtime_bytes": 91,
+          "init_sha256": "c0d311967af72a23cbbfbabb1e53a5247f5b98f950f4c10d297ef42d99cbe452",
+          "runtime_sha256": "d6c1be4e0a28e8db56efd30321d1301a0c901eb4d99af29025af6c01e9980ce9",
+          "deploy_value": 54756,
+          "deploy": 72985,
+          "gas": {
+            "initial.packed": 23281,
+            "initial.remaining": 23270,
+            "zero": 23503,
+            "first": 43415,
+            "again": 26335,
+            "fraction": 26315,
+            "carry": 26315,
+            "middle.packed": 23281,
+            "middle.remaining": 23270,
+            "overflow": 23787,
+            "overCap": 23427,
+            "last": 26327,
+            "excess": 23415,
+            "final.packed": 23301,
+            "final.remaining": 23290,
+            "deliver.short": 21263,
+            "deliver.value": 21212,
+            "deliver.unknown": 21289,
+            "packed.short": 21145,
+            "packed.value": 21084,
+            "packed.unknown": 21161,
+            "remaining.short": 21145,
+            "remaining.value": 21084,
+            "remaining.unknown": 21161,
+            "empty": 21097
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/200",
+            "solar/gas/10000",
+            "solar/gas/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 110,
+          "runtime_bytes": 93,
+          "init_sha256": "8129e5d1bd50316b191febae07bb5e4798bb7cc963f90c6c31998480538e8b9b",
+          "runtime_sha256": "0b069c88ed25d5ce699a2e5a7379b6c5015cbffc97108a1f34f3d6952bd2f805",
+          "deploy_value": 54788,
+          "deploy": 73417,
+          "gas": {
+            "initial.packed": 23280,
+            "initial.remaining": 23258,
+            "zero": 23503,
+            "first": 43415,
+            "again": 26335,
+            "fraction": 26315,
+            "carry": 26315,
+            "middle.packed": 23280,
+            "middle.remaining": 23258,
+            "overflow": 23787,
+            "overCap": 23427,
+            "last": 26327,
+            "excess": 23415,
+            "final.packed": 23300,
+            "final.remaining": 23278,
+            "deliver.short": 21263,
+            "deliver.value": 21212,
+            "deliver.unknown": 21289,
+            "packed.short": 21145,
+            "packed.value": 21084,
+            "packed.unknown": 21161,
+            "remaining.short": 21145,
+            "remaining.value": 21084,
+            "remaining.unknown": 21161,
+            "empty": 21097
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 265,
+          "runtime_bytes": 240,
+          "init_sha256": "1778dd5d142deefc2462220bebef312df72089453fea7d6a853413715d916c5e",
+          "runtime_sha256": "f712b44d372e76f55f969ef7268f9cacaff8475bcbd92beff86b7d45e67fbed5",
+          "deploy_value": 57276,
+          "deploy": 105339,
+          "gas": {
+            "initial.packed": 23362,
+            "initial.remaining": 23335,
+            "zero": 23555,
+            "first": 43467,
+            "again": 26387,
+            "fraction": 26367,
+            "carry": 26367,
+            "middle.packed": 23362,
+            "middle.remaining": 23335,
+            "overflow": 23840,
+            "overCap": 23480,
+            "last": 26379,
+            "excess": 23468,
+            "final.packed": 23382,
+            "final.remaining": 23355,
+            "deliver.short": 21316,
+            "deliver.value": 21293,
+            "deliver.unknown": 21319,
+            "packed.short": 21095,
+            "packed.value": 21208,
+            "packed.unknown": 21191,
+            "remaining.short": 21095,
+            "remaining.value": 21187,
+            "remaining.unknown": 21191,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 268,
+          "runtime_bytes": 241,
+          "init_sha256": "9601a3650c753bfefb44666f3db3ba9561c6abd6f0db4ada67dd3317831b620e",
+          "runtime_sha256": "131ee381d0fabf59978356977e3c94a8a58eb76107152ef6f6653892e5900b2b",
+          "deploy_value": 56989,
+          "deploy": 105243,
+          "gas": {
+            "initial.packed": 23411,
+            "initial.remaining": 23389,
+            "zero": 23631,
+            "first": 43543,
+            "again": 26463,
+            "fraction": 26443,
+            "carry": 26443,
+            "middle.packed": 23411,
+            "middle.remaining": 23389,
+            "overflow": 23904,
+            "overCap": 23544,
+            "last": 26455,
+            "excess": 23532,
+            "final.packed": 23431,
+            "final.remaining": 23409,
+            "deliver.short": 21345,
+            "deliver.value": 21235,
+            "deliver.unknown": 21337,
+            "packed.short": 21116,
+            "packed.value": 21107,
+            "packed.unknown": 21209,
+            "remaining.short": 21116,
+            "remaining.value": 21107,
+            "remaining.unknown": 21209,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 124,
+          "runtime_bytes": 102,
+          "init_sha256": "0f41499892d283dc23f14aabbead3736759bae925435c4ab22ecf0e0db6b83dc",
+          "runtime_sha256": "354aabf55dc8bd1237fcb6ca3ee697d3e4b0143599cffe93efe6bcb9c4d5d04f",
+          "deploy_value": 54988,
+          "deploy": 75476,
+          "gas": {
+            "initial.packed": 23258,
+            "initial.remaining": 23280,
+            "zero": 23506,
+            "first": 43418,
+            "again": 26338,
+            "fraction": 26318,
+            "carry": 26318,
+            "middle.packed": 23258,
+            "middle.remaining": 23280,
+            "overflow": 23785,
+            "overCap": 23425,
+            "last": 26330,
+            "excess": 23413,
+            "final.packed": 23278,
+            "final.remaining": 23300,
+            "deliver.short": 21263,
+            "deliver.value": 21223,
+            "deliver.unknown": 21289,
+            "packed.short": 21145,
+            "packed.value": 21095,
+            "packed.unknown": 21161,
+            "remaining.short": 21145,
+            "remaining.value": 21095,
+            "remaining.unknown": 21161,
+            "empty": 21097
+          }
+        }
+      ]
+    },
+    "Tranches": {
+      "sources": {
+        "Tranches.fem": "f2960e0fc067ec8ba321f622b2ee1947949093b8ea39abe4eb2d9d5385a364f8",
+        "derived/Tranches.sol": "fb19c069422dd38f20bcd44692f118828689071fbb0807f9c2248a8958d2a55e",
+        "derived/Tranches.lithe": "0b609840b30f9d6b267e9eb9e14c842bc4d3822a4262f7e0adf5b00137422b22"
+      },
+      "selectors": {
+        "issue(uint256)": "cc872b66",
+        "complete()": "522e1177",
+        "progress()": "577bd336"
+      },
+      "initial": {
+        "issued": 0,
+        "tranches": 0
+      },
+      "cases": {
+        "initial.complete": {
+          "input": "0x522e1177",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "issued": 0,
+            "tranches": 0
+          }
+        },
+        "initial.progress": {
+          "input": "0x577bd336",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "issued": 0,
+            "tranches": 0
+          }
+        },
+        "zero": {
+          "input": "0xcc872b660000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "issued": 0,
+            "tranches": 0
+          }
+        },
+        "first": {
+          "input": "0xcc872b66000000000000000000000000000000000000000000000000000000000000004d",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "issued": 77,
+            "tranches": 7
+          }
+        },
+        "again": {
+          "input": "0xcc872b660000000000000000000000000000000000000000000000000000000000000001ab00",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "issued": 78,
+            "tranches": 7
+          }
+        },
+        "fraction": {
+          "input": "0xcc872b66000000000000000000000000000000000000000000000000000000000000000a",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "issued": 88,
+            "tranches": 8
+          }
+        },
+        "carry": {
+          "input": "0xcc872b66000000000000000000000000000000000000000000000000000000000000000b",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "issued": 99,
+            "tranches": 9
+          }
+        },
+        "middle.complete": {
+          "input": "0x522e1177",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000009",
+          "static": "return",
+          "state": {
+            "issued": 99,
+            "tranches": 9
+          }
+        },
+        "middle.progress": {
+          "input": "0x577bd336",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "issued": 99,
+            "tranches": 9
+          }
+        },
+        "overflow": {
+          "input": "0xcc872b66ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 99,
+            "tranches": 9
+          }
+        },
+        "overCap": {
+          "input": "0xcc872b660000000000000000000000000000000000000000000000000000000000001326",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 99,
+            "tranches": 9
+          }
+        },
+        "last": {
+          "input": "0xcc872b660000000000000000000000000000000000000000000000000000000000001325",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "excess": {
+          "input": "0xcc872b660000000000000000000000000000000000000000000000000000000000000001",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "final.complete": {
+          "input": "0x522e117700ff",
+          "value": 0,
+          "status": true,
+          "output": "0x00000000000000000000000000000000000000000000000000000000000001c6",
+          "static": "return",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "final.progress": {
+          "input": "0x577bd33600ff",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000006",
+          "static": "return",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "issue.short": {
+          "input": "0xcc872b6600000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "issue.value": {
+          "input": "0xcc872b660000000000000000000000000000000000000000000000000000000000000000",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "issue.unknown": {
+          "input": "0xcc872b670000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "complete.short": {
+          "input": "0x522e11",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "complete.value": {
+          "input": "0x522e1177",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "complete.unknown": {
+          "input": "0x522e1176",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "progress.short": {
+          "input": "0x577bd3",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "progress.value": {
+          "input": "0x577bd336",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "progress.unknown": {
+          "input": "0x577bd337",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        },
+        "empty": {
+          "input": "0x",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "issued": 5000,
+            "tranches": 454
+          }
+        }
+      },
+      "winner": "auto/default",
+      "measurements": [
+        {
+          "labels": [
+            "auto/default"
+          ],
+          "layout": "generated",
+          "slots": {
+            "issued": 0
+          },
+          "derived": {
+            "tranches": [
+              "div",
+              [
+                "scalar",
+                "issued"
+              ],
+              [
+                "lit",
+                11
+              ]
+            ]
+          },
+          "init_bytes": 107,
+          "runtime_bytes": 94,
+          "init_sha256": "b14c7584dcc92b690ecc426d62a9bef076b654b145093e6bade60816ce65befb",
+          "runtime_sha256": "72e65bacb345677a09b99f6a2749c191065772773c4a07735e235bf57de54a88",
+          "deploy_value": 54728,
+          "deploy": 73557,
+          "gas": {
+            "initial.complete": 23252,
+            "initial.progress": 23287,
+            "zero": 23498,
+            "first": 43410,
+            "again": 26330,
+            "fraction": 26310,
+            "carry": 26310,
+            "middle.complete": 23252,
+            "middle.progress": 23287,
+            "overflow": 23782,
+            "overCap": 23422,
+            "last": 26322,
+            "excess": 23410,
+            "final.complete": 23272,
+            "final.progress": 23307,
+            "issue.short": 21258,
+            "issue.value": 21281,
+            "issue.unknown": 21281,
+            "complete.short": 21137,
+            "complete.value": 21153,
+            "complete.unknown": 21153,
+            "progress.short": 21137,
+            "progress.value": 21153,
+            "progress.unknown": 21153,
+            "empty": 21089
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 174,
+          "runtime_bytes": 150,
+          "init_sha256": "9044b08f2c3fc084cc57400a83672e15f5c171a27f9e22a97135ec52b197d546",
+          "runtime_sha256": "f92e66a510d53cf8e7c98f20e9ab25f5854f0a80ddf7d502c9a228f9452a562e",
+          "deploy_value": 55826,
+          "deploy": 85871,
+          "gas": {
+            "initial.complete": 23316,
+            "initial.progress": 23346,
+            "zero": 23601,
+            "first": 43513,
+            "again": 26433,
+            "fraction": 26413,
+            "carry": 26413,
+            "middle.complete": 23316,
+            "middle.progress": 23346,
+            "overflow": 23886,
+            "overCap": 23526,
+            "last": 26425,
+            "excess": 23514,
+            "final.complete": 23336,
+            "final.progress": 23366,
+            "issue.short": 21362,
+            "issue.value": 21336,
+            "issue.unknown": 21319,
+            "complete.short": 21095,
+            "complete.value": 21165,
+            "complete.unknown": 21191,
+            "progress.short": 21095,
+            "progress.value": 21189,
+            "progress.unknown": 21191,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 242,
+          "runtime_bytes": 216,
+          "init_sha256": "35f71690c577e7d723faba47af56c50520eed409e2183bbe270e05927dc9e35e",
+          "runtime_sha256": "78a90153989276425c1e9e716554ee31b60600efe22f00b134edba840d86f467",
+          "deploy_value": 56919,
+          "deploy": 100167,
+          "gas": {
+            "initial.complete": 23367,
+            "initial.progress": 23389,
+            "zero": 23675,
+            "first": 43587,
+            "again": 26507,
+            "fraction": 26487,
+            "carry": 26487,
+            "middle.complete": 23367,
+            "middle.progress": 23389,
+            "overflow": 23948,
+            "overCap": 23588,
+            "last": 26499,
+            "excess": 23576,
+            "final.complete": 23387,
+            "final.progress": 23409,
+            "issue.short": 21389,
+            "issue.value": 21235,
+            "issue.unknown": 21337,
+            "complete.short": 21116,
+            "complete.value": 21107,
+            "complete.unknown": 21209,
+            "progress.short": 21116,
+            "progress.value": 21107,
+            "progress.unknown": 21209,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/size/200",
+            "solar/size/10000",
+            "solar/size/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 108,
+          "runtime_bytes": 91,
+          "init_sha256": "5bb5f1689ddadcfc38f2a3bee710226e464b5f30469f747a436183e45cb697e7",
+          "runtime_sha256": "ab354296641e9d967d1ebba7ab1289c7e1ded9d7015a41613289d088630246f7",
+          "deploy_value": 54744,
+          "deploy": 72973,
+          "gas": {
+            "initial.complete": 23237,
+            "initial.progress": 23270,
+            "zero": 23546,
+            "first": 43458,
+            "again": 26378,
+            "fraction": 26358,
+            "carry": 26358,
+            "middle.complete": 23237,
+            "middle.progress": 23270,
+            "overflow": 23830,
+            "overCap": 23470,
+            "last": 26370,
+            "excess": 23458,
+            "final.complete": 23257,
+            "final.progress": 23290,
+            "issue.short": 21306,
+            "issue.value": 21212,
+            "issue.unknown": 21289,
+            "complete.short": 21145,
+            "complete.value": 21084,
+            "complete.unknown": 21161,
+            "progress.short": 21145,
+            "progress.value": 21084,
+            "progress.unknown": 21161,
+            "empty": 21097
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/200",
+            "solar/gas/10000",
+            "solar/gas/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 110,
+          "runtime_bytes": 93,
+          "init_sha256": "453d9bec9b8c793d980d7f5a57e16f748fba51d80b930bc2c3fcf45e90bd97b1",
+          "runtime_sha256": "f6177be15235a4205d248005be967b2b8cbef4d123c6f3f96386d897c2112128",
+          "deploy_value": 54776,
+          "deploy": 73405,
+          "gas": {
+            "initial.complete": 23236,
+            "initial.progress": 23258,
+            "zero": 23546,
+            "first": 43458,
+            "again": 26378,
+            "fraction": 26358,
+            "carry": 26358,
+            "middle.complete": 23236,
+            "middle.progress": 23258,
+            "overflow": 23830,
+            "overCap": 23470,
+            "last": 26370,
+            "excess": 23458,
+            "final.complete": 23256,
+            "final.progress": 23278,
+            "issue.short": 21306,
+            "issue.value": 21212,
+            "issue.unknown": 21289,
+            "complete.short": 21145,
+            "complete.value": 21084,
+            "complete.unknown": 21161,
+            "progress.short": 21145,
+            "progress.value": 21084,
+            "progress.unknown": 21161,
+            "empty": 21097
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 265,
+          "runtime_bytes": 240,
+          "init_sha256": "5b67ca88fdfcbddc5135e1dcf1c9006ce0bfaf29a812a236da01c45bd6c8c13f",
+          "runtime_sha256": "9b5d33b7339218cb94e2af87961eb290c9dd8a6ff88d4b5ecf3c5c1c700ced73",
+          "deploy_value": 57276,
+          "deploy": 105339,
+          "gas": {
+            "initial.complete": 23313,
+            "initial.progress": 23343,
+            "zero": 23598,
+            "first": 43510,
+            "again": 26430,
+            "fraction": 26410,
+            "carry": 26410,
+            "middle.complete": 23313,
+            "middle.progress": 23343,
+            "overflow": 23883,
+            "overCap": 23523,
+            "last": 26422,
+            "excess": 23511,
+            "final.complete": 23333,
+            "final.progress": 23363,
+            "issue.short": 21359,
+            "issue.value": 21336,
+            "issue.unknown": 21319,
+            "complete.short": 21095,
+            "complete.value": 21165,
+            "complete.unknown": 21191,
+            "progress.short": 21095,
+            "progress.value": 21189,
+            "progress.unknown": 21191,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 268,
+          "runtime_bytes": 241,
+          "init_sha256": "2eea66da131065091154f3e95b112db0cb4d60d8d4499cb9453b766c3b124e6d",
+          "runtime_sha256": "5f278dbaf7c2d92b8b7e68e7ad81cfe6e140f0cbc1eb364b5c32abe62eb16be8",
+          "deploy_value": 56989,
+          "deploy": 105243,
+          "gas": {
+            "initial.complete": 23367,
+            "initial.progress": 23389,
+            "zero": 23675,
+            "first": 43587,
+            "again": 26507,
+            "fraction": 26487,
+            "carry": 26487,
+            "middle.complete": 23367,
+            "middle.progress": 23389,
+            "overflow": 23948,
+            "overCap": 23588,
+            "last": 26499,
+            "excess": 23576,
+            "final.complete": 23387,
+            "final.progress": 23409,
+            "issue.short": 21389,
+            "issue.value": 21235,
+            "issue.unknown": 21337,
+            "complete.short": 21116,
+            "complete.value": 21107,
+            "complete.unknown": 21209,
+            "progress.short": 21116,
+            "progress.value": 21107,
+            "progress.unknown": 21209,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 124,
+          "runtime_bytes": 102,
+          "init_sha256": "2636ce17bb0886734b9421a590f304cd4413e285e0cd19e19d2d4f879455fe58",
+          "runtime_sha256": "afea2660f4fdcd48a47f1b3ee66144a4b5e98329b2cee272a96b212a328c276b",
+          "deploy_value": 54988,
+          "deploy": 75476,
+          "gas": {
+            "initial.complete": 23258,
+            "initial.progress": 23280,
+            "zero": 23506,
+            "first": 43418,
+            "again": 26338,
+            "fraction": 26318,
+            "carry": 26318,
+            "middle.complete": 23258,
+            "middle.progress": 23280,
+            "overflow": 23785,
+            "overCap": 23425,
+            "last": 26330,
+            "excess": 23413,
+            "final.complete": 23278,
+            "final.progress": 23300,
+            "issue.short": 21263,
+            "issue.value": 21223,
+            "issue.unknown": 21289,
+            "complete.short": 21145,
+            "complete.value": 21095,
+            "complete.unknown": 21161,
+            "progress.short": 21145,
+            "progress.value": 21095,
+            "progress.unknown": 21161,
+            "empty": 21097
+          }
+        }
+      ]
+    },
+    "Sharing": {
+      "sources": {
+        "Sharing.fem": "07b78201638e14af676302cf1c47126d1ed0d48783f458dbbd2217ecd120e5c5",
+        "derived/Sharing.sol": "40eda2bc4c4f4f7974de00aa051be82fbc41d7b6bfc106ebabdcb95aaaf8a435",
+        "derived/Sharing.lithe": "43137e5f5e31e1f7b98ed5cbf825826885ff265b1d161c75ff555a27a7874d9c"
+      },
+      "selectors": {
+        "distribute(uint256)": "91c05b0b",
+        "proceeds()": "55b5ec64",
+        "accrued()": "a07e52a2"
+      },
+      "initial": {
+        "received": 0,
+        "net": 0,
+        "fee": 0
+      },
+      "cases": {
+        "initial.proceeds": {
+          "input": "0x55b5ec64",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "received": 0,
+            "net": 0,
+            "fee": 0
+          }
+        },
+        "initial.accrued": {
+          "input": "0xa07e52a2",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "received": 0,
+            "net": 0,
+            "fee": 0
+          }
+        },
+        "zero": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 0,
+            "net": 0,
+            "fee": 0
+          }
+        },
+        "first": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000015",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 21,
+            "net": 14,
+            "fee": 7
+          }
+        },
+        "again": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000003ab00",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 24,
+            "net": 16,
+            "fee": 8
+          }
+        },
+        "fraction": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000002",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 24,
+            "net": 16,
+            "fee": 8
+          }
+        },
+        "carry": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000003",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 27,
+            "net": 18,
+            "fee": 9
+          }
+        },
+        "middle.proceeds": {
+          "input": "0x55b5ec64",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000012",
+          "static": "return",
+          "state": {
+            "received": 27,
+            "net": 18,
+            "fee": 9
+          }
+        },
+        "middle.accrued": {
+          "input": "0xa07e52a2",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000009",
+          "static": "return",
+          "state": {
+            "received": 27,
+            "net": 18,
+            "fee": 9
+          }
+        },
+        "overflow": {
+          "input": "0x91c05b0bffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 27,
+            "net": 18,
+            "fee": 9
+          }
+        },
+        "overCap": {
+          "input": "0x91c05b0b00000000000000000000000000000000000000000000000000000000000026f6",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 27,
+            "net": 18,
+            "fee": 9
+          }
+        },
+        "last": {
+          "input": "0x91c05b0b00000000000000000000000000000000000000000000000000000000000026f4",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "excess": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000003",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "final.proceeds": {
+          "input": "0x55b5ec6400ff",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000001a0a",
+          "static": "return",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "final.accrued": {
+          "input": "0xa07e52a200ff",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000d05",
+          "static": "return",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "distribute.short": {
+          "input": "0x91c05b0b00000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "distribute.value": {
+          "input": "0x91c05b0b0000000000000000000000000000000000000000000000000000000000000000",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "distribute.unknown": {
+          "input": "0x91c05b0a0000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "proceeds.short": {
+          "input": "0x55b5ec",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "proceeds.value": {
+          "input": "0x55b5ec64",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "proceeds.unknown": {
+          "input": "0x55b5ec65",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "accrued.short": {
+          "input": "0xa07e52",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "accrued.value": {
+          "input": "0xa07e52a2",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "accrued.unknown": {
+          "input": "0xa07e52a3",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        },
+        "empty": {
+          "input": "0x",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "received": 9999,
+            "net": 6666,
+            "fee": 3333
+          }
+        }
+      },
+      "winner": "auto/default",
+      "measurements": [
+        {
+          "labels": [
+            "auto/default"
+          ],
+          "layout": "generated",
+          "slots": {
+            "received": 0
+          },
+          "derived": {
+            "fee": [
+              "div",
+              [
+                "scalar",
+                "received"
+              ],
+              [
+                "lit",
+                3
+              ]
+            ],
+            "net": [
+              "div",
+              [
+                "mul",
+                [
+                  "scalar",
+                  "received"
+                ],
+                [
+                  "lit",
+                  2
+                ]
+              ],
+              [
+                "lit",
+                3
+              ]
+            ]
+          },
+          "init_bytes": 115,
+          "runtime_bytes": 102,
+          "init_sha256": "7a386967718b084277e4a249309a2c6861380346a91c981bcbbcf3ff5bd520f0",
+          "runtime_sha256": "170b1543021521584e1eaa5bf721f1b2987e57fa81a2da4807c47500e462821c",
+          "deploy_value": 54856,
+          "deploy": 75291,
+          "gas": {
+            "initial.proceeds": 23260,
+            "initial.accrued": 23270,
+            "zero": 23529,
+            "first": 43441,
+            "again": 26361,
+            "fraction": 23441,
+            "carry": 26341,
+            "middle.proceeds": 23260,
+            "middle.accrued": 23270,
+            "overflow": 23813,
+            "overCap": 23453,
+            "last": 26353,
+            "excess": 23441,
+            "final.proceeds": 23280,
+            "final.accrued": 23290,
+            "distribute.short": 21258,
+            "distribute.value": 21281,
+            "distribute.unknown": 21281,
+            "proceeds.short": 21137,
+            "proceeds.value": 21153,
+            "proceeds.unknown": 21153,
+            "accrued.short": 21137,
+            "accrued.value": 21153,
+            "accrued.unknown": 21153,
+            "empty": 21089
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 184,
+          "runtime_bytes": 160,
+          "init_sha256": "4eb4b22857056b5fb98cd46a83291fff479b218428154a206e81da07debf7c7d",
+          "runtime_sha256": "df76c06c4aa50feaa4d021a18c1cc44d1d740b24700730102a07ec0f0b7bf989",
+          "deploy_value": 55986,
+          "deploy": 88031,
+          "gas": {
+            "initial.proceeds": 23325,
+            "initial.accrued": 23365,
+            "zero": 23606,
+            "first": 43518,
+            "again": 26438,
+            "fraction": 23519,
+            "carry": 26418,
+            "middle.proceeds": 23325,
+            "middle.accrued": 23365,
+            "overflow": 23867,
+            "overCap": 23507,
+            "last": 26430,
+            "excess": 23495,
+            "final.proceeds": 23345,
+            "final.accrued": 23385,
+            "distribute.short": 21343,
+            "distribute.value": 21317,
+            "distribute.unknown": 21319,
+            "proceeds.short": 21095,
+            "proceeds.value": 21165,
+            "proceeds.unknown": 21191,
+            "accrued.short": 21095,
+            "accrued.value": 21208,
+            "accrued.unknown": 21191,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 258,
+          "runtime_bytes": 231,
+          "init_sha256": "f02291569b32e310ca84bec3085cec5ce2e2329e0d1145a1a6429fbdd993878c",
+          "runtime_sha256": "0f46a12506367bc96ee7000e0fc020e88faf452942404a2541a0fa3aeea84c30",
+          "deploy_value": 57165,
+          "deploy": 103419,
+          "gas": {
+            "initial.proceeds": 23472,
+            "initial.accrued": 23411,
+            "zero": 23681,
+            "first": 43593,
+            "again": 26513,
+            "fraction": 23582,
+            "carry": 26493,
+            "middle.proceeds": 23472,
+            "middle.accrued": 23411,
+            "overflow": 23926,
+            "overCap": 23566,
+            "last": 26505,
+            "excess": 23554,
+            "final.proceeds": 23492,
+            "final.accrued": 23431,
+            "distribute.short": 21367,
+            "distribute.value": 21235,
+            "distribute.unknown": 21337,
+            "proceeds.short": 21116,
+            "proceeds.value": 21107,
+            "proceeds.unknown": 21209,
+            "accrued.short": 21116,
+            "accrued.value": 21107,
+            "accrued.unknown": 21209,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/size/200",
+            "solar/size/10000",
+            "solar/size/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 116,
+          "runtime_bytes": 99,
+          "init_sha256": "fbc89aa53562ea7c02ef7e142cfdc4dab49e414282ba4d0a77ae2c187f93ba4f",
+          "runtime_sha256": "d838198f9f41f1c6062e115c9e22786f5280da814f813684fa7127b6b3769315",
+          "deploy_value": 54884,
+          "deploy": 74719,
+          "gas": {
+            "initial.proceeds": 23246,
+            "initial.accrued": 23292,
+            "zero": 23539,
+            "first": 43451,
+            "again": 26371,
+            "fraction": 23451,
+            "carry": 26351,
+            "middle.proceeds": 23246,
+            "middle.accrued": 23292,
+            "overflow": 23823,
+            "overCap": 23463,
+            "last": 26363,
+            "excess": 23451,
+            "final.proceeds": 23266,
+            "final.accrued": 23312,
+            "distribute.short": 21285,
+            "distribute.value": 21212,
+            "distribute.unknown": 21289,
+            "proceeds.short": 21145,
+            "proceeds.value": 21084,
+            "proceeds.unknown": 21161,
+            "accrued.short": 21145,
+            "accrued.value": 21084,
+            "accrued.unknown": 21161,
+            "empty": 21097
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/200",
+            "solar/gas/10000",
+            "solar/gas/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 118,
+          "runtime_bytes": 101,
+          "init_sha256": "704bacfc418430949174e35710c04d8c105443e776ca120c97dcdcbe6660cfdc",
+          "runtime_sha256": "5f87fc8a60ac22ce3d28e2ba9ddac6f07fcb91e276900b45671317dec757bf44",
+          "deploy_value": 54916,
+          "deploy": 75151,
+          "gas": {
+            "initial.proceeds": 23245,
+            "initial.accrued": 23280,
+            "zero": 23539,
+            "first": 43451,
+            "again": 26371,
+            "fraction": 23451,
+            "carry": 26351,
+            "middle.proceeds": 23245,
+            "middle.accrued": 23280,
+            "overflow": 23823,
+            "overCap": 23463,
+            "last": 26363,
+            "excess": 23451,
+            "final.proceeds": 23265,
+            "final.accrued": 23300,
+            "distribute.short": 21285,
+            "distribute.value": 21212,
+            "distribute.unknown": 21289,
+            "proceeds.short": 21145,
+            "proceeds.value": 21084,
+            "proceeds.unknown": 21161,
+            "accrued.short": 21145,
+            "accrued.value": 21084,
+            "accrued.unknown": 21161,
+            "empty": 21097
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 275,
+          "runtime_bytes": 250,
+          "init_sha256": "2f794b835d6c5c6abbb1ea3d761a39dba1776a6f2e37e9ca4fc57e7bfcca240c",
+          "runtime_sha256": "6c3a027737803c894a72562999d4d07bccea4e42222bd529c3f5ba2cf834898c",
+          "deploy_value": 57436,
+          "deploy": 107499,
+          "gas": {
+            "initial.proceeds": 23322,
+            "initial.accrued": 23362,
+            "zero": 23603,
+            "first": 43515,
+            "again": 26435,
+            "fraction": 23516,
+            "carry": 26415,
+            "middle.proceeds": 23322,
+            "middle.accrued": 23362,
+            "overflow": 23864,
+            "overCap": 23504,
+            "last": 26427,
+            "excess": 23492,
+            "final.proceeds": 23342,
+            "final.accrued": 23382,
+            "distribute.short": 21340,
+            "distribute.value": 21317,
+            "distribute.unknown": 21319,
+            "proceeds.short": 21095,
+            "proceeds.value": 21165,
+            "proceeds.unknown": 21191,
+            "accrued.short": 21095,
+            "accrued.value": 21208,
+            "accrued.unknown": 21191,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 306,
+          "runtime_bytes": 278,
+          "init_sha256": "4993f7abd64f5857e511a901f46e543c9308c7a92753e1fcd3d4fc7c6f6f7c59",
+          "runtime_sha256": "795fad73b58dca9e7ec6191118149f1301c8919076958f232951b994fbe9e089",
+          "deploy_value": 57335,
+          "deploy": 112995,
+          "gas": {
+            "initial.proceeds": 23472,
+            "initial.accrued": 23411,
+            "zero": 23681,
+            "first": 43593,
+            "again": 26513,
+            "fraction": 23582,
+            "carry": 26493,
+            "middle.proceeds": 23472,
+            "middle.accrued": 23411,
+            "overflow": 23926,
+            "overCap": 23566,
+            "last": 26505,
+            "excess": 23554,
+            "final.proceeds": 23492,
+            "final.accrued": 23431,
+            "distribute.short": 21367,
+            "distribute.value": 21235,
+            "distribute.unknown": 21337,
+            "proceeds.short": 21116,
+            "proceeds.value": 21107,
+            "proceeds.unknown": 21209,
+            "accrued.short": 21116,
+            "accrued.value": 21107,
+            "accrued.unknown": 21209,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "derived",
+          "slots": {
+            "n": 0
+          },
+          "derived": {},
+          "init_bytes": 136,
+          "runtime_bytes": 114,
+          "init_sha256": "3527f60dcb8925a9cfce673c05bdd13f544ebafd8f082e8f949b07ec5d7b52be",
+          "runtime_sha256": "fbf6c76ac642a318554eff79c900505b31992fb2c83fde754505fa837de7579c",
+          "deploy_value": 55182,
+          "deploy": 78070,
+          "gas": {
+            "initial.proceeds": 23267,
+            "initial.accrued": 23280,
+            "zero": 23533,
+            "first": 43445,
+            "again": 26365,
+            "fraction": 23440,
+            "carry": 26345,
+            "middle.proceeds": 23267,
+            "middle.accrued": 23280,
+            "overflow": 23785,
+            "overCap": 23425,
+            "last": 26357,
+            "excess": 23413,
+            "final.proceeds": 23287,
+            "final.accrued": 23300,
+            "distribute.short": 21263,
+            "distribute.value": 21223,
+            "distribute.unknown": 21289,
+            "proceeds.short": 21145,
+            "proceeds.value": 21095,
+            "proceeds.unknown": 21161,
+            "accrued.short": 21145,
+            "accrued.value": 21095,
+            "accrued.unknown": 21161,
+            "empty": 21097
+          }
+        }
+      ]
+    },
+    "Rate": {
+      "sources": {
+        "Rate.fem": "41463a7a71521fdd4e56c5d75b75a870ed5bba5cdaf9395b83e23a7af5e84314",
+        "stored/Rate.sol": "2ca6b0d7316f65ff845f3670d50e58c3258f5ff817d0be685f300a99134f8db1",
+        "stored/Rate.lithe": "1889c95c23d7f779f98ddf4e33865b403c03bfe566624cf877b023919bea7507",
+        "derived/Rate.sol": "b83563645409067659454f8a643eed7972a5a97b954f9acfd351e3455d7012b3",
+        "derived/Rate.lithe": "b5ecf51101b3096bfca979fb26f430d22cdd5f2b138039a6e907950386e72673",
+        "packed/Rate.sol": "7b68a9a98b331385f67ee860ec14927153d1a9a70aa450a5d84f30b075956773",
+        "packed/Rate.lithe": "04ce2d411c5e6982c79e3b5888515f769f793f734f0a9c44e70fb8413e188201",
+        "biased/Rate.sol": "c0bec5534264e2c70b1f79f20212d1dd54111558c8e391d7d0dd1b55eec3bc65",
+        "biased/Rate.lithe": "6ffbddc1441ec49bf91ee8d9daec221a6bed2ee3c8df4d5405e9bc5d1f491a16"
+      },
+      "selectors": {
+        "add(uint256,uint256)": "771602f7",
+        "price()": "a035b1fe"
+      },
+      "initial": {
+        "budget": 0,
+        "units": 1,
+        "rate": 0
+      },
+      "cases": {
+        "initial.price": {
+          "input": "0xa035b1fe",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "static": "return",
+          "state": {
+            "budget": 0,
+            "units": 1,
+            "rate": 0
+          }
+        },
+        "zero": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "budget": 0,
+            "units": 1,
+            "rate": 0
+          }
+        },
+        "first": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000890000000000000000000000000000000000000000000000000000000000000002",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "budget": 137,
+            "units": 3,
+            "rate": 45
+          }
+        },
+        "again": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000001590000000000000000000000000000000000000000000000000000000000000000ab00",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "budget": 482,
+            "units": 3,
+            "rate": 160
+          }
+        },
+        "incrementUnits": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "budget": 482,
+            "units": 4,
+            "rate": 120
+          }
+        },
+        "unitsOverflow": {
+          "input": "0x771602f70000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 482,
+            "units": 4,
+            "rate": 120
+          }
+        },
+        "bothOverflow": {
+          "input": "0x771602f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 482,
+            "units": 4,
+            "rate": 120
+          }
+        },
+        "middle.price": {
+          "input": "0xa035b1fe",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000078",
+          "static": "return",
+          "state": {
+            "budget": 482,
+            "units": 4,
+            "rate": 120
+          }
+        },
+        "overflow": {
+          "input": "0x771602f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 482,
+            "units": 4,
+            "rate": 120
+          }
+        },
+        "overCap": {
+          "input": "0x771602f7000000000000000000000000000000000000fffffffffffffffffffffffffe1e0000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 482,
+            "units": 4,
+            "rate": 120
+          }
+        },
+        "nearCap": {
+          "input": "0x771602f7000000000000000000000000000000000000fffffffffffffffffffffffffe1d000000000000000000000000000000000000fffffffffffffffffffffffffffa",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220094,
+            "rate": 1
+          }
+        },
+        "last": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+          "value": 0,
+          "status": true,
+          "output": "0x",
+          "static": "staticViolation",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "excessUnits": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "excess": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "final.price": {
+          "input": "0xa035b1fe00ff",
+          "value": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "static": "return",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "add.short": {
+          "input": "0x771602f7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "add.value": {
+          "input": "0x771602f700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "add.unknown": {
+          "input": "0x771602f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "price.short": {
+          "input": "0xa035b1",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "price.value": {
+          "input": "0xa035b1fe",
+          "value": 1,
+          "status": false,
+          "output": "0x",
+          "static": null,
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "price.unknown": {
+          "input": "0xa035b1ff",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        },
+        "empty": {
+          "input": "0x",
+          "value": 0,
+          "status": false,
+          "output": "0x",
+          "static": "revert",
+          "state": {
+            "budget": 5192296858534827628530496329220095,
+            "units": 5192296858534827628530496329220095,
+            "rate": 1
+          }
+        }
+      },
+      "winner": "auto/default",
+      "measurements": [
+        {
+          "labels": [
+            "auto/default"
+          ],
+          "layout": "generated",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {
+            "rate": [
+              "div",
+              [
+                "scalar",
+                "budget"
+              ],
+              [
+                "scalar",
+                "units"
+              ]
+            ]
+          },
+          "init_bytes": 119,
+          "runtime_bytes": 101,
+          "init_sha256": "57466be99e633d88ffb088b35cade4713f5230e8105cf03c97f18fa7b1bc1f20",
+          "runtime_sha256": "d1ae476d58e6afe442e4a600088efb13c43c6d96c8b32d96d13a6a38e6246214",
+          "deploy_value": 54932,
+          "deploy": 97273,
+          "gas": {
+            "initial.price": 25348,
+            "zero": 25875,
+            "first": 48599,
+            "again": 28719,
+            "incrementUnits": 28687,
+            "unitsOverflow": 26059,
+            "bothOverflow": 24297,
+            "middle.price": 25348,
+            "overflow": 23913,
+            "overCap": 23697,
+            "nearCap": 31811,
+            "last": 28687,
+            "excessUnits": 25675,
+            "excess": 23541,
+            "final.price": 25368,
+            "add.short": 21386,
+            "add.value": 21387,
+            "add.unknown": 21387,
+            "price.short": 21115,
+            "price.value": 21131,
+            "price.unknown": 21131,
+            "empty": 21067
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 203,
+          "runtime_bytes": 175,
+          "init_sha256": "cd48127e0fc205b66a913dde83deca4e2aca39fa2c5aa6d62725b6468ec4a717",
+          "runtime_sha256": "d25b28249c534e489d90050b3293ea573047eac9528523b39d0abccb8d58a712",
+          "deploy_value": 56292,
+          "deploy": 113449,
+          "gas": {
+            "initial.price": 23328,
+            "zero": 28195,
+            "first": 70819,
+            "again": 33839,
+            "incrementUnits": 33807,
+            "unitsOverflow": 26147,
+            "bothOverflow": 24370,
+            "middle.price": 23328,
+            "overflow": 23986,
+            "overCap": 23770,
+            "nearCap": 36931,
+            "last": 31007,
+            "excessUnits": 25763,
+            "excess": 23614,
+            "final.price": 23348,
+            "add.short": 21441,
+            "add.value": 21415,
+            "add.unknown": 21417,
+            "price.short": 21092,
+            "price.value": 21178,
+            "price.unknown": 21161,
+            "empty": 21044
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 248,
+          "runtime_bytes": 218,
+          "init_sha256": "4768d9aab8db1357532ada7020677540ed62c05d60c14bde72e9f9f1d8bde438",
+          "runtime_sha256": "af5a4f225d6fbc2dadba33578381b5184ee20aede1c80f0181cc22d78b97936b",
+          "deploy_value": 79121,
+          "deploy": 122769,
+          "gas": {
+            "initial.price": 23331,
+            "zero": 28295,
+            "first": 70919,
+            "again": 33939,
+            "incrementUnits": 33907,
+            "unitsOverflow": 26228,
+            "bothOverflow": 24450,
+            "middle.price": 23331,
+            "overflow": 24066,
+            "overCap": 23850,
+            "nearCap": 37031,
+            "last": 31107,
+            "excessUnits": 25844,
+            "excess": 23694,
+            "final.price": 23351,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/gas/200",
+            "solar/gas/10000",
+            "solar/gas/1000000"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 143,
+          "runtime_bytes": 122,
+          "init_sha256": "5074f87751993eee1d3381ddcd732c8347e790378e84fa5c7998d89d40ce16fc",
+          "runtime_sha256": "acf87ecf8709aa5bbbe260f578c947a664a8029c882d9f7749d8930af44bbb7c",
+          "deploy_value": 55318,
+          "deploy": 101859,
+          "gas": {
+            "initial.price": 23251,
+            "zero": 28127,
+            "first": 70751,
+            "again": 33771,
+            "incrementUnits": 33739,
+            "unitsOverflow": 26075,
+            "bothOverflow": 24310,
+            "middle.price": 23251,
+            "overflow": 23926,
+            "overCap": 23710,
+            "nearCap": 36863,
+            "last": 30939,
+            "excessUnits": 25691,
+            "excess": 23554,
+            "final.price": 23271,
+            "add.short": 21391,
+            "add.value": 21340,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21084,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solar/size/1",
+            "solar/size/200",
+            "solar/size/10000",
+            "solar/size/1000000"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 146,
+          "runtime_bytes": 125,
+          "init_sha256": "57b5e8da58b15190676e756425050695e737745e9e13035cbfe07b138a4ba92f",
+          "runtime_sha256": "e0eb86b2373336f16c1fef03c1df93f5d53788839dfc6cb751fb9ef603a36ee1",
+          "deploy_value": 55366,
+          "deploy": 102507,
+          "gas": {
+            "initial.price": 23251,
+            "zero": 28132,
+            "first": 70756,
+            "again": 33776,
+            "incrementUnits": 33744,
+            "unitsOverflow": 26080,
+            "bothOverflow": 24307,
+            "middle.price": 23251,
+            "overflow": 23923,
+            "overCap": 23707,
+            "nearCap": 36868,
+            "last": 30944,
+            "excessUnits": 25696,
+            "excess": 23551,
+            "final.price": 23271,
+            "add.short": 21391,
+            "add.value": 21340,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21084,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/200"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 202,
+          "runtime_bytes": 174,
+          "init_sha256": "e90184c81bd7cd1d8278fe3cf62d873300568f98b602ccb9b179ca1b2d344966",
+          "runtime_sha256": "55cc1fc60270f8afc0e390550a252ddfcfb3ef1466120fae06d27e65f148ca1d",
+          "deploy_value": 56276,
+          "deploy": 113233,
+          "gas": {
+            "initial.price": 23328,
+            "zero": 28192,
+            "first": 70816,
+            "again": 33836,
+            "incrementUnits": 33804,
+            "unitsOverflow": 26144,
+            "bothOverflow": 24370,
+            "middle.price": 23328,
+            "overflow": 23986,
+            "overCap": 23770,
+            "nearCap": 36928,
+            "last": 31004,
+            "excessUnits": 25760,
+            "excess": 23614,
+            "final.price": 23348,
+            "add.short": 21441,
+            "add.value": 21415,
+            "add.unknown": 21417,
+            "price.short": 21092,
+            "price.value": 21178,
+            "price.unknown": 21161,
+            "empty": 21044
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 313,
+          "runtime_bytes": 283,
+          "init_sha256": "fbd7e7c0490bb883976bf8fcc70f7d79f9ca6acfc96111dec804bf7c265df8a1",
+          "runtime_sha256": "e19198db49a32fc0d20a87f96a4d6390a60c47fb809fb90c18f1557941202e42",
+          "deploy_value": 57590,
+          "deploy": 136365,
+          "gas": {
+            "initial.price": 23325,
+            "zero": 28165,
+            "first": 70789,
+            "again": 33809,
+            "incrementUnits": 33777,
+            "unitsOverflow": 26117,
+            "bothOverflow": 24355,
+            "middle.price": 23325,
+            "overflow": 23971,
+            "overCap": 23755,
+            "nearCap": 36901,
+            "last": 30977,
+            "excessUnits": 25733,
+            "excess": 23599,
+            "final.price": 23345,
+            "add.short": 21438,
+            "add.value": 21415,
+            "add.unknown": 21417,
+            "price.short": 21092,
+            "price.value": 21178,
+            "price.unknown": 21161,
+            "empty": 21044
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 303,
+          "runtime_bytes": 271,
+          "init_sha256": "f9f2805bfa3ec15b6d70893a82bd5563612dd7b71b9afce7a02faa30e18ebfc0",
+          "runtime_sha256": "aa7b6122255f4fae72f76d757656849d8953ed608d355f3cc26188ee033480f0",
+          "deploy_value": 79489,
+          "deploy": 133749,
+          "gas": {
+            "initial.price": 23331,
+            "zero": 28271,
+            "first": 70895,
+            "again": 33915,
+            "incrementUnits": 33883,
+            "unitsOverflow": 26204,
+            "bothOverflow": 24438,
+            "middle.price": 23331,
+            "overflow": 24054,
+            "overCap": 23838,
+            "nearCap": 37007,
+            "last": 31083,
+            "excessUnits": 25820,
+            "excess": 23682,
+            "final.price": 23351,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "stored",
+          "slots": {
+            "budget": 0,
+            "units": 1,
+            "rate": 2
+          },
+          "derived": {},
+          "init_bytes": 151,
+          "runtime_bytes": 125,
+          "init_sha256": "7320a7bc3d9cfc84b8cb63dc97795fceb7ce6adc084005bbb86578c9f8b95b46",
+          "runtime_sha256": "5df0a65a2063618744fe37be40fb26a99c59669cb682ac081cd9f5841389e82c",
+          "deploy_value": 55422,
+          "deploy": 102616,
+          "gas": {
+            "initial.price": 23251,
+            "zero": 28140,
+            "first": 70764,
+            "again": 33784,
+            "incrementUnits": 33752,
+            "unitsOverflow": 26075,
+            "bothOverflow": 24305,
+            "middle.price": 23251,
+            "overflow": 23921,
+            "overCap": 23705,
+            "nearCap": 36876,
+            "last": 30952,
+            "excessUnits": 25691,
+            "excess": 23549,
+            "final.price": 23271,
+            "add.short": 21391,
+            "add.value": 21351,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21095,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 198,
+          "runtime_bytes": 170,
+          "init_sha256": "1ccced0d1963dc5fa4c3fd5f973388426b956f892a4613c560d1240e9164bc5c",
+          "runtime_sha256": "95e4441f1e330ca5cb324ac68ac9dea6f2ff485819fb618c44a68c82dcd1cbab",
+          "deploy_value": 56212,
+          "deploy": 112369,
+          "gas": {
+            "initial.price": 25454,
+            "zero": 25962,
+            "first": 48686,
+            "again": 28806,
+            "incrementUnits": 28774,
+            "unitsOverflow": 26153,
+            "bothOverflow": 24376,
+            "middle.price": 25454,
+            "overflow": 23992,
+            "overCap": 23776,
+            "nearCap": 31898,
+            "last": 28774,
+            "excessUnits": 25769,
+            "excess": 23620,
+            "final.price": 25474,
+            "add.short": 21444,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 254,
+          "runtime_bytes": 223,
+          "init_sha256": "66e5b28114676bd258305ad5b5427dc38d38712324f0933d2763628840af1d37",
+          "runtime_sha256": "547ac9ac157aa95892aebf80f41d1f655d25a5382370a2141c5fb39e977a00ad",
+          "deploy_value": 79205,
+          "deploy": 123853,
+          "gas": {
+            "initial.price": 25489,
+            "zero": 26052,
+            "first": 48776,
+            "again": 28896,
+            "incrementUnits": 28864,
+            "unitsOverflow": 26228,
+            "bothOverflow": 24450,
+            "middle.price": 25489,
+            "overflow": 24066,
+            "overCap": 23850,
+            "nearCap": 31988,
+            "last": 28864,
+            "excessUnits": 25844,
+            "excess": 23694,
+            "final.price": 25509,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/gas/200",
+            "solar/gas/10000",
+            "solar/gas/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 141,
+          "runtime_bytes": 120,
+          "init_sha256": "f8374817bbc6ecb7af47111bf6170190d87147c798ccd4ce8a8bee5ad65998ed",
+          "runtime_sha256": "00610c0927486e25e4530e1a3fd2d4446db9c055a2b49d7a3f6f6f5d6c3bb066",
+          "deploy_value": 55286,
+          "deploy": 101427,
+          "gas": {
+            "initial.price": 25380,
+            "zero": 25894,
+            "first": 48618,
+            "again": 28738,
+            "incrementUnits": 28706,
+            "unitsOverflow": 26075,
+            "bothOverflow": 24310,
+            "middle.price": 25380,
+            "overflow": 23926,
+            "overCap": 23710,
+            "nearCap": 31830,
+            "last": 28706,
+            "excessUnits": 25691,
+            "excess": 23554,
+            "final.price": 25400,
+            "add.short": 21391,
+            "add.value": 21340,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21084,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solar/size/1",
+            "solar/size/200",
+            "solar/size/10000",
+            "solar/size/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 144,
+          "runtime_bytes": 123,
+          "init_sha256": "e9d592a3dd836a4490fc42a5f03fcb3b21c8816026e1fd19d7f64ae02cde9913",
+          "runtime_sha256": "7f06bba093f71bc58cd093affc5fc65c5ebfb3775107b76f16f7dd8d79a19635",
+          "deploy_value": 55334,
+          "deploy": 102075,
+          "gas": {
+            "initial.price": 25380,
+            "zero": 25899,
+            "first": 48623,
+            "again": 28743,
+            "incrementUnits": 28711,
+            "unitsOverflow": 26080,
+            "bothOverflow": 24307,
+            "middle.price": 25380,
+            "overflow": 23923,
+            "overCap": 23707,
+            "nearCap": 31835,
+            "last": 28711,
+            "excessUnits": 25696,
+            "excess": 23551,
+            "final.price": 25400,
+            "add.short": 21391,
+            "add.value": 21340,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21084,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/200"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 197,
+          "runtime_bytes": 169,
+          "init_sha256": "ce67946f05a1ea99b74ccff1337fc3f38c2578f9e4a42b90df9bfdebe4bc1e77",
+          "runtime_sha256": "891d886f96255c8bc7abcf29755aecd30d8d0d898bfaff25b7c1515979995f8f",
+          "deploy_value": 56196,
+          "deploy": 112153,
+          "gas": {
+            "initial.price": 25454,
+            "zero": 25959,
+            "first": 48683,
+            "again": 28803,
+            "incrementUnits": 28771,
+            "unitsOverflow": 26150,
+            "bothOverflow": 24376,
+            "middle.price": 25454,
+            "overflow": 23992,
+            "overCap": 23776,
+            "nearCap": 31895,
+            "last": 28771,
+            "excessUnits": 25766,
+            "excess": 23620,
+            "final.price": 25474,
+            "add.short": 21444,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 308,
+          "runtime_bytes": 278,
+          "init_sha256": "a498a75e870c76515b590ba5df231507448cb4ebf556485e3ecfa81c086b9dcf",
+          "runtime_sha256": "5bb4f1c42c983faab0fecbba78e0ad942e34b64bd9f121486e99b2b1185d770b",
+          "deploy_value": 57510,
+          "deploy": 135285,
+          "gas": {
+            "initial.price": 25451,
+            "zero": 25932,
+            "first": 48656,
+            "again": 28776,
+            "incrementUnits": 28744,
+            "unitsOverflow": 26123,
+            "bothOverflow": 24361,
+            "middle.price": 25451,
+            "overflow": 23977,
+            "overCap": 23761,
+            "nearCap": 31868,
+            "last": 28744,
+            "excessUnits": 25739,
+            "excess": 23605,
+            "final.price": 25471,
+            "add.short": 21441,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 310,
+          "runtime_bytes": 278,
+          "init_sha256": "cec1e6976bb358ede81591b4135e378ef038973f76d984646a9898f2734381c2",
+          "runtime_sha256": "ae0c9ee865c7fce463322794c08b2fe9b8bf63c484860d27629a685310545d29",
+          "deploy_value": 79577,
+          "deploy": 135237,
+          "gas": {
+            "initial.price": 25489,
+            "zero": 26028,
+            "first": 48752,
+            "again": 28872,
+            "incrementUnits": 28840,
+            "unitsOverflow": 26204,
+            "bothOverflow": 24438,
+            "middle.price": 25489,
+            "overflow": 24054,
+            "overCap": 23838,
+            "nearCap": 31964,
+            "last": 28840,
+            "excessUnits": 25820,
+            "excess": 23682,
+            "final.price": 25509,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "derived",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {},
+          "init_bytes": 145,
+          "runtime_bytes": 119,
+          "init_sha256": "f0b295b4098b14075c4c146c3d68a28e4604a2472ac5af28779a93d90afc4e4c",
+          "runtime_sha256": "cf7e41d58f6cabbc263d4d6de57d97f828943431ba63b2e0fc921a8455abdced",
+          "deploy_value": 55326,
+          "deploy": 101320,
+          "gas": {
+            "initial.price": 25376,
+            "zero": 25899,
+            "first": 48623,
+            "again": 28743,
+            "incrementUnits": 28711,
+            "unitsOverflow": 26075,
+            "bothOverflow": 24305,
+            "middle.price": 25376,
+            "overflow": 23921,
+            "overCap": 23705,
+            "nearCap": 31835,
+            "last": 28711,
+            "excessUnits": 25691,
+            "excess": 23549,
+            "final.price": 25396,
+            "add.short": 21391,
+            "add.value": 21351,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21095,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 210,
+          "runtime_bytes": 179,
+          "init_sha256": "ff17020015b48917b342b60a15b0dc5cc99fbf190a74f2e57844d069df207242",
+          "runtime_sha256": "bcc3552443f4496e039da254ae12d69d324bb77948248928b02c675b4b0a9546",
+          "deploy_value": 56404,
+          "deploy": 114366,
+          "gas": {
+            "initial.price": 23378,
+            "zero": 23768,
+            "first": 26592,
+            "again": 26612,
+            "incrementUnits": 26580,
+            "unitsOverflow": 24056,
+            "bothOverflow": 24379,
+            "middle.price": 23378,
+            "overflow": 23995,
+            "overCap": 23779,
+            "nearCap": 26904,
+            "last": 26580,
+            "excessUnits": 23672,
+            "excess": 23623,
+            "final.price": 23398,
+            "add.short": 21444,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 309,
+          "runtime_bytes": 274,
+          "init_sha256": "45f2da649b003be6103256b85705bd6f051ee9236165f3db98d2f85f1b085c4f",
+          "runtime_sha256": "43bd0db7aee0c2fa2425eebac6875eb98aa64f096446a2c71e56ec1fc220f554",
+          "deploy_value": 79902,
+          "deploy": 134762,
+          "gas": {
+            "initial.price": 23515,
+            "zero": 24107,
+            "first": 26931,
+            "again": 26951,
+            "incrementUnits": 26919,
+            "unitsOverflow": 24255,
+            "bothOverflow": 24472,
+            "middle.price": 23515,
+            "overflow": 24088,
+            "overCap": 23872,
+            "nearCap": 27243,
+            "last": 26919,
+            "excessUnits": 23871,
+            "excess": 23716,
+            "final.price": 23535,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/gas/200",
+            "solar/size/200",
+            "solar/gas/10000",
+            "solar/size/10000",
+            "solar/gas/1000000",
+            "solar/size/1000000"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 153,
+          "runtime_bytes": 129,
+          "init_sha256": "b471038c149830f8606f33d3905f2b4029632a12f22bee6bec60ee4a9997b018",
+          "runtime_sha256": "0d08e0d54089a2090f29c0b8a0343a11b2ba8f0d845300a4be657d2ade0117d1",
+          "deploy_value": 55478,
+          "deploy": 103430,
+          "gas": {
+            "initial.price": 23303,
+            "zero": 23699,
+            "first": 26523,
+            "again": 26543,
+            "incrementUnits": 26511,
+            "unitsOverflow": 23977,
+            "bothOverflow": 24349,
+            "middle.price": 23303,
+            "overflow": 23965,
+            "overCap": 23749,
+            "nearCap": 26835,
+            "last": 26511,
+            "excessUnits": 23593,
+            "excess": 23593,
+            "final.price": 23323,
+            "add.short": 21391,
+            "add.value": 21340,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21084,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/200"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 210,
+          "runtime_bytes": 179,
+          "init_sha256": "6929422fddab89359913ad67cbb1149ff2ed045ebbe944efef44fc8c5dd5eacf",
+          "runtime_sha256": "249e2fb7feba1059569bf163b9ea4040daa52d3035a1a9cbb2b091929f39b5a0",
+          "deploy_value": 56404,
+          "deploy": 114366,
+          "gas": {
+            "initial.price": 23378,
+            "zero": 23765,
+            "first": 26589,
+            "again": 26609,
+            "incrementUnits": 26577,
+            "unitsOverflow": 24053,
+            "bothOverflow": 24379,
+            "middle.price": 23378,
+            "overflow": 23995,
+            "overCap": 23779,
+            "nearCap": 26901,
+            "last": 26577,
+            "excessUnits": 23669,
+            "excess": 23623,
+            "final.price": 23398,
+            "add.short": 21444,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 328,
+          "runtime_bytes": 295,
+          "init_sha256": "e8b02ac70fecaedcb3dc74df21517af7110d0c009aee8645c1ff851786c95569",
+          "runtime_sha256": "92350da093dd6d6f2ef4e6c5473950c4916b4a61940c16aa417cf720fc077ff1",
+          "deploy_value": 57832,
+          "deploy": 139018,
+          "gas": {
+            "initial.price": 23363,
+            "zero": 23738,
+            "first": 26562,
+            "again": 26582,
+            "incrementUnits": 26550,
+            "unitsOverflow": 24026,
+            "bothOverflow": 24364,
+            "middle.price": 23363,
+            "overflow": 23980,
+            "overCap": 23764,
+            "nearCap": 26874,
+            "last": 26550,
+            "excessUnits": 23642,
+            "excess": 23608,
+            "final.price": 23383,
+            "add.short": 21441,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 362,
+          "runtime_bytes": 327,
+          "init_sha256": "7de8b9c42b7a6119510a7d1cd2490fb8767c15f6f49d405898354ff99576474c",
+          "runtime_sha256": "0a604d35fcbae827f513fd7512fcfcb2ef53f0cf05dfb141237e4bac898e021c",
+          "deploy_value": 80442,
+          "deploy": 145914,
+          "gas": {
+            "initial.price": 23503,
+            "zero": 24071,
+            "first": 26895,
+            "again": 26915,
+            "incrementUnits": 26883,
+            "unitsOverflow": 24219,
+            "bothOverflow": 24448,
+            "middle.price": 23503,
+            "overflow": 24064,
+            "overCap": 23848,
+            "nearCap": 27207,
+            "last": 26883,
+            "excessUnits": 23835,
+            "excess": 23692,
+            "final.price": 23523,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "packed",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 162,
+          "runtime_bytes": 133,
+          "init_sha256": "c9b43be6d2d58c5c7623478b4779bb1a9b32616676dc5f1e2aab113c212e7efd",
+          "runtime_sha256": "999a4c64c1260dd983f0f5a4e25f623adc9e3d51896ca84dc29191cc5eb71fe7",
+          "deploy_value": 55600,
+          "deploy": 104405,
+          "gas": {
+            "initial.price": 23299,
+            "zero": 23716,
+            "first": 26540,
+            "again": 26560,
+            "incrementUnits": 26528,
+            "unitsOverflow": 23992,
+            "bothOverflow": 24319,
+            "middle.price": 23299,
+            "overflow": 23935,
+            "overCap": 23719,
+            "nearCap": 26852,
+            "last": 26528,
+            "excessUnits": 23608,
+            "excess": 23563,
+            "final.price": 23319,
+            "add.short": 21391,
+            "add.value": 21351,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21095,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/1"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 212,
+          "runtime_bytes": 185,
+          "init_sha256": "8f43c9684873f9b77055c31e0398da3227b2ce3a46fd4810dae2f64a462d127a",
+          "runtime_sha256": "05dd5a800d1b593a37d74d9879f7e9b20185cb80adf6c13995a4d4d13c7538d7",
+          "deploy_value": 56436,
+          "deploy": 95692,
+          "gas": {
+            "initial.price": 23384,
+            "zero": 23776,
+            "first": 43700,
+            "again": 26620,
+            "incrementUnits": 26588,
+            "unitsOverflow": 24064,
+            "bothOverflow": 24379,
+            "middle.price": 23384,
+            "overflow": 23995,
+            "overCap": 23779,
+            "nearCap": 26912,
+            "last": 26588,
+            "excessUnits": 23680,
+            "excess": 23623,
+            "final.price": 23404,
+            "add.short": 21444,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 314,
+          "runtime_bytes": 283,
+          "init_sha256": "e2be81d6c4ecbfda05e3405e5b634a39f8707133d3ebebadf6da271d82df51f9",
+          "runtime_sha256": "229d30731350f34d391f5d8f03fb22c62b0e56e2ca24c2127b2a8e8e95922203",
+          "deploy_value": 60087,
+          "deploy": 116747,
+          "gas": {
+            "initial.price": 23521,
+            "zero": 24120,
+            "first": 44044,
+            "again": 26964,
+            "incrementUnits": 26932,
+            "unitsOverflow": 24268,
+            "bothOverflow": 24472,
+            "middle.price": 23521,
+            "overflow": 24088,
+            "overCap": 23872,
+            "nearCap": 27256,
+            "last": 26932,
+            "excessUnits": 23884,
+            "excess": 23716,
+            "final.price": 23541,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/gas/200",
+            "solar/size/200",
+            "solar/gas/10000",
+            "solar/size/10000",
+            "solar/gas/1000000",
+            "solar/size/1000000"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 131,
+          "runtime_bytes": 111,
+          "init_sha256": "1a0d70a81ce2766afcad252d1c50390f2940618d1a506051029f560096514663",
+          "runtime_sha256": "92a29dd2212454ca9131ae94aac69eaa3e7aa68354c29b8ec053230b043e514f",
+          "deploy_value": 55126,
+          "deploy": 79565,
+          "gas": {
+            "initial.price": 23285,
+            "zero": 23705,
+            "first": 43629,
+            "again": 26549,
+            "incrementUnits": 26517,
+            "unitsOverflow": 23983,
+            "bothOverflow": 24355,
+            "middle.price": 23285,
+            "overflow": 23971,
+            "overCap": 23755,
+            "nearCap": 26841,
+            "last": 26517,
+            "excessUnits": 23599,
+            "excess": 23599,
+            "final.price": 23305,
+            "add.short": 21391,
+            "add.value": 21340,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21084,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/200"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 212,
+          "runtime_bytes": 185,
+          "init_sha256": "14c72395aad2b711609ce66d580059fafc719b2124c24bce1b74c2def864c39d",
+          "runtime_sha256": "6b257ee1ecd642ffe2d0886a86dd2c63dee25e7130acfa8c355f10f2fdeb4f72",
+          "deploy_value": 56436,
+          "deploy": 95692,
+          "gas": {
+            "initial.price": 23384,
+            "zero": 23773,
+            "first": 43697,
+            "again": 26617,
+            "incrementUnits": 26585,
+            "unitsOverflow": 24061,
+            "bothOverflow": 24379,
+            "middle.price": 23384,
+            "overflow": 23995,
+            "overCap": 23779,
+            "nearCap": 26909,
+            "last": 26585,
+            "excessUnits": 23677,
+            "excess": 23623,
+            "final.price": 23404,
+            "add.short": 21444,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 361,
+          "runtime_bytes": 332,
+          "init_sha256": "bccafcd24e5c73744b638b6b84d2521a5b34700e9d62262b6a645a0b7f5c26b3",
+          "runtime_sha256": "c5b64593e25f7718359f763e3d5f9b45fbfcd1ed2bf5ffae1f98d05aec86f125",
+          "deploy_value": 58362,
+          "deploy": 127048,
+          "gas": {
+            "initial.price": 23369,
+            "zero": 23744,
+            "first": 43668,
+            "again": 26588,
+            "incrementUnits": 26556,
+            "unitsOverflow": 24032,
+            "bothOverflow": 24364,
+            "middle.price": 23369,
+            "overflow": 23980,
+            "overCap": 23764,
+            "nearCap": 26880,
+            "last": 26556,
+            "excessUnits": 23648,
+            "excess": 23608,
+            "final.price": 23389,
+            "add.short": 21441,
+            "add.value": 21418,
+            "add.unknown": 21420,
+            "price.short": 21095,
+            "price.value": 21181,
+            "price.unknown": 21164,
+            "empty": 21047
+          }
+        },
+        {
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 367,
+          "runtime_bytes": 336,
+          "init_sha256": "209109708648fe0e0616aab908f8d7d406f42e16783050fa2fba8f243c0c5c8f",
+          "runtime_sha256": "a717465c083241bff7a5851a4e599f5311554eb789c16fee2fb6a6fbac38c7c2",
+          "deploy_value": 60627,
+          "deploy": 127899,
+          "gas": {
+            "initial.price": 23509,
+            "zero": 24084,
+            "first": 44008,
+            "again": 26928,
+            "incrementUnits": 26896,
+            "unitsOverflow": 24232,
+            "bothOverflow": 24448,
+            "middle.price": 23509,
+            "overflow": 24064,
+            "overCap": 23848,
+            "nearCap": 27220,
+            "last": 26896,
+            "excessUnits": 23848,
+            "excess": 23692,
+            "final.price": 23529,
+            "add.short": 21475,
+            "add.value": 21363,
+            "add.unknown": 21443,
+            "price.short": 21116,
+            "price.value": 21107,
+            "price.unknown": 21187,
+            "empty": 21068
+          }
+        },
+        {
+          "labels": [
+            "lithe/prague"
+          ],
+          "layout": "biased",
+          "slots": {
+            "packed": 0
+          },
+          "derived": {},
+          "init_bytes": 161,
+          "runtime_bytes": 139,
+          "init_sha256": "845506a2a09f64eb199fd2c90f184cfbce0f6c798b41aca4ceb32558d0b8e53c",
+          "runtime_sha256": "9adf8ea68dc0e07309a301cad7af3b41478654b202ee5693c7fbda4a09043dfb",
+          "deploy_value": 55584,
+          "deploy": 83478,
+          "gas": {
+            "initial.price": 23305,
+            "zero": 23722,
+            "first": 43646,
+            "again": 26566,
+            "incrementUnits": 26534,
+            "unitsOverflow": 23998,
+            "bothOverflow": 24319,
+            "middle.price": 23305,
+            "overflow": 23935,
+            "overCap": 23719,
+            "nearCap": 26858,
+            "last": 26534,
+            "excessUnits": 23614,
+            "excess": 23563,
+            "final.price": 23325,
+            "add.short": 21391,
+            "add.value": 21351,
+            "add.unknown": 21395,
+            "price.short": 21123,
+            "price.value": 21095,
+            "price.unknown": 21139,
+            "empty": 21075
+          }
+        }
+      ]
+    }
+  }
+}
