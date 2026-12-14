@@ -1,0 +1,14 @@
+{
+  "runtime": "../backend/liquidity.runtime.hex",
+  "namespace": "FormalEVM.Liquidity.Change",
+  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["addStart",299,303,""],["addSlot",940,943,""],
+    ["active",944,954,"total"],["capacity",954,979,"total"],["provider",979,982,"total"],
+    ["addSender",983,988,"pool lp z total"],["addKey",988,989,"total"],
+    ["addLow",990,998,"xy total"],["addUnitsA",998,1001,"x divisor xy total"],["addMultiplyA",1001,1004,"n x divisor xy total"],["addFirst",1004,1009,"v divisor xy total"],["maxA",1009,1017,"a xy total"],["addHigh",1017,1022,"a xy total"],["addUnitsB",1022,1025,"y divisor a xy total"],["addMultiplyB",1025,1028,"n y divisor a xy total"],["addSecond",1028,1033,"v divisor a xy total"],["maxB",1033,1041,"b a xy total"],["addLock",1041,1044,"b a xy total"],
+    ["exitStart",319,323,""],["burn",1210,1219,""],["exitSender",1220,1225,"pool lp z"],
+    ["heldSlot",1225,1229,""],["held",1230,1238,"lp"],["exitSlot",1238,1240,"lp"],["exitKey",1241,1242,"total lp"],
+    ["exitLow",1243,1251,"xy total lp"],["exitUnitsA",1251,1254,"x divisor xy total lp"],["exitFirst",1254,1256,"n x divisor xy total lp"],["minA",1256,1264,"a xy total lp"],["exitHigh",1264,1269,"a xy total lp"],["exitUnitsB",1269,1272,"y divisor a xy total lp"],["exitSecond",1272,1274,"n y divisor a xy total lp"],["minB",1274,1287,"b a xy total lp"],["exitLock",1287,1290,"b a xy total lp"]
+  ]
+}
