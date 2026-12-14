@@ -28,7 +28,12 @@ def multiplied(plan, *, push0=False):
     return compact(plan, multiply=True, push0=push0)
 
 
-def compact(plan, *, multiply, push0):
+def sized(plan, *, push0=True):
+    """Skip the move chain on calls with less than one ABI argument word."""
+    return compact(plan, multiply=False, push0=push0, skip_moves=True)
+
+
+def compact(plan, *, multiply, push0, skip_moves=False):
     """Return (runtime, body PCs, reject PC) for the short-jump profile."""
     by_name = {m["name"]: m for m in plan["methods"]}
     order = plan.get("order", list(by_name))
@@ -36,7 +41,9 @@ def compact(plan, *, multiply, push0):
         raise ValueError("order must contain each method exactly once")
     reads = [by_name[k] for k in order if by_name[k]["op"] == "read"]
     moves = [by_name[k] for k in order if by_name[k]["op"] == "move"]
-    methods = reads + moves
+    if skip_moves and not reads:
+        raise ValueError("size router requires at least one read")
+    methods = moves + reads if skip_moves else reads + moves
     if not methods or len(methods) != len(plan["methods"]):
         raise ValueError("expected a nonempty list of reads and moves")
     if any(m["selector"] % 256 == 0 for m in reads):
@@ -87,8 +94,15 @@ def compact(plan, *, multiply, push0):
     buf.append(0x34)
     jump_if(fail)
     buf.extend(bytes.fromhex("5f3560e01c"))
+    read_pc = object()
+    if skip_moves:
+        buf.extend(bytes.fromhex("60243610"))
+        jump_if(read_pc)
     for i, m in enumerate(methods):
-        if i == len(reads):
+        if skip_moves and i == len(moves):
+            labels[read_pc] = len(buf)
+            buf.append(0x5b)
+        if not skip_moves and i == len(reads):
             if multiply:
                 buf.extend(bytes.fromhex("6023361102"))
             else:
@@ -117,7 +131,10 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--multiply", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--multiply", action="store_true")
+    mode.add_argument("--size", action="store_true")
+    parser.add_argument("--order", nargs="+", help="permutation of method names before grouping by arity")
     parser.add_argument("--kept", help="store this field only in a two-slot plan")
     parser.add_argument("--push0", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--candidate-only", action="store_true")
@@ -132,11 +149,14 @@ def main():
         if args.kept:
             plan["kept"] = args.kept
             plan["layout"] = {args.kept: 0}
-        plan["router"] = "multiplied" if args.multiply else "guarded"
+        plan["router"] = "sized" if args.size else "multiplied" if args.multiply else "guarded"
         methods = {m["name"]: m for m in plan["methods"]}
-        plan["order"] = sorted(plan.get("order", methods), key=lambda k: methods[k]["op"] != "read")
+        order = args.order or plan.get("order", methods)
+        if sorted(order) != sorted(methods):
+            parser.error("--order must contain each method exactly once")
+        plan["order"] = sorted(order, key=lambda k: methods[k]["op"] != "read", reverse=args.size)
         (p/"plan.json").write_text(json.dumps(plan))
-        mode = multiplied if args.multiply else guarded
+        mode = sized if args.size else multiplied if args.multiply else guarded
         options = {} if args.push0 is None else {"push0": args.push0}
         rt, offsets, reject = mode(plan, **options)
         for key, data in (("runtime", rt), ("creation", boot(plan, rt))):

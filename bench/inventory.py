@@ -37,7 +37,7 @@ def validate(plan, abi, rpc):
     assert methods and len(set(m["name"] for m in methods)) == len(methods)
     assert len(set(m["selector"] for m in methods)) == len(methods)
     assert sorted(plan["order"]) == sorted(m["name"] for m in methods)
-    assert plan["router"] in ("standard", "guarded", "multiplied")
+    assert plan["router"] in ("standard", "guarded", "multiplied", "sized")
     for m in methods:
         assert re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", m["name"]), m
         assert m["op"] in ("move", "read") and m["src"] in slots
