@@ -21,9 +21,7 @@ ADDRESS = "4 LOAD DUP1 160 SHR @reject JUMPI"
 
 
 def runtime(pool=POOL, asset_a=A, asset_b=B):
-    links = (pool, asset_a, asset_b)
-    if len(set(links)) != 3 or not all(10 < n < 2**160 for n in links):
-        raise ValueError('expected distinct addresses outside the Cancun precompile range')
+    v1.validate_pool(pool, asset_a, asset_b)
     methods, table = dispatch(METHODS, SHIFT)
     code = Image()
     emit = code.emit

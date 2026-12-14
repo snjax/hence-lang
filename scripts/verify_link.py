@@ -1,4 +1,4 @@
-"""Check a delivered LP package against a chosen link, without using the assembler.
+"""Check a delivered pool package against a chosen link, without using the assembler.
 
 Only read supplied files as data. Rebuild trusted local proof templates from
 the candidate images in a fresh project. Only that project is executed.
@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from link_proof import IMAGES, Link, arguments, audit, proof, read_image, request
+from link_proof import Link, arguments, audit, proof, read_image, request
 
 
 def files(folder):
@@ -24,7 +24,7 @@ def files(folder):
 
 
 def compare(delivered, expected, *, initial=False):
-    pending = {Path(name + ".json") for name in ("liquidity.abi", "token.abi", "manifest")} if initial else set()
+    pending = {Path(name + ".json") for name in ("v1.abi", "liquidity.abi", "token.abi", "manifest")} if initial else set()
     changed = [str(k) for k in (delivered.keys() | expected.keys()) - pending
                if delivered.get(k) != expected.get(k)]
     if changed:
@@ -32,11 +32,13 @@ def compare(delivered, expected, *, initial=False):
 
 
 def verify(source, target, origin=None):
-    Link.parse(source)
+    link = Link.parse(source)
     if not target.is_dir():
         raise ValueError(f"missing package {target}")
     delivered = files(target)
-    images = {name: read_image(target / (name + ".hex")) for name in IMAGES}
+    if delivered.get(Path("link.fem")) != source.encode("ascii"):
+        raise ValueError("delivered link differs from the requested link")
+    images = {name: read_image(target / (name + ".hex")) for name in link.images}
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp)

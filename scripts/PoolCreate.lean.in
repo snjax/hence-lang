@@ -1,6 +1,6 @@
 
-namespace FormalEVM.Liquidity
-open World World.Execution HistoryWorld
+namespace FormalEVM.@PROFILE@
+open World World.Execution@HISTORY@
 set_option maxRecDepth 24000
 set_option maxHeartbeats 6000000
 
@@ -23,12 +23,11 @@ theorem sequential (pool left right : Creation.Request) (calls : List Invocation
         (left.deploy suppliedTokenInit (EVM.Create.address left.creator @NONCE@))
         (right.deploy suppliedTokenInit (EVM.Create.address right.creator (@NONCE@+1))) = some j ∧
       series calls j = some (receipts,final) ∧
-      Explains (Linked k) (Step Pool k) calls j (Creation.model left right) receipts final last ∧
+      Explains (Linked k) (Step @POOL_STEP@k) calls j (Creation.model left right) receipts final last ∧
       Linked k final last := by
   obtain ⟨_,a,b,p,_⟩ := createdAt
   rw [first, second, third, a, b, p]
   obtain ⟨j,rs,t,z,create,run,trace,post,_⟩ := delivered.2.2.2.2.2.2.2.2.2 pool left right calls ok
   exact ⟨j,rs,t,z,create,run,trace,post⟩
 
-end FormalEVM.Liquidity
-
+end FormalEVM.@PROFILE@

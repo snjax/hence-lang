@@ -82,7 +82,14 @@ def emit_trades(emit, call, a=A, b=B):
     emit("32 SWAP1 5 SHL 64 SUB RETURN")
 
 
-def runtime():
+def validate_pool(pool, asset_a, asset_b):
+    links = (pool, asset_a, asset_b)
+    if len(set(links)) != 3 or not all(10 < n < 2**160 for n in links):
+        raise ValueError('expected distinct addresses outside the Cancun precompile range')
+
+
+def runtime(pool=POOL, asset_a=A, asset_b=B):
+    validate_pool(pool, asset_a, asset_b)
     methods, table = dispatch()
     code = Image()
     emit = code.emit
@@ -112,7 +119,7 @@ def runtime():
     method("reservesA")
     emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
 
-    for name, flag, token in [("swapA", 0, A), ("swapB", 0, B), ("buyB", 1, A), ("buyA", 1, B)]:
+    for name, flag, token in [("swapA", 0, asset_a), ("swapB", 0, asset_b), ("buyB", 1, asset_a), ("buyA", 1, asset_b)]:
         method(name)
         emit(f"{flag} {token} @quote JUMP")
 
@@ -122,21 +129,21 @@ def runtime():
     emit("4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
     emit("1 0 seed.lock: TSTORE")
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
-    call("seedA", 100, A)
+    call("seedA", 100, asset_a)
     emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
-    call("seedB", 100, B)
+    call("seedB", 100, asset_b)
     emit("4 LOAD DUP1 0 STORE 36 LOAD DUP1 32 STORE 128 SHL OR")
     emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
     emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
 
-    emit_trades(emit, call)
+    emit_trades(emit, call, asset_a, asset_b)
     raw = code.link(table)
-    return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B],
+    return raw, dict(methods=methods, table=table, labels=code.labels, pool=pool, assets=[asset_a, asset_b],
                      supply=SUPPLY, quote_cap=2**CAP, shift=SHIFT)
 
 
-def artifacts():
-    raw, metadata = runtime()
+def artifacts(pool=POOL, asset_a=A, asset_b=B):
+    raw, metadata = runtime(pool, asset_a, asset_b)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

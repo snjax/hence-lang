@@ -1,4 +1,4 @@
-"""Instantiate the LP proof with supplied *bytes* and a closed link declaration.
+"""Instantiate a pool proof with supplied *bytes* and a closed link declaration.
 
 Independent of the Python assembler. All relocations are proof hints: Lean
 must validate the new instructions, routing, gas, on-chain state and history.
@@ -18,7 +18,7 @@ LP = "FormalEVM.Liquidity."
 V1 = "FormalEVM.V1."
 NUMBER = r"(0x[0-9a-fA-F]{1,40}|[1-9][0-9]{0,48})"
 DECLARATION = re.compile(
-    r"\s*link\s+Liquidity\s+nonzero\s+outsideCancunPrecompiles\s*\{\s*"
+    r"\s*link\s+(Liquidity|V1)\s+nonzero\s+outsideCancunPrecompiles\s*\{\s*"
     rf"pool\s*:=\s*{NUMBER}\s*,\s*assetA\s*:=\s*{NUMBER}\s*,\s*"
     rf"assetB\s*:=\s*{NUMBER}\s*\}}\s*", re.ASCII)
 
@@ -28,21 +28,37 @@ class Link:
     pool: int
     a: int
     b: int
+    profile: str = "Liquidity"
+
+    @property
+    def v1(self):
+        return self.profile == "V1"
+
+    @property
+    def prefix(self):
+        return self.profile.lower()
+
+    @property
+    def images(self):
+        return (self.prefix + ".creation", self.prefix + ".runtime", "token.creation", "token.runtime")
 
     @classmethod
     def parse(cls, source):
         m = DECLARATION.fullmatch(source)
         if not m:
-            raise ValueError("expected a closed Liquidity link, see examples/pools/Linked.fem")
-        addresses = tuple(int(x, 0) for x in m.groups())
+            raise ValueError("expected a closed Liquidity or V1 link, see examples/pools/Linked.fem")
+        addresses = tuple(int(x, 0) for x in m.groups()[1:])
         if len(set(addresses)) != 3 or not all(10 < n < 2**160 for n in addresses):
             raise ValueError("expected three distinct addresses outside Cancun precompiles")
-        return cls(*addresses)
+        return cls(*addresses, m[1])
 
     def relocations(self):
         # Each trade header is aligned to an even PC for the compact router.
         # Swap headers end on an even byte. Buy headers have one pad byte.
         a, b, xor = ((n.bit_length() - 1) // 8 for n in (self.a, self.b, self.a ^ self.b))
+        if self.v1:
+            return ((186, a + a % 2), (208, b + b % 2), (231, a - a % 2), (255, b - b % 2),
+                    (332, a), (372, b), (475, a), (670, xor), (740, a))
         return ((176, a + a % 2), (198, b + b % 2), (222, a - a % 2), (246, b - b % 2),
                 (475, a), (670, xor), (740, a), (812, a), (852, b), (1077, a), (1112, b))
 
@@ -117,10 +133,20 @@ end FormalEVM.V1
 
 def specialize(module, src, link, init, runtime):
     part = module.split(".")[-1]
-    if module.startswith(V1):
+    if module.startswith(V1) and not link.v1:
         src = common(part, src)
+    if link.v1 and part == "Scope":
+        # V1 already proves checkedLifetime. Reuse the executable preflight
+        # that packages its budget, target and key checks for developers.
+        scope = (ROOT / "FormalEVM/Liquidity/HistoryWorld/Scope.lean").read_text()
+        checks = (scope[scope.index("/-- Calls to the tokens"):]
+                  .replace("preflightOf {P : PoolStep} (cert : Preserves P)", "preflight_sound")
+                  .replace("Step P k", "Step k").replace("checkedLifetimeOf cert", "checkedLifetime")
+                  .replace("end FormalEVM.Liquidity.Creation", "end FormalEVM.V1.Creation"))
+        src = src[:src.index("end FormalEVM.V1.Creation")] + checks
     boot, base, cost = gas(init, runtime)
-    prices = {298: boot, 283: boot - 15, 75618: base, 356316: cost}
+    prices = ({176: boot, 161: boot - 15, 65538: base, 219114: cost} if link.v1 else
+              {298: boot, 283: boot - 15, 75618: base, 356316: cost})
 
     def substitute(m):
         if not m["number"]:  # comments
@@ -135,16 +161,16 @@ def specialize(module, src, link, init, runtime):
             return str(link.pool)
         if n == 30 and part != "Methods":
             return str(link.a)
-        if n == 40 and not re.search(r"(?:\.seed => (?:22\+2\+)?|⟩ s )$", before):
+        if n == 40 and not re.search(r"(?:\.seed => (?:22\+2\+)?|⟩ s |sender⟩ |o\.priceA ≤ )$", before):
             return str(link.b)
         if n == 54 and part in ("Order", "Kept", "Prepare"):
             return str(link.a ^ link.b)
-        if (module.startswith(LP) or part in ("Commit", "Quote")) and 170 <= n <= 1402:
+        if (link.v1 or module.startswith(LP) or part in ("Commit", "Quote")) and 170 <= n <= 1402:
             # Frame PCs, byte offsets, router headers, and explicit jump
             # destinations. In particular the fee numerator 997 and
             # denominator 1000 also occur as PCs in the LP update paths.
             if (part == "Methods" or
-                    before.endswith(("⟨", "code.drop ", "code[", "Frame.mk ", "then ", "else ", "=> ", "Position ")) or
+                    before.endswith(("⟨", "code.drop ", "code[", "Frame.mk ", "then ", "else ", "=> ", "Position ", "decide : ¬")) or
                     (before.endswith("[") and n in (405,481,514,547,558,598,746,767,940,1067,1217,1320))):
                 return str(link.pc(n))
         return m[0]
@@ -155,7 +181,7 @@ def specialize(module, src, link, init, runtime):
         # asking the elaborator to unify a long read with a decimal literal.
         for end, extra in link.relocations()[4:]:
             pc = link.pc(end)
-            pattern = rf"(refine Storage.first .*?⟨{pc},\[(\d+),[^\n]*\n    )rfl "
+            pattern = rf"(refine (?:Storage)?\.first .*?⟨{pc},\[(\d+),[^\n]*\n    )rfl "
             def fast(m):
                 return (m[1] + f"(by rw [← show read {extra+1} (code.drop {pc-extra-1}) = "
                         + m[2] + " by decide +kernel]; rfl) ")
@@ -168,43 +194,51 @@ def literal(code):
 
 
 def code_source(link, init, runtime):
-    if len(runtime) != link.pc(1402) or len(init) != 18 + len(runtime) or not init.endswith(runtime):
-        raise ValueError("unexpected Liquidity image lengths or init suffix")
-    src = (ROOT / "FormalEVM/Liquidity/Code.lean").read_text()
+    if len(runtime) != link.pc(767 if link.v1 else 1402) or len(init) != 18 + len(runtime) or not init.endswith(runtime):
+        raise ValueError("unexpected pool image lengths or init suffix")
+    src = (ROOT / "FormalEVM" / link.profile / "Code.lean").read_text()
     dest = re.search(r"jumpdests code = (\[[0-9, ]+\])", src)[1]
     src = src.replace(dest, str([link.pc(n) for n in json.loads(dest)]))
-    return ("import FormalEVM.EVM.Machine\n\nnamespace FormalEVM.Liquidity\n\n"
+    return (f"import FormalEVM.EVM.Machine\n\nnamespace FormalEVM.{link.profile}\n\n"
             f"def code : EVM.Bytes := {literal(runtime)}\n"
             f"def init : EVM.Bytes := {literal(init[:18])} ++ code\n\n"
             + src[src.index("def reject"):])
 
 
-ROOTS = [LP + name for name in (
-    "deployment", "certified", "Creation.created_iff", "Creation.ready", "Creation.bootstrap",
-    "Creation.preflight_sound", "Creation.independent", "HistoryWorld.certifiedHistory",
-    "HistoryWorld.surplus", "Creation.reconcile", "Creation.growth", "Creation.donations",
-    "Creation.rate", "Creation.attribution", "applicable_iff", "delivered",
-)] + ["FormalEVM.Token." + name for name in ("Creation.deployment", "certified", "External.certificate")]
-
-
-def roots(origin):
-    return ROOTS if origin is None else ROOTS + [LP + "createdAt", LP + "sequential"]
+def roots(link, origin):
+    names = ["deployment", "certified", "Creation.created_iff", "Creation.ready", "Creation.bootstrap",
+             "Creation.preflight_sound"]
+    if link.v1:
+        names.extend(["single", "history", "Creation.lifetime", "Creation.checkedLifetime"])
+    else:
+        names.extend(["Creation.independent", "HistoryWorld.certifiedHistory", "HistoryWorld.surplus",
+                      "Creation.reconcile", "Creation.growth", "Creation.donations", "Creation.rate",
+                      "Creation.attribution"])
+    names.extend(["applicable_iff", "delivered"])
+    result = [f"FormalEVM.{link.profile}.{name}" for name in names] + [
+        "FormalEVM.Token." + name for name in ("Creation.deployment", "certified", "External.certificate")]
+    if origin is not None:
+        result.extend([f"FormalEVM.{link.profile}.{name}" for name in ("createdAt", "sequential")])
+    return result
 
 
 def delivery(link, init, runtime, token_init, token_runtime, origin):
     _, base, total = gas(init, runtime)
     bindings = {
+        "MODULE": "V1.Scope" if link.v1 else "Liquidity.HistoryWorld.Attribution",
+        "PROFILE": link.profile, "HISTORY": "" if link.v1 else " HistoryWorld",
+        "POOL_STEP": "" if link.v1 else "Pool ", "ASSET": "token" if link.v1 else "asset",
         "POOL": link.pool, "A": link.a, "B": link.b, "BASE": base, "TOTAL": total,
         "INIT": literal(init), "RUNTIME": literal(runtime), "TOKEN_INIT": literal(token_init),
         "TOKEN_RUNTIME": literal(token_runtime),
     }
-    template = (ROOT / "scripts/PoolLink.lean.in").read_text()
+    template = (ROOT / "scripts/PoolLink.lean.in").read_text() + "\n"
     if origin is not None:
         template = "import FormalEVM.EVM.CreateAddress\n" + template
-        template += (ROOT / "scripts/PoolCreate.lean.in").read_text()
+        template += (ROOT / "scripts/PoolCreate.lean.in").read_text() + "\n"
         bindings.update(SENDER=origin.sender, NONCE=origin.nonce)
     src = re.sub(r"@([A-Z_]+)@", lambda m: str(bindings[m[1]]), template)
-    return src + "".join(f"#print axioms {root}\n" for root in roots(origin))
+    return src + "".join(f"#print axioms {root}\n" for root in roots(link, origin))
 
 
 def project(folder, source, init, runtime, token_init, token_runtime, origin=None):
@@ -214,17 +248,17 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
     def emit(module):
         if not module.startswith((LP, V1, "FormalEVM.DSL.Examples.Liquidity", "FormalEVM.DSL.Examples.V1")):
             return module
-        if module in (V1 + "Events", V1 + "Packet", V1 + "Memory"):
+        if module in (V1 + "Events", V1 + "Packet") or (not link.v1 and module == V1 + "Memory"):
             return module
         out = module.replace("FormalEVM.", PACKAGE + ".")
         if out in built:
             return out
         built.add(out)
         src = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
-        if module == LP + "Code":
+        if module == f"FormalEVM.{link.profile}.Code":
             src = code_source(link, init, runtime)
-        elif module == "FormalEVM.DSL.Examples.Liquidity":
-            src = re.sub(r"^link Liquidity .*", source.strip(), src, flags=re.M)
+        elif module == f"FormalEVM.DSL.Examples.{link.profile}":
+            src = re.sub(rf"^link {link.profile} .*", source.strip(), src, flags=re.M)
         else:
             src = specialize(module, src, link, init, runtime)
         src = re.sub(r"^import (FormalEVM[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
@@ -233,7 +267,7 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
         dst.write_text(src)
         return out
 
-    emit(LP + "HistoryWorld.Attribution")
+    emit(V1 + "Scope" if link.v1 else LP + "HistoryWorld.Attribution")
     top = delivery(link, init, runtime, token_init, token_runtime, origin)
     (folder / "PoolLink.lean").write_text(top)
     (folder / "lakefile.toml").write_text(
@@ -241,9 +275,6 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
         f'\n[[require]]\nname = "formal-evm"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
     (folder / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
     return built | {PACKAGE}
-
-
-IMAGES = ("liquidity.creation", "liquidity.runtime", "token.creation", "token.runtime")
 
 
 def read_image(file):
@@ -269,7 +300,7 @@ class Origin:
     sender: int
     nonce: int
 
-    def link(self):
+    def link(self, profile="Liquidity"):
         if not (10 < self.sender < 2**160 and 0 <= self.nonce <= 2**64 - 4):
             raise ValueError("expected an ordinary sender and room for three consecutive CREATEs")
         run(ROOT, "build", "FormalEVM.EVM.CreateAddress")
@@ -278,12 +309,13 @@ class Origin:
         a, b, pool = map(int, addresses.splitlines())
         if self.sender in (a, b, pool):
             raise ValueError("a created address equals its sender")
-        return (f"link Liquidity nonzero outsideCancunPrecompiles {{\n  pool   := 0x{pool:040x},\n"
+        return (f"link {profile} nonzero outsideCancunPrecompiles {{\n  pool   := 0x{pool:040x},\n"
                 f"  assetA := 0x{a:040x},\n  assetB := 0x{b:040x}\n}}\n")
 
 
 def arguments(parser):
     parser.add_argument("source", nargs="?", type=Path, help="a closed link declaration")
+    parser.add_argument("--profile", choices=("Liquidity", "V1"), help="default Liquidity or infer from source")
     parser.add_argument("--output", type=Path, default=WORK / PACKAGE)
     parser.add_argument("--sender", type=lambda s: int(s, 0), help="derive CREATE addresses A, B, pool")
     parser.add_argument("--nonce", type=lambda s: int(s, 0), help="first nonce, default 0")
@@ -291,39 +323,42 @@ def arguments(parser):
 
 
 def request(args):
+    source = args.source.read_bytes().decode("ascii") if args.source else None
+    link = Link.parse(source) if source else None
+    if args.source and not source:
+        raise ValueError("empty link")
+    if link and args.profile and link.profile != args.profile:
+        raise ValueError("requested profile and source disagree")
     if args.sender is None:
-        if args.source is None or args.nonce is not None:
+        if source is None or args.nonce is not None:
             raise ValueError("provide a link declaration or --sender [--nonce N]")
-        return args.source.read_bytes().decode("ascii"), None
+        return source, None
     origin = Origin(args.sender, args.nonce or 0)
-    source = origin.link()
-    if args.source is not None:
-        requested = args.source.read_bytes().decode("ascii")
-        if Link.parse(requested) != Link.parse(source):
-            raise ValueError("declared addresses differ from the three requested CREATE addresses")
-        source = requested
-    return source, origin
+    created = origin.link(link.profile if link else args.profile or "Liquidity")
+    if link and link != Link.parse(created):
+        raise ValueError("declared addresses differ from the three requested CREATE addresses")
+    return source or created, origin
 
 
 def proof(folder, source, images, origin=None):
     """Reconstruct proof sources from the requested link and candidate bytes."""
     link = Link.parse(source)
-    if [len(images[k]) for k in IMAGES[2:]] != [806, 709]:
+    if [len(images[k]) for k in link.images[2:]] != [806, 709]:
         raise ValueError("expected a 709-byte fixed supply token with 806-byte init")
-    modules = project(folder, source, *(images[k] for k in IMAGES), origin=origin)
+    modules = project(folder, source, *(images[k] for k in link.images), origin=origin)
     (folder / "link.fem").write_bytes(source.encode("ascii"))
-    for name in IMAGES:
+    for name in link.images:
         (folder / (name + ".hex")).write_text("0x" + images[name].hex() + "\n")
     return link, modules
 
 
 def audit(folder, source, images, link, modules, origin=None):
-    print(f"Building {len(modules)} specialized LP modules", flush=True)
+    print(f"Building {len(modules)} specialized {link.profile} modules", flush=True)
     run(folder, "build")
     out = run(folder, "env", "lean", "--trust=0", PACKAGE + ".lean")
     axioms = dict(re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", out, re.M))
     axioms.update({root: "" for root in re.findall(r"^'([^']+)' does not depend on any axioms$", out, re.M)})
-    if set(axioms) != set(roots(origin)):
+    if set(axioms) != set(roots(link, origin)):
         raise ValueError("incomplete theorem audit\n" + out)
     for root, ax in axioms.items():
         if ax and set(ax.split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
@@ -333,10 +368,10 @@ def audit(folder, source, images, link, modules, origin=None):
     seen = re.findall(r"^replaying (\S+)$", replay, re.M)
     if sorted(seen) != sorted(modules):
         raise ValueError("incomplete kernel replay")
-    for contract, prefix in (("liquidity", "POOLABI"), ("token", "TOKENABI")):
+    for contract, prefix in ((link.prefix, "POOLABI"), ("token", "TOKENABI")):
         [abi] = re.findall(rf"^{prefix} (.*)$", out, re.M)
         (folder / (contract + ".abi.json")).write_text(json.dumps(json.loads(abi), indent=2) + "\n")
-    _, _, deploy = gas(images[IMAGES[0]], images[IMAGES[1]])
+    _, _, deploy = gas(images[link.images[0]], images[link.images[1]])
     manifest = {
         "addresses": {key: f"0x{n:040x}" for key, n in
                       (("pool", link.pool), ("assetA", link.a), ("assetB", link.b))},
@@ -344,7 +379,7 @@ def audit(folder, source, images, link, modules, origin=None):
         "modules": sorted(modules), "toolchain": (folder / "lean-toolchain").read_text().strip(),
         "axioms": {k: ax.split(", ") if ax else [] for k, ax in axioms.items()},
         "sha256": {"link.fem": hashlib.sha256(source.encode("ascii")).hexdigest(),
-                   **{k: hashlib.sha256(images[k]).hexdigest() for k in IMAGES}},
+                   **{k: hashlib.sha256(images[k]).hexdigest() for k in link.images}},
     }
     if origin is not None:
         manifest["create"] = {"sender": f"0x{origin.sender:040x}", "nonce": origin.nonce,

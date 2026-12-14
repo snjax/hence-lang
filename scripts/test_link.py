@@ -4,16 +4,20 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from argparse import Namespace
 from unittest.mock import patch
 
 from link import compile_images
-from link_proof import IMAGES, ROOT, Link, Origin, gas, proof, read_image
+from link_proof import ROOT, Link, Origin, gas, proof, read_image, request
 from verify_link import verify
 
 
 def declaration(pool=256, a=30, b=40):
     return ("link Liquidity nonzero outsideCancunPrecompiles "
             f"{{ pool := {pool}, assetA := {a}, assetB := {b} }}\n")
+
+
+PROFILES = (("Liquidity", 1402, (298, 75618, 356316)), ("V1", 767, (176, 65538, 219114)))
 
 
 class LinkTests(unittest.TestCase):
@@ -37,22 +41,46 @@ class LinkTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     Origin(sender, nonce).link()
 
+    def test_profile(self):
+        v = Path(ROOT / "examples/pools/V1.fem")
+        self.assertEqual(Link.parse(v.read_text()).profile, "V1")
+        args = Namespace(source=v, profile="Liquidity", nonce=None, sender=None)
+        with self.assertRaises(ValueError):
+            request(args)
+        args.profile = None
+        self.assertEqual(request(args), (v.read_text(), None))
+        args.nonce = 0
+        with self.assertRaises(ValueError):
+            request(args)
+        args.sender = 100
+        with patch("link_proof.run", return_value="30\n40\n256"):
+            with self.assertRaises(ValueError):
+                request(args)
+            args.source = None
+            args.profile = "V1"
+            self.assertEqual(Link.parse(request(args)[0]), Link(256, 30, 40, "V1"))
+
     def test_original(self):
-        images = compile_images(Link.parse(declaration()))
-        self.assertEqual(images, {k: read_image(ROOT / "backend" / (k + ".hex")) for k in IMAGES})
-        self.assertEqual(gas(*[images[k] for k in IMAGES[:2]]), (298, 75618, 356316))
+        for profile, _, price in PROFILES:
+            link = Link(256, 30, 40, profile)
+            images = compile_images(link)
+            self.assertEqual(images, {k: read_image(ROOT / "backend" / (k + ".hex")) for k in link.images})
+            self.assertEqual(gas(*[images[k] for k in link.images[:2]]), price)
 
     def test_relocation(self):
         compile_images(Link.parse(declaration()))
         import liquidity
-        _, baseline = liquidity.runtime()
-        for a, b in [(0xfe << (8*x), 0x71 << (8*y)) for x in range(20) for y in range(20)] + [
-            (2**159+1, 2**159), (2**160-1, 2**160-256), (11, 12)
-        ]:
-            link = Link(13, a, b)
-            code, actual = liquidity.runtime(link.pool, a, b)
-            self.assertEqual(len(code), link.pc(1402))
-            self.assertEqual({k: link.pc(v) for k, v in baseline["labels"].items()}, actual["labels"])
+        import v1
+        for profile, length, _ in PROFILES:
+            runtime = v1.runtime if profile == "V1" else liquidity.runtime
+            _, baseline = runtime()
+            for a, b in [(0xfe << (8*x), 0x71 << (8*y)) for x in range(20) for y in range(20)] + [
+                (2**159+1, 2**159), (2**160-1, 2**160-256), (11, 12)
+            ]:
+                link = Link(13, a, b, profile)
+                code, actual = runtime(link.pool, a, b)
+                self.assertEqual(len(code), link.pc(length))
+                self.assertEqual({k: link.pc(v) for k, v in baseline["labels"].items()}, actual["labels"])
 
     def test_no_assembler(self):
         subprocess.run([sys.executable, "-B", "-c",
@@ -61,14 +89,18 @@ class LinkTests(unittest.TestCase):
                        cwd=ROOT / "scripts", check=True)
 
     def test_tamper(self):
-        source = (ROOT / "examples/pools/Linked.fem").read_text()
-        images = compile_images(Link.parse(source))
+        for name in ("Linked", "V1"):
+            source = (ROOT / f"examples/pools/{name}.fem").read_text()
+            self.reject_tamper(source, Link.parse(source))
+
+    def reject_tamper(self, source, link):
+        images = compile_images(link)
         with TemporaryDirectory() as tmp, patch("verify_link.audit", side_effect=AssertionError(
                 "mismatching bytes and sources should fail before Lean is invoked")):
             folder = Path(tmp)
             proof(folder, source, images)
-            for rel in ["PoolLink.lean", "link.fem", "PoolLink/Liquidity/Certified.lean",
-                        "lakefile.toml"] + [k + ".hex" for k in IMAGES]:
+            for rel in ["PoolLink.lean", "link.fem", f"PoolLink/{link.profile}/Certified.lean",
+                        "lakefile.toml"] + [k + ".hex" for k in link.images]:
                 path = folder / rel
                 content = path.read_bytes()
                 if rel.endswith(".hex"):

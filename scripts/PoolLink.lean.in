@@ -1,8 +1,8 @@
-import PoolLink.Liquidity.HistoryWorld.Attribution
+import PoolLink.@MODULE@
 import FormalEVM.DSL.Json
 
-namespace FormalEVM.Liquidity
-open World World.Execution HistoryWorld
+namespace FormalEVM.@PROFILE@
+open World World.Execution@HISTORY@
 set_option maxRecDepth 24000
 set_option maxHeartbeats 8000000
 
@@ -31,12 +31,12 @@ theorem applicable_iff : applicable = Creation.preflight := rfl
 /-- Both tokens use the same certified implementation. Deployments
     create separate instances with independent owners and ledgers. -/
 theorem delivered :
-    DSL.Examples.Liquidity.links.addresses = [@POOL@, @A@, @B@] ∧
-    DSL.Examples.Liquidity = DSL.Examples.Liquidity.bind
+    DSL.Examples.@PROFILE@.links.addresses = [@POOL@, @A@, @B@] ∧
+    DSL.Examples.@PROFILE@ = DSL.Examples.@PROFILE@.bind
       {pool := @POOL@, assetA := @A@, assetB := @B@} (by decide +kernel) ∧
     init = suppliedInit ∧ code = suppliedRuntime ∧
     Token.init = suppliedTokenInit ∧ Token.code = suppliedTokenRuntime ∧
-    Proof.Deployment.Price DSL.Examples.Liquidity suppliedInit suppliedRuntime @BASE@ @TOTAL@ ∧
+    Proof.Deployment.Price DSL.Examples.@PROFILE@ suppliedInit suppliedRuntime @BASE@ @TOTAL@ ∧
     Implements suppliedRuntime ∧ Token.Implements suppliedTokenRuntime ∧
     ∀ (pool left right : Creation.Request) (calls : List Invocation),
       applicable pool left right calls = true →
@@ -45,16 +45,15 @@ theorem delivered :
         Creation.activate (pool.deploy suppliedInit @POOL@)
           (left.deploy suppliedTokenInit @A@) (right.deploy suppliedTokenInit @B@) = some j ∧
         series calls j = some (receipts,final) ∧
-        Explains (Linked k) (Step Pool k) calls j (Creation.model left right) receipts final last ∧
+        Explains (Linked k) (Step @POOL_STEP@k) calls j (Creation.model left right) receipts final last ∧
         Linked k final last ∧ final.ledger.code @POOL@ = suppliedRuntime ∧
         final.ledger.code @A@ = suppliedTokenRuntime ∧ final.ledger.code @B@ = suppliedTokenRuntime := by
   refine ⟨rfl,rfl,rfl,rfl,rfl,rfl,deployment,certified,Token.certified,?_⟩
   intro pool left right calls ok
   obtain ⟨j,rs,t,z,create,run,trace,post⟩ := Creation.preflight_sound pool left right calls ok
-  exact ⟨j,rs,t,z,create,run,trace,post,post.installed,post.assetA,post.assetB⟩
+  exact ⟨j,rs,t,z,create,run,trace,post,post.installed,post.@ASSET@A,post.@ASSET@B⟩
 
-#eval IO.println ("POOLABI " ++ (DSL.abiJson DSL.Examples.Liquidity.abi).compress)
+#eval IO.println ("POOLABI " ++ (DSL.abiJson DSL.Examples.@PROFILE@.abi).compress)
 #eval IO.println ("TOKENABI " ++ (DSL.abiJson DSL.Examples.Token.abi).compress)
 
-end FormalEVM.Liquidity
-
+end FormalEVM.@PROFILE@
