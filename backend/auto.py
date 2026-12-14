@@ -329,7 +329,7 @@ def prefix(tags, entries, mode):
     if mode == "linear":
         return bytes.fromhex("5f3560e01c") + b"".join(
             bucket.branch(t, p) for t, p in zip(tags, entries)) + bucket.refusal(None)
-    return bucket.prefix(dict(zip(tags, entries)), None, mode)
+    return bucket.prefix(dict(zip(tags, entries)), None, mode, sized_arms=True)
 
 
 def allocate(spec, invariants, compact, pinned):
@@ -430,9 +430,9 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
             if router is not None:
                 raise
     # Compare the average price of 11 + 22*k for a chain with a bucket hit.
-    # A trailing zero requires a length check before accepting the selector.
-    linear = len(tags) <= 3 or any(t % 256 == 0 for t in tags)
-    mode = router or ("linear" if linear else bucket.choose(tags, False))
+    # Both paths check calldata length at a zero-ending selector's target.
+    mode = router or ("linear" if len(tags) <= 3 else
+                      bucket.choose(tags, False, sized_arms=True, max_depth=6))
     if mode == "linear" and len(tags) > 8:
         raise ValueError("short dispatcher supports up to eight selectors")
     code = bytearray(prefix(tags, [0]*len(tags), mode))

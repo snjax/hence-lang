@@ -21,6 +21,8 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
+    if image.mode not in ("linear", "compact", "fused", "local"):
+        yield "import FormalEVM.IR.Auto.Indexed"
     if auto_parameter.batch(data):
         yield "import FormalEVM.IR.Auto.Batch"
     elif "constructor" in data:
@@ -81,21 +83,18 @@ def selected : KeyId → Method
   entry := entry
   method := selected
   fail := {image.reject}
-  header := by decide +kernel
-  unique := by intro k j; cases k <;> cases j <;> decide +kernel
-  selectors := by intro k; cases k <;> decide +kernel"""
+  header := by decide +kernel"""
     else:
-        yield f"""def dispatch : Auto.Table KeyId spec code where
+        yield f"""def dispatch : Auto.Indexed KeyId spec code where
   rows := rows
   entry := entry
   method := selected
-  plan := ⟨{mode},rows.map entry,none⟩
-  complete := by intro k; cases k <;> decide +kernel
-  contents := rfl
-  injective := by intro a b; cases a <;> cases b <;> decide +kernel
+  mode := {mode}
+  fail := {image.reject}
+  fixed := rfl"""
+    yield f"""  unique := uniqueTags entry rows (by intro k; cases k <;> decide +kernel)
   selectors := by intro k; cases k <;> decide +kernel
-  closed := rfl"""
-    yield f"""  checked := by decide +kernel
+  checked := by decide +kernel
   bounded := by decide +kernel
   reject := by decide +kernel
   gates := by intro k; cases k <;> decide +kernel
