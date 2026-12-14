@@ -33,13 +33,16 @@ structure Checkpoint (j : State) (f : World.Frame) (held : Bool)
   site : StaticRead.Site p target (calldata req) (ret::xs) 28
   guard : ∃ d, StaticRead.exactGuard (image p) (jumpdests (image p)) p.cpu.pc d ret = true
 
-theorem Checkpoint.eq (h : Checkpoint j f held p target req ret xs) :
-    payment j p = readBill j p target req ret xs := by
+theorem Checkpoint.bill (h : Checkpoint j f held p target req ret xs) (init : State) :
+    payment init p = readBill init p target req ret xs := by
   obtain ⟨d,ok⟩ := h.guard
   funext gas
   have hp : StaticRead.Site (fund p gas) target (calldata req) (ret::xs) 28 :=
     ⟨h.site.op,h.site.call,h.site.stack,h.site.payload,h.site.room,h.site.width⟩
-  exact hp.strictWord (d:=d) ok j
+  exact hp.strictWord (d:=d) ok init
+
+theorem Checkpoint.eq (h : Checkpoint j f held p target req ret xs) :
+    payment j p = readBill j p target req ret xs := h.bill j
 
 /-- Every region begins at the call entry or directly after a decoded
 single-word reply. The budget equations apply before choosing the gas. -/

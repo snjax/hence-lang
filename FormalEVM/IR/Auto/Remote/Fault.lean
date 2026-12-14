@@ -60,7 +60,7 @@ inductive Short (j : State) (f : World.Frame) (held : Bool) : Payment → Nat �
         Short j f held (payment j u) u.env.gas) :
       Short j f held (debit j p.observations cost need (readBill j p target req ret xs)) gas
 
-private theorem lowReject {n : Nat} (run : Gate.rejected j p n = some o)
+theorem lowReject {n : Nat} (run : Gate.rejected j p n = some o)
     (ex : o.exit = .exception) : p.env.gas < n := by
   unfold Gate.rejected at run
   split at run
@@ -87,7 +87,7 @@ private theorem guardGap (h : StaticRead.strict j p ret xs a.exit = some o)
     next small => rw [ite_eq_right small]; exact .inl (lowReject h ex)
   next no => rw [ite_eq_right no]; exact .inl (lowReject h ex)
 
-private theorem readGap (h : readBill j p target req ret xs gas = some o)
+theorem readGap (h : readBill j p target req ret xs gas = some o)
     (ex : o.exit = .exception) :
     let q := fund p gas
     callGap q target req ret xs ∨ ∃ a, Continued q target req ret xs a ∧
@@ -142,7 +142,7 @@ private theorem guardShort (low : p.env.gas < guardFee a.exit) :
   · exact ite_eq_left low
   · split at low <;> simp [*,Gate.rejected]
 
-private theorem callGap.exhausts (low : callGap (fund p gas) target req ret xs) :
+theorem callGap.exhausts (low : callGap (fund p gas) target req ret xs) :
     ∃ obs, readBill j p target req ret xs gas = some ⟨j,.exception,0,obs⟩ := by
   unfold callGap at low
   unfold readBill

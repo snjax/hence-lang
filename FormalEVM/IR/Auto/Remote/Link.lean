@@ -82,7 +82,7 @@ structure PricedReceipt (j : State) (f : World.Frame) (held : Bool) (Q : Postcon
 instance : CoeFun (PricedReceipt j f held Q prog) (fun _ => Receipt j f held Q prog) :=
   ⟨PricedReceipt.receipt⟩
 
-private theorem invoice (path : Prefix p h pc j f extra)
+theorem invoice (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false) :
     (fun gas => run j {f with gas}) =
       debit j [] (FixedEntry.fee p f h + extra) (FixedEntry.fee p f h + extra)
@@ -103,6 +103,27 @@ theorem pricedView (path : Prefix p h pc j f extra)
     ⟨rfl,rfl,(congrArg (·.ledger) (patch_project j f.owner)).symm,rfl,rfl⟩
     (fun _ => rfl)).2.prepend (Nat.le_refl _)
 
+theorem acquireBill (lock : Gate.Acquire (j.ledger.code f.codeAt) pc) (rw : f.readOnly = false) :
+    let start := proc f ⟨pc,[],[]⟩ j
+    payment j (start 0) = debit j [] 105 105 (payment j (Gate.acquire (start 0))) := by
+  intro start
+  funext gas
+  have hp := Gate.Acquire.path_rw (p:=start gas) lock (by simp [start,proc]) rw
+  simp only [debit]
+  split
+  · exact hp.low (by assumption) _
+  · exact hp.paid (Nat.le_of_not_lt (by assumption)) _
+
+theorem acquireStatic (path : Prefix p h pc j f extra)
+    (native : Calls.precompile f.codeAt = false)
+    (lock : Gate.Acquire (j.ledger.code f.codeAt) pc) (ro : f.readOnly = true) (gas : Nat) :
+    run j {f with gas} = some ⟨j,.exception,0,[]⟩ := by
+  rw [congrFun (invoice path native) gas,debit]
+  split
+  · rfl
+  · exact Gate.Acquire.static (p:=proc f ⟨pc,[],[]⟩ j (gas-(FixedEntry.fee p f h + extra))) lock
+      (by simp [proc]) ro j
+
 theorem pricedAction (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
@@ -112,13 +133,7 @@ theorem pricedAction (path : Prefix p h pc j f extra)
   let start := proc f ⟨pc,[],[]⟩ j
   by_cases rw : f.readOnly = false
   · refine .inr ⟨.inr rw,?_⟩
-    have eq : payment j (start 0) = debit j [] 105 105 (payment j (Gate.acquire (start 0))) := by
-      funext gas
-      have hp := Gate.Acquire.path_rw (p:=start gas) lock (by simp [start,proc]) rw
-      simp only [debit]
-      split
-      · exact hp.low (by assumption) _
-      · exact hp.paid (Nat.le_of_not_lt (by assumption)) _
+    have eq := acquireBill lock rw
     rw [invoice path native,eq]
     have hp := tail rw (Gate.acquire (start 0))
       ⟨rfl,rfl,(congrArg (·.ledger)
@@ -126,12 +141,7 @@ theorem pricedAction (path : Prefix p h pc j f extra)
     exact (hp.2.prepend (Nat.le_refl _)).prepend (Nat.le_refl _)
   · have ro : f.readOnly = true := by simpa using rw
     refine .inl ⟨rfl,ro,?_⟩
-    intro gas
-    rw [congrFun (invoice path native) gas,debit]
-    split
-    · rfl
-    · exact Gate.Acquire.static (p:=start (gas-(FixedEntry.fee p f h + extra))) lock
-        (by simp [start,proc]) ro j
+    exact acquireStatic path native lock ro
 
 def check (c : EVM.Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
     (view : Bool) (tr : Trace) :=
