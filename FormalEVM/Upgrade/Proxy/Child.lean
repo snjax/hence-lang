@@ -47,18 +47,21 @@ theorem Ready.selected (h : Ready d j f creator s) :
   · exact ⟨h.first,h.native1⟩
   · exact ⟨h.second,h.native2⟩
 
-def execute (d : Addresses) (j : State) (f : Frame) (s : DSL.State) :=
-  EVM.Storage.run (implementation s) (Pure.input f) (Execution.context j f)
+def executeCode (d : Addresses) (j : State) (f : Frame) (image : Bytes) :=
+  EVM.Storage.run image (Pure.input f) (Execution.context j f)
     (grant d j f) (localState j f)
 
-private theorem sameRun (d : Addresses) (j : State) (f : Frame) (s : DSL.State) (t : Call)
-    (a1 : t.entry.ledger.code t.child.codeAt = implementation s)
+def execute (d : Addresses) (j : State) (f : Frame) (s : DSL.State) :=
+  executeCode d j f (implementation s)
+
+private theorem sameRun (d : Addresses) (j : State) (f : Frame) (image : Bytes) (t : Call)
+    (a1 : t.entry.ledger.code t.child.codeAt = image)
     (a2 : Pure.input t.child = Pure.input f)
     (a3 : Execution.context t.entry t.child = Execution.context j f)
     (a4 : t.child.gas = grant d j f)
     (a5 : project t.entry t.child.owner = localState j f) :
-    localRun t.entry t.child = execute d j f s := by
-  simp only [localRun,execute,a1,a2,a3,a4,a5]
+    localRun t.entry t.child = executeCode d j f image := by
+  simp only [localRun,executeCode,a1,a2,a3,a4,a5]
 
 private theorem inputFrame (f : Frame) (target : Address) (gas : Nat) :
     Pure.input {f with codeAt := target,gas} = Pure.input f := rfl
@@ -69,8 +72,9 @@ private theorem contextFrame (j : State) (f : Frame) (target : Address) (gas : N
 private theorem ownerFrame (f : Frame) (target : Address) (gas : Nat) :
     ({f with codeAt := target,gas} : Frame).owner = f.owner := rfl
 
-theorem Ready.child (h : Ready d j f creator s) :
-    localRun (ticket d j f).entry (ticket d j f).child = execute d j f s := by
+theorem childCode {image : Bytes}
+    (selected : (ticket d j f).entry.ledger.code (ticket d j f).child.codeAt = image) :
+    localRun (ticket d j f).entry (ticket d j f).child = executeCode d j f image := by
   have st : project (ticket d j f).entry f.owner = localState j f := by
     have ledger : (ticket d j f).entry.ledger = (paused d j f).journal.ledger := rfl
     have warm : (ticket d j f).entry.warmSlot = (paused d j f).journal.warmSlot := rfl
@@ -87,7 +91,11 @@ theorem Ready.child (h : Ready d j f creator s) :
     ownerFrame f (message d j f).target (grant d j f)
   have st' : project (ticket d j f).entry (ticket d j f).child.owner = localState j f :=
     (congrArg (project (ticket d j f).entry) owner).trans st
-  exact sameRun d j f s (ticket d j f) h.selected.1 arg env amount st'
+  exact sameRun d j f image (ticket d j f) selected arg env amount st'
+
+theorem Ready.child (h : Ready d j f creator s) :
+    localRun (ticket d j f).entry (ticket d j f).child = execute d j f s :=
+  childCode h.selected.1
 
 theorem Ready.matches (h : Ready d j f creator s) (hit : Matches m (Pure.input f)) :
     ∃ out t, protocol.admits (method m).name
@@ -104,7 +112,7 @@ theorem Ready.malformed (_h : Ready d j f creator s) (bad : ∀ m, ¬Matches m (
     ∃ cost, execute d j f s =
       if grant d j f < cost then (.exception,localState j f)
       else (.done true [] (grant d j f-cost),localState j f) := by
-  unfold execute implementation
+  unfold execute executeCode implementation
   split
   · obtain ⟨cost,run⟩ := Upgrade.malformed bad (Execution.context j f) (localState j f)
     exact ⟨cost,run _⟩
@@ -123,7 +131,7 @@ theorem Ready.bounded (h : Ready d j f creator s) : Answer (execute d j f s).1 :
     split <;> constructor
   obtain ⟨m,hit⟩ := Classical.not_forall.mp bad
   obtain ⟨out,t,_,cert⟩ := h.matches (Classical.byContradiction hit)
-  unfold execute
+  unfold execute executeCode
   cases cert with
   | readonly _ run => rw [run]; exact .exception
   | revert run => rw [run]; split <;> constructor

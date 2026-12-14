@@ -22,11 +22,14 @@ def settled (d : Addresses) (j : State) (f : Frame) (st : EVM.Storage.State) :
   | .done true bs left => denied j (reserve d j f + left) (seen d j f (.reverted bs) left)
   | _ => denied j (reserve d j f) (seen d j f .exception 0)
 
-def expected (d : Addresses) (j : State) (f : Frame) (s : DSL.State) : Outcome :=
+def expectedCode (d : Addresses) (j : State) (f : Frame) (image : Bytes) : Outcome :=
   if f.gas < prepareFee j f + fee d j f then ⟨j,.exception,0,[]⟩
   else if 1024 ≤ j.depth then denied j (budget d j f) []
-  else let out := execute d j f s
+  else let out := executeCode d j f image
        settled d j f out.2 out.1
+
+def expected (d : Addresses) (j : State) (f : Frame) (s : DSL.State) :=
+  expectedCode d j f (implementation s)
 
 variable {d : Addresses} {j : State} {f : Frame} {creator : Address} {s : DSL.State}
 
@@ -75,7 +78,8 @@ private theorem relayImage (a : Outcome) (h : j.ledger.code f.codeAt = d.runtime
       exact codeEq
     rw [parent,h]
 
-private theorem forward (h : Ready d j f creator s)
+private theorem forward (proxy : j.ledger.code f.codeAt = d.runtime)
+    (native : precompile (ticket d j f).child.codeAt = false)
     (enter : beginCall (before d j f) = .entered (ticket d j f))
     {st : EVM.Storage.State} {result : EVM.Result}
     (body : localRun (ticket d j f).entry (ticket d j f).child = (result,st))
@@ -86,19 +90,19 @@ private theorem forward (h : Ready d j f creator s)
   cases answer with
   | exception =>
     let a : Outcome := ⟨finalState d j f st,.exception,0,[]⟩
-    have loaded := relayImage (j := j) (f := f) a h.loaded rfl
-    refine relay (f := f) j enter h.selected.2 body owner (a := a) rfl ?_
+    have loaded := relayImage (j := j) (f := f) a proxy rfl
+    refine relay (f := f) j enter native body owner (a := a) rfl ?_
     exact (rejectResult (p := resume (ticket d j f) a) loaded (mem := padded d j f) rfl j)
   | @revert left =>
     let a : Outcome := ⟨finalState d j f st,.reverted [],left,[]⟩
-    have loaded := relayImage (j := j) (f := f) a h.loaded rfl
-    refine relay (f := f) j enter h.selected.2 body owner (a := a) rfl ?_
+    have loaded := relayImage (j := j) (f := f) a proxy rfl
+    refine relay (f := f) j enter native body owner (a := a) rfl ?_
     exact (rejectResult (p := resume (ticket d j f) a) loaded (mem := padded d j f) rfl j)
   | @success left bs small =>
     let a : Outcome := ⟨finalState d j f st,.returned bs,left,[]⟩
     let p := resume (ticket d j f) a
-    have loaded := relayImage (j := j) (f := f) a h.loaded rfl
-    refine relay (f := f) j enter h.selected.2 body owner (a := a) rfl ?_
+    have loaded := relayImage (j := j) (f := f) a proxy rfl
+    refine relay (f := f) j enter native body owner (a := a) rfl ?_
     have tail := acceptResult (p := p) loaded (mem := padded d j f) rfl small j
     have post : p.journal = committed d j f st := settledState _ _ _ _ _ _
     rw [post] at tail
@@ -106,32 +110,40 @@ private theorem forward (h : Ready d j f creator s)
 
 /-- Literal bytecode behavior on all calldata, callers, static modes, depth,
     warming and gas budgets. The selected code is read from the live ledger. -/
-theorem run (h : Ready d j f creator s) :
-    Execution.run j f = some (expected d j f s) := by
-  have startPath := prepare h.loaded
-  unfold expected
+theorem runCode {image : Bytes} (proxy : j.ledger.code f.codeAt = d.runtime)
+    (nativeProxy : precompile f.codeAt = false)
+    (selected : (ticket d j f).entry.ledger.code (ticket d j f).child.codeAt = image)
+    (native : precompile (ticket d j f).child.codeAt = false)
+    (bounded : Answer (executeCode d j f image).1) :
+    Execution.run j f = some (expectedCode d j f image) := by
+  have startPath := prepare proxy
+  unfold expectedCode
   by_cases low : f.gas < prepareFee j f
   · rw [ite_eq_left (by omega)]
-    exact run_of_path h.nativeProxy (.refl _) (startPath.low low j)
-  apply run_of_path h.nativeProxy (startPath.path (by exact Nat.le_of_not_lt low))
+    exact run_of_path nativeProxy (.refl _) (startPath.low low j)
+  apply run_of_path nativeProxy (startPath.path (by exact Nat.le_of_not_lt low))
   split
   next short =>
-    have fail := delegateStep h.loaded
+    have fail := delegateStep proxy
     rw [ite_eq_left (by omega)] at fail
     exact halt fail j
   next paid =>
     split
     next deep =>
-      have fail := refusal h.loaded (by omega) deep
-      have tail := rejectResult (p := declined d j f) h.loaded (mem := padded d j f) rfl j
+      have fail := refusal proxy (by omega) deep
+      have tail := rejectResult (p := declined d j f) proxy (mem := padded d j f) rfl j
       have cost : (declined d j f).env.gas = budget d j f := by
         change budget d j f - grant d j f + grant d j f = _
         unfold grant; omega
       rw [cost] at tail
       exact fail j _ tail
     next depth =>
-      have enter := dispatch h.loaded
+      have enter := dispatch proxy
       rw [ite_eq_right (by omega),ite_eq_right depth] at enter
-      exact forward h enter h.child h.bounded
+      exact forward proxy native enter (childCode selected) bounded
+
+theorem run (h : Ready d j f creator s) :
+    Execution.run j f = some (expected d j f s) :=
+  runCode h.loaded h.nativeProxy h.selected.1 h.selected.2 h.bounded
 
 end FormalEVM.Upgrade.Proxy
