@@ -13,6 +13,7 @@ EXAMPLES = {
     "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
     "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
     "AutoBooking": ("auto", "examples/auto/Booking.fem"),
+    "AutoOwner": ("auto", "examples/auto/Owner.fem"),
     "AutoAuthority": ("auto", "examples/auto/Authority.fem"),
     "AutoRegistration": ("auto", "examples/auto/Registration.fem"),
     "AutoSettlement": ("auto", "examples/auto/Settlement.fem"),
