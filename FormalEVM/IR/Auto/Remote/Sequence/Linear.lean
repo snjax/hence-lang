@@ -18,6 +18,56 @@ variable {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
     {clock : Nat} {logs : List Storage.Log} {Q : Postcondition σ} {tail : Trace}
     {ws xs : List Nat} {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
 
+/-- Both successors must rejoin at the same subtraction and continuation.
+Keep the word operation until bounds are available at the arithmetic edge. -/
+theorem differenceJoin {d x y : Nat} :
+    Trace.eval data i e clock logs Q
+      (.branch d
+        (.op (.swap 1) (.op (.next .label) (.op (.next (.binary .sub)) tail)))
+        (.op (.next .label) (.op (.next (.binary .sub)) tail)))
+      (d :: flag (y < x) :: x :: y :: xs) t ws prog =
+      if (x::y::xs).length ≤ 1024 then
+        tail.eval data i e clock logs Q
+          (((max x y + modulus - min x y) % modulus) :: xs) t ws prog
+      else False := by
+  rw [branchStep]
+  by_cases room : (x::y::xs).length ≤ 1024
+  · have less : xs.length + 1 ≤ 1024 := by simp at room; omega
+    by_cases lt : y < x
+    · simp [Proof.flag_zero,lt,Trace.eval,safeOp,EmitOp.eval,WP.Op.exec,Checked.Plain.word,
+        Nat.max_eq_left (Nat.le_of_lt lt),Nat.min_eq_right (Nat.le_of_lt lt),less] at room ⊢
+    · have le : x ≤ y := Nat.le_of_not_lt lt
+      simp [Proof.flag_zero,lt,Trace.eval,safeOp,EmitOp.eval,WP.Op.exec,Checked.Plain.word,
+        Nat.max_eq_right le,Nat.min_eq_left le,less] at room ⊢
+  · simp only [room, and_false, ite_false]
+
+/-- Match the DUP2/DUP2/GT diamond before symbolic branch splitting.
+The transient stack peak and the push width remain proof obligations. -/
+theorem absBlock {x y d w : Nat} (width : 1 ≤ w ∧ w ≤ 32) :
+    Trace.eval data i e clock logs Q
+      (.op (.dup 2) (.op (.dup 2) (.op (.next (.binary .gt)) (.op (.next (.push w d))
+      (.branch d
+        (.op (.swap 1) (.op (.next .label) (.op (.next (.binary .sub)) tail)))
+        (.op (.next .label) (.op (.next (.binary .sub)) tail)))))))
+      (x::y::xs) t ws prog =
+      if xs.length + 4 ≤ 1024 then
+        tail.eval data i e clock logs Q
+          (((max x y + modulus - min x y) % modulus) :: xs) t ws prog
+      else False := by
+  by_cases ok : xs.length + 4 ≤ 1024
+  · have h3 : xs.length + 3 ≤ 1024 := by omega
+    have h2 : xs.length + 2 ≤ 1024 := by omega
+    have l2 : xs.length + 2 < 1024 := by omega
+    have l3 : xs.length + 3 < 1024 := by omega
+    simp [↓differenceJoin,Trace.eval, safeOp, EmitOp.eval, WP.Op.exec, Checked.Plain.word,
+      width,ok,h2,h3,l2,l3]
+  · have l3 : ¬ xs.length + 3 < 1024 := by omega
+    simp [Trace.eval, safeOp, EmitOp.eval, ok,l3]
+
+theorem reducedDifference {x y : Nat} (hx : x < 2^256) (hy : y < 2^256) :
+    (max x y + 2^256 - min x y) % 2^256 = max x y - min x y :=
+  subValue (by omega) (Nat.le_trans (Nat.min_le_left x y) (Nat.le_max_left x y))
+
 theorem binEdge {op : DSL.Checked.Bin} {d x y : Nat} :
     Trace.eval data i e clock logs Q (.calc op d tail) (x::y::xs) t ws prog =
     edge (x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024) (op.eval x y)
@@ -64,7 +114,7 @@ theorem shortIndex {k : Nat} (small : k < 65536) : k % 2^256 = k :=
 branches opaque. Check the ABI, operands and memory when a call is paired. -/
 macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 320000})
-      [↓Sequence.atFlag, ↓Sequence.atIndex, ↓Sequence.branchStep, replaceWord,
+      [↓Sequence.atFlag, ↓Sequence.atIndex, ↓Sequence.branchStep, ↓Sequence.absBlock, replaceWord,
        ↓Sequence.binEdge, ↓Sequence.kernelEdge, flagF, flagT,
        ↓Sequence.nextStep, Sequence.continueStep, ↓Sequence.askStep, ↓Sequence.sendStep,
        ↓Sequence.Trace.eval, safeOp, World.Execution.AbiCall.Ack.compat, Journal.fits,
@@ -90,7 +140,7 @@ macro "sequence_align" "[" rules:ident,* "]" : tactic => `(tactic|
    | (refine paired ?_ ?_ ?_)
    | (intro z h; unfold modulus at h)
    | sequence_read [$[$rules:ident],*]
-   all_goals try simp [*,reducedWord,-Nat.reducePow,DSL.Checked.Bin.eval,
+   all_goals try simp [*,reducedWord,reducedDifference,-Nat.reducePow,DSL.Checked.Bin.eval,
      mulComm,Checked.words_cons,Checked.words_nil,modulus,timeBound,quotientBound,Nat.mod_eq_of_lt, $[$rules:ident],*]
    all_goals try decide +kernel
    all_goals try rfl))

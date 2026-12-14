@@ -21,3 +21,34 @@ example (x y : Nat) (k : Nat × Nat → DSL.Fixed.Flow Nat)
   sequence_binds e
   subst program
   exact h _
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+open EVM DSL.Fixed
+variable {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
+    {clock : Nat} {logs : List Storage.Log} {Q : Postcondition σ} {tail : Trace}
+    {ws xs : List Nat} {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
+
+
+example {x y : Nat} (hx : x < 2^256) (hy : y < 2^256) :
+    Trace.eval data i e clock logs Q
+      (.op (.dup 2) (.op (.dup 2) (.op (.next (.binary .gt)) (.op (.next (.push 2 6446))
+      (.branch 6446
+        (.op (.swap 1) (.op (.next .label) (.op (.next (.binary .sub)) tail)))
+        (.op (.next .label) (.op (.next (.binary .sub)) tail)))))))
+      [x,y] t ws prog =
+        tail.eval data i e clock logs Q [max x y - min x y] t ws prog := by
+  sequence_machine [hx,hy,reducedDifference]
+-- A different successor cannot be discarded, even with the same stack.
+example {x y d : Nat} (other : Trace) :
+    Trace.eval data i e clock logs Q
+      (.op (.dup 2) (.op (.dup 2) (.op (.next (.binary .gt)) (.op (.next (.push 2 d))
+      (.branch d
+        (.op (.swap 1) (.op (.next .label) (.op (.next (.binary .sub)) other)))
+        (.op (.next .label) (.op (.next (.binary .sub)) tail)))))))
+      [x,y] t ws prog →
+      0 = 0 := by
+  fail_if_success rw [absBlock]
+  intro
+  rfl
+
+end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
