@@ -12,7 +12,7 @@ theorem certified :
     (fun bounds => bounds.ready), fun _ _ => rfl⟩
 
 theorem lifetime :
-    Lifetime ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds methods Ready :=
+    Lifetime ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds plan methods groups Ready :=
   certified.lifetime
 
 end FormalEVM.ThreePool

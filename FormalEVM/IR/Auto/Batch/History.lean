@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Batch.Meaning
 import FormalEVM.IR.Auto.SourceHistory
+import FormalEVM.IR.Auto.Progress
 
 /-! Link a checked fresh deployment to the first runtime transaction and all
 subsequent supported frames. A block timestamp and the initial warm sets come
@@ -105,8 +106,8 @@ structure Certified (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
 /-- The deployment and every supported direct frame, including failed
 transactions. No prior assumption on the initial storage or runtime code. -/
 def Lifetime (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
-    (encode : σ → List Nat) (inv : σ → Prop) (ds : List (Endpoint σ))
-    (ready : σ → Storage.State → Prop) :=
+    (encode : σ → List Nat) (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ))
+    (groups : List (Group σ)) (ready : σ → Storage.State → Prop) :=
   ∀ {r : Creation.Request} {data code : Bytes} {s : Storage.State} {fee : Nat}
       {peers : World.Calls.Ledger Accounts} {op : Opening}
       {calls : List Invocation} {receipts : List Outcome} {final : State},
@@ -116,14 +117,14 @@ def Lifetime (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     r.value = 0 ∧ data.length = 32*plan.types.length ∧ code = rt ∧
     ∃ a b, invoke ctor r (decode plan.types.length data) = .done a ∧
       Exact (encode a) s ∧ inv a ∧
-      Explains (Online r.addr rt ready) (Step ds encode) calls
+      Explains (Online r.addr rt ready) (StrictStep router ds groups encode) calls
         (Creation.activate r.addr code s peers op) a receipts final b ∧
       Online r.addr rt ready final b ∧ DSL.Fixed.History ds a b ∧
       Exact (encode b) (project final r.addr) ∧ final.ledger.state.transient r.addr 0 = 0
 
 theorem Certified.lifetime
     (v : Certified init rt plan ctor encode inv router events ds groups ready) :
-    Lifetime init rt plan ctor encode inv ds ready := by
+    Lifetime init rt plan ctor encode inv router ds groups ready := by
   intro r data code s fee peers op calls receipts final deployed direct actual
   obtain ⟨empty,size,img,a,source,slots,valid,good⟩ := v.constructor.deployed deployed
   obtain ⟨image,current⟩ := Creation.activated (addr := r.addr) (code := code) (s := s)
@@ -131,8 +132,9 @@ theorem Certified.lifetime
   have start := v.establish good slots.fits valid
   have online : Online r.addr rt ready (Creation.activate r.addr code s peers op) a :=
     ⟨image.trans img,v.closed.openTxn start current⟩
-  obtain ⟨b,steps,post⟩ := v.runtime.history v.supplied v.closed online direct actual
-  exact ⟨empty,size,img,a,b,source,slots,good,steps,post,sourceHistory steps,
-    Exact.preserved v.width (current.trans slots) rfl direct steps⟩
+  obtain ⟨b,steps,post⟩ := v.runtime.strictHistory v.supplied v.closed online direct actual
+  have changes := projectStrict steps
+  exact ⟨empty,size,img,a,b,source,slots,good,steps,post,sourceHistory changes,
+    Exact.preserved v.width (current.trans slots) rfl direct changes⟩
 
 end FormalEVM.IR.Auto.Batch.Timed

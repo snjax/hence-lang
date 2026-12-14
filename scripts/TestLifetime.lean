@@ -8,7 +8,7 @@ example : Certified ThreePool.init ThreePool.code ThreePool.creationPlan DSL.Thr
     ThreePool.Ready := ThreePool.certified
 
 example : Lifetime ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
-    ThreePool.storage ThreePool.Bounds methods ThreePool.Ready := ThreePool.lifetime
+    ThreePool.storage ThreePool.Bounds ThreePool.plan methods ThreePool.groups ThreePool.Ready := ThreePool.lifetime
 
 -- The next call obtains the real installed code and the constructor's state.
 example (a : World.Address) (c : Bytes) (s : Storage.State)
