@@ -683,6 +683,7 @@ def checks(args):
     run(sys.executable, "backend/flash.py")
     run(sys.executable, "scripts/test_fixed.py", "--sources")
     run(sys.executable, "scripts/test_release.py")
+    run(sys.executable, "-B", "scripts/test_auto_trust.py")
     run(sys.executable, "scripts/test_liquidity_trace.py")
     upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")

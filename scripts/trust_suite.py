@@ -1,0 +1,109 @@
+"""Rebuild scalar bytecode packages with explicit trust settings and independent controls."""
+import argparse
+from collections import Counter
+from importlib.metadata import version
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from release import ROOT, dump, sha
+from verify_inventory import obj
+
+
+def run(action, source, bundle, policy, reject=None):
+    cmd = [sys.executable, "-B", "scripts/fem.py", action, source, bundle, "--engine", "auto"]
+    if policy:
+        cmd += ["--trust", policy]
+    print(action, source.name, policy or "kernel", "negative control" if reject else "", flush=True)
+    if not reject:
+        subprocess.run(cmd, cwd=ROOT, check=True)
+        return
+    result = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.returncode <= 0 or reject not in result.stdout:
+        raise ValueError(f"expected rejection {reject!r}\n{result.stdout}")
+
+
+def packages(root):
+    for example, policies in (("Claim", (None, "native")), ("Matching", ("z3", "cvc5"))):
+        source = ROOT / "examples/auto" / (example + ".fem")
+        base, inputs = None, None
+        for policy in policies:
+            name = example + "-" + (policy or "kernel")
+            bundle = root / name
+            for action in ("build", "verify"):
+                run(action, source, bundle, policy)
+            outputs = {f: sha((bundle / f).read_bytes()) for f in
+                       ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex")}
+            if base is not None and base != outputs:
+                raise ValueError(f"proof policy changed program {example}")
+            base = outputs
+            receipt = {"policy": policy or "kernel", "program": outputs,
+                       "manifest": sha((bundle / "manifest.json").read_bytes())}
+            if policy:
+                report = json.loads((bundle / "trust.json").read_bytes())
+                facts = report["additional"]
+                counts = Counter(row["provider"] for row in facts)
+                expected = {"native_decide"} if policy == "native" else {"native_decide", policy}
+                if report["policy"] != policy or set(counts) != expected:
+                    raise ValueError(f"unexpected trust dependencies {counts}")
+                receipt.update(report=name + "/trust.json", facts=dict(counts))
+                if policy != "native":
+                    queries = sorted(row["query"] for row in facts if row["provider"] == policy)
+                    if not any(re.search(r"\(assert \(not \(<= \(\* v\d+ v\d+\) 2500\)\)\)$", q)
+                               for q in queries):
+                        raise ValueError("missing nonlinear invariant in final proof")
+                    if inputs is not None and inputs != queries:
+                        raise ValueError("solvers did not check the same obligations")
+                    inputs = queries
+            yield name, receipt
+
+
+def controls(root, tmp):
+    source = ROOT / "examples/auto/Matching.fem"
+    failed = tmp / source.name
+    failed.write_bytes(source.read_bytes().replace(b"2500", b"2499"))
+    for solver in ("z3", "cvc5"):
+        run("build", failed, tmp / solver, solver, f"{solver} did not establish unsat (exit 0): sat")
+    candidate = tmp / "altered"
+    shutil.copytree(root / "Matching-z3", candidate)
+    run("verify", source, candidate, None, "unexpected package contents")
+    # Recompute the outer manifest so only fresh proof replay can detect the change.
+    path = candidate / "trust.json"
+    report = json.loads(path.read_bytes())
+    report["additional"].pop()
+    path.write_bytes(obj(report))
+    manifest = candidate / "manifest.json"
+    manifest.write_bytes(obj({**json.loads(manifest.read_bytes()), "trust.json": sha(path.read_bytes())}))
+    run("verify", source, candidate, "z3", "trust report or manifest differs from fresh replay")
+
+
+def suite(target):
+    versions = {}
+    for pin in (ROOT / "requirements-solvers.txt").read_text().splitlines():
+        name, expected = pin.split("==")
+        versions[name] = version(name)
+        if versions[name] != expected:
+            raise ValueError(f"install requirements-solvers.txt, expected {pin}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        raise ValueError(f"expected fresh output directory {target}")
+    with TemporaryDirectory(dir=target.parent) as folder:
+        tmp = Path(folder)
+        root = tmp / "Trusted"
+        root.mkdir()
+        receipts = dict(packages(root))
+        controls(root, tmp)
+        dump(root / "manifest.json", dict(
+            packages=receipts, versions=versions, toolchain=(ROOT / "lean-toolchain").read_text().strip(),
+            rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report"]))
+        root.rename(target)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    suite(parser.parse_args().output.absolute())

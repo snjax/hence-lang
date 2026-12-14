@@ -397,6 +397,19 @@ class Bundle(unittest.TestCase):
                     check_linked.check_profile(name, self.root, False, True)
                 run.assert_called_once_with(*generate)
 
+    def test_explicit_trust(self):
+        with self.assertRaisesRegex(ValueError, "--trusted"):
+            verifier.check_source(self.root, self.revision, verifier.snapshot(self.root), self.original, trusted=True)
+        self.write("artifacts/manifest.json", json.dumps({
+            "commit": self.revision, "trusted": {}, "compilerOnly": True}))
+        self.rehash()
+        files = verifier.snapshot(self.root)
+        with self.assertRaisesRegex(ValueError, "--trusted"):
+            self.check()
+        with self.assertRaisesRegex(ValueError, "--compiler-only"):
+            verifier.check_source(self.root, self.revision, files, self.original, trusted=True)
+        verifier.check_source(self.root, self.revision, files, self.original, trusted=True, compiler_only=True)
+
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))
         self.rehash()

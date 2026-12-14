@@ -83,7 +83,7 @@ class Audit:
             if re.fullmatch(r"FormalEVM\.Generated\.\w+\._native\.native_decide\.ax(?:_\d+)+", name):
                 entry["provider"] = "native_decide"
             elif (self.policy != "native" and name in queries
-                  and name.startswith("FormalEVM.Generated.") and f"._fem_{self.policy}" in name
+                  and re.fullmatch(rf"FormalEVM\.Generated\.\w+\._fem_{self.policy}(?:_\d+)+", name)
                   and queries[name]["solver"] == self.policy):
                 query = queries[name]["query"]
                 if not isinstance(query, str) or not query:

@@ -469,17 +469,57 @@ def inventory(root):
             if p.is_file() and not {".lake", ".work", "__pycache__"}.intersection(p.parts[len(root.parts):])}
 
 
+def profiles(parser):
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--linked", action="store_true", help="include all five deployment bundles")
+    mode.add_argument("--compiler-only", action="store_true",
+                      help="only run scalar compiler certificate suite (requires --trusted)")
+    parser.add_argument("--trusted", action="store_true",
+                        help="include native, Z3 and cvc5 certificates with trust reports")
+    args = parser.parse_args()
+    if args.compiler_only and not args.trusted:
+        parser.error("--compiler-only requires --trusted")
+    return args
+
+
+def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
+    target = source / "artifacts"
+    if compiler_only:
+        if linked or not trusted:
+            raise ValueError("compiler-only requires trusted and excludes linked")
+        target.mkdir()
+        manifest = {"commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
+                    "compilerOnly": True, "scope": "Scalar compiler certificate suite"}
+    else:
+        evidence = verify_source(source, linked=linked)
+        export(source, target, revision, evidence, linked=linked)
+        manifest = json.loads((target / "manifest.json").read_bytes())
+    if trusted:
+        subprocess.run([sys.executable, "-B", "-u", "scripts/trust_suite.py", target / "Trusted"],
+                       cwd=source, check=True)
+        path = "Trusted/manifest.json"
+        manifest["trusted"] = {"checks": path, "sha256": sha((target / path).read_bytes())}
+        dump(target / "manifest.json", manifest)
+
+
+def offline_reports(source):
+    for report in ("bench/report.py", "bench/report_cell.py", "bench/deferred.py", "bench/accounts.py"):
+        if report == "bench/report.py" or (source / report).is_file():
+            subprocess.run([sys.executable, report, "--offline", "--artifacts", "artifacts"],
+                           cwd=source, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit to compile, ignoring local edits")
-    parser.add_argument("--linked", action="store_true", help="also replay and package all five deployment bundles")
-    args = parser.parse_args()
+    args = profiles(parser)
     # Only the extracted revision and its pinned toolchain supply modules.
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
         os.environ.pop(key, None)
     revision = capture(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.revision+"^{commit}")
     epoch = capture(ROOT, "git", "show", "-s", "--format=%ct", revision)
     name = "formal-evm-" + revision[:12] + ("-linked" if args.linked else "")
+    name += ("-trusted" if args.trusted else "") + ("-compiler" if args.compiler_only else "")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
@@ -489,8 +529,8 @@ def main():
         subprocess.run(["git", "archive", "-o", tmp / "src.tar", revision], cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", tmp / "src.tar", "-C", source], check=True)
         original = inventory(source)
-        evidence = verify_source(source, linked=args.linked)
-        export(source, source / "artifacts", revision, evidence, linked=args.linked)
+        build_artifacts(source, revision, linked=args.linked, trusted=args.trusted,
+                        compiler_only=args.compiler_only)
         files = inventory(source)
         if {k: v for k, v in files.items() if not k.startswith("artifacts/")} != original:
             raise SystemExit("Source files changed during verification")
@@ -504,12 +544,8 @@ def main():
         unpacked.mkdir()
         subprocess.run(["tar", "-xzf", archive, "-C", unpacked], check=True)
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=unpacked / name, check=True)
-        subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
-                       cwd=unpacked / name, check=True)
-        for report in ("bench/report_cell.py", "bench/deferred.py", "bench/accounts.py"):
-            if (unpacked / name / report).is_file():
-                subprocess.run([sys.executable, report, "--offline", "--artifacts", "artifacts"],
-                               cwd=unpacked / name, check=True)
+        if not args.compiler_only:
+            offline_reports(unpacked / name)
         dist = WORK / "releases"
         dist.mkdir(exist_ok=True)
         result = dist / archive.name
