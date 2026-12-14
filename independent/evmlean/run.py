@@ -59,7 +59,7 @@ def prepare():
         modules = {m for p in (EXTERNAL / "Ethereum").rglob("*.lean")
                    for m in re.findall(r"^import (Mathlib\.[\w.]+)", p.read_text(), re.M)}
         run("lake", "exe", "cache", "get", *sorted(modules))
-    run("lake", "--log-level=error", "build", "Ethereum.Theory.OpcodeLemmas")
+    run("lake", "--log-level=error", "build", "Ethereum.Theory.OpcodeLemmas", "Ethereum.RLPDecode")
     paths = run("lake", "env", "printenv", "LEAN_PATH", capture=True)
     return [str((EXTERNAL / p).resolve()) for p in paths.split(os.pathsep)]
 
