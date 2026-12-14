@@ -1,5 +1,6 @@
 import FormalEVM.DSL.TokenSource
 import FormalEVM.DSL.PoolSource
+import FormalEVM.DSL.FlashSource
 import FormalEVM.DSL.Forward
 import FormalEVM.EVM.CreateAddress
 import FormalEVM.Proof.Account.Proxy.Certified
@@ -112,6 +113,8 @@ import FormalEVM.Proof.OracleRun
 import FormalEVM.Proof.OracleABI
 import FormalEVM.Proof.OracleProperties
 import FormalEVM.Proof.OracleLibrary
+import FormalEVM.Proof.OracleBinding
+import FormalEVM.Proof.OracleProgram
 import FormalEVM.Proof.WireWords
 import FormalEVM.Proof.LibraryCall
 import FormalEVM.Proof.LibraryClient

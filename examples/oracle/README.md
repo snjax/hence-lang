@@ -30,7 +30,7 @@ contract Proportional {
 остатке газа. Правильность значения гарантируется при успехе.
 
 ```sh
-lake build FormalEVM.Proof.OracleProperties FormalEVM.DSL.Json
+lake build FormalEVM.Proof.OracleProgram FormalEVM.DSL.Json
 for label in Quote Proportional; do
   python3 scripts/oracle.py "examples/oracle/$label.fem" \
     --at 0x2222222222222222222222222222222222222222 \
@@ -41,6 +41,41 @@ done
 `--check` заново генерирует и проверяет артефакты, затем сравнивает каждый
 байт с содержимым указанной папки. `--controls` проверяет, что изменённая
 постановка несовместима с полученным доказательством.
+
+## Доказанная зависимость
+
+В [Pricing.fem](Pricing.fem) имя после `via` должно совпасть с именем контракта
+в [PoolMath.fem](../libraries/PoolMath.fem). Выражение `x / y` написано только
+в библиотеке. В этом режиме `assume` запрещён.
+
+```text
+contract Pricing {
+  external view ratio(x: Nat, y: Nat) via PoolMath
+}
+```
+
+```sh
+python3 scripts/oracle.py examples/oracle/Pricing.fem \
+  --library examples/libraries/PoolMath.fem \
+  --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 --nonce 0 \
+  --output .work/Pricing --controls
+```
+
+При `--sender` [Program](../../FormalEVM/Proof/OracleProgram.lean) проверяет
+адреса и два последовательных создания из указанных байтов. Для начального
+состояния нужны свободные адреса и газ на обе установки. Учёт комиссии и
+nonce отправителя выполняется за пределами модели создания. После этого
+разрешена любая конечная последовательность вызовов клиента и библиотеки.
+Учитываются новые транзакции, повторные вызовы внутри одной транзакции,
+статический контекст и газ каждого кадра. Исходное хранилище, балансы,
+nonce и код сохраняются. При делении на ноль успешного результата нет.
+
+Для уже установленной библиотеки замените `--sender … --nonce 0` на
+`--at 0x5fbdb2315678afecb367f032d93f642f64180aa3`.
+[Bound](../../FormalEVM/Proof/OracleBinding.lean) требует, чтобы в текущем
+состоянии присутствовал точный runtime клиента и библиотеки. Сеть при сборке
+не опрашивается. Если внешний адрес указывает на другой код, теорема
+неприменима. Сам клиент проверяет лишь ABI и успешность вызова.
 
 ## Что проверять при аудите
 

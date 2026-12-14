@@ -164,6 +164,30 @@ class Bundle(unittest.TestCase):
                 release.export_placement(self.root, self.root / "artifacts", evidence)
             self.write(".work/Ratio/"+n,text)
 
+    def test_pricing_export(self):
+        plan = {"sender":"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266","nonce":0,
+                "library":"0x5fbdb2315678afecb367f032d93f642f64180aa3",
+                "client":"0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"}
+        files = {"Certificate.lean":"-- proof", "plan.json":json.dumps(plan),
+                 "meter.json":json.dumps({"assumed":False, "target":plan["library"]}),
+                 "abi.json":"[]", "library-abi.json":"[]", "library-meter.json":"{}",
+                 **{prefix+x+".hex":"01" for prefix in ("","library-") for x in ("runtime","creation")},
+                 **{"library-inline-"+x+".hex":"02" for x in ("average","difference","total","ratio")}}
+        evidence = ["Replayed Pricing. SHA256 " + json.dumps(
+            {n:release.sha(text.encode()) for n,text in files.items()},sort_keys=True)]
+        for n,text in files.items():
+            self.write(".work/Pricing/"+n,text)
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_oracle(self.root, Path(tmp), evidence, "Pricing")
+            self.assertEqual(image["mode"], "certified")
+            self.assertEqual(image["library"]["runtime"]["bytes"], 1)
+            self.assertEqual(image["theorem"], "FormalEVM.Certificates.Adapter.program")
+        for n,text in files.items():
+            self.write(".work/Pricing/"+n,text+" ")
+            with self.subTest(name=n), self.assertRaisesRegex(ValueError,"Unexpected Pricing proof"):
+                release.export_oracle(self.root, self.root / "artifacts", evidence, "Pricing")
+            self.write(".work/Pricing/"+n,text)
+
     def test_library_export(self):
         names = ("average", "difference", "total", "ratio")
         files = {"creation.hex":"6001", "runtime.hex":"01", "Certificate.lean":"-- proof",

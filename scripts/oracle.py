@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import formula
 import library
 import place
+import oracle_library
 import prove
 import verify
 
@@ -72,7 +73,7 @@ end FormalEVM.Certificates.Adapter
 
 
 
-def obligation(source, address, files):
+def bare(source, address, files):
     meter = json.loads(files["meter.json"], object_pairs_hook=verify.unique)
     if (not isinstance(meter, dict) or
         set(meter) != {"target","selector","assumed","creationIntrinsic","deployment"} or
@@ -105,7 +106,12 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
-def controls(source, address, files, folder):
+def obligation(source, address, files, body=None, plan=None):
+    claim = bare(source, address, files)
+    return claim if body is None else oracle_library.obligation(claim[0], body, files, plan)
+
+
+def controls(source, address, files, folder, body=None, plan=None):
     cases = [(source,address,files), (source+"\n",address,files)]
     meter = json.loads(files["meter.json"])
     if meter["assumed"]:
@@ -122,9 +128,31 @@ def controls(source, address, files, folder):
         raw = bytearray.fromhex(files[key+".hex"])
         raw[pos] ^= 1
         cases.append((source,address,{**files,key+".hex":raw.hex()}))
+    cases = [(*entry,body) for entry in cases]
+    if body is not None:
+        cases.append((source,address,files,body+"\n"))
+        for key in ("library-creation.hex", "library-runtime.hex"):
+            raw = bytearray.fromhex(files[key])
+            raw[-1] ^= 1
+            cases.append((source,address,{**files,key:raw.hex()},body))
+        prices = json.loads(files["library-meter.json"])
+        for key in ("creationIntrinsic","deployment"):
+            changed = {**prices,key:prices[key]+1}
+            cases.append((source,address,{**files,"library-meter.json":json.dumps(changed)},body))
+    checks = []
+    for src,addr,data,lib in cases:
+        if plan and addr != address:
+            site = {**plan, "library":addr}
+            checks.append((src,addr,{**data,"plan.json":place.encode_plan(site)},lib,site))
+        else:
+            checks.append((src,addr,data,lib,plan))
+    if plan:
+        for key in ("sender","nonce","client"):
+            changed = {**plan,key:plan[key]+1 if key == "nonce" else address}
+            checks.append((source,address,{**files,"plan.json":place.encode_plan(changed)},body,changed))
     blocks = ["import Request"]
-    for i, (src,addr,data) in enumerate(cases):
-        goal = obligation(src,addr,data)[0]
+    for i, item in enumerate(checks):
+        goal = obligation(*item)[0]
         ns = f"FormalEVM.Change{i}"
         claim = goal[goal.index("namespace FormalEVM.Request"):goal.index("#eval")]
         proof = "FormalEVM.Request.delivered"
@@ -135,18 +163,27 @@ def controls(source, address, files, folder):
     path.write_text("\n".join(blocks))
     subprocess.run(["lean","--trust=0",f"--root={folder}",path], cwd=formula.ROOT,
                    env=verify.environment(folder), check=True)
-    print(f"Lean rejected {len(cases)-1} altered deliveries")
+    print(f"Lean rejected {len(checks)-1} altered deliveries")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("--at", required=True)
+    site = parser.add_mutually_exclusive_group(required=True)
+    site.add_argument("--at", help="Use installed code at this address")
+    site.add_argument("--sender", help="Prove consecutive CREATEs for library and client")
+    parser.add_argument("--nonce", type=int)
+    parser.add_argument("--library", type=Path, help="Bind a verified pure library at this address")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    address = args.at.lower()
+    if args.nonce is not None and not args.sender:
+        parser.error("--nonce requires --sender")
+    if args.sender and not args.library:
+        parser.error("--sender requires --library")
+    plan = oracle_library.derive(args.sender,args.nonce or 0) if args.sender else None
+    address = plan["library"] if plan else args.at.lower()
     place.intent("view", address)
     source = args.source.read_bytes().decode("ascii")
     root = args.output
@@ -154,9 +191,13 @@ def main():
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         folder = Path(tmp)
         files = package(source, address, folder)
-        verify.replay(files, folder, *obligation(source,address,files))
+        body = args.library.read_bytes().decode("ascii") if args.library else None
+        if body is not None:
+            files = oracle_library.extend(files, body, folder, plan)
+        replay = verify.replay if body is None else oracle_library.replay
+        replay(files, folder, *obligation(source,address,files,body,plan))
         if args.controls:
-            controls(source,address,files,folder)
+            controls(source,address,files,folder,body,plan)
         if root.is_symlink() or (root.exists() and any(
                 p.is_symlink() or not p.is_file() or p.name not in files for p in root.iterdir())):
             raise ValueError("Expected a dedicated output directory")

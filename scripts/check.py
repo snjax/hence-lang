@@ -77,6 +77,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.OracleClient.checked", "Proof.OracleClient.certify", "Proof.OracleClient.unique",
     "Proof.OracleClient.dispatchFor", "Proof.OracleClient.promise", "Proof.OracleClient.exit",
     "Proof.OracleClient.Refines.isolated", "Proof.OracleClient.Refines.returned",
+    "Proof.OracleClient.bind", "Proof.OracleClient.Implements.history", "Proof.OracleClient.Bound.program",
     "Proof.OracleClient.linked", "Proof.OracleClient.execute", "Proof.OracleClient.result", "Proof.OracleClient.remote_frame",
     "Proof.LibraryCall.checked", "Proof.LibraryCall.short", "Proof.LibraryClient.execute",
     "Proof.LibraryClient.pair", "Proof.LibraryClient.Paired.agree",
@@ -501,12 +502,18 @@ def checks(args):
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
                     "--controls", "--output", WORK / "PoolMath")
+                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
+                    "--relative", "--controls", "--output", WORK / "RelativeMath")
                 run(sys.executable, "scripts/test_binary_source.py")
                 run(sys.executable, "scripts/test_library_fast.py")
                 run(sys.executable, "scripts/test_pool_project.py")
                 for label in ("Quote", "Proportional"):
                     run(sys.executable, "scripts/oracle.py", f"examples/oracle/{label}.fem",
                         "--at", "0x" + "22"*20, "--controls", "--output", WORK / label)
+                run(sys.executable, "scripts/oracle.py", "examples/oracle/Pricing.fem",
+                    "--library", "examples/libraries/PoolMath.fem",
+                    "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+                    "--controls", "--output", WORK / "Pricing")
                 run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.fem",
                     "--method", "ratio", "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
                     "--controls", "--output", WORK / "Ratio")
