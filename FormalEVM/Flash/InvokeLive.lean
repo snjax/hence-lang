@@ -5,22 +5,23 @@ namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
 open Loan
 open DSL.Examples.Token (bal)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 700000
 
 variable {k : Token.Scope} {s t v u : DSL.State} {j : State} {f : Frame}
   {n : Nat} {p : Process} {r : Outcome}
 
-private theorem borrowerLive (profile : Profile k j f) (sent : Funded k s j f 20 n p)
+private theorem borrowerLive (profile : Profile k j f) (sent : Funded k s j f borrowerSite n p)
     (req : Request k s t j f n p) (word : n < EVM.modulus)
-    (one : V1.Child t "transferFrom" [20,256,n] v)
-    (two : V1.Child v "transferFrom" [20,256,fee n] u)
+    (one : V1.Child t "transferFrom" [borrowerId,256,n] v)
+    (two : V1.Child v "transferFrom" [borrowerId,256,fee n] u)
     (room : p.journal.depth + 3 ≤ 1024) (funded : 93000 ≤ p.env.gas) :
-    let call := callback s 20 n p
+    let call := callback s borrowerSite n p
     ∃ r, run call.entry call.child = some r ∧
       Trace k t u (funds j) call.entry call.child n (fee n) r ∧
       call.child.gas ≤ r.gasLeft + reserve := by
-  let call := callback s 20 n p
+  let call := callback s borrowerSite n p
   have principal : arg (Pure.input call.child) 4 = n :=
     Wire.read_word n word (EVM.write 32 (fee n))
   have premium : arg (Pure.input call.child) 36 = fee n := by
@@ -30,24 +31,24 @@ private theorem borrowerLive (profile : Profile k j f) (sent : Funded k s j f 20
     unfold call callback
     rw [Outbound.entry]; exact room
   have gas : reserve ≤ call.child.gas :=
-    (hook 20 n (owed s n)).budgeted (opened 20 p) reserve
+    (hook borrowerSite n (owed s n)).budgeted (opened borrowerSite p) reserve
       (by change 91996 ≤ p.env.gas - 180; omega)
-  exact live (ready profile sent req) profile.keys (by rfl)
+  exact live (ready profile sent req) profile.keys borrowerNative
     (authorized (s := s) (n := n) (sent.owner.trans profile.lender)) principal premium one two depth gas
 
 /-- Resume the lender after the concrete borrower returns. The call tree
     includes a denied STATICCALL and two separate repayment CALLs, each
     with its own token CALL. -/
-theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f 20 n p)
+theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f borrowerSite n p)
     (req : Request k s t j f n p) (word : n < EVM.modulus)
-    (one : V1.Child t "transferFrom" [20,256,n] v)
-    (two : V1.Child v "transferFrom" [20,256,fee n] u)
+    (one : V1.Child t "transferFrom" [borrowerId,256,n] v)
+    (two : V1.Child v "transferFrom" [borrowerId,256,fee n] u)
     (room : p.journal.depth + 3 ≤ 1024) (funded : 93000 ≤ p.env.gas) :
-    ∃ r, Loan.Returned k s j f 20 n p r u ∧
-      p.env.gas ≤ (recheck s 20 n p r).env.gas + 90965 ∧
-      (recheck s 20 n p r).journal.depth = p.journal.depth := by
-  let c := hook 20 n (owed s n)
-  let op := opened 20 p
+    ∃ r, Loan.Returned k s j f borrowerSite n p r u ∧
+      p.env.gas ≤ (recheck s borrowerSite n p r).env.gas + 90965 ∧
+      (recheck s borrowerSite n p r).journal.depth = p.journal.depth := by
+  let c := hook borrowerSite n (owed s n)
+  let op := opened borrowerSite p
   obtain ⟨r,ran,trace,used⟩ := borrowerLive profile sent req word one two room funded
   have ok : c.Accepted r.exit := by
     rw [trace.exit]
@@ -68,9 +69,9 @@ theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f 20 n p)
     returnedCPU (c := c) (p := op) (x := r) rfl (ok.2.2 rfl)
   have writable : q.env.readOnly = false := sent.mutable
   have prefixPath := sent.path.trans path
-  have done := (closeGate (a := 20) (n := n) (due := owed s n)
+  have done := (closeGate (a := borrowerSite) (n := n) (due := owed s n)
       installed writable cpu).path (by omega)
-  obtain ⟨phase,sender,_,_,_,request⟩ := exposed 20 n (owed s n) p word sent.mutable
+  obtain ⟨phase,sender,_,_,_,request⟩ := exposed borrowerSite n (owed s n) p word sent.mutable
   refine ⟨r,⟨ran,phase,sender.trans sent.owner,request,ok,?_,?_,installed,
     prefixPath.trans done⟩,?_,rfl⟩
   · apply trace.asset.move
@@ -84,6 +85,7 @@ theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f 20 n p)
   · change p.env.gas ≤ q.env.gas - 144 + 90965
     omega
 
+omit [ClientSite] in
 theorem reconcileLive {a : Address} (sent : Funded k s j f a n p) (done : Loan.Returned k s j f a n p r u)
     (room : (recheck s a n p r).journal.depth + 1 ≤ 1024)
     (funded : 5000 ≤ (recheck s a n p r).env.gas) :

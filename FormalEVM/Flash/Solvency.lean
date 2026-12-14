@@ -5,6 +5,7 @@ namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
 open DSL.Examples.Token (bal supply unlimited)
 open Loan (fee)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 350000
 
@@ -29,7 +30,7 @@ theorem Complete.solvent (ok : Complete k s j f n w out) : Solvent s n := by
 theorem rejected (profile : Profile k j f)
     (installed : j.ledger.code f.codeAt = Flash.code)
     (ok : Allowed (phaseWord j f) f .loan) (asset : Loan.Asset k s j)
-    (addr : arg (Pure.input f) 4 = 20) (amount : arg (Pure.input f) 36 = n)
+    (addr : arg (Pure.input f) 4 = borrowerId) (amount : arg (Pure.input f) 36 = n)
     (bad : ¬ (Solvent s n ∧ funds j + fee n < EVM.modulus)) :
     ∃ out, run j f = some out ∧ out.pending = j ∧ out.exit.success = false := by
   obtain ⟨r,ran,fail|⟨w,result⟩⟩ := certified profile installed ok asset addr amount

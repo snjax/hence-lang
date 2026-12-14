@@ -2,6 +2,7 @@ import FormalEVM.Flash.ClientSteps
 
 namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 570000
 
@@ -16,7 +17,7 @@ structure Trace (k : Token.Scope) (s u : DSL.State) (z : Nat)
   exit : r.exit = .returned (EVM.write 32 1)
   lender : r.pending.ledger.code 256 = Flash.code
   tally : r.pending.ledger.state.current 256 0 = z
-  active : r.pending.ledger.state.transient 256 0 = 20
+  active : r.pending.ledger.state.transient 256 0 = borrowerId
   asset : Loan.Asset k u r.pending
 
 variable {k : Token.Scope} {s : DSL.State} {z n b : Nat} {f : Frame} {j : State}

@@ -29,6 +29,8 @@ theorem Route.spent (c : Route) (p : Process) (r : Outcome) (bound : Nat)
   change p.env.gas ≤ p.env.gas - c.fee p - c.offer p + r.gasLeft + (2600 + bound)
   omega
 
+variable [ClientSite]
+
 theorem probeLive (h : Ready k s z p) (room : p.journal.depth+1 ≤ 1024)
     (funded : 3000 ≤ p.env.gas) :
     ∃ q, Probed k s z p q ∧ p.env.gas ≤ q.env.gas + 2791 := by
@@ -39,7 +41,7 @@ theorem probeLive (h : Ready k s z p) (room : p.journal.depth+1 ≤ 1024)
     unfold Route.offer Route.budget forwarded
     omega
   have active : phaseWord (probe.ticket p).entry (probe.child p) ≠ 0 := by
-    rw [h.lock]; decide
+    rw [h.lock]; exact borrowerNZ
   let r : Outcome := ⟨(probe.ticket p).entry,.reverted [],(probe.child p).gas-178,[]⟩
   have ran : run (probe.ticket p).entry (probe.child p) = some r :=
     noReadFunded (by rfl) (h.lender probe) active (read p) child
@@ -56,7 +58,7 @@ theorem probeLive (h : Ready k s z p) (room : p.journal.depth+1 ≤ 1024)
 
 theorem payLive (h : Ready k s z p) (layout : Layout k) (collect : c.pays = true)
     (fits : c.amount < EVM.modulus) (room : p.journal.depth+2 ≤ 1024)
-    (child : V1.Child s "transferFrom" [20,256,c.amount] t) (funded : 43000 ≤ p.env.gas) :
+    (child : V1.Child s "transferFrom" [borrowerId,256,c.amount] t) (funded : 43000 ≤ p.env.gas) :
     ∃ q, Paid k s t z c p q ∧ p.env.gas ≤ q.env.gas + 41616 ∧
       q.journal.depth = p.journal.depth := by
   have entered := c.enter p h.program (by omega) (by omega)
@@ -71,7 +73,7 @@ theorem payLive (h : Ready k s z p) (layout : Layout k) (collect : c.pays = true
   have decoded := Route.payArg collect fits p
   have model : V1.Child s "transferFrom"
       [(c.child p).sender.val,256,arg (Pure.input (c.child p)) 4] t := by
-    rw [decoded,show (c.child p).sender = 20 from h.owner]
+    rw [decoded,show (c.child p).sender = borrowerSite from h.owner]
     exact child
   obtain ⟨r,a,logs,ran,done,bound⟩ := Repay.live (by rfl) (h.lender c) rfl
     (h.allow collect) (h.enable layout c) space model enough

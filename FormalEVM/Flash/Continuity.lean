@@ -4,6 +4,7 @@ namespace FormalEVM.Flash.Client
 open World World.Execution
 open DSL.Examples.Token (bal)
 open Loan (callback owed)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 520000
 
@@ -33,7 +34,7 @@ private theorem Returned.kept (h : Returned k s j f n p r) :
   have kept : p.journal.ledger.code = j.ledger.code := by
     obtain ⟨x,y,_,read,sent,rfl⟩ := req
     exact sent.checked.installed.trans read.checked.installed
-  have start : (callback s 20 n p).entry.ledger.code = p.journal.ledger.code := by
+  have start : (callback s borrowerSite n p).entry.ledger.code = p.journal.ledger.code := by
     rw [callback,Outbound.entry]; rfl
   exact hook.kept.trans (start.trans kept)
 
@@ -49,8 +50,8 @@ theorem Complete.kept (profile : Profile k j f) (h : Complete k s j f n w out) :
   have installed := (spec done.accepted.1).kept
   rw [receipt.exactResult,Loan.outcome,ite_eq_left (Nat.le_of_eq paid.symm)]
   refine read.checked.installed.trans ?_
-  let hook := Loan.hook 20 n (owed s n)
-  change (hook.after (Loan.opened 20 p) r).journal.ledger.code = _
+  let hook := Loan.hook borrowerSite n (owed s n)
+  change (hook.after (Loan.opened borrowerSite p) r).journal.ledger.code = _
   rw [hook.journal _ _ done.accepted]
   exact installed
 

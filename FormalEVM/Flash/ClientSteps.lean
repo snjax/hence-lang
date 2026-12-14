@@ -83,6 +83,8 @@ theorem first (h : image p = code) (cpu : p.cpu = ⟨52,[],probe.memory⟩)
   rw [show EVM.read 4 (code.drop 53) = Flash.id .repay by decide +kernel,amount] at op
   exact op
 
+variable [ClientSite]
+
 theorem second (h : Ready k s z p) (cpu : p.cpu = ⟨81,[],(Route.principal n).memory⟩)
     (amount : arg (Pure.input p.env) 36 = b) :
     Straight p 37 ((Route.premium b).atCall (prepare (.premium b) p)) := by
