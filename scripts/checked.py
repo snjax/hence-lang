@@ -42,7 +42,7 @@ def describe(source, *, solver=False):
             env=verify.environment(folder)))
 
 
-def runtime(tag, block):
+def runtime(tag, block, *, labels=None):
     def short(n):
         return n.to_bytes(2, "big")
     head = (bytes.fromhex("5f3560e01c63") + tag.to_bytes(4, "big")
@@ -56,6 +56,8 @@ def runtime(tag, block):
     im.emit("STOP " * 23 + "reject: " + "STOP " * (len(head)-23))
     block.emit(im)
     rt = head + im.link()[len(head):]
+    if labels is not None:
+        labels.update(im.labels)
     if len(rt) > 24576:
         raise ValueError("runtime exceeds the code size limit")
     return rt
@@ -139,7 +141,20 @@ def prepared_hint(text):
     return "⟨" + ", ".join([str(layout), hint(dumps(fields["setup"])), hint(dumps(fields["update"]))]) + "⟩"
 
 
-def documents(source, package, *, solver=False, prepared=False):
+def pipeline_hint(text):
+    fields = loads(text)
+    if not isinstance(fields, dict) or set(fields) != {"links", "result"} or not isinstance(fields["links"], list):
+        raise ValueError("expected pipeline links and result")
+    links = []
+    for pair in fields["links"]:
+        if (not isinstance(pair, dict) or set(pair) != {"dest","plan"}
+                or type(pair["dest"]) is not int or not 0 <= pair["dest"] <= 24575):
+            raise ValueError("invalid continuation")
+        links.append(f"⟨{pair['dest']}, {prepared_hint(dumps(pair['plan']))}⟩")
+    return "⟨[" + ", ".join(links) + "], " + hint(dumps(fields["result"])) + "⟩"
+
+
+def documents(source, package, *, solver=False, prepared=False, pipeline=False):
     module = "Solver" if solver else "Contract"
     profile = "Checked.Solver" if solver else "Checked"
     parser, plan_type = profile, "List IR.Checked.Step"
@@ -147,13 +162,17 @@ def documents(source, package, *, solver=False, prepared=False):
         solver = True
         module, profile = "Prepared.Contract", "Checked.Prepared"
         parser, plan_type = "Source.Prepared", "IR.Checked.Prepared.Plan"
+    if pipeline:
+        module, profile = "Pipeline.Contract", "Checked.Pipeline"
+        parser, plan_type = "Source.Pipeline", "IR.Checked.Pipeline.Plan"
+    names = FEES[:-1] + ("stages",) if pipeline else fees(solver)
     init, rt = [bytes.fromhex(package[f"{p}.hex"]) for p in ("creation", "runtime")]
     meter = loads(package["meter.json"])
-    if (not isinstance(meter, dict) or set(meter) != set(fees(solver))
+    if (not isinstance(meter, dict) or set(meter) != set(names)
             or not all(type(n) is int and n >= 0 for n in meter.values())):
         raise ValueError("expected checked selector and prices")
-    numbers = " ".join(str(meter[k]) for k in fees(solver))
-    plan = (prepared_hint if prepared else hint)(package["plan.json"])
+    numbers = " ".join(str(meter[k]) for k in names)
+    plan = (pipeline_hint if pipeline else prepared_hint if prepared else hint)(package["plan.json"])
     cert = f"""import FormalEVM.IR.Checked.{module}
 
 namespace FormalEVM.Certificate
@@ -210,8 +229,8 @@ def propose(source, details, *, optimize=True, budget=12000):
             "meter.json": dumps(meter), "plan.json": dumps(block.steps)}
 
 
-def check(source, package, *, solver=False, prepared=False):
-    cert, expected, binding = documents(source, package, solver=solver, prepared=prepared)
+def check(source, package, *, solver=False, prepared=False, pipeline=False):
+    cert, expected, binding = documents(source, package, solver=solver, prepared=prepared, pipeline=pipeline)
     if package.get("Certificate.lean", cert) != cert:
         raise ValueError("certificate differs from the reconstructed statement or proof")
     package = dict(package, **{"Certificate.lean": cert})

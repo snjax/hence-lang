@@ -86,11 +86,13 @@ def _preloads(graph):
                 yield (i,)
 
 
-def _prefixes(graph, optimize):
+def _prefixes(graph, optimize, extra):
     """Propose both simple tree walks and schedules sharing common subterms."""
-    seed, *fixed = graph.roots
+    seed = graph.root
+    split = len(graph.roots) - extra
+    fixed, retained = graph.roots[1:split], graph.roots[split:]
     unique = tuple(dict.fromkeys(fixed)) if optimize else tuple(fixed)
-    if len(unique) > 15:
+    if len(unique) > 15 or 1 + len(unique) + extra > 17:
         raise ValueError("too many immutable solver parameters")
     order = {node: i for i, node in reversed(list(enumerate(fixed)))}
     found = {}
@@ -105,7 +107,7 @@ def _prefixes(graph, optimize):
             layouts = [unique, natural, natural[::-1]]
         for layout in layouts:
             try:
-                setup = seq + _wire(graph, stack, (seed,) + layout)
+                setup = seq + _wire(graph, stack, (seed,) + layout + retained)
             except OverflowError:
                 continue
             indices = tuple(order[x] for x in layout) if optimize else tuple(range(len(fixed)))
@@ -146,10 +148,11 @@ def _updates(arity, ast, limit, epsilon, optimize, budget):
 
 
 def compile_prepared(arity, seed, fixed, ast, limit, *, epsilon=1, objective="gas",
-                     iterations=None, optimize=True, budget=12000):
+                     iterations=None, optimize=True, budget=12000, retained=()):
     """Take nested tuples or JSON arrays. Seed and fixed use ABI indices.
     The body reads arg0 = evolving value and arg1..N = immutable fixed.
-    Returns a block suitable for arbitrary Image offsets.
+    Optional retained expressions sit beneath loop inputs in the given order.
+    The first must be the inner return PC when linking a continuation.
     """
     if objective not in ("gas", "size"):
         raise ValueError("expected gas or size objective")
@@ -162,8 +165,8 @@ def compile_prepared(arity, seed, fixed, ast, limit, *, epsilon=1, objective="ga
     if type(iterations) is not int or not 1 <= iterations <= limit:
         raise ValueError("expected a positive iteration count within the source limit")
     Graph(1+len(fixed), ast)
-    graph = Graph(arity, seed, outputs=fixed)
-    prefixes = _prefixes(graph, optimize)
+    graph = Graph(arity, seed, outputs=[*fixed, *retained])
+    prefixes = _prefixes(graph, optimize, len(retained))
 
     def score(p):
         cost = p.score(iterations)
@@ -172,7 +175,7 @@ def compile_prepared(arity, seed, fixed, ast, limit, *, epsilon=1, objective="ga
     best = None
     for layout, setups in prefixes.items():
         physical = [graph.roots[i+1] for i in layout]
-        order = [0] + [physical.index(i)+1 for i in graph.roots[1:]]
+        order = [0] + [physical.index(i)+1 for i in graph.roots[1:1+len(fixed)]]
         expr = _rename(ast, order)
         try:
             loops = list(_updates(1+len(layout), expr, limit, epsilon, optimize, budget//len(prefixes)))
