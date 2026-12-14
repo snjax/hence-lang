@@ -50,7 +50,7 @@ private def bounded (s : String) : Query String := do
 
 private partial def number (term : Expr) : Query String := do
   let e := canonical term
-  guard (← same (← inferType e) (mkConst ``Nat))
+  guard (← same (← instantiateMVars (← inferType e)) (mkConst ``Nat))
   if let some n ← literal? e then return toString n
   if e.isAppOfArity ``Nat.succ 1 then return s!"(+ {← number e.appArg!} 1)"
   let some (op,x,y) := op? e | return ← atom e
@@ -89,6 +89,11 @@ private def reverseOp (name : Name) : Expr :=
   mkLambda `x .default nat (mkLambda `y .default nat
     (mkApp2 (mkConst name) (mkBVar 0) (mkBVar 1)))
 
+private def notEqualTo (ty eq : Name) : Expr :=
+  let t := mkConst ty
+  mkLambda `x .default t (mkLambda `y .default t
+    (mkApp (mkConst ``Bool.not) (mkApp2 (mkConst eq) (mkBVar 1) (mkBVar 0))))
+
 private partial def boolean (term : Expr) : Query String := do
   let e := canonical term
   if e.isConstOf ``True || e.isConstOf ``Bool.true then return "true"
@@ -105,6 +110,15 @@ private partial def boolean (term : Expr) : Query String := do
   if op.isConstOf ``Or || op.isConstOf ``Bool.or then
     return ← bounded s!"(or {← boolean x} {← boolean y})"
   if op.isConstOf ``Iff then return ← bounded s!"(= {← boolean x} {← boolean y})"
+  if op.isAppOfArity ``BEq.beq 2 || op.isConstOf ``Bool.beq then
+    if ← same op (mkConst ``Bool.beq) then
+      return ← bounded s!"(= {← boolean x} {← boolean y})"
+  if op.isAppOfArity ``bne 2 then
+    let ne ← whnf op
+    if ← same ne (notEqualTo ``Bool ``Bool.beq) then
+      return ← bounded s!"(distinct {← boolean x} {← boolean y})"
+    guard (← same ne (notEqualTo ``Nat ``Nat.beq))
+    return ← bounded s!"(distinct {← number x} {← number y})"
   if op.isAppOfArity ``Eq 1 || op.isAppOfArity ``Ne 1 then
     let ty := op.appArg!
     let cmp := if op.isAppOfArity ``Eq 1 then "=" else "distinct"
@@ -138,13 +152,25 @@ private def encode (target : Expr) : MetaM (String × Array Expr) := do
     vars := next
     facts := facts.push s!"(assert {term})"
     used := collectFVars used d.toExpr
-  let declarations := (List.range vars.size).map fun i =>
-    s!"(declare-const v{i} Int)\n(assert (>= v{i} 0))"
   let deps ← used.addDependencies
   let ctx ← getLCtx
   let ids := ctx.getFVarIds.filter deps.fvarSet.contains
   if ids.any (fun id => (ctx.get! id).isAuxDecl) then
     throwError "arithmetic query depends on an auxiliary declaration"
+  -- Share named local definitions instead of expanding the same RHS at
+  -- every use. The universal closure below retains the defining lets.
+  for id in ids do
+    let some value ← id.getValue? | continue
+    let value ← instantiateMVars value
+    if value.hasMVar then continue
+    let type ← instantiateMVars (← id.getType)
+    if !type.isConstOf ``Nat then continue
+    let eq := mkApp3 (mkConst ``Eq [.succ .zero]) type (mkFVar id) value
+    let (some term, next) ← (boolean eq).run.run vars | continue
+    vars := next
+    facts := facts.push s!"(assert {term})"
+  let declarations := (List.range vars.size).map fun i =>
+    s!"(declare-const v{i} Int)\n(assert (>= v{i} 0))"
   let query := String.intercalate "\n" (declarations ++ facts.toList ++ [s!"(assert (not {goal}))"])
   return (query, ids.map mkFVar)
 
@@ -158,15 +184,16 @@ private def prove (solver : String) : TacticM Unit := withMainContext do
   unless output.exitCode == 0 && output.stdout.trimAscii == "unsat" do
     throwError "{solver} did not establish unsat (exit {output.exitCode}): {output.stdout} {output.stderr}"
   -- Universal closure keeps proof hypotheses even when the goal doesn't
-  -- mention them syntactically. Local definitions remain let expressions.
+  -- mention them syntactically. Local definitions remain let expressions,
+  -- while a 'have' is a binder: its hidden proof may use cleared locals.
   let ctx ← getLCtx
-  let ty ← instantiateMVars (← mkForallFVars vars target false false false)
+  let ty ← instantiateMVars (← mkForallFVars vars target false false true)
   if ty.hasFVar || ty.hasMVar || ty.hasLooseBVars then
     throwError "arithmetic proof depends on unresolved variables"
   let params := (collectLevelParams {} ty).params.toList
   let name ← mkAuxDeclName (Name.mkSimple ("_fem_" ++ solver))
   addDecl <| .axiomDecl { name, type := ty, levelParams := params, isUnsafe := false }
-  let args := vars.filter fun x => !((ctx.get! x.fvarId!).isLet (allowNondep := true))
+  let args := vars.filter fun x => !((ctx.get! x.fvarId!).isLet)
   let proof := mkAppN (mkConst name (params.map mkLevelParam)) args
   closeMainGoal (Name.mkSimple ("fem_" ++ solver)) proof
   let entry := Json.mkObj [("name",toJson name.toString),("solver",toJson solver),("query",toJson query)]
