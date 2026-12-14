@@ -68,6 +68,15 @@ def emit_y(image, *, reject="reject", label="solveY"):
     image.emit(f"{checked(Y_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN4}")
 
 
+def emit_ramp(image, *, reject="reject", label="ramp"):
+    """[initial, future, t0, t1, time, ret, ...] -> [amp, ...] at ret."""
+    image.emit(f"{label}: DEST DUP5 DUP5 GT @{label}.live JUMPI SWAP1 {CLEAN4}")
+    image.emit(f"{label}.live: DEST SWAP4 DUP3 SWAP1 {checked('SUB!', reject)}")
+    image.emit(f"SWAP2 SWAP1 SWAP3 SUB SWAP2 DUP1 DUP5 LT @{label}.up JUMPI")
+    image.emit(f"DUP4 SUB {checked('MUL!', reject)} DIV SWAP1 SUB SWAP1 JUMP")
+    image.emit(f"{label}.up: DEST DUP4 SWAP1 SUB {checked('MUL!', reject)} DIV SWAP1 ADD SWAP1 JUMP")
+
+
 def binding(namespace, labels, *, reject="reject", d="getD", y="solveY"):
     """Bind both checkers to the final byte array under namespace.code."""
     if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
