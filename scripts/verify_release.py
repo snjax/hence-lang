@@ -62,15 +62,17 @@ def compare(label, actual, expected):
             raise ValueError(f"{label}: changed {key}")
 
 
-def check_source(bundle, revision, files, original):
+def check_source(bundle, revision, files, original, *, linked=False):
     sources = {k: v for k, v in files.items() if not k.startswith("artifacts/")}
     compare("Git source", sources, original)
     manifest = json.loads((bundle / "artifacts/manifest.json").read_bytes())
     if not isinstance(manifest, dict) or manifest.get("commit") != revision:
         raise ValueError("Release commit differs from the selected revision")
+    if ("linked" in manifest) != linked:
+        raise ValueError("Release profile differs from the selected --linked mode")
 
 
-def verify(bundle, ref):
+def verify(bundle, ref, *, linked=False):
     root = release.ROOT
     revision = release.capture(root, "git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
     files = snapshot(bundle)
@@ -83,17 +85,21 @@ def verify(bundle, ref):
         # Only extract a local, explicitly selected commit in a fresh directory.
         subprocess.run(["git", "archive", "-o", temp / "src.tar", revision], cwd=root, check=True)
         subprocess.run(["tar", "-xf", temp / "src.tar", "-C", source], check=True)
-        check_source(bundle, revision, files, release.inventory(source))
+        check_source(bundle, revision, files, release.inventory(source), linked=linked)
         # Use the selected revision's archive format and its own proof suite.
         pinned = runpy.run_path(str(source / "scripts/release.py"))
-        evidence = pinned["verify_source"](source)
-        pinned["export"](source, source / "artifacts", revision, evidence)
+        if linked and "export_linked" not in pinned:
+            raise ValueError("This revision does not support linked releases")
+        options = {"linked": True} if linked else {}
+        evidence = pinned["verify_source"](source, **options)
+        pinned["export"](source, source / "artifacts", revision, evidence, **options)
         compare("Rebuilt release", files, release.inventory(source))
         subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
                        cwd=source, check=True)
-        if (source / "bench/report_cell.py").is_file():
-            subprocess.run([sys.executable, "bench/report_cell.py", "--offline", "--artifacts", "artifacts"],
-                           cwd=source, check=True)
+        for report in ("bench/report_cell.py", "bench/deferred.py", "bench/accounts.py"):
+            if (source / report).is_file():
+                subprocess.run([sys.executable, report, "--offline", "--artifacts", "artifacts"],
+                               cwd=source, check=True)
         compare("Release changed during verification", snapshot(bundle), files)
     print(f"Verified {revision} including Lean replay, bytecode, ABI and benchmark tables")
 
@@ -102,12 +108,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="unpacked directory containing SHA256SUMS")
     parser.add_argument("--revision", default="HEAD", help="independently trusted local Git revision")
+    parser.add_argument("--linked", action="store_true", help="require the four extra CREATE deployments")
     args = parser.parse_args()
     # Check and replay only locally built modules.
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
         os.environ.pop(key, None)
     try:
-        verify(args.directory.absolute(), args.revision)
+        verify(args.directory.absolute(), args.revision, linked=args.linked)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"Verification failed: {error}") from error
 

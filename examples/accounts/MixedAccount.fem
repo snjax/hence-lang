@@ -1,0 +1,12 @@
+contract MixedAccount {
+  entity Account(owner: address) { total: Nat }
+
+  external view read(who: Account) = who.total
+
+  external update(y: Nat) {
+    let user = Account(msg.sender)
+    let n = y + user.total / y
+    user.total = n
+    return n
+  }
+}

@@ -20,7 +20,8 @@ LIMIT = 10**36
 ADDRESS = "4 LOAD DUP1 160 SHR @reject JUMPI"
 
 
-def runtime():
+def runtime(pool=POOL, asset_a=A, asset_b=B):
+    v1.validate_pool(pool, asset_a, asset_b)
     methods, table = dispatch(METHODS, SHIFT)
     code = Image()
     emit = code.emit
@@ -47,9 +48,7 @@ def runtime():
     method("reservesA")
     emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
 
-    for name, flag, token in [("swapA", 0, A), ("swapB", 0, B), ("buyB", 1, A), ("buyA", 1, B)]:
-        method(name)
-        emit(f"{flag} {token} @quote JUMP")
+    v1.emit_prices(emit, method, asset_a, asset_b)
 
     method("seed")
     emit("1 SLOAD @reject JUMPI 4 LOAD ISZERO 36 LOAD ISZERO OR @reject JUMPI @initial JUMP")
@@ -68,14 +67,14 @@ def runtime():
     emit(f"lp.log: DEST 0 STORE 4 LOAD CALLER {TRANSFER} 32 0 LOG3")
     emit("1 0 STORE 32 0 RETURN")
     emit("ALIGN2")
-    emit_trades(emit, call)
+    emit_trades(emit, call, asset_a, asset_b)
 
     emit("initial: DEST CALLER ISZERO CALLER ADDRESS EQ OR @reject JUMPI")
     emit("1 0 seed.lock: TSTORE")
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
-    call("seedA", 100, A)
+    call("seedA", 100, v1.seed_target(asset_a, asset_b, "A"))
     emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
-    call("seedB", 100, B)
+    call("seedB", 100, v1.seed_target(asset_a, asset_b, "B"))
     emit("4 LOAD DUP1 0 STORE DUP1 36 LOAD DUP1 32 STORE 128 SHL OR")
     emit("0 SSTORE DUP1 1 SSTORE CALLER 2 ADD SSTORE")
     emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
@@ -113,9 +112,9 @@ def runtime():
         emit(f"{selector} DUP1 0 STORE CALLER 32 STORE {recipient} DUP3 {offset} STORE {offset+4}")
         if incoming:
             emit("dual: DEST")
-            call("pairedA", "DUP3", A)
+            call("pairedA", "DUP3", asset_a)
             emit("SWAP1 0 STORE DUP2 4 DUP3 SUB STORE")
-            call("pairedB", "DUP3", B)
+            call("pairedB", "DUP3", asset_b)
             emit("68 EQ @burn JUMPI")
         else:
             emit("@dual JUMP burn: DEST")
@@ -134,15 +133,15 @@ def runtime():
     raw = code.link(table)
     old, meta = v1.runtime()
     start = meta["labels"]["quote"]
-    if (code.labels["reject"] != meta["labels"]["reject"] or code.labels["quote"] != start
+    if (asset_a, asset_b) == (A, B) and (code.labels["reject"] != meta["labels"]["reject"] or code.labels["quote"] != start
             or old[start:] != raw[start:len(old)]):
         raise ValueError(f"V1 PC or quote/settlement drifted: {code.labels}")
-    return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B],
+    return raw, dict(methods=methods, table=table, labels=code.labels, pool=pool, assets=[asset_a, asset_b],
                      supply=SUPPLY, max_shares=LIMIT, quote_cap=2**CAP, shift=SHIFT)
 
 
-def artifacts():
-    raw, metadata = runtime()
+def artifacts(pool=POOL, asset_a=A, asset_b=B):
+    raw, metadata = runtime(pool, asset_a, asset_b)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

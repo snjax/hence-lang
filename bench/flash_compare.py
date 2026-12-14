@@ -28,7 +28,9 @@ def normalized(trace):
              "calls": normalized(frame.get("calls", []))} for frame in trace]
 
 
-class Replay(Chain):
+class Trace(Chain):
+    lender, asset = POOL, A
+
     def __init__(self, rpc):
         super().__init__(rpc)
         for sig in ABI + ["onFlash(uint256,uint256)", "Underpaid(uint256,uint256)"]:
@@ -52,7 +54,7 @@ class Replay(Chain):
     def record(self, key, ok, reply, name, *args):
         assert key not in self.gas
         data = self.data(name, *args)
-        tx = self.transaction(POOL, data)
+        tx = self.transaction(self.lender, data)
         assert self.rpc.query(tx) == (ok, reply), (key, self.rpc.query(tx))
         receipt = self.rpc.send(tx)
         assert receipt["status"] == hex(int(ok))
@@ -67,18 +69,20 @@ class Replay(Chain):
         return logs, calls
 
     def state(self, addr, cash, funds, allowance, fees):
-        self.views([(A, "allowance", [addr, POOL], allowance), (A, "balanceOf", [POOL], cash),
-                    (A, "balanceOf", [addr], funds), (POOL, "feesPaid", [], fees)])
-        assert self.rpc.call("eth_getStorageAt", POOL, words(0), "latest") == words(fees)
+        self.views([(self.asset, "allowance", [addr, self.lender], allowance), (self.asset, "balanceOf", [self.lender], cash),
+                    (self.asset, "balanceOf", [addr], funds), (self.lender, "feesPaid", [], fees)])
+        assert self.rpc.call("eth_getStorageAt", self.lender, words(0), "latest") == words(fees)
 
     def provision(self, addr, n):
-        tx = self.transaction(A, self.data("transfer", addr, n))
+        tx = self.transaction(self.asset, self.data("transfer", addr, n))
         receipt = self.rpc.send(tx)
         assert receipt["status"] == "0x1"
         trace = self.rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
         assert trace["output"] == words(1) and not trace.get("error") and not trace.get("calls")
-        assert chain.logs(receipt) == [self.event(A, "Transfer", [self.owner, addr], n)]
+        assert chain.logs(receipt) == [self.event(self.asset, "Transfer", [self.owner, addr], n)]
 
+
+class Replay(Trace):
     def loan(self, key, addr, principal, ok):
         fee = 1 + principal // 1000
         logs, calls = self.record(key, ok, words(fee) if ok else "0x", "loan", addr, principal)

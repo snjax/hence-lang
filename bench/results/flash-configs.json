@@ -338,7 +338,7 @@
       "bench/Flash.lithe": "b5442b45b9c5e5571039c7eadae341f289b7e32389cc4be74b9ed5fbd2abfce4",
       "bench/Flash.sol": "3415b57d8ff53886a70db231a2eec3c51a7b8704e849481ba90cc2ec65027785",
       "bench/flash.py": "7fc76691a80b39a8060359dc3bf83656200ac74f15cd1b5b3e3392d76b13c6e5",
-      "bench/flash_compare.py": "76b4d34319406d84fa90feaaf8c6295c80dce2f75cc8aa0eab79386d4741feba",
+      "bench/flash_compare.py": "afff9cb5e16b99409c9e5a21422b1767a938e067895588a60dc333605806d1d4",
       "bench/flash_grant.py": "83a11e4fbab4d768fda42011e2262ca42c6a08de0a89246aa7bd0d179d1ea005",
       "bench/run.py": "47b7da33467a47f88c6c98da3dcf6160450a91e46336e6d4940769c032c4df15",
       "bench/toolchain.py": "62486e3a048c8c7efa881fef02b854d06ad11619c83789c4e00082ceee09ce62",

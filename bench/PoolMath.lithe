@@ -1,0 +1,20 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function average(const x : uint; const y : uint) : uint is
+  Uint.wrappingAdd(x & y, (x ^ y) >> 1)
+
+external pure function difference(const x : uint; const y : uint) : uint raises forwarded is {
+  if x < y then { const reason : bytes := 0x; forward reason; }
+} with Uint.wrappingSub(x, y)
+
+external pure function total(const x : uint; const y : uint) : uint raises forwarded is {
+  const z : uint := Uint.wrappingAdd(x, y);
+  if z < x then { const reason : bytes := 0x; forward reason; }
+} with z
+
+external pure function ratio(const x : uint; const y : uint) : uint raises forwarded is {
+  if y = 0 then { const reason : bytes := 0x; forward reason; }
+} with x / y

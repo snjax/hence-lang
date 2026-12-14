@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
+PROFILES = ("V1", "Liquidity", "Stable", "Flash")
 
 
 def sha(data):
@@ -49,6 +50,55 @@ def export_trace(source, target, evidence):
             **{key: "LiquidityTrace/" + name for key, name in files.items()}}
 
 
+def export_checked(source, target, evidence, label, files):
+    src = source / ".work" / label
+    if src.is_symlink() or {p.name for p in src.iterdir()} != files:
+        raise ValueError(f"Incomplete {label} proof")
+    if any(p.is_symlink() or not p.is_file() for p in src.iterdir()):
+        raise ValueError(f"Invalid {label} file")
+    data = {name: (src / name).read_bytes() for name in files}
+    digests = {name: sha(raw) for name, raw in data.items()}
+    if f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True) not in evidence:
+        raise ValueError(f"Unexpected {label} proof")
+    dest = target / label
+    dest.mkdir()
+    for name, raw in data.items():
+        (dest / name).write_bytes(raw)
+    return data
+
+
+def export_allowance(source, target, evidence):
+    label = "FlashAllowance"
+    files = {"creation.hex", "runtime.hex", "scenario.json", "Certificate.lean"}
+    data = export_checked(source, target, evidence, label, files)
+    info = {"source": "examples/flash/allowance.json", "abi": "FlashClient.abi.json",
+            "proof": label + "/Certificate.lean", "scenario": label + "/scenario.json",
+            "theorem": "FormalEVM.Flash.Allowance.delivered"}
+    for kind in ("creation", "runtime"):
+        path = kind + ".hex"
+        raw = bytes.fromhex(data[path].decode())
+        info[kind] = {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
+    return info
+
+
+def export_upgrade(source, target, evidence):
+    names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
+    export_checked(source, target, evidence, "SumUpgrade", {name + ".lean" for name in names})
+    return {"before": "SumAccount", "after": "CheckedAccount", "proof": "SumUpgrade/Upgrade.lean",
+            "theorem": "FormalEVM.upgradeChecked", "scope": "code rebinding at call boundaries"}
+
+
+def export_proxy(source, target, evidence):
+    names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade", "Placement", "Plan")
+    files = {name + ".lean" for name in names} | {"plan.json", "Implementations.abi.json", "Proxy.abi.json"}
+    files.update(role + "." + kind + ".hex" for role in ("First", "Second", "Proxy")
+                 for kind in ("creation", "runtime"))
+    export_checked(source, target, evidence, "SumProxy", files)
+    return {"before": "SumAccount", "after": "CheckedAccount", "proof": "SumProxy/Plan.lean",
+            "theorem": "FormalEVM.AccountBundle.prepared", "abi": "SumProxy/Proxy.abi.json",
+            "plan": "SumProxy/plan.json"}
+
+
 def example_sources(source):
     examples = source / "examples"
     # Each stateful example ships a matching template for Consequences.lean.
@@ -59,7 +109,58 @@ def example_sources(source):
     return paths
 
 
-def export(source, target, revision, evidence):
+def linked_package(folder):
+    """Snapshot candidate files, excluding only Lake's local build metadata."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"Invalid linked directory {folder}")
+    files = {}
+
+    def visit(path):
+        for p in sorted(path.iterdir()):
+            if path == folder and p.name in (".lake", "lake-manifest.json"):
+                continue
+            if p.is_symlink() or p.name in (".work", ".lake", "__pycache__"):
+                raise ValueError(f"Invalid linked package entry {p}")
+            if p.is_dir():
+                visit(p)
+            elif p.is_file():
+                files[p.relative_to(folder).as_posix()] = p.read_bytes()
+            else:
+                raise ValueError(f"Unexpected linked package entry {p}")
+
+    visit(folder)
+    if not all(any(k.endswith(ext) for k in files) for ext in (".lean", ".hex", ".json")):
+        raise ValueError(f"Incomplete linked package {folder}")
+    return files
+
+
+def linked_evidence(label, files):
+    table = {name: sha(data) for name, data in files.items()}
+    digest = sha(json.dumps(table, sort_keys=True).encode())
+    return f"Replayed {label}. Tree SHA256 {digest}"
+
+
+def write_linked(folder, files):
+    for name, data in files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def export_linked(source, target, evidence):
+    bundles = {}
+    for profile in PROFILES:
+        label = "Linked" + profile
+        files = linked_package(source / ".work" / label)
+        line = linked_evidence(label, files)
+        if line not in evidence:
+            raise ValueError(f"Missing replay or changed {label} package")
+        write_linked(target / label, files)
+        bundles[profile] = {"directory": label, "files": len(files), "tree_sha256": line.split()[-1]}
+    return bundles
+
+
+def export(source, target, revision, evidence, *, linked=False):
     """Output only the images consumed by the proof run. No working-tree inputs."""
     target.mkdir()
     abi = json.loads(capture(source, "lake", "env", "lean", "--run", "scripts/ABI.lean"))
@@ -124,7 +225,17 @@ def export(source, target, revision, evidence):
         if name == "flash_grant":
             info["coverage"] = "Flash.Grant.bootstrap at 20, approved 31 on token 30 for lender 256. Fixed constructor budget."
         images[name] = info
+    additions = {}
+    if linked:
+        additions["linked"] = export_linked(source, target, evidence)
+    if (source / "scripts/allowance.py").is_file():
+        images["FlashAllowance"] = export_allowance(source, target, evidence)
+    if (source / "scripts/account_upgrade.py").is_file():
+        additions["migrations"] = {"SumUpgrade": export_upgrade(source, target, evidence)}
+    if (source / "scripts/account_proxy.py").is_file():
+        additions["migrations"]["SumProxy"] = export_proxy(source, target, evidence)
     dump(target / "manifest.json", {
+        **additions,
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
         "scope": "Cancun subset. See README.md for assumptions and coverage by artifact.",
         "traces": {"LiquidityTrace": trace},
@@ -132,7 +243,27 @@ def export(source, target, revision, evidence):
     })
 
 
-def verify_source(source):
+def verify_linkers(source, linked):
+    if not (source / "scripts/check_linked.py").is_file():
+        if linked:
+            raise SystemExit("Selected revision has no deployment linker suite")
+        return []
+    evidence = []
+    args = [sys.executable, "-u", "scripts/check_linked.py"] + (["--linked"] if linked else [])
+    with subprocess.Popen(args, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+        for line in run.stdout:
+            print(line, end="", flush=True)
+            if re.fullmatch(r"Replayed Linked\w+\. Tree SHA256 [0-9a-f]{64}", line.strip()):
+                evidence.append(line.strip())
+        if run.wait():
+            raise SystemExit("Deployment linker checks failed")
+    expected = ["Linked" + profile + "." for profile in PROFILES] if linked else []
+    if sorted(line.split()[1] for line in evidence) != sorted(expected):
+        raise SystemExit("Incomplete deployment linker replay")
+    return evidence
+
+
+def verify_source(source, *, linked=False):
     evidence = []
     with subprocess.Popen([sys.executable, "-u", "scripts/check.py", "--bundle"], cwd=source,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
@@ -144,6 +275,7 @@ def verify_source(source):
             raise SystemExit("Source checks failed")
     if not evidence or not re.fullmatch(r"Replayed \d+ local modules", evidence[-1]):
         raise SystemExit("Missing Lean replay")
+    evidence.extend(verify_linkers(source, linked))
     return sorted(set(evidence))
 
 
@@ -155,13 +287,14 @@ def inventory(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit to compile, ignoring local edits")
+    parser.add_argument("--linked", action="store_true", help="also replay and package all four CREATE examples")
     args = parser.parse_args()
     # Only the extracted revision and its pinned toolchain supply modules.
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
         os.environ.pop(key, None)
     revision = capture(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.revision+"^{commit}")
     epoch = capture(ROOT, "git", "show", "-s", "--format=%ct", revision)
-    name = "formal-evm-" + revision[:12]
+    name = "formal-evm-" + revision[:12] + ("-linked" if args.linked else "")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
@@ -171,8 +304,8 @@ def main():
         subprocess.run(["git", "archive", "-o", tmp / "src.tar", revision], cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", tmp / "src.tar", "-C", source], check=True)
         original = inventory(source)
-        evidence = verify_source(source)
-        export(source, source / "artifacts", revision, evidence)
+        evidence = verify_source(source, linked=args.linked)
+        export(source, source / "artifacts", revision, evidence, linked=args.linked)
         files = inventory(source)
         if {k: v for k, v in files.items() if not k.startswith("artifacts/")} != original:
             raise SystemExit("Source files changed during verification")
@@ -188,9 +321,10 @@ def main():
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=unpacked / name, check=True)
         subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
                        cwd=unpacked / name, check=True)
-        if (unpacked / name / "bench/report_cell.py").is_file():
-            subprocess.run([sys.executable, "bench/report_cell.py", "--offline", "--artifacts", "artifacts"],
-                           cwd=unpacked / name, check=True)
+        for report in ("bench/report_cell.py", "bench/deferred.py", "bench/accounts.py"):
+            if (unpacked / name / report).is_file():
+                subprocess.run([sys.executable, report, "--offline", "--artifacts", "artifacts"],
+                               cwd=unpacked / name, check=True)
         dist = WORK / "releases"
         dist.mkdir(exist_ok=True)
         result = dist / archive.name

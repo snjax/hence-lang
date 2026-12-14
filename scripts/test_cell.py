@@ -11,6 +11,7 @@ import verify_cell
 
 
 def controls(source, package):
+    keyed = json.loads(package["meter.json"])["layout"].startswith("account-")
     for key in ("runtime.hex", "creation.hex", "inline.hex"):
         data = bytearray.fromhex(package[key])
         data[-1] ^= 1
@@ -19,7 +20,7 @@ def controls(source, package):
     for key in json.loads(package["meter.json"]):
         meter = json.loads(package["meter.json"])
         if key == "layout":
-            meter[key] = "standard" if meter[key] != "standard" else "unknown"
+            meter[key] = "standard" if not keyed and meter[key] != "standard" else "unknown"
         else:
             meter[key] ^= 1
         yield key, source, {**package, "meter.json": json.dumps(meter)}
@@ -31,13 +32,24 @@ def controls(source, package):
     # Equal-length tails differ only in whether ABI overflow precedes SSTORE.
     early, late = bytes.fromhex("601a57805f55"), bytes.fromhex("815f55601a57")
     rt = bytes.fromhex(package["runtime.hex"])
+    if keyed:
+        early, late = bytes.fromhex("603157803355"), bytes.fromhex("813355603157")
+        # Corrupt the key for one access at a time. Keep creation and runtime
+        # consistent so the mismatch is observable independently of linking.
+        init = bytes.fromhex(package["creation.hex"])
+        assert init.endswith(rt)
+        for what, pos in (("read key", 57), ("write key", rt.rindex(b"\x55") - 1)):
+            assert rt[pos] == 0x33
+            changed = rt[:pos] + b"\x5f" + rt[pos + 1:]
+            yield what, source, {**package, "runtime.hex": changed.hex(),
+                                 "creation.hex": (init[:-len(rt)] + changed).hex()}
     for before, after in ((early, late), (late, early)):
         if rt.endswith(before + bytes.fromhex("5f5260205ff3")):
             other = rt[:-12] + after + rt[-6:]
             yield "exit order", source, {**package, "runtime.hex": other.hex()}
             break
 
-    changed, count = re.subn(r"^(\s*let\s+\w+\s*=\s*)([^\n]+)$", r"\1(\2) + 1", source,
+    changed, count = re.subn(r"^(\s*let\s+\w+\s*=(?!\s*Account\()\s*)([^\n]+)$", r"\1(\2) + 1", source,
                              count=1, flags=re.M)
     if count != 1:
         raise AssertionError("Expected a one-line let binding in this example")

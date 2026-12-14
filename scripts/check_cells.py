@@ -12,7 +12,9 @@ import verify
 PROOFS = {"Sample": ["pinned", "strictExit", "lifetime", "spectrum"],
           "Smoother": ["pinned", "strictExit", "lifetime", "extremal"],
           **{name: ["pinned", "strictExit", "lifetime", "boundaryExit"]
-             for name in ("Sum", "Mixed", "CheckedSum")}}
+             for name in ("Sum", "Mixed", "CheckedSum")},
+          **{name: ["pinned", "strictExit", "lifetime", "reachable"]
+             for name in ("SampleAccount", "MixedAccount", "SumAccount", "CheckedAccount")}}
 
 
 def specialize(path, package, folder):
@@ -58,7 +60,7 @@ def build(path):
 
 def suite():
     verify.WORK.mkdir(exist_ok=True)
-    examples = sorted(path for category in ("cells", "smoothing", "deferred")
+    examples = sorted(path for category in ("cells", "smoothing", "deferred", "accounts")
                       for path in (verify.ROOT / "examples" / category).glob("*.fem"))
     if {path.stem for path in examples} != PROOFS.keys():
         raise SystemExit("Missing or unexpected stateful formula examples")

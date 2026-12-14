@@ -54,9 +54,37 @@ def emit_call(emit, name, size, target):
     emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
 
 
-def emit_trades(emit, call):
+def share_constants(a, b):
+    # Full addresses dominate deployment cost. Share one literal between
+    # the two price entries and reuse it for selected seed transfers.
+    return min(a, b) >= 2**152
+
+
+def emit_prices(emit, method, a, b):
+    for name, flag, token in [("swapA", 0, a), ("swapB", 0, b), ("buyB", 1, a), ("buyA", 1, b)]:
+        method(name)
+        label = "constA" if token == a else "constB"
+        if not share_constants(a, b):
+            emit(f"{flag} {token} @quote JUMP")
+        elif flag:
+            emit(f"1 @quote {label}: DEST {token} SWAP1 JUMP")
+        else:
+            emit(f"0 @quote @{label} JUMP")
+
+
+def seed_target(a, b, side):
+    if share_constants(a, b):
+        return f"@ret{side} @const{side} JUMP ret{side}: DEST"
+    return a if side == "A" else b
+
+
+def emit_trades(emit, call, a=A, b=B):
+    # Only the two dispatch literals reach either orientation test.
+    # A bit present in A alone selects the same edge at both sites.
+    bits = a & ~b & 255
+    select = f"{bits & -bits} AND" if bits and a > 255 else f"{a} EQ"
     # Stack in comments is bottom to top. For swaps flag=0, for buys flag=1.
-    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {A} EQ @ordered JUMPI SWAP1")
+    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {select} @ordered JUMPI SWAP1")
     emit("ordered: DEST DUP1 ISZERO CALLER ADDRESS EQ OR @reject JUMPI DUP4 @buy JUMPI")
     # flag, inputAsset, y, x. For dx >= 2^161, exactIn = y-1 for positive y.
     # Clamp only the quote. The token sees the full unmodified amount.
@@ -74,15 +102,22 @@ def emit_trades(emit, call):
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE DUP1 96 STORE")
     call("collect", 100, "DUP10")
     emit("0xa9059cbb 0 STORE DUP2 64 STORE")
-    call("send", 68, f"DUP10 {A ^ B} XOR")
+    call("send", 68, f"DUP10 {a ^ b} XOR")
     emit(f"DUP1 32 STORE DUP5 CALLER {SWAP} 64 32 LOG3")
-    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {A} EQ @pack JUMPI SWAP1")
+    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {select} @pack JUMPI SWAP1")
     # flag, inputAsset, reserveA, reserveB. Both <= SUPPLY by the certified Token profile.
     emit("pack: DEST 128 SHL OR 0 SSTORE POP 0 0 trade.release: TSTORE")
     emit("32 SWAP1 5 SHL 64 SUB RETURN")
 
 
-def runtime():
+def validate_pool(pool, asset_a, asset_b):
+    links = (pool, asset_a, asset_b)
+    if len(set(links)) != 3 or not all(10 < n < 2**160 for n in links):
+        raise ValueError('expected distinct addresses outside the Cancun precompile range')
+
+
+def runtime(pool=POOL, asset_a=A, asset_b=B):
+    validate_pool(pool, asset_a, asset_b)
     methods, table = dispatch()
     code = Image()
     emit = code.emit
@@ -112,9 +147,7 @@ def runtime():
     method("reservesA")
     emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
 
-    for name, flag, token in [("swapA", 0, A), ("swapB", 0, B), ("buyB", 1, A), ("buyA", 1, B)]:
-        method(name)
-        emit(f"{flag} {token} @quote JUMP")
+    emit_prices(emit, method, asset_a, asset_b)
 
     method("seed")
     # An issued pool can reject a second seed before loading either amount.
@@ -122,21 +155,22 @@ def runtime():
     emit("4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
     emit("1 0 seed.lock: TSTORE")
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
-    call("seedA", 100, A)
+    call("seedA", 100, seed_target(asset_a, asset_b, "A"))
     emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
-    call("seedB", 100, B)
+    # Keep B inline to avoid a second jump on the single-provider seed path.
+    call("seedB", 100, asset_b)
     emit("4 LOAD DUP1 0 STORE 36 LOAD DUP1 32 STORE 128 SHL OR")
     emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
     emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
 
-    emit_trades(emit, call)
+    emit_trades(emit, call, asset_a, asset_b)
     raw = code.link(table)
-    return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B],
+    return raw, dict(methods=methods, table=table, labels=code.labels, pool=pool, assets=[asset_a, asset_b],
                      supply=SUPPLY, quote_cap=2**CAP, shift=SHIFT)
 
 
-def artifacts():
-    raw, metadata = runtime()
+def artifacts(pool=POOL, asset_a=A, asset_b=B):
+    raw, metadata = runtime(pool, asset_a, asset_b)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

@@ -78,7 +78,7 @@ def checked(body, folder):
     plain = values["MODE"] == "plain"
     hint = ("InRange.finish " if plain else "") + values["PROOF"]
     proof = prove.render(name, key, sig, hint, runtime, init, source=source, plain=plain)
-    fragment, fee, peak, local = inline.render(name, bytes.fromhex(values["BODY"]), plain, hint)
+    fragment, fee, peak, local = inline.render(name, bytes.fromhex(values["BODY"]), plain, hint, optimize=True)
     proof = "import FormalEVM.Proof.Relocate\n" + proof + local
     root = f"FormalEVM.Certificates.{name}.certified"
     proof = proof.replace("import FormalEVM.Proof.Binary", "import FormalEVM.Proof.Deployment", 1)

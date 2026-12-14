@@ -27,6 +27,38 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Stable.Cycle.Volume.checkedLifetime", "Stable.Cycle.Volume.noRoundTrip", "Stable.Cycle.Volume.exactAmounts", "Stable.Cycle.Volume.count",
     "Stable.Cycle.checkedLifetime", "Stable.Cycle.noRoundTrip", "Stable.Cycle.interval",
     "Stable.Cycle.decode_swap", "Stable.Cycle.decode_seed",
+    "DSL.Account.meanPrecise", "DSL.Account.reachable", "DSL.Account.reachableMean", "DSL.Account.reachableSum",
+    "DSL.Account.Committed.reorder", "DSL.Account.Committed.sum", "DSL.Account.Committed.permuteSum",
+    "DSL.Account.Committed.tight", "DSL.Account.Committed.error", "Proof.Account.package",
+    "Proof.Account.Refines.strict", "Proof.Account.Linked.history", "Proof.Account.Linked.audit",
+    "Proof.Account.Package.history", "Proof.Account.Timeline.committed", "Proof.Account.Timeline.outside",
+    "Proof.Account.Package.proofs", "Proof.Account.Audit.sum", "Proof.Account.Audit.error",
+    "Proof.Account.Timeline.outputs", "Proof.Account.Audit.meanOutputs", "Proof.Account.certify",
+    "Proof.Account.Deferred.certify", "Proof.Account.Package.exits", "Proof.Account.dispatch",
+    "DSL.Account.Shape.writable", "DSL.Account.Shape.read_iff", "DSL.Account.Shape.transferWrite",
+    "DSL.Account.Committed.transport", "DSL.Account.Committed.append",
+    "Proof.Account.Migration.intact", "Proof.Account.Migration.linked", "Proof.Account.Migration.reached",
+    "Proof.Account.Migration.replay", "Proof.Account.Migration.resume", "Proof.Account.Audit.migrate",
+    "Proof.Account.Package.upgrade", "Proof.Account.Package.sameHistories", "Proof.Account.Package.sameReturn",
+    "EVM.Create.canonical", "EVM.Create.short",
+    "Proof.Account.Proxy.launchAll", "Proof.Account.Proxy.certify",
+    "Proof.Account.Proxy.Certified.sound", "Proof.Account.Proxy.Certified.deploy",
+    "Proof.Account.Proxy.Ready.audit", "Proof.Account.Proxy.Ready.step",
+    "Proof.Account.Proxy.activate_iff", "Proof.Account.Proxy.Receipt.activation",
+    "Proof.Account.Proxy.Timeline.active", "Proof.Account.Proxy.Timeline.committed",
+    "Proof.Account.Proxy.Timeline.outside", "Proof.Account.Proxy.Effect.changed",
+    "Proof.Account.Proxy.creation", "Proof.Account.Proxy.routeOrdinary", "Proof.Account.Proxy.routeAdmin",
+    "Proof.Account.Proxy.runCode", "Proof.Account.Proxy.response",
+    "Proof.Account.Proxy.reserved", "Proof.Account.Proxy.abi", "Proof.Account.Proxy.full",
+    "Proof.Account.Proxy.Config.link", "Proof.Account.Proxy.Config.size",
+    "Proof.Account.pair", "Proof.Account.Pair.preserve", "Proof.Account.Pair.streams",
+    "Proof.Account.Pair.forward", "Proof.Account.Pair.backward", "Proof.Account.Pair.reverse",
+    "Flash.Allowance.execute", "Flash.Allowance.bootstrap", "Flash.Allowance.price",
+    "Flash.Allowance.totalBound", "Flash.Allowance.setup",
+    "Flash.Allowance.history", "Flash.Allowance.Receipt.summary",
+    "Flash.Allowance.replay", "Flash.Allowance.certify",
+    "Proof.Account.Linked.replay", "Proof.Account.Package.reachable",
+    "Proof.Account.run", "Proof.Account.Deferred.run",
     "Proof.Cell.plainPrecise", "Proof.Cell.bounded", "Proof.Cell.Package.exits",
     "Proof.Cell.Deferred.run", "Proof.Cell.Deferred.certify", "Proof.Cell.Deferred.stored",
     "Flash.Anvil.protectedDeployment", "Flash.LenderGuard.series", "Flash.Client.inactiveAt",
@@ -36,6 +68,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Cell.Package.funded", "Proof.Cell.Package.smooth", "Proof.Cell.Package.smoothExtremal",
     "DSL.Examples.Smoother.history", "DSL.Examples.Smoother.sharpness", "DSL.Examples.Smoother.monotone",
     "DSL.Examples.Smoother.between", "DSL.Examples.Smoother.stationary", "DSL.Examples.Smoother.precise",
+    "Proof.LibraryABI.Certified.method", "Proof.LibraryABI.Certified.closed",
+    "Proof.LibraryABI.Certified.installed", "Proof.LibraryABI.Runs.segment",
+    "Proof.LibraryABI.fused", "Proof.LibraryABI.slots",
     "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
     "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
     "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",
@@ -356,10 +391,13 @@ def check_imports(sources):
 
 
 def cell_suite():
+    import account_upgrade
     import check_cells
     check_cells.suite()
+    account_upgrade.suite()
     run(sys.executable, "bench/report_cell.py", "--offline")
     run(sys.executable, "bench/deferred.py", "--offline")
+    run(sys.executable, "bench/accounts.py", "--offline", "--require-win")
 
 
 def formula_suite(tmp):
@@ -445,8 +483,11 @@ def checks(args):
                                  "--stable") if args.bundle else None
             formula_suite(tmp)
             run(sys.executable, "bench/report.py", "--offline")
+            run(sys.executable, "bench/quota.py", "--offline")
+            run(sys.executable, "bench/flash_compare.py", "--offline")
             mutation(tmp)
             if bundle:
+                run(sys.executable, "scripts/test_allowance.py")
                 bundle.result()
                 trace.result()
                 cells.result()
