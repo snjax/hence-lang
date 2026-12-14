@@ -4,7 +4,12 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parents[1] / "FormalEVM" / "Upgrade"
-PROFILES = {"quota": "Upgrade", "quota2": "Upgrade.Second", "proxy": "Upgrade.Proxy"}
+PROFILES = {
+    "quota": "Upgrade",
+    "quota2": "Upgrade.Second",
+    "quota3": "Upgrade.Third",
+    "proxy": "Upgrade.Proxy",
+}
 ROOTS = [
     "Upgrade.binding", "Upgrade.dispatch_iff", "Upgrade.unique", "Upgrade.complete",
     "Upgrade.Creation.deployment", "Upgrade.Creation.initializes", "Upgrade.malformed",
@@ -20,6 +25,12 @@ ROOTS = [
     "Upgrade.Proxy.success", "Upgrade.Proxy.Ready.rollback", "Upgrade.Proxy.Ready.available",
     "Upgrade.Proxy.Ready.applied", "Upgrade.Proxy.Ready.unchanged", "Upgrade.Proxy.History.live",
     "Upgrade.Proxy.Ready.migrated", "Upgrade.Proxy.After.held", "Upgrade.Proxy.After.rights",
+    "Upgrade.Third.binding", "Upgrade.Third.interfaces", "Upgrade.Third.unique",
+    "Upgrade.Third.dispatch_iff", "Upgrade.Third.malformed", "Upgrade.Third.profile",
+    "Upgrade.Third.entitlement", "Upgrade.Third.migratedInvariant", "Upgrade.Third.canSpend",
+    "Upgrade.Third.spendRemap", "Upgrade.Third.consumeV3", "Upgrade.Third.readV3",
+    "Upgrade.Third.reportV3", "Upgrade.Third.rebaseV3", "Upgrade.Third.rebaseProfile",
+    "Upgrade.Third.reportProfile", "Upgrade.Third.legacyProfile",
 ]
 
 
