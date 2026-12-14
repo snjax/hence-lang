@@ -1,0 +1,85 @@
+import "std/evm";
+import "std/uint";
+import "std/address";
+
+error ERC20InsufficientBalance of record { sender : address; balance : uint; needed : uint; }
+error ERC20InsufficientAllowance of record { spender : address; allowance : uint; needed : uint; }
+error ERC20InvalidSender of address;
+error ERC20InvalidReceiver of address;
+error ERC20InvalidApprover of address;
+error ERC20InvalidSpender of address;
+
+event Transfer of record { indexed from : address; indexed to : address; value : uint; }
+event Approval of record { indexed owner : address; indexed spender : address; value : uint; }
+
+storage is record {
+  balances : map(address, uint);
+  limits : map(address, map(address, uint));
+}
+
+external view function name() : string is "Formal Token"
+external view function symbol() : string is "FMT"
+external view function decimals() : uint8 is 18
+pure function supply() : uint is 1000000000000000000000000
+external view function totalSupply() : uint is supply()
+external view function balanceOf(const account : address) : uint is storage.balances[account]
+external view function allowance(const owner : address; const spender : address) : uint is
+  storage.limits[owner][spender]
+
+deploy() raises ERC20InvalidReceiver is {
+  const creator : address := Evm.sender();
+  assert(creator <> Address.zero, ERC20InvalidReceiver(creator));
+  storage.balances[creator] := supply();
+  emit Transfer { from = Address.zero; to = creator; value = supply(); };
+}
+
+external function approve(const spender : address; const value : uint) : bool
+  raises ERC20InvalidApprover | ERC20InvalidSpender
+is {
+  const owner : address := Evm.sender();
+  assert(owner <> Address.zero, ERC20InvalidApprover(owner));
+  assert(spender <> Address.zero, ERC20InvalidSpender(spender));
+  storage.limits[owner][spender] := value;
+  emit Approval { owner = owner; spender = spender; value = value; };
+} with true
+
+function move(const owner : address; const to : address; const value : uint)
+  raises ERC20InvalidReceiver | ERC20InsufficientBalance
+is {
+  assert(to <> Address.zero, ERC20InvalidReceiver(to));
+  if value <> 0 then {
+    const funds : uint := storage.balances[owner];
+    assert(funds >= value, ERC20InsufficientBalance { sender = owner; balance = funds; needed = value; });
+    if owner <> to then {
+      storage.balances[owner] := Uint.wrappingSub(funds, value);
+      storage.balances[to] := Uint.wrappingAdd(storage.balances[to], value);
+    }
+  }
+  emit Transfer { from = owner; to = to; value = value; };
+}
+
+external function transfer(const to : address; const value : uint) : bool
+  raises ERC20InvalidSender | ERC20InvalidReceiver | ERC20InsufficientBalance
+is {
+  const owner : address := Evm.sender();
+  assert(owner <> Address.zero, ERC20InvalidSender(owner));
+  move(owner, to, value);
+} with true
+
+external function transferFrom(const owner : address; const to : address; const value : uint) : bool
+  raises ERC20InvalidApprover | ERC20InvalidSpender | ERC20InsufficientAllowance
+       | ERC20InvalidReceiver | ERC20InsufficientBalance
+is {
+  const spender : address := Evm.sender();
+  if value = 0 then {
+    assert(owner <> Address.zero, ERC20InvalidApprover(owner));
+    assert(spender <> Address.zero, ERC20InvalidSpender(spender));
+  } else {
+    const allowed : uint := storage.limits[owner][spender];
+    assert(allowed >= value, ERC20InsufficientAllowance { spender = spender; allowance = allowed; needed = value; });
+    if allowed <> Uint.max then {
+      storage.limits[owner][spender] := Uint.wrappingSub(allowed, value);
+    }
+  }
+  move(owner, to, value);
+} with true
