@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Core
+import FormalEVM.DSL.Source.Work
 
 /- Internal arithmetic formulas disappear during parsing. Their formal
    indices belong to the declaration. Arguments belong to the call site.
@@ -11,21 +11,8 @@ structure Formula where
 
 namespace Formula
 
-/-- Traverse even shared subterms per occurrence. Threading a remaining
-    budget bounds the work for doubling chains before building a tree
-    for the checker, JSON export or code generator. -/
-private def budget (n : Nat) (e : Expr) : Option Nat := do
-  if n == 0 then none else
-    match e with
-    | .field _ x => budget (n-1) x
-    | .add x y | .sub x y | .mul x y | .div x y | .relation _ x y
-    | .eq x y | .ne x y | .lt x y | .le x y | .boundary _ x y =>
-      budget (← budget (n-1) x) y
-    | _ => some (n-1)
-termination_by structural e
-
 private def bounded (e : Expr) : Except String Expr := do
-  unless (budget 1024 e).isSome do throw "expanded formula exceeds 1024 nodes"
+  unless (Work.budget 1024 e).isSome do throw "expanded formula exceeds 1024 nodes"
   return e
 
 /-- A formal cannot silently drop a partial argument such as x/d. -/

@@ -19,7 +19,56 @@ private def same (x y : String) : IO Unit := do
   let expected ← parse y
   unless actual == expected do throw (IO.userError ("wrong expansion " ++ x))
 
+private def exhausted {α : Type} (result : Except String α) : IO Unit :=
+  match result with
+  | .error "expanded contract exceeds 131072 work units" => pure ()
+  | .error msg => throw (IO.userError ("unexpected parser failure " ++ msg))
+  | .ok _ => throw (IO.userError "accepted excessive total expansion")
+
+private def limits : IO Unit := do
+  -- The repeated expression at each individual call has only 1023 nodes.
+  -- Every declaration and every use counts, including in another method.
+  let formulas := "formula d0(x: Nat) = x " ++ String.join ((List.range 9).map fun k =>
+    s!"formula d{k+1}(x: Nat) = d{k}(x) + d{k}(x) ")
+  let views := String.join ((List.range 128).map fun k => s!"external pure v{k}(x: Nat) = d9(x) ")
+  let src := "contract Many { " ++ formulas
+  let _ ← readOk (Source.parse (bytes (src ++ "external pure v(x: Nat) = d9(x) }")))
+  exhausted (Source.parse (bytes (src ++ views ++ "}")))
+  exhausted (Source.Factory.parse (bytes (src ++ "constructor(x: Nat) { } " ++ views ++ "}")))
+  -- Repeated inlining can take substantial work even with no resulting rules.
+  let chain := "transition t0() { } " ++ String.join ((List.range 31).map fun k =>
+    s!"transition t{k+1}() " ++ "{ " ++ s!"t{k}() t{k}() " ++ "} ")
+  exhausted (Source.parse (bytes ("contract C { " ++ chain ++ "external f() = t31() }")))
+  let lets := String.join ((List.range 30).map fun k => s!"let a{k+1} = a{k} + a{k} ")
+  exhausted (Source.parse (bytes ("contract C { external f(a0: Nat) { " ++ lets ++ "return a30 } }")))
+
 def main : IO Unit := do
+  limits
+  -- Direct transition calls keep argument checks even for discarded results.
+  same "
+    state amount: Nat
+    formula ratio(x: Nat) = 30 / x
+    transition change(ignored: Nat) { amount = 2 }
+    external set(d: Nat) = change(ratio(d))"
+    "
+    state amount: Nat
+    external set(d: Nat) { let ignored = 30 / d amount = 2 }"
+  same "
+    state amount: Nat
+    formula ratio(x: Nat) = 30 / x
+    transition change(n: Nat) { amount = n }
+    external set(d: Nat) { change(ratio(d + 1)) }"
+    "
+    state amount: Nat
+    external set(d: Nat) { let next = 30 / (d + 1) amount = next }"
+  same "
+    state amount: Nat
+    transition change(n: Nat) { amount = n }
+    external set(d: Nat) = change(d)"
+    "
+    state amount: Nat
+    external set(d: Nat) { amount = d }"
+
   -- Names x and y are intentionally reversed at the call site.
   same "
     state stock: Nat
@@ -75,6 +124,9 @@ def main : IO Unit := do
     "contract C { state left: Nat external view get(y: Nat) = y + left }"))
   unless factory.program == plain do throw (IO.userError "constructor arguments escaped into a formula")
   for bad in [
+    "const p = 2^256 const q = p*p*p*p*p*p*p*p*p*p const r = q*q*q*q*q*q*q*q",
+    "state a: Nat transition put(y: storage Nat) { y = 1 } external f() = put(a + 1)",
+    "state a: Nat formula id(x: Nat) = x transition put(y: storage Nat) { y = 1 } external f() = put(id(a))",
     "formula use(a: Nat) = a external view p() = use()",
     "formula use(a: Nat) = a external view p() = use(1,2)",
     "formula use(a: Nat) = a external view p() = use(true)",

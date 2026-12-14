@@ -24,7 +24,7 @@ private def endpoints (api : Source.Imports) (env : Bindings) :
   | _,types,ts => .ok (types,ts)
 
 private def method (l : Language) (defs : List Transition) (ts : Tokens) :
-    Except String (Entry × Tokens) := do
+    Parsing (Entry × Tokens) := do
   let (payable,ts) := match ts with
     | "payable" :: more => (true,more)
     | _ => (false,ts)
@@ -36,7 +36,7 @@ private def method (l : Language) (defs : List Transition) (ts : Tokens) :
   let b ← match more with
     | "{" :: ts => block l ps.length 64 env defs 0 ts
     | "=" :: fn :: more => do
-      let i ← instantiate l.types l.base env defs fn more
+      let i ← instantiateP l.types l.base env defs fn more
       let b ← block l ps.length 64 i.bindings i.earlier 0 i.body
       let args := i.args.map (fun x => Action.rule ⟨[],.check x.expr⟩)
       pure {b.prepend args with rest := i.rest}
@@ -44,9 +44,9 @@ private def method (l : Language) (defs : List Transition) (ts : Tokens) :
   return (⟨name,ps.map (·.kind.wire),b.results.map Kind.wire,payable,b.body⟩,b.rest)
 
 private def members (l : Language) (c : Contract) :
-    Nat → List Transition → Tokens → Except String (List Entry × Option Body)
-  | 0,_,_ => .error "too many service declarations"
-  | _,_,["}"] => .ok ([],none)
+    Nat → List Transition → Tokens → Parsing (List Entry × Option Body)
+  | 0,_,_ => throw "too many service declarations"
+  | _,_,["}"] => pure ([],none)
   | n+1,defs,"transition" :: name :: ts => do
     fresh l.types l.base name
     if defs.any (·.name == name) || name == "send" then throw "duplicate transition"
@@ -66,12 +66,12 @@ private def members (l : Language) (c : Contract) :
     unless b.results.isEmpty do throw "receive cannot return a value"
     let (ms,none) ← members l c n defs b.rest | throw "duplicate receive"
     return (ms,some b.body)
-  | _,_,_ => .error "expected transition, external, receive or end of service"
+  | _,_,_ => throw "expected transition, external, receive or end of service"
 
 /-- An extension can add events, ABI-only endpoints and methods. Its globals,
     invariants and lexical environment come from the imported base source. -/
 def extend (i : Imports) (d : Declarations) (words : List String) (defs : List Transition) (ts : Tokens) :
-    Except String Program := do
+    Except String Program := runParser do
   let "extend" :: name :: "{" :: ts := ts | throw "expected extend Contract { ... }"
   unless name == d.spec.name && i.base.ambient && !d.spec.transient do throw "incompatible base"
   unless decide (i.interfaces.map Prod.fst).Nodup && decide i.payable.Nodup do

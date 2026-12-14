@@ -45,10 +45,11 @@ structure Invocation where
 
 /-- A transition can see globals and earlier definitions, never locals of
     its caller. Storage parameters require distinct named scalar slots. -/
-def instantiate (types : Catalog) (base env : Bindings) (defs : List Transition) (fn : String)
-    (ts : Tokens) : Except String Invocation := do
+def instantiateP (types : Catalog) (base env : Bindings) (defs : List Transition) (fn : String)
+    (ts : Tokens) : Parsing Invocation := do
+  Work.step
   let tr :: earlier := defs.dropWhile (·.name != fn) | throw ("unknown transition " ++ fn)
-  let (args,rest) ← arguments (atom types env) ts
+  let (args,rest) ← argumentsM (valueP types env) ts
   unless args.length == tr.params.length do throw "wrong transition arity"
   let mut inner := base
   let mut slots := []
@@ -73,37 +74,37 @@ private def bindLocal (types : Catalog) (env : Bindings) (x : String) (v : Value
   return (x,{v with writable := false}) :: env
 
 private def interaction (types : Catalog) (env : Bindings) (target method : String) (output : Ty)
-    (ts : Tokens) : Except String (Interaction × Tokens) := do
+    (ts : Tokens) : Parsing (Interaction × Tokens) := do
   let asset ← resolve env target
   let .entity name := asset.kind | throw "expected a linked endpoint"
   let some (api,dep) := types.endpoints.lookup name | throw ("not an endpoint " ++ name)
   let some sig := api.select? method output | throw ("unknown method or result " ++ method)
-  let (args,rest) ← arguments (atom types env) ts
+  let (args,rest) ← argumentsM (valueP types env) ts
   if args.any (·.kind == .bytes32) then throw "bytes32 call argument"
   unless sig.inputs == args.map (·.kind.wire) do throw ("wrong arguments to " ++ method)
   return (⟨asset.expr,sig,args.map (·.expr),dep,.closed⟩,rest)
 
 private def reason (types : Catalog) (env : Bindings) :
-    Tokens → Except String (Option Notice × Tokens)
+    Tokens → Parsing (Option Notice × Tokens)
   | "else" :: name :: args => do
-    let (vs,rest) ← arguments (value types env) args
+    let (vs,rest) ← argumentsM (valueP types env) args
     if vs.any (·.kind == .bytes32) then throw "bytes32 error argument"
     return (some ⟨name,vs.map (·.kind.wire),vs.map (·.expr)⟩,rest)
-  | ts => .ok (none,ts)
+  | ts => pure (none,ts)
 
-private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Except String (Clause × Tokens) := do
+private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Clause × Tokens) := do
   let (place,op :: more) ← atom types env ts | throw "expected assignment"
   unless place.writable do throw "cannot write to a value"
   if place.kind == .bytes32 then
-    let (v,rest) ← value types env more
+    let (v,rest) ← valueP types env more
     unless op == "=" && v.kind == .bytes32 do throw "expected bytes32 assignment"
     return (.write place.expr (.assign v.expr),rest)
   if place.kind.wire == .address then
-    let (v,rest) ← value types env more
+    let (v,rest) ← valueP types env more
     unless op == "=" && v.kind.wire == .address do throw "expected address assignment"
     return (.write place.expr (.assign v.expr),rest)
   if let "=" :: "?" :: rest := op :: more then return (.write place.expr .unknown,rest)
-  let (v,rest) ← value types env more
+  let (v,rest) ← valueP types env more
   let n ← v.nat
   let change ← match op with
     | "=" => pure (Change.assign n)
@@ -112,8 +113,8 @@ private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Except Stri
     | _ => throw "expected =, += or -="
   return (.write place.expr change,rest)
 
-def simple (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
-    Except String (List Rule × Bindings × Nat × Tokens) := do
+def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
+    Parsing (List Rule × Bindings × Nat × Tokens) := do
   match ts with
   | "let" :: x :: ":" :: ty :: "=" :: "call" :: target :: "." :: method :: more =>
     let k ← kind types ty
@@ -126,17 +127,17 @@ def simple (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : 
     let (why,rest) ← reason types env rest
     return ([⟨[],.call i⟩,⟨[],.require (.response calls) why⟩],env,calls+1,rest)
   | "require" :: more =>
-    let (test,rest) ← condition types env more
+    let (test,rest) ← conditionP types env more
     let (why,rest) ← reason types env rest
     let rest := match rest with | "&&" :: ts => "require" :: ts | _ => rest
     return ([⟨[],.require test why⟩],env,calls,rest)
   | "emit" :: name :: more =>
-    let (args,rest) ← arguments (value types env) more
+    let (args,rest) ← argumentsM (valueP types env) more
     if args.any (·.kind == .bytes32) then throw "bytes32 event argument"
     let event : Notice := ⟨name,args.map (·.kind.wire),args.map (·.expr)⟩
     return ([⟨[],.emit event⟩],env,calls,rest)
   | "let" :: x :: "=" :: more =>
-    let (v,rest) ← localValue arity types env more
+    let (v,rest) ← localValueP arity types env more
     return ([⟨[],.check v.expr⟩],← bindLocal types env x v,calls,rest)
   | _ =>
     let (w,rest) ← write types env ts
@@ -151,36 +152,47 @@ private def invocation (defs : List Transition) : Tokens → Option (Option Stri
 
 /-- Argument checks and result checks retain the definedness obligations of
     partial arithmetic even if inlining makes a value otherwise unused. -/
-def block (types : Catalog) (base : Bindings) (arity : Nat) : Nat → Bindings → List Transition → Nat → Tokens →
-    Except String Block
-  | 0, _, _, _, _ => .error "transition nesting limit"
-  | _+1, _, _, calls, "}" :: ts => .ok ⟨[],none,calls,ts⟩
+def blockP (types : Catalog) (base : Bindings) (arity : Nat) : Nat → Bindings → List Transition → Nat → Tokens →
+    Parsing Block
+  | 0, _, _, _, _ => throw "transition nesting limit"
+  | _+1, _, _, calls, "}" :: ts => pure ⟨[],none,calls,ts⟩
   | _+1, env, _, calls, "return" :: ts => do
-    let (v,"}" :: rest) ← value types env ts | throw "expected } after return"
+    let (v,"}" :: rest) ← valueP types env ts | throw "expected } after return"
     return ⟨[],some v,calls,rest⟩
   | n+1, env, defs, calls, "if" :: ts => do
-    let (test,"{" :: more) ← condition types env ts | throw "expected if condition { ... }"
-    let inner ← block types base arity n env defs calls more
+    let (test,"{" :: more) ← conditionP types env ts | throw "expected if condition { ... }"
+    let inner ← blockP types base arity n env defs calls more
     unless inner.result.isNone && inner.calls == calls do throw "conditional return or interaction"
-    let tail ← block types base arity n env defs calls inner.rest
+    let tail ← blockP types base arity n env defs calls inner.rest
+    for _ in inner.rules do Work.expression test
     let rules := inner.rules.map (fun r => {r with guards := test :: r.guards}) ++ tail.rules
     unless rules.length ≤ 128 do throw "expanded transition exceeds 128 clauses"
     return {tail with rules}
   | n+1, env, defs, calls, ts => do
+    Work.step
     let (rules,env,calls,rest) ← match invocation defs ts with
-      | none => simple types arity env calls ts
+      | none => simpleP types arity env calls ts
       | some (dst,fn,ts) => do
-        let i ← instantiate types base env defs fn ts
-        let b ← block types base arity n i.bindings i.earlier calls i.body
+        let i ← instantiateP types base env defs fn ts
+        let b ← blockP types base arity n i.bindings i.earlier calls i.body
         let outer ← match dst,b.result with
           | none,_ => pure env
           | some x,some v => bindLocal types env x v
           | some _,none => throw ("no result from " ++ fn)
         let checks := fun vs : List Value => vs.map (fun v => Rule.mk [] (.check v.expr))
         pure (checks i.args ++ b.rules ++ checks b.result.toList,outer,b.calls,i.rest)
-    let b ← block types base arity n env defs calls rest
+    let b ← blockP types base arity n env defs calls rest
     let all := rules ++ b.rules
     unless all.length ≤ 128 do throw "expanded transition exceeds 128 clauses"
     return {b with rules := all}
+
+def instantiate (types : Catalog) (base env : Bindings) (defs : List Transition) (fn : String) (ts : Tokens) :=
+  runParser (instantiateP types base env defs fn ts)
+
+def simple (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :=
+  runParser (simpleP types arity env calls ts)
+
+def block (types : Catalog) (base : Bindings) (arity n : Nat) (env : Bindings) (defs : List Transition)
+    (calls : Nat) (ts : Tokens) := runParser (blockP types base arity n env defs calls ts)
 
 end FormalEVM.DSL.Source

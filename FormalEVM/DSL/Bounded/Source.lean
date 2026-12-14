@@ -55,27 +55,28 @@ private def factor (types : Catalog) (b : Bind) :
   | ts => .ok (none,b,ts)
 
 private def clause (types : Catalog) (fields : List Field) (b : Bind) (calls : Nat)
-    (ts : Tokens) : Except String (List Rule × Bindings × Nat × Tokens) := do
+    (ts : Tokens) : Parsing (List Rule × Bindings × Nat × Tokens) := do
   if let dst :: "=" :: src :: more := ts then
     if let some f := fields.find? (·.name == dst) then
       let some (cap,pos) := b.args.lookup src | throw "expected a String parameter"
       unless cap == f.capacity do throw "String capacity mismatch"
       return (f.assign pos,b.env,calls,more)
-  simple types b.arity b.env calls ts
+  simpleP types b.arity b.env calls ts
 
 private def clauses (types : Catalog) (fields : List Field) :
-    Nat → Bind → Nat → Tokens → Except String (List Rule × Tokens)
-  | 0,_,_,_ => .error "bounded method too long"
-  | _+1,_,_,"}" :: rest => .ok ([],rest)
+    Nat → Bind → Nat → Tokens → Parsing (List Rule × Tokens)
+  | 0,_,_,_ => throw "bounded method too long"
+  | _+1,_,_,"}" :: rest => pure ([],rest)
   | n+1,b,calls,ts => do
+    Work.step
     let (rules,env,calls,ts) ← clause types fields b calls ts
     let (tail,rest) ← clauses types fields n {b with env} calls ts
     return (rules ++ tail,rest)
 
 private def action (d : Declarations) (fields : List Field) (name : String) (ts : Tokens) :
-    Except String (Action × Tokens) := do
+    Parsing (Action × Tokens) := do
   let (args,"{" :: more) ← arguments param ts | throw "expected parameter list and body"
-  let b ← args.foldlM (bindArg d.types) {env := d.env}
+  let b ← args.foldlM (m := Except String) (bindArg d.types) {env := d.env}
   let (power,b,more) ← if name == "constructor" then factor d.types b more else pure (none,b,more)
   let (rules,rest) ← clauses d.types fields 128 b 0 more
   let m : Method := {name, inputs := List.replicate b.arity .uint, output := .unit,
@@ -83,8 +84,8 @@ private def action (d : Declarations) (fields : List Field) (name : String) (ts 
   return (⟨m,args.map Prod.snd,power⟩,rest)
 
 private def extensions (d : Declarations) (fields : List Field) : Nat → Tokens →
-    Except String (List (String × Field) × List Action × Tokens)
-  | 0,_ => .error "too many dynamic methods"
+    Parsing (List (String × Field) × List Action × Tokens)
+  | 0,_ => throw "too many dynamic methods"
   | n+1,ts => do
     if let "external" :: "view" :: name :: "(" :: ")" :: "=" :: x :: more := ts then
       if let some f := fields.find? (·.name == x) then
@@ -98,18 +99,18 @@ private def extensions (d : Declarations) (fields : List Field) : Nat → Tokens
       return (rs,m :: ws,rest)
     return ([],[],ts)
 
-def parse (raw : List Nat) (interfaces : List (String × Interface)) : Except String Program := do
+def parse (raw : List Nat) (interfaces : List (String × Interface)) : Except String Program := runParser do
   unless raw.length ≤ 16384 && decide (interfaces.map Prod.fst).Nodup do throw "invalid input"
   let "contract" :: name :: "{" :: more ← tokenize raw | throw "expected a contract"
   fresh {} [] name
   let (fields,env,more) ← strings 32 [] more
   let start : Contract := {name,scalars := fields.flatMap Field.keys,methods := []}
-  let (d,"constructor" :: more) ← declarations {interfaces} 256 {spec := start,env} more
+  let (d,"constructor" :: more) ← declarationsP {interfaces} 256 {spec := start,env} more
     | throw "expected constructor"
   if d.constructorSeen || d.linked then throw "duplicate initializer or unsupported link"
   let (boot,more) ← action d fields "constructor" more
   let (rs,ws,rest) ← extensions d fields 64 more
-  let methods ← plainMethods d.types false d.env 256 rest
+  let methods ← plainMethodsP d.types false d.env 256 rest
   let p := Program.mk {d.spec with methods} fields boot rs ws
   unless p.runtime.valid && p.creation.valid && decide (p.abi.functions.map (·.name)).Nodup do
     throw "invalid declaration, ABI or initialization"

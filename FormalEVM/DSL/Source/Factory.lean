@@ -15,22 +15,22 @@ namespace Factory
 /-- The scalar grammar shares declaration, scope, expression, rule and
     method parsers with ordinary closed contracts. The parameterized
     constructor ends the declaration list, before the method table. -/
-def parse (raw : List Nat) : Except String Factory := do
+def parse (raw : List Nat) : Except String Factory := runParser do
   unless raw.length ≤ 16384 do throw "contract exceeds 16384 bytes"
   let "contract" :: name :: "{" :: ts ← tokenize raw | throw "expected a contract"
   fresh {} [] name
-  let (d,"constructor" :: more) ← declarations {} 256 {spec := {name,methods := []}} ts
+  let (d,"constructor" :: more) ← declarationsP {} 256 {spec := {name,methods := []}} ts
     | throw "expected a constructor with arguments"
   if d.constructorSeen then throw "duplicate constructor"
   let (ps,"{" :: rest) ← arguments (parameter d.types) more | throw "expected constructor body"
   if ps.isEmpty then throw "expected constructor parameters"
   let env ← parameters d.types d.env ps false
-  let b ← block d.types d.env ps.length 64 env [] 0 rest
+  let b ← blockP d.types d.env ps.length 64 env [] 0 rest
   if b.result.isSome then throw "constructor cannot return a value"
   let entry : Method :=
     {name := "constructor", inputs := ps.map (·.kind.wire),
      output := .unit, mutability := .nonpayable, body := b.rules}
-  let (methods,_) ← methodTable d.types false d.env 256 [] b.rest
+  let (methods,_) ← methodTableP d.types false d.env 256 [] b.rest
   let spec := {d.spec with methods := methods.map Prod.fst}
   let words := (methods.filter Prod.snd).map (·.1.name)
   unless spec.valid && entry.valid spec do throw "invalid contract, constructor or ABI"

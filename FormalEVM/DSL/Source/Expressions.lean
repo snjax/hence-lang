@@ -137,9 +137,9 @@ def atom (types : Catalog) (env : Bindings) : Tokens → Except String (Value ×
     return (← resolve env x, ts)
   | [] => .error "expected a value"
 
-private def items {α : Type} (one : Tokens → Except String (α × Tokens)) :
-    Nat → Tokens → Except String (List α × Tokens)
-  | 0, _ => .error "too many arguments"
+private def items {α : Type} {m : Type → Type} [Monad m] [MonadExcept String m] (one : Tokens → m (α × Tokens)) :
+    Nat → Tokens → m (List α × Tokens)
+  | 0, _ => throw "too many arguments"
   | n+1, ts => do
     let (v, sep :: more) ← one ts | throw "unterminated list"
     if sep == ")" then return ([v], more)
@@ -147,11 +147,14 @@ private def items {α : Type} (one : Tokens → Except String (α × Tokens)) :
     let (vs, rest) ← items one n more
     return (v :: vs, rest)
 
-def arguments {α : Type} (one : Tokens → Except String (α × Tokens)) :
-    Tokens → Except String (List α × Tokens)
-  | "(" :: ")" :: ts => .ok ([],ts)
+def argumentsM {α : Type} {m : Type → Type} [Monad m] [MonadExcept String m] (one : Tokens → m (α × Tokens)) :
+    Tokens → m (List α × Tokens)
+  | "(" :: ")" :: ts => pure ([],ts)
   | "(" :: ts => items one 16 ts
-  | _ => .error "expected ("
+  | _ => throw "expected ("
+
+def arguments {α : Type} (one : Tokens → Except String (α × Tokens)) :=
+  argumentsM one
 
 private def operator : String → Option (Nat × (Expr → Expr → Expr))
   | "+" => some (1, Expr.add)
@@ -162,8 +165,8 @@ private def operator : String → Option (Nat × (Expr → Expr → Expr))
 
 mutual
 private def expression (types : Catalog) (env : Bindings) (prec : Nat) :
-    Nat → Tokens → Except String (Value × Tokens)
-  | 0, _ => .error "expression exceeds nesting limit"
+    Nat → Tokens → Parsing (Value × Tokens)
+  | 0, _ => throw "expression exceeds nesting limit"
   | fuel+1, ts => do
     let (v, rest) ← match ts with
       | "(" :: more => do
@@ -176,28 +179,30 @@ private def expression (types : Catalog) (env : Bindings) (prec : Nat) :
         pure (⟨.nat,.lit (b^e),false⟩,more)
       | name :: "(" :: more => do
         let some f := types.formulas.lookup name | atom types env ts
-        let (args,after) ← arguments (expression types env 1 fuel) ("(" :: more)
-        let expanded ← f.expand (← args.mapM Value.nat)
+        let (args,after) ← argumentsM (expression types env 1 fuel) ("(" :: more)
+        let expanded ← f.expand (← args.mapM (fun v => do return ← v.nat))
         pure (⟨.nat,expanded,false⟩,after)
       | _ => atom types env ts
+    Work.expression v.expr
     operators types env prec fuel v rest
 
 private def operators (types : Catalog) (env : Bindings) (prec : Nat) :
-    Nat → Value → Tokens → Except String (Value × Tokens)
-  | 0, _, _ => .error "expression exceeds operator limit"
-  | _+1, v, [] => .ok (v,[])
+    Nat → Value → Tokens → Parsing (Value × Tokens)
+  | 0, _, _ => throw "expression exceeds operator limit"
+  | _+1, v, [] => pure (v,[])
   | fuel+1, v, t :: ts => do
     let some (p,op) := operator t | return (v,t :: ts)
     if p < prec then return (v,t :: ts)
     let (rhs, rest) ← expression types env (p+1) fuel ts
+    Work.step
     operators types env prec fuel ⟨.nat,op (← v.nat) (← rhs.nat),false⟩ rest
 end
 
-def value (types : Catalog) (env : Bindings) (ts : Tokens) := expression types env 1 64 ts
+def valueP (types : Catalog) (env : Bindings) (ts : Tokens) := expression types env 1 64 ts
 
-def condition (types : Catalog) (env : Bindings) (ts : Tokens) : Except String (Expr × Tokens) := do
-  let (lhs, op :: ts) ← value types env ts | throw "missing comparison operator"
-  let (rhs, rest) ← value types env ts
+def conditionP (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Expr × Tokens) := do
+  let (lhs, op :: ts) ← valueP types env ts | throw "missing comparison operator"
+  let (rhs, rest) ← valueP types env ts
   unless lhs.kind.wire == rhs.kind.wire &&
       (lhs.kind == .bytes32) == (rhs.kind == .bytes32) do throw "incompatible comparison"
   if op == "==" then return (.eq lhs.expr rhs.expr,rest)
@@ -214,13 +219,18 @@ def condition (types : Catalog) (env : Bindings) (ts : Tokens) : Except String (
 /-- A boundary binds its test variable after the external arguments.
     Inner transitions use the arity of the enclosing method. Neither the
     witness nor the local name is exposed to the EVM caller. -/
-def localValue (arity : Nat) (types : Catalog) (env : Bindings) : Tokens → Except String (Value × Tokens)
+def localValueP (arity : Nat) (types : Catalog) (env : Bindings) : Tokens → Parsing (Value × Tokens)
   | "boundary" :: x :: "<=" :: ts => do
     fresh types env x
-    let (limit,"{" :: more) ← value types env ts | throw "expected boundary predicate"
+    let (limit,"{" :: more) ← valueP types env ts | throw "expected boundary predicate"
     let inner := (x,Value.mk .nat (.arg arity) false) :: env
-    let (test,"}" :: rest) ← condition types inner more | throw "unterminated boundary"
+    let (test,"}" :: rest) ← conditionP types inner more | throw "unterminated boundary"
     return (⟨.nat,.boundary arity (← limit.nat) test,false⟩,rest)
-  | ts => value types env ts
+  | ts => valueP types env ts
+
+def value (types : Catalog) (env : Bindings) (ts : Tokens) := runParser (valueP types env ts)
+def condition (types : Catalog) (env : Bindings) (ts : Tokens) := runParser (conditionP types env ts)
+def localValue (arity : Nat) (types : Catalog) (env : Bindings) (ts : Tokens) :=
+  runParser (localValueP arity types env ts)
 
 end FormalEVM.DSL.Source

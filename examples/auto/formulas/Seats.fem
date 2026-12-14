@@ -7,15 +7,14 @@ contract Seats {
   constructor() { available = capacity }
 
   transition reserve(n: Nat) {
-    available -= n
-    taken += n
+    if n <= available {
+      available -= n
+      taken += n
+    }
   }
 
   external book(groups: Nat) {
-    if groups <= capacity {
-      let count = seats(groups)
-      if count <= available { reserve(count) }
-    }
+    if groups <= capacity { reserve(seats(groups)) }
   }
 
   external cancel(groups: Nat) {

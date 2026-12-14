@@ -70,25 +70,28 @@ private def errorTy : Tokens → Except String (Ty × Tokens)
 /-- A constant is computed in a pure context without call or state variables.
     Reject undefined operations, even in unused constants. -/
 private def constant (d : Declarations) (name : String) (ts : Tokens) :
-    Except String (Bindings × Tokens) := do
+    Parsing (Bindings × Tokens) := do
   fresh d.types d.env name
-  let (v,rest) ← value d.types d.env ts
+  let (v,rest) ← valueP d.types d.env ts
   let e ← v.nat
   unless e.typeOf {contract := d.spec,mutability := .pure} == some .uint do
     throw ("non-constant expression for " ++ name)
   let some n := e.eval {} | throw ("undefined constant " ++ name)
+  -- Keep a folded value within the size attained by a literal power.
+  -- This also bounds repeated squaring across constant declarations.
+  unless n >>> 20480 == 0 do throw "constant exceeds 20480 bits"
   return ((name,⟨.nat,.lit n,false⟩) :: d.env,rest)
 
 /-- Bind and typecheck a definition at declaration time, independent of
     the caller's environment. Earlier formulas may be used in the body. -/
 private def formula (d : Declarations) (name : String) (ts : Tokens) :
-    Except String (Catalog × Tokens) := do
+    Parsing (Catalog × Tokens) := do
   fresh d.types d.env name
   let (ps,"=" :: ts) ← arguments (parameter d.types) ts | throw "expected formula(...) = expression"
   unless ps.all (fun p => !p.storage && p.kind == .nat && p.name != name) do
     throw "expected distinct Nat parameters for formula"
   let env ← parameters d.types d.env ps false
-  let (v,rest) ← value d.types env ts
+  let (v,rest) ← valueP d.types env ts
   let f ← Formula.declare ps.length (← v.nat)
   return ({d.types with formulas := (name,f) :: d.types.formulas},rest)
 
@@ -99,10 +102,10 @@ def choice (lhs p : Expr) (a b : Nat) : List Invariant :=
   else [.holds (.eq (.eq lhs (.lit a)) p),.holds (.ne (.eq lhs (.lit b)) p)]
 
 private def conditional (d : Declarations) (target : String) (ts : Tokens) :
-    Except String (List Invariant × Tokens) := do
+    Parsing (List Invariant × Tokens) := do
   let lhs ← resolve d.env target
   unless lhs.writable do throw "expected a state variable"
-  let (p,"then" :: ts) ← condition d.types d.env ts | throw "expected then"
+  let (p,"then" :: ts) ← conditionP d.types d.env ts | throw "expected then"
   let (x,"else" :: ts) ← atom d.types d.env ts | throw "expected else"
   let (y,rest) ← atom d.types d.env ts
   unless lhs.kind == x.kind && x.kind == y.kind do throw "invariant branches have incompatible types"
@@ -112,9 +115,9 @@ private def conditional (d : Declarations) (target : String) (ts : Tokens) :
 /-- Parse declarations in source order. An entity registers its own field
     names and a relation specifies its two domains. Neither is inferred from
     the first use. Omitted writes inherit the zero initial state. -/
-def declarations (i : Imports) : Nat → Declarations → Tokens →
-    Except String (Declarations × Tokens)
-  | 0,_,_ => .error "too many declarations"
+def declarationsP (i : Imports) : Nat → Declarations → Tokens →
+    Parsing (Declarations × Tokens)
+  | 0,_,_ => throw "too many declarations"
   | n+1,d,ts => do
     let c := d.spec
     let types := d.types
@@ -122,13 +125,13 @@ def declarations (i : Imports) : Nat → Declarations → Tokens →
     | "state" :: _ =>
       let (xs,as,env,ts) ← state types (n+1) d.env ts
       let spec := {c with scalars := c.scalars ++ xs,addresses := c.addresses ++ as}
-      declarations i n {d with spec,env} ts
+      declarationsP i n {d with spec,env} ts
     | "formula" :: name :: ts =>
       let (types,rest) ← formula d name ts
-      declarations i n {d with types} rest
+      declarationsP i n {d with types} rest
     | "const" :: name :: "=" :: ts =>
       let (env,rest) ← constant d name ts
-      declarations i n {d with env} rest
+      declarationsP i n {d with env} rest
     | "entity" :: name :: "(" :: "owner" :: ":" :: "address" :: ")" :: ts =>
       fresh types d.env name
       let (types,"{" :: ts) ← (match ts with
@@ -137,12 +140,12 @@ def declarations (i : Imports) : Nat → Declarations → Tokens →
       let (fs,rest) ← fields types d.env 65 ts
       if fs.isEmpty then throw "entity must have at least one field"
       let types := {types with entities := (name,fs) :: types.entities}
-      declarations i n {d with types,spec := {c with fields := c.fields ++ fs}} rest
+      declarationsP i n {d with types,spec := {c with fields := c.fields ++ fs}} rest
     | "endpoint" :: name :: "using" :: api :: ts =>
       fresh types d.env name
       let (types,rest) ← endpoint i types name api ts
       let types := {types with entities := (name,[]) :: types.entities}
-      declarations i n {d with types} rest
+      declarationsP i n {d with types} rest
     | "links" :: ts =>
       if d.linked then throw "duplicate links"
       let (distinct,"{" :: ts) := (match ts with
@@ -150,32 +153,35 @@ def declarations (i : Imports) : Nat → Declarations → Tokens →
         | _ => (false,ts)) | throw "expected link declarations"
       if distinct && !decide (i.links.map Prod.snd).Nodup then throw "link addresses must differ"
       let (env,rest) ← links i types i.links.length d.env ts
-      declarations i n {d with env,linked := true} rest
+      declarationsP i n {d with env,linked := true} rest
     | "relation" :: name :: "(" :: a :: "," :: b :: ")" :: ":" :: "Nat" :: ts =>
       fresh types d.env name
       unless [a,b].all (fun x => (types.entities.lookup x).any (!·.isEmpty)) do
         throw "expected two declared entities as relation domains"
       let types := {types with relations := (name,a,b) :: types.relations}
-      declarations i n {d with types,spec := {c with relations := c.relations ++ [name]}} ts
+      declarationsP i n {d with types,spec := {c with relations := c.relations ++ [name]}} ts
     | "invariant" :: target :: "==" :: "if" :: more =>
       let (inv,rest) ← conditional d target more
-      declarations i n {d with spec := {c with invariants := c.invariants ++ inv}} rest
+      declarationsP i n {d with spec := {c with invariants := c.invariants ++ inv}} rest
     | "invariant" :: more =>
-      let (inv,rest) ← invariant types d.env more
-      declarations i n {d with spec := {c with invariants := c.invariants ++ [inv]}} rest
+      let (inv,rest) ← invariantP types d.env more
+      declarationsP i n {d with spec := {c with invariants := c.invariants ++ [inv]}} rest
     | "event" :: _ =>
       let (es,rest) ← events (n+1) ts
-      declarations i n {d with spec := {c with events := c.events ++ es}} rest
+      declarationsP i n {d with spec := {c with events := c.events ++ es}} rest
     | "error" :: name :: more =>
       fresh {} [] name
       let (args,rest) ← arguments errorTy more
-      declarations i n {d with spec := {c with errors := c.errors ++ [⟨name,args⟩]}} rest
+      declarationsP i n {d with spec := {c with errors := c.errors ++ [⟨name,args⟩]}} rest
     | "constructor" :: "(" :: ")" :: "{" :: ts =>
       if d.constructorSeen then throw "duplicate constructor"
-      let b ← block types d.env 0 64 d.env [] 0 ts
+      let b ← blockP types d.env 0 64 d.env [] 0 ts
       if b.result.isSome then throw "constructor cannot return a value"
       let creation := if c.transient then guardCalls b.rules else b.rules
-      declarations i n {d with constructorSeen := true,spec := {c with creation}} b.rest
+      declarationsP i n {d with constructorSeen := true,spec := {c with creation}} b.rest
     | _ => return (d,ts)
+
+def declarations (i : Imports) (fuel : Nat) (d : Declarations) (ts : Tokens) :=
+  runParser (declarationsP i fuel d ts)
 
 end FormalEVM.DSL.Source

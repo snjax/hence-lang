@@ -58,8 +58,10 @@ def measure(name, raw, parsed, image, init):
 
 def main(linked, gas):
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.DSL.Source.Factory")
-    print(run(ROOT, "env", "lean", "--run", "tests/SourceFormula.lean").strip(), flush=True)
+    run(ROOT, "build", "FormalEVM.DSL.Source.Factory", "FormalEVM.DSL.Service.Source",
+        "FormalEVM.DSL.Bounded.Source")
+    for suite in ("SourceFormula", "SourceExtensions"):
+        print(run(ROOT, "env", "lean", "--run", f"tests/{suite}.lean").strip(), flush=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
         for name in ("Seats", "Pair"):

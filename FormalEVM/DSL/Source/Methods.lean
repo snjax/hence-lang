@@ -20,15 +20,18 @@ def events : Nat → Tokens → Except String (List Event × Tokens)
     return (⟨name,args.map Prod.fst,args.map Prod.snd⟩ :: es,rest)
   | _, ts => .ok ([],ts)
 
-def invariant (types : Catalog) (env : Bindings) : Tokens → Except String (Invariant × Tokens)
+def invariantP (types : Catalog) (env : Bindings) : Tokens → Parsing (Invariant × Tokens)
   | "sum" :: "(" :: owner :: "." :: field :: ")" :: "=" :: ts => do
     unless ((types.entities.lookup owner).getD []).contains field do
       throw ("unknown field " ++ owner ++ "." ++ field)
-    let (rhs,rest) ← value types env ts
+    let (rhs,rest) ← valueP types env ts
     return (.sum field (← rhs.nat),rest)
   | ts => do
-    let (p,rest) ← condition types env ts
+    let (p,rest) ← conditionP types env ts
     return (.holds p,rest)
+
+def invariant (types : Catalog) (env : Bindings) (ts : Tokens) :=
+  runParser (invariantP types env ts)
 
 def invariants (types : Catalog) (env : Bindings) : Nat → Tokens → Except String (List Invariant × Tokens)
   | 0, _ => .error "too many invariants"
@@ -68,20 +71,25 @@ def state (types : Catalog) : Nat → Bindings → Tokens →
   | _, env, ts => .ok ([],[],env,ts)
 
 private def body (types : Catalog) (arity : Nat) (base env : Bindings) (defs : List Transition) (view : Bool)
-    (ts : Tokens) : Except String Block := do
+    (ts : Tokens) : Parsing Block := do
   match view,ts with
   | true, "=" :: more =>
-    let (v,rest) ← value types env more
+    let (v,rest) ← valueP types env more
     return ⟨[],some v,0,rest⟩
-  | _, "{" :: more => block types base arity 64 env defs 0 more
+  | _, "{" :: more => blockP types base arity 64 env defs 0 more
   | false, "=" :: fn :: more =>
-    let i ← instantiate types base env defs fn more
-    let b ← block types base arity 64 i.bindings i.earlier 0 i.body
-    return {b with rest := i.rest}
+    let i ← instantiateP types base env defs fn more
+    let b ← blockP types base arity 64 i.bindings i.earlier 0 i.body
+    -- Old aliases only passed total ABI atoms. Preserve their exact AST.
+    -- Evaluate arithmetic arguments even when the transition ignores one.
+    let checks := i.args.filterMap fun v => match v.expr with
+      | .add .. | .sub .. | .mul .. | .div .. => some (Rule.mk [] (.check v.expr))
+      | _ => none
+    return {b with rules := checks ++ b.rules, rest := i.rest}
   | _,_ => throw "expected an external method body"
 
 private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs : List Transition) (ts : Tokens) :
-    Except String ((Method × Bool) × Tokens) := do
+    Parsing ((Method × Bool) × Tokens) := do
   let (mutability,ts) := match ts with
     | "view" :: more => (Mutability.view,more)
     | "pure" :: more => (Mutability.pure,more)
@@ -98,33 +106,40 @@ private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs 
   let rules := if transient then guardCalls b.rules else b.rules
   return ((⟨sig,rules,result⟩,b.result.any (·.kind == .bytes32)),b.rest)
 
-def methodTable (types : Catalog) (transient : Bool) (base : Bindings) : Nat → List Transition → Tokens →
-    Except String (List (Method × Bool) × List Transition)
-  | 0, _, _ => .error "too many methods"
-  | _, defs, ["}"] => .ok ([],defs)
+def methodTableP (types : Catalog) (transient : Bool) (base : Bindings) : Nat → List Transition → Tokens →
+    Parsing (List (Method × Bool) × List Transition)
+  | 0, _, _ => throw "too many methods"
+  | _, defs, ["}"] => pure ([],defs)
   | n+1, defs, "transition" :: name :: ts => do
     fresh types base name
     if defs.any (·.name == name) then throw "duplicate transition"
     let (ps,"{" :: more) ← arguments (parameter types) ts | throw "expected transition body"
     let env ← parameters types base ps true
-    let b ← block types base ps.length 64 env defs 0 more
+    let b ← blockP types base ps.length 64 env defs 0 more
     let tr : Transition := ⟨name,ps,more.take (more.length - b.rest.length)⟩
-    methodTable types transient base n (tr :: defs) b.rest
+    methodTableP types transient base n (tr :: defs) b.rest
   | n+1, defs, "external" :: ts => do
     let (m,rest) ← method types transient base defs ts
-    let (ms,defs) ← methodTable types transient base n defs rest
+    let (ms,defs) ← methodTableP types transient base n defs rest
     return (m :: ms,defs)
-  | _, _, _ => .error "expected a transition, external method or end of contract"
+  | _, _, _ => throw "expected a transition, external method or end of contract"
+
+def methodTable (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat)
+    (defs : List Transition) (ts : Tokens) :=
+  runParser (methodTableP types transient base fuel defs ts)
 
 def methods (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat)
     (defs : List Transition) (ts : Tokens) : Except String (List (Method × Bool)) :=
   Prod.fst <$> methodTable types transient base fuel defs ts
 
 /-- Profiles without nominal bytes32 outputs must not silently erase them. -/
-def plainMethods (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat) (ts : Tokens) :
-    Except String (List Method) := do
-  let ms ← methods types transient base fuel [] ts
+def plainMethodsP (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat) (ts : Tokens) :
+    Parsing (List Method) := do
+  let (ms,_) ← methodTableP types transient base fuel [] ts
   if ms.any Prod.snd then throw "bytes32 result unsupported by this profile"
   return ms.map Prod.fst
+
+def plainMethods (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat) (ts : Tokens) :=
+  runParser (plainMethodsP types transient base fuel ts)
 
 end FormalEVM.DSL.Source
