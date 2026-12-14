@@ -1,0 +1,110 @@
+import FormalEVM.IR.StaticABI
+import FormalEVM.DSL.Source
+
+namespace FormalEVM.IR.Auto
+open EVM
+
+abbrev Layout := List (String × Nat)
+
+def state (layout : Layout) (s : Storage.State) : DSL.State
+  | .scalar field => match layout.lookup field with
+    | none => 0
+    | some k => s.current k
+  | _ => 0
+
+def context (layout : Layout) (s : Storage.State) (e : Storage.Env)
+    (m : DSL.Method) (i : Input) : DSL.Context :=
+  {read := state layout s, sender := e.caller, static := e.static, args := StaticABI.args m i}
+
+def Good (d : DSL.Contract) (layout : Layout) (s : Storage.State) :=
+  s.Valid ∧ d.invariant (state layout s)
+
+def response (m : DSL.Method) (n : Nat) :=
+  if m.output == .unit then [] else write 32 n
+
+def Settles (c : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State)
+    (m : DSL.Method) (r : DSL.Result) (t : Storage.State) : Prop :=
+  match r with
+  | .failure .staticViolation =>
+    e.static = true ∧ t = s ∧ ∀ gas, Storage.run c i e gas s = (.exception,s)
+  | .failure .empty => t = s ∧ ∃ cap, Finished c i e s cap true [] s
+  | .failure (.typed ..) => False
+  | .success n =>
+    t.logs = s.logs ∧ (e.static = true → t.current = s.current) ∧
+    ∃ cap, Finished c i e s cap false (response m n) t
+
+def Named (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
+    (i : Input) (e : Storage.Env) (s : Storage.State) :=
+  ∃ r t, d.admits m.name (context l s e m i) [] ⟨r,[]⟩ (state l t) ∧
+    Good d l t ∧ Settles c i e s m r t
+
+def Runtime (d : DSL.Contract) (l : Layout) (c : Bytes) : Prop :=
+  ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
+    ((∀ m ∈ d.methods, ¬StaticABI.Decodes m i) ∧ Finished c i e s 300 true [] s) ∨
+    (∃ m ∈ d.methods, StaticABI.Decodes m i ∧
+      (∀ n ∈ d.methods, StaticABI.Decodes n i → m = n) ∧ Named d l c m i e s)
+
+def Refines (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
+    (i : Input) (e : Storage.Env) (s t : Storage.State) (r : DSL.Result) :=
+  match m.execute (context l s e m i) [] with
+  | none => False
+  | some p => p.result = r ∧ p.trace = [] ∧ p.realizes d (state l s) (state l t) ∧
+    Good d l t ∧ Settles c i e s m r t
+
+variable {d : DSL.Contract} {l : Layout} {c : Bytes} {i : Input} {m : DSL.Method}
+  {e : Storage.Env} {s t : Storage.State} {r : DSL.Result}
+
+theorem Refines.named (valid : d.valid = true) (found : d.method m.name = some m)
+    (env : e.Valid) (good : Good d l s) (ok : Refines d l c m i e s t r) : Named d l c m i e s := by
+  unfold Refines at ok
+  split at ok
+  · contradiction
+  next p h =>
+    obtain ⟨a,b,x,y,z⟩ := ok
+    refine ⟨r,t,?_,y,z⟩
+    unfold DSL.Contract.admits
+    rw [found]
+    refine ⟨valid,decide_eq_true env.1,good.2,p,h,?_,x⟩
+    rw [← a,← b]
+
+structure Table (α : Type) (d : DSL.Contract) (c : Bytes) extends StaticABI.Table α c where
+  valid : d.valid = true
+  methods : d.methods = rows.map method
+  names : ∀ k, d.method (method k).name = some (method k)
+
+variable {α : Type} (table : Table α d c)
+
+def Arm (l : Layout) (k : α) :=
+  ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
+    StaticABI.Decodes (table.method k) i →
+    Reached c i e s 235 ⟨table.pc k,[],[]⟩ s →
+    ∃ t r, Refines d l c (table.method k) i e s t r
+
+theorem Table.runtime (bodies : ∀ k, Arm table l k)
+    (types : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) k,
+      (table.method k).toSignature.accepts (StaticABI.args (table.method k) i) ≠ true →
+      Reached c i e s 235 ⟨table.pc k,[],[]⟩ s → Finished c i e s 300 true [] s) :
+    Runtime d l c := by
+  intro i e s env ok
+  by_cases has : ∃ m ∈ d.methods, StaticABI.Decodes m i
+  · obtain ⟨m,mem,h⟩ := has
+    rw [table.methods] at mem
+    obtain ⟨k,_,rfl⟩ := List.mem_map.mp mem
+    obtain ⟨t,r,yes⟩ := bodies k i e s env ok h (table.start h e s)
+    refine .inr ⟨table.method k, ?_,h,?_, yes.named table.valid (table.names k) env ok⟩
+    · rw [table.methods]
+      exact List.mem_map_of_mem (table.complete k)
+    · intro n member a
+      rw [table.methods] at member
+      obtain ⟨u,_,rfl⟩ := List.mem_map.mp member
+      rw [table.unique h a]
+  · have bad : ∀ m ∈ d.methods, ¬StaticABI.Decodes m i :=
+      fun m mem h => has ⟨m,mem,h⟩
+    left
+    refine ⟨bad, table.malformed ?_ e s (types i e s)⟩
+    intro k
+    apply bad
+    rw [table.methods]
+    exact List.mem_map_of_mem (table.complete k)
+
+end FormalEVM.IR.Auto
