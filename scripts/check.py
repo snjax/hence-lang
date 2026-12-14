@@ -116,6 +116,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.History.reserved", "Token.Fixed.Runtime.preserves",
     "DSL.TokenSource.Compatible.common", "DSL.TokenSource.Compatible.advance",
     "Token.ReturnData.bounded", "Token.ErrorData.bounded",
+    "Token.Fixed.bare", "Token.Fixed.Boot.ready",
     "Token.Fixed.Migration.states", "Token.Fixed.Migration.common", "Token.Fixed.Stored.activate",
     "Token.Fixed.Stored.dispatch", "Token.Fixed.Response.persist",
     "Vault.Asset.outside", "Token.External.Ready.direct",
