@@ -244,7 +244,7 @@ theorem result {p : Process} {m data : Bytes} {ok : Bool}
       exact s.path (by omega) j _ (Execution.halt (halt_pure stop (Nat.zero_le _)) j)
 
 
-private theorem readTake {n k : Nat} {xs : Bytes} (fit : n ≤ k) :
+theorem readTake {n k : Nat} {xs : Bytes} (fit : n ≤ k) :
     read n (xs.take k) = read n xs := by
   induction n generalizing xs k with
   | zero => rfl
