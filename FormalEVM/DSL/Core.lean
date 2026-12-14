@@ -41,6 +41,8 @@ structure Context where
 inductive Expr where
   | arg (index : Nat)
   | lit (n : Nat)
+  | addr (n : Nat)
+  | boolean (b : Bool)
   | sender
   | scalar (name : String)
   | field (name : String) (owner : Expr)
@@ -59,7 +61,8 @@ inductive Expr where
 /-- Arithmetic is unbounded. A partial operation has no value outside its domain. -/
 def Expr.eval : Expr → Context → Option Nat
   | .arg i, c => c.args[i]?
-  | .lit n, _ => some n
+  | .lit n, _ | .addr n, _ => some n
+  | .boolean b, _ => some (if b then 1 else 0)
   | .sender, c => some c.sender
   | .scalar n, c => some (c.read (.scalar n))
   | .field n a, c => do return c.read (.field n (← a.eval c))
@@ -178,6 +181,7 @@ structure Interface where
 structure Contract where
   name : String
   scalars : List String := []
+  addresses : List String := []
   fields : List String := []
   relations : List String := []
   invariants : List Invariant := []
