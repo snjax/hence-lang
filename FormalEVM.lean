@@ -1,3 +1,6 @@
+import FormalEVM.IR.Auto.Batch.Infer
+import FormalEVM.ThreePool.CreationPlan
+import FormalEVM.ThreePool.Projection
 import FormalEVM.IR.Auto.Batch.Meaning
 import FormalEVM.Proof.ViewRouter.Version
 import FormalEVM.ThreePool.All

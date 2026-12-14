@@ -69,3 +69,27 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     init = head + loader + guards + stores + push(size, 2) + b"\x5f\xf3"
     assert len(init) == offset
     return init + runtime
+
+
+def lean_plan(namespace, types, bindings, *, nonzero, deadline):
+    """Print proposed IR, with no proof steps or certified facts."""
+    def source(kind, n):
+        return ".caller" if kind == "sender" else f".{'arg' if kind == 'arg' else 'lit'} {n}"
+
+    slot, delay = deadline
+    inputs = ", ".join("." + ty for ty in types)
+    writes = ", ".join(f"⟨{key}, {source(kind, n)}⟩" for key, kind, n in bindings)
+    return f"""-- Generated from the DSL constructor. Checked against both source and bytecode.
+import FormalEVM.IR.Auto.Batch.Timed
+
+namespace {namespace}
+
+def creationPlan : IR.Auto.Batch.Timed.Plan where
+  types := [{inputs}]
+  nonzero := {list(nonzero)}
+  slot := {slot}
+  delay := {delay}
+  writes := [{writes}]
+
+end {namespace}
+"""
