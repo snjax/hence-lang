@@ -36,9 +36,6 @@ theorem kernelEdge {k : Kernel} {ret : Nat} :
 theorem flagT : flag True = 1 := rfl
 theorem flagF : flag False = 0 := rfl
 
-theorem mulComm (x y : Nat) : DSL.Checked.mul x y = DSL.Checked.mul y x := by
-  simp only [DSL.Checked.mul,Nat.mul_comm x y]
-
 theorem pairedAsk {req : Request} {resume : Reply → DSL.Fixed.Flow (Result σ)}
     {ret : Nat} {k : Nat → (Nat → Bool) → DSL.Fixed.Flow (Result σ) → Prop}
     (ready : readOK req ∧ xs = operands req ret (xs.drop 6) ∧
@@ -58,5 +55,44 @@ theorem branchInsist {p : Prop} [Decidable p] {yes no : Trace} {msg : String}
     Trace.eval data i e clock logs Q (if p then yes else no) xs t ws
       ((DSL.Fixed.insist p msg).bind k) := by
   by_cases h : p <;> simp only [DSL.Fixed.insist,h,ite_true,ite_false,DSL.Fixed.Flow.bind] <;> assumption
+
+/-- Keep storage offsets small while suppressing reduction of every 256-bit power. -/
+theorem shortIndex {k : Nat} (small : k < 65536) : k % 2^256 = k :=
+  Nat.mod_eq_of_lt (Nat.lt_trans small (by decide +kernel))
+
+/-- Visit the machine independently of the DSL. Leave the program and unknown
+branches opaque. Check the ABI, operands and memory when a call is paired. -/
+macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
+  (simp (config := {implicitDefEqProofs := false, maxSteps := 320000})
+      [↓Sequence.atFlag, ↓Sequence.atIndex, ↓Sequence.branchStep, replaceWord,
+       ↓Sequence.binEdge, ↓Sequence.kernelEdge, flagF, flagT,
+       ↓Sequence.nextStep, Sequence.continueStep, ↓Sequence.askStep, ↓Sequence.sendStep,
+       ↓Sequence.Trace.eval, safeOp, World.Execution.AbiCall.Ack.compat, Journal.fits,
+       Journal.grow, Journal.record, ↓alignedWindow, ↓leadingWindow,
+       ↓WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, -Nat.reducePow,
+       List.getElem?_cons_zero, List.getElem?_cons_succ, World.Execution.context,
+       Checked.Plain.word, Proof.xor_zero, Proof.flag_zero, Storage.State.touch,
+       stored, FrameProof.logs, storeOverlay, cover, overlay, modulus, DSL.Fixed.action,
+       DSL.Fixed.query, Sparse.put_nil_next, extend_cons_next, extend_cons_zero,
+       extend_nil_next, extend_nil_zero, shortIndex, $[$rules:ident],*]))
+
+macro "sequence_read" : tactic => `(tactic|
+  (refine pairedAsk ?_ rfl rfl ?_
+   · simp [readOK,operands,Token.words,Header.layout,encoded, *, -Nat.reducePow]
+     finish_sequence
+   intro n hn warm
+   simp only [DSL.Fixed.Flow.bind,hn,ite_true]))
+
+/-- Require agreement at every potentially failing arithmetic edge. Continue
+with fresh arbitrary successful words, even across interleaved scalar reads. -/
+macro "sequence_align" : tactic => `(tactic|
+  (repeat' first
+   | (refine paired ?_ ?_ ?_)
+   | (intro z h; unfold modulus at h)
+   | sequence_read
+   all_goals try simp [*,reducedWord,-Nat.reducePow,DSL.Checked.Bin.eval,
+     mulComm,Checked.words_cons,Checked.words_nil,modulus,timeBound,quotientBound,Nat.mod_eq_of_lt]
+   all_goals try decide +kernel
+   all_goals try rfl))
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
