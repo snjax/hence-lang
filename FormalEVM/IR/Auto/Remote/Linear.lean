@@ -126,4 +126,34 @@ macro "sequence_binds" p:ident : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false})
     [liftOptionBind, flowAssoc, DSL.Fixed.Flow.bind, -Nat.reducePow] at $p:ident))
 
+theorem scaleProduct (x a b c d : Nat) :
+    DSL.Checked.mul x (a^b * c^d) = DSL.Checked.mul (a^b * c^d) x := mulComm _ _
+
+/-- Check the proof of each remaining subgoal separately so that kernel conversion
+does not reopen every preceding arithmetic operation at every step. -/
+macro "replay_stages" "[" ts:tactic,* "]" : tactic => do
+  let last::rest := ts.getElems.toList.reverse | Lean.Macro.throwError "empty replay"
+  let mut out := last
+  for t in rest do
+    out ← `(tactic| ($t:tactic; as_aux_lemma => $out:tactic))
+  return out
+
+/-- Expose external calls first, while the arithmetic function remains opaque.
+Keep large fixed scales on the left of a product before normalizing nested binds.
+The continuation consumes the very same program equation and machine goal. -/
+macro "replay_checked" p:ident prog:ident "using" block:ident
+    "model" "[" semRules:ident,* "]" "arith_rules" "[" mathRules:ident,* "]"
+    "finish_with" tail:tactic : tactic => `(tactic|
+  replay_stages [
+    linearize_remote $p [$[$semRules:ident],*],
+    generalize eqx : $block:ident = opaqueCall at $p:ident,
+    sequence_binds $p,
+    subst opaqueCall,
+    simp (config := {implicitDefEqProofs := false})
+      [Bind.bind,Pure.pure,nonzeroDivision,-Nat.reducePow,guardTrue,$[$mathRules:ident],*] at $p:ident,
+    (try simp only [scalePow,scaleProduct] at $p:ident),
+    sequence_binds $p,
+    subst $prog:ident,
+    $tail:tactic])
+
 end FormalEVM.IR.Auto.FrameProof.Remote

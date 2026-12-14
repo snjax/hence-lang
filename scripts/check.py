@@ -40,6 +40,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
     "ThreePool.tradeNames", "ThreePool.swapped",
     "ThreePool.tradeChecked", "ThreePool.tradeFormula", "ThreePool.tradePaths", "ThreePool.tradeOfMachine",
+    "ThreePool.singleNames", "ThreePool.singleViewed", "ThreePool.singleWriteNames", "ThreePool.singleRemoved",
     "ThreePool.singleWritePaths", "ThreePool.singleWriteOfMachine", "ThreePool.singleWriteRejected",
     "IR.Auto.FrameProof.Remote.Sequence.ofPair", "IR.Auto.FrameProof.Remote.paired",
     "ThreePool.estimated", "ThreePool.estimateName", "ThreePool.estimatePaths",
@@ -417,7 +418,9 @@ def audit(tmp):
                          ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule"),
                          ("remoteSet", "remotes"), ("quotes", "prices"),
                          ("sequenceSet", "sequences"), ("virtualSet", "virtual"),
-                         ("removeSet", "removal"), ("estimateSet", "estimated")):
+                         ("removeSet", "removal"), ("estimateSet", "estimated"),
+                         ("tradeSet", "swapped"), ("singleSet", "singleViewed"),
+                         ("singleWriteSet", "singleRemoved")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())

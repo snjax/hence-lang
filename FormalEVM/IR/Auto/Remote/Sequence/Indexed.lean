@@ -88,24 +88,10 @@ macro "replay_indexed" flag:ident "using" trace:ident layout:ident
      generalize hp : admitted _ _ _ _ _ = prog
      sequence_machine [history,$trace:ident,atDistinct,pairWords,killed,$layout:ident,$[$ops:ident],*]
      as_aux_lemma =>
-       linearize_remote hp [narrowIndex,bound,killed,pairWords,$[$semRules:ident],*]
-       as_aux_lemma =>
-         generalize eqx : $block:ident = opaqueCall at hp
-         as_aux_lemma =>
-           sequence_binds hp
-           as_aux_lemma =>
-             subst opaqueCall
-             as_aux_lemma =>
-               simp (config := {implicitDefEqProofs := false})
-                 [Bind.bind,Pure.pure,nonzeroDivision,-Nat.reducePow,$[$mathRules:ident],*] at hp
-               as_aux_lemma =>
-                 try simp only [scalePow] at hp
-                 as_aux_lemma =>
-                   sequence_binds hp
-                   as_aux_lemma =>
-                     simp only [modulus] at bounds
-                     as_aux_lemma =>
-                       subst prog
-                       sequence_suffix bounds bound history killed $layout [$[$post:ident],*]))
+       replay_checked hp prog using $block
+         model [narrowIndex,bound,killed,pairWords,$[$semRules:ident],*]
+         arith_rules [$[$mathRules:ident],*]
+         finish_with (simp only [modulus] at bounds
+                      sequence_suffix bounds bound history killed $layout [$[$post:ident],*])))
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
