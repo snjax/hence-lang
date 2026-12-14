@@ -1,32 +1,25 @@
 """Untrusted candidate for DSL.ThreePool, targeting Cancun."""
-import csv
 from functools import lru_cache
 import json
 import subprocess
 
 if __package__:
-    from . import bucket, constructor, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
-def catalogue():
-    methods, events = {}, {}
-    with (bucket.ROOT / "bench/results/history/abi-current.tsv").open() as src:
-        for row in csv.DictReader(src, delimiter="\t"):
-            if row["contract"] != "ThreePool" or row["kind"] == "constructor":
-                continue
-            name, args = row["signature"][:-1].split("(")
-            tag = int(row["selector_or_topic"], 16)
-            if row["kind"] == "function":
-                args = args.split(",") if args else []
-                methods[name] = (tag, sum(3 if a.endswith("[3]") else 1 for a in args),
-                                 row["mutability"] == "view")
-            else:
-                events[name] = tag
+@lru_cache(maxsize=1)
+def _interface():
+    methods, events = fixed.load("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.ThreePool.abi")
     if len(methods) != 38 or len(events) != 11:
         raise ValueError("incomplete ThreePool interface")
     return methods, events
+
+
+def catalogue():
+    methods, events = _interface()
+    return methods.copy(), events.copy()
 
 
 # Slots 0..2 hold coin addresses, 3..5 hold reserves. The final three slots
