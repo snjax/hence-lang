@@ -1,42 +1,7 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
-import json
-import re
-
 from auto_bounds import Hints
-from auto_ast import expr, formula, initial, node, rules
-
-
-def quote(s):
-    if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", s):
-        raise ValueError("unsupported identifier")
-    return json.dumps(s)
-
-
-def seq(xs):
-    return "[" + ", ".join(map(str, xs)) + "]"
-
-
-def term(x):
-    k, *args = x
-    if k == "scalar":
-        return f"(.scalar {quote(args[0])})"
-    if k in ("lit", "arg"):
-        return f"(.{k} {args[0]})"
-    return f"(.{k} {term(args[0])} {term(args[1])})"
-
-
-def clauses(rs):
-    def rule(op, name, x):
-        if op == "unknown":
-            t = f".write (.scalar {quote(name)}) .unknown"
-        elif op == "check":
-            t = f".check {term(x)}"
-        elif op == "require":
-            t = f".require {term(x)} none"
-        else:
-            t = f".write (.scalar {quote(name)}) (.{op} {term(x)})"
-        return "⟨[], " + t + "⟩"
-    return seq(rule(*r) for r in rules(rs))
+from auto_ast import formula, initial
+from auto_spec import quote, seq, model
 
 
 def header(raw, data, image):
@@ -67,33 +32,15 @@ set_option linter.unusedVariables false"""
     yield f"def source : List Nat := {seq(raw)}"
     yield f"def code : Bytes := {seq(image.runtime)}"
     yield f"def layout : Layout := {layout}"
-    for j, m in enumerate(ms):
-        if m["output"] not in ("unit", "uint") or m["mutability"] not in ("view", "nonpayable", "pure"):
-            raise ValueError("invalid mutability")
-        yield f"""def m{j} : Method :=
-  {{name := {quote(m['name'])}, inputs := {seq(['.uint']*len(m['inputs']))}, output := .{m['output']},
-   mutability := .{m['mutability']}, body := {clauses(m['body'])},
-   result := {term(expr(m['result']))}}}"""
-    inv = []
-    for item in d["invariants"]:
-        kind, fields = node(item)
-        if kind != "holds":
-            raise ValueError("expected scalar invariant")
-        inv.append(".holds " + term(expr(fields["predicate"])))
+    yield from model(d)
     ids = range(len(ms))
-    meth = seq(f"m{j}" for j in ids)
     rows = seq(f".k{j}" for j in ids)
     keys = " | ".join(f"k{j}" for j in ids)
     entries = "\n".join(f"  | .k{j} => ⟨{tag}, {pc}⟩"
                         for j, (tag, pc) in enumerate(zip(data["selectors"], image.entries)))
     methods = "\n".join(f"  | .k{j} => m{j}" for j in ids)
     mode = "." + image.mode if isinstance(image.mode, str) else f".divisor {image.mode}"
-    yield f"""def spec : Contract :=
-  {{name := {quote(d['name'])}, scalars := {seq(map(quote, d['scalars']))}, invariants := {seq(inv)},
-   creation := {clauses(d['creation'])}, methods := {meth}}}
-
-theorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by decide +kernel⟩
-
+    yield f"""
 inductive KeyId | {keys} deriving DecidableEq
 def rows : List KeyId := {rows}
 def entry : KeyId → Bucket.Method
