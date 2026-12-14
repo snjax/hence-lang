@@ -119,6 +119,15 @@ python3 scripts/test_auto_curves.py --linked --gas
 
 Тест меняет имена, слагаемые делителя и порядок множителей, проверяет байткод в Lean и сверяет состояние после каждого вызова на Anvil. В двух отрицательных примерах тест меняет инструкцию в развёртываемом коде и допускает нулевой делитель в переходе. Оба пакета должны быть отклонены.
 
+Для [ProductBand](curves/ProductBand.fem) можно отдельно доказать, что произведение резервов не убывает вдоль любой конечной истории проверенного байткода.
+
+```sh
+python3 scripts/fem.py build examples/auto/curves/ProductBand.fem .work/ProductBand --engine auto
+python3 scripts/fem.py prove examples/auto/curves/ProductBand.fem --nondecreasing 'x * y' --package .work/ProductBand
+```
+
+У [Boundary](curves/Boundary.fem) это свойство нарушается. Увеличение первого резерва на 1 даёт произведение 5 000 000 999 996, а следующее увеличение на 999 999 возвращает его к 5 000 000 000 000. У `ProductBand` оба перехода берут за основу произведение на входе. Для проверки этого различия добавь `--history` к команде теста.
+
 ### Отдельная проверка свойств
 
 ```sh

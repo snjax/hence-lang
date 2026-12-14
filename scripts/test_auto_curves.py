@@ -49,13 +49,17 @@ def scenarios(name):
         return
     x, y, target = 1_000_000, 5_000_000, TARGET
     moving = name == "ProductBand"
-    for amount in [0, 1_000_000, 1, 7, 113, 2**256 - 1, CAP - 2_000_121, 1, 0]:
+    for amount in [0, 1, 999_999, 1, 7, 113, 2**256 - 1, CAP - 2_000_121, 1, 0]:
+        before = x * y
         ok = amount <= CAP - x
         if ok:
             if moving:
                 target = x * y
             x += amount
             y = -(-target // x)
+        if amount == 999_999:
+            # A constant lower bound can give back rounding gains.
+            assert (x * y >= before) == moving
         state = {"x": x, "y": y}
         if moving:
             state["k"] = target
@@ -70,7 +74,7 @@ def corrupt(image):
     image.runtime = image.runtime.replace(before, TARGET.to_bytes(6, "big"))
 
 
-def main(linked, gas):
+def main(linked, gas, history):
     WORK.mkdir(exist_ok=True)
     reject_ambiguous()
     with TemporaryDirectory(dir=WORK) as tmp:
@@ -89,6 +93,13 @@ def main(linked, gas):
                 measure(name, raw, parsed, image, init, scenarios)
             if linked:
                 audit(folder, raw, parsed, create=True)
+            if history:
+                from property_proof import prove
+                from test_property import rejected
+                if name == "ProductBand":
+                    prove(raw, b"x * y", package=folder if linked else None)
+                elif name == "Boundary":
+                    rejected(lambda: prove(raw, b"x * y"), "omega could not prove")
         if linked:
             trial(base/"fault", "Incorrect rounding in deployed bytes",
                   source("Boundary"), fault=corrupt, reject=True)
@@ -100,5 +111,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="check packages and mutations with Lean")
     parser.add_argument("--gas", action="store_true", help="compare exact states and results on Anvil")
+    parser.add_argument("--history", action="store_true", help="check monotonicity on the DSL or linked bytes")
     args = parser.parse_args()
-    main(args.linked, args.gas)
+    main(args.linked, args.gas, args.history)

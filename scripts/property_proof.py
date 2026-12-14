@@ -185,7 +185,13 @@ def branch(j, method, fields, tactics, known, branches):
         yield f"    have sub{i} : b {key(name)} = {rhs} := by omega"
         replacements.append("sub" + str(i))
     if replacements:
-        yield f"    try simp only [{', '.join(replacements)}]"
+        # Keep the post-invariant and measured expression in the same
+        # coordinates. In particular, products involving an unknown value
+        # must stay the same monomial on both sides of the proof.
+        rewrite = f"    try simp only [{', '.join(replacements)}]"
+        if any(base is None for base, _, _ in expressions.values()):
+            yield rewrite + " at post"
+        yield rewrite
     if quotients:
         atoms = {f"field{i}": f"ctx.read {key(name)}" for i, name in enumerate(fields)}
         for i in range(len(method["inputs"])):
