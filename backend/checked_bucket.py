@@ -6,15 +6,22 @@ layout and actual bytes and checks the entire prefix and selected method.
 from . import bucket, generate, pipeline
 
 
-def emit(image, block, *, label, reject="reject", reply="reply"):
+def emit(image, block, *, label, reject="reject", reply="reply", early=()):
     """Fall through from the end of Bucket.gate. Empty stack and memory."""
     image.emit(f"@{reply}")
     for i in reversed(range(block.arity)):
         image.emit(f"{4 + 32*i} LOAD")
+    for op, k, other in early:
+        if op == 0:
+            image.emit(f"DUP{k+1} DUP{other+2} EQ @{reject} JUMPI")
+        elif op == 1:
+            image.emit(f"DUP{k+1} {other} SHR @{reject} JUMPI")
+        else:
+            raise ValueError("unsupported argument check")
     block.emit(image, label=label, reject=reject)
 
 
-def exchange_body(image, name, following, block, *, label, near="done"):
+def exchange_body(image, name, following, block, *, label, near="done", early=()):
     """Replace one view and move it just after the shared return arm.
 
     Moving the body toward the front reduces kernel indexing cost. All other
@@ -25,7 +32,7 @@ def exchange_body(image, name, following, block, *, label, near="done"):
     cutoff = src.index(name + ".body:", begin) + 1
     stop = src.index(following + ":", cutoff)
     new = generate.Image(source=src[begin:cutoff])
-    emit(new, block, label=label)
+    emit(new, block, label=label, early=early)
     del src[begin:stop]
     here = src.index(near + ":")
     src[here:here] = new.source
@@ -48,7 +55,7 @@ def three_pool(details, layout, **options):
     image.emit("0 " * 56 + "reject: " + "0 " * (len(stub) - 56))
     pool.generate_body(image, methods, events)
     label = "linked." + name
-    exchange_body(image, name, "get_dy_underlying", block, label=label)
+    exchange_body(image, name, "get_dy_underlying", block, label=label, early=details["early"])
     three_math.emit_ramp(image)
     three_math.emit_quote(image)
     three_math.emit_d(image)
