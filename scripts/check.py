@@ -38,7 +38,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
-    "ThreePool.changeNames", "ThreePool.changePaths",
+    "ThreePool.changeNames", "ThreePool.changePaths", "ThreePool.imbalancePaths", "ThreePool.unbalanced",
     "ThreePool.tradeNames", "ThreePool.swapped",
     "ThreePool.tradeChecked", "ThreePool.tradeFormula", "ThreePool.tradePaths", "ThreePool.tradeOfMachine",
     "ThreePool.singleNames", "ThreePool.singleViewed", "ThreePool.singleWriteNames", "ThreePool.singleRemoved",
@@ -424,7 +424,7 @@ def audit(tmp):
                          ("sequenceSet", "sequences"), ("virtualSet", "virtual"),
                          ("removeSet", "removal"), ("estimateSet", "estimated"),
                          ("tradeSet", "swapped"), ("singleSet", "singleViewed"),
-                         ("singleWriteSet", "singleRemoved")):
+                         ("singleWriteSet", "singleRemoved"), ("imbalanceSet", "unbalanced")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
@@ -776,6 +776,7 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_auto_curves.py", "--linked", "--history")
                 run(sys.executable, "-B", "scripts/test_auto_local.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_library_forward.py", "--linear")
 
 
