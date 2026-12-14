@@ -1,0 +1,3 @@
+contract Square {
+  external checked squareSum(x: Nat, y: Nat) = (x + y) * (x + y)
+}
