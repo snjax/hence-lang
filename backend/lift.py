@@ -121,3 +121,35 @@ def {name} : List Flow :=
 
 end {namespace}
 """
+
+
+def guarded(code, start):
+    """Read fixed-width calldata checks up to the first acquisition.
+
+    Both the jump targets and equivalence with the contract's own ABI are
+    checked independently by WidthGuard.link.
+    """
+    pc = start
+    tests = []
+    while not code.startswith(ACQUIRE, pc):
+        raw = code[pc:pc + 9]
+        if len(raw) != 9 or raw[:1]+raw[2:4]+raw[5:7]+raw[8:] != b"\x60\x35\x60\x1c\x60\x57":
+            raise ValueError(f"unsupported width check at pc {pc}")
+        tests.append(f"⟨{raw[1]},{raw[4]}⟩")
+        pc += 9
+    return f"⟨[{','.join(tests)}], {trace(code, pc, effects=True)}⟩"
+
+
+def guarded_module(namespace, code, starts, *, name):
+    paths = ",\n   ".join(guarded(code, pc) for pc in starts)
+    return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
+import FormalEVM.IR.Auto.Narrow
+
+namespace {namespace}
+open IR.Auto.FrameProof.WidthGuard
+
+def {name} : List Trace :=
+  [{paths}]
+
+end {namespace}
+"""

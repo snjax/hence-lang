@@ -1,0 +1,78 @@
+import FormalEVM.IR.Auto.WidthGuard
+
+namespace FormalEVM.IR.Auto.FrameProof.WidthGuard
+open EVM DSL.Fixed World.Execution
+
+structure Trace where
+  tests : List Test
+  flow : FrameProof.Flow
+
+def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr : Trace) :=
+  p.methods.any fun m =>
+    let first := Bucket.body m.pc size
+    let atPC := endPC first tr.tests
+    decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
+    scan c (GatedBucket.rejectPC p) tr.tests first && guards c atPC &&
+    tr.flow.check c labels (atPC+4)
+
+variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header}
+    {rows : List FixedEntry.Row} {labels : List Nat} {tr : Trace}
+    {pre : σ → Storage.State → Prop} {post : PostFor σ} {d : Endpoint σ}
+
+def Implements (pre : σ → Storage.State → Prop) (post : PostFor σ)
+    (d : Endpoint σ) (tr : Trace) :=
+  Faithful d.header tr.tests ∧
+  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), pre a s →
+    accepted d.header (World.Pure.input f) = true →
+    tr.flow.eval (WP.words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val s
+      (post d a (Surface.message j f) (World.Pure.input f) s) [] s
+
+def Linked (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) (post : PostFor σ)
+    (d : Endpoint σ) :=
+  ∃ ts, Faithful d.header ts ∧
+  ∀ (j : State) (f : World.Frame) a, j.ledger.code f.codeAt = c →
+    World.Calls.precompile f.codeAt = false →
+    Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
+    pre a (project j f.owner) →
+    (Gate.locked j f.owner → run j f = some (Gate.refusal j f.gas)) ∧
+    (¬Gate.locked j f.owner →
+      if Region.allowed d.header.size (World.Pure.input f) then
+        if accepted d.header (World.Pure.input f) then
+          if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩
+          else Receipt j f (post d a (Surface.message j f) (World.Pure.input f) (project j f.owner))
+        else run j f = refused j f (FixedEntry.fee p f d.header + charge (World.Pure.input f) ts)
+      else run j f = refused j f (FixedEntry.fee p f d.header))
+
+theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
+    (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
+    (code : check c p labels tag d.header.size tr = true)
+    (model : Implements pre post d tr) : Linked c p pre post d := by
+  simp only [check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
+  obtain ⟨m,member,⟨⟨⟨eq,gate⟩,widths⟩,lock⟩,valid⟩ := code
+  refine ⟨tr.tests,model.1,?_⟩
+  intro j f a img native hit rep
+  have installed := GatedBucket.installed ok.router
+  constructor
+  · intro busy
+    exact (show Gate.Installed (j.ledger.code f.codeAt) _ from img.symm ▸ installed).run_locked native busy
+  intro unlocked
+  have free : j.ledger.state.transient f.owner 0 = 0 := Classical.byContradiction unlocked
+  split
+  next allow =>
+    have path := route ok img native free member gate (hit.trans (sig.trans eq.symm)) allow widths model.1
+    dsimp only at path
+    split
+    next clean =>
+      rw [ite_eq_left clean] at path
+      have acq := acquireOf lock
+      rw [← img] at acq
+      cases ro : f.readOnly
+      · exact path.acquire acq native ro (Flow.sound img dests free ro valid (model.2 j f a _ rep clean))
+      · exact path.violation acq native ro
+    next dirty => rw [ite_eq_right dirty] at path; exact path
+  next bad => exact ok.malformed img native free mem hit bad
+
+theorem uint (data : Bytes) : EVM.read 32 data < 2^256 := read_lt 32 data
+
+end FormalEVM.IR.Auto.FrameProof.WidthGuard
