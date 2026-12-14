@@ -8,13 +8,14 @@ open DSL.Checked (Expr)
 
 def occurs (sub : Expr) : Expr → Bool
   | .bin b x y => decide (sub = Expr.bin b x y) || occurs sub x || occurs sub y
+  | .test b x y => decide (sub = Expr.test b x y) || occurs sub x || occurs sub y
   | t => decide (sub = t)
 
 theorem fault {sub root : Expr} {a : List Nat} (has : occurs sub root = true)
     (bad : sub.eval a = none) : root.eval a = none := by
   induction root with
   | arg i | lit i => simp only [occurs,decide_eq_true_eq] at has; exact has ▸ bad
-  | bin b x y ix iy =>
+  | bin b x y ix iy | test b x y ix iy =>
     simp only [occurs,Bool.or_eq_true,decide_eq_true_eq] at has
     rcases has with (e|left)|right
     · exact e ▸ bad
@@ -30,6 +31,7 @@ inductive Step where
   | pop
   | calc (op : Bin) (flip : Bool)
   | quotient
+  | test (op : DSL.Checked.Test)
   deriving Repr
 
 def Step.op : Step → Op
@@ -40,6 +42,8 @@ def Step.op : Step → Op
   | .pop => .pop
   | .calc b _ => .bin b
   | .quotient => .raw .div
+  | .test .eq => .raw .eq
+  | .test .lt => .raw .lt
 
 def Step.symbol (root : Expr) : Step → List Expr → Option (List Expr)
   | .const _ n, s => some (.lit n :: s)
@@ -49,6 +53,7 @@ def Step.symbol (root : Expr) : Step → List Expr → Option (List Expr)
   | .calc b rev, x::y::s =>
     let node := if rev then Expr.bin b y x else Expr.bin b x y
     if (!rev || decide (b = .add ∨ b = .mul)) && occurs node root then some (node::s) else none
+  | .test b, x::y::s => some (.test b x y::s)
   | .quotient, x::(.lit (n+1))::s => some (.bin .div x (.lit (n+1)) :: s)
   | _, _ => none
 
@@ -151,10 +156,21 @@ theorem Step.advance {o : Step} (step : o.symbol root s = some t) (h : Known a s
     obtain _|⟨x,_|⟨y,z⟩⟩ := s <;> try simp [symbol] at step
     obtain ⟨⟨comm,has⟩,rfl⟩ := step
     exact calc_case (rev:=rev) (b:=b) (by simpa using comm) has h
+  | test b =>
+    obtain _|⟨x,_|⟨y,z⟩⟩ := s <;> simp [symbol] at step
+    subst t
+    have ev : Expr.eval a (.test b x y) = some (b.eval (val a x) (val a y)) := by
+      simp [Expr.eval,available h,available (rest h)]
+    left
+    refine ⟨?_,known_cons (rest (rest h)) (by simp [ev])⟩
+    simp only [vals,List.map_cons]
+    change _ = some ((Expr.eval a _).getD 0 :: _)
+    rw [ev]
+    cases b <;> rfl
   | quotient =>
     obtain _|⟨x,_|⟨y,z⟩⟩ := s <;> try simp [symbol] at step
     cases y with
-    | arg | bin => simp at step
+    | arg | bin | test => simp at step
     | lit n =>
       cases n with
       | zero => simp at step

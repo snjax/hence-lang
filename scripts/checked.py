@@ -116,7 +116,7 @@ def hint(text):
         match row:
             case ["calc", str(name), bool()] if name in ("add", "sub", "mul", "div"):
                 pass
-            case ["pop"] | ["quotient"]:
+            case ["pop"] | ["quotient"] | ["test", "eq" | "lt"]:
                 pass
             case ["const" | "swap" | "dup", int(n)] if type(n) is int and 0 <= n < 1 << 256:
                 pass

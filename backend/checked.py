@@ -26,6 +26,8 @@ def _width(n):
 
 
 def _step(op, rev=False):
+    if op in ("eq", "lt") and not rev:
+        return ("test", op)
     return ("calc", op, rev)
 
 
@@ -38,7 +40,7 @@ def _cost(step):
         name = args[0]
         gas = dict(add=15, sub=21, mul=40, div=17)[name]
         return gas + 13, len(GUARDS[name.upper()+"!"].split()) + 3
-    return dict(pop=2, quotient=5, swap=3, dup=3)[kind], 1
+    return dict(pop=2, test=3, quotient=5, swap=3, dup=3)[kind], 1
 
 
 def _op(step):
@@ -46,6 +48,7 @@ def _op(step):
         case ("const", n): return str(n)
         case ("calc", op, _): return op.upper() + "!"
         case ("quotient",): return "DIV"
+        case ("test", op): return op.upper()
         case ("pop",): return "POP"
         case (kind, k): return kind.upper() + str(k)
         case _: raise ValueError(step)
@@ -55,6 +58,7 @@ def _hint(step):
     match step:
         case ("const", n): return f".const {_width(n)} {n}"
         case ("calc", op, rev): return f".calc .{op} {str(rev).lower()}"
+        case ("test", op): return f".test .{op}"
         case _: return "." + " ".join(map(str, step))
 
 
@@ -130,7 +134,7 @@ class Graph:
                     return n
                 case ("lit", int(n)) if type(n) is int and 0 <= n < 1 << 256:
                     key = ("lit", n)
-                case (op, x, y) if op in ("add", "sub", "mul", "div"):
+                case (op, x, y) if op in ("add", "sub", "mul", "div", "eq", "lt"):
                     key = (op, intern(x), intern(y))
                 case _:
                     raise ValueError(f"invalid checked expression {term!r}")
