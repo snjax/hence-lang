@@ -16,6 +16,11 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Flash.history",
+    "Flash.Implements.borrowerEntry", "Flash.Implements.borrowerSuccess", "Flash.Implements.lenderSuccess",
+    "Liquidity.HistoryWorld.activity", "Liquidity.HistoryWorld.redeem", "Liquidity.Creation.reconcile",
+    "Flash.Client.inactive", "DSL.Examples.Liquidity.Activity.reconcile",
+    "DSL.Examples.Liquidity.Activity.protect", "DSL.Examples.Liquidity.Activity.redeem",
     "Flash.implements",
     "Flash.Client.closedABI",
     "Flash.deployment", "Flash.Client.deployment", "Flash.Client.specification", "Flash.View.checked",
