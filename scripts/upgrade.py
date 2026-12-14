@@ -1,0 +1,27 @@
+"""Pin Quota images and creation programs independently of the assembler."""
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parents[1] / "FormalEVM" / "Upgrade"
+PROFILES = {"quota": "Upgrade", "quota2": "Upgrade.Second", "proxy": "Upgrade.Proxy"}
+ROOTS = [
+    "Upgrade.binding", "Upgrade.dispatch_iff", "Upgrade.unique", "Upgrade.complete",
+    "Upgrade.Creation.deployment", "Upgrade.Creation.initializes", "Upgrade.malformed",
+    "Upgrade.upgradeSuccess", "Upgrade.migrateStorage", "Upgrade.methods",
+    "Upgrade.Installed.step", "Upgrade.History.installed",
+    "Upgrade.Second.dispatch_iff", "Upgrade.Second.inactive", "Upgrade.Second.methods",
+]
+
+
+def check():
+    subprocess.run([sys.executable, HERE / "build.py", "--check"], check=True)
+
+
+def audit() -> str:
+    lines = []
+    for artifact, namespace in PROFILES.items():
+        for kind, name in [("runtime", "code"), ("init", "init")]:
+            data = bytes.fromhex((HERE / f"{artifact}.{kind}.hex").read_text())
+            lines.append(f"example : {namespace}.{name} = {list(data)} := by decide +kernel")
+    return "\n".join(lines)

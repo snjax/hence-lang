@@ -9,7 +9,7 @@ open EVM.Storage (Meter)
     and release of the lock. The trade block has just one store. -/
 def reserve : Nat := 68102
 
-private theorem seedBound (e : EVM.Storage.Env) (s : EVM.Storage.State) (v : Nat) :
+theorem seedBound (e : EVM.Storage.Env) (s : EVM.Storage.State) (v : Nat) :
     ((seedFee e s v).seq (.fixed 100)).need ≤ reserve := by
   have b := (Meter.fixedWithin 43).seq (Meter.putWithin s e 0 v)
   have c := (b.seq (Meter.fixedWithin 3)).seq (Meter.putWithin (s.store e 0 v) e 1 v)
@@ -17,7 +17,7 @@ private theorem seedBound (e : EVM.Storage.Env) (s : EVM.Storage.State) (v : Nat
     (Meter.putWithin ((s.store e 0 v).store e 1 v) e 2 e.caller)
   exact ((d.seq (Meter.fixedWithin (10+1637+4))).seq (Meter.fixedWithin 100)).2
 
-private theorem tradeBound (e : EVM.Storage.Env) (s : EVM.Storage.State)
+theorem tradeBound (e : EVM.Storage.Env) (s : EVM.Storage.State)
     (d : Direction) (x y dx dy : Nat) :
     ((tradeFee e s d x y dx dy).seq (.fixed 118)).need ≤ reserve := by
   have b := (Meter.fixedWithin (23+2012+packCost d)).seq

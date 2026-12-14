@@ -47,23 +47,25 @@ theorem outputType (m : Method) :
 
 /-- An exact executable receipt. Gas after an SSTORE can be positive, even
     when the call would have failed with less than 2301 gas before it. -/
-inductive Receipt (i : Input) (e : Storage.Env) (st : Storage.State) (s : DSL.State)
+inductive ReceiptFor (image : Bytes) (i : Input) (e : Storage.Env) (st : Storage.State) (s : DSL.State)
     (m : Method) : DSL.Outcome → DSL.State → Prop where
   | commit {v cost need : Nat} {post : Storage.State} {t : DSL.State}
       (fit : v < modulus) (enough : cost ≤ need)
       (model : Represents post t) (logs : post.logs = st.logs)
       (frame : ∀ k, some k ≠ target i e m → post.current k = st.current k)
-      (run : ∀ gas, Storage.run code i e gas st =
+      (run : ∀ gas, Storage.run image i e gas st =
         if gas < need then (.exception,st)
         else (.done false (payload m v) (gas-cost),post)) :
-      Receipt i e st s m ⟨.success v,[]⟩ t
+      ReceiptFor image i e st s m ⟨.success v,[]⟩ t
   | revert {cost : Nat}
-      (run : ∀ gas, Storage.run code i e gas st =
+      (run : ∀ gas, Storage.run image i e gas st =
         if gas < cost then (.exception,st) else (.done true [] (gas-cost),st)) :
-      Receipt i e st s m denied.toOutcome s
+      ReceiptFor image i e st s m denied.toOutcome s
   | readonly (static : e.static = true)
-      (run : ∀ gas, Storage.run code i e gas st = (.exception,st)) :
-      Receipt i e st s m blocked.toOutcome s
+      (run : ∀ gas, Storage.run image i e gas st = (.exception,st)) :
+      ReceiptFor image i e st s m blocked.toOutcome s
+
+abbrev Receipt := ReceiptFor code
 
 variable {i : Input} {e : Storage.Env} {st t : Storage.State}
   {fee key v pc : Nat} {stk : List Nat}
@@ -97,11 +99,13 @@ def paid (fee : Nat) (t : Storage.State) (e : Storage.Env) (key v : Nat) :=
 theorem enough : paid fee t e key v ≤ needed fee t e key v :=
   Nat.add_le_add_left (Nat.le_max_right _ _) _
 
-theorem written (p : Storage.Plain code i e {} st fee ⟨pc,[key,v],[]⟩ t)
-    (op : (code[pc]?.getD 0).toNat = 0x55)
-    (stop : Storage.step code i e ⟨pc+1,[],[]⟩ (t.store e key v) = .halt 0 false [])
+variable {image : Bytes}
+
+theorem written (p : Storage.Plain image i e {} st fee ⟨pc,[key,v],[]⟩ t)
+    (op : (image[pc]?.getD 0).toNat = 0x55)
+    (stop : Storage.step image i e ⟨pc+1,[],[]⟩ (t.store e key v) = .halt 0 false [])
     (w : e.static = false) (gas : Nat) :
-    Storage.run code i e gas st =
+    Storage.run image i e gas st =
       if gas < needed fee t e key v then (.exception,st)
       else (.done false [] (gas-paid fee t e key v),t.store e key v) := by
   have q := p.trans (Storage.writeStep op w (by simp))
@@ -109,9 +113,9 @@ theorem written (p : Storage.Plain code i e {} st fee ⟨pc,[key,v],[]⟩ t)
     Nat.max_eq_right (Nat.le_add_right _ _)]
   rfl
 
-theorem noWrite (p : Storage.Plain code i e {} st fee ⟨pc,[key,v],[]⟩ t)
-    (op : (code[pc]?.getD 0).toNat = 0x55) (w : e.static = true) (gas : Nat) :
-    Storage.run code i e gas st = (.exception,st) :=
+theorem noWrite (p : Storage.Plain image i e {} st fee ⟨pc,[key,v],[]⟩ t)
+    (op : (image[pc]?.getD 0).toNat = 0x55) (w : e.static = true) (gas : Nat) :
+    Storage.run image i e gas st = (.exception,st) :=
   Storage.fail p (Storage.staticWrite op w) gas
 
 end FormalEVM.Upgrade
