@@ -136,4 +136,64 @@ theorem units_fit (h : Reachable s) (who : Nat) : s (.field "units" who) < 2^256
   · exact shares_fit h
   · decide
 
+/-- The only place a view narrows a mathematical value to uint256. -/
+def projection (n : Nat) : Outcome :=
+  if n < 2^256 then {result := .success n} else {result := .failure .empty}
+
+theorem projected {n : Nat} (fits : n < 2^256) :
+    projection n = {result := .success n} := ite_eq_left fits
+
+private def reader (name : String) (inputs : List Ty) (result : Expr) : Method :=
+  {name,inputs,output := .uint,mutability := .view,result}
+
+variable {sender : Nat} {static : Bool} {out : Outcome}
+
+private theorem view_iff {name : String} {args : List Nat} (inputs : List Ty)
+    (expr : Expr) {n : Nat}
+    (lookup : DSL.Examples.V1.method name = some (reader name inputs expr))
+    (accept : (reader name inputs expr).toSignature.accepts args = true)
+    (value : expr.eval {args,sender,read := s,static} = some n)
+    (h : Reachable s) (user : sender < 2^160) :
+    DSL.Examples.V1.admits name {args,sender,read := s,static} [] out next ↔
+      out = projection n ∧ next = s := by
+  have addr : Ty.address.fits sender = true := by simp [Ty.fits,user]
+  rw [Contract.admits_pure_iff DSL.Examples.V1.checked lookup rfl accept addr h.valid.1]
+  by_cases fits : n < 2^256 <;>
+    simp [reader,Method.outputValue,Expr.output,Ty.fits,value,projection,Outcome.ofValue,fits]
+
+theorem reservesA_iff (h : Reachable s) (user : sender < 2^160) :
+    DSL.Examples.V1.admits "reservesA" {sender,read := s,static} [] out next ↔
+      out = projection (s (.scalar "reserveA")) ∧ next = s :=
+  view_iff [] (.scalar "reserveA") rfl rfl rfl h user
+
+theorem reservesB_iff (h : Reachable s) (user : sender < 2^160) :
+    DSL.Examples.V1.admits "reservesB" {sender,read := s,static} [] out next ↔
+      out = projection (s (.scalar "reserveB")) ∧ next = s :=
+  view_iff [] (.scalar "reserveB") rfl rfl rfl h user
+
+theorem reservesA_success (h : Reachable s) (user : sender < 2^160)
+    (fits : s (.scalar "reserveA") < 2^256) :
+    DSL.Examples.V1.admits "reservesA" {sender,read := s,static} [] out next ↔
+      out = {result := .success (s (.scalar "reserveA"))} ∧ next = s := by
+  rw [reservesA_iff h user, projected fits]
+
+theorem reservesB_success (h : Reachable s) (user : sender < 2^160)
+    (fits : s (.scalar "reserveB") < 2^256) :
+    DSL.Examples.V1.admits "reservesB" {sender,read := s,static} [] out next ↔
+      out = {result := .success (s (.scalar "reserveB"))} ∧ next = s := by
+  rw [reservesB_iff h user, projected fits]
+
+theorem totalShares_iff (h : Reachable s) (user : sender < 2^160) :
+    DSL.Examples.V1.admits "totalShares" {sender,read := s,static} [] out next ↔
+      out = {result := .success (s (.scalar "shares"))} ∧ next = s := by
+  rw [← projected (shares_fit h)]
+  exact view_iff [] (.scalar "shares") rfl rfl rfl h user
+
+theorem balanceOf_iff (h : Reachable s) (user : sender < 2^160) (addr : who < 2^160) :
+    DSL.Examples.V1.admits "balanceOf" {args := [who],sender,read := s,static} [] out next ↔
+      out = {result := .success (s (.field "units" who))} ∧ next = s := by
+  rw [← projected (units_fit h who)]
+  exact view_iff [.address] (.field "units" (.arg 0)) rfl
+    (by simp [reader,Signature.accepts,Ty.fits,addr]) rfl h user
+
 end FormalEVM.V1
