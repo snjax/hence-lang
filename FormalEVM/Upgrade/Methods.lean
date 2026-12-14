@@ -14,7 +14,7 @@ def Correct (i : Input) (e : Storage.Env) (st : Storage.State)
     Receipt i e st s m out t
 
 private theorem returned (i : Input) (e : Storage.Env) (st : Storage.State) (n : Nat) :
-    Storage.step code i e ⟨117,[0,32],write 32 n⟩ st = .halt 0 false (write 32 n) := by
+    Storage.step code i e ⟨148,[0,32],write 32 n⟩ st = .halt 0 false (write 32 n) := by
   apply Storage.step_halt
   change Action.halt (expand (write 32 n) 0 32) false (write 32 n) = _
   rw [expand,write_length]
@@ -24,25 +24,24 @@ theorem viewReceipt (valid : protocol.invariant s) (rep : Represents st s)
     (hit : Matches .available i) (env : e.Valid) : Correct i e st s .available := by
   let a : World.Address := ⟨arg i 0,FitsAddress hit (.inr rfl)⟩
   have addr : read 32 (i.data.drop 4) = a.val := rfl
-  have start : Storage.Plain code i e {} st 120 ⟨95,[],[]⟩ st := located e st hit
-  have p := Storage.join start (Paths.readKey _ _ _)
-  rw [addr,ceiling a] at p
+  have start : Storage.Plain code i e {} st 90 ⟨131,[arg i 0],[]⟩ st := located e st hit
+  have p := Storage.join start (Paths.readKey _ _ _ _)
+  rw [ceiling a,spent a] at p
   have q := Storage.join p (Storage.loadStep rfl (by simp))
   have r := Storage.join q (Paths.readCounter _ _ _ _ _)
-  rw [spent a] at r
   have t := Storage.join r (Storage.loadStep rfl (by simp))
   have final := Storage.join t (Paths.readValue _ _ _ _ _)
-  have hi : st.current (slot (.ceiling a)).val = s (limit a.val) := rep.atCell (.ceiling a)
-  have lo : (st.touch (slot (.ceiling a)).val).current (slot (.spent a)).val =
+  have hi : (st.touch (slot (.spent a)).val).current (slot (.ceiling a)).val = s (limit a.val) := rep.atCell (.ceiling a)
+  have lo : st.current (slot (.spent a)).val =
       s (used a.val) := rep.atCell (.spent a)
-  rw [hi,lo,availableWord valid a] at final
+  rw [hi,lo,availableWord valid a,write_length] at final
   have value := (invariant.mp valid).2.1 _ a.isLt
   have fit : s (limit a.val) - s (used a.val) < modulus := by unfold modulus; omega
   have realizes : (viewPlan s a.val).realizes protocol s s :=
     ⟨fun _ => ⟨Nat.zero_le _,rfl⟩,valid⟩
   have stop := Storage.stop final (returned _ _ _ _)
   exact ⟨_,_,admit env valid (viewExec valid e hit) realizes,
-    .commit (post := (st.touch (slot (.ceiling a)).val).touch (slot (.spent a)).val)
+    .commit (post := (st.touch (slot (.spent a)).val).touch (slot (.ceiling a)).val)
       fit (Nat.le_refl _) ⟨rep.valid,rep.model⟩ rfl (fun _ _ => rfl) stop⟩
 
 theorem setReceipt (reach : Reachable creator s) (rep : Represents st s)
@@ -50,13 +49,13 @@ theorem setReceipt (reach : Reachable creator s) (rep : Represents st s)
   let a : World.Address := ⟨arg i 0,FitsAddress hit (.inl rfl)⟩
   have addr : read 32 (i.data.drop 4) = a.val := rfl
   have amount : read 32 (i.data.drop 36) = arg i 1 := rfl
-  have start : Storage.Plain code i e {} st 142 ⟨134,[],[]⟩ st := located e st hit
+  have start : Storage.Plain code i e {} st 109 ⟨169,[],[]⟩ st := located e st hit
   have r := Storage.join start (Paths.limitAdmin _ _ _)
   have p := Storage.join r (Storage.loadStep rfl (by simp))
   have q := Storage.join p (Paths.limitAuth _ _ _ _)
   have t := Storage.join q (Storage.loadStep rfl (by simp))
   have guard := Storage.join t (Paths.limitCheck _ _ _ _ _)
-  have cap : read 10 (code.drop 146) = 10^24 := by decide +kernel
+  have cap : read 10 (code.drop 181) = 10^24 := by decide +kernel
   have check :
       (flag (arg i 1 > 10^24) ||| ((1 ^^^ (st.touch 1).current 0) |||
         (e.caller ^^^ st.current 1))) = 0 ↔
@@ -92,7 +91,7 @@ theorem spendReceipt (valid : protocol.invariant s) (rep : Represents st s)
     (hit : Matches .consume i) (env : e.Valid) : Correct i e st s .consume := by
   let a : World.Address := ⟨e.caller,env.1⟩
   have tag : st.current 0 = s version := rep.atCell .tag
-  have start : Storage.Plain code i e {} st 149 ⟨186,[],[]⟩ st := located e st hit
+  have start : Storage.Plain code i e {} st 122 ⟨53,[],[]⟩ st := located e st hit
   have r := Storage.join start (Paths.spendTag _ _ _)
   have p := Storage.join r (Storage.loadStep rfl (by simp))
   have q := Storage.join p (Paths.spendCheck _ _ _ _)

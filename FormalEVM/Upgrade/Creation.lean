@@ -201,9 +201,9 @@ theorem initializes (creator : World.Address) :
     The gas total includes both transaction overhead and deployed bytes. -/
 theorem standard (creator : World.Address) (sender : creator.val ≠ 0) (addr gas : Nat) :
     Deployment.run init creator.val addr 0 gas [] =
-    Deployment.install gas 56960 146449 code (installed creator.val addr []) := by
+    Deployment.install gas 56732 143215 code (installed creator.val addr []) := by
   rw [deployment]
-  have intrinsic : Deployment.base init = 56960 := by decide +kernel
+  have intrinsic : Deployment.base init = 56732 := by decide +kernel
   have first : Storage.writePrice (Deployment.initial addr []) (env creator.val addr)
       1 creator.val = 22100 := by
     simp [Storage.writePrice,Deployment.initial,env,Storage.sstoreCost,sender]

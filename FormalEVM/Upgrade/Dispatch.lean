@@ -20,10 +20,10 @@ structure Header where
   gas : Nat
 
 def header : Method → Header
-  | .setLimit => ⟨0,920339381,134,142⟩
-  | .upgrade => ⟨1,3579758231,62,65⟩
-  | .consume => ⟨2,1212101035,186,149⟩
-  | .available => ⟨3,269060821,95,120⟩
+  | .setLimit => ⟨0,920339381,169,109⟩
+  | .upgrade => ⟨1,3579758231,97,98⟩
+  | .consume => ⟨2,1212101035,53,122⟩
+  | .available => ⟨3,269060821,131,90⟩
 
 def method (m : Method) := protocol.methods[(header m).index]'(by cases m <;> decide +kernel)
 
@@ -50,22 +50,34 @@ inductive Route where
   deriving DecidableEq, Repr
 
 def dispatch (i : Input) : Route :=
-  if 4 ≤ i.data.length ∧ i.value = 0 then
-    if 3579758231 = read 4 i.data then .ok .upgrade
-    else if 269060821 = read 4 i.data then
-      if arg i 0 < 2^160 ∧ 36 ≤ i.data.length then .ok .available else .invalid 120
+  if i.value = 0 then
+    if 269060821 = read 4 i.data then
+      if 36 ≤ i.data.length ∧ arg i 0 < 2^160 then .ok .available else .invalid 90
     else if 920339381 = read 4 i.data then
-      if arg i 0 < 2^160 ∧ 68 ≤ i.data.length then .ok .setLimit else .invalid 142
-    else if 1212101035 = read 4 i.data then
-      if i.data.length < 36 then .invalid 149 else .ok .consume
-    else .invalid 125
-  else .invalid 26
+      if arg i 0 < 2^160 ∧ 68 ≤ i.data.length then .ok .setLimit else .invalid 109
+    else if 3579758231 = read 4 i.data then .ok .upgrade
+    else if 36 ≤ i.data.length ∧ 1212101035 = read 4 i.data then .ok .consume
+    else .invalid 122
+  else .invalid 15
+
+/-- A zero-padded four-byte selector can only be short if it ends in zero. -/
+theorem fullSelector {i : Input} {sig : Nat} (nz : sig % 256 ≠ 0)
+    (hit : sig = read 4 i.data) : 4 ≤ i.data.length := by
+  apply Nat.le_of_not_gt
+  intro h
+  have short : i.data.drop 3 = [] := List.drop_eq_nil_of_le (by omega)
+  change sig = read (3+1) i.data at hit
+  rw [read_split,short,show read 1 [] = 0 from rfl] at hit
+  apply nz
+  rw [hit]
+  simp
 
 theorem arg_lt (i : Input) (n : Nat) : arg i n < 2^256 := read_lt 32 _
 
 theorem dispatch_iff (m : Method) (i : Input) : dispatch i = .ok m ↔ Matches m i := by
   unfold Matches
   rw [← binding]
+  have long := fullSelector (i:=i) (sig:=3579758231) (by decide)
   have h := arg_lt i 0
   have j := arg_lt i 1
   cases m <;> simp [dispatch,method,header,protocol,DSL.Examples.Quota,args,
@@ -79,11 +91,11 @@ theorem invalid_iff (i : Input) :
   simp only [← dispatch_iff]
   cases dispatch i <;> simp
 
-def body (m : Method) : Frame :=
-  ⟨(header m).pc, if m = .upgrade then [1] else [],[]⟩
+def body (i : Input) (m : Method) : Frame :=
+  ⟨(header m).pc, if m = .upgrade then [1] else if m = .available then [arg i 0] else [],[]⟩
 
 def Located (i : Input) (e : Storage.Env) (s : Storage.State) : Route → Prop
-  | .ok m => Storage.Plain code i e {} s (header m).gas (body m) s
+  | .ok m => Storage.Plain code i e {} s (header m).gas (body i m) s
   | .invalid fee => ∃ stk : List Nat, stk.length ≤ 2 ∧
       Storage.Plain code i e {} s fee ⟨reject,stk,[]⟩ s
 
@@ -96,34 +108,27 @@ private theorem addressCheck (i : Input) (n : Nat) :
 theorem locate (i : Input) (e : Storage.Env) (s : Storage.State) :
     Located i e s (dispatch i) := by
   have p := Paths.nonpayable i e s
-  simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt] at p
   unfold dispatch
   split
   case isFalse bad => rw [ite_eq_right bad] at p; exact ⟨[],by decide,p⟩
   rename_i ok
   rw [ite_eq_left ok] at p
-  have q := Storage.join p (Paths.routeSwitch i e s)
-  rw [List.drop_zero,selector,show read 4 (code.drop 16) = 3579758231 by decide +kernel] at q
-  split
-  next ok =>
-    rw [ite_eq_left ok] at q
-    exact Storage.join q (Paths.switchEntry _ _ _ _)
-  rename_i bad
-  rw [ite_eq_right bad] at q
-  have r := Storage.join q (Paths.routeRead i e s _)
-  rw [show read 4 (code.drop 26) = 269060821 by decide +kernel] at r
+  have r := Storage.join p (Paths.routeRead i e s)
+  rw [List.drop_zero,selector,show read 4 (code.drop 11) = 269060821 by decide +kernel] at r
   split
   next ok =>
     rw [ite_eq_left ok] at r
     have t := Storage.join r (Paths.readEntry _ _ _ _)
-    simp only [addressCheck] at t
+    simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt,
+      Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff,show ¬(2:Nat)^160 = 0 by decide,
+      false_or,show read 32 (i.data.drop 4) = arg i 0 from rfl] at t
     split
     next ok => rw [ite_eq_left ok] at t; exact t
-    next bad => rw [ite_eq_right bad] at t; exact ⟨[],by decide,t⟩
+    next bad => rw [ite_eq_right bad] at t; exact ⟨[_],by simp,t⟩
   rename_i bad
   rw [ite_eq_right bad] at r
   have u := Storage.join r (Paths.routeLimit i e s _)
-  rw [show read 4 (code.drop 36) = 920339381 by decide +kernel] at u
+  rw [show read 4 (code.drop 21) = 920339381 by decide +kernel] at u
   split
   next ok =>
     rw [ite_eq_left ok] at u
@@ -134,19 +139,23 @@ theorem locate (i : Input) (e : Storage.Env) (s : Storage.State) :
     next bad => rw [ite_eq_right bad] at t; exact ⟨[],by decide,t⟩
   rename_i bad
   rw [ite_eq_right bad] at u
-  have v := Storage.join u (Paths.routeSpend i e s _)
-  rw [show read 4 (code.drop 46) = 1212101035 by decide +kernel] at v
+  have q := Storage.join u (Paths.routeSwitch i e s _)
+  rw [show read 4 (code.drop 31) = 3579758231 by decide +kernel] at q
   split
   next ok =>
-    rw [ite_eq_left ok] at v
-    have t := Storage.join v (Paths.spendEntry _ _ _ _)
-    split
-    next bad => rw [ite_eq_left bad] at t; exact ⟨[],by decide,t⟩
-    next ok => rw [ite_eq_right ok] at t; exact t
-  next bad => rw [ite_eq_right bad] at v; exact ⟨[read 4 i.data],by simp,v⟩
+    rw [ite_eq_left ok] at q
+    exact Storage.join q (Paths.switchEntry _ _ _ _)
+  rename_i bad
+  rw [ite_eq_right bad] at q
+  have v := Storage.join q (Paths.routeSpend i e s _)
+  rw [show read 4 (code.drop 40) = 1212101035 by decide +kernel] at v
+  simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt,Proof.xor_zero] at v
+  split
+  next ok => rw [ite_eq_left ok] at v; exact v
+  next bad => rw [ite_eq_right bad] at v; exact ⟨[],by decide,v⟩
 
 theorem located {i : Input} {m : Method} (e : Storage.Env) (s : Storage.State)
-    (h : Matches m i) : Storage.Plain code i e {} s (header m).gas (body m) s := by
+    (h : Matches m i) : Storage.Plain code i e {} s (header m).gas (body i m) s := by
   have p := locate i e s
   rw [(dispatch_iff _ _).mpr h] at p
   exact p

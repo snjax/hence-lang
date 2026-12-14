@@ -46,7 +46,7 @@ private theorem exit {slot : String} {s : Storage.State} {z : DSL.State} {o : DS
     · exact ⟨body.2.1,body.2.2.resolve_right (revert _ _ eq)⟩
 
 private theorem correctlyRejected (shape : DSL.Cell.Shape c slot v u expr g)
-    (precise : DSL.Cell.Precise c) (diff : methodID (v ++ "()") ≠ methodID (u ++ "(uint256)"))
+    (precise : DSL.Cell.Precise c ∨ prices.late = true) (diff : methodID (v ++ "()") ≠ methodID (u ++ "(uint256)"))
     (actual : Exact prices rt v u expr fee)
     (i : Input) (e : Storage.Env) (gas : Nat) (s : Storage.State) (z : DSL.State)
     (method : DSL.Signature) (o : DSL.Outcome) (next : DSL.State)
@@ -67,24 +67,37 @@ private theorem correctlyRejected (shape : DSL.Cell.Shape c slot v u expr g)
     split at halt <;> cases halt
   · simp only [DSL.Cell.setter,DSL.Signature.canonical,String.append_assoc] at sel
     change read 4 i.data = methodID (u ++ "(uint256)") at sel
-    rw [ite_eq_left sel,ite_eq_left ⟨val,size⟩,evaluate,rep.1] at halt
+    rw [ite_eq_left sel,ite_eq_left ⟨val,size⟩,answer] at halt
     have hs : DSL.Ty.address.fits e.caller = true := decide_eq_true addr
     have hy : DSL.Ty.uint.fits (read 32 (i.data.drop 4)) = true := decide_eq_true (read_lt 32 _)
     have ho := ((DSL.Cell.update (s := z) (static := e.static) shape hs hy).mp adm).1
     rw [ho]
-    cases hv : expr.output .uint {args := [z (.scalar slot),read 32 (i.data.drop 4)]} with
-    | some n =>
-      rw [hv] at halt
-      simp only [updateResult,writeResult] at halt
-      split at halt <;> cases halt
-    | none =>
-      rcases DSL.Cell.failure hv e.static g with empty|⟨_,unguarded,⟨n,value,big⟩,_⟩
-      · rw [empty]; simp
-      · have range := (precise _ _ _ _ _ shape).resolve_left (by simp [unguarded])
-        exact False.elim (Nat.not_lt_of_ge big (range _ _ n (rep.1 ▸ rep.2) (read_lt 32 _) value))
+    split at halt
+    next yes =>
+      rw [rep.1] at halt
+      unfold DSL.Cell.outcome
+      cases hv : expr.eval {args := [z (.scalar slot),read 32 (i.data.drop 4)]} with
+      | none => simp
+      | some n =>
+        cases ro : e.static
+        · simp only [Bool.false_eq_true,ite_false]; split <;> simp <;> split <;> simp
+        · simp [delayed,hv,pending,ro] at halt
+    next early =>
+      have precise := precise.resolve_right early
+      rw [evaluate,rep.1] at halt
+      cases hv : expr.output .uint {args := [z (.scalar slot),read 32 (i.data.drop 4)]} with
+      | some n =>
+        rw [hv] at halt
+        simp only [updateResult,writeResult] at halt
+        split at halt <;> cases halt
+      | none =>
+        rcases DSL.Cell.failure hv e.static g with empty|⟨_,unguarded,⟨n,value,big⟩,_⟩
+        · rw [empty]; simp
+        · have range := (precise _ _ _ _ _ shape).resolve_left (by simp [unguarded])
+          exact False.elim (Nat.not_lt_of_ge big (range _ _ n (rep.1 ▸ rep.2) (read_lt 32 _) value))
 
-theorem Package.strict (cert : Package prices c init rt intrinsic paid fee)
-    (precise : DSL.Cell.Precise c) :
+theorem Package.exits (cert : Package prices c init rt intrinsic paid fee)
+    (precise : DSL.Cell.Precise c ∨ prices.late = true) :
     ∃ slot, c.scalars = [slot] ∧ Strict c rt slot (22113+prices.updateCost+fee) := by
   obtain ⟨slot,v,u,expr,g,shape,diff,refines,actual,_⟩ := cert.model
   refine ⟨slot,congrArg DSL.Contract.scalars shape.2.2.2,?_⟩
@@ -92,5 +105,10 @@ theorem Package.strict (cert : Package prices c init rt intrinsic paid fee)
   obtain ⟨out,t,unique,_,obs⟩ := refines i e gas s z method addr rep dec
   obtain ⟨rfl,rfl⟩ := (unique o next).mp adm
   exact exit obs enough (correctlyRejected shape precise diff actual i e gas s z method _ _ addr rep dec adm)
+
+theorem Package.strict (cert : Package prices c init rt intrinsic paid fee)
+    (precise : DSL.Cell.Precise c) :
+    ∃ slot, c.scalars = [slot] ∧ Strict c rt slot (22113+prices.updateCost+fee) :=
+  cert.exits (.inl precise)
 
 end FormalEVM.Proof.Cell

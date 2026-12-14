@@ -8,17 +8,20 @@ set_option maxHeartbeats 500000
 
 /- Even an authenticated onFlash request made outside the permitted
    callback context aborts. This part of the proof needs no token ledger. -/
+def ActiveOwner (j : State) (f : Frame) :=
+  f.readOnly = false ∧ j.ledger.state.transient 256 0 ≠ 0 ∧
+    j.ledger.state.transient 256 0 = f.owner.val
+
 private structure Inactive (p : Process) : Prop where
   installed : image p = code
   lender : p.journal.ledger.code 256 = Flash.code
-  owner : p.env.owner = 20
-  closed : ¬(p.env.readOnly = false ∧ p.journal.ledger.state.transient 256 0 = 20)
+  closed : ¬ ActiveOwner p.journal p.env
 
 variable {p q : Process} {j : State} {f : Frame}
 
 private theorem Inactive.next (h : Inactive p) (g : Nat) (b : EVM.Frame) :
     Inactive (Execution.next p g b p.journal) :=
-  ⟨h.installed,h.lender,h.owner,h.closed⟩
+  ⟨h.installed,h.lender,h.closed⟩
 
 private theorem refusedOutcome (h : Refused j f) :
     ∃ r, run j f = some r ∧ r.exit.success = false ∧ r.pending = j := by
@@ -40,7 +43,9 @@ private theorem failFirst (h : Inactive p) (n : Nat) :
     refine ⟨ok.2.2.resolve_left (by decide),?_⟩
     have gate : (c.child p).sender.val = phaseWord (c.ticket p).entry (c.child p) := ok.2.1.2
     rw [c.entry] at gate
-    exact gate.symm.trans (congrArg Fin.val h.owner)
+    have nz : phaseWord (c.ticket p).entry (c.child p) ≠ 0 := ok.2.1.1
+    rw [c.entry] at nz
+    exact ⟨nz,gate.symm⟩
   obtain ⟨r,ran,fail,_⟩ := refusedOutcome (rejected (by rfl) lender no)
   have path := Path.enter entered ran (metered ran)
   have cpu := c.resumed p r
@@ -95,7 +100,7 @@ private theorem abortProbe (h : Inactive p) :
     V1.Abort (probe.atCall p) := by
   rcases probe.startCall p h.installed with stop|⟨_,path⟩|⟨_,entered⟩
   · exact stop
-  · have denied : Inactive (probe.refused p) := ⟨h.installed,h.lender,h.owner,h.closed⟩
+  · have denied : Inactive (probe.refused p) := ⟨h.installed,h.lender,h.closed⟩
     exact (afterProbe denied rfl).prev path
   obtain ⟨r,ran,same⟩ := callProbe h
   have path := Path.enter entered ran (metered ran)
@@ -113,23 +118,29 @@ private theorem abortProbe (h : Inactive p) :
   have fail := Bool.eq_false_iff.mpr success
   rw [fail] at cpu
   have denied : Inactive q := by
-    refine ⟨?_,?_,h.owner,?_⟩ <;> unfold q
+    refine ⟨?_,?_,?_⟩ <;> unfold q
     · rw [image,probe.stopped p r fail]; exact h.installed
     · rw [probe.stopped p r fail]; exact h.lender
     · rw [probe.stopped p r fail]; exact h.closed
   exact (afterProbe denied cpu).prev path
 
-theorem inactive (native : precompile f.codeAt = false) (installed : j.ledger.code f.codeAt = code)
-    (lender : j.ledger.code 256 = Flash.code) (owner : f.owner = 20)
-    (closed : ¬(f.readOnly = false ∧ j.ledger.state.transient 256 0 = 20)) :
+theorem inactiveAt (native : precompile f.codeAt = false) (installed : j.ledger.code f.codeAt = code)
+    (lender : j.ledger.code 256 = Flash.code)
+    (closed : ¬ ActiveOwner j f) :
     ∃ r, run j f = some r ∧ r.pending = j ∧ r.exit.success = false := by
   by_cases auth : Authorized f
   · apply abortRun native
     rcases V1.aborted (beginRead (j := j) installed auth) with stop|path
     · exact stop
     apply V1.Abort.prev _ path
-    exact abortProbe ⟨installed,lender,owner,closed⟩
+    exact abortProbe ⟨installed,lender,closed⟩
   obtain ⟨r,ran,failed,same⟩ := refusedOutcome (blocked native installed auth)
   exact ⟨r,ran,same,failed⟩
+
+theorem inactive (native : precompile f.codeAt = false) (installed : j.ledger.code f.codeAt = code)
+    (lender : j.ledger.code 256 = Flash.code) (owner : f.owner = 20)
+    (closed : ¬(f.readOnly = false ∧ j.ledger.state.transient 256 0 = 20)) :
+    ∃ r, run j f = some r ∧ r.pending = j ∧ r.exit.success = false :=
+  inactiveAt native installed lender (fun h => closed ⟨h.1,h.2.2.trans (congrArg Fin.val owner)⟩)
 
 end FormalEVM.Flash.Client

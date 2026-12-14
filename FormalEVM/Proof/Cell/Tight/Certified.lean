@@ -11,14 +11,17 @@ variable {plain : Bool} {m : DSL.Method} {fee peak r w : Nat} {b : Bytes}
 
 /-- Exact classification despite reading a zero-padded word before checking
     size. The selector proof is required independently of the heuristic. -/
-theorem run (fr : r < 2^32) (fw : (r ^^^ w) < 2^32) (nz : r % 256 ≠ 0) (diff : r ≠ w)
-    (reject : 26 ∈ jumpdests (runtime plain r w b)) (setter : 30 ∈ jumpdests (runtime plain r w b))
-    (inline : InlineResult plain m b fee peak)
+theorem dispatch {p : Prices} {expr : DSL.Expr} (fr : r < 2^32) (fw : (r ^^^ w) < 2^32) (nz : r % 256 ≠ 0) (diff : r ≠ w)
+    (reject : 26 ∈ jumpdests (image r w b)) (setter : 30 ∈ jumpdests (image r w b))
     (i : Input) (e : Storage.Env) (gas : Nat) (s : Storage.State)
+    (charges : p.viewCost = 61 ∧ p.short = 74 ∧ p.miss = (fun r i => if sig i = r then 53 else 74))
+    (update : Path (image r w b) i {} 69 ⟨47,[],[]⟩ → s.current 0 < modulus →
+      Storage.run (image r w b) i e gas s = answer p s e fee gas expr i)
     (word : read 4 i.data = w → i.value = 0 ∧ 36 ≤ i.data.length → s.current 0 < modulus) :
-    Storage.run (runtime plain r w b) i e gas s = receipt (prices plain) r w m.result fee i e gas s := by
+    Storage.run (image r w b) i e gas s = receipt p r w expr fee i e gas s := by
   have first := route i fr setter
   unfold receipt
+  rw [charges.1,charges.2.1]
   by_cases hit : sig i = r
   · have enough := full nz hit
     have zero : tag r i = 0 := (xor_zero _ _).mpr hit.symm
@@ -31,7 +34,7 @@ theorem run (fr : r < 2^32) (fw : (r ^^^ w) < 2^32) (nz : r % 256 ≠ 0) (diff :
       exact readResult path s e gas
     · rw [ite_eq_right paid] at path
       rw [ite_eq_right (fun h => paid h.1)]
-      have cost : (prices plain).miss r i = 53 := ite_eq_left hit
+      have cost : p.miss r i = 53 := by rw [charges.2.2]; exact ite_eq_left hit
       rw [cost]
       exact abort (Storage.Path.ofPure path) (by simp) gas
   · rw [ite_eq_right hit] at first
@@ -43,7 +46,7 @@ theorem run (fr : r < 2^32) (fw : (r ^^^ w) < 2^32) (nz : r % 256 ≠ 0) (diff :
     · rw [ite_eq_left ok] at path
       obtain ⟨write,funded⟩ := gate.mp ok
       rw [ite_eq_left write,ite_eq_left funded]
-      exact updated path reject inline s (word write funded) e gas
+      exact update path (word write funded)
     · rw [ite_eq_right ok] at path
       have denied := abort (Storage.Path.ofPure path) (by simp) gas (s := s) (e := e)
       split
@@ -51,9 +54,18 @@ theorem run (fr : r < 2^32) (fw : (r ^^^ w) < 2^32) (nz : r % 256 ≠ 0) (diff :
         rw [ite_eq_right (fun h => ok (gate.mpr ⟨write,h⟩))]
         exact denied
       · rw [ite_eq_right (fun h => hit h.2.2)]
-        have cost : (prices plain).miss r i = 74 := ite_eq_right hit
+        have cost : p.miss r i = 74 := by rw [charges.2.2]; exact ite_eq_right hit
         rw [cost]
         exact denied
+
+theorem run (fr : r < 2^32) (fw : (r ^^^ w) < 2^32) (nz : r % 256 ≠ 0) (diff : r ≠ w)
+    (reject : 26 ∈ jumpdests (runtime plain r w b)) (setter : 30 ∈ jumpdests (runtime plain r w b))
+    (inline : InlineResult plain m b fee peak)
+    (i : Input) (e : Storage.Env) (gas : Nat) (s : Storage.State)
+    (word : read 4 i.data = w → i.value = 0 ∧ 36 ≤ i.data.length → s.current 0 < modulus) :
+    Storage.run (runtime plain r w b) i e gas s = receipt (prices plain) r w m.result fee i e gas s := by
+  exact dispatch fr fw nz diff reject setter i e gas s ⟨rfl,rfl,rfl⟩
+    (fun path valid => updated path reject inline s valid e gas) word
 
 abbrev Certified (plain : Bool) := Package (prices plain)
 
@@ -73,6 +85,7 @@ theorem certify {c : DSL.Contract} {init rt fragment : Bytes}
     Certified plain c init rt intrinsic paid fee := by
   obtain ⟨rfl,rfl,distinct,nz,fw,rfl,reject,setter⟩ := check
   exact package (m := m) shape distinct (by change 61 ≤ 20000; decide)
+    (by intro h; cases h)
     (run (methodID_lt _) fw nz distinct reject setter inlined) creation amounts
 
 end FormalEVM.Proof.Cell.Tight

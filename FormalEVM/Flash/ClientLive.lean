@@ -2,6 +2,7 @@ import FormalEVM.Flash.ClientPayLive
 
 namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
+variable [ClientSite]
 set_option maxRecDepth 12500
 set_option maxHeartbeats 680000
 
@@ -16,8 +17,8 @@ def reserve := 88000
 theorem live (h : Ready k s z (start j f)) (layout : Layout k)
     (native : precompile f.codeAt = false) (sender : Authorized f)
     (principal : arg (Pure.input f) 4 = n) (premium : arg (Pure.input f) 36 = b)
-    (firstPay : V1.Child s "transferFrom" [20,256,n] t)
-    (secondPay : V1.Child t "transferFrom" [20,256,b] u)
+    (firstPay : V1.Child s "transferFrom" [borrowerId,256,n] t)
+    (secondPay : V1.Child t "transferFrom" [borrowerId,256,b] u)
     (room : j.depth+2 ≤ 1024) (funded : reserve ≤ f.gas) :
     ∃ r, run j f = some r ∧ Trace k s u z j f n b r ∧ f.gas ≤ r.gasLeft + reserve := by
   unfold reserve at funded ⊢

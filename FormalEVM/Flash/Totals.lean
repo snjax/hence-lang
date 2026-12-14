@@ -4,6 +4,7 @@ namespace FormalEVM.Flash
 open World World.Execution
 open DSL.Examples.Token (bal unlimited)
 open Client (permit)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 450000
 
@@ -19,11 +20,11 @@ def sumBilled (price : Nat → Nat) (calls : List Invocation) (receipts : List O
 structure Totals (z last : System) (principal fees : Nat) : Prop where
   tally : View.fees last.lender = View.fees z.lender + fees
   lender : last.token (bal 256) = z.token (bal 256) + fees
-  borrower : last.token (bal 20) + fees = z.token (bal 20)
+  borrower : last.token (bal borrowerId) + fees = z.token (bal borrowerId)
   finite : z.token permit ≠ unlimited →
     last.token permit ≠ unlimited ∧ last.token permit + (principal + fees) = z.token permit
   infinite : z.token permit = unlimited → last.token permit = unlimited
-  untouched : ∀ key, key ≠ bal 256 → key ≠ bal 20 → key ≠ permit → last.token key = z.token key
+  untouched : ∀ key, key ≠ bal 256 → key ≠ bal borrowerId → key ≠ permit → last.token key = z.token key
 
 variable {k : Token.Scope} {j final : State} {z t last : System} {f : Frame} {r : Outcome}
   {calls : List Invocation} {receipts : List Outcome} {n a m b : Nat}
@@ -51,7 +52,7 @@ private theorem oneLoan (h : Linked k j z) {w : DSL.State}
   refine ⟨?_,net.lender,net.borrower,?_,?_,net.untouched⟩
   · simp [System.next,View.fees,Loan.accrue]
   · intro finite
-    have max : z.token permit ≤ unlimited := Nat.le_of_lt_succ (h.asset.valid.valid.2 20 256).1
+    have max : z.token permit ≤ unlimited := Nat.le_of_lt_succ (h.asset.valid.valid.2 borrowerId 256).1
     have covered := net.covered finite
     change w permit ≠ unlimited ∧ w permit + _ = _
     rw [net.allowance,ite_eq_right finite]
@@ -99,24 +100,24 @@ structure OnChain (j final : State) (principal fees : Nat) : Prop where
   idle : final.ledger.state.transient 256 0 = 0
   tally : Client.funds final = Client.funds j + fees
   lender : readToken final (.balance 256) = readToken j (.balance 256) + fees
-  borrower : readToken final (.balance 20) + fees = readToken j (.balance 20)
-  finite : readToken j (.allowance 20 256) ≠ unlimited →
-    readToken final (.allowance 20 256) + (principal + fees) = readToken j (.allowance 20 256)
-  infinite : readToken j (.allowance 20 256) = unlimited →
-    readToken final (.allowance 20 256) = unlimited
+  borrower : readToken final (.balance borrowerId) + fees = readToken j (.balance borrowerId)
+  finite : readToken j (.allowance borrowerId 256) ≠ unlimited →
+    readToken final (.allowance borrowerId 256) + (principal + fees) = readToken j (.allowance borrowerId 256)
+  infinite : readToken j (.allowance borrowerId 256) = unlimited →
+    readToken final (.allowance borrowerId 256) = unlimited
 
 theorem Totals.physical (exactFees : Totals z last n a) (before : Linked k j z)
     (after : Linked k final last) : OnChain j final n a := by
-  have agency : readToken j (.allowance 20 256) = z.token permit :=
+  have agency : readToken j (.allowance borrowerId 256) = z.token permit :=
     before.asset.rep _ before.keys.allowance
-  have left : readToken final (.allowance 20 256) = last.token permit :=
+  have left : readToken final (.allowance borrowerId 256) = last.token permit :=
     after.asset.rep _ after.keys.allowance
   refine ⟨after.idle,by rw [after.rep,before.rep,exactFees.tally],?_,?_,?_,?_⟩
   · rw [show readToken j (.balance 256) = z.token (bal 256) from before.asset.rep _ before.asset.tracked,
       show readToken final (.balance 256) = last.token (bal 256) from after.asset.rep _ after.asset.tracked]
     exact exactFees.lender
-  · rw [show readToken j (.balance 20) = z.token (bal 20) from before.asset.rep _ before.keys.move.source,
-      show readToken final (.balance 20) = last.token (bal 20) from after.asset.rep _ after.keys.move.source]
+  · rw [show readToken j (.balance borrowerId) = z.token (bal borrowerId) from before.asset.rep _ before.keys.move.source,
+      show readToken final (.balance borrowerId) = last.token (bal borrowerId) from after.asset.rep _ after.keys.move.source]
     exact exactFees.borrower
   · rw [agency,left]
     exact fun finite => (exactFees.finite finite).2

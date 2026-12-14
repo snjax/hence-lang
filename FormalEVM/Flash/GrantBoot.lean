@@ -169,18 +169,29 @@ theorem launch {lender asset : Request} (site : Placement a)
     ⟨nz,image,client,profile.installed,depth,unused,fresh,by rw [equal,fresh],key⟩
   exact ⟨_,afterOf a creator site created ok pool idle empty logs profile tracked (distinct tracked)⟩
 
-abbrev Funded := Budget 20
-abbrev book := opened 20
+variable [ClientSite]
+
+abbrev Funded := Budget borrowerSite
+abbrev book := opened borrowerSite
 
 structure Certificate (lender asset : Request) (creator : Address) (r : Installed) : Prop
-    extends Launch 20 lender asset creator r where
+    extends Launch borrowerSite lender asset creator r where
   fields : Linked (scope asset.creator.val) r.world (book asset)
+
+theorem Launch.linked {lender asset : Request} {creator : Address} {r : Installed}
+    (done : Launch borrowerSite lender asset creator r)
+    (check : Token.separated (cells borrowerSite asset.creator.val) = true) :
+    Certificate lender asset creator r :=
+  ⟨done,done.pool,done.borrower,done.token,(Creation.keys check).keys,
+    done.idle,done.empty,by change 0 < EVM.modulus;decide⟩
 
 theorem bootstrap {lender asset : Request} (funds : Funded lender asset) (creator : Address)
     (cold : (30 : Address) ≠ creator) :
     ∃ r, Certificate lender asset creator r := by
-  obtain ⟨r,done⟩ := launch 20 ⟨by decide,by decide,by decide,rfl⟩ funds creator cold
-  exact ⟨r,done,done.pool,done.borrower,done.token,(Creation.keys funds.check).keys,
-    done.idle,done.empty,by change 0 < EVM.modulus;decide⟩
+  have site : Placement borrowerSite :=
+    ⟨Client.borrowerNonzero,fun eq => borrowerDistinct (congrArg Fin.val eq),
+      fun eq => borrowerIndependent (congrArg Fin.val eq),borrowerNative⟩
+  obtain ⟨r,done⟩ := launch borrowerSite site funds creator cold
+  exact ⟨r,done.linked funds.check⟩
 
 end FormalEVM.Flash.Grant

@@ -119,6 +119,27 @@ def plan : DSL.Expr → Option Plan
   | .div a b => do combine .ratio (← plan a) (← plan b)
   | _ => none
 
+/-- A late return-bound check needs the domain and overflow bits separately.
+    The one-bit form is sufficient for two total operands. -/
+def deferred (e : DSL.Expr) : Option (Bool × Block × String) := do
+  let (op,a,b) ← match e with
+    | .add a b => some (Arithmetic.plus,a,b)
+    | .mul a b => some (Arithmetic.times,a,b)
+    | _ => none
+  let u ← plan a
+  let v ← plan b
+  if !u.checked && !v.checked then
+    let p ← combine op u v
+    guard (p.checked && p.nested.isNone)
+    let proof := if op == .plus then "checkedAdd" else "checkedMul"
+    return (false,p.ops,s!"(Residue.{proof} {u.hint} {v.hint})")
+  let p ← u.asOperand
+  let q ← v.asOperand
+  let ops := (arithmetic op).drop 2
+  if op == .plus then
+    return (true,operands v u ++ ops,s!"(Residue.add {p} {q})")
+  return (true,operands u v ++ ops ++ [.swap 2,.pop,.swap 2,.pop],s!"(Residue.mul {p} {q})")
+
 def body (p : Plan) (selector : UInt32) : Block :=
   if p.checked then linked p.ops selector else
     let head := p.ops ++ [.push 68,.size,.lt,.value,.or,.push 0,.load,.push 224,

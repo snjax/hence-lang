@@ -27,7 +27,7 @@ theorem checked (p : Storage.Plain (pre ++ finish false) i e {} s cost
   exact written q gas
 
 def prices (plain : Bool) : Prices :=
-  ⟨61,if plain then 82 else 95,fun r i => if sig i = r then 53 else 74,74⟩
+  ⟨61,if plain then 82 else 95,fun r i => if sig i = r then 53 else 74,74,false⟩
 
 variable {r w fee peak : Nat} {plain : Bool} {m : DSL.Method} {b : Bytes}
 
@@ -36,8 +36,8 @@ theorem updated (p : Path (runtime plain r w b) i {} 69 ⟨47,[],[]⟩)
     (s : Storage.State) (word : s.current 0 < modulus) (e : Storage.Env) (gas : Nat) :
     Storage.run (runtime plain r w b) i e gas s =
       updateResult (prices plain).updateCost s e fee gas (evaluate m.result s i) := by
-  have head := Storage.join (Storage.Path.ofPure (p.trans (beforeWrite plain r w b i)))
-    (loadUpdate plain r w b i e s)
+  have head := Storage.join (Storage.Path.ofPure (p.trans (beforeWrite r w (b ++ finish plain) i)))
+    (loadUpdate r w (b ++ finish plain) i e s)
   let pre := front r w ++ b
   have image : runtime plain r w b = pre ++ finish plain := (List.append_assoc _ _ _).symm
   cases plain

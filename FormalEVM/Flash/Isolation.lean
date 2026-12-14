@@ -19,15 +19,22 @@ def Repayment (j : State) (f : Frame) :=
   (f.owner = lender → ∀ n w,
     Phase.Permits (phase (principal f.sender n) w) (query f .repay) "flash")
 
-structure Isolated (j : State) (f : Frame) (r : Outcome) : Prop where
+structure LenderGuard (j : State) (f : Frame) (r : Outcome) : Prop where
   dispatch : f.codeAt = 256 → (∀ m, ¬ Allowed (phaseWord j f) f m) → Silent j f r
   authorized : f.codeAt = 256 → r.exit.success = true →
     ∃ m, Allowed (phaseWord j f) f m ∧ ∀ n, Allowed (phaseWord j f) f n → n = m
   locked : f.codeAt = 256 → phaseWord j f ≠ 0 → ¬ Repayment j f → Silent j f r
   closedGate : f.codeAt = 256 → phaseWord j f = closed → Silent j f r
-  borrower : f.codeAt = 20 → ¬ Client.Authorized f → Silent j f r
-  callback : f.codeAt = 20 → f.owner = 20 → r.exit.success = true →
-    Client.Authorized f ∧ Active j f
+
+/-- In a delegated execution, the owner is the address that must match the
+    active borrower. The code address selects the verified client image. -/
+structure GuardedAt (site : Address) (j : State) (f : Frame) (r : Outcome) : Prop
+    extends LenderGuard j f r where
+  borrower : f.codeAt = site → ¬ Client.Authorized f → Silent j f r
+  successful : f.codeAt = site → r.exit.success = true →
+    Client.Authorized f ∧ Client.ActiveOwner j f
+
+abbrev Isolated := GuardedAt 20
 
 variable {j : State} {f : Frame} {r : Outcome}
 
@@ -52,7 +59,7 @@ theorem repaymentOnly {m} (locked : phaseWord j f ≠ 0)
     rw [key] at ok
     exact ((active_iff nz owner n w).mp ok).2
 
-theorem Isolated.hidden (cert : Isolated j f r)
+theorem LenderGuard.hidden (cert : LenderGuard j f r)
     (target : f.codeAt = 256) (locked : phaseWord j f ≠ 0)
     (view : f.readOnly = true ∨ Decodes .fees (Pure.input f) ∨
       Decodes .loan (Pure.input f) ∨ phaseWord j f ≠ f.sender.val) : Silent j f r := by
@@ -64,12 +71,12 @@ theorem Isolated.hidden (cert : Isolated j f r)
   · cases unique loan repay.2.2.1
   · exact wrong repay.1
 
-theorem isolated (pool : j.ledger.code 256 = code) (client : j.ledger.code 20 = Client.code)
-    (ran : Executed j f r) : Isolated j f r := by
+theorem lenderGuard (pool : j.ledger.code 256 = code) (ran : Executed j f r) :
+    LenderGuard j f r := by
   have deny (target : f.codeAt = 256) (no : ∀ m, ¬ Allowed (phaseWord j f) f m) :
       Silent j f r :=
     silent_of_refused ran (implements.denied ran.supported (by rw [target,pool]) no)
-  refine ⟨deny,?_,?_,?_,?_,?_⟩
+  refine ⟨deny,?_,?_,?_⟩
   · intro target success
     by_cases ok : ∃ m, Allowed (phaseWord j f) f m
     · obtain ⟨m,allowed⟩ := ok
@@ -82,27 +89,61 @@ theorem isolated (pool : j.ledger.code 256 = code) (client : j.ledger.code 20 = 
     apply deny target
     rw [off]
     exact sealed f
-  · exact fun target forged =>
-      silent_of_refused ran (implements.blocked ran.supported (by rw [target,client]) forged)
-  · intro target owner success
-    have reject (no : RolledBack j f) : False := by
-      obtain ⟨a,actual,_,failed⟩ := no
-      rw [ran.eq_of_run actual] at success
-      exact Bool.false_ne_true (failed.symm.trans success)
-    cases implements.borrowerEntry ran.supported (by rw [target,client]) pool owner with
-    | blocked _ no => exact (reject no.rollback).elim
-    | inactive _ _ no => exact (reject no).elim
-    | callback auth phase _ => exact ⟨auth,phase⟩
+
+theorem guardedAt {site : Address} (pool : j.ledger.code 256 = code)
+    (client : j.ledger.code site = Client.code) (ran : Executed j f r) :
+    GuardedAt site j f r := by
+  have deny (target : f.codeAt = site) (forged : ¬ Client.Authorized f) :=
+    silent_of_refused ran (implements.blocked ran.supported (by rw [target,client]) forged)
+  refine ⟨lenderGuard pool ran,deny,?_⟩
+  intro target success
+  constructor
+  · apply Classical.byContradiction
+    intro forged
+    exact Bool.false_ne_true ((deny target forged).failed.2.1.symm.trans success)
+  · apply Classical.byContradiction
+    intro closed
+    obtain ⟨a,actual,_,failed⟩ :=
+      Client.inactiveAt ran.supported (by rw [target,client]) pool closed
+    rw [ran.eq_of_run actual] at success
+    exact Bool.false_ne_true (failed.symm.trans success)
+
+theorem LenderGuard.series {calls : List Invocation} {rs : List Outcome} {last : State}
+    (pool : j.ledger.code 256 = code) (ran : Execution.series calls j = some (rs,last)) :
+    WatchedSeries LenderGuard calls j rs last := by
+  apply watchSeries (images := j.ledger.code) _ rfl ran
+  intro s g a same actual
+  exact lenderGuard (by rw [same,pool]) actual
+
+theorem guardedSeries {site : Address} {calls : List Invocation} {rs : List Outcome} {last : State}
+    (pool : j.ledger.code 256 = code) (client : j.ledger.code site = Client.code)
+    (ran : series calls j = some (rs,last)) : WatchedSeries (GuardedAt site) calls j rs last := by
+  apply watchSeries (images := j.ledger.code) _ rfl ran
+  intro s g a same actual
+  exact guardedAt (by rw [same,pool]) (by rw [same,client]) actual
+
+theorem Isolated.hidden (cert : Isolated j f r)
+    (target : f.codeAt = 256) (locked : phaseWord j f ≠ 0)
+    (view : f.readOnly = true ∨ Decodes .fees (Pure.input f) ∨
+      Decodes .loan (Pure.input f) ∨ phaseWord j f ≠ f.sender.val) : Silent j f r :=
+  cert.toLenderGuard.hidden target locked view
+
+theorem Isolated.callback (cert : Isolated j f r)
+    (target : f.codeAt = 20) (owner : f.owner = 20) (success : r.exit.success = true) :
+    Client.Authorized f ∧ Active j f := by
+  obtain ⟨auth,ro,_,key⟩ := cert.successful target success
+  exact ⟨auth,ro,key.trans (congrArg Fin.val owner)⟩
+
+theorem isolated (pool : j.ledger.code 256 = code) (client : j.ledger.code 20 = Client.code)
+    (ran : Executed j f r) : Isolated j f r := guardedAt pool client ran
 
 /-- Covers all completed executions in the shared world, including calls
     from arbitrary contracts and calls nested inside an eventual revert.
     No resource, state representation or borrower-behavior hypothesis. -/
 theorem isolatedSeries {calls : List Invocation} {rs : List Outcome} {last : State}
     (pool : j.ledger.code 256 = code) (client : j.ledger.code 20 = Client.code)
-    (ran : series calls j = some (rs,last)) : WatchedSeries Isolated calls j rs last := by
-  apply watchSeries (images := j.ledger.code) _ rfl ran
-  intro s g a same actual
-  exact isolated (by rw [same,pool]) (by rw [same,client]) actual
+    (ran : series calls j = some (rs,last)) : WatchedSeries Isolated calls j rs last :=
+  guardedSeries pool client ran
 
 theorem protectedHistory {k : Token.Scope} {s : System} {calls : List Invocation}
     (linked : Linked k j s) (ok : ∀ i ∈ calls, Supported i.frame) :

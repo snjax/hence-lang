@@ -3,6 +3,7 @@ import FormalEVM.World.Series
 
 namespace FormalEVM.Flash
 open World World.Execution
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 500000
 
@@ -15,7 +16,7 @@ def System.next (z : System) (n : Nat) (w : DSL.State) : System :=
 
 structure Linked (k : Token.Scope) (j : State) (z : System) : Prop where
   lender : j.ledger.code 256 = code
-  borrower : j.ledger.code 20 = Client.code
+  borrower : j.ledger.code borrowerSite = Client.code
   asset : Loan.Asset k z.token j
   keys : Client.Layout k
   idle : j.ledger.state.transient 256 0 = 0
@@ -23,11 +24,11 @@ structure Linked (k : Token.Scope) (j : State) (z : System) : Prop where
   bound : View.fees z.lender < EVM.modulus
 
 /-- Unrestricted input to the borrower. For the lender we require only
-    that an admissible loan request names the concrete borrower. -/
+    that an admissible loan request names the configured borrower. -/
 inductive Supported (f : Frame) : Prop
   | lender (owner : f.owner = 256) (target : f.codeAt = 256)
-      (recipient : Allowed 0 f .loan → arg (Pure.input f) 4 = 20)
-  | borrower (owner : f.owner = 20) (target : f.codeAt = 20)
+      (recipient : Allowed 0 f .loan → arg (Pure.input f) 4 = borrowerId)
+  | borrower (owner : f.owner = borrowerSite) (target : f.codeAt = borrowerSite)
 
 inductive Step (k : Token.Scope) (j : State) (z : System) (f : Frame) (r : Outcome) :
     System → Prop
@@ -35,7 +36,7 @@ inductive Step (k : Token.Scope) (j : State) (z : System) (f : Frame) (r : Outco
       Step k j z f r z
   | view (ok : Allowed (phaseWord j f) f .fees) (spec : View.Spec j f z.lender)
       (same : r.pending.ledger = j.ledger) : Step k j z f r z
-  | loan {w} (ok : Allowed (phaseWord j f) f .loan) (recipient : arg (Pure.input f) 4 = 20)
+  | loan {w} (ok : Allowed (phaseWord j f) f .loan) (recipient : arg (Pure.input f) 4 = borrowerId)
       (proof : Settled k z.token z.lender j f (arg (Pure.input f) 36) w r) :
       Step k j z f r (z.next (arg (Pure.input f) 36) w)
 
@@ -72,8 +73,8 @@ theorem single (h : Linked k j z) (allowed : Supported f) :
   cases allowed with
   | borrower owner target =>
     apply failed
-    exact implements.inactive (by rw [target];rfl) (by rw [target,h.borrower]) h.lender owner
-      (by rw [h.idle]; simp)
+    exact Client.inactiveAt (by rw [target]; exact borrowerNative) (by rw [target,h.borrower])
+      h.lender (fun active => active.2.1 h.idle)
   | lender owner target recipient =>
     have native : Calls.precompile f.codeAt = false := by rw [target];rfl
     have installed : j.ledger.code f.codeAt = code := by rw [target,h.lender]
@@ -91,7 +92,7 @@ theorem single (h : Linked k j z) (allowed : Supported f) :
       | repay => exact (ok.2.1.1 idle).elim
       | loan =>
         have addr := recipient (by rw [← idle]; exact ok)
-        have spec := implements.loan owner target installed h.borrower h.keys ok h.asset rep addr rfl
+        have spec := loanChecked ⟨owner,target,h.borrower,h.keys⟩ installed ok h.asset rep addr rfl
         rcases spec.exec with stop|⟨r,w,ran,done⟩
         · exact failed stop
         exact ⟨_,_,ran,.loan ok addr done,h.settle owner target done⟩

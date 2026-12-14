@@ -7,10 +7,18 @@ remaining allowance. The public view returns the remaining allowance in both pha
 
 | Image | Initcode bytes | Runtime bytes | Purpose |
 | --- | ---: | ---: | --- |
-| `quota` | 251 | 226 | Both phases in one contract, also the first delegated implementation |
-| `quota2` | 143 | 118 | Spending and views for the second delegated implementation |
-| `quota3` | 229 | 204 | Alternative second implementation for V2 consumption and a further V3 migration |
+| `quota` | 236 | 211 | Both phases in one contract, also the first delegated implementation |
+| `quota2` | 125 | 100 | Spending and views for the second delegated implementation |
+| `quota3` | 215 | 190 | Alternative second implementation for V2 consumption and a further V3 migration |
 | `proxy` | 93 | 68 | Dispatch by version to two fixed addresses |
+
+The [parity proof](Third/Parity.lean) checks equal outcomes and gas on the
+two legacy selectors for both second implementations. It covers malformed
+inputs, warm storage, static calls and arbitrary gas budgets. The V2 and
+V3 dispatchers group their checks differently. For `rebase()` a nonzero
+value can reach the administrator load before reverting. For `consume`
+the tentative sum is computed before comparing the amount against the exact
+remaining allowance. Only a fitting sum reaches the write.
 
 ## Build a checked deployment bundle
 

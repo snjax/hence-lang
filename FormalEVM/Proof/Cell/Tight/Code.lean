@@ -15,8 +15,10 @@ def front (r w : Nat) : Bytes :=
 def finish (plain : Bool) : Bytes :=
   (if plain then [] else [0x60,26,0x57]) ++ [0x80,0x5f,0x55,0x5f,0x52,0x60,32,0x5f,0xf3]
 
+abbrev image (r w : Nat) (body : Bytes) := front r w ++ body
+
 def runtime (plain : Bool) (r w : Nat) (fragment : Bytes) : Bytes :=
-  front r w ++ (fragment ++ finish plain)
+  image r w (fragment ++ finish plain)
 
 theorem front_length (r w : Nat) : (front r w).length = 52 := rfl
 

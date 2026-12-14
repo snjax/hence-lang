@@ -23,6 +23,7 @@ theorem package {prices : Prices}
     (shape : DSL.Cell.Shape c slot viewName updateName m.result guarded)
     (distinct : methodID (viewName ++ "()") ≠ methodID (updateName ++ "(uint256)"))
     (cheap : prices.viewCost ≤ 20000)
+    (later : prices.late = true → guarded = false ∧ 13 ≤ prices.updateCost)
     (actual : Exact prices rt viewName updateName m.result fee)
     (creation : ∀ i gas, EVM.run init i gas = (Proof.boot rt cost i).settle gas)
     (pricesOk : init.length ≤ 49152 ∧ EVM.Deployment.validCode rt = true ∧
@@ -30,7 +31,7 @@ theorem package {prices : Prices}
     Package prices c init rt intrinsic paid fee :=
   ⟨Proof.Deployment.ofBoot (fun _ hs _ _ => DSL.Cell.initializes shape hs) creation pricesOk,
     closed shape distinct actual,slot,viewName,updateName,m.result,guarded,shape,distinct,
-    refineReceipt shape distinct cheap actual,actual,live actual⟩
+    refineReceipt shape distinct cheap later actual,actual,live actual⟩
 
 abbrev Certified := Package standard
 
@@ -47,6 +48,7 @@ theorem certify
     Certified c init rt intrinsic paid fee := by
   obtain ⟨rfl,rfl,distinct,room,rfl,reject,setter⟩ := check
   exact package (m := m) shape distinct (by decide)
+    (by intro h; cases h)
     (run (methodID_lt _) (methodID_lt _) reject setter inlined room) creation prices
 
 end FormalEVM.Proof.Cell

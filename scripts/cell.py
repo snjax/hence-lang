@@ -34,9 +34,17 @@ def main : IO Unit := do
   IO.println ("READSIG " ++ toString (EVM.methodID getter.toSignature.canonical))
   IO.println ("WRITESIG " ++ toString (EVM.methodID update.toSignature.canonical))
   IO.println ("GUARDED " ++ toString guarded)
-  IO.println ("MODE " ++ (if p.checked then "checked" else "plain"))
-  IO.println ("PROOF " ++ p.hint)
-  IO.println ("BODY " ++ bytes (IR.emit p.ops))
+  IO.println ("RANGE " ++ p.asOperand.getD "unknown")
+  if !guarded && p.asOperand.isNone then
+    let some (mixed,ops,proof) := IR.Formula.deferred e
+      | throw (IO.userError "no plan distinguishes partial expressions from ABI overflow")
+    IO.println ("MODE " ++ (if mixed then "mixed" else "deferred"))
+    IO.println ("PROOF " ++ proof)
+    IO.println ("BODY " ++ bytes (IR.emit ops))
+  else
+    IO.println ("MODE " ++ (if p.checked then "checked" else "plain"))
+    IO.println ("PROOF " ++ p.hint)
+    IO.println ("BODY " ++ bytes (IR.emit p.ops))
 """
 
 
@@ -72,7 +80,17 @@ def certificate(name, source, plan, local, rt, init, meter):
     guarded = plan["GUARDED"]
     root, flag, _ = verify_cell.profile(meter["layout"])
     specialization = f" (plain :={flag})" if flag else ""
-    return f"""import FormalEVM.{root}.Certified
+    automatic, precision = "", ""
+    if root.endswith(".Deferred"):
+        compact, mixed = flag.split()
+        specialization = f" (compact := {compact}) (mixed := {mixed})"
+    elif guarded == "false" and meter["layout"] != "plain":
+        automatic = "import FormalEVM.Proof.Cell.Automatic\n"
+        precision = f"""
+theorem precision : DSL.Cell.Precise Examples.{name} :=
+  Proof.Cell.bounded shape (fun i => ⟨_,_,{plan["RANGE"]}⟩)
+"""
+    return f"""{automatic}import FormalEVM.{root}.Certified
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
 import FormalEVM.Proof.Average
@@ -121,7 +139,7 @@ theorem certified : {root}.Certified{flag} Examples.{name} init rt
     (viewName := viewName) (updateName := updateName) (guarded := guarded)
     (readSelector := {meter["readSelector"]}) (updateSelector := {meter["updateSelector"]})
     shape inlined ⟨readID.symm, updateID.symm, by decide +kernel⟩ creation (by decide +kernel)
-
+{precision}
 end FormalEVM.Certificates.{name}
 """
 
@@ -130,7 +148,7 @@ def checked(body, folder, *, compact=True):
     name = verify_cell.contract(body)
     source = formula.unit(body)
     plan = outputs(folder / "Plan.lean", producer(name, source),
-                   "SLOT VIEW UPDATE READSIG WRITESIG GUARDED MODE PROOF BODY")
+                   "SLOT VIEW UPDATE READSIG WRITESIG GUARDED MODE PROOF BODY RANGE")
     if any(not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", plan[key]) for key in ("SLOT", "VIEW", "UPDATE")):
         raise SystemExit("Unsupported slot or method name")
     read, update = int(plan["READSIG"]), int(plan["WRITESIG"])
@@ -139,10 +157,17 @@ def checked(body, folder, *, compact=True):
     plain = plan["MODE"] == "plain"
     # A selector ending in zero may equal a zero-padded short input.
     # The standard dispatcher checks the getter's minimum length explicitly.
-    layout = plan["MODE"] if compact and read % 256 else "standard"
+    short = bool(compact and read % 256)
+    mode = plan["MODE"]
+    deferred = None
+    if mode in ("deferred", "mixed"):
+        layout = mode if short else "standard-" + mode
+        deferred = mode == "mixed"
+    else:
+        layout = mode if short else "standard"
     hint = ("InRange.finish " if plain else "") + plan["PROOF"]
     fragment, fee, peak, local = inline.render(
-        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=layout != "standard")
+        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=short, deferred=deferred)
     code = outputs(folder / "Link.lean", linker(layout, read, update, fragment), "CODE INIT")
     rt, init = (bytes.fromhex(code[key]) for key in ("CODE", "INIT"))
     base, boot, paid = prove.prices(rt, init)
@@ -161,7 +186,7 @@ if __name__ == "__main__":
     from test_cell import reject
 
     formula.cli(__doc__, checked, "FormalEVM.Proof.Cell.Certified",
-                "FormalEVM.Proof.Cell.Tight.Certified",
+                "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
                 controls=reject,
                 standard=(lambda body, folder: checked(body, folder, compact=False),
-                          "FormalEVM.Proof.Cell.Certified"))
+                          "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic"))

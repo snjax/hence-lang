@@ -1,0 +1,11 @@
+contract Sum {
+  state total: Nat
+
+  external view read() = total
+
+  external update(y: Nat) {
+    let n = total + y
+    total = n
+    return n
+  }
+}

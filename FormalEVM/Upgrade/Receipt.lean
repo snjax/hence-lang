@@ -74,10 +74,10 @@ theorem rejected (small : stk.length ≤ 2)
     (p : Storage.Plain code i e {} st fee ⟨reject,stk,[]⟩ t) (gas : Nat) :
     Storage.run code i e gas st =
       if gas < fee+5 then (.exception,st) else (.done true [] (gas-(fee+5)),st) := by
-  have r : Storage.Plain code i e ⟨reject,stk,[]⟩ t 5 ⟨57,0::0::stk,[]⟩ t := by
-    refine Storage.first (g := 1) (b := ⟨55,stk,[]⟩) (t := t) rfl (by simp; omega) ?_
-    refine Storage.first (g := 2) (b := ⟨56,0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
-    refine Storage.first (g := 2) (b := ⟨57,0::0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
+  have r : Storage.Plain code i e ⟨reject,stk,[]⟩ t 5 ⟨152,0::0::stk,[]⟩ t := by
+    refine Storage.first (g := 1) (b := ⟨150,stk,[]⟩) (t := t) rfl (by simp; omega) ?_
+    refine Storage.first (g := 2) (b := ⟨151,0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
+    refine Storage.first (g := 2) (b := ⟨152,0::0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
     exact .refl _ _
   exact Storage.stop (r := true) (data := []) (Storage.join p r) rfl gas
 

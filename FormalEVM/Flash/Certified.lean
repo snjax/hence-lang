@@ -4,20 +4,21 @@ namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
 open DSL.Examples.Token (bal)
 open Loan (fee owed event callback)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 650000
 
-def logs (n : Nat) := transfers n ++ [event 256 20 n]
+def logs (n : Nat) := transfers n ++ [event 256 borrowerId n]
 
 /-- End-to-end postcondition for this concrete lender, borrower and token.
     The representation is scoped. The logical state keeps every untouched
     cell and agrees with all physical observations on the scope. -/
 structure Complete (k : Token.Scope) (s : DSL.State) (j : State) (f : Frame) (n : Nat)
     (w : DSL.State) (out : Outcome) : Prop where
-  model : ∃ u q, Loan.Receipt k s j f 20 n u q out ∧
+  model : ∃ u q, Loan.Receipt k s j f borrowerSite n u q out ∧
     ∀ cell : Token.Cell, k cell → u cell.key = w cell.key
-  borrower : ∃ p r, Loan.Funded k s j f 20 n p ∧
-    run (callback s 20 n p).entry (callback s 20 n p).child = some r ∧ Returned k s j f n p r
+  borrower : ∃ p r, Loan.Funded k s j f borrowerSite n p ∧
+    run (callback s borrowerSite n p).entry (callback s borrowerSite n p).child = some r ∧ Returned k s j f n p r
   asset : Loan.Asset k w out.pending
   balances : Net s w n
   reply : out.exit = .returned (EVM.write 32 (fee n))
@@ -30,25 +31,25 @@ variable {k : Token.Scope} {s u : DSL.State} {n : Nat} {q : Process}
   {j : State} {f : Frame} {out : Outcome}
 
 private theorem accepted (profile : Profile k j f) {p : Process} {r : Outcome}
-    (sent : Loan.Funded k s j f 20 n p)
-    (done : Loan.Returned k s j f 20 n p r u) :
+    (sent : Loan.Funded k s j f borrowerSite n p)
+    (done : Loan.Returned k s j f borrowerSite n p r u) :
     Returned k s j f n p r := by
   obtain ⟨a,ran,spec⟩ := executes profile sent
   have eq := Option.some.inj (ran.symm.trans done.call)
   rw [eq] at spec
   exact spec done.accepted.1
 
-private theorem kept {p : Process} {r : Outcome} (done : Loan.Returned k s j f 20 n p r u) :
-    (Loan.recheck s 20 n p r).journal.ledger.state.current = r.pending.ledger.state.current ∧
-    (Loan.recheck s 20 n p r).journal.ledger.state.logs = r.pending.ledger.state.logs := by
-  let c := Loan.hook 20 n (owed s n)
-  let q := c.after (Loan.opened 20 p) r
+private theorem kept {p : Process} {r : Outcome} (done : Loan.Returned k s j f borrowerSite n p r u) :
+    (Loan.recheck s borrowerSite n p r).journal.ledger.state.current = r.pending.ledger.state.current ∧
+    (Loan.recheck s borrowerSite n p r).journal.ledger.state.logs = r.pending.ledger.state.logs := by
+  let c := Loan.hook borrowerSite n (owed s n)
+  let q := c.after (Loan.opened borrowerSite p) r
   change q.journal.ledger.state.current = _ ∧ q.journal.ledger.state.logs = _
   unfold q
   rw [c.journal _ r done.accepted]
   exact ⟨rfl,rfl⟩
 
-theorem complete (profile : Profile k j f) (receipt : Loan.Receipt k s j f 20 n u q out) :
+theorem complete (profile : Profile k j f) (receipt : Loan.Receipt k s j f borrowerSite n u q out) :
     ∃ w, Complete k s j f n w out := by
   obtain ⟨p,r,y,sent,done,read,post⟩ := receipt.callsVerified.loan
   have trace := accepted profile sent done
@@ -61,7 +62,7 @@ theorem complete (profile : Profile k j f) (receipt : Loan.Receipt k s j f 20 n 
   have agree (cell : Token.Cell) (track : k cell) : u cell.key = w cell.key := by
     have a := done.asset.rep cell track
     have b := asset.rep cell track
-    change (Loan.recheck s 20 n p r).journal.ledger.state.current 30 cell.slot = u cell.key at a
+    change (Loan.recheck s borrowerSite n p r).journal.ledger.state.current 30 cell.slot = u cell.key at a
     rw [current] at a
     exact a.symm.trans b
   have paid : owed s n ≤ u (bal 256) :=
@@ -83,7 +84,7 @@ theorem complete (profile : Profile k j f) (receipt : Loan.Receipt k s j f 20 n 
 theorem certified (profile : Profile k j f)
     (installed : j.ledger.code f.codeAt = Flash.code)
     (ok : Allowed (phaseWord j f) f .loan) (asset : Loan.Asset k s j)
-    (addr : arg (Pure.input f) 4 = 20) (amount : arg (Pure.input f) 36 = n) :
+    (addr : arg (Pure.input f) 4 = borrowerId) (amount : arg (Pure.input f) 36 = n) :
     ∃ out, run j f = some out ∧
       ((out.pending = j ∧ out.exit.success = false) ∨ ∃ w, Complete k s j f n w out) := by
   rcases verified profile installed ok asset addr amount with stop|⟨u,q,out,ran,receipt⟩

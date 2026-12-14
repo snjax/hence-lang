@@ -7,25 +7,30 @@ open DSL.Examples.Token (deployed unlimited)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 550000
 
+section
+variable [ClientSite]
+
 def cells (creator : Nat) : List Token.Cell :=
-  [.balance creator,.balance 20,.balance 256,.allowance 20 256]
+  [.balance creator,.balance borrowerId,.balance 256,.allowance borrowerId 256]
 
 def scope (creator : Nat) := Token.tracked (cells creator)
 
 structure Keys (creator : Nat) : Prop where
   minted : Token.Apart (scope creator) (.balance creator)
   move : Token.Move.Layout (scope creator) creator 256
-  fund : Token.Move.Layout (scope creator) creator 20
+  fund : Token.Move.Layout (scope creator) creator borrowerId
   keys : Client.Layout (scope creator)
 
 theorem keys {creator : Nat} (check : Token.separated (cells creator) = true) : Keys creator := by
   have minted : scope creator (.balance creator) := .head _
-  have client : scope creator (.balance 20) := .tail _ (.head _)
+  have client : scope creator (.balance borrowerId) := .tail _ (.head _)
   have pool : scope creator (.balance 256) := .tail _ (.tail _ (.head _))
-  have permit : scope creator (.allowance 20 256) := .tail _ (.tail _ (.tail _ (.head _)))
+  have permit : scope creator (.allowance borrowerId 256) := .tail _ (.tail _ (.tail _ (.head _)))
   have sep := @Token.separated_sound _ check
   exact ⟨sep minted,⟨minted,pool,sep minted,sep pool⟩,⟨minted,client,sep minted,sep client⟩,
     ⟨⟨client,pool,sep client,sep pool⟩,permit,sep permit⟩⟩
+
+end
 
 structure Request where
   creator : Address
@@ -114,6 +119,7 @@ theorem noLoans {lender asset client : Request} {calls : List Invocation}
       sumBilled Loan.fee calls receipts = 0 := by
   obtain ⟨j,activated,h,_,_,_,_,_,zero⟩ := bootstrap ok
   obtain ⟨rs,w,ran,_,post⟩ := physicalHistory h allowed
+  change readToken j (.allowance borrowerId 256) = 0 at zero
   have finite := post.finite (by rw [zero]; decide)
   rw [zero] at finite
   have no : sumBilled (fun n => n) calls rs = 0 := by omega

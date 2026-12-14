@@ -25,21 +25,44 @@ def runtime(second=False, reports=False):
     def store():
         asm.emit("SSTORE STOP")
 
-    # Reject short calls (including empty fallback) before the first branch.
-    block("nonpayable", "", "VALUE 4 SIZE LT OR @reject JUMPI")
-    if not second:
-        block("routeSwitch", "", "0 LOAD 224 SHR DUP1 3579758231 EQ @switchEntry JUMPI")
-        block("routeRead", "sig", "DUP1 269060821 EQ @readEntry JUMPI")
-        block("routeLimit", "sig", "DUP1 920339381 EQ @limitEntry JUMPI")
+    if second:
+        # Both implementations reach the common methods with the
+        # same fee, including on short calldata or nonzero value.
+        pending = "" if reports else "bad"
+        if not reports:
+            block("common", "", "36 SIZE LT VALUE OR")
+        block("routeRead", pending, "0 LOAD 224 SHR DUP1 269060821 EQ @readEntry JUMPI")
+        more = "more" if reports else "reject"
+        stack = ("sig " + pending).strip()
+        check = "36 SIZE LT VALUE OR " if reports else ""
+        block("routeSpend", stack, f"DUP1 1212101035 XOR @{more} JUMPI")
+        block("spendEntry", stack, f"POP {check}@reject JUMPI")
     else:
+        block("nonpayable", "", "VALUE @reject JUMPI")
         block("routeRead", "", "0 LOAD 224 SHR DUP1 269060821 EQ @readEntry JUMPI")
-    block("routeSpend", "sig", "DUP1 1212101035 EQ @spendEntry JUMPI")
-    if reports:
-        block("routeRebase", "sig", "DUP1 2937324844 EQ @rebaseEntry JUMPI")
-        block("routeReport", "sig", "DUP1 3260853814 EQ @reportEntry JUMPI")
-    asm.emit("reject: DEST 0 0 REVERT")
+        block("routeLimit", "sig", "DUP1 920339381 EQ @limitEntry JUMPI")
+        block("routeSwitch", "sig", "DUP1 3579758231 EQ @switchEntry JUMPI")
+        block("routeSpend", "sig", "1212101035 XOR 36 SIZE LT OR @reject JUMPI")
+        block("spendTag", "", "0")
+        load()
+        block("spendCheck", "tag", "2 XOR @reject JUMPI")
 
-    if not second:
+    if second:
+        block("spendKey", "", "CALLER DUP1 ADD 2 ADD DUP1 1 ADD DUP1")
+        load()
+        block("spendCounter", "spent k cap", "4 LOAD DUP2 ADD SWAP3")
+        load()
+        block("spendFits", "quota spent k total", "SUB 4 LOAD GT @reject JUMPI")
+        store()
+        block("readEntry", stack, f"DEST POP {check}4 LOAD SWAP1 DUP2 160 SHR OR @reject JUMPI")
+    else:
+        block("spendKey", "", "CALLER DUP1 ADD 2 ADD DUP1")
+        load()
+        block("spendCounter", "quota k", "SWAP1 1 ADD DUP1")
+        load()
+        block("spendFits", "spent k quota", "DUP1 SWAP3 SUB 4 LOAD GT @reject JUMPI")
+        block("spendWrite", "k spent", "SWAP1 4 LOAD ADD SWAP1")
+        store()
         block("switchEntry", "sig", "DEST POP 1")
         load()
         block("switchAuth", "who", "CALLER XOR 0")
@@ -47,15 +70,36 @@ def runtime(second=False, reports=False):
         block("switchCheck", "tag who", "1 XOR OR @reject JUMPI")
         block("switchWrite", "", "2 0")
         store()
+        block("readEntry", "sig", "DEST POP 4 LOAD DUP1 160 SHR 36 SIZE LT OR @reject JUMPI")
 
-    block("readEntry", "sig", "DEST POP 36 SIZE LT 4 LOAD 160 SHR OR @reject JUMPI")
-    block("readKey", "", "4 LOAD DUP1 ADD 2 ADD DUP1")
+    # Keep the validated address. Read the spent slot first, so SUB
+    # consumes the two words in their natural stack order.
+    block("readKey", "addr", "DUP1 ADD 2 ADD DUP1 1 ADD")
     load()
-    block("readCounter", "quota k", "SWAP1 1 ADD")
+    block("readCounter", "spent k", "SWAP1")
     load()
-    block("readValue", "spent quota", "SWAP1 SUB 0 STORE 32 0")
+    block("readValue", "quota spent", "SUB 0 STORE MSIZE 0")
     asm.emit("RETURN")
 
+    if reports:
+        block("more", "sig", "DEST DUP1 2937324844 EQ @rebaseEntry JUMPI")
+        block("routeReport", "sig", "3260853814 XOR 36 SIZE LT VALUE OR OR 4 LOAD SWAP1 DUP2 160 SHR OR @reject JUMPI")
+        block("reportAdmin", "addr", "1")
+        load()
+        block("reportCheck", "who addr", "160 SHR ISZERO @reject JUMPI")
+        block("reportKey", "addr", "DUP1 ADD 3 ADD")
+        load()
+        block("reportValue", "spent", "1000 MUL 0 STORE MSIZE 0")
+        asm.emit("RETURN")
+        block("rebaseEntry", "sig", "DEST POP")
+        block("rebaseAdmin", "", "1")
+        load()
+        block("rebaseCheck", "who", "CALLER XOR VALUE OR @reject JUMPI")
+        block("rebaseMark", "", "CALLER 1 160 SHL ADD 1")
+        store()
+
+    asm.emit("reject: DEST 0 0 REVERT")
+    # A successful execution ends just past SSTORE, at the implicit STOP.
     if not second:
         block("limitEntry", "sig", "DEST POP 68 SIZE LT 4 LOAD 160 SHR OR @reject JUMPI")
         block("limitAdmin", "", "1")
@@ -64,38 +108,7 @@ def runtime(second=False, reports=False):
         load()
         block("limitCheck", "tag who", f"1 XOR OR {10**24} 36 LOAD GT OR @reject JUMPI")
         block("limitWrite", "", "36 LOAD 4 LOAD DUP1 ADD 2 ADD")
-        store()
-
-    block("spendEntry", "sig", "DEST POP 36 SIZE LT @reject JUMPI")
-    if not second:
-        block("spendTag", "", "0")
-        load()
-        block("spendCheck", "tag", "2 XOR @reject JUMPI")
-    block("spendKey", "", "CALLER DUP1 ADD 2 ADD DUP1")
-    load()
-    block("spendCounter", "quota k", "SWAP1 1 ADD DUP1")
-    load()
-    # SUB is exact by the state invariant. Only add once we know it fits.
-    block("spendFits", "spent k quota", "DUP1 SWAP3 SUB 4 LOAD GT @reject JUMPI")
-    block("spendWrite", "k spent", "SWAP1 4 LOAD ADD SWAP1")
-    store()
-
-    if reports:
-        # Upgrade once. In V2 slot 1 is the admin address, hence bit 160 is free.
-        # The caller check also rejects every repeat because CALLER is a 160-bit value.
-        block("rebaseEntry", "sig", "DEST POP 1")
-        load()
-        block("rebaseCheck", "who", "CALLER XOR @reject JUMPI")
-        block("rebaseMark", "", "CALLER 1 160 SHL ADD 1")
-        store()
-        block("reportEntry", "sig", "DEST POP 36 SIZE LT 4 LOAD 160 SHR OR @reject JUMPI")
-        block("reportAdmin", "", "1")
-        load()
-        block("reportCheck", "who", "160 SHR ISZERO @reject JUMPI")
-        block("reportKey", "", "4 LOAD DUP1 ADD 3 ADD")
-        load()
-        block("reportValue", "spent", "1000 MUL 0 STORE 32 0")
-        asm.emit("RETURN")
+        asm.emit("SSTORE")
 
     code = asm.link()
     pcs = asm.labels
