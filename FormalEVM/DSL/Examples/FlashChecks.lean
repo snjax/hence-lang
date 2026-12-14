@@ -10,10 +10,10 @@ private def send : Signature := ⟨"transfer",[.address,.uint],.bool,.nonpayable
 private def hook : Signature := ⟨"onFlash",[.uint,.uint],.bool,.nonpayable⟩
 
 private def loanTrace (amount : Nat) : List Effect :=
-  [.call 30 balance [10] (.certified "Token") .closed (.returned 100),
+  [.call 30 balance [256] (.certified "Token") .closed (.returned 100),
    .call 30 send [20,30] (.certified "Token") .closed (.returned 1),
    .call 20 hook [30,1] .abi (.callback ["repay"] "flash") (.returned 1),
-   .call 30 balance [10] (.certified "Token") .closed (.returned amount)]
+   .call 30 balance [256] (.certified "Token") .closed (.returned amount)]
 
 theorem repaid :
     execute [.returned 100,.returned 1,.returned 1,.returned 101] =
