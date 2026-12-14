@@ -13,11 +13,15 @@ EXAMPLES = {
     "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
     "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
     "AutoBooking": ("auto", "examples/auto/Booking.fem"),
+    "AutoAuthority": ("auto", "examples/auto/Authority.fem"),
+    "AutoRegistration": ("auto", "examples/auto/Registration.fem"),
     "AutoProduct": ("auto", "examples/auto/Product.fem"),
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
     "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
     "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.fem"),
     "PreparedReserve": ("prepared", "examples/checked/prepared/Reserve.fem"),
+    "UpdatePair": ("update", "examples/checked/update/Pair.fem"),
+    "UpdatePoolView": ("update", "examples/checked/update/PoolView.fem"),
     "PipelineQuote": ("pipeline", "examples/checked/pipeline/Quote.fem"),
     "LedgerSplit": ("ledger", "examples/ledgers/Split.fem"),
     "LedgerCredits": ("ledger", "examples/ledgers/Credits.fem"),
@@ -27,6 +31,7 @@ PROOFS = {
     "auto": ("AutoProof.lean", "FormalEVM.Generated.verified"),
     "ledger": ("LedgerBundle.lean", "LedgerBundle.delivered"),
     "checked": ("Certificate.lean", "FormalEVM.Certificate.certified"),
+    "update": ("Certificate.lean", "FormalEVM.Certificate.certified"),
     "pipeline": ("Certificate.lean", "FormalEVM.Certificate.certified"),
     "prepared": ("Certificate.lean", "FormalEVM.Certificate.certified"),
     "solver": ("Certificate.lean", "FormalEVM.Certificate.certified"),
@@ -35,7 +40,7 @@ PROOFS = {
 
 def files(profile):
     common = {"creation.hex", "runtime.hex", "abi.json", "plan.json", PROOFS[profile][0]}
-    if profile in ("solver", "checked", "prepared", "pipeline"):
+    if profile in ("solver", "checked", "prepared", "pipeline", "update"):
         return common | {"meter.json"}
     return common | {"source.fem", "manifest.json"}
 
@@ -48,6 +53,8 @@ def run(label, profile, src):
             args = ["scripts/checked.py", src, "--solver", "--controls", "--out", fresh]
         else:
             args = ["scripts/fem.py", "build", src, fresh, "--engine", profile]
+        if label == "UpdatePoolView":
+            args.extend(["--layout", Path(src).with_suffix(".layout.json")])
         if label == "AutoReserveV2":
             args.extend(["--layout-from", WORK / "AutoReserve"])
         subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
