@@ -21,7 +21,7 @@ theorem localReceipt (native : precompile f.codeAt = false) (img : j.ledger.code
   obtain ⟨cost,need,price,bound,h⟩ := path
   refine ⟨cost,need,price,bound,?_⟩
   have eq : localRun j f = if f.gas < need then (.exception,project j f.owner)
-      else (.done rev data (f.gas-cost),s) := by rw [localRun,img,h]
+      else (.done rev data (f.gas-cost),s) := by rw [localRun,img,EVM.Storage.run,h]
   exact (of_storage native eq (by split <;> simp [observe,Pure.observed])).1
 
 theorem localException (native : precompile f.codeAt = false) (img : j.ledger.code f.codeAt = code)
