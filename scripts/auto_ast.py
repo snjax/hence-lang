@@ -82,11 +82,11 @@ class Image:
 
     @property
     def reject(self):
-        if self.mask:
+        if self.mask or self.mode == "local":
             # Terminal PUSH1 destination JUMPI immediately precedes the handler.
             pc = self.entries[-1]
             if not 3 <= pc < len(self.runtime):
-                raise ValueError("invalid masked terminal offset")
+                raise ValueError("invalid fused terminal offset")
             return self.runtime[pc-2]
         if self.mode in ("compact", "fused"):
             return self.runtime[2]
@@ -94,8 +94,10 @@ class Image:
 
 
 def body_offset(mode, tag, method, *, last=False):
-    if mode == "fused" and last:
+    if mode in ("fused", "local") and last:
         return 0
+    if mode == "local":
+        return 9
     if mode in ("compact", "fused"):
         return 7 if method["inputs"] else 0
     if mode == "linear" and tag % 256 == 0:

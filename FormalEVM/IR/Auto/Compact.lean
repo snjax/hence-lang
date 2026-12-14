@@ -14,37 +14,43 @@ def Handler (d : DSL.Contract) (c : Bytes) (l : Layout) (m : DSL.Method) (pc : N
     StaticABI.Decodes m i → Reached c i e s 235 ⟨pc,[sig i],[]⟩ s →
     ∃ t r, Refines d l c m i e s t r
 
-def body (pc n : Nat) := if n = 4 then pc else pc+7
+def body (pc n : Nat) (pay : Bool := false) :=
+  if n = 4 then pc else afterTail (pc+4) pay
 
-def gate (c : Bytes) (m : Bucket.Method) (n bad : Nat) :=
+def gate (c : Bytes) (m : Bucket.Method) (n bad : Nat) (pay : Bool := false) :=
   decide (m.tag % 256 ≠ 0) &&
-    if n = 4 then true else sees c m.pc [.lit 1 n,.op 0x36,.op 0x10,.lit 1 bad,.op 0x57]
+    if n = 4 then !pay
+    else sees c m.pc [.lit 1 n,.op 0x36,.op 0x10] && tailCheck c (m.pc+4) bad pay
 
-private theorem guarded {n bad : Nat} {m : Bucket.Method}
-    (ok : gate c m n bad = true) (reject : Region.reject c bad = true)
-    (hit : sig i = m.tag) (free : i.value = 0) :
-    ∃ g ≤ 21, Path c i ⟨m.pc,[sig i],[]⟩ g
-      ⟨if allowed n i then body m.pc n else bad,[sig i],[]⟩ := by
+private theorem guarded {n bad : Nat} {m : Bucket.Method} {pay : Bool}
+    (ok : gate c m n bad pay = true) (reject : Region.reject c bad = true)
+    (hit : sig i = m.tag) (free : pay = false → i.value = 0) :
+    ∃ g ≤ 26, Path c i ⟨m.pc,[sig i],[]⟩ g
+      ⟨if allowed n i then body m.pc n pay else bad,[sig i],[]⟩ := by
   obtain ⟨nz,h⟩ := Bool.and_eq_true_iff.mp ok
   by_cases z : n = 4
   · have full := Region.Compact.fullSelector (i := i) (by rw [hit]; exact of_decide_eq_true nz)
+    have f := free (by simpa [z] using h)
     refine ⟨0,by decide,?_⟩
-    simp only [body,z,allowed,free,full,true_and,↓reduceIte]
+    simp only [body,z,allowed,f,full,true_and,↓reduceIte]
     exact .refl _
   simp only [z,↓reduceIte,sees,Bool.and_eq_true,decide_eq_true_eq] at h
-  obtain ⟨⟨a,v⟩,b,d,⟨f,u⟩,j,_⟩ := h
-  have valid := of_decide_eq_true (Bool.and_eq_true_iff.mp reject).2
-  refine ⟨21,by decide,?_⟩
-  refine Path.first (Proof.Steps.push1 a v) (by simp) ?_
-  refine Path.first (g := 2) (b := ⟨m.pc+3,[i.data.length,n,sig i],[]⟩) ?_ (by simp) ?_
-  · simp only [step,b]
-  refine Path.first (g := 3) (b := ⟨m.pc+4,[flag (i.data.length < n),sig i],[]⟩) ?_ (by simp) ?_
-  · simp only [step,d]
-  refine Path.first (Proof.Steps.push1 f u) (by simp) ?_
-  refine Path.first (Proof.Steps.conditional j valid) (by simp) ?_
-  have accept : flag (i.data.length < n) = 0 ↔ allowed n i := by simp [allowed,free,flag]
-  simp only [accept,body,z,↓reduceIte]
-  exact .refl _
+  obtain ⟨⟨⟨a,v⟩,b,d,_⟩,check⟩ := h
+  have p : Path c i ⟨m.pc,[sig i],[]⟩ 8
+      ⟨m.pc+4,[flag (i.data.length < n),sig i],[]⟩ := by
+    refine Path.first (Proof.Steps.push1 a v) (by simp) ?_
+    refine Path.first (g := 2) (b := ⟨m.pc+3,[i.data.length,n,sig i],[]⟩) ?_ (by simp) ?_
+    · simp only [step,b]
+    refine Path.first (g := 3) (b := ⟨m.pc+4,[flag (i.data.length < n),sig i],[]⟩) ?_ (by simp) (.refl _)
+    simp only [step,d]
+  refine ⟨8+tailFee pay,by cases pay <;> decide,?_⟩
+  have accept : flag (i.data.length < n) = 0 ∧ (pay = false ∨ i.value = 0) ↔ allowed n i := by
+    rw [Proof.flag_zero,Nat.not_lt]
+    exact ⟨fun h => ⟨h.2.elim free id,h.1⟩, fun h => ⟨h.2,.inr h.1⟩⟩
+  have path := p.trans (tailPath check reject (by simp))
+  simp only [accept] at path
+  simp only [body,z,↓reduceIte]
+  exact path
 
 private theorem branch (h : Region.Compact.arm c pc tag dest false = true) :
     Path c i ⟨pc,[x],[]⟩ 22 ⟨if x = tag then dest else pc+10,[x],[]⟩ := by
@@ -67,20 +73,25 @@ variable {α : Type} (entry : α → Bucket.Method) (width : α → Nat) (consum
 
 /-- Only the last comparison can consume the selector. Its entry points
     directly at the body, since the length check is part of the branch. -/
-def dispatch (c : Bytes) (bad : Nat) : Nat → List α → Bool
+def dispatchAt (pay : Bool) (c : Bytes) (bad : Nat) : Nat → List α → Bool
   | _, [] => false
   | p, k::ks =>
     if consume k then
-      ks.isEmpty && fused c p bad (entry k).tag (width k) (entry k).pc
+      ks.isEmpty && fused c p bad (entry k).tag (width k) (entry k).pc pay
     else if ks.isEmpty then
       Region.Compact.finish (fun j => (entry j).tag) (fun j => (entry j).pc) c p bad k
     else decide (0 < (entry k).pc) && Region.Compact.arm c p (entry k).tag ((entry k).pc-1) false &&
-      dispatch c bad (p+10) ks
+      dispatchAt pay c bad (p+10) ks
 
-def landing (i : Input) (bad : Nat) (xs : List Nat) : Option α → Frame
+def dispatch (c : Bytes) (bad pc : Nat) (ks : List α) :=
+  dispatchAt entry width consume false c bad pc ks
+
+variable {pay : Bool}
+
+def landing (pay : Bool) (i : Input) (bad : Nat) (xs : List Nat) : Option α → Frame
   | none => ⟨bad,xs,[]⟩
   | some k =>
-    let pc := if consume k then (entry k).pc else body (entry k).pc (width k)
+    let pc := if consume k then (entry k).pc else body (entry k).pc (width k) pay
     ⟨if allowed (width k) i then pc else bad,if consume k then [] else [sig i],[]⟩
 
 private theorem hitEnd {k : α} {ks : List α} (hit : sig i = (entry k).tag) :
@@ -92,18 +103,18 @@ private theorem skipEnd {k : α} {ks : List α} (hit : sig i ≠ (entry k).tag) 
     lookup (fun k => (entry k).tag) (sig i) ks := by
   simp [lookup,hit]
 
-def Routed (c : Bytes) (i : Input) (pc dest : Nat) (ks : List α) : Prop :=
-    ∃ fee ≤ 22*ks.length+22, ∃ xs : List Nat, xs.length ≤ 1 ∧
+def Routed (pay : Bool) (c : Bytes) (i : Input) (pc dest : Nat) (ks : List α) : Prop :=
+    ∃ fee ≤ 22*ks.length+27, ∃ xs : List Nat, xs.length ≤ 1 ∧
       Path c i ⟨pc,[sig i],[]⟩ fee
-        (landing entry width consume i dest xs (lookup (fun k => (entry k).tag) (sig i) ks))
+        (landing entry width consume pay i dest xs (lookup (fun k => (entry k).tag) (sig i) ks))
 
 private theorem lastFused {k : α} (drop : consume k = true)
-    (h : fused c pc dest (entry k).tag (width k) (entry k).pc = true)
-    (reject : Region.reject c dest = true) (free : i.value = 0) :
-    Routed entry width consume c i pc dest [k] := by
+    (h : fused c pc dest (entry k).tag (width k) (entry k).pc pay = true)
+    (reject : Region.reject c dest = true) (free : pay = false → i.value = 0) :
+    Routed entry width consume pay c i pc dest [k] := by
   have p := fusedPath h reject free
-  refine ⟨if width k = 4 then 19 else 30,?_,[],by simp,?_⟩
-  · split <;> simp
+  refine ⟨fusedFee (width k) pay,?_,[],by simp,?_⟩
+  · simp [fusedFee,tailFee]; split <;> split <;> decide
   by_cases hit : sig i = (entry k).tag
   · rw [hitEnd entry hit]
     simp only [hit, true_and, landing, drop, ↓reduceIte] at p ⊢
@@ -113,10 +124,10 @@ private theorem lastFused {k : α} (drop : consume k = true)
     exact p
 
 private theorem lastCompact {k : α} (drop : ¬ consume k = true)
-    (gateOk : gate c (entry k) (width k) dest = true)
+    (gateOk : gate c (entry k) (width k) dest pay = true)
     (h : Region.Compact.finish (fun j => (entry j).tag) (fun j => (entry j).pc) c pc dest k = true)
-    (reject : Region.reject c dest = true) (free : i.value = 0) :
-    Routed entry width consume c i pc dest [k] := by
+    (reject : Region.reject c dest = true) (free : pay = false → i.value = 0) :
+    Routed entry width consume pay c i pc dest [k] := by
   have p := Region.Compact.terminal (i := i) (x := sig i) (fun j => (entry j).tag)
     (fun j => (entry j).pc) (m := k) (c := c) (pc := pc) (dest := dest) h
   by_cases hit : sig i = (entry k).tag
@@ -132,12 +143,12 @@ private theorem lastCompact {k : α} (drop : ¬ consume k = true)
     exact p
 
 private theorem viaBranch {k : α} {ks : List α} (drop : ¬ consume k = true)
-    (gateOk : gate c (entry k) (width k) dest = true)
+    (gateOk : gate c (entry k) (width k) dest pay = true)
     (pos : 0 < (entry k).pc)
     (arm : Region.Compact.arm c pc (entry k).tag ((entry k).pc-1) false = true)
-    (rest : Routed entry width consume c i (pc+10) dest ks)
-    (reject : Region.reject c dest = true) (free : i.value = 0) :
-    Routed entry width consume c i pc dest (k::ks) := by
+    (rest : Routed entry width consume pay c i (pc+10) dest ks)
+    (reject : Region.reject c dest = true) (free : pay = false → i.value = 0) :
+    Routed entry width consume pay c i pc dest (k::ks) := by
   have p := branch (i := i) (x := sig i) arm
   by_cases hit : sig i = (entry k).tag
   · rw [ite_eq_left hit] at p
@@ -155,14 +166,14 @@ private theorem viaBranch {k : α} {ks : List α} (drop : ¬ consume k = true)
     rw [skipEnd entry hit]
     exact p.trans tail
 
-theorem route (ks : List α) (h : dispatch entry width consume c dest pc ks = true)
-    (gates : ∀ k, (consume k || gate c (entry k) (width k) dest) = true)
-    (reject : Region.reject c dest = true) (free : i.value = 0) :
-    Routed entry width consume c i pc dest ks := by
+theorem route (ks : List α) (h : dispatchAt entry width consume pay c dest pc ks = true)
+    (gates : ∀ k, (consume k || gate c (entry k) (width k) dest pay) = true)
+    (reject : Region.reject c dest = true) (free : pay = false → i.value = 0) :
+    Routed entry width consume pay c i pc dest ks := by
   induction ks generalizing pc with
-  | nil => simp [dispatch] at h
+  | nil => simp [dispatchAt] at h
   | cons k ks ih =>
-    rw [dispatch] at h
+    rw [dispatchAt] at h
     by_cases drop : consume k = true
     · rw [ite_eq_left drop,Bool.and_eq_true] at h
       obtain ⟨last,op⟩ := h
@@ -170,7 +181,7 @@ theorem route (ks : List α) (h : dispatch entry width consume c dest pc ks = tr
       subst ks
       exact lastFused entry width consume drop op reject free
     rw [ite_eq_right drop] at h
-    have gateOk : gate c (entry k) (width k) dest = true := by simpa [drop] using gates k
+    have gateOk : gate c (entry k) (width k) dest pay = true := by simpa [drop] using gates k
     by_cases last : ks = []
     · subst ks
       exact lastCompact entry width consume drop gateOk h reject free
@@ -182,16 +193,16 @@ theorem route (ks : List α) (h : dispatch entry width consume c dest pc ks = tr
 /-- Selector zero cannot reach a handler on a masked entry. This includes
     both possible lengths of the last comparison and all calldata sizes. -/
 theorem missZero (ks : List α)
-    (h : dispatch entry width consume c dest pc ks = true)
+    (h : dispatchAt entry width consume false c dest pc ks = true)
     (nonzero : ∀ k ∈ ks, (entry k).tag ≠ 0)
     (reject : Region.reject c dest = true) :
     ∃ fee ≤ 22*ks.length+8, ∃ xs : List Nat, xs.length ≤ 1 ∧
       Path c i ⟨pc,[0],[]⟩ fee ⟨dest,xs,[]⟩ := by
   induction ks generalizing pc with
-  | nil => simp [dispatch] at h
+  | nil => simp [dispatchAt] at h
   | cons k ks ih =>
     have skip := Ne.symm (nonzero k (by simp))
-    rw [dispatch] at h
+    rw [dispatchAt] at h
     by_cases drop : consume k = true
     · rw [ite_eq_left drop,Bool.and_eq_true] at h
       obtain ⟨last,op⟩ := h
@@ -199,7 +210,7 @@ theorem missZero (ks : List α)
       subst ks
       have p := fusedWith (x := 0) (i := i) op reject
       simp only [skip,false_and,↓reduceIte] at p
-      exact ⟨_,by split <;> simp,[],by simp,p⟩
+      exact ⟨_,by simp [fusedFee,tailFee]; split <;> decide,[],by simp,p⟩
     rw [ite_eq_right drop] at h
     by_cases last : ks = []
     · subst ks
@@ -227,13 +238,15 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   method : α → DSL.Method
   fail : Nat
   mask : Bool := false
-  header : (if mask then Compact.maskEntry c && order.all (fun k => decide ((entry k).tag ≠ 0))
+  pay : Bool := false
+  header : (if pay then Region.header c else if mask then Compact.maskEntry c && order.all (fun k => decide ((entry k).tag ≠ 0))
             else Region.Compact.entry c fail) = true
   consume : α → Bool := fun _ => false
-  checked : Compact.dispatch entry (fun k => size (method k)) consume c fail (if mask then 8 else 9) order = true
+  checked : Compact.dispatchAt entry (fun k => size (method k)) consume pay c fail
+    (if pay then 5 else if mask then 8 else 9) order = true
   bounded : order.length ≤ 8
   reject : Region.reject c fail = true
-  gates : ∀ k, (consume k || Compact.gate c (entry k) (size (method k)) fail) = true
+  gates : ∀ k, (consume k || Compact.gate c (entry k) (size (method k)) fail pay) = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
   selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
   valid : d.valid = true
@@ -241,19 +254,25 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   names : ∀ k, d.method (method k).name = some (method k)
   uints : ∀ k ty, ty ∈ (method k).inputs → ty = .uint
 
-private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : i.value = 0) :
-    ∃ g ≤ 26, Path c i {} g ⟨if r.mask then 8 else 9,[sig i],[]⟩ := by
+private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : r.pay = false → i.value = 0) :
+    ∃ g ≤ 26, Path c i {} g ⟨if r.pay then 5 else if r.mask then 8 else 9,[sig i],[]⟩ := by
   have h := r.header
+  by_cases direct : r.pay = true
+  · rw [ite_eq_left direct] at h ⊢
+    exact ⟨11,by decide,Region.extract h⟩
+  rw [ite_eq_right direct] at h ⊢
+  have free := free (by simpa using direct)
   cases mode : r.mask <;> simp only [mode,Bool.false_eq_true,↓reduceIte] at h ⊢
   · exact ⟨26,by decide,Region.Compact.entered h r.reject free⟩
   · have p := Compact.masked (i := i) (Bool.and_eq_true_iff.mp h).1
     rw [ite_eq_left free] at p
     exact ⟨21,by decide,p⟩
 
-private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (paid : i.value ≠ 0)
-    (e : Storage.Env) (s : Storage.State) : Finished c i e s 300 true [] s := by
+private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (no : r.pay = false)
+    (paid : i.value ≠ 0) (e : Storage.Env) (s : Storage.State) : Finished c i e s 300 true [] s := by
   have h := r.header
   have ok := r.checked
+  simp only [no,Bool.false_eq_true,↓reduceIte] at h ok
   cases mode : r.mask <;> simp only [mode,Bool.false_eq_true,↓reduceIte] at h ok
   · exact ⟨20,20,by decide,by decide,Region.Compact.nonpayable h r.reject paid e s⟩
   obtain ⟨head,nonzero⟩ := Bool.and_eq_true_iff.mp h
@@ -268,10 +287,10 @@ private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (paid
 
 theorem Compact.runtime {α d c l} (r : Compact α d c)
     (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
-      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)))) :
+      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay)) :
     Runtime d l c := by
   intro i e s env good
-  by_cases free : i.value = 0
+  by_cases free : r.pay = false → i.value = 0
   · let tag := fun k => (r.entry k).tag
     obtain ⟨cost,cap,xs,len,path⟩ := Compact.route r.entry (fun k => size (r.method k))
       r.consume r.order r.checked r.gates r.reject free
@@ -318,6 +337,11 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
         intro m mem h
         cases only m mem h
         exact ok h.2.1
-  · exact .inl ⟨fun _ _ h => free h.2.1.1,r.denyPaid free e s⟩
+  · have no : r.pay = false := by
+      cases h : r.pay
+      · rfl
+      · exact (free (by simp [h])).elim
+    have paid : i.value ≠ 0 := fun h => free (fun _ => h)
+    exact .inl ⟨fun _ _ h => paid h.2.1.1,r.denyPaid no paid e s⟩
 
 end FormalEVM.IR.Auto

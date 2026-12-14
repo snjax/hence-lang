@@ -301,16 +301,19 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
             code = code[:-1]
         return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors)
 
-    if router in ("compact", "fused") or (router is None and len(tags) <= 3):
+    if router in ("compact", "fused", "local") or (router is None and len(tags) <= 3):
         try:
-            mode = router or "fused"
+            # Per-arm CALLVALUE OR saves five gas on every selected method
+            # and 3-2*n runtime bytes. Only default to it for a single arm.
+            mode = router or ("local" if len(tags) == 1 else "fused")
             # Prefer nonpayable writes before reads in the comparison chain.
             # Preserve the final arm and index entries by source position.
             last = len(tags) - 1
             order = sorted(range(last), key=lambda k: methods[k]["mutability"] != "nonpayable")
             code, entries, starts = auto_compact.make(
                 tags, [len(m["inputs"]) for m in methods], body, denied=denial,
-                order=order+[last], fused=mode == "fused", masked=mode == "fused")
+                order=order+[last], fused=mode in ("fused", "local"), masked=mode == "fused",
+                local=mode == "local")
             return linked(code, mode, entries, starts)
         except ValueError:
             if router is not None:
