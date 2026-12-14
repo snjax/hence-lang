@@ -20,7 +20,7 @@ namespace Inline
 
 def args (a b : Nat) : Input := ⟨[0,0,0,0] ++ write 32 a ++ write 32 b,0⟩
 
-private theorem read_prefix (n x : Nat) (rest : Bytes) :
+theorem read_prefix (n x : Nat) (rest : Bytes) :
     read n (write n x ++ rest) = read n (write n x) := by
   induction n with
   | zero => rfl

@@ -16,6 +16,16 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Flash.Demo.protectedScenario", "Flash.Demo.Scenario.guarded", "Flash.Isolated.hidden",
+    "Flash.protectedHistory", "Flash.repaymentOnly", "Flash.isolatedSeries",
+    "Flash.Grant.launch", "Flash.Anvil.deployment", "Flash.Anvil.address",
+    "Proof.Cell.Package.funded", "Proof.Cell.Package.smooth", "Proof.Cell.Package.smoothExtremal",
+    "DSL.Examples.Smoother.history", "DSL.Examples.Smoother.sharpness", "DSL.Examples.Smoother.monotone",
+    "DSL.Examples.Smoother.between", "DSL.Examples.Smoother.stationary", "DSL.Examples.Smoother.precise",
+    "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
+    "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
+    "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",
+    "DSL.Examples.CheckedSum.committed",
     "Flash.Demo.scenario", "Flash.Demo.future", "Proof.Cell.Package.strict", "DSL.Cell.meanPrecise", "DSL.Cell.guardedPrecise",
     "DSL.Cell.Mean.History.arguments", "DSL.Cell.Mean.reachable",
     "Proof.Cell.Package.progress", "Proof.Cell.Package.replay", "Proof.Cell.Package.spectrum",
@@ -252,7 +262,7 @@ def replay(tmp, sources):
     seen = set(re.findall(r"^replaying (\S+)$", result.stdout, flags=re.MULTILINE))
     if seen != wanted:
         raise SystemExit(f"Unexpected replay coverage: missing {wanted - seen}, extra {seen - wanted}")
-    print(f"Replayed {len(seen)} local modules", flush=True)
+    return len(seen)
 
 
 def check_imports(sources):
@@ -273,8 +283,9 @@ def check_imports(sources):
 
 
 def cell_suite():
-    for path in sorted((ROOT / "examples/cells").glob("*.fem")):
-        run(sys.executable, "scripts/cell.py", path, "--controls")
+    import check_cells
+    check_cells.suite()
+    run(sys.executable, "bench/report_cell.py", "--offline")
 
 
 def formula_suite(tmp):
@@ -354,11 +365,12 @@ def main():
             formula_suite(tmp)
             run(sys.executable, "bench/report.py", "--offline")
             mutation(tmp)
-            replay(tmp, sources)
+            checked = replay(tmp, sources)
             if bundle:
                 bundle.result()
                 trace.result()
                 cells.result()
+        print(f"Replayed {checked} local modules", flush=True)
 
 
 if __name__ == "__main__":

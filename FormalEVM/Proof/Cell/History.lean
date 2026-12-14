@@ -1,4 +1,4 @@
-import FormalEVM.Proof.Cell.Certified
+import FormalEVM.Proof.Cell.Installed
 import FormalEVM.DSL.Cell.Mean
 
 namespace FormalEVM.Proof.Cell
@@ -256,21 +256,7 @@ theorem Package.lifetime {creator account value budget used : Nat}
       used = paid + EVM.Deployment.accessFee access ∧
       c.initializes creator [] {result := .success 0} DSL.empty ∧
       Rounded c (22113+prices.updateCost+fee) d updateName s calls rs final := by
-  rw [cert.deployment.receipt] at created
-  split at created
-  next zero =>
-    unfold EVM.Deployment.install at created
-    split at created
-    · cases created
-    split at created
-    · cases created
-    cases created
-    exact ⟨zero,rfl,rfl,rfl,
-      (cert.deployment.initSpec creator (decide_eq_true sender) _ _).mpr ⟨rfl,rfl⟩,
-      cert.history shape divisor addr (by change 0 < modulus; decide) run⟩
-  · unfold EVM.Deployment.reject at created
-    split at created
-    · cases created
-    split at created <;> cases created
+  obtain ⟨zero,rfl,rfl,rfl,initialized,rep⟩ := cert.installed sender created
+  exact ⟨zero,rfl,rfl,rfl,initialized,cert.history shape divisor addr (rep slot).2 run⟩
 
 end FormalEVM.Proof.Cell

@@ -32,7 +32,7 @@ def obligation(source, init, runtime, fragment, meter):
     return f"""import FormalEVM.DSL.Syntax
 import FormalEVM.DSL.Json
 import FormalEVM.Proof.Deployment
-import FormalEVM.Proof.Library
+import FormalEVM.Proof.Substitution
 
 namespace FormalEVM.Request
 open scoped FormalEVM.DSL.Syntax
@@ -47,7 +47,9 @@ def Delivery : Prop :=
       {meter['creationFrame']} {meter['successFrame']} {meter['revertFrame']} method ∧
     Proof.Deployment.Price {name} {list(init)} {list(runtime)}
       {meter['creationIntrinsic']} {meter['deployment']} ∧
-    Proof.Inline method {list(fragment)} {meter['inlineGas']} {meter['inlinePeak']}
+    Proof.Inline method {list(fragment)} {meter['inlineGas']} {meter['inlinePeak']} ∧
+    Proof.Substitution {name} name {meter['selector']} {list(runtime)} {list(fragment)}
+      {meter['successFrame']} {meter['revertFrame']} {meter['inlineGas']} {meter['inlinePeak']}
 
 #eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
 
@@ -57,7 +59,9 @@ import Certificate
 
 theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
   ⟨_,_, FormalEVM.Certificates.{name}.certified, FormalEVM.Certificates.{name}.deployment,
-    FormalEVM.Certificates.{name}.inlined⟩
+    FormalEVM.Certificates.{name}.inlined,
+    FormalEVM.Proof.Binary.substitute FormalEVM.Certificates.{name}.certified
+      FormalEVM.Certificates.{name}.inlined⟩
 
 #print axioms FormalEVM.Request.delivered
 """
