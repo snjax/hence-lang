@@ -47,8 +47,8 @@
     "total": 2632674
   },
   "pool": {
-    "runtime": 10264,
-    "deployment": 2495285,
+    "runtime": 10277,
+    "deployment": 2498090,
     "tokens": [
       758571,
       758595,
@@ -57,15 +57,15 @@
     ],
     "calls": {
       "initial_add": 279384,
-      "get_dy": 46695,
+      "get_dy": 46739,
       "get_dy_underlying": 44761,
       "exchange_0_1": 96975,
       "exchange_1_0": 98339,
       "exchange_2_0": 100430,
-      "get_dy_skewed": 47708,
+      "get_dy_skewed": 47752,
       "slippage_revert": 72700,
-      "same_index_revert": 40414,
-      "overflow_revert": 43535,
+      "same_index_revert": 22270,
+      "overflow_revert": 23110,
       "get_virtual_price": 46085,
       "calc_token_amount": 49864,
       "add_one": 107442,
@@ -91,12 +91,12 @@
       "queue_owner_again": 49883,
       "apply_owner": 29988
     },
-    "total": 2311694,
-    "runtimeSha256": "1384e48c3d55ba63f879b6d80ebaeb2991d5d0c99598868609b64e54b5cc6546"
+    "total": 2273213,
+    "runtimeSha256": "26954b0a92015cfbf581d67502155468671abae2cfc287d68b28b1ea8f3dd89d"
   },
   "linked": {
-    "runtime": 10264,
-    "deployment": 2495285,
+    "runtime": 10277,
+    "deployment": 2498090,
     "tokens": [
       427058,
       427034,
@@ -105,15 +105,15 @@
     ],
     "calls": {
       "initial_add": 276419,
-      "get_dy": 46695,
+      "get_dy": 46739,
       "get_dy_underlying": 44761,
       "exchange_0_1": 96114,
       "exchange_1_0": 97478,
       "exchange_2_0": 98607,
-      "get_dy_skewed": 47708,
+      "get_dy_skewed": 47752,
       "slippage_revert": 72218,
-      "same_index_revert": 40414,
-      "overflow_revert": 43535,
+      "same_index_revert": 22270,
+      "overflow_revert": 23110,
       "get_virtual_price": 45958,
       "calc_token_amount": 49737,
       "add_one": 106403,
@@ -139,7 +139,7 @@
       "queue_owner_again": 49883,
       "apply_owner": 29988
     },
-    "total": 2294793,
-    "runtimeSha256": "1384e48c3d55ba63f879b6d80ebaeb2991d5d0c99598868609b64e54b5cc6546"
+    "total": 2256312,
+    "runtimeSha256": "26954b0a92015cfbf581d67502155468671abae2cfc287d68b28b1ea8f3dd89d"
   }
 }
