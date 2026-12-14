@@ -249,4 +249,91 @@ theorem migrate {creator s} (reach : Reachable creator s) (v1 : s version = 1) :
     apply (upgrade_exact valid (by simp [request, Ty.fits, other.isLt]) _ _ _).mpr
     simp [request, plan, who, neq]
 
+
+/- An executable layout. Version and admin occupy 0 and 1. For each
+   address the limit and the reserved counter occupy adjacent words. -/
+inductive Cell where
+  | tag | administrator | ceiling (a : Address) | spent (a : Address)
+  deriving DecidableEq
+
+def Cell.key : Cell → Key
+  | .tag => version
+  | .administrator => admin
+  | .ceiling a => limit a.val
+  | .spent a => used a.val
+
+def slot : Cell → Word
+  | .tag => 0
+  | .administrator => 1
+  | .ceiling a => ⟨2 + 2 * a.val, by have := a.isLt; omega⟩
+  | .spent a => ⟨3 + 2 * a.val, by have := a.isLt; omega⟩
+
+def locate (k : Word) : Option Cell :=
+  if k.val = 0 then some .tag
+  else if k.val = 1 then some .administrator
+  else
+    let i := (k.val - 2) / 2
+    if h : i < 2^160 then
+      if k.val % 2 = 0 then some (.ceiling ⟨i,h⟩) else some (.spent ⟨i,h⟩)
+    else none
+
+theorem inverse (k : Cell) : locate (slot k) = some k := by
+  cases k with
+  | tag | administrator => rfl
+  | ceiling a =>
+    have bound := a.isLt
+    have parity : (2 + 2 * a.val) % 2 = 0 := by omega
+    have pos : 2 + 2 * a.val ≠ 1 := by omega
+    simp [locate, slot, parity, pos, bound]
+  | spent a =>
+    have bound := a.isLt
+    have idx : (3 + 2 * a.val - 2) / 2 = a.val := by omega
+    have pos : 3 + 2 * a.val ≠ 1 := by omega
+    simp [locate, slot, idx, pos, bound]
+
+def layout : Layout Cell := ⟨slot, fun {i j} e =>
+  Option.some.inj ((inverse i).symm.trans ((congrArg locate e).trans (inverse j)))⟩
+
+def encode (s : State) : Store := fun w =>
+  match locate w with
+  | some k => Fin.ofNat _ (s k.key)
+  | none => 0
+
+def Rep (w : Store) (s : State) := layout.Stores w (fun k => s k.key)
+
+theorem bound {s} (valid : protocol.invariant s) (k : Cell) : s k.key < 2^256 := by
+  simp [protocol, DSL.Examples.Quota, Contract.invariant, Invariant.holdsAt,
+    Expr.eval, Ty.fits] at valid
+  obtain ⟨adminOk, limits, spent, _, tag⟩ := valid
+  cases k with
+  | tag | administrator => simp [Cell.key, version, admin]; omega
+  | ceiling a | spent a =>
+    have low := spent _ a.isLt
+    have high := limits _ a.isLt
+    simp [Cell.key, limit, used]
+    omega
+
+theorem represents {s} (valid : protocol.invariant s) : Rep (encode s) s := by
+  intro k
+  change (encode s (slot k)).val = s k.key
+  simp [encode, inverse, Nat.mod_eq_of_lt (bound valid k)]
+
+/-- Installed V1 storage changes at precisely the version slot. Every
+    reachable state has a representation, and every representation works. -/
+theorem switchStorage {creator s w} (reach : Reachable creator s) (v1 : s version = 1)
+    (rep : Rep w s) :
+    let after := layout.write w .tag 2
+    Rep after (switched s) ∧ Carry s (switched s) ∧
+    protocol.invariant (switched s) ∧
+    (∀ k, k ≠ 0 → after k = w k) ∧
+    (∀ a, after (slot (.spent a)) = 0) := by
+  obtain ⟨_, carry, _, valid, _⟩ := migrate reach v1
+  refine ⟨?_, carry, valid, fun k h => layout.frame w .tag 2 h, ?_⟩
+  · intro k
+    have changed := layout.update rep .tag 2 k
+    cases k <;> exact changed
+  · intro a
+    exact layout.reserved rep (i := .tag) (j := .spent a) (by simp) 2
+      ((history reach).2.2 v1 _)
+
 end FormalEVM.World.Examples.Quota
