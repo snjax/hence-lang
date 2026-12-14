@@ -1,6 +1,6 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints
-from auto_ast import formula, initial, preconditions, rules
+from auto_ast import Split, formula, initial, paths, preconditions, rules
 import auto_parameter
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
@@ -231,7 +231,6 @@ def guard_cases(guards, slots):
 
 
 def execution(j, m, image, proofs, contract, error_tags):
-    hints = Hints(contract, m, image.slots, argument)
     facts = []
     pc = image.starts[j]
     stack = []
@@ -269,15 +268,31 @@ def execution(j, m, image, proofs, contract, error_tags):
             yield f"  have a{n} : {load(n)} < 2^{WIDTH[ty]} := ranges{'.2'*prev}.1"
             prev += 1
         yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
-    guards = preconditions(list(rules(m["body"])))
-    reasons = (r for _, r in guards.values() if r is not None)
-    hints.errors = bool(contract["errors"])
-    tags = {d["name"]: tag for d, tag in zip(contract["errors"], error_tags, strict=True)}
-    hints.typed = {tags[r.name]: r for _, r in guards.values() if r is not None}
-    hints.cases = guard_cases(guards, image.slots)
-    decls = {d["name"]: d for d in contract["events"]}
-    hints.events = [decls[e.name] for op, e, _ in rules(m["body"]) if op == "emit"]
-    yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", reasons)
+    tree = paths(m, lambda leaf: leaf)
+
+    def segment(node, facts, pc, stack, st, path):
+        if isinstance(node, Split):
+            # Hints from a require in one arm are unavailable before its test.
+            base = dict(m, body=[])
+            hints = Hints(contract, base, image.slots, argument)
+            hints.events = []
+            def descend(taken, *args):
+                return segment(node.on if taken else node.off, *args)
+            yield from walk(j, base, image, proofs, hints, facts, pc, stack, st, path,
+                            split=descend)
+            return
+        hints = Hints(contract, node, image.slots, argument)
+        guards = preconditions(list(rules(node["body"])))
+        reasons = (r for _, r in guards.values() if r is not None)
+        hints.errors = bool(contract["errors"])
+        tags = {d["name"]: tag for d, tag in zip(contract["errors"], error_tags, strict=True)}
+        hints.typed = {tags[r.name]: r for _, r in guards.values() if r is not None}
+        hints.cases = guard_cases(guards, image.slots)
+        decls = {d["name"]: d for d in contract["events"]}
+        hints.events = [decls[e.name] for op, e, _ in rules(node["body"]) if op == "emit"]
+        yield from walk(j, node, image, proofs, hints, facts, pc, stack, st, path, reasons)
+
+    yield from segment(tree, facts, pc, stack, "s", "start")
 
 
 def starts_pair(code, pc):
@@ -301,7 +316,7 @@ def starts_pair(code, pc):
 
 
 def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *,
-         failure=None, via=None, pending=None):
+         failure=None, via=None, pending=None, split=None):
     """Replay one forward segment. Only a taken guard enters a payload block."""
     math, static, joined = None, False, None
     code = image.runtime
@@ -429,6 +444,18 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
             facts.append((f"g{pc}", condition + " ≠ 0"))
+            if split is not None:
+                if not dest.isdigit() or not nxt < int(dest) < len(code) or code[int(dest)] != 0x5b:
+                    raise ValueError("expected a forward conditional jump to JUMPDEST")
+                at = int(dest) + 1
+                yield f"    have d{pc} := tick q 1 {at} {seq(stack)} (by rfl) (by simp)"
+                side = list(split(True, facts[:], at, stack[:], st, f"d{pc}"))
+                for part in side:
+                    line = part.emit(proofs) if isinstance(part, Arithmetic) else part
+                    yield "\n".join("  "+s for s in line.splitlines())
+                facts[-1] = (f"g{pc}", condition + " = 0")
+                yield from split(False, facts, nxt, stack, st, hyp)
+                return
             # Empty branches, including inferred checks before a require,
             # have no error payload. Only a relocated handler consumes one.
             why = next(reasons, None) if dest != str(image.reject) else None
@@ -479,7 +506,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             cost = None
         elif op == 0:
             yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
-            yield from finish(j, m, image, proofs, facts, hints, "write", st, "0", "  ")
+            yield from finish(j, m, image, proofs, facts, hints, "write" if static else "view", st, "0", "  ")
             return
         elif op == 0x52:
             rule = "answerSized" if code[pc+1:pc+2] == b"\x59" else "answer"
@@ -613,6 +640,9 @@ def discharge(j, kind, indent, hints, slots):
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+    if kind in ("empty", "typed", "static"):
+        # An exit can be dead by the entry invariant and the path alone.
+        yield indent + "all_goals try (exfalso; omega)"
     if kind in ("empty", "typed"):
         for n, pred in enumerate(hints.cases):
             yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"

@@ -1,4 +1,4 @@
-"""Untrusted scheduler for straight-line scalar transitions from the Lean parser.
+"""Untrusted scheduler for conditional scalar transitions from the Lean parser.
 
 Guards with reasons leave through separate error encoders. Empty guards
 and checked debits use shared exits. After the guards, independent updates
@@ -6,7 +6,7 @@ may be stored once their old values are dead. The validator proves all word
 bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
-from scripts.auto_ast import Image, expr, initial, obligations, preconditions, rules
+from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
 from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards
 from backend.generate import OPS, push
 
@@ -56,10 +56,11 @@ def project(spec, invariants, pinned):
     choices = set()
     for m in spec["methods"]:
         writes = set()
-        for op, key, _ in rules(m["body"]):
+        guarded = any(r["guards"] for r in m["body"])
+        for op, key, _ in rules(unconditional(m["body"])):
             if op not in ("require", "emit") and key is not None:
                 writes.add(key)
-                (choices if op == "unknown" else fixed).add(key)
+                (choices if op == "unknown" and not guarded else fixed).add(key)
         if writes:
             groups.append(writes)
     return auto_affine.project(invariants, fixed, groups, choices)
@@ -163,25 +164,7 @@ def conditions(m, invariants, skip=None):
     return normal, list(sensitive), writes
 
 
-def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True, early_exits=False):
-    """Produce an initial candidate. Unproved domain conditions fail the build."""
-    words = {"uint", "address", "bool"}
-    if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
-        raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
-    reasons, implicit, assignments = conditions(m, invariants) if needed is None else needed
-    checks, writes = list(reasons), assignments.copy()
-    emissions = []
-    for op, name, _ in rules(m["body"]):
-        if op == "emit":
-            mask, tag = events[name.name]
-            if len(mask) != len(name.args) or sum(mask) > 3:
-                raise ValueError("invalid event fields")
-            emissions.append((mask, tag, name.args))
-    if any(x is None and name not in derived for name, x in writes.items()):
-        writes.update(auto_affine.solve(writes, invariants))
-    for name in derived:
-        writes.pop(name, None)
+def expressions(slots, derived):
     code, stack = bytearray(), []
 
     def emit(*items):
@@ -216,6 +199,30 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 emit("ISZERO")
             del stack[:2]
         stack.insert(0, x)
+
+    return code, stack, emit, compute
+
+
+def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
+             failures=None, events=None, fast_guards=True, early_exits=False):
+    """Produce an initial candidate. Unproved domain conditions fail the build."""
+    words = {"uint", "address", "bool"}
+    if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
+        raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
+    reasons, implicit, assignments = conditions(m, invariants) if needed is None else needed
+    checks, writes = list(reasons), assignments.copy()
+    emissions = []
+    for op, name, _ in rules(m["body"]):
+        if op == "emit":
+            mask, tag = events[name.name]
+            if len(mask) != len(name.args) or sum(mask) > 3:
+                raise ValueError("invalid event fields")
+            emissions.append((mask, tag, name.args))
+    if any(x is None and name not in derived for name, x in writes.items()):
+        writes.update(auto_affine.solve(writes, invariants))
+    for name in derived:
+        writes.pop(name, None)
+    code, stack, emit, compute = expressions(slots, derived)
 
     # Implicit debit checks occur after the static-write check in the DSL.
     # On static calls, failure must be exceptional even if underfunded.
@@ -364,7 +371,7 @@ def link_errors(image, handlers, tags, *, fast_guards=True):
     if fast_guards:
         for failures in handlers:
             for _, edge, why in failures:
-                if all(arg[0] == "arg" for arg in why.args):
+                if why is not None and all(arg[0] == "arg" for arg in why.args):
                     encoders.setdefault(why, set()).add(edge)
     common, shared = {}, {}
     for why, paths in encoders.items():
@@ -381,6 +388,15 @@ def link_errors(image, handlers, tags, *, fast_guards=True):
                 common[why] = loader
     for pc, failures in zip(image.starts, handlers):
         for position, prologue, why in failures:
+            offset = pc + position
+            size = code[offset-1] - 0x5f
+            assert size in (1, 2)
+            if why is None:
+                # Forward conditional within the same method.
+                target = pc + prologue
+                assert offset < target and code[target] == 0x5b
+                code[offset:offset+size] = target.to_bytes(size, "big")
+                continue
             if why in shared:
                 prefix = shared[why]
                 pad = prefix + b"\x5b" + trailer(why)
@@ -391,9 +407,6 @@ def link_errors(image, handlers, tags, *, fast_guards=True):
             if pad not in positions:
                 positions[pad] = len(code)
                 code.extend(pad)
-            offset = pc + position
-            size = code[offset-1] - 0x5f
-            assert size in (1, 2)
             code[offset:offset+size] = (positions[pad] + delta).to_bytes(size, "big")
     image.runtime = bytes(code)
     return image
@@ -446,16 +459,19 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     skip = None
     if smt is not None:
         skip = auto_guards.redundant(smt, invariants)
-    tests = [conditions(m, invariants, skip) for m in spec["methods"]]
     # On overdraw, a static call must still fail exceptionally. Check for
     # a warm slot whose old value is already at the top of every incoming
     # stack. Otherwise emit a zero-length LOG0. Neither change can survive
     # the following REVERT. The replay proves warmth and equality on each edge.
     heads = set()
-    for m, needed in zip(spec["methods"], tests):
+    def plan(m):
+        needed = conditions(m, invariants, skip)
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
                      fast_guards=fast_guards, early_exits=early_exits)
+        return m, needed
+
+    tests = [paths(m, plan) for m in spec["methods"]]
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
@@ -472,14 +488,40 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             if ty in ("address", "bool"):
                 width = 160 if ty == "address" else 1
                 screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
-        failures = []
-        code = schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
-                        failures=failures, events=events, fast_guards=fast_guards,
-                        early_exits=early_exits)
-        if narrow and failures:
-            code, failures = narrow_guards(code, failures)
-        handlers[k] = [(len(screen) + pc, edge, reason) for pc, edge, reason in failures]
-        return bytes(screen) + code
+        code, edges = screen, []
+
+        def assemble(tree):
+            if isinstance(tree, Split):
+                buf, _, emit, compute = expressions(slots, derived)
+                unary = auto_guards.short_guard(tree.test, methods[k]["inputs"]) if fast_guards else None
+                if unary:
+                    compute(unary[0])
+                    if not unary[1]:
+                        emit("ISZERO")
+                else:
+                    compute(tree.test)
+                code.extend(buf)
+                code.append(0x60 if narrow else 0x61)
+                pos = len(code)
+                code.extend(b"\x00\x57" if narrow else b"\x00\x00\x57")
+                assemble(tree.off)
+                edges.append((pos, len(code), None))
+                code.append(0x5b)
+                assemble(tree.on)
+                return
+            method, needed = tree
+            failures = []
+            block = schedule(method, slots, denied, invariants, reject, derived, needed,
+                             failures=failures, events=events, fast_guards=fast_guards,
+                             early_exits=early_exits)
+            if narrow and failures:
+                block, failures = narrow_guards(block, failures)
+            edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)
+            code.extend(block)
+
+        assemble(tests[k])
+        handlers[k] = edges
+        return bytes(code)
 
     def linked(code, mode, entries, starts):
         # Legacy EVM code fetches STOP at end of code. Drop only the final
@@ -514,7 +556,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                     local=mode == "local", grouped=mode == "grouped",
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
                 return linked(code, mode, entries, starts)
-            if fast_guards and errors:
+            if fast_guards and (errors or any(isinstance(t, Split) for t in tests)):
                 try:
                     return compact_image(True)
                 except OverflowError:

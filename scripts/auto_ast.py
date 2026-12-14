@@ -35,10 +35,66 @@ class Notice:
         return cls(obj["name"], tuple(obj["inputs"]), tuple(map(expr, obj["args"])))
 
 
+def unconditional(body):
+    """Remove prefixes only for structural traversals that visit every clause."""
+    return [dict(r, guards=[]) for r in body]
+
+
+def opposite(test):
+    op, x, y = test
+    if op in ("eq", "ne"):
+        return ("ne" if op == "eq" else "eq", x, y)
+    return ("lt" if op == "le" else "le", y, x)
+
+
+@dataclass(frozen=True)
+class Split:
+    test: tuple
+    off: object
+    on: object
+
+
+def paths(method, leaf, *, limit=128):
+    """Finite case split of entry predicates, preserving clause order.
+
+    Prefixes are read at entry, never against a partially updated store.
+    Only total comparisons can move ahead of an earlier failing clause.
+    A split also fixes later occurrences under other prefixes. Bound
+    expansion *during* traversal so independent tests cannot exhaust RAM.
+    """
+    def visit(body, known):
+        nonlocal limit
+        test, active = None, []
+        for r in body:
+            for g in r["guards"]:
+                t = expr(g)
+                if t not in known:
+                    if test is None:
+                        test = t
+                    active.append(r)
+                    break
+                if not known[t]:
+                    break
+            else:
+                active.append(r)
+        if test is None:
+            limit -= 1
+            if limit < 0:
+                raise ValueError("too many independent conditional paths")
+            return leaf(dict(method, body=unconditional(active)))
+        if test[0] not in ("eq", "ne", "lt", "le") or any(obligations(test)):
+            raise ValueError("expected a total comparison as branch condition")
+        def recurse(value):
+            return visit(active, {**known, test: value, opposite(test): not value})
+        return Split(test, recurse(False), recurse(True))
+
+    return visit(method["body"], {})
+
+
 def rules(body):
     for rule in body:
         if rule["guards"]:
-            raise ValueError("conditional clauses not supported")
+            raise ValueError("expected a single path without unresolved conditions")
         op, d = node(rule["clause"])
         if op == "write":
             kind, name = expr(d["target"])

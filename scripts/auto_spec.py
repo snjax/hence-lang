@@ -2,7 +2,7 @@
 import json
 import re
 
-from auto_ast import expr, node, rules
+from auto_ast import expr, node, rules, unconditional
 
 
 def quote(s):
@@ -46,7 +46,7 @@ def notice(n):
 
 
 def clauses(rs):
-    def rule(op, name, x):
+    def rule(guards, op, name, x):
         if op == "unknown":
             t = f".write (.scalar {quote(name)}) .unknown"
         elif op == "emit":
@@ -58,8 +58,8 @@ def clauses(rs):
             t = f".require {term(x)} {reason}"
         else:
             t = f".write (.scalar {quote(name)}) (.{op} {term(x)})"
-        return "⟨[], " + t + "⟩"
-    return seq(rule(*r) for r in rules(rs))
+        return "⟨" + seq(term(expr(g)) for g in guards) + ", " + t + "⟩"
+    return seq(rule(row["guards"], *r) for row, r in zip(rs, rules(unconditional(rs)), strict=True))
 
 
 def model(d, constructor=None):
