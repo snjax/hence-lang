@@ -9,22 +9,7 @@ def Vacant (l : Layout) (s : Storage.State) := ∀ k, k ∉ occupied l → s.cur
 def Ready (d : DSL.Contract) (l : Layout) (s : Storage.State) := Good d l s ∧ Vacant l s
 
 variable {d d' : DSL.Contract} {l l' : Layout} {s t : Storage.State} {raw : List Nat}
-  {init rt : Bytes} {xs : Assignments}
-
-private theorem emptyAfter (keys : ∀ p ∈ xs, slot l p.1 ∈ occupied l)
-    (zero : Vacant l s) : Vacant l (applyAll (slot l) xs s) := by
-  induction xs generalizing s with
-  | nil => exact zero
-  | cons x xs ih =>
-    obtain ⟨name,amount⟩ := x
-    have tail := fun p h => keys p (List.mem_cons_of_mem (name,amount) h)
-    rw [applyAll]
-    split
-    · exact ih tail zero
-    apply ih tail
-    intro k unused
-    have neq : k ≠ slot l name := fun h => unused (h.symm ▸ keys (name,amount) (by simp))
-    simp [Storage.State.store,neq,zero k unused]
+  {init rt : Bytes} {xs : Genesis}
 
 theorem Verified.fresh (v : Verified raw d l xs init rt) {sender addr value gas access c paid}
     (caller : sender < 2^160)
@@ -33,14 +18,15 @@ theorem Verified.fresh (v : Verified raw d l xs init rt) {sender addr value gas 
   obtain ⟨_,eq,_,good,_⟩ := v.installed caller h
   refine ⟨eq,good,?_⟩
   rw [v.creation] at h
-  dsimp only [Flexible.receipt,Deployment.install,Deployment.reject] at h
+  dsimp only [Genesis.receipt,Deployment.install,Deployment.reject] at h
   split at h
   · split at h
     · contradiction
     split at h
     · contradiction
     cases h
-    exact emptyAfter v.inBounds (fun _ _ => rfl)
+    intro key outside
+    exact Genesis.untouched fun x hx h => outside (h.symm ▸ v.inBounds x hx)
   · split at h <;> first | contradiction | split at h <;> contradiction
 
 /-- Every call, including failed dispatch and out of gas, preserves the

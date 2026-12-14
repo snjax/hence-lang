@@ -592,24 +592,25 @@ theorem runtime : Runtime spec layout code := by
     yield ""
     if init is not None:
         pairs = initial(data["ast"]["contract"])
-        assignments = seq(f"({quote(k)}, {v})" for k, v in pairs)
-        updates = seq(f".assign (.scalar {quote(k)}) {v}" for k, v in pairs)
+        fixed = seq(f"({quote(k)}, {v})" for k, v in pairs if v is not None)
+        callers = seq(quote(k) for k, v in pairs if v is None)
+        updates = seq(f".assign (.scalar {quote(k)}) {v if v is not None else 'sender'}" for k, v in pairs)
         yield f"""def creation : Bytes := {seq(init)}
-def assignments : Proof.Inventory.Boot.Assignments := {assignments}
+def assignments : Genesis := ⟨{callers}, {fixed}⟩
 
 theorem verified : Verified source spec layout assignments creation code := by
-  refine ⟨parsed, deploy (by decide +kernel) (by decide +kernel), ?_, runtime, by decide +kernel⟩
+  refine ⟨parsed, Genesis.run (by decide +kernel) (by decide +kernel), ?_, runtime, by decide +kernel⟩
   intro sender addr access valid
   dsimp only
   have good : Good spec layout
-      (Proof.Inventory.Boot.applyAll (slot layout) assignments (Deployment.initial addr access)) := by
+      (Genesis.apply (slot layout) assignments sender (Deployment.initial addr access)) := by
     constructor
-    · simp [Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
+    · simp [Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
         Deployment.initial, Storage.State.touch, slot, layout, List.lookup, modulus]
-      all_goals intro k _ <;> repeat' first | split | decide
-    · simp [Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant, Ty.fits,
+      all_goals intro k _ <;> repeat' first | split | decide | omega
+    · simp [Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant, Ty.fits,
         Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
-        Storage.State.touch, Deployment.initial, bind, Option.bind, pure]
+        Storage.State.touch, Deployment.initial, bind, Option.bind, pure, valid] <;> omega
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
     ?_,rfl,?_,good.2⟩,good⟩
   · rfl
@@ -617,7 +618,7 @@ theorem verified : Verified source spec layout assignments creation code := by
     · simp [layout, Update.target]
     · intros; rfl
     · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,
-        Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
+        Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
         Storage.State.touch]
 
 #print axioms verified"""

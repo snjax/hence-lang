@@ -1,0 +1,16 @@
+contract Owner {
+  state admin: address
+  event Reassigned(indexed address, indexed address)
+  error Unauthorized(address)
+
+  constructor() { admin = msg.sender }
+
+  external view owner() = admin
+
+  external nominate(next: address) {
+    require msg.sender == admin else Unauthorized(msg.sender)
+    require next != zero
+    admin = next
+    emit Reassigned(admin, next)
+  }
+}

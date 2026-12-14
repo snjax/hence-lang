@@ -63,10 +63,18 @@ def rules(body):
 def initial(d):
     values = {}
     for op, name, x in rules(d["creation"]):
-        if op != "assign" or x[0] not in ("lit", "addr") or name in values:
-            raise ValueError("expected one literal per initializer")
+        if op != "assign" or x[0] not in ("lit", "addr", "sender") or name in values:
+            raise ValueError("expected one literal or msg.sender per initializer")
         values[name] = x[1]
     return list(values.items())
+
+
+def initial_plan(contract, slots):
+    # Constructor expressions cannot reference other stores. Group the
+    # dynamic writes so the literal suffix can use the inventory checker.
+    pairs = initial(contract)
+    return dict(slots=list(slots), callers=[k for k, n in pairs if n is None],
+                initial=[(k, n) for k, n in pairs if n is not None])
 
 
 @dataclass

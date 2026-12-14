@@ -21,7 +21,8 @@ def exercise(base):
     before = compile_source(base / "before", b"""
 contract Original {
   state admin: address
-  external become() { admin = msg.sender }
+  constructor() { admin = msg.sender }
+  external view current() = admin
 }
 """)
     for label, fields, expected in (
