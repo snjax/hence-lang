@@ -189,7 +189,7 @@ theorem Schedule.short_iff (h : Schedule j f held Q obs prog pay) :
 theorem PricedReceipt.exception (h : PricedReceipt j f held Q prog)
     (actual : run j f = some o) (ex : o.exit = .exception) :
     (held = true ∧ f.readOnly = true) ∨ Short j f held (fun n => run j {f with gas := n}) f.gas := by
-  rcases h.tariff with ⟨lock,ro,_⟩ | schedule
+  rcases h.tariff with ⟨lock,ro,_⟩ | ⟨_,schedule⟩
   · exact .inl ⟨lock,ro⟩
   · exact .inr (schedule.short actual ex)
 

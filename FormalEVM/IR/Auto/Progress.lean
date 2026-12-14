@@ -20,6 +20,13 @@ def eligible (gs : List (Group σ)) (idx : Nat) (static : Bool) :=
     gs.all (fun g => !g.indices.contains idx ||
       (!g.mode.calls && (!g.mode.localWrite || !static)))
 
+/-- The child calls of this method all use the checked STATICCALL convention.
+    The parent method may itself be a write. -/
+def remoteEligible (gs : List (Group σ)) (idx : Nat) :=
+  gs.any (fun g => g.indices.contains idx) &&
+    gs.all (fun g => !g.indices.contains idx ||
+      match g.mode with | .remote _ => true | _ => false)
+
 private theorem lookup {α β γ : Type} {xs : List α} {x : α} {ids : List Nat}
     {f : α → β} {tag : β → γ} (hin : ((xs.map f).map tag).Nodup)
     (row : xs[idx]? = some x) (member : x ∈ pick xs ids) : idx ∈ ids := by
@@ -38,6 +45,79 @@ theorem Complete.eligibleGroup (ok : Complete c p encode events ds gs)
   simp only [eligible,Bool.and_eq_true,List.all_eq_true] at policy
   have each := policy.2 g group
   simpa [kin] using each
+
+theorem Complete.remoteGroup (ok : Complete c p encode events ds gs)
+    (row : ds[idx]? = some d) (policy : remoteEligible gs idx = true)
+    (group : g ∈ gs) (member : d ∈ pick ds g.indices) :
+    ∃ inv, g.mode = .remote inv := by
+  obtain ⟨_,router⟩ := ok.routed
+  have kin := lookup router.distinct row member
+  simp only [remoteEligible,Bool.and_eq_true,List.all_eq_true] at policy
+  have each := policy.2 g group
+  cases h : g.mode <;> simp [h,kin] at each ⊢
+
+/-- This can be used before executing the selected method. The certificate
+    includes budgets at which an unsupported child makes execution partial. -/
+theorem Complete.remoteReceipt (ok : Complete c p encode events ds gs)
+    (supply : Supplied ready encode gs) (image : j.ledger.code f.codeAt = c)
+    (native : World.Calls.precompile f.codeAt = false) (direct : f.codeAt = f.owner)
+    (initial : ready a (project j f.owner)) (free : ¬Gate.locked j f.owner)
+    (row : ds[idx]? = some d) (hit : Hit f d) (allow : Allows f d)
+    (policy : remoteEligible gs idx = true) :
+    Remote.PricedReceipt j f (!d.header.view)
+      (Remote.Agrees encode d.header (project j f.owner)) (Remote.program d a j f) := by
+  obtain ⟨g,group,member,checked⟩ :=
+    ok.checked supply image native direct initial free (List.mem_of_getElem? row) hit allow
+  obtain ⟨_,mode⟩ := ok.remoteGroup row policy group member
+  rw [mode] at checked
+  exact checked
+
+theorem StrictStep.selected (h : StrictStep p ds gs encode j a f o b)
+    (ok : Complete c p encode events ds gs)
+    (free : ¬Gate.locked j f.owner) (mem : d ∈ ds) (hit : Hit f d) (allow : Allows f d) :
+    ∃ g ∈ gs, d ∈ pick ds g.indices ∧ Checked encode d a j f g.mode := by
+  cases h.classified with
+  | busy => contradiction
+  | unknown _ miss _ => exact False.elim (miss d mem hit)
+  | malformed _ other sig bad _ =>
+    cases ok.unique mem other (hit.symm.trans sig)
+    contradiction
+  | @selected _ _ other sig _ g group member checked =>
+    cases ok.unique mem other (hit.symm.trans sig)
+    exact ⟨g,group,member,checked⟩
+
+/-- Extract a schedule for all budgets from one step of a history.
+    Its child executions are indexed by the gas actually forwarded. -/
+theorem StrictStep.remoteReceipt (h : StrictStep p ds gs encode j a f o b)
+    (ok : Complete c p encode events ds gs)
+    (free : ¬Gate.locked j f.owner) (row : ds[idx]? = some d)
+    (hit : Hit f d) (allow : Allows f d) (policy : remoteEligible gs idx = true) :
+    Remote.PricedReceipt j f (!d.header.view)
+      (Remote.Agrees encode d.header (project j f.owner)) (Remote.program d a j f) := by
+  obtain ⟨g,group,member,checked⟩ := h.selected ok free (List.mem_of_getElem? row) hit allow
+  obtain ⟨_,mode⟩ := ok.remoteGroup row policy group member
+  rw [mode] at checked
+  exact checked
+
+theorem StrictStep.remoteException (h : StrictStep p ds gs encode j a f o b)
+    (ok : Complete c p encode events ds gs)
+    (free : ¬Gate.locked j f.owner) (row : ds[idx]? = some d)
+    (hit : Hit f d) (allow : Allows f d) (policy : remoteEligible gs idx = true) :
+    o.exit = .exception ↔ (d.header.view = false ∧ f.readOnly = true) ∨
+      Remote.Short j f (!d.header.view) (fun gas => run j {f with gas}) f.gas := by
+  have cert := h.remoteReceipt ok free row hit allow policy
+  constructor
+  · intro ex
+    simpa only [Bool.not_eq_true'] using cert.exception h.actual ex
+  · rintro (⟨write,static⟩ | short)
+    · rw [write] at cert
+      rcases cert.tariff with ⟨_,_,fail⟩ | schedule
+      · cases Option.some.inj (h.actual.symm.trans (fail f.gas))
+        rfl
+      · simp [static] at schedule
+    · obtain ⟨_,ran⟩ := short.exhausts
+      cases Option.some.inj (h.actual.symm.trans ran)
+      rfl
 
 /-- Independent of the budget at which the certificate is requested. -/
 theorem Complete.progress (ok : Complete c p encode events ds gs)
@@ -63,18 +143,10 @@ theorem StrictStep.progress (h : StrictStep p ds gs encode j a f o b)
     ∃ t cost need, Charge j f t (.returned (payload r.values)) cost need ∧
       ((f.gas < need ∧ o = ⟨j,.exception,0,[]⟩) ∨
        (need ≤ f.gas ∧ o = ⟨t,.returned (payload r.values),f.gas-cost,[]⟩)) := by
-  have mem := List.mem_of_getElem? row
-  cases h.classified with
-  | busy => contradiction
-  | unknown _ miss _ => exact False.elim (miss d mem hit)
-  | malformed _ other sig bad _ =>
-    cases ok.unique mem other (hit.symm.trans sig)
-    contradiction
-  | selected _ other sig _ group member checked =>
-    cases ok.unique mem other (hit.symm.trans sig)
-    obtain ⟨internal,write⟩ := ok.eligibleGroup row policy group member
-    obtain ⟨t,cost,need,bill⟩ := checked.progress internal write done
-    exact ⟨t,cost,need,bill,bill.current h.actual⟩
+  obtain ⟨g,group,member,checked⟩ := h.selected ok free (List.mem_of_getElem? row) hit allow
+  obtain ⟨internal,write⟩ := ok.eligibleGroup row policy group member
+  obtain ⟨t,cost,need,bill⟩ := checked.progress internal write done
+  exact ⟨t,cost,need,bill,bill.current h.actual⟩
 
 /-- Forget only the extra failure evidence when applying a source invariant. -/
 theorem projectStrict {linked : State → σ → Prop}

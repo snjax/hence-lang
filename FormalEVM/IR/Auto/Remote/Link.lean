@@ -77,7 +77,7 @@ structure PricedReceipt (j : State) (f : World.Frame) (held : Bool) (Q : Postcon
     (prog : DSL.Fixed.Flow (Result σ)) : Prop where
   receipt : Receipt j f held Q prog
   tariff : (held = true ∧ f.readOnly = true ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩) ∨
-    Schedule j f held Q [] prog (fun gas => run j {f with gas})
+    ((held = false ∨ f.readOnly = false) ∧ Schedule j f held Q [] prog (fun gas => run j {f with gas}))
 
 instance : CoeFun (PricedReceipt j f held Q prog) (fun _ => Receipt j f held Q prog) :=
   ⟨PricedReceipt.receipt⟩
@@ -97,7 +97,7 @@ theorem pricedView (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
     (tail : Priced j f false Q pc [] [] (project j f.owner) prog) :
     PricedReceipt j f false Q prog := by
-  refine ⟨fromPrefix path native (withoutLock (forgetPrice tail)),.inr ?_⟩
+  refine ⟨fromPrefix path native (withoutLock (forgetPrice tail)),.inr ⟨.inl rfl,?_⟩⟩
   rw [invoice path native]
   exact (tail (proc f ⟨pc,[],[]⟩ j 0)
     ⟨rfl,rfl,(congrArg (·.ledger) (patch_project j f.owner)).symm,rfl,rfl⟩
@@ -111,7 +111,7 @@ theorem pricedAction (path : Prefix p h pc j f extra)
   refine ⟨fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
   let start := proc f ⟨pc,[],[]⟩ j
   by_cases rw : f.readOnly = false
-  · right
+  · refine .inr ⟨.inr rw,?_⟩
     have eq : payment j (start 0) = debit j [] 105 105 (payment j (Gate.acquire (start 0))) := by
       funext gas
       have hp := Gate.Acquire.path_rw (p:=start gas) lock (by simp [start,proc]) rw
