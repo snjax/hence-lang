@@ -8,7 +8,7 @@ variable {code : Bytes} {i : Input} {pc v n : Nat} {st : List Nat} {m : Bytes}
 
 open Ethereum.EVM (memoryExpansionCost)
 
-private theorem blank {s : State} {a : Frame} (h : Ready code i a s)
+theorem blank {s : State} {a : Frame} (h : Ready code i a s)
     (mem : a.memory = []) : s.machineState.memory = .empty ∧
     s.machineState.activeWords = ⟨0⟩ := by
   have eq : s.machineState.memory.data.toList = [] :=
@@ -117,5 +117,32 @@ theorem halt (r : Bool) (hit : code[pc]? = some (if r then 0xfd else 0xf3))
     simp only [cost.2,ite_eq_right short, Nat.not_lt_zero,↓reduceIte, bind,Except.bind]
     exact ⟨_,_,rfl,out,rfl⟩
 
+
+theorem size (hit : code[pc]? = some 0x59)
+    (small : 32*words m.length < modulus)
+    (_edge : step code i ⟨pc,st,m⟩ = .next 2 ⟨pc+1,32*words m.length::st,m⟩)
+    (height : (32*words m.length::st).length ≤ 1024) :
+    Transition code i ⟨pc,st,m⟩ 2 ⟨pc+1,32*words m.length::st,m⟩ := by
+  intro s ready
+  obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
+  have op : (image s)[(frame s).pc]? = some 0x59 := by
+    rw [ready.installed,ready.projected]; exact hit
+  have pcBound := pcSmall (by rw [ready.installed]; exact ready.size) op
+  apply throughAdvance (st:=(s.machineState.activeWords * (⟨32⟩ : UInt256))::s.machineState.stack)
+    ready height pcBound
+  · have active : s.machineState.activeWords.toNat = words m.length := ready.active
+    simp only [List.map_cons, Word.mul, active, show (⟨32⟩ : UInt256).toNat = 32 from rfl,
+      Nat.mul_comm (words m.length),Nat.mod_eq_of_lt small,pos,stack,mem]
+  · rw [refStep,Ethereum.EVM.step_msize s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl)]
+    rfl
+
+theorem wordSize (hit : code[pc]? = some 0x59)
+    (height : st.length < 1024)
+    (tail : Complete code i ⟨pc+1,32::st,write 32 v⟩) :
+    Complete code i ⟨pc,st,write 32 v⟩ := by
+  apply proceed (fee:=2) (b:=⟨pc+1,32*words (write 32 v).length::st,write 32 v⟩)
+    _ ⟨by decide,height⟩ (size hit (by rw [write_length]; decide))
+  · rw [write_length]; exact tail
+  · unfold step; rw [hit]; rfl
 
 end FormalEVM.Bridge.Pure

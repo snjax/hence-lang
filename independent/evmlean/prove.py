@@ -37,6 +37,44 @@ class Proof:
         self.code = code
         self.targets = set()
         self.lines = []
+        self.calculations = {}
+
+    def options(self, target):
+        # Reconstruct one finite index expression, keeping its input arbitrary.
+        # The Lean maskCases proof subsequently verifies this finite image.
+        index = None
+
+        def expr(word):
+            nonlocal index
+            if word.isdecimal():
+                return word, lambda _: int(word)
+            if word not in self.calculations:
+                raise ValueError(f"unbounded jump target depending on {word}")
+            op, args = self.calculations[word]
+            if op == 0x16 and index is None:
+                k = next(j for j, arg in enumerate(args) if arg.isdecimal())
+                index = args[1-k], int(args[k]), "maskCases" if k == 1 else "maskCasesLeft"
+                if index[1] >= 256:
+                    raise ValueError("index mask exceeds 8 bits")
+                return "hit", lambda n: n
+            operations = {1: int.__add__, 2: int.__mul__, 0x17: int.__or__,
+                          0x1B: lambda a, b: b << a if a < 256 else 0}
+            if op not in operations:
+                raise ValueError(f"unsupported arithmetic {op:#x} in jump table")
+            a, x = expr(args[0])
+            b, y = expr(args[1])
+            template = CALC[op][1].format(a, b)
+            return f"({template})", lambda n: operations[op](x(n), y(n)) % (1 << 256)
+
+        formula, value = expr(target)
+        if index is None:
+            raise ValueError("missing jump mask")
+        src, mask, lemma = index
+        targets = sorted({value(k & mask) for k in range(mask + 1)})
+        if len(targets) > 4:
+            raise ValueError("more than four computed jumps")
+        return src, mask, formula, targets, lemma
+
 
     def visit(self, pc=0, stack=(), memory="[]", seen=frozenset(), indent="  "):
         stack = list(stack)
@@ -54,10 +92,27 @@ class Proof:
             fee = FEES.get(op, 3)
             if op in (0xF3, 0xFD):
                 reverted = "true" if op == 0xFD else "false"
-                emit(f"exact halt {reverted} rfl (by simp) (by simp)")
+                length = "decide +kernel" if memory.startswith("rt.drop") else "simp"
+                emit(f"exact halt {reverted} rfl (by {length}) (by simp)")
                 return
             if op in (0x56, 0x57):
-                dest = int(stack.pop(0))
+                target = stack.pop(0)
+                if not target.isdecimal() and op == 0x56:
+                    src, mask, formula, choices, lemma = self.options(target)
+                    self.targets.update(choices)
+
+                    def alternatives(index):
+                        return " ∨ ".join(f"{index} = {d}" for d in choices)
+
+                    emit(f"have choices : {alternatives(target)} :=")
+                    emit(f"  {lemma} {src} {mask} (P:=fun hit => {alternatives(formula)}) "
+                         "(by decide +kernel)")
+                    emit("rcases choices with " + " | ".join("eq" for _ in choices))
+                    for d in choices:
+                        emit(f"· apply jumpAt eq rfl target{d} (by simp)")
+                        self.visit(d, stack, memory, seen, indent + "  ")
+                    return
+                dest = int(target)
                 self.targets.add(dest)
                 if op == 0x57:
                     stack.pop(0)
@@ -69,6 +124,17 @@ class Proof:
                     return
                 emit(f"apply jump rfl target{dest} (by simp)")
                 pc = dest
+                continue
+            if op == 0x59:
+                stack.insert(0, "32")
+                emit("apply wordSize rfl (by simp)")
+                continue
+            if op == 0x39:
+                stack.pop(0)
+                src = int(stack.pop(0))
+                stack.pop(0)
+                memory = f"rt.drop {src}"
+                emit("apply copy rfl (by simp) (by decide +kernel) (by decide)")
                 continue
             if op == 0x52:
                 stack.pop(0)
@@ -116,6 +182,7 @@ class Proof:
                     name, expr = CALC[op]
                     arity = {0x15: 1, 0x19: 1, 0x09: 3}.get(op, 2)
                     args, stack = stack[:arity], stack[arity:]
+                    self.calculations[f"w{loc}"] = op, args
                     emit(f"let w{loc} : Nat := {expr.format(*args)}")
                     stack.insert(0, f"w{loc}")
                 else:
@@ -145,7 +212,8 @@ class Proof:
                                  for n in sorted(self.targets))
         return f"""-- Untrusted producer: independent/evmlean/prove.py
 import Inputs
-import Output
+import Copy
+import Table
 namespace FormalEVM.Bridge.Pure.{name}
 open FormalEVM.EVM
 set_option maxHeartbeats 4000000
