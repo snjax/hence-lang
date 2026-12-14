@@ -253,7 +253,7 @@ def execution(j, m, image, proofs, contract):
             if not static:
                 yield "  by_cases hs : e.static = true"
                 yield f"  · have failed := {path}.staticWrite (by rfl) hs"
-                yield from finish(j, m, image, proofs, facts, "static", "s", None, "    ")
+                yield from finish(j, m, image, proofs, facts, hints, "static", "s", None, "    ")
                 yield "  have writable : e.static = false := by simpa using hs"
                 static = True
             yield f"  have {hyp} := {path}.store (by rfl) writable (by simp)"
@@ -307,21 +307,21 @@ def execution(j, m, image, proofs, contract):
     have d2 := tick d1 2 {k+3} {seq(['0','0']+stack)} (by rfl) (by simp)
     by_cases hs : e.static = true
     · have failed := d2.staticWrite (by rfl) hs"""
-                yield from finish(j, m, image, proofs, facts, "static", "s", None, "      ")
+                yield from finish(j, m, image, proofs, facts, hints, "static", "s", None, "      ")
                 yield """    have writable : e.static = false := by simpa using hs
     have d3 := d2.store (by rfl) writable (by simp)
     have failed := d3.abort (by decide +kernel) (by simp) (Nat.le_refl _)"""
-            yield from finish(j, m, image, proofs, facts, "empty", "s", None, "    ", dest != str(image.reject))
+            yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "    ", dest != str(image.reject))
             facts[-1] = (f"g{pc}", condition + " = 0")
             math = None
             cost = None
         elif op == 0:
             yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
-            yield from finish(j, m, image, proofs, facts, "write", st, "0", "  ")
+            yield from finish(j, m, image, proofs, facts, hints, "write", st, "0", "  ")
             return
         elif op == 0x52:
             yield f"  have paid := answer {previous} (by decide +kernel) (by simp)"
-            yield from finish(j, m, image, proofs, facts, "write" if static else "view", st, stack[1], "  ")
+            yield from finish(j, m, image, proofs, facts, hints, "write" if static else "view", st, stack[1], "  ")
             return
         else:
             raise ValueError(f"unsupported instruction {op} at {pc}")
@@ -333,7 +333,7 @@ def execution(j, m, image, proofs, contract):
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
 
-def finish(j, m, image, proofs, facts, kind, st, value, indent, guarded=False):
+def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False):
     error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
     result = error.get(kind, f".success {value}")
     receipt = {"static": "⟨hs,rfl,failed⟩", "empty": "⟨rfl,_,failed⟩",
@@ -357,12 +357,12 @@ def finish(j, m, image, proofs, facts, kind, st, value, indent, guarded=False):
         pad = "    "
     proofs.append(pad + "constructor")
     proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
-    proofs.extend(discharge(j, kind, pad))
+    proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"exact combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)})"
 
 
-def discharge(j, kind, indent):
+def discharge(j, kind, indent, hints, slots):
     yield indent + f"""simp [-Nat.add_eq_zero_iff, Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
@@ -372,7 +372,13 @@ def discharge(j, kind, indent):
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("view", "write"):
         yield indent + "all_goals repeat' apply And.intro"
-        yield indent + "all_goals first | apply namedEquations | omega"
+        yield indent + "all_goals"
+        yield indent + "  first"
+        yield indent + "  | apply namedEquations"
+        yield indent + "  | omega"
+        yield indent + "  |"
+        for line in hints.polynomial(slots):
+            yield indent + "    " + line
         yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
         yield indent + "all_goals omega"
 

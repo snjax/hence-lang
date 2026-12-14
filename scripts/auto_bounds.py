@@ -58,6 +58,7 @@ class Hints:
         for n in range(len(method["inputs"])):
             self.terms[argument(n)] = ("arg", n)
         self.products = {}
+        self.quotients = {}
         self.seen = set()
 
     def lookup(self, x):
@@ -81,6 +82,7 @@ class Hints:
         if op == 3 and "/" in y:
             yield f"have less{pc} := Nat.sub_le {x} {y}"
         if op == 4:
+            self.quotients[pc] = x, y
             yield f"have nonneg{pc} := Nat.zero_le {out}"
             yield f"have div{pc} := Nat.div_le_self {x} {y}"
             if not y.isdigit():
@@ -92,3 +94,21 @@ class Hints:
                 yield (f"try have flipped{pc} : {out} < {p} := by "
                        f"rw [Nat.mul_comm {p} {q}]; exact Nat.div_lt_of_lt_mul "
                        "(Nat.mul_lt_mul_of_pos_right (by omega) (by omega))")
+
+    def polynomial(self, slots):
+        """Recover constraints lost by treating all products as independent.
+
+        Expand products of sums and Nat subtractions, then order the factors.
+        Generalize quotients and reads before normalization so that coefficients
+        end up on the outside of each monomial, where omega recognizes them.
+        """
+        for pc, (x, y) in self.quotients.items():
+            yield f"have floor{pc} := Nat.div_mul_le_self {x} {y}"
+        at = " ".join(["inv", *(f"floor{pc}" for pc in self.quotients), "⊢"])
+        for pc, (x, y) in reversed(self.quotients.items()):
+            yield f"generalize ({x}/{y}) = quotient{pc} at {at}"
+        for slot in slots:
+            yield f"generalize (s.current {slot}) = field{slot} at {at}"
+        yield ("simp only [Nat.mul_sub, Nat.sub_mul, Nat.add_mul, Nat.mul_add, "
+               f"← Nat.mul_assoc, Nat.mul_comm, Nat.mul_right_comm] at {at}")
+        yield "omega"

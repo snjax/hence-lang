@@ -63,6 +63,13 @@ def main(full):
         trial(base/"edit", "Changed bound and selector",
               reserve.replace(b"10000", b"9999").replace(b"book(", b"occupy("))
         if full:
+            product = sample("Product")
+            trial(base/"rebate", "Broken product bound",
+                  product.replace(b"997", b"1001"), reject=True)
+            trial(base/"curve", "New rates and fields", product.replace(
+                b"997", b"823").replace(b"Product", b"Market").replace(
+                b" x", b" inventory").replace(b" y", b" reserve").replace(
+                b"(x ", b"(inventory "))
             # v156() has selector 0x3b3c1400 and requires an explicit length test.
             short = trial(base/"suffix", "Trailing zero selector", b"""
 contract Price {
