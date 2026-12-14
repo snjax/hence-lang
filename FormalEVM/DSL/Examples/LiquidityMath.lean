@@ -2,6 +2,7 @@ import FormalEVM.DSL.Examples.Liquidity
 import FormalEVM.DSL.Examples.V1Math
 
 namespace FormalEVM.DSL.Examples.Liquidity
+open scoped FormalEVM.DSL.Examples.V1
 
 /-- Exact LP shares determine the charge, rounded up, and redemption, rounded down.
     The variables denote one reserve, the number of LP units and total supply. -/
@@ -67,7 +68,7 @@ theorem holder_claim {t : Nat} (pre : 0 < s) (post : 0 < t)
     _ = _ := by ac_rfl
 
 theorem fee_retained (fair : V1.Fair x y dx dy) (fits : dy ≤ y) :
-    1000 * (x * y) + 3 * (dx * (y - dy)) ≤ 1000 * ((x + dx) * (y - dy)) := by
+    1000 * (x * y) + (1000 - v1NetPermille) * (dx * (y - dy)) ≤ 1000 * ((x + dx) * (y - dy)) := by
   have h : x * (y - dy) + x * dy = x * y := by
     rw [← Nat.mul_add, Nat.sub_add_cancel fits]
   rw [Nat.add_mul]

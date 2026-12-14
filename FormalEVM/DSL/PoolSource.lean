@@ -130,7 +130,8 @@ def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option
     | throw "expected a pool contract with guard transient"
   fresh [] name
   let (rate,ts) ← match name,ts with
-    | "V1","const" :: "netPermille" :: "=" :: rawRate :: rest => do
+    | "V1","const" :: "netPermille" :: "=" :: rawRate :: rest
+    | "Liquidity","const" :: "netPermille" :: "=" :: rawRate :: rest => do
       let n ← literal rawRate
       -- For smaller multipliers the 2^161 quote cap can alter a price
       -- on reserves up to 10^24. Strictly positive fees support strict growth.
@@ -159,9 +160,21 @@ def parse (raw addresses : List Nat) : Except String Contract := do
 structure PricedTranslation (raw addresses : List Nat) (c : Contract) (netPermille : Nat) : Prop where
   decoded : (parseWithRate raw addresses).toOption = some (c,some netPermille)
 
-/-- The execution theorem uses the very same AST as the entire source,
-    including internal transitions, state, calls, guard, events and views. -/
+/-- A fixed-price declaration must omit the override. This remains distinct
+    from an explicit parameter even when the two contracts have equal ASTs. -/
 structure Translation (raw addresses : List Nat) (c : Contract) : Prop where
-  decoded : (parse raw addresses).toOption = some c
+  decoded : (parseWithRate raw addresses).toOption = some (c,none)
+
+variable {raw addresses : List Nat} {c d : Contract} {m n : Nat}
+
+theorem PricedTranslation.unique (h : PricedTranslation raw addresses c n)
+    (other : PricedTranslation raw addresses d m) : c = d ∧ n = m := by
+  simpa using h.decoded.symm.trans other.decoded
+
+theorem PricedTranslation.explicit (h : PricedTranslation raw addresses c n) :
+    ¬Translation raw addresses d := by
+  intro other
+  have same := h.decoded.symm.trans other.decoded
+  simp at same
 
 end FormalEVM.DSL.PoolSource

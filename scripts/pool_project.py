@@ -187,7 +187,7 @@ def theorem(plan, images):
     parsed = " ⟨by decide +kernel⟩,"
     if plan.net_permille is not None:
         n = plan.net_permille
-        source_claim = f"""DSL.PoolSource.PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.V1 {n} ∧
+        source_claim = f"""DSL.PoolSource.PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.{plan.profile} {n} ∧
     (∀ x y dx dy : Nat, 0 < x → (dy ≤ DSL.Examples.V1.exactIn x y dx ↔
       (1000 * x + {n} * dx) * dy ≤ {n} * dx * y)) ∧
     (∀ x y dx dy : Nat, dy < y → (DSL.Examples.V1.exactOut x y dy ≤ dx ↔
@@ -195,6 +195,15 @@ def theorem(plan, images):
     """
         parsed += ("\n    fun _ _ _ _ h => DSL.Examples.V1.input_optimal h,"
                    "\n    fun _ _ _ _ h => DSL.Examples.V1.output_optimal h,")
+        if plan.profile == "Liquidity":
+            # Pin both numerators in the successful-history attribution.
+            # An unchanged 3/1000 fee must fail even when the quote changed.
+            source_claim += f"""(∀ (x y dx dy supply : Nat) (reverse : Bool),
+      let row := DSL.Examples.Liquidity.Mark.fill x y dx dy supply reverse
+      row.fees = {1000 - n} * (dx * (y - dy)) * supply^2 ∧
+      row.rounding = ({n} * (dx * (y - dy)) - 1000 * (x * dy)) * supply^2) ∧
+    """
+            parsed += "\n    fun _ _ _ _ _ _ => ⟨rfl, rfl⟩,"
     params = dict(DEPTH=96000 if plan.full else 32000,
                   BUDGET=48000000 if plan.full else 12000000,
                   PLAN="(DSL.PoolSource.deployment projectSource)" if plan.full else "projectSource",

@@ -16,8 +16,6 @@ def compile_images(link, *, net_permille=None):
         from v1 import artifacts as assemble
     else:
         from liquidity import artifacts as assemble
-    if net_permille is not None and not link.v1:
-        raise ValueError("a custom netPermille requires V1")
     kwargs = {} if net_permille is None else {"net_permille": net_permille}
     artifacts = assemble(link.pool, link.a, link.b, **kwargs)
     return {

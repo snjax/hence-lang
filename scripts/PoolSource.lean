@@ -18,7 +18,11 @@ private def expected (profile : String) (links : List Nat) (rate : Option Nat) :
     else none
   | "Liquidity",[pool,a,b] =>
     let cfg : Examples.Liquidity.Links := ⟨pool,a,b⟩
-    if h : cfg.valid = true then some (Examples.Liquidity.bind cfg h) else none
+    if h : cfg.valid = true then
+      match rate with
+      | none => some (Examples.Liquidity.bind cfg h)
+      | some n => some (Examples.Liquidity.bind cfg h (netPermille := n))
+    else none
   | "Stable",[pool,a,b,c] =>
     let cfg : Examples.Stable.Links := ⟨pool,a,b,c⟩
     if h : cfg.valid = true then some (Examples.Stable.bind cfg h) else none

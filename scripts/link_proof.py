@@ -389,8 +389,8 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
     link = Link.parse(source)
     binding = source.strip()
     if net_permille is not None:
-        if not link.v1 or type(net_permille) is not int or not 343 <= net_permille < 1000:
-            raise ValueError("expected V1 netPermille between 343 and 999")
+        if type(net_permille) is not int or not 343 <= net_permille < 1000:
+            raise ValueError("expected netPermille between 343 and 999")
         binding += f" with netPermille := {net_permille}"
     built = set()
 
@@ -406,8 +406,12 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
         src = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
         if module == f"FormalEVM.{link.profile}.Code":
             src = code_source(link, init, runtime)
-        elif module == f"FormalEVM.DSL.Examples.{link.profile}":
-            src = re.sub(rf"^link {link.profile} .*", binding, src, flags=re.M)
+        elif module in (f"FormalEVM.DSL.Examples.{link.profile}", "FormalEVM.DSL.Examples.V1"):
+            # Liquidity reuses the V1 swap semantics. Both contracts use
+            # precisely the same addresses and the same price coefficient.
+            name = module.rsplit(".", 1)[1]
+            declaration = binding.replace(link.profile, name, 1)
+            src = re.sub(rf"^link {name} .*", declaration, src, flags=re.M)
         else:
             src = specialize(module, src, link, init, runtime)
             if net_permille is not None:
@@ -416,7 +420,7 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
                     if src.splitlines().count(declaration) != 1:
                         raise ValueError("missing V1 pricing parameter")
                     src = src.replace(declaration, f'scoped notation "v1NetPermille" => ({net_permille} : Nat)')
-                elif module == V1 + "QuotePaths":
+                elif module == f"FormalEVM.{link.profile}.QuotePaths":
                     src = quote_paths(src, link, runtime)
         src = re.sub(r"^import (FormalEVM[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
         dst = folder / (out.replace(".", "/") + ".lean")
