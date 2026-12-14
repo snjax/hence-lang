@@ -1,0 +1,26 @@
+{
+  "runtime": "../backend/flash.runtime.hex",
+  "namespace": "FormalEVM.Flash.Block",
+  "imports": ["FormalEVM.Flash.Memory"],
+  "scratch_store": true,
+  "fragments": [
+    ["jump",59,62,""],
+    ["principal",165,174,""],
+    ["cash",174,199,"n",["scratch"]],
+    ["enough",210,219,"",["scratch","b","256","0","n"]],
+    ["offer",219,268,"",["scratch","b","256","0","n"]],
+    ["borrower",285,293,"",["*"]],
+    ["allowed",293,294,"a",["*"]],
+    ["hook",295,325,"",["scratch","1","a","n","n","fee","due"]],
+    ["shut",342,348,"",["*"]],
+    ["received",349,371,"",["scratch","1","n","fee","n","fee","due"]],
+    ["solvent",382,392,"",["scratch","b","256","fee","n","fee","due"]],
+    ["key",392,393,"",["*"]],
+    ["fees",394,405,"v",["scratch","b","256","fee","n","fee","due"]],
+    ["save",405,406,"v",["*"]],
+    ["settled",407,447,"",["*"]],
+    ["unlock",448,450,"",["*"]],
+    ["done",451,455,"",["*"]],
+    ["underpaid",456,479,"",["scratch","b","256","fee","n","fee","due"]]
+  ]
+}
