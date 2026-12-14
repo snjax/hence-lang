@@ -132,7 +132,7 @@ def project(spec, invariants):
     return result
 
 
-def schedule(m, slots, denied, invariants, reject, derived, needed=None):
+def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
         raise ValueError("expected at most seven Nat arguments and an optional Nat return")
@@ -203,6 +203,9 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None):
             compute(test)
             emit("ISZERO")
             stack.pop(0)
+        if static_sensitive and debit_heads is not None:
+            k = stack[0] if stack else None
+            debit_heads.add(slots.get(k[1]) if k and k[0] == "scalar" else None)
         emit(denied if static_sensitive else reject, "JUMPI")
 
     implicit = ([t for t in dict.fromkeys(costs) if not proven(t, checks)]
@@ -269,7 +272,19 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
         costs = [("le", x, ("scalar", k)) for op, k, x in items if op == "debit"]
         tests.append([t for t in dict.fromkeys(costs) if not proven(t, checks)
                       and not (skip(t, checks) if skip else smaller_share(t, (*invariants, *checks)))])
-    debit = any(tests)
+    # On overdraw, a static call must still fail exceptionally. Check for
+    # a warm slot whose old value is already at the top of every incoming
+    # stack. Otherwise emit a zero-length LOG0. Neither change can survive
+    # the following REVERT. The replay proves warmth and equality on each edge.
+    heads = set()
+    for m, needed in zip(spec["methods"], tests):
+        if needed:
+            schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads)
+    denial = b""
+    if len(heads) == 1 and None not in heads:
+        denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
+    elif heads:
+        denial = bytes.fromhex("5b5f5fa0")
     if router in ("compact", "fused") or (router is None and len(tags) <= 3):
         methods = spec["methods"]
         def body(k, denied, reject):
@@ -277,7 +292,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
         try:
             mode = router or "fused"
             code, entries, starts = auto_compact.make(
-                tags, [len(m["inputs"]) for m in methods], body, denied=debit, fused=mode == "fused")
+                tags, [len(m["inputs"]) for m in methods], body, denied=denial, fused=mode == "fused")
             return Image(code, slots, mode, entries, starts, derived)
         except ValueError:
             if router is not None:
@@ -292,9 +307,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     reject = len(code) - 4 if mode == "linear" else 48
     length = len(code)
     denied = len(code)
-    if debit:
-        # SSTORE before REVERT rolls back, and is exceptional in static frames.
-        code.extend(bytes.fromhex("5b5f5f555b5f5ffd"))
+    if denial:
+        code.extend(denial + bytes.fromhex("5b5f5ffd"))
     entries, starts = [], []
     for tag, m, needed in zip(tags, spec["methods"], tests):
         entries.append(len(code))

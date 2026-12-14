@@ -304,15 +304,32 @@ def execution(j, m, image, proofs, contract):
                 yield "    have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
             else:
                 k = int(dest)
-                yield f"""    have d0 := tick q 1 {k+1} {seq(stack)} (by rfl) (by simp)
-    have d1 := tick d0 2 {k+2} {seq(['0']+stack)} (by rfl) (by simp)
-    have d2 := tick d1 2 {k+3} {seq(['0','0']+stack)} (by rfl) (by simp)
-    by_cases hs : e.static = true
-    · have failed := d2.staticWrite (by rfl) hs"""
+                yield f"    have d0 := tick q 1 {k+1} {seq(stack)} (by rfl) (by simp)"
+                log = code[k:k+4] == b"\x5b\x5f\x5f\xa0"
+                legacy = code[k:k+4] == b"\x5b\x5f\x5f\x55"
+                if log or legacy:
+                    yield f"""    have d1 := tick d0 2 {k+2} {seq(['0']+stack)} (by rfl) (by simp)
+    have d2 := tick d1 2 {k+3} {seq(['0','0']+stack)} (by rfl) (by simp)"""
+                else:
+                    if code[k+1] == 0x5f:
+                        slot, price, offset = 0, 2, k+2
+                    elif code[k+1] == 0x60:
+                        slot, price, offset = code[k+2], 3, k+3
+                    else:
+                        raise ValueError("expected a static write probe")
+                    yield f"    have d2 := tick d0 {price} {offset} {seq([slot]+stack)} (by rfl) (by simp)"
+                static_fail = "staticLog d2" if log else "d2.staticWrite"
+                yield f"""    by_cases hs : e.static = true
+    · have failed := {static_fail} (by rfl) hs"""
                 yield from finish(j, m, image, proofs, facts, hints, "static", "s", None, "      ")
-                yield """    have writable : e.static = false := by simpa using hs
-    have d3 := d2.store (by rfl) writable (by simp)
+                yield "    have writable : e.static = false := by simpa using hs"
+                if legacy:
+                    yield """    have d3 := d2.store (by rfl) writable (by simp)
     have failed := d3.abort (by decide +kernel) (by simp) (Nat.le_refl _)"""
+                elif log:
+                    yield "    have failed := logFailure d2 (by rfl) writable (by decide +kernel) (by simp)"
+                else:
+                    yield "    have failed := warmFailure d2 (by rfl) writable rfl (by rfl) (by decide +kernel) (by simp)"
             yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "    ", dest != str(image.reject))
             facts[-1] = (f"g{pc}", condition + " = 0")
             math = None

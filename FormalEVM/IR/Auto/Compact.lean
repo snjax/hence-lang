@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Fused
+import FormalEVM.IR.Auto.StaticFailure
 
 namespace FormalEVM.IR.Auto
 open EVM Region StaticABI
