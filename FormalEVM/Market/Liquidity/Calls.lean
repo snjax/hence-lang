@@ -65,14 +65,17 @@ def invokeSend (j : State) (p : Process) (eth tokens shares : Nat) : Option Outc
   else (run (Send.entry p to eth) (Send.child p to eth)).bind
     (fun a => Send.settle j (Send.finish p to eth rest a) rest a.exit.success)
 
+theorem paymentSite (img : image p = code) (cpu : p.cpu = paying p m eth tokens shares)
+    (mem : m.length = 64) : Send.Site p p.env.sender eth [eth,tokens,shares] := by
+  constructor
+  · rw [opcode,img,cpu,paying]; change (code[1896]?.getD 0).toNat = 241; decide +kernel
+  · rw [cpu]; rfl
+  · rw [cpu]; change m.length % 32 = 0; rw [mem]
+  · simp
+
 theorem send (img : image p = code) (cpu : p.cpu = paying p m eth tokens shares)
     (mem : m.length = 64) (j : State) : eval j p = invokeSend j p eth tokens shares := by
-  have site : Send.Site p p.env.sender eth [eth,tokens,shares] := by
-    constructor
-    · rw [opcode,img,cpu,paying]; change (code[1896]?.getD 0).toNat = 241; decide +kernel
-    · rw [cpu]; rfl
-    · rw [cpu]; change m.length % 32 = 0; rw [mem]
-    · simp
+  have site := paymentSite img cpu mem
   exact site.checked (reject:=63) (by rw [img,cpu]; exact Market.Send.withdraw) j
 
 def afterSend (p : Process) (eth tokens shares : Nat) (a : Outcome) :=
