@@ -118,6 +118,10 @@ def export_engines(source, target, evidence):
             file = kind + ".hex"
             code = bytes.fromhex(data[file].decode().strip().removeprefix("0x"))
             info[kind] = {"bytes": len(code), "sha256": sha(code), "file": label + "/" + file}
+        if engine == "ledger":
+            if b"#print axioms observed" not in data[proof].splitlines():
+                raise ValueError(f"missing ledger journal for {label}")
+            info["journal"] = "LedgerBundle.observed"
         if engine == "auto":
             params = [e["inputs"] for e in json.loads(data["abi.json"]) if e["type"] == "constructor"]
             if params:

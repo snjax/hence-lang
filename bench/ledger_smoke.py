@@ -32,6 +32,26 @@ def smoke(folder):
         for m in plan["methods"]:
             assert int(rpc.keccak(m["signature"].encode())[:10], 16) == m["selector"]
 
+        # Exercise the same event-only projection as LedgerBundle.observed.
+        # No knowledge of the selected method or its fee is used here.
+        projected = {a: plan["grant"] or 0, b: 0, c: 0, 0: 0}
+        transfer = rpc.keccak(b"Transfer(address,address,uint256)")
+
+        def audit(receipt):
+            for log in receipt["logs"]:
+                if log["address"] != addr or log["topics"][0] != transfer:
+                    continue
+                src, dst = (int(n, 16) for n in log["topics"][1:])
+                amount = int(log["data"], 16)
+                projected[src] = projected.get(src, 0) - amount
+                projected[dst] = projected.get(dst, 0) + amount
+            slots = {1: sum(projected.values()), **{2 + k: v for k, v in projected.items()}}
+            for key, expected in slots.items():
+                value = int(rpc.call("eth_getStorageAt", addr, hex(key), "latest"), 16)
+                assert value == expected, (key, value, expected)
+
+        audit(receipt)
+
         def call(sender, name, *args):
             data = rpc.keccak(methods.get(name, name).encode())[:10]
             return {"from": sender, "to": addr, "gas": hex(2_000_000),
@@ -48,6 +68,7 @@ def smoke(folder):
             assert rpc.query(tx) == ((True, raw(1)) if success else (False, "0x")), tx
             static(rpc, tx, helper, {"group": "write", "ok": funded, "output": "0x"})
             rc = rpc.send(tx)
+            audit(rc)
             assert rc["status"] == hex(int(success))
             if event is None:
                 assert not rc["logs"]
@@ -125,6 +146,7 @@ def smoke(folder):
                 assert rpc.query(tx) == ((True, raw(1)) if ok else (False, "0x"))
                 static(rpc, tx, helper, {"group": "write", "ok": ok, "output": "0x"})
                 rc = rpc.send(tx)
+                audit(rc)
                 assert rc["status"] == hex(int(ok))
                 gas[label] = int(rc["gasUsed"], 16)
                 if ok:
@@ -176,6 +198,7 @@ def smoke(folder):
             # on one valid funded state like those supplied by an exchange.
             rpc.call("anvil_setStorageAt", addr, raw(1), raw(1_000_000))
             rpc.call("anvil_setStorageAt", addr, raw(2+a), raw(1_000_000))
+            projected[a] = 1_000_000
             read("totalSupply", expected=1_000_000)
             read("balanceOf", a, expected=1_000_000)
             change(alice, "transfer", [a, 1_000_000], "Transfer")
