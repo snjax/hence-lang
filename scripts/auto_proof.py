@@ -1,5 +1,5 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
-from auto_bounds import Hints
+from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, formula, initial, paths, preconditions, rules
 import auto_parameter
 from copy import deepcopy
@@ -48,6 +48,8 @@ set_option linter.unusedVariables false"""
     yield f"def source : List Nat := {seq(raw)}"
     yield f"def code : Bytes := {seq(image.runtime)}"
     yield f"def layout : Layout := {layout}"
+    if any(coefficients(d)):
+        yield "attribute [local simp ↓] literalProduct"
     yield from model(d, data.get("constructor"), closed=closed)
     ids = range(len(ms))
     rows = seq(f".k{j}" for j in ids)
@@ -411,6 +413,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             x, y = stack[:2]
             del stack[:2]
             if op < 5:
+                # Orient coefficient products in the witness, keeping the bytes
+                # and actual EVM operand order untouched.
+                commute = (op == 2 and pending is None and y.isdigit()
+                           and wide_coefficient(y) and not x.isdigit())
+                if commute:
+                    x, y = y, x
                 t = {1:f"({x}+{y})%modulus", 2:f"({x}*{y})%modulus",
                      3:f"({x}+modulus-{y})%modulus", 4:f"{x}/{y}"}[op]
                 cost = 5 if op in (2, 4) else 3
@@ -435,7 +443,10 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                         yield math
                     math.goals[f"exact{pc}"] = f"{t} = {value}"
                     math.facts.append((None, f"have exact{pc} : {t} = {value} := {proof}"))
-                    yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(['('+t+')']+stack)} (by rfl) (by simp)"
+                    if commute:
+                        yield f"  have {hyp} := mulRight {path} (by rfl) (by simp)"
+                    else:
+                        yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(['('+t+')']+stack)} (by rfl) (by simp)"
                     yield f"  rw [exact{pc}] at {hyp}"
                     cost, t = None, value
             else:
@@ -642,7 +653,7 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     if hints.tactics.solver:
         store += f" | {hints.tactics.solver}"
     proofs.append(pad + store)
-    proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
+    proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), sorted(set(coefficients(m)))))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
     for _ in entries:
@@ -660,7 +671,26 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         yield indent + f"repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try {closed}"
 
 
-def discharge(j, kind, indent, hints, slots):
+def coefficients(node):
+    """Large right-hand literal factors in a reified expression or method."""
+    if isinstance(node, list):
+        for item in node:
+            yield from coefficients(item)
+    elif isinstance(node, dict):
+        if "mul" in node and "lit" in node["mul"]["y"]:
+            n = node["mul"]["y"]["lit"]["n"]
+            if wide_coefficient(n):
+                yield n
+        for item in node.values():
+            yield from coefficients(item)
+
+
+def discharge(j, kind, indent, hints, slots, factors):
+    if factors:
+        # Keep large multipliers opaque while checking Method.execute. Using
+        # an equality rather than a fresh assumption binds the exact literal.
+        yield indent + f"unfold m{j}"
+        yield indent + "rw [" + ", ".join(f"← coefficient_eq {n}" for n in factors) + "]"
     wire = "wireArgs, logOne, " if hints.events else ("wireArgs, " if hints.errors else "")
     yield indent + f"""simp [-Nat.add_eq_zero_iff, {wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
@@ -668,6 +698,8 @@ def discharge(j, kind, indent, hints, slots):
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
+    if factors:
+        yield indent + "all_goals try simp only [coefficient_eq]"
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
@@ -679,6 +711,14 @@ def discharge(j, kind, indent, hints, slots):
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
         yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("view", "write"):
+        # Commuted stack operands can sit underneath a floor. Normalize
+        # structurally before solving linear goals. Generalizing such floors
+        # loses their exact relationship to the source and forces expensive
+        # definitional equality checks on unrelated terms with large literals.
+        floors = hints.linear_division()
+        normalize = "all_goals try simp only [Nat.add_comm]"
+        if floors:
+            yield indent + normalize
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals"
         yield indent + "  first"
@@ -686,7 +726,7 @@ def discharge(j, kind, indent, hints, slots):
         # A positive guard can expose a delayed underfunded equation in
         # Frame.close only after ltYes/ltNo discharged the previous guard.
         yield indent + "  | (simp [equation, Update.target]; done)"
-        if hints.quotients or hints.products:
+        if not floors and (hints.quotients or hints.products):
             yield indent + "  | omega"
             yield indent + "  |"
             for line in hints.polynomial(slots):
@@ -697,6 +737,8 @@ def discharge(j, kind, indent, hints, slots):
         else:
             yield indent + "  | " + hints.tactics.arithmetic
         yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
+        if floors:
+            yield indent + normalize
         yield indent + "all_goals " + hints.tactics.arithmetic
 
 

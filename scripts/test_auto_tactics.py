@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto
+from test_generalization import Case, trial
 import verify_auto
 
 
@@ -39,6 +40,25 @@ def check(folder, solver, product, limit):
         raise AssertionError(f"Expected {expected} {solver} assumptions, got {providers}")
 
 
+def scaled(folder, solver):
+    """Large right literals under a floor must prove and reject for the right reason."""
+    scale = 10**18
+    sample = Case("scaled", f"""contract Scaled {{
+  state due: Nat
+  external quote(base: Nat, extra: Nat) {{
+    require base <= 16263
+    require extra <= 16263
+    let amount = ((base + extra) * {scale}) / 28
+    due = amount
+    return amount
+  }}
+}}""", scale)
+    record = trial(sample, 0, folder / f"{solver}-scaled", trust=solver)
+    if (not record["passed"] or record["solver_facts"] != 0
+            or record["refusal"] != "did not establish unsat (exit 0): sat"):
+        raise AssertionError(record)
+
+
 def reject(folder, solver):
     source = bid(folder, product=True, limit=46 * 47 - 1)
     package = folder / f"{solver}-invalid"
@@ -61,4 +81,5 @@ if __name__ == "__main__":
             check(Path(tmp), solver, False, 93)
             check(Path(tmp), solver, True, 46 * 47)
             reject(Path(tmp), solver)
-            print(f"{solver}: linear, nonlinear, and invalid bounds checked", flush=True)
+            scaled(Path(tmp), solver)
+            print(f"{solver}: linear, nonlinear, scaled and invalid bounds checked", flush=True)

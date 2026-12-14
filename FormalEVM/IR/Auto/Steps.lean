@@ -13,6 +13,31 @@ theorem tick (p : Reached c i e s cap f t) (g next : Nat) (ys : List Nat)
     Reached c i e s (cap+(g+0)) ⟨next,ys,[]⟩ t :=
   p.fixed (Storage.Path.ofPure (.cons h limit (.refl _)))
 
+/-- Keep a coefficient abstract while executing the symbolic DSL. Reducing
+    `Nat.mul` on a known right argument can otherwise unroll a large natural
+    in the kernel. The equality exposes the exact same value after evaluation. -/
+opaque coefficient (n : Nat) : { k : Nat // k = n } := ⟨n,rfl⟩
+
+theorem coefficient_eq (n : Nat) : (coefficient n).1 = n := (coefficient n).2
+
+/-- The coefficient stays on the left once it is concrete. -/
+theorem literalProduct (x : DSL.Expr) (n : Nat) (c : DSL.Context) :
+    DSL.Expr.eval (.mul x (.lit n)) c = (do return n * (← x.eval c)) := by
+  simp only [DSL.Expr.eval, bind, pure, Option.bind]
+  cases x.eval c <;> simp [Nat.mul_comm]
+
+/-- Normalize just the witness for MUL. The bytecode still consumes x then k. -/
+theorem mulRight (p : Reached c i e s cap ⟨pc,x::k::xs,[]⟩ t)
+    (op : (c[pc]?.getD 0).toNat = 0x02) (room : xs.length ≤ 1023) :
+    Reached c i e s (cap+(5+0)) ⟨pc+1,((k*x)%modulus)::xs,[]⟩ t := by
+  apply tick p
+  · rw [Nat.mul_comm k x]
+    unfold step
+    dsimp only
+    rw [op]
+    rfl
+  · simp; omega
+
 theorem branch (p : Reached c i e s cap ⟨pc,k::x::xs,[]⟩ t)
     (op : (c[pc]?.getD 0).toNat = 0x57) (dst : k ∈ jumpdests c) (lim : xs.length ≤ 1022) :
     (x = 0 ∧ Reached c i e s (cap+10) ⟨pc+1,xs,[]⟩ t) ∨

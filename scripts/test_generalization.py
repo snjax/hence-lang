@@ -4,6 +4,7 @@
     python3 scripts/test_generalization.py --extended --seed 6754 --jobs 3 --out .work/fresh
     python3 scripts/test_generalization.py --family inference --rounds 3 --seed random
     python3 scripts/test_generalization.py --family matching --trust z3 --cross-check
+    python3 scripts/test_generalization.py --family expression --seed 2477361 --trust z3
 
 Default smoke covers 3 programs. Extended covers 12, plus matching
 when a trusted SMT solver is explicitly selected. Each integer seed
@@ -15,6 +16,8 @@ proof, final binding and leanchecker.
 Use --family matching separately to exercise nonlinear reasoning. A
 failure to prove its product invariant counts as an ordinary test failure.
 Reject measures a second audit against changed bytes and a fresh proof.
+Seed 2477361 exercises a large multiplier beneath a floor, with commuted
+operands. Rejection must survive a coefficient change without a tactic crash.
 Use --cross-check to rerun every SMT query from the delivered theorem
 with the other solver. Both Python bindings must be installed.
 """
@@ -406,11 +409,15 @@ def negative(case, parsed, good, bad, record):
         except SystemExit as exc:
             reason = str(exc)
             (bad.parent / "refusal.log").write_text(reason)
-            markers = ("omega could not prove", "unsolved goals", "tactic 'decide' failed",
-                       "did not establish unsat (exit 0): sat")
+            # Lean can report unsolved sibling goals alongside either an SMT
+            # counterexample or a resource failure. Prefer the specific reason,
+            # and never credit a depth limit as a successful negative test.
+            markers = ("did not establish unsat (exit 0): sat", "omega could not prove",
+                       "tactic 'decide' failed", "unsolved goals")
             if (record["stage"] != "reject" or "Certificate.lean:" not in reason
                     or not any(x in reason for x in markers)
                     or any(x in reason.lower() for x in ("timeout", "heartbeat", "out of memory",
+                                                         "maximum recursion depth", "stack overflow",
                                                          "did not establish unsat (exit 0): unknown"))):
                 raise AssertionError(f"unexpected failure while checking changed code\n{reason}") from exc
             record["refusal"] = next(x for x in markers if x in reason)

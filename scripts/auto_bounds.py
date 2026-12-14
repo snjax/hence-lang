@@ -4,6 +4,11 @@ from auto_ast import expr, rules
 MAX = 2**256 - 1
 
 
+def wide_coefficient(n):
+    """Keep single-byte literals on the existing reduction path."""
+    return int(n) > 255
+
+
 def limits(contract, method):
     """An overoptimistic hint (e.g. from a guard that is still to come)
     must be discarded in Lean. No hypothesis is added to the contract."""
@@ -88,13 +93,21 @@ class Hints:
             yield f"have div{pc} := Nat.div_le_self {x} {y}"
             if not y.isdigit():
                 yield f"try have nz{pc} : {y} ≠ 0 := by omega"
-            if x in self.products:
+            if x in self.products and not self.linear_division():
                 p, q = self.products[x]
                 yield (f"try have ratio{pc} : {out} < {q} := "
                        "Nat.div_lt_of_lt_mul (Nat.mul_lt_mul_of_pos_right (by omega) (by omega))")
                 yield (f"try have flipped{pc} : {out} < {p} := by "
                        f"rw [Nat.mul_comm {p} {q}]; exact Nat.div_lt_of_lt_mul "
                        "(Nat.mul_lt_mul_of_pos_right (by omega) (by omega))")
+
+    def linear_division(self):
+        """Omega handles floors by positive literal divisors directly."""
+        return (bool(self.quotients)
+                and any(t.isdigit() and wide_coefficient(t)
+                        for pair in self.products.values() for t in pair)
+                and all(y.isdigit() and int(y) > 0 for _, y in self.quotients.values())
+                and all(x.isdigit() or y.isdigit() for x, y in self.products.values()))
 
     def polynomial(self, slots):
         """Recover constraints lost by treating all products as independent.
