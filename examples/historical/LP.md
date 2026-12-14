@@ -193,3 +193,32 @@ lake build FormalEVM.Exchange.Trade
 lake env lean --trust=0 --run tests/ExchangeTrade.lean
 lake env leanchecker -v FormalEVM.DSL.Exchange.Trade.{Spec,Terms,Price,Step,Settle,Tail,Reserve,Entry,Admits} FormalEVM.Exchange.Trade
 ```
+
+### Exchanges through a second pool
+
+`DSL.Exchange.Full.Route.admits_iff` characterizes all eight token-to-token
+and token-to-exchange methods over arbitrary external answers. It includes
+factory lookup when the last argument names a token, an output quote when
+needed, the reserve read, slippage checks, token collection, the payment
+and the parent's event. A missing or surplus answer cannot certify a trace.
+
+`Exchange.Route.quoteDispatch` and `paidDispatch` prove that the ABI wire
+encoding selects the corresponding child method. The paid call always
+selects a transfer, even on behalf of a parent swap. With a verified peer,
+`DSL.Exchange.Full.Route.quotedFill` proves that a successful output quote
+is positive. If the reserves stay unchanged, the caller pays that quote
+and the transfer passes its entry checks, the child proceeds directly to
+token settlement without a refund. Token payment can still fail.
+
+`Exchange.Route.routed` connects the parent's arithmetic subroutine to its
+DSL continuation after the reads. It requires positive amounts. The input
+gate proves this for exact input. In exact output mode a verified quote
+supplies the proof. An ABI-only peer may return zero, which is covered by
+the DSL relation and tested explicitly. The subroutine proof excludes that
+case. These results do not certify a complete nested EVM execution.
+
+```sh
+lake build FormalEVM.Exchange.Route
+lake env lean --trust=0 --run tests/ExchangeRoute.lean
+lake env leanchecker -v FormalEVM.DSL.Exchange.Route.{Spec,Terms,Paid,Forward,Reserve,Gate,Admits,Peer,Reads} FormalEVM.Exchange.Route
+```
