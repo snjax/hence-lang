@@ -24,15 +24,14 @@ BYTES = """def bytes (bs : EVM.Bytes) : String :=
     String.ofList (Nat.toDigits 16 b.toNat))"""
 
 
-def producer(name, source):
+def producer(source):
     return f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
-{source}
 open FormalEVM
 {BYTES}
 
 def main : IO Unit := do
-  let c := Examples.{name}
+{binary_source.load(source)}
   let some (m,p) := IR.Formula.propose c
     | throw (IO.userError "unsupported formula or an intermediate result needs a wider representation")
   let sig := EVM.methodID m.toSignature.canonical
@@ -60,7 +59,7 @@ def checked(body, folder):
     name = binary_source.name(body)
     source = binary_source.unit(body)
     proposal = folder / "Proposal.lean"
-    proposal.write_text(producer(name, source))
+    proposal.write_text(producer(body))
     values = dict(re.findall(r"^(METHOD|SIG|MODE|PROOF|CODE|INIT|BODY) (.+)$",
                              lean("--run", proposal), re.M))
     key = values["METHOD"]
@@ -120,11 +119,14 @@ def cli(description, compile_source, *modules, standard=None, controls=None, shi
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.BinarySource", "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
+                    "FormalEVM.DSL.BinarySource", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
                     "FormalEVM.Proof.Relocate", "FormalEVM.Proof.Substitution", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        source = args.source.read_bytes().decode("utf-8")
-        package = compile_source(source, Path(tmp))
+        try:
+            source = args.source.read_bytes().decode("utf-8")
+            package = compile_source(source, Path(tmp))
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"{args.source}: {error}") from error
         if controls and args.controls:
             controls(source, package, Path(tmp))
         if not args.check:
