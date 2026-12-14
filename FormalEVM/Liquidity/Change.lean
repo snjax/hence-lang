@@ -42,7 +42,7 @@ def target (d : Side) (f : Frame) (s : DSL.State) : EVM.Frame :=
   let xy := V1.packedReserves (X s) (Y s)
   match d with
   | .provide => ⟨1044,[0,1,b,a,xy,S s],[]⟩
-  | .remove => ⟨1290,[0,1,b,a,xy,S s,U s f.sender.val],[]⟩
+  | .remove => ⟨1297,[0,1,b,a,xy,S s,U s f.sender.val],[]⟩
 
 def warmed (d : Side) (f : Frame) (st : EVM.Storage.State) :=
   let start := match d with

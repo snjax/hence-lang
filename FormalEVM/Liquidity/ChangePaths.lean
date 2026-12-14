@@ -239,205 +239,205 @@ theorem addLock (i : Input) (e : Storage.Env) (s : Storage.State) (b a xy total 
 
 theorem exitStart (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨319,[],[]⟩ s 11
-      ⟨1210,[],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨322,[1210],[]⟩) (t := s)
+      ⟨1217,[],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨322,[1217],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 8) (b := ⟨1210,[],[]⟩) (t := s)
+  refine Storage.first (g := 8) (b := ⟨1217,[],[]⟩) (t := s)
     (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem burn (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨1210,[],[]⟩ s 20
-      ⟨1219,[e.caller,(flag (e.caller = 0) ||| flag ((read 32 (i.data.drop 4)) = 0))],[]⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨1211,[],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1217,[],[]⟩ s 20
+      ⟨1226,[e.caller,(flag (e.caller = 0) ||| flag ((read 32 (i.data.drop 4)) = 0))],[]⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨1218,[],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1213,[4],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1220,[4],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1214,[(read 32 (i.data.drop 4))],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1221,[(read 32 (i.data.drop 4))],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1215,[flag ((read 32 (i.data.drop 4)) = 0)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1222,[flag ((read 32 (i.data.drop 4)) = 0)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1216,[e.caller,flag ((read 32 (i.data.drop 4)) = 0)],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨1223,[e.caller,flag ((read 32 (i.data.drop 4)) = 0)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1217,[flag (e.caller = 0),flag ((read 32 (i.data.drop 4)) = 0)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1224,[flag (e.caller = 0),flag ((read 32 (i.data.drop 4)) = 0)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1218,[(flag (e.caller = 0) ||| flag ((read 32 (i.data.drop 4)) = 0))],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1225,[(flag (e.caller = 0) ||| flag ((read 32 (i.data.drop 4)) = 0))],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1219,[e.caller,(flag (e.caller = 0) ||| flag ((read 32 (i.data.drop 4)) = 0))],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨1226,[e.caller,(flag (e.caller = 0) ||| flag ((read 32 (i.data.drop 4)) = 0))],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitSender (i : Input) (e : Storage.Env) (s : Storage.State) (pool lp z : Nat) :
-    Storage.Plain code i e ⟨1220,[pool,lp,z],[]⟩ s 19
-      ⟨if (flag (pool = lp) ||| z) = 0 then 1225 else 58,[],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1221,[flag (pool = lp),z],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1227,[pool,lp,z],[]⟩ s 19
+      ⟨if (flag (pool = lp) ||| z) = 0 then 1232 else 58,[],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1228,[flag (pool = lp),z],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1222,[(flag (pool = lp) ||| z)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1229,[(flag (pool = lp) ||| z)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1224,[58,(flag (pool = lp) ||| z)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1231,[58,(flag (pool = lp) ||| z)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (flag (pool = lp) ||| z) = 0 then 1225 else 58,[],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (flag (pool = lp) ||| z) = 0 then 1232 else 58,[],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem heldSlot (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨1225,[],[]⟩ s 8
-      ⟨1229,[((2 + e.caller) % modulus)],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨1226,[e.caller],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1232,[],[]⟩ s 8
+      ⟨1236,[((2 + e.caller) % modulus)],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨1233,[e.caller],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1228,[2,e.caller],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1235,[2,e.caller],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1229,[((2 + e.caller) % modulus)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1236,[((2 + e.caller) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem held (i : Input) (e : Storage.Env) (s : Storage.State) (lp : Nat) :
-    Storage.Plain code i e ⟨1230,[lp],[]⟩ s 25
-      ⟨if (read 32 (i.data.drop 4)) > lp then 58 else 1238,[lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1231,[lp,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1237,[lp],[]⟩ s 25
+      ⟨if (read 32 (i.data.drop 4)) > lp then 58 else 1245,[lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1238,[lp,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1233,[4,lp,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1240,[4,lp,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1234,[(read 32 (i.data.drop 4)),lp,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1241,[(read 32 (i.data.drop 4)),lp,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1235,[flag ((read 32 (i.data.drop 4)) > lp),lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1242,[flag ((read 32 (i.data.drop 4)) > lp),lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1237,[58,flag ((read 32 (i.data.drop 4)) > lp),lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1244,[58,flag ((read 32 (i.data.drop 4)) > lp),lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) > lp then 58 else 1238,[lp],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) > lp then 58 else 1245,[lp],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitSlot (i : Input) (e : Storage.Env) (s : Storage.State) (lp : Nat) :
-    Storage.Plain code i e ⟨1238,[lp],[]⟩ s 3
-      ⟨1240,[1,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1240,[1,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1245,[lp],[]⟩ s 3
+      ⟨1247,[1,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1247,[1,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitKey (i : Input) (e : Storage.Env) (s : Storage.State) (total lp : Nat) :
-    Storage.Plain code i e ⟨1241,[total,lp],[]⟩ s 2
-      ⟨1242,[0,total,lp],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨1242,[0,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1248,[total,lp],[]⟩ s 2
+      ⟨1249,[0,total,lp],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨1249,[0,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitLow (i : Input) (e : Storage.Env) (s : Storage.State) (xy total lp : Nat) :
-    Storage.Plain code i e ⟨1243,[xy,total,lp],[]⟩ s 18
-      ⟨1251,[((if 128 < 256 then (xy <<< 128) % modulus else 0) >>> 128),total,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1244,[total,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1250,[xy,total,lp],[]⟩ s 18
+      ⟨1258,[((if 128 < 256 then (xy <<< 128) % modulus else 0) >>> 128),total,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1251,[total,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1245,[xy,total,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1252,[xy,total,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1247,[128,xy,total,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1254,[128,xy,total,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1248,[(if 128 < 256 then (xy <<< 128) % modulus else 0),total,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1255,[(if 128 < 256 then (xy <<< 128) % modulus else 0),total,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1250,[128,(if 128 < 256 then (xy <<< 128) % modulus else 0),total,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1257,[128,(if 128 < 256 then (xy <<< 128) % modulus else 0),total,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1251,[((if 128 < 256 then (xy <<< 128) % modulus else 0) >>> 128),total,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1258,[((if 128 < 256 then (xy <<< 128) % modulus else 0) >>> 128),total,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitUnitsA (i : Input) (e : Storage.Env) (s : Storage.State) (x divisor xy total lp : Nat) :
-    Storage.Plain code i e ⟨1251,[x,divisor,xy,total,lp],[]⟩ s 6
-      ⟨1254,[(read 32 (i.data.drop 4)),x,divisor,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1253,[4,x,divisor,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1258,[x,divisor,xy,total,lp],[]⟩ s 6
+      ⟨1261,[(read 32 (i.data.drop 4)),x,divisor,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1260,[4,x,divisor,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1254,[(read 32 (i.data.drop 4)),x,divisor,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1261,[(read 32 (i.data.drop 4)),x,divisor,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitFirst (i : Input) (e : Storage.Env) (s : Storage.State) (n x divisor xy total lp : Nat) :
-    Storage.Plain code i e ⟨1254,[n,x,divisor,xy,total,lp],[]⟩ s 10
-      ⟨1256,[(((n * x) % modulus) / divisor),xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 5) (b := ⟨1255,[((n * x) % modulus),divisor,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1261,[n,x,divisor,xy,total,lp],[]⟩ s 10
+      ⟨1263,[(((n * x) % modulus) / divisor),xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 5) (b := ⟨1262,[((n * x) % modulus),divisor,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨1256,[(((n * x) % modulus) / divisor),xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨1263,[(((n * x) % modulus) / divisor),xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem minA (i : Input) (e : Storage.Env) (s : Storage.State) (a xy total lp : Nat) :
-    Storage.Plain code i e ⟨1256,[a,xy,total,lp],[]⟩ s 25
-      ⟨if a < (read 32 (i.data.drop 36)) then 58 else 1264,[a,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1258,[36,a,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1263,[a,xy,total,lp],[]⟩ s 25
+      ⟨if a < (read 32 (i.data.drop 36)) then 58 else 1271,[a,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1265,[36,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1259,[(read 32 (i.data.drop 36)),a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1266,[(read 32 (i.data.drop 36)),a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1260,[a,(read 32 (i.data.drop 36)),a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1267,[a,(read 32 (i.data.drop 36)),a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1261,[flag (a < (read 32 (i.data.drop 36))),a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1268,[flag (a < (read 32 (i.data.drop 36))),a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1263,[58,flag (a < (read 32 (i.data.drop 36))),a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1270,[58,flag (a < (read 32 (i.data.drop 36))),a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if a < (read 32 (i.data.drop 36)) then 58 else 1264,[a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if a < (read 32 (i.data.drop 36)) then 58 else 1271,[a,xy,total,lp],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitHigh (i : Input) (e : Storage.Env) (s : Storage.State) (a xy total lp : Nat) :
-    Storage.Plain code i e ⟨1264,[a,xy,total,lp],[]⟩ s 12
-      ⟨1269,[(xy >>> 128),total,a,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1265,[total,a,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1271,[a,xy,total,lp],[]⟩ s 12
+      ⟨1276,[(xy >>> 128),total,a,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1272,[total,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1266,[xy,total,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1273,[xy,total,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1268,[128,xy,total,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1275,[128,xy,total,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1269,[(xy >>> 128),total,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1276,[(xy >>> 128),total,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitUnitsB (i : Input) (e : Storage.Env) (s : Storage.State) (y divisor a xy total lp : Nat) :
-    Storage.Plain code i e ⟨1269,[y,divisor,a,xy,total,lp],[]⟩ s 6
-      ⟨1272,[(read 32 (i.data.drop 4)),y,divisor,a,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1271,[4,y,divisor,a,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1276,[y,divisor,a,xy,total,lp],[]⟩ s 6
+      ⟨1279,[(read 32 (i.data.drop 4)),y,divisor,a,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1278,[4,y,divisor,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1272,[(read 32 (i.data.drop 4)),y,divisor,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1279,[(read 32 (i.data.drop 4)),y,divisor,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitSecond (i : Input) (e : Storage.Env) (s : Storage.State) (n y divisor a xy total lp : Nat) :
-    Storage.Plain code i e ⟨1272,[n,y,divisor,a,xy,total,lp],[]⟩ s 10
-      ⟨1274,[(((n * y) % modulus) / divisor),a,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 5) (b := ⟨1273,[((n * y) % modulus),divisor,a,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1279,[n,y,divisor,a,xy,total,lp],[]⟩ s 10
+      ⟨1281,[(((n * y) % modulus) / divisor),a,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 5) (b := ⟨1280,[((n * y) % modulus),divisor,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨1274,[(((n * y) % modulus) / divisor),a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨1281,[(((n * y) % modulus) / divisor),a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem minB (i : Input) (e : Storage.Env) (s : Storage.State) (b a xy total lp : Nat) :
-    Storage.Plain code i e ⟨1274,[b,a,xy,total,lp],[]⟩ s 40
-      ⟨if (flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))) = 0 then 1287 else 58,[b,a,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1276,[68,b,a,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1281,[b,a,xy,total,lp],[]⟩ s 40
+      ⟨if (flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))) = 0 then 1294 else 58,[b,a,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1283,[68,b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1277,[(read 32 (i.data.drop 68)),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1284,[(read 32 (i.data.drop 68)),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1278,[b,(read 32 (i.data.drop 68)),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1285,[b,(read 32 (i.data.drop 68)),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1279,[flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1286,[flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1280,[b,flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1287,[b,flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1281,[a,b,flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1288,[a,b,flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1282,[(a ||| b),flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1289,[(a ||| b),flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1283,[flag ((a ||| b) = 0),flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1290,[flag ((a ||| b) = 0),flag (b < (read 32 (i.data.drop 68))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1284,[(flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1291,[(flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1286,[58,(flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))),b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1293,[58,(flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))),b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))) = 0 then 1287 else 58,[b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (flag ((a ||| b) = 0) ||| flag (b < (read 32 (i.data.drop 68)))) = 0 then 1294 else 58,[b,a,xy,total,lp],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem exitLock (i : Input) (e : Storage.Env) (s : Storage.State) (b a xy total lp : Nat) :
-    Storage.Plain code i e ⟨1287,[b,a,xy,total,lp],[]⟩ s 5
-      ⟨1290,[0,1,b,a,xy,total,lp],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1289,[1,b,a,xy,total,lp],[]⟩) (t := s)
+    Storage.Plain code i e ⟨1294,[b,a,xy,total,lp],[]⟩ s 5
+      ⟨1297,[0,1,b,a,xy,total,lp],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1296,[1,b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1290,[0,1,b,a,xy,total,lp],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨1297,[0,1,b,a,xy,total,lp],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
