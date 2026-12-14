@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Remote.Path
 import FormalEVM.IR.Auto.Remote.Call
 import FormalEVM.IR.Auto.Remote.Local
 import FormalEVM.IR.Auto.Remote.Terminal
@@ -16,6 +17,8 @@ inductive Trace where
   | self (tail : Trace)
   | word (k : Nat) (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
+  | kernel (k : Kernel) (ret : Nat) (tail : Trace)
+  | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
   | reply | done | revert
   deriving Repr
 
@@ -26,6 +29,9 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .self tail, pc => Region.sees c pc [.op 48] && tail.check c labels (pc+1)
   | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
+  | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
+  | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
+      tail.check c labels (Arithmetic.nextPC pc reject binOp)
   | .reply, pc => Region.sees c pc [.op 243]
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -60,6 +66,10 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm,
       tail.eval data i e time held Q (n::rest) {t with warm} (n::req.args) (resume (.returned [n]))
+  | .kernel k ret tail, xs, t, ws, prog =>
+    k.eval ret xs (prog = .fail) (fun ys => tail.eval data i e time held Q ys t ws prog)
+  | .calc binOp _ tail, x::y::xs, t, ws, prog =>
+    Arithmetic.eval binOp x y xs (prog = .fail) (fun ys => tail.eval data i e time held Q ys t ws prog)
   | .reply, a::b::_, t, v::_, .done res =>
     if held = false ∧ a = 0 ∧ b = 32 then Q res t (EVM.write 32 v) else False
   | .done, xs, t, _, .done res =>
@@ -101,6 +111,23 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
         exact (ih (proof.1 eq) ok.1.2).pureOp path (by decide) room
       rw [ite_eq_right eq] at path
       exact (jh (proof.2 eq) ok.2).pureOp path (by decide) room
+  | kernel k ret tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    apply Kernel.resume (World.Pure.input f) (payload ws) first proof
+    · intro paid ys path deny lim bad
+      exact (At.revert deny lim bad).path path
+    · intro paid ys path model
+      exact (ih model last).path path
+  | «calc» op reject tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    apply Arithmetic.paths (World.Pure.input f) (payload ws) first proof
+    · intro paid ys path deny lim bad
+      exact (At.revert deny lim bad).path path
+    · intro paid ys path model
+      exact (ih model last).path path
   | self tail ih =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
