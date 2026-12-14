@@ -15,9 +15,10 @@ structure Kernel where
   arity : Nat
   reserve : Nat
   apply : List Nat → Option Nat
+  accepts : List Nat → Prop := fun _ => True
   certified : ∀ {i : Input} {m : Bytes} {tail : List Nat} {ret : Nat} {args : List Nat},
     ret ∈ jumpdests code → tail.length + reserve ≤ 1024 →
-    args.length = arity → Checked.Words args →
+    args.length = arity → Checked.Words args → accepts args →
     ∃ paid, Checked.Returned code i m tail reject ret pc args paid (apply args)
 
 instance : Repr Kernel where
@@ -32,7 +33,7 @@ bound for the continuation even when the arithmetic model uses unbounded Nat. -/
 def Kernel.eval (k : Kernel) (ret : Nat) (xs : List Nat) (bad : Prop) (next : List Nat → Prop) :=
   let args := xs.take k.arity
   let tail := xs.drop (k.arity + 1)
-  xs = args ++ ret::tail ∧ args.length = k.arity ∧ Checked.Words args ∧
+  xs = args ++ ret::tail ∧ args.length = k.arity ∧ Checked.Words args ∧ k.accepts args ∧
   tail.length + k.reserve ≤ 1024 ∧
   (k.apply args = none → bad) ∧
   ∀ x, k.apply args = some x → x < modulus → next (x::tail)
@@ -46,8 +47,8 @@ theorem Kernel.resume {k : Kernel} {c : Bytes} {pc ret : Nat} {xs : List Nat}
     (success : ∀ {paid ys}, Path c i ⟨pc,xs,m⟩ paid ⟨ret,ys,m⟩ → next ys → P) : P := by
   simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   obtain ⟨⟨⟨rfl,valid⟩,deny⟩,rfl⟩ := ok
-  obtain ⟨stack,arity,words,room,onFail,onValue⟩ := model
-  obtain ⟨paid,path⟩ := k.certified (i := i) (m := m) valid room arity words
+  obtain ⟨stack,arity,words,allowed,room,onFail,onValue⟩ := model
+  obtain ⟨paid,path⟩ := k.certified (i := i) (m := m) valid room arity words allowed
   cases h : k.apply (xs.take k.arity) with
   | none =>
     rw [h] at path

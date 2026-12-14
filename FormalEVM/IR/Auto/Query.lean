@@ -10,6 +10,7 @@ inductive Trace where
   | next (op : WP.Op) (tail : Trace)
   | go (dest : Nat) (tail : Trace)
   | branch (dest : Nat) (no yes : Trace)
+  | shr (tail : Trace)
   | clock (tail : Trace)
   | invoke (kernel : Kernel) (ret : Nat) (tail : Trace)
   | word | revert
@@ -20,6 +21,7 @@ def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .go d tail, pc => Region.sees c pc [.op 86] && decide (d ∈ labels) && tail.check c labels d
   | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
       no.check c labels (pc+1) && yes.check c labels d
+  | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
   | .word, pc => wordReturn c pc
@@ -37,6 +39,8 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if k = d ∧ xs.length ≤ 1024 then
       (x = 0 → no.eval data i e time s Q xs t) ∧ (x ≠ 0 → yes.eval data i e time s Q xs t)
     else False
+  | .shr tail, k::x::xs, t =>
+    if xs.length < 1024 then tail.eval data i e time s Q ((x >>> k)::xs) t else False
   | .clock tail, xs, t =>
     if xs.length < 1024 then tail.eval data i e time s Q (time::xs) t else False
   | .invoke kernel ret tail, xs, t =>
@@ -87,6 +91,14 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
         exact (ih (ok := ok.1.2) (proof.1 eq)).pure (.cons path (by simp [room]) (.refl _))
       rw [ite_eq_right eq] at path
       exact (jh (ok := ok.2) (proof.2 eq)).pure (.cons path (by simp [room]) (.refl _))
+  | shr tail ih =>
+    rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact (ih (ok := ok.2) proof).pure (g := 3)
+      (.cons (by simp only [EVM.step,ok.1])
+        ⟨by decide, Nat.succ_le_iff.mpr (by assumption)⟩ (.refl _))
   | clock tail ih =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof

@@ -35,7 +35,7 @@ def Chain.eval (result : Option Nat) : Chain → List Nat → Nat → Prop
     let args := xs.take k.arity
     let ctx := xs.drop (k.arity+1)
     xs = args ++ back::ctx ∧ args.length = k.arity ∧
-    ctx.length + 1 + k.reserve ≤ budget ∧
+    ctx.length + 1 + k.reserve ≤ budget ∧ k.accepts args ∧
     (k.apply args = none → result = none) ∧
     ∀ v, k.apply args = some v → v < modulus → tail.eval result (v::ctx) budget
   | .exit n ops, xs, budget =>
@@ -85,13 +85,13 @@ theorem Chain.sound (ok : tr.check c reject pc = true)
   | call k back rest ih =>
     simp only [check,Kernel.check,Bool.and_eq_true,decide_eq_true_eq] at ok
     obtain ⟨⟨⟨⟨⟨rfl,backOK⟩,_⟩,same⟩,eq⟩,last⟩ := ok
-    obtain ⟨stack,arity,room,fail,pass⟩ := model
+    obtain ⟨stack,arity,room,allowed,fail,pass⟩ := model
     generalize xs.take k.arity = args at *
     generalize xs.drop (k.arity+1) = ctx at *
     rw [stack] at words ⊢
     have w : Words args := fun x hx => words x (by simp [hx])
     obtain ⟨gas,path⟩ := k.certified (i := i) (m := m) (args := args)
-      (tail := ctx++ret::s) (ret := back) (by rw [← same]; exact backOK) (by simp; omega) arity w
+      (tail := ctx++ret::s) (ret := back) (by rw [← same]; exact backOK) (by simp; omega) arity w allowed
     rw [← same,eq] at path
     cases h : k.apply args with
     | none =>

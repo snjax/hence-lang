@@ -21,7 +21,7 @@ abbrev invariantKernel (valid : ValidLoop test bill) (ok : checkD c pc start rej
     | [x,y,z,a] => DSL.ThreePool.Math.getD ⟨x,y,z⟩ a
     | _ => none
   certified := by
-    intro i m tail ret args target room size words
+    intro i m tail ret args target room size words _
     rcases args with _|⟨x,_|⟨y,_|⟨z,_|⟨a,_|⟨_,_⟩⟩⟩⟩⟩ <;> try (simp at size; done)
     simp only [words_cons, words_nil, and_true] at words
     obtain ⟨wx,wy,wz,wa⟩ := words
@@ -39,7 +39,7 @@ abbrev reserveKernel (valid : ValidLoop test bill) (ok : checkY c pc reject test
     | [x,z,a,d] => DSL.ThreePool.Math.solveY x z a d
     | _ => none
   certified := by
-    intro i m tail ret args target room size words
+    intro i m tail ret args target room size words _
     rcases args with _|⟨x,_|⟨z,_|⟨a,_|⟨d,_|⟨_,_⟩⟩⟩⟩⟩ <;> try (simp at size; done)
     simp only [words_cons, words_nil, and_true] at words
     obtain ⟨wx,wz,wa,wd⟩ := words

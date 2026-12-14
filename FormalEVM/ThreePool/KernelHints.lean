@@ -17,7 +17,7 @@ def amplifier : Kernel where
     | [x0,x1,x2,x3,x4] => DSL.ThreePool.Math.ramp x0 x1 x2 x3 x4
     | _ => none
   certified := by
-    intro i m tail ret args target room size words
+    intro i m tail ret args target room size words _
     rcases args with _|⟨x0,_|⟨x1,_|⟨x2,_|⟨x3,_|⟨x4,_|⟨_,_⟩⟩⟩⟩⟩⟩ <;> try (simp at size; done)
     exact ⟨_,Math.runRamp checkTime target room words⟩
 

@@ -117,6 +117,10 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             no = walk(pc + 1, stack[:-2], seen)
             yes = walk(dest, stack[:-2], seen)
             return f"(.branch {dest} {no} {yes})"
+        elif query and op == 0x1c:
+            if len(stack) < 2:
+                raise ValueError(f"underflow at pc {pc}")
+            return f"(.shr {walk(pc + 1, stack[:-2] + (None,), seen)})"
         elif (effects and op in EFFECTS) or (query and op == 0x42):
             name, pop, push = EFFECTS[op]
             if len(stack) < pop:

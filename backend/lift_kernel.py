@@ -49,7 +49,7 @@ class Kernel:
     | [{','.join(args)}] => {call}
     | _ => none
   certified := by
-    intro i m tail ret args target room size words
+    intro i m tail ret args target room size words _
     rcases args with {pattern} <;> try (simp at size; done)
     exact ⟨_,{self.theorem} {self.certificate} target room words⟩"""
 
