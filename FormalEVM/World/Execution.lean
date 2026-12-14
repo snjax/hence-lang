@@ -9,6 +9,8 @@ namespace FormalEVM.World.Execution
 open Calls
 
 structure Accounts where
+  /-- Chosen at block entry and read-only throughout the call tree. -/
+  timestamp : Fin EVM.modulus := 0
   original : Address → Nat → Nat := fun _ _ => 0
   current : Address → Nat → Nat := fun _ _ => 0
   transient : Address → Nat → Nat := fun _ _ => 0
@@ -88,6 +90,7 @@ def extra (p : Process) : Action :=
   | 0x3e, dst::off::size::rest =>
     if off + size > p.returnData.length then .halt .exception 0
     else copy p p.returnData dst off size rest
+  | 0x42, stack => next 2 (j.ledger.state.timestamp.val :: stack) j
   | 0x47, stack => next 5 (j.ledger.balance p.env.owner :: stack) j
   | 0x5a, stack => next 2 ((p.env.gas-2) :: stack) j
   | 0x5c, k::rest => next 100 (j.ledger.state.transient p.env.owner k :: rest) j
