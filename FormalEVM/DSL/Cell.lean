@@ -75,4 +75,97 @@ def after (s : State) (slot : String) (y : Nat) (static : Bool) (e : Expr)
   | .success n => put s slot n
   | .failure _ => s
 
+
+variable {c : Contract} {slot viewName updateName : String} {e : Expr}
+  {x y n sender : Nat} {s next : State} {out : Outcome} {static guarded : Bool}
+
+theorem unbind_bind (slot : String) (ok : binary e = true) :
+    unbind slot (bind slot e) = some e := by
+  induction e with
+  | arg i => match i with
+    | 0 | 1 => simp [bind,unbind]
+    | i+2 => simp [binary] at ok
+  | add a b ha hb | sub a b ha hb | mul a b ha hb | div a b ha hb =>
+    simp [binary] at ok
+    simp [bind,unbind,ha ok.1,hb ok.2]
+  | _ => simp_all [binary,bind,unbind]
+
+theorem eval_bind (ok : binary e = true) (s : State) (slot : String) (y sender : Nat)
+    (static : Bool) :
+    (bind slot e).eval {args := [y],sender,read := s,static} =
+      e.eval {args := [s (.scalar slot),y]} := by
+  induction e with
+  | arg i => match i with
+    | 0 | 1 => rfl
+    | i+2 => simp [binary] at ok
+  | add a b ha hb | sub a b ha hb | mul a b ha hb | div a b ha hb =>
+    simp [binary] at ok
+    simp only [bind,Expr.eval,ha ok.1,hb ok.2]
+  | _ => simp_all [binary,bind,Expr.eval]
+
+theorem output_iff :
+    e.output .uint {args := [x,y]} = some n ↔
+      e.eval {args := [x,y]} = some n ∧ n < 2^256 := by
+  cases v : e.eval {args := [x,y]} with
+  | none => simp [Expr.output,v]
+  | some k =>
+    by_cases h : k < 2^256 <;> simp [Expr.output,Ty.fits,v,h] <;> grind
+
+theorem fits (h : e.output .uint {args := [x,y]} = some n) : n < 2^256 :=
+  (output_iff.mp h).2
+
+theorem success (h : e.output .uint {args := [x,y]} = some n) (static guarded : Bool) :
+    outcome x y static e guarded =
+      if static then {result := .failure .staticViolation} else {result := .success n} := by
+  obtain ⟨v,lt⟩ := output_iff.mp h
+  simp [outcome,v,lt,Nat.not_le_of_lt lt]
+
+theorem failure (h : e.output .uint {args := [x,y]} = none) (static guarded : Bool) :
+    outcome x y static e guarded = {result := .failure .empty} ∨
+      static = true ∧ guarded = false ∧
+      (∃ n, e.eval {args := [x,y]} = some n ∧ 2^256 ≤ n) ∧
+      outcome x y static e guarded = {result := .failure .staticViolation} := by
+  cases v : e.eval {args := [x,y]} with
+  | none => simp [outcome,v]
+  | some k =>
+    have high : 2^256 ≤ k := Nat.le_of_not_lt fun lt =>
+      by cases h.symm.trans (output_iff.mpr ⟨v,lt⟩)
+    cases static <;> cases guarded <;> simp [outcome,v,high,Nat.not_lt_of_ge high]
+
+
+
+variable (shape : Shape c slot viewName updateName e guarded)
+include shape
+
+theorem Shape.valid : c.valid = true := shape.1
+theorem Shape.formula : binary e = true := shape.2.2.1
+theorem Shape.methods :
+    c.methods = [getter slot viewName,setter slot updateName e guarded] :=
+  congrArg Contract.methods shape.2.2.2
+
+theorem Shape.get : c.method viewName = some (getter slot viewName) := by
+  simp [Contract.method,shape.methods,getter]
+
+theorem Shape.set : c.method updateName = some (setter slot updateName e guarded) := by
+  simp [Contract.method,shape.methods,getter,setter,shape.2.1]
+
+theorem Shape.invariant (s : State) : c.invariant s :=
+  Contract.stateless_invariant (congrArg Contract.addresses shape.2.2.2)
+    (congrArg Contract.invariants shape.2.2.2) s
+
+theorem initializes (hs : Ty.address.fits sender = true) :
+    c.initializes sender [] out next ↔ out = {result := .success 0} ∧ next = empty := by
+  have creation : c.creation = [] := congrArg Contract.creation shape.2.2.2
+  have run : c.initializer.execute {sender} [] = some {result := .success 0} := by
+    rw [Contract.initializer,creation]; rfl
+  simp [Contract.initializes,shape.valid,hs,run,Plan.realizes,Equations.nil_iff,shape.invariant]
+
+theorem read (hs : Ty.address.fits sender = true)
+    (fit : Ty.uint.fits (s (.scalar slot)) = true) :
+    c.admits viewName {sender,read := s,static} [] out next ↔
+      out = {result := .success (s (.scalar slot))} ∧ next = s := by
+  rw [Contract.admits_pure_iff shape.valid shape.get rfl rfl hs (shape.invariant s)]
+  simp [Method.outputValue,getter,Expr.output,Expr.eval,fit,Outcome.ofValue]
+
+
 end FormalEVM.DSL.Cell
