@@ -35,3 +35,13 @@ text = true
 name = "SmootherProof"
 roots = ["FormalEVM.DSL.Examples.Smoother"]
 needs = ["smootherSource"]
+
+[[input_file]]
+name = "lpSource"
+path = "examples/historical/LiquidityToken.fem"
+text = false
+
+[[lean_lib]]
+name = "LPSourceProof"
+roots = ["FormalEVM.DSL.LP.Source"]
+needs = ["lpSource"]
