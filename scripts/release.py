@@ -79,7 +79,7 @@ def export(source, target, revision, evidence):
             if not (target / info["abi"]).is_file():
                 raise ValueError(info["abi"])
         if name == "liquidity":
-            info["coverage"] = "partial: deployment, dispatch, reads and pricing, see README"
+            info["coverage"] = "Liquidity.certified, 12 methods, fixed asset profiles and scoped storage keys"
         if name == "flash_client":
             info["coverage"] = "callback image for Flash.Client.verified, see profile preconditions"
         images[name] = info
