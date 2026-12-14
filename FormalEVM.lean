@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Remote.Consequences
+import FormalEVM.IR.Auto.Remote.Table
 import FormalEVM.IR.Auto.Remote.Link
 import FormalEVM.ThreePool.Proposals
 import FormalEVM.ThreePool.RemoteHints
