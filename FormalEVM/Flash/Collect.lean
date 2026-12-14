@@ -9,9 +9,9 @@ set_option maxHeartbeats 650000
 def route (f : Frame) : V1.Site :=
   ⟨142,30,⟨true,f.sender,256,arg (Pure.input f) 4,0⟩,[]⟩
 
-def prepare (j : State) (f : Frame) :=
-  V1.spend (next (beginBody j f .repay) 65 (route f).gasFrame
-    (writeTransient j f.owner 0 closed)) 2
+def prepare (j : State) (f : Frame) : Process :=
+  { env := {f with gas := f.gas-102-82-100-65-2},cpu := (route f).gasFrame,
+    journal := writeTransient j f.owner 0 closed }
 
 variable {j : State} {f : Frame} {k : Token.Scope} {s : DSL.State}
   {p : Process} {a : Outcome}
@@ -49,7 +49,7 @@ private theorem copied (f : Frame) :
   change (EVM.write 32 1 ++ (route f).packet.tail) = _
   rfl
 
-private theorem response (installed : image p = code)
+theorem response (installed : image p = code)
     (info : (route f).Result k s p a) :
     let q := resume ((route f).ticket p) a
     Straight q 41 (if a.exit.success then (route f).ok q
