@@ -39,6 +39,13 @@ def Expr.typeOf : Expr → Scope → Option Ty
   | .eq x y, s | .ne x y, s =>
     if let some ty := x.typeOf s then matchTy (y.typeOf s) ty .bool else none
 
+/-- Constants have no frame inputs. In particular, checked subtraction and
+    division have to be defined even when their result is unused. -/
+@[simp] def Expr.constant (e : Expr) (h : (e.typeOf {
+    contract := {name := "", methods := []}, environment := false, mutability := .pure
+  } == some .uint && (e.eval {}).isSome) = true) : Nat :=
+  (e.eval {}).get (Bool.and_eq_true_iff.mp h).2
+
 def Expr.writable : Expr → Bool
   | .scalar _ | .field .. | .relation .. => true
   | _ => false
@@ -64,6 +71,15 @@ def Interface.valid (api : Interface) : Bool :=
     e.inputs.all (fun t => t != .unit && t != .string) && e.indexed.length == e.inputs.length &&
     e.indexed.count true ≤ 3) &&
   unique (api.errors.map (·.name)) && api.errors.all (fun e => e.inputs.all (fun t => t != .unit && t != .string))
+
+/-- The selected method must exist, be unique in the imported interface and
+    return the type declared by the receiving binding. -/
+def Interface.select? (api : Interface) (name : String) (ty : Ty) : Option Signature :=
+  if api.valid then api.functions.find? fun f => f.name == name && f.output == ty else none
+
+def Interface.select (api : Interface) (name : String) (ty : Ty)
+    (checked : (api.select? name ty).isSome = true) : Signature :=
+  (api.select? name ty).get checked
 
 private def validate (s : Scope) (guarded : Bool) : Clause → Bool
   | .check e => (e.typeOf s).isSome

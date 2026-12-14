@@ -9,12 +9,15 @@ declare_syntax_cat fRule
 declare_syntax_cat fItem
 declare_syntax_cat fArg
 declare_syntax_cat fEventArg
+declare_syntax_cat fCall
+declare_syntax_cat fEvidence
 
 syntax ident : fExp
 syntax num : fExp
 syntax str : fExp
 syntax "(" fExp ")" : fExp
 syntax ident "(" fExp,* ")" : fExp
+syntax:75 fExp:76 " ^ " num : fExp
 syntax:65 fExp:65 " + " fExp:66 : fExp
 syntax:65 fExp:65 " - " fExp:66 : fExp
 syntax:70 fExp:70 " * " fExp:71 : fExp
@@ -28,6 +31,12 @@ syntax:50 fExp:51 " != " fExp:51 : fExp
 
 syntax ident ":" ident : fArg
 scoped syntax ("indexed")? ident : fEventArg
+scoped syntax "assuming" ident : fEvidence
+scoped syntax "certified" ident : fEvidence
+scoped syntax "call" ident "(" fExp,* ")" "using" ident (fEvidence)?
+  ("callback" "[" ident,* "]" "during" ident)? : fCall
+syntax "let " ident ":" ident " = " fCall : fRule
+syntax fCall : fRule
 syntax "let " ident " = " fExp : fRule
 scoped syntax "require" fExp ("else" ident "(" fExp,* ")")? : fRule
 scoped syntax "emit" ident "(" fExp,* ")" : fRule
@@ -41,7 +50,7 @@ syntax "if " fExp "{" fRule* "}" : fRule
 scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" "{" fArg* "}" : fItem
 scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
 scoped syntax "state" ident ":" ident : fItem
-scoped syntax "const" ident "=" term : fItem
+scoped syntax "const" ident "=" fExp : fItem
 scoped syntax "event" ident "(" fEventArg,* ")" : fItem
 scoped syntax "error" ident "(" ident,* ")" : fItem
 scoped syntax "invariant" &"sum" "(" ident ")" "=" fExp : fItem
@@ -85,6 +94,7 @@ private structure Env where
 private def typ (s : Env) (x : Ident) : MacroM Ty := do
   if x.getId == `Nat then return .uint
   if x.getId == `Bool then return .bool
+  if x.getId == `uint8 then return .uint8
   if x.getId == `address || s.objectName == some x.getId then return .address
   Macro.throwErrorAt x "expected Nat, Bool, address or a declared entity"
 
@@ -139,6 +149,10 @@ private partial def expr (s : Env) (e : E) : MacroM Value := do
     let a ← checkTy base (← lookup s base) .address
     return ⟨.uint, ← `(Expr.field $(string f) $a)⟩
   | `(fExp| $n:ident($a:fExp)) =>
+    if n.getId == `address then
+      let `(fExp| $i:num) := a | Macro.throwErrorAt a "address expects a literal"
+      unless i.getNat < 2^160 do Macro.throwErrorAt a "address exceeds 160 bits"
+      return ⟨.address, ← `(Expr.addr $i)⟩
     if n.getId == `uint8 then
       let `(fExp| $i:num) := a | Macro.throwErrorAt a "uint8 expects a literal"
       return ⟨.uint8, ← `(Expr.byte $i)⟩
@@ -149,6 +163,9 @@ private partial def expr (s : Env) (e : E) : MacroM Value := do
     let x ← checkTy a (← expr s a) .address
     let y ← checkTy b (← expr s b) .address
     return ⟨.uint, ← `(Expr.relation $(string n.getId) $x $y)⟩
+  | `(fExp| $x:fExp ^ $n:num) =>
+    let `(fExp| $b:num) := x | Macro.throwErrorAt x "exponentiation expects literals"
+    return ⟨.uint, ← `(Expr.lit ($b ^ $n))⟩
   | `(fExp| $x:fExp + $y:fExp) => bin (← expr s x) (← expr s y) e .uint .uint fun a b => `(Expr.add $a $b)
   | `(fExp| $x:fExp - $y:fExp) => bin (← expr s x) (← expr s y) e .uint .uint fun a b => `(Expr.sub $a $b)
   | `(fExp| $x:fExp * $y:fExp) => bin (← expr s x) (← expr s y) e .uint .uint fun a b => `(Expr.mul $a $b)
@@ -214,17 +231,51 @@ private def arguments (s : Env) (args : Array Arg) (values : Option (Array Value
     env ← bind env n ⟨ty, v⟩
   return (env,inputs)
 
+private def interaction (s : Env) (x : TSyntax `fCall) (ty : Ty) : MacroM Term := do
+  if !s.guards.isEmpty then
+    Macro.throwErrorAt x "conditional calls need their own external phase"
+  let `(fCall| call $path:ident($args,*) using $api:ident $[$evidence:fEvidence]?
+    $[callback [$allowed,*] during $phase:ident]?) := x | Macro.throwUnsupported
+  if path.getId.isAtomic then Macro.throwErrorAt path "use target.method(arguments)"
+  let target := mkIdentFrom path path.getId.getPrefix
+  let receiver ← checkTy target (← lookup s target) .address
+  let methodName := string (Name.mkSimple path.getId.getString!)
+  let sig ← `(Interface.select $api $methodName $(← tyTerm ty) (by decide +kernel))
+  let values ← args.getElems.mapM fun arg => do return (← expr s arg).code
+  let dep ← match evidence with
+    | none => `(Dependency.abi)
+    | some e => match e with
+      | `(fEvidence| assuming $label:ident) => `(Dependency.assumed $(string label.getId))
+      | `(fEvidence| certified $label:ident) => `(Dependency.certified $(string label.getId))
+      | _ => Macro.throwUnsupported
+  let policy ← match phase,allowed with
+    | some p,some callbacks => do
+      let labels := names (callbacks.getElems.map (·.getId))
+      `(Policy.callback [$labels,*] $(string p.getId))
+    | _,_ => `(Policy.closed)
+  rule s (← `(Clause.call (Interaction.mk $receiver $sig [$values,*] $dep $policy)))
+
 /-- Bind parameters by value once, then expand only earlier declarations.
     A transition body cannot capture local names at its call site. -/
 private partial def block (env : Env) (xs : Array R) (ret : Option E) :
-    MacroM (Array Term × Option Value) := do
+    MacroM (Array Term × Option Value × Nat) := do
   let mut s := env
   let mut rules : Array Term := #[]
   for x in xs do
     if let `(fRule| if $p:fExp { $nested:fRule* }) := x then
       let inner := {s with guards := s.guards.push (← predicate s p)}
-      let (rs,_) ← block inner nested none
+      let (rs,_,_) ← block inner nested none
       rules := rules ++ rs
+      continue
+    if let `(fRule| let $id:ident : $t:ident = $op:fCall) := x then
+      let ty ← typ s t
+      rules := rules.push (← interaction s op ty)
+      s ← bind s id ⟨ty, ← `(Expr.response $(number s.calls))⟩
+      s := {s with calls := s.calls + 1}
+      continue
+    if let `(fRule| $op:fCall) := x then
+      rules := rules.push (← interaction s op .unit)
+      s := {s with calls := s.calls + 1}
       continue
     let invocation := match x with
       | `(fRule| let $id:ident = $fn:ident($es,*)) => some (some id,fn, es.getElems)
@@ -239,7 +290,8 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
         let above := (s.transitions.dropWhile (·.name != tr.name)).drop 1
         let locals := {s with bindings := s.constants, transitions := above}
         let (inner,_) ← arguments locals tr.args (some args)
-        let (rs,result) ← block inner tr.rules tr.result
+        let (rs,result,calls) ← block inner tr.rules tr.result
+        s := {s with calls}
         rules := rules ++ rs
         if let some name := id then
           let some v := result | Macro.throwErrorAt fn "this transition has no return value"
@@ -253,12 +305,12 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
       s ← bind s id value
       continue
     rules := rules.push (← rule s (← simple s x))
-  return (rules, ← ret.mapM (expr s))
+  return (rules, ← ret.mapM (expr s), s.calls)
 
 private def endpoint (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
     (body : Array R) (ret : Option E) : MacroM Term := do
   let (inner, inputs) ← arguments s args
-  let (rules, result) ← block inner body ret
+  let (rules, result, _) ← block inner body ret
   let v := result.getD ⟨.unit, ← `(Expr.lit 0)⟩
   `(Method.mk (Signature.mk $(string id.getId) [$inputs,*] $(← tyTerm v.ty) $mode)
     [$rules,*] $(v.code))
@@ -298,8 +350,17 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       if s.objectName != some a.getId || s.objectName != some b.getId then
         Macro.throwErrorAt n "relation keys must have the entity type"
       s := {s with relations := s.relations.push n.getId}
-    | `(fItem| const $n:ident = $v:term) =>
-      s ← bind s n ⟨.uint, ← `(Expr.lit ($v : Nat))⟩
+    | `(fItem| const $n:ident = $v:fExp) =>
+      let value ← expr {bindings := s.constants} v
+      let exprCode ← match value.ty with
+        | .uint => `(Expr.lit (Expr.constant $(value.code) (by decide +kernel)))
+        | .address =>
+          if let `(fExp| $f:ident($_:fExp)) := v then
+            unless f.getId == `address do Macro.throwErrorAt v "use an address literal"
+            pure value.code
+          else Macro.throwErrorAt v "use an address literal"
+        | _ => Macro.throwErrorAt v "expected a Nat constant or an address literal"
+      s ← bind s n ⟨value.ty,exprCode⟩
       s := {s with constants := s.bindings}
     | `(fItem| invariant sum($path:ident) = $e:fExp) =>
       unless s.objectName == some path.getId.getPrefix do Macro.throwErrorAt path "expected Entity.field"
