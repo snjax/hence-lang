@@ -1,0 +1,15 @@
+interface Oracle is {
+  view function quote(x : uint; y : uint) : uint;
+}
+
+storage is record {}
+deploy() is {}
+
+external view function quote(const x : uint; const y : uint) : uint raises forwarded is {
+  const asset : Oracle := Oracle(0x2222222222222222222222222222222222222222);
+  var result : uint := 0;
+  case query asset.quote(x, y) of {
+  | Ok(amount) -> { result := amount; }
+  | Error(_) -> { const reason : bytes := 0x; forward reason; }
+  };
+} with result
