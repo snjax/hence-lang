@@ -208,7 +208,7 @@ def complete(rows, targets, invariants, writes=None):
     return rows
 
 
-def expression(poly, writes):
+def expression(poly, writes, shared=None):
     """Substitute only known post-values. Multiply entry expressions as
     written, without multiplying out the terms of each proposed update."""
     row = {}
@@ -220,6 +220,15 @@ def expression(poly, writes):
                 return None
             term = value if term == UNIT else ("mul", term, value)
         expand(term, n, row)
+    if shared is not None and shared[0] == "add":
+        # A ceiling often has the shape (N + D - 1) / D. Preserve the
+        # common D in the numerator DAG so the stack planner can DUP it.
+        # Only regroup terms on the positive side of the same subtraction.
+        terms = {}
+        expand(shared, 1, terms)
+        if terms and all(row.get(k, 0) >= v > 0 for k, v in terms.items()):
+            combine(row, -1, terms)
+            row[shared] = 1
     return render(row)
 
 
@@ -227,8 +236,8 @@ def quotients(writes, invariants, goals):
     constraints = list(auto_quadratic.constraints(invariants, writes))
     for key in goals:
         for upper, coefficient in auto_quadratic.bands(constraints, key[1]):
-            n = expression(upper, writes)
             d = expression(coefficient, writes)
+            n = expression(upper, writes, d)
             if n is not None and d is not None:
                 yield key, n, d
                 break

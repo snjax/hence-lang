@@ -33,9 +33,9 @@ def negative():
 def wrong_rounding(image):
     # Change the -1 bias to -2. The contract-wide invariant still holds
     # for most inputs, but exact local rounding now fails at remainder one.
-    prefix = bytes.fromhex("60016001548202")
+    prefix = bytes.fromhex("6001600154")
     assert image.runtime.count(prefix) == 1
-    image.runtime = image.runtime.replace(prefix, bytes.fromhex("60026001548202"))
+    image.runtime = image.runtime.replace(prefix, bytes.fromhex("6002600154"))
 
 
 def main(linked, gas):
