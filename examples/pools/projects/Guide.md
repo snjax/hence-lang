@@ -36,6 +36,7 @@ These commands run locally without sending transactions.
 | [FullV1](FullV1.fem) | [V1](V1.fem) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
 | [FeeV1](FeeV1.fem) | Full source only | Same operations as FullV1 | assetA, assetB | Configurable input factor, example 995/1000 |
 | [FullLiquidity](FullLiquidity.fem) | [Liquidity](Liquidity.fem) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
+| [FeeLiquidity](FeeLiquidity.fem) | Full source only | Same operations as FullLiquidity | assetA, assetB | Configurable input factor, example 995/1000 |
 | [FullStable](FullStable.fem) | [Stable](Stable.fem) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
 
 The pool is created last. The ERC20 instances have separate ledgers with
@@ -44,11 +45,12 @@ The pool is created last. The ERC20 instances have separate ledgers with
 [V1](../../../FormalEVM/DSL/Contracts/V1.lean),
 [Liquidity](../../../FormalEVM/DSL/Contracts/Liquidity.lean) and
 [Stable](../../../FormalEVM/DSL/Contracts/Stable.lean) fix the linked
-implementations. A V1 project can specialize its pricing at build time.
+implementations. V1 and Liquidity can specialize their pricing at build time.
 
-## Choosing a V1 fee
+## Choosing a V1 or Liquidity fee
 
-Edit the single line after `guard transient` in [FeeV1](FeeV1.fem).
+Edit the single line after `guard transient` in [FeeV1](FeeV1.fem) or
+[FeeLiquidity](FeeLiquidity.fem).
 
 ```
 const netPermille = 995
@@ -58,7 +60,8 @@ The fraction of input used for pricing is 995/1000, giving a fee of 0.5%.
 Both `exactInput` and `exactOutput` use this value in both directions.
 The pool receives the entire input. The coefficient is fixed in the
 deployed code and consumes no storage. The default [FullV1](FullV1.fem)
-uses 997/1000. Its literal formulas still have to match that specification.
+and [FullLiquidity](FullLiquidity.fem) use 997/1000. Their literal formulas
+still have to match that specification.
 
 Use a decimal integer from 343 to 999. The lower limit comes from the
 optimized exact-input quote. For positive reserves at most 10^24 and
@@ -72,6 +75,9 @@ rejected. Other economic formulas still require implementation proofs.
 python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --plan
 python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --out .work/FeeV1
 python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --check .work/FeeV1
+python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.fem --plan
+python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.fem --out .work/FeeLiquidity
+python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.fem --check .work/FeeLiquidity
 ```
 
 The preview and manifest include `netPermille` and `feePermille`.
@@ -79,7 +85,8 @@ Each build specializes the rounding, reserve and word-size proofs and
 checks both pricing paths against the actual instructions. To compare
 equivalent implementations on a local Anvil with this example's CREATE
 addresses, run `python3 bench/linked_compare.py .work/FeeV1 --write .work/FeeReports`.
-The same coefficient is used for all reference compilers.
+Replace `.work/FeeV1` with `.work/FeeLiquidity` to compare the multi-LP
+contract. The same coefficient is used for all reference compilers.
 
 ## Contract source
 
@@ -155,6 +162,20 @@ addresses yields exactly the contract used by the implementation proof.
 The latter also binds the coefficient to the source. The theorem states
 the exact integer inequalities for both rounding directions. Exact-output
 trades add one to the input quotient even for exact division.
+For Liquidity the theorem also pins the fee and rounding contributions to
+growth of the reserve product per squared LP supply. For one successful
+trade with reserves `x, y`, input `dx`, output `dy` and unchanged supply `s`,
+these are the exact numerators over the common denominator `1000 * s^4`.
+
+```
+fees     = (1000 - netPermille) * dx * (y - dy) * s^2
+rounding = (netPermille * dx * (y - dy) - 1000 * x * dy) * s^2
+```
+
+[Attribution](../../../FormalEVM/DSL/Examples/LiquidityAttribution.lean)
+combines these contributions across successful calls within an active
+epoch. Burning the last share closes the epoch.
+
 Where a creator is present, the theorem includes the computed CREATE
 sequence. A one-byte source edit requires a new package even if it leaves
 the addresses unchanged.
@@ -176,7 +197,7 @@ Run `python3 scripts/test_pool_project.py` to check the parser, limits,
 source binding and rejection of altered packages.
 Run `python3 scripts/test_pool_source.py` to check the full example sources
 and three edited bodies in the kernel, independently of the CLI preflight.
-It also checks that the contract with the new fee differs from the default
-and that the default rate fails to describe the same source.
+It also checks that each fee variant differs from its default contract
+and that the default rate fails to describe the supplied source.
 The script uses the small reference addresses for each family. Each actual
 package repeats the positive check with its own deployment addresses.

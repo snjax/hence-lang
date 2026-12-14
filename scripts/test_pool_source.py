@@ -38,15 +38,19 @@ example : PoolSource.Translation src links Examples.{name} := ⟨by decide +kern
 example : (PoolSource.parse edited links).toOption ≠ some Examples.{name} := by
   decide +kernel
 """)
-            if name == "V1":
-                priced = (lp.ROOT / "examples/pools/projects/FeeV1.fem").read_bytes()
+            if name in ("V1", "Liquidity"):
+                priced = (lp.ROOT / f"examples/pools/projects/Fee{name}.fem").read_bytes()
                 with module.open("a") as out:
                     out.write(f"""
 def fee : List Nat := {lp.literal(priced)}
-abbrev pricedV1 := Examples.V1.bind Examples.V1.links Examples.V1.wiring (netPermille := 995)
-example : PoolSource.PricedTranslation fee links pricedV1 995 := ⟨by decide +kernel⟩
-example : (PoolSource.parse fee links).toOption ≠ some Examples.V1 := by decide +kernel
-example : (PoolSource.parseWithRate fee links).toOption ≠ some (pricedV1,some 997) := by
+abbrev pricedPool := Examples.{name}.bind Examples.{name}.links Examples.{name}.wiring (netPermille := 995)
+theorem priced : PoolSource.PricedTranslation fee links pricedPool 995 := ⟨by decide +kernel⟩
+example (c : Contract) : ¬PoolSource.Translation fee links c := priced.explicit
+example (c : Contract) (h : PoolSource.PricedTranslation fee links c 997) : False := by
+  have eq := (priced.unique h).2
+  contradiction
+example : (PoolSource.parse fee links).toOption ≠ some Examples.{name} := by decide +kernel
+example : (PoolSource.parseWithRate fee links).toOption ≠ some (pricedPool,some 997) := by
   decide +kernel
 """)
             lp.run(lp.ROOT, "env", "lean", "--trust=0", str(module))

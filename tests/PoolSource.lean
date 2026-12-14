@@ -10,6 +10,7 @@ namespace PoolSourceTests
 def v1 := include_str "../examples/pools/projects/FullV1.fem"
 def fee := include_str "../examples/pools/projects/FeeV1.fem"
 def lp := include_str "../examples/pools/projects/FullLiquidity.fem"
+def feeLP := include_str "../examples/pools/projects/FeeLiquidity.fem"
 
 def stable := include_str "../examples/pools/projects/FullStable.fem"
 
@@ -36,6 +37,15 @@ example : let x := 10^24
           price (2^161) < price (2^256 - 1) := by decide +kernel
 
 #guard decode lp == some Examples.Liquidity
+#guard decode feeLP == some (Examples.Liquidity.bind ⟨256,30,40⟩ (by decide +kernel) (netPermille := 995))
+#guard decode (feeLP.replace "995" "997") == some Examples.Liquidity
+-- The explicit rate remains part of the source claim even at the default value.
+#guard (PoolSource.parseWithRate ((feeLP.replace "995" "997").toUTF8.data.toList.map UInt8.toNat)
+  [256,30,40]).toOption == some (Examples.Liquidity, some 997)
+#guard (decode (feeLP.replace "995" "1000")).isNone
+#guard (decode (feeLP.replace "995" "342")).isNone
+#guard (decode (feeLP.replace "995" "995 const netPermille = 998")).isNone
+#guard (decode (feeLP.replace "let net =" "netPermille =")).isNone
 #guard decode (v1.replace "net" "afterFee") == some Examples.V1
 #guard decode (lp.replace "&&" "\r\n require") == some Examples.Liquidity
 #guard decode (v1.replace "dy >= minimum" "minimum <= dy") == some Examples.V1
