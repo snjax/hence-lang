@@ -104,7 +104,7 @@ def compare(name, paths):
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         tags, variants = images(rpc, name, methods=METHODS, initial=INITIAL)
-        assert plans["fused"]["mode"] == "fused"
+        assert all(plans[k]["mode"] == k for k in ("local", "fused"))
         cases = scenario(rpc)
         for mode, path in paths.items():
             init = hexfile(path / "creation.hex")
@@ -127,9 +127,22 @@ def compare(name, paths):
             assert new["gas"][key] <= old["gas"][key], key
     for key in ("limit", "both", "withdrawEmpty", "withdrawOnEmpty"):
         assert old["gas"][key] - new["gas"][key] >= 2000, key
+    # Equal weights, one first successful transaction for each ABI method.
+    # Compare whole images, including deploy, without per-method selection.
+    first_by_tag = {}
+    for key, case in cases.items():
+        if case["status"]:
+            first_by_tag.setdefault(case["input"][2:10], key)
+    assert len(first_by_tag) == len(METHODS)
+    first = [first_by_tag[tag.hex()] for tag in tags.values()]
+    for row in [*rows.values(), *references]:
+        row["first_success_sum"] = sum(row["gas"][key] for key in first)
+    for key in ("deploy", "first_success_sum"):
+        assert rows["local"][key] < min(row[key] for row in references), key
     files = [source(name)] + [toolchain.HERE / f"{name}.{ext}" for ext in ("sol", "lithe")]
     return dict(source_sha256={str(p.relative_to(toolchain.ROOT)): digest(p.read_bytes()) for p in files},
-                initial=INITIAL, cases=cases, measurements=rows, references=references)
+                initial=INITIAL, cases=cases, first_success=first,
+                measurements=rows, references=references)
 
 
 def main():
@@ -146,7 +159,8 @@ def main():
             paths = {mode: auto.build(source(name), Path(tmp)/f"{name}-{mode}", fast_guards=opt)
                      for mode, opt in MODES.items()}
             if name == "Redemption":
-                paths["fused"] = auto.build(source(name), Path(tmp)/f"{name}-fused", router="fused")
+                for router in ("fused", "local"):
+                    paths[router] = auto.build(source(name), Path(tmp)/f"{name}-{router}", router=router)
             report[name] = compare(name, paths)
     encoded = json.dumps(report, indent=2) + "\n"
     if args.write:

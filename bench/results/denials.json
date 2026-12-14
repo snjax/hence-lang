@@ -257,6 +257,13 @@
         }
       }
     },
+    "first_success": [
+      "initial",
+      "redeem",
+      "first",
+      "reserve",
+      "withdraw"
+    ],
     "measurements": {
       "before": {
         "init_bytes": 330,
@@ -291,7 +298,8 @@
           "withdrawOnEmpty": 23451,
           "final": 23259
         },
-        "router": "high"
+        "router": "high",
+        "first_success_sum": 128965
       },
       "after": {
         "init_bytes": 331,
@@ -326,15 +334,16 @@
           "withdrawOnEmpty": 21327,
           "final": 23259
         },
-        "router": "high"
+        "router": "high",
+        "first_success_sum": 128965
       },
       "fused": {
-        "init_bytes": 240,
-        "runtime_bytes": 222,
-        "init_sha256": "4b121a4a6488783504c9985f6a546a49ec0cb8283eb5c696c5244d9eb61e3e68",
-        "runtime_sha256": "c1a3e98c25714bd0081177f0168fd150428fd659b049e2d0001930aecb11e6cf",
-        "deploy_value": 56756,
-        "deploy": 123314,
+        "init_bytes": 234,
+        "runtime_bytes": 216,
+        "init_sha256": "8cf5602dbe369e56a906f0eae96fc1a0882902a88e302b48a26f14db96cfa55e",
+        "runtime_sha256": "76ad79ee4c9e9918a01fc90becb5eec511cf000dc4370cd79fd995e616dbfccc",
+        "deploy_value": 56732,
+        "deploy": 122090,
         "gas": {
           "initial": 23288,
           "first": 26515,
@@ -361,7 +370,44 @@
           "withdrawOnEmpty": 21374,
           "final": 23288
         },
-        "router": "fused"
+        "router": "fused",
+        "first_success_sum": 129026
+      },
+      "local": {
+        "init_bytes": 243,
+        "runtime_bytes": 225,
+        "init_sha256": "9efbe44f6785874d9e0bfb24eefbbc06f52abb898550a9b08d45954292079f33",
+        "runtime_sha256": "9effa7f3d8ee510f32d3b67ab63b6999cc518af96621c543e312d4a1de5ccc26",
+        "deploy_value": 56876,
+        "deploy": 124040,
+        "gas": {
+          "initial": 23301,
+          "first": 26510,
+          "again": 26526,
+          "zero": 23662,
+          "limit": 21483,
+          "storage": 23635,
+          "both": 21843,
+          "reserve": 26505,
+          "closed": 23606,
+          "priority": 23968,
+          "redeem": 26311,
+          "empty": 23384,
+          "excess": 23768,
+          "withdraw": 26384,
+          "withdrawEmpty": 21361,
+          "withdrawLarge": 23881,
+          "short": 21787,
+          "value": 21431,
+          "unknown": 21472,
+          "noSelector": 21128,
+          "all": 22070,
+          "depleted": 23611,
+          "withdrawOnEmpty": 21361,
+          "final": 23301
+        },
+        "router": "local",
+        "first_success_sum": 129011
       }
     },
     "references": [
@@ -405,7 +451,8 @@
           "depleted": 23745,
           "withdrawOnEmpty": 21378,
           "final": 23352
-        }
+        },
+        "first_success_sum": 129436
       },
       {
         "labels": [
@@ -447,7 +494,8 @@
           "depleted": 23857,
           "withdrawOnEmpty": 21474,
           "final": 23353
-        }
+        },
+        "first_success_sum": 129785
       },
       {
         "labels": [
@@ -492,7 +540,8 @@
           "depleted": 23677,
           "withdrawOnEmpty": 21327,
           "final": 23273
-        }
+        },
+        "first_success_sum": 129090
       },
       {
         "labels": [
@@ -533,7 +582,8 @@
           "depleted": 23677,
           "withdrawOnEmpty": 21327,
           "final": 23272
-        }
+        },
+        "first_success_sum": 129077
       },
       {
         "labels": [
@@ -575,7 +625,8 @@
           "depleted": 23736,
           "withdrawOnEmpty": 21369,
           "final": 23349
-        }
+        },
+        "first_success_sum": 129421
       },
       {
         "labels": [
@@ -617,7 +668,8 @@
           "depleted": 23829,
           "withdrawOnEmpty": 21491,
           "final": 23331
-        }
+        },
+        "first_success_sum": 129765
       },
       {
         "labels": [
@@ -659,7 +711,8 @@
           "depleted": 23655,
           "withdrawOnEmpty": 21350,
           "final": 23250
-        }
+        },
+        "first_success_sum": 129057
       },
       {
         "labels": [
@@ -700,7 +753,8 @@
           "depleted": 23626,
           "withdrawOnEmpty": 21380,
           "final": 23316
-        }
+        },
+        "first_success_sum": 129137
       }
     ]
   },
@@ -733,11 +787,11 @@
         }
       },
       "after": {
-        "init_bytes": 245,
-        "runtime_bytes": 232,
-        "init_sha256": "72c23c23c6217ff4464065f3f9a09364b48a225814b7713f44b4e884ebc051cf",
-        "runtime_sha256": "f388ee9d8e4d655f7155493a83315fefbd45199eaf21dd5a54a38bfb3b65c8c8",
-        "deploy": 103367,
+        "init_bytes": 244,
+        "runtime_bytes": 231,
+        "init_sha256": "73934e9453828e6714858d714ffe3b572dea0281c3f61463be18f07afbbd0d2e",
+        "runtime_sha256": "4933cb6b45b3da2fea24e7c663e84ce67146a1f96c395ae21d7ac7290383ee6c",
+        "deploy": 103163,
         "gas": {
           "unclaimed": 23843,
           "claim": 45025,
