@@ -1,3 +1,9 @@
+import FormalEVM.Stable.System
+import FormalEVM.Stable.Prelude
+import FormalEVM.Stable.Price
+import FormalEVM.Stable.SwapCalls
+import FormalEVM.Stable.SeedCalls
+import FormalEVM.Upgrade.Proxy.Execute
 import FormalEVM.Stable.CalcPaths
 import FormalEVM.Stable.Pay
 import FormalEVM.Stable.Roots
