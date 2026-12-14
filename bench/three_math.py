@@ -83,6 +83,7 @@ def lean(code, labels, vectors):
     scope = "FormalEVM.ThreePool.Smoke"
     source = image.binding(scope, labels).replace("import "+scope+".Code", "")
     source = source.replace("theorem checkInv", f"def code : FormalEVM.EVM.Bytes := {list(code)}\n"
+                            f"theorem destinations : EVM.jumpdests code = {sorted(labels.values(), reverse=True)} := by decide +kernel\n"
                             "theorem checkInv")
     args = ",\n  ".join(f"({x},{y},{z},{a},{mode})" for x, y, z, a, mode in vectors)
     source += f"""
@@ -97,7 +98,7 @@ def vectors : List (Nat × Nat × Nat × Nat × Nat) := [{args}]
     IO.println ("result " ++ (value.map toString).getD "-" ++ " " ++ toString gas)
 """
     root = toolchain.ROOT
-    subprocess.run(["lake", "build", "FormalEVM.ThreePool.Math.World"], cwd=root, check=True)
+    subprocess.run(["lake", "build", "FormalEVM.ThreePool.Math", "FormalEVM.IR.Checked.Cursor"], cwd=root, check=True)
     (root/".work").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root/".work") as temp:
         file = Path(temp)/"Smoke.lean"
