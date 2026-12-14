@@ -549,7 +549,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             return
         else:
             raise ValueError(f"unsupported instruction {op} at {pc}")
-        if 0x63 <= op <= 0x7f:
+        # A closed read equality avoids unfolding byte * 256^(n-1) in
+        # an open step, which can exhaust defeq recursion even for PUSH3.
+        if 0x62 <= op <= 0x7f:
             raw = f"(read {op-0x5f} (code.drop {pc+1}))"
             yield f"  have {hyp} := tick {path} 3 {nxt} {seq([raw]+stack[1:])} (by rfl) (by simp)"
             yield f"  rw [show {raw} = {stack[0]} by {closed}] at {hyp}"

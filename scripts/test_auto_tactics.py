@@ -42,12 +42,14 @@ def check(folder, solver, product, limit):
 
 def scaled(folder, solver):
     """Large right literals under a floor must prove and reject for the right reason."""
+    # Distinct PUSH3 guards exercise closed immediate checks independently
+    # of the wider PUSH8 coefficient.
     scale = 10**18
     sample = Case("scaled", f"""contract Scaled {{
   state due: Nat
   external quote(base: Nat, extra: Nat) {{
-    require base <= 16263
-    require extra <= 16263
+    require base <= 523907
+    require extra <= 802791
     let amount = ((base + extra) * {scale}) / 28
     due = amount
     return amount
