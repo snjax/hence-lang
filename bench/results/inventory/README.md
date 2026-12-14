@@ -64,3 +64,34 @@ The benchmark accepts other packages in this format. Use `--write PREFIX` to sav
 * Inventory covers 35 calls, Warehouse and Four cover 50 each and Solo covers 10. The sequences include malformed, unknown and value-bearing requests, missing and truncated arguments, both one-byte and full-word view suffixes, zero amounts, partial and full transfers, insufficient funds and a uint256 maximum. For arbitrary input plans the generator reports transfers that its history could not fund in `unexercisedPositive`.
 * Every zero-value case is separately traced as a STATICCALL using a temporary caller supplied only to `debug_traceCall`. Its address and calldata match the ordinary test. Successful reads, empty reverts and the static-write exception are distinguished. These probes contribute no gas to the transaction totals.
 * These are fixed histories with many refusals. Their totals depend on method order, initial balances, calldata, state transitions and the frequency of each operation. The comparisons cover the specific generated references and settings above.
+
+## Selecting a plan from observed operations
+
+The optional `--profile` uses one successful creation followed by the exact raw transactions in each record above. The optimizer handles malformed and reverting requests, warm accesses within a transaction, zero writes and capped refunds. It proposes a plan before the normal Lean replay. The proof covers arbitrary histories under the same initial conditions. The gas ranking is an estimate checked here by execution. The histories used to select the plans are also used for measurement, so these totals describe the supplied workload.
+
+| Profile | Candidates scored | Omitted field | Physical slot 0 | Previous plan, deploy + calls | Selected deploy | Selected calls | Selected total | Best reference total |
+|---|---:|---|---|---:|---:|---:|---:|---:|
+| [Inventory](BestInventory.tsv) | 64 | left | right | 893724 | 78377 | 815347 | 893724 | 894762 |
+| [Warehouse](BestWarehouse.tsv) | 2484 | shelf | recovery | 1296081 | 112675 | 1183203 | 1295878 | 1298959 |
+| [Four](BestFour.tsv) | 3456 | dock | shelf | 1376225 | 138516 | 1220829 | 1359345 | 1362424 |
+| [Solo](BestSolo.tsv) | 4 | dock | none | 274054 | 59381 | 211544 | 270925 | 271650 |
+
+Previous plans are OneInventory, DerivedWarehouse, Four and Solo, respectively. The references are rebuilt for the selected storage layout and retain their compilers' own dispatch strategies. Each trial includes the same 17 reference builds. The optimizer searches Inventory templates only. Equal-size slot keys above zero keep declaration order. Within each available template the search in this table covers each choice of omitted coordinate, slot zero and method order compatible with the dispatcher. The selector of every read in these four examples has a nonzero final byte. For larger workloads the [search](../../../scripts/inventory_profile.py) uses a frequency heuristic described in the [compiler documentation](../../../examples/inventory/README.md).
+
+In Inventory the two choices of first move tie. Four spends an extra 216 gas deploying and saves 17,096 across calls compared with the earlier layout. The best Solar build still saves 194 gas over Four's reads. The [single getter](../../../FormalEVM/Proof/Inventory/Constant.lean) proves the returned word equals the only coordinate in every valid state and needs 28 runtime bytes. Against Solar it saves 628 gas on deployment and 13 on ordinary reads. A call carrying ETH costs 20 more because both checks share a single branch.
+
+The following commands rebuild the four selected packages. All old packages remain reproducible with the earlier commands. The last two checks compare the estimated gas of every deployment and individual call to the Anvil receipt, and rerun the selection for the four winners.
+
+```sh
+r=bench/results/inventory
+for name in Inventory Warehouse Four Solo; do
+  src=examples/inventory/$name.fem
+  prior=base-$name
+  if [ ! -f "$src" ]; then src=$r/$name.fem; prior=$name; fi
+  python3 bench/profile_inventory.py "$r/$prior.json" --output ".work/$name.json"
+  python3 scripts/inventory.py "$src" --out ".work/Best$name" --profile ".work/$name.json"
+  python3 bench/inventory.py ".work/Best$name" --check "$r/Best$name"
+done
+python3 bench/profile_inventory.py "$r"/*.json
+python3 bench/profile_inventory.py --winner "$r"/Best*.json
+```
