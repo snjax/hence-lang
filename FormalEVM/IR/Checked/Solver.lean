@@ -10,7 +10,7 @@ set_option maxRecDepth 10000
 def bill (s : DSL.Checked.Solver) (plan : List Step) (i : Input) : Bill :=
   let n := s.names.length
   let a := Entry.args n i
-  let paid := 49 + (4 + 6*n) + Loop.cost (37+4*n) 23 s.limit s.result plan a
+  let paid := 49 + (4 + 6*n) + Loop.cost (37+4*n) 23 s.limit s.result plan a s.epsilon
   if Entry.valid s.selector n i then
     match s.eval a with
     | some x => ⟨paid+14,false,write 32 x⟩
@@ -21,7 +21,7 @@ def routed (c : Bytes) (s : DSL.Checked.Solver) (plan : List Step) :=
   let n := s.names.length
   Entry.gate c s.selector n && Entry.prologue c n &&
   Entry.reply c && Region.reject c 23 &&
-  Loop.block c (37+4*n) 23 n s.limit s.result plan
+  Loop.block c (37+4*n) 23 n s.limit s.result plan s.epsilon
 
 theorem runtime {c : Bytes} {s : DSL.Checked.Solver} {plan : List Step}
     (ok : routed c s plan = true) (i : Input) (fuel : Nat) :
@@ -40,7 +40,7 @@ theorem runtime {c : Bytes} {s : DSL.Checked.Solver} {plan : List Step}
     have path := begin.trans (Entry.enter enter (by omega))
     have part := Loop.sound (i:=i) (m:=[]) (tail:=[]) body count (Entry.words _ _)
       (label.valid (Bool.and_eq_true_iff.mp reply).1) (by simp)
-    have eq : ∀ a, Loop.result s.limit s.result a = s.eval a := by intro a; cases a <;> rfl
+    have eq : ∀ a, Loop.result s.limit s.result a s.epsilon = s.eval a := by intro a; cases a <;> rfl
     rw [eq] at part
     cases he : s.eval (Entry.args s.names.length i) with
     | none =>

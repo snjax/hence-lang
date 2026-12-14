@@ -78,10 +78,18 @@ class Block:
 
 
 # (w - v + [w < v]) mod 2^256 == [w > v] iff the difference is at most one.
-ADVANCE = """
-    DUP2 DUP2 GT DUP3 DUP3 LT DUP4 DUP4 SUB ADD EQ
-    SWAP2 POP SWAP1 SWAP2 1 SWAP1 SUB SWAP2 DUP3 ISZERO OR ISZERO
-"""
+ADJACENT = "DUP2 DUP2 GT DUP3 DUP3 LT DUP4 DUP4 SUB ADD EQ"
+COUNTDOWN = "SWAP2 POP SWAP1 SWAP2 1 SWAP1 SUB SWAP2 DUP3 ISZERO OR ISZERO"
+ADVANCE = ADJACENT + " " + COUNTDOWN
+
+
+def advance(epsilon):
+    if epsilon == 1:
+        return ADVANCE
+    # For d = w-v modulo 2^256, t = d * [w < v], |w-v| = d-t-t modulo 2^256.
+    compare = ("DUP2 DUP2 EQ" if not epsilon else
+               f"DUP2 DUP2 SUB DUP3 DUP3 LT DUP2 MUL DUP1 SWAP2 SUB SUB {epsilon} LT ISZERO")
+    return compare + " " + COUNTDOWN
 
 
 @dataclass(frozen=True)
@@ -90,6 +98,7 @@ class Iteration:
     arity: int
     steps: tuple
     limit: int
+    epsilon: int = 1
 
     def plan_lean(self):
         return "[" + ",".join(map(_hint, self.steps)) + "]"
@@ -98,7 +107,7 @@ class Iteration:
         """[seed, fixed..., returnPc, ...] returns [last, ...] at returnPc."""
         ops = checked(" ".join(map(_op, self.steps)), reject)
         image.emit(f"{label}: DEST {self.limit} SWAP1 {label}.loop: DEST {ops}")
-        image.emit(f"{ADVANCE} @{label}.loop JUMPI SWAP{self.arity}")
+        image.emit(f"{advance(self.epsilon)} @{label}.loop JUMPI SWAP{self.arity}")
         image.emit("POP " * self.arity + "SWAP1 JUMP")
 
 
@@ -393,8 +402,10 @@ def schedule(arity, graph, optimize, budget):
     return min(candidates, key=Block.score)
 
 
-def compile_loop(arity, expr, limit, *, optimize=True, budget=12000):
+def compile_loop(arity, expr, limit, *, epsilon=1, optimize=True, budget=12000):
     """The first argument is the iterate, all remaining inputs stay live."""
+    if type(epsilon) is not int or not 0 <= epsilon < 2**256:
+        raise ValueError("expected an absolute tolerance in the word range")
     if type(limit) is not int or not 1 <= limit <= 255:
         raise ValueError("expected an iteration limit from 1 to 255")
     if type(arity) is not int or not 1 <= arity <= 16:
@@ -411,4 +422,4 @@ def compile_loop(arity, expr, limit, *, optimize=True, budget=12000):
     Graph(arity, expr)  # validate the original AST before adding a counter
     graph = Graph(arity+1, shift(expr), keep=True)
     body = schedule(arity, graph, optimize, budget)
-    return Iteration(arity, body.steps, limit)
+    return Iteration(arity, body.steps, limit, epsilon)
