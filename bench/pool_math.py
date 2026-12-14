@@ -29,13 +29,25 @@ def vectors(ids):
             yield name, label, data, value
 
 
+def route(routing, data):
+    # CALLDATALOAD pads a truncated selector on the right.
+    selector = int.from_bytes(data[:4].ljust(4, b"\0"), "big")
+    key = selector >> routing["shift"] if "shift" in routing else selector * routing["multiplier"]
+    return (key & routing["mask"]) >> 4
+
+
 def price(meter, name, data, value, ok):
+    method = meter["methods"][name]
+    if ok:
+        return method["successFrame"]
+    if "routing" in meter:
+        routing = meter["routing"]
+        return routing["refusal"][route(routing, data)]
     if value or len(data) < 68:
         return meter["invalid"]
-    method = meter["methods"][name]
     if data[:4] != method["selector"].to_bytes(4, "big"):
         return meter["unknown"]
-    return method["successFrame" if ok else "revertFrame"]
+    return method["revertFrame"]
 
 
 def boundary(rpc, tx, expected, used):
@@ -108,10 +120,19 @@ def benchmark(folder, source):
         ids = {s: rpc.keccak(s.encode())[2:10] for s in signatures}
         selectors = {name: bytes.fromhex(ids[s]) for name, s in zip(METHODS, signatures, strict=True)}
         assert set(meter["methods"]) == set(selectors) and len(set(selectors.values())) == 4
+        routing = meter.get("routing")
+        if routing:
+            assert ("shift" in routing) != ("multiplier" in routing)
+            assert routing["mask"] == 48 and len(routing["refusal"]) == 4
+            assert {route(routing, s) for s in selectors.values()} == set(range(4))
+            assert "unknown" not in meter and "invalid" not in meter
         for name, selector in selectors.items():
             m = meter["methods"][name]
             assert m["selector"] == int.from_bytes(selector, "big")
-            assert (m["revertFrame"] == 0) == (name == "average")
+            assert m["plain"] == (name == "average")
+            assert (m["revertFrame"] == 0) == m["plain"]
+            if routing and not m["plain"]:
+                assert m["revertFrame"] == routing["refusal"][route(routing, selector)]
         variants = {candidate: ["candidate"]}
         for label, (init, code, methods) in toolchain.builds("PoolMath"):
             assert methods == ids

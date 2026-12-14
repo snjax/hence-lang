@@ -31,12 +31,12 @@ def charge (r : Row) (i : Input) : Bill :=
   | some n => ⟨r.success,false,write 32 n⟩
   | none => ⟨r.failure,true,[]⟩
 
-def invoice (rs : List Row) (invalid unknown : Nat) (i : Input) : Bill :=
+def invoice (rs : List Row) (invalid unknown : Input → Nat) (i : Input) : Bill :=
   if allowed i then
     match find rs (read 4 i.data) with
     | some r => charge r i
-    | none => ⟨unknown,true,[]⟩
-  else ⟨invalid,true,[]⟩
+    | none => ⟨unknown i,true,[]⟩
+  else ⟨invalid i,true,[]⟩
 
 structure Entry (c : DSL.Contract) (rs : List Row) (r : Row) : Prop where
   effect : r.method.mutability = .pure
@@ -50,14 +50,14 @@ structure Entry (c : DSL.Contract) (rs : List Row) (r : Row) : Prop where
     c.admits r.method.name ctx [] out s ↔ out = DSL.Outcome.ofValue (output r.method i) ∧ s = ctx.read
 
 structure Certified (c : DSL.Contract) (init rt : Bytes)
-    (base total invalid unknown : Nat) (rs : List Row) : Prop where
+    (base total : Nat) (invalid unknown : Input → Nat) (rs : List Row) : Prop where
   valid : c.valid = true
   creation : Deployment.Price c init rt base total
   cover : rs.map Row.method = c.methods
   checked : ∀ r ∈ rs, Entry c rs r
   actual : ∀ i gas, run rt i gas = (invoice rs invalid unknown i).settle gas
 
-variable {c : DSL.Contract} {init rt : Bytes} {base total invalid unknown : Nat}
+variable {c : DSL.Contract} {init rt : Bytes} {base total : Nat} {invalid unknown : Input → Nat}
     {rs : List Row} {r : Row} {i : Input}
 
 theorem Entry.decodes (h : Entry c rs r) (i : Input) :
@@ -115,7 +115,7 @@ theorem Certified.closed : Closed c rt := by
       obtain ⟨mem,id⟩ := found h
       exact absurd (cert.one mem (((cert.checked _ mem).decodes i).mpr ⟨ok,id⟩)) bad
   apply refused
-  refine ⟨if allowed i then unknown else invalid,?_⟩
+  refine ⟨if allowed i then unknown i else invalid i,?_⟩
   rw [cert.installed j f native code]
   change some (World.Pure.expected (invoice rs invalid unknown i) j f.gas) = _
   by_cases h : allowed i

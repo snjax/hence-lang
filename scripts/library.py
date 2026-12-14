@@ -1,10 +1,14 @@
 """Compile and certify all binary pure methods of a library together."""
 from dataclasses import dataclass
+import hashlib
 import json
+import subprocess
 import re
 
 import formula
 import inline
+import library_hash
+from library_path import fail, indent, success, tick
 import prove
 import verify
 
@@ -23,7 +27,7 @@ class Method:
     failure: int = 0
 
 
-def plan(name, source, folder):
+def plan(name, source, folder, *, compact=False):
     search = folder / "Proposal.lean"
     search.write_text(f"""import FormalEVM.DSL.Syntax
 import FormalEVM.IR.Formula
@@ -54,7 +58,7 @@ def main : IO Unit := do
         index = len(rows)
         ns = f"{name}.F{index}"
         fragment, fee, peak, proof = inline.render(ns, bytes.fromhex(ops), plain, hint,
-                                                   tight=True, optimize=True)
+                                                   tight=True, optimize=True, compact_sub=compact)
         header = f"""namespace FormalEVM.Certificates.{ns}
 def method := Examples.{name}.methods[{index}]'(by decide +kernel)
 end FormalEVM.Certificates.{ns}
@@ -89,38 +93,12 @@ def layout(rows):
     rt.extend(bodies)
     if len(rt) > 255:
         raise ValueError("Library exceeds the short jump layout")
-    init = bytes([0x34, 0x60, 13, 0x57, 0x60, len(rt), 0x80, 0x60, 17, 0x5f,
+    return bytes(rt), initcode(rt), reject
+
+
+def initcode(rt):
+    return bytes([0x34, 0x60, 13, 0x57, 0x60, len(rt), 0x80, 0x60, 17, 0x5f,
                   0x39, 0x5f, 0xf3, 0x5b, 0x5f, 0x5f, 0xfd]) + rt
-    return bytes(rt), init, reject
-
-
-def tick(pc, stack, gas=3, mem="[]"):
-    return f"refine Runs.next (g := {gas}) (t := ⟨{pc},[{stack}],{mem}⟩) rfl (by simp) ?_"
-
-
-def fail(pc, rest):
-    suffix = "," + rest if rest else ""
-    return f"""{tick(pc+1, rest, 1)}
-{tick(pc+2, "0"+suffix, 2)}
-{tick(pc+3, "0,0"+suffix, 2)}
-exact Runs.stop (g := 0) (rev := true) (data := []) rfl"""
-
-
-def success(pc):
-    return f"""{tick(pc+1, "0,v", 2)}
-refine Runs.next (g := 6) (t := ⟨{pc+2},[],put [] 0 (write 32 v)⟩) (by
-  change Action.next (3+expand [] 0 32) ⟨{pc+2},[],put [] 0 (write 32 v)⟩ = _
-  rw [show 3+expand [] 0 32 = 6 by decide +kernel]) (by simp) ?_
-rw [show put [] 0 (write 32 v) = write 32 v from by simp [put,slice]]
-{tick(pc+4, '32', 3, 'write 32 v')}
-{tick(pc+5, '0,32', 2, 'write 32 v')}
-exact Runs.stop (g := 0) (rev := false) (data := write 32 v) (by
-  change Action.halt (expand (write 32 v) 0 32) false (slice (write 32 v) 0 32) = _
-  simp [slice,expand,List.take_of_length_le])"""
-
-
-def indent(block, spaces=2):
-    return block.replace("\n", "\n" + " "*spaces)
 
 
 def body(m, j, reject):
@@ -175,7 +153,7 @@ def dispatch(rows, reject, unknown):
     gate = "i.value ||| flag (i.data.length < 68)"
     cases = "\n  ".join(arm(m,j) for j,m in enumerate(rows))
     return f"""theorem current (i : Input) :
-    Runs rt i {{}} 0 (invoice rows 31 {unknown} i) := by
+    Runs rt i {{}} 0 (invoice rows (fun _ => 31) (fun _ => {unknown}) i) := by
   {tick(2,"68")}
   {tick(3,"i.data.length,68",2)}
   {tick(4,"flag (i.data.length < 68)")}
@@ -226,6 +204,8 @@ def render(name, source, rows, rt, init, reject, meter):
   relation := Proof.spec (m := F{j}.method) (name := "{m.key}") Examples.{name}.checked
     rfl rfl rfl rfl rfl (by intros; rfl)
 """)
+        if "routing" in meter:
+            continue
         functions.append(body(m,j,reject))
         pc = 21 + 10*j
         functions.append(f"""theorem push{j} (i : Input) (stk : List Nat) :
@@ -234,7 +214,13 @@ def render(name, source, rows, rt, init, reject, meter):
   rw [← h]
   rfl
 """)
-    return f"""import FormalEVM.Proof.LibraryPaths
+    if "routing" in meter:
+        runtime = library_hash.dispatch(rows, meter["routing"], len(rt)-17, rt[26] == 3)
+        refusal = "refusal refusal"
+    else:
+        runtime = dispatch(rows, reject, meter['unknown'])
+        refusal = f"(fun _ => {meter['invalid']}) (fun _ => {meter['unknown']})"
+    return f"""import FormalEVM.Proof.LibraryHash
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
 import FormalEVM.Proof.Average
@@ -258,10 +244,10 @@ def rows := [{','.join('row'+str(j) for j in range(len(rows)))}]
 {prove.boot_proof(len(rt))}
 
 {chr(10).join(functions)}
-{dispatch(rows, reject, meter['unknown'])}
+{runtime}
 
 theorem certified : Certified Examples.{name} init rt {meter['creationIntrinsic']} {meter['deployment']}
-    {meter['invalid']} {meter['unknown']} rows where
+    {refusal} rows where
   valid := Examples.{name}.checked
   creation := Deployment.ofBoot (Proof.initSpec Examples.{name}.checked rfl rfl rfl)
     creation (by decide +kernel)
@@ -277,14 +263,21 @@ end FormalEVM.Certificates.{name}
 """
 
 
-def package(body, folder):
+def package(body, folder, *, compact=True):
     name = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", body, re.M)[1]
     source = formula.unit(body)
-    rows = plan(name, source, folder)
-    rt, init, reject = layout(rows)
+    rows = plan(name, source, folder, compact=compact)
+    choice = library_hash.search(rows) if compact else None
+    if choice:
+        rt, route = library_hash.layout(choice)
+        init, reject = initcode(rt), None
+        policy = {"routing":route}
+    else:
+        rt, init, reject = layout(rows)
+        policy = {"invalid":31, "unknown":54+22*len(rows)}
     base, boot, price = prove.prices(rt, init)
     meter = {"order":[m.key for m in rows], "creationFrame":boot, "creationIntrinsic":base, "deployment":price,
-             "invalid":31, "unknown":54+22*len(rows), "methods":{
+             **policy, "methods":{
                  m.key:{"successFrame":m.success, "revertFrame":m.failure, "selector":m.selector,
                         "plain":m.plain, "inlineGas":m.fee, "inlinePeak":m.peak} for m in rows}}
     return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter),
@@ -307,6 +300,20 @@ def obligation(source, files):
     def code(key):
         return list(bytes.fromhex(files[key + ".hex"]))
 
+    if "routing" in meter:
+        route = meter["routing"]
+        if nat(route["mask"]) != 48 or len(route["refusal"]) != 4:
+            raise ValueError("Unknown routing policy")
+        if set(route) == {"shift","mask","refusal"}:
+            index = f"(.shr {nat(route['shift'])})"
+        elif set(route) == {"multiplier","mask","refusal"}:
+            index = f"(.mul {nat(route['multiplier'])})"
+        else:
+            raise ValueError("Unknown selector index")
+        cost = f"(Proof.LibraryABI.cost {index} " + " ".join(str(nat(n)) for n in route['refusal']) + ")"
+        policy = cost + " " + cost
+    else:
+        policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
     rows, names = [], []
     for j, key in enumerate(meter["order"]):
         if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
@@ -320,7 +327,7 @@ def obligation(source, files):
         names.append(f'"{key}"')
     return f"""import FormalEVM.DSL.Syntax
 import FormalEVM.DSL.Json
-import FormalEVM.Proof.LibraryABI
+import FormalEVM.Proof.LibraryHash
 
 namespace FormalEVM.Request
 open scoped FormalEVM.DSL.Syntax
@@ -335,7 +342,7 @@ def Delivery : Prop :=
     (Proof.boot {code("runtime")} {nat(meter['creationFrame'])} i).settle gas) ∧
   Proof.LibraryABI.Certified {name} {code("creation")} {code("runtime")}
     {nat(meter['creationIntrinsic'])} {nat(meter['deployment'])}
-    {nat(meter['invalid'])} {nat(meter['unknown'])} [{','.join(rows)}]
+    {policy} [{','.join(rows)}]
 
 #eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
 end FormalEVM.Request
@@ -350,15 +357,60 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
-def checked(source, folder):
-    files = package(source, folder)
+def checked(source, folder, *, compact=True):
+    files = package(source, folder, compact=compact)
     files["abi.json"] = verify.replay(files, folder, *obligation(source, files))
     meter = json.loads(files["meter.json"])
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
           f"{len(bytes.fromhex(files['runtime.hex']))} B, deployment {meter['deployment']}")
+    digests = {key:hashlib.sha256(value.encode()).hexdigest() for key,value in files.items()}
+    label = re.search(r"^\s*contract\s+(\w+)", source, re.M)[1]
+    print(f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True))
     return files
 
 
+def controls(source, files, folder):
+    cases = []
+    meter = json.loads(files["meter.json"])
+    method = meter["order"][0]
+    for key in ("creation.hex", "runtime.hex", f"inline-{method}.hex"):
+        if not files[key].strip():
+            continue
+        binary = bytearray.fromhex(files[key])
+        binary[len(binary)//2] ^= 1
+        cases.append((key,source,{**files,key:binary.hex()}))
+    for key in ("selector","successFrame","inlineGas","inlinePeak","revertFrame"):
+        changed = json.loads(files["meter.json"])
+        changed["methods"][method][key] += 1
+        cases.append((key,source,{**files,"meter.json":json.dumps(changed)}))
+    if "routing" in meter:
+        changed = json.loads(files["meter.json"])
+        changed["routing"]["refusal"][0] += 1
+        cases.append(("refusal",source,{**files,"meter.json":json.dumps(changed)}))
+    if "(x + y) / 2" in source:
+        cases.append(("formula",source.replace("(x + y) / 2","(x + y) / 3"),files))
+
+    # Include a successful application in the same import environment. Every
+    # negative test then checks a well-typed alternative goal with the same proof.
+    header = "import Certificate\nimport FormalEVM.DSL.Json\nset_option maxRecDepth 12000\n"
+    blocks = []
+    for j,(label,src,package) in enumerate([("original",source,files), *cases]):
+        spec, request = obligation(src,package)
+        goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("#eval")]
+        proof = request.split("Delivery :=",1)[1].split("#print",1)[0].strip()
+        ns = f"FormalEVM.TestLibrary{j}"
+        goal = goal.replace("FormalEVM.Request",ns)
+        assertion = f"example : Delivery := {proof}" if j == 0 else (
+            f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
+        blocks.append(f"{goal}\n{assertion}\nend {ns}\n")
+    path = folder / "Alterations.lean"
+    path.write_text(header + "\n".join(blocks))
+    subprocess.run(["lean", "--trust=0", f"--root={folder}", path],
+                   cwd=formula.ROOT, env=verify.environment(folder), check=True)
+    print(f"Lean rejected {len(cases)} altered deliveries")
+
+
 if __name__ == "__main__":
-    formula.cli(__doc__, checked, "FormalEVM.Proof.LibraryPaths")
+    modules = ("FormalEVM.Proof.LibraryHash",)
+    formula.cli(__doc__, checked, *modules, controls=controls, standard=(lambda s, f: checked(s,f,compact=False), *modules))
 

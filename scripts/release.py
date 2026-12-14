@@ -81,6 +81,24 @@ def export_allowance(source, target, evidence):
     return info
 
 
+def export_library(source, target, evidence):
+    label = "PoolMath"
+    methods = ("average", "difference", "total", "ratio")
+    files = {"abi.json", "meter.json", "Certificate.lean", "creation.hex", "runtime.hex",
+             *(f"inline-{key}.hex" for key in methods)}
+    data = export_checked(source, target, evidence, label, files)
+
+    def image(path):
+        raw = bytes.fromhex(data[path].decode())
+        return {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
+
+    return {"source":"examples/libraries/PoolMath.fem", "abi":label + "/abi.json",
+            "proof":label + "/Certificate.lean", "meter":label + "/meter.json",
+            "theorem":"FormalEVM.Certificates.PoolMath.certified",
+            "creation":image("creation.hex"), "runtime":image("runtime.hex"),
+            "fragments":{key:image(f"inline-{key}.hex") for key in methods}}
+
+
 def export_upgrade(source, target, evidence):
     names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
     export_checked(source, target, evidence, "SumUpgrade", {name + ".lean" for name in names})
@@ -228,6 +246,8 @@ def export(source, target, revision, evidence, *, linked=False):
     additions = {}
     if linked:
         additions["linked"] = export_linked(source, target, evidence)
+    if "scripts/library.py" in (source / "scripts/check.py").read_text():
+        images["PoolMath"] = export_library(source, target, evidence)
     if (source / "scripts/allowance.py").is_file():
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():

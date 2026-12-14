@@ -70,6 +70,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Smoother.between", "DSL.Examples.Smoother.stationary", "DSL.Examples.Smoother.precise",
     "Proof.LibraryABI.Certified.method", "Proof.LibraryABI.Certified.closed",
     "Proof.LibraryABI.Certified.installed", "Proof.LibraryABI.Runs.segment",
+    "Proof.LibraryABI.fused", "Proof.LibraryABI.slots",
     "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
     "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
     "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",
@@ -487,6 +488,8 @@ def checks(args):
             mutation(tmp)
             if bundle:
                 run(sys.executable, "scripts/test_allowance.py")
+                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
+                    "--controls", "--output", WORK / "PoolMath")
                 bundle.result()
                 trace.result()
                 cells.result()
