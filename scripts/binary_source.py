@@ -13,6 +13,13 @@ def name(source):
     return found[1]
 
 
+def load(source):
+    """Proposal stage only. Report the exact error from the checked parser."""
+    return f"""  let c : DSL.Contract ← match DSL.BinarySource.parse {list(source.encode("utf-8"))} with
+    | .ok c => pure c
+    | .error reason => throw (IO.userError reason)"""
+
+
 def model(source, identifier="target"):
     """A rejected parse cannot inhabit Translation, even for an empty model."""
     raw = list(source.encode("utf-8"))

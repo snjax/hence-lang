@@ -1,5 +1,4 @@
 """Verify a pure method or library against a separate byte-exact .fem source."""
-import binary_source
 import argparse
 import json
 import os
@@ -7,6 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+
+import binary_source
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -64,10 +65,30 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
+def library_order(meter):
+    """Reject unbound prices or duplicate method rows before looking up fragments."""
+    if not isinstance(meter, dict):
+        raise ValueError("Expected a library meter")
+    fields = {"order", "methods", "creationIntrinsic", "creationFrame", "deployment"}
+    fields |= {"routing"} if "routing" in meter else {"invalid", "unknown"}
+    order, methods = meter.get("order"), meter.get("methods")
+    if (set(meter) != fields or not isinstance(methods, dict)
+            or not isinstance(order, list) or not order
+            or not all(isinstance(k, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", k) for k in order)
+            or len(methods) != len(order) or set(methods) != set(order)):
+        raise ValueError("Expected one row per unique library method")
+    row = {"selector", "plain", "successFrame", "revertFrame", "inlineGas", "inlinePeak"}
+    if any(not isinstance(m, dict) or set(m) != row or type(m["plain"]) is not bool
+           for m in methods.values()):
+        raise ValueError("Expected exact selector, mode, prices and stack bound per method")
+    return order
+
+
 def library_obligation(source, files):
     """Only the source and the artifact fields enter the independent goal."""
     name = binary_source.name(source)
     meter = json.loads(files["meter.json"], object_pairs_hook=unique)
+    order = library_order(meter)
 
     def nat(n):
         if type(n) is not int or n < 0:
@@ -79,7 +100,8 @@ def library_obligation(source, files):
 
     if "routing" in meter:
         route = meter["routing"]
-        if nat(route["mask"]) != 48 or len(route["refusal"]) != 4:
+        if (not isinstance(route, dict) or nat(route.get("mask")) != 48
+                or not isinstance(route.get("refusal"), list) or len(route["refusal"]) != 4):
             raise ValueError("Unknown routing policy")
         if set(route) == {"shift","mask","refusal"}:
             index = f"(.shr {nat(route['shift'])})"
@@ -92,12 +114,8 @@ def library_obligation(source, files):
     else:
         policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
     rows, names = [], []
-    for j, key in enumerate(meter["order"]):
-        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
-            raise ValueError("Unsupported method")
+    for j, key in enumerate(order):
         m = meter["methods"][key]
-        if type(m["plain"]) is not bool:
-            raise ValueError("Expected a Boolean")
         rows.append(f"""⟨target.methods[{j}]'(by decide +kernel),{nat(m['selector'])},
       {nat(m['successFrame'])},{nat(m['revertFrame'])},{code('inline-'+key)},
       {str(m['plain']).lower()},{nat(m['inlineGas'])},{nat(m['inlinePeak'])}⟩""")
@@ -188,11 +206,8 @@ def replay(package, folder, expected, binding):
 def read(folder):
     names = ["creation.hex", "runtime.hex", "meter.json", "Certificate.lean", "abi.json"]
     fields = json.loads((folder / "meter.json").read_bytes(), object_pairs_hook=unique)
-    if "methods" in fields:
-        for key in fields["order"]:
-            if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
-                raise ValueError("Unsupported method name")
-            names.append(f"inline-{key}.hex")
+    if isinstance(fields, dict) and "methods" in fields:
+        names.extend(f"inline-{key}.hex" for key in library_order(fields))
     else:
         names.append("inline.hex")
     return {file: (folder / file).read_text() for file in names}
@@ -205,7 +220,10 @@ def main():
     args = parser.parse_args()
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
-        check(args.source.read_bytes().decode("utf-8"), read(args.package), Path(tmp))
+        try:
+            check(args.source.read_bytes().decode("utf-8"), read(args.package), Path(tmp))
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"Verification failed: {error}") from error
     print("Verified source, ABI, initcode, runtime, inline bytes and prices. Replayed Expected, Certificate and Request.")
 
 

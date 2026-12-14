@@ -212,9 +212,9 @@ def checked(body, folder, *, compact=True):
 if __name__ == "__main__":
     from test_cell import reject
 
-    formula.cli(__doc__, checked, "FormalEVM.Proof.Cell.Certified",
+    formula.cli(__doc__, checked, "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Cell.Certified",
                 "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
                 "FormalEVM.Proof.Account.Deferred.Backend", controls=reject,
-                standard=(lambda body, folder: checked(body, folder, compact=False),
+                standard=(lambda body, folder: checked(body, folder, compact=False), "FormalEVM.DSL.Syntax",
                           "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
                           "FormalEVM.Proof.Account.Deferred.Backend"))

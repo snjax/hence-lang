@@ -34,13 +34,11 @@ def plan(name, source, folder, *, compact=False):
     search.write_text(f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
 
-{source}
-
 open FormalEVM
 {formula.BYTES}
 
 def main : IO Unit := do
-  let c := Examples.{name}
+{binary_source.load(source)}
   for m in c.methods do
     let some (_,p) := IR.Formula.propose {{c with methods := [m]}}
       | throw (IO.userError ("unsupported library method " ++ m.name))
@@ -270,7 +268,7 @@ end FormalEVM.Certificates.{name}
 def package(body, folder, *, compact=True, fast=True):
     name = binary_source.name(body)
     source = binary_source.unit(body)
-    rows = plan(name, source, folder, compact=compact)
+    rows = plan(name, body, folder, compact=compact)
     choice = library_hash.search(rows) if compact else None
     fast = bool(choice and fast and library_fast.applies(choice))
     if choice:
@@ -291,7 +289,6 @@ def package(body, folder, *, compact=True, fast=True):
             **{f"inline-{m.key}.hex":m.fragment.hex()+"\n" for m in rows}}
 
 
-
 obligation = verify.library_obligation
 
 
@@ -308,7 +305,7 @@ def checked(source, folder, *, compact=True, fast=True):
 
 
 def controls(source, files, folder):
-    cases = []
+    cases = [("spelling", source + "\n", files)]
     meter = json.loads(files["meter.json"])
     method = meter["order"][0]
     for key in ("creation.hex", "runtime.hex", f"inline-{method}.hex"):
