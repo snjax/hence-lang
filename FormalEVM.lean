@@ -1,3 +1,12 @@
+import FormalEVM.Liquidity.Certified
+import FormalEVM.Liquidity.HistoryWorld.Pool
+import FormalEVM.Liquidity.HistoryWorld.Economics
+import FormalEVM.DSL.Examples.LiquidityChecks
+import FormalEVM.Flash.OutboundLive
+import FormalEVM.Flash.RepayLive
+import FormalEVM.Flash.Solvent
+import FormalEVM.Flash.ResolveLive
+import FormalEVM.Flash.SendLive
 import FormalEVM.Liquidity.Agreement
 import FormalEVM.Liquidity.Batch
 import FormalEVM.Liquidity.Publish
@@ -185,12 +194,3 @@ theorem linked {S O : Type} {installed : S → World.Address → EVM.Bytes}
   World.Pure.atTarget certified.call atAddr
 
 end FormalEVM.Certificates.Add
-import FormalEVM.Liquidity.Certified
-import FormalEVM.Liquidity.HistoryWorld.Pool
-import FormalEVM.Liquidity.HistoryWorld.Economics
-import FormalEVM.DSL.Examples.LiquidityChecks
-import FormalEVM.Flash.OutboundLive
-import FormalEVM.Flash.RepayLive
-import FormalEVM.Flash.Solvent
-import FormalEVM.Flash.ResolveLive
-import FormalEVM.Flash.SendLive
