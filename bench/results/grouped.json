@@ -1,0 +1,1141 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "Allocation": {
+    "input": "bench/results/auto.json",
+    "archive_sha256": "127b237f9990ad306790248845fb5b7b87e6d28e1a086226f9c826875db005df",
+    "source_sha256": {
+      "examples/auto/Allocation.fem": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
+      "bench/Allocation.sol": "1755f8e88bcd1b7c86eb518bd431c1e7611ee3d4ea6f74eb1517f91773e87790",
+      "bench/Allocation.lithe": "14141781f1fc5345e639ed3e44584415cc591fa9a42dba58c86bad287a371338"
+    },
+    "workload": {
+      "calls": [
+        {
+          "expect": "success",
+          "input": "0x48a0d754",
+          "name": "initial",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000004b0000000000000000000000000000000000000000000000000000000000000001e",
+          "name": "first",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000002bc0000000000000000000000000000000000000000000000000000000000000003",
+          "name": "again",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "name": "zero",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001ff00",
+          "name": "feeOnly",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000001",
+          "name": "maxAmount",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "maxFee",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000001f820000000000000000000000000000000000000000000000000000000000000001",
+          "name": "excessFee",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000001f810000000000000000000000000000000000000000000000000000000000000001",
+          "name": "all",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+          "name": "empty",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x48a0d754dead",
+          "name": "final",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "name": "allocate.short",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "name": "allocate.value",
+          "output": "0x",
+          "sender": 0,
+          "value": 1
+        },
+        {
+          "expect": "revert",
+          "input": "0x172cfa4d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "name": "allocate.unknown",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x48a0d7",
+          "name": "available.short",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x48a0d754",
+          "name": "available.value",
+          "output": "0x",
+          "sender": 1,
+          "value": 1
+        },
+        {
+          "expect": "revert",
+          "input": "0x48a0d755",
+          "name": "available.unknown",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x",
+          "name": "noSelector",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        }
+      ],
+      "source_sha256": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
+      "version": 1
+    },
+    "before": {
+      "labels": [
+        "default"
+      ],
+      "deploy": 92296,
+      "success": 207847,
+      "revert": 243644,
+      "total": 543787,
+      "runtime_bytes": 78,
+      "init_sha256": "040084eb7cff55462238b7b30010c8cbd2626a2912c21e8d27797ee4809d5f59",
+      "runtime_sha256": "42dae716e0da134911af1e614b2118b236753d10d5969c878f53b12a9d685444",
+      "gas": {
+        "initial": 23240,
+        "first": 48595,
+        "again": 31495,
+        "zero": 25859,
+        "feeOnly": 28691,
+        "maxAmount": 23946,
+        "maxFee": 23946,
+        "excessFee": 23586,
+        "all": 26695,
+        "empty": 23562,
+        "final": 23272,
+        "allocate.short": 21386,
+        "allocate.value": 21387,
+        "allocate.unknown": 21387,
+        "available.short": 21115,
+        "available.value": 21131,
+        "available.unknown": 21131,
+        "noSelector": 21067
+      }
+    },
+    "after": {
+      "labels": [
+        "default"
+      ],
+      "deploy": 92296,
+      "success": 207847,
+      "revert": 243644,
+      "total": 543787,
+      "runtime_bytes": 78,
+      "init_sha256": "040084eb7cff55462238b7b30010c8cbd2626a2912c21e8d27797ee4809d5f59",
+      "runtime_sha256": "42dae716e0da134911af1e614b2118b236753d10d5969c878f53b12a9d685444",
+      "gas": {
+        "initial": 23240,
+        "first": 48595,
+        "again": 31495,
+        "zero": 25859,
+        "feeOnly": 28691,
+        "maxAmount": 23946,
+        "maxFee": 23946,
+        "excessFee": 23586,
+        "all": 26695,
+        "empty": 23562,
+        "final": 23272,
+        "allocate.short": 21386,
+        "allocate.value": 21387,
+        "allocate.unknown": 21387,
+        "available.short": 21115,
+        "available.value": 21131,
+        "available.unknown": 21131,
+        "noSelector": 21067
+      }
+    },
+    "delta": {
+      "runtime_bytes": 0,
+      "deploy": 0,
+      "success": 0,
+      "revert": 0,
+      "total": 0
+    },
+    "external_best": {
+      "solc": {
+        "labels": [
+          "derived/solc/viaIR/1",
+          "derived/solc/viaIR/200"
+        ],
+        "deploy": 102228,
+        "success": 208360,
+        "revert": 244007,
+        "total": 554595,
+        "runtime_bytes": 123,
+        "init_sha256": "b54dde3e1f5eb7ba0bbd9dea631ec554b7ec5e9e5fcc61832ba616086c730b5a",
+        "runtime_sha256": "f34fd2f352b423a12254d6b1cdc68c8182be1690c927640122f53f468e39fade",
+        "gas": {
+          "initial": 23324,
+          "first": 48664,
+          "again": 31564,
+          "zero": 25928,
+          "feeOnly": 28760,
+          "maxAmount": 23980,
+          "maxFee": 24011,
+          "excessFee": 23651,
+          "all": 26764,
+          "empty": 23596,
+          "final": 23356,
+          "allocate.short": 21444,
+          "allocate.value": 21418,
+          "allocate.unknown": 21420,
+          "available.short": 21095,
+          "available.value": 21181,
+          "available.unknown": 21164,
+          "noSelector": 21047
+        }
+      },
+      "solar": {
+        "labels": [
+          "derived/solar/gas/1",
+          "derived/solar/size/1",
+          "derived/solar/gas/200",
+          "derived/solar/size/200",
+          "derived/solar/gas/10000",
+          "derived/solar/size/10000",
+          "derived/solar/gas/1000000",
+          "derived/solar/size/1000000"
+        ],
+        "deploy": 93442,
+        "success": 207907,
+        "revert": 243619,
+        "total": 544968,
+        "runtime_bytes": 83,
+        "init_sha256": "05fc8c177ec93dc520fd4292f94a37f411c85b5809c042b2530b2f9223f225f6",
+        "runtime_sha256": "89925a0c3aac13ece82f49c7f0fb037cbe014496ba0615420adce69efc1d939f",
+        "gas": {
+          "initial": 23250,
+          "first": 48603,
+          "again": 31503,
+          "zero": 25867,
+          "feeOnly": 28699,
+          "maxAmount": 23954,
+          "maxFee": 23954,
+          "excessFee": 23594,
+          "all": 26703,
+          "empty": 23570,
+          "final": 23282,
+          "allocate.short": 21391,
+          "allocate.value": 21340,
+          "allocate.unknown": 21395,
+          "available.short": 21123,
+          "available.value": 21084,
+          "available.unknown": 21139,
+          "noSelector": 21075
+        }
+      },
+      "lithe": {
+        "labels": [
+          "derived/lithe/prague"
+        ],
+        "deploy": 96581,
+        "success": 207987,
+        "revert": 243575,
+        "total": 548143,
+        "runtime_bytes": 97,
+        "init_sha256": "821e66d1bb80f1aafcc756bf9e9483be5cb2c7076945984674017769583686e3",
+        "runtime_sha256": "5663f385a4101f71ef5c8f52b25c64c5a1e5dc3586440dab40e8f82c6779d531",
+        "gas": {
+          "initial": 23250,
+          "first": 48619,
+          "again": 31519,
+          "zero": 25883,
+          "feeOnly": 28715,
+          "maxAmount": 23919,
+          "maxFee": 23956,
+          "excessFee": 23596,
+          "all": 26719,
+          "empty": 23535,
+          "final": 23282,
+          "allocate.short": 21391,
+          "allocate.value": 21351,
+          "allocate.unknown": 21395,
+          "available.short": 21123,
+          "available.value": 21095,
+          "available.unknown": 21139,
+          "noSelector": 21075
+        }
+      }
+    }
+  },
+  "Reserve": {
+    "input": "bench/results/auto.json",
+    "archive_sha256": "127b237f9990ad306790248845fb5b7b87e6d28e1a086226f9c826875db005df",
+    "source_sha256": {
+      "examples/auto/Reserve.fem": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
+      "bench/Reserve.sol": "11f1fb0ed5cd5405e4d72ecde060c3196e9798ae5c646e4efce52edb2253f1ab",
+      "bench/Reserve.lithe": "6fa33b99c7fc7a1df30928ee3e32338d53758b82521c634879cad00fcb66a215"
+    },
+    "workload": {
+      "calls": [
+        {
+          "expect": "success",
+          "input": "0x48a0d754",
+          "name": "initial",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x1116fd0400000000000000000000000000000000000000000000000000000000000004b0",
+          "name": "first",
+          "output": "0x00000000000000000000000000000000000000000000000000000000000004b0",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x1116fd0400000000000000000000000000000000000000000000000000000000000002bc",
+          "name": "again",
+          "output": "0x000000000000000000000000000000000000000000000000000000000000076c",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000000000",
+          "name": "zero",
+          "output": "0x000000000000000000000000000000000000000000000000000000000000076c",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x1116fd04ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "maxAmount",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x40e58ee5000000000000000000000000000000000000000000000000000000000000076d",
+          "name": "excessCancel",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x40e58ee5000000000000000000000000000000000000000000000000000000000000006400fe",
+          "name": "partial",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000002008",
+          "name": "all",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000000001",
+          "name": "full",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x40e58ee50000000000000000000000000000000000000000000000000000000000002710",
+          "name": "clear",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x40e58ee5ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "empty",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x48a0d754dead",
+          "name": "final",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x48a0d7",
+          "name": "available.short",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x48a0d754",
+          "name": "available.value",
+          "output": "0x",
+          "sender": 1,
+          "value": 1
+        },
+        {
+          "expect": "revert",
+          "input": "0x48a0d755",
+          "name": "available.unknown",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x1116fd0400000000000000000000000000000000000000000000000000000000000000",
+          "name": "book.short",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000000000",
+          "name": "book.value",
+          "output": "0x",
+          "sender": 0,
+          "value": 1
+        },
+        {
+          "expect": "revert",
+          "input": "0x1116fd050000000000000000000000000000000000000000000000000000000000000000",
+          "name": "book.unknown",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x40e58ee500000000000000000000000000000000000000000000000000000000000000",
+          "name": "cancel.short",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x40e58ee50000000000000000000000000000000000000000000000000000000000000000",
+          "name": "cancel.value",
+          "output": "0x",
+          "sender": 1,
+          "value": 1
+        },
+        {
+          "expect": "revert",
+          "input": "0x40e58ee40000000000000000000000000000000000000000000000000000000000000000",
+          "name": "cancel.unknown",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x",
+          "name": "noSelector",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        }
+      ],
+      "source_sha256": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
+      "version": 1
+    },
+    "before": {
+      "labels": [
+        "default"
+      ],
+      "deploy": 76587,
+      "success": 214056,
+      "revert": 306940,
+      "total": 597583,
+      "runtime_bytes": 108,
+      "init_sha256": "c58ab522ec200b074b03a91e7fd8b91e7316b59f5e6989452cccba59cc90a3fe",
+      "runtime_sha256": "e914cbc08e8776b2d85bcfd5fc2934e9f0724ed635c4ccec2064a7de5c77b4d6",
+      "gas": {
+        "initial": 23250,
+        "first": 43437,
+        "again": 26337,
+        "zero": 23513,
+        "maxAmount": 23782,
+        "excessCancel": 23549,
+        "partial": 26354,
+        "all": 26337,
+        "full": 23410,
+        "clear": 21546,
+        "empty": 23909,
+        "final": 23282,
+        "available.short": 21148,
+        "available.value": 21164,
+        "available.unknown": 21164,
+        "book.short": 21258,
+        "book.value": 21292,
+        "book.unknown": 21292,
+        "cancel.short": 21288,
+        "cancel.value": 21292,
+        "cancel.unknown": 21292,
+        "noSelector": 21100
+      }
+    },
+    "after": {
+      "labels": [
+        "grouped"
+      ],
+      "deploy": 75723,
+      "success": 214160,
+      "revert": 306714,
+      "total": 596597,
+      "runtime_bytes": 104,
+      "init_sha256": "32fb6dad8ada59c9cc46c65b92581d1ec337a3374a2836ae1ed067be38085002",
+      "runtime_sha256": "91c636bc3ae5f6ba983cfa902572e9cba8aca508569dcd08fb0b8d76c45b9a42",
+      "gas": {
+        "initial": 23233,
+        "first": 43464,
+        "again": 26364,
+        "zero": 23540,
+        "maxAmount": 23809,
+        "excessCancel": 23564,
+        "partial": 26369,
+        "all": 26364,
+        "full": 23437,
+        "clear": 21561,
+        "empty": 23924,
+        "final": 23265,
+        "available.short": 21122,
+        "available.value": 21084,
+        "available.unknown": 21138,
+        "book.short": 21262,
+        "book.value": 21212,
+        "book.unknown": 21307,
+        "cancel.short": 21262,
+        "cancel.value": 21212,
+        "cancel.unknown": 21307,
+        "noSelector": 21074
+      }
+    },
+    "delta": {
+      "runtime_bytes": -4,
+      "deploy": -864,
+      "success": 104,
+      "revert": -226,
+      "total": -986
+    },
+    "external_best": {
+      "solc": {
+        "labels": [
+          "solc/viaIR/1",
+          "solc/viaIR/200"
+        ],
+        "deploy": 89117,
+        "success": 214684,
+        "revert": 330055,
+        "total": 633856,
+        "runtime_bytes": 165,
+        "init_sha256": "1b9fd82e95588f2f459a96e0ebc4db9af1f15b5fdb3dbbc4357c74243d0ecddc",
+        "runtime_sha256": "554baeafdd5c38285566659511d5aff32bd0bf3f23f7037d01d642ff446cc3fd",
+        "gas": {
+          "initial": 23363,
+          "first": 43509,
+          "again": 26409,
+          "zero": 23585,
+          "maxAmount": 23849,
+          "excessCancel": 26409,
+          "partial": 26411,
+          "all": 26409,
+          "full": 23477,
+          "clear": 21603,
+          "empty": 43869,
+          "final": 23395,
+          "available.short": 21095,
+          "available.value": 21208,
+          "available.unknown": 21191,
+          "book.short": 21319,
+          "book.value": 21293,
+          "book.unknown": 21319,
+          "cancel.short": 21343,
+          "cancel.value": 21317,
+          "cancel.unknown": 21319,
+          "noSelector": 21047
+        }
+      },
+      "solar": {
+        "labels": [
+          "solar/gas/1",
+          "solar/size/1",
+          "solar/size/200",
+          "solar/size/10000",
+          "solar/size/1000000"
+        ],
+        "deploy": 76663,
+        "success": 214178,
+        "revert": 329395,
+        "total": 620236,
+        "runtime_bytes": 108,
+        "init_sha256": "5faa6bb4e9e6e2250d9deaef287b83a606c5539354073d86e68724be612d9d8a",
+        "runtime_sha256": "a408732ba4203626e8f83a4c79a8c2b5121e793d00fd4252667eff9da70368f2",
+        "gas": {
+          "initial": 23278,
+          "first": 43455,
+          "again": 26355,
+          "zero": 23531,
+          "maxAmount": 23787,
+          "excessCancel": 26348,
+          "partial": 26351,
+          "all": 26355,
+          "full": 23415,
+          "clear": 21543,
+          "empty": 43808,
+          "final": 23310,
+          "available.short": 21145,
+          "available.value": 21084,
+          "available.unknown": 21161,
+          "book.short": 21263,
+          "book.value": 21212,
+          "book.unknown": 21289,
+          "cancel.short": 21285,
+          "cancel.value": 21212,
+          "cancel.unknown": 21289,
+          "noSelector": 21097
+        }
+      },
+      "lithe": {
+        "labels": [
+          "lithe/prague"
+        ],
+        "deploy": 79798,
+        "success": 214148,
+        "revert": 329432,
+        "total": 623378,
+        "runtime_bytes": 122,
+        "init_sha256": "d5c8882783bfb9065fa3c88491268a5c44595e790d130b56a054407019f52bc8",
+        "runtime_sha256": "7e731a69c7c070b54476a4bf05ac4bd09bc6465c83764c55e88a5d8a95a7ddaf",
+        "gas": {
+          "initial": 23278,
+          "first": 43446,
+          "again": 26346,
+          "zero": 23522,
+          "maxAmount": 23785,
+          "excessCancel": 26352,
+          "partial": 26354,
+          "all": 26346,
+          "full": 23413,
+          "clear": 21546,
+          "empty": 43812,
+          "final": 23310,
+          "available.short": 21145,
+          "available.value": 21095,
+          "available.unknown": 21161,
+          "book.short": 21263,
+          "book.value": 21223,
+          "book.unknown": 21289,
+          "cancel.short": 21285,
+          "cancel.value": 21223,
+          "cancel.unknown": 21289,
+          "noSelector": 21097
+        }
+      }
+    }
+  },
+  "Redemption": {
+    "input": "bench/results/denials.json",
+    "archive_sha256": "743f9b3104b30145f419d64110826315b5ecc5ade78b3333fbd9449dde59dc7d",
+    "source_sha256": {
+      "examples/auto/Redemption.fem": "fe3fa6e135bc82aa661c721c2272c52bae3358c9e8a0dfc7d70c418a70b6ed33",
+      "bench/Redemption.sol": "77b73735e4734556008d46b7fe3fa9d7d4571d1119bfc655346011f081bb753a",
+      "bench/Redemption.lithe": "5116b60e544bd6766c3a62e7684df485a552c3fca1a1d63a497770723b8e1fb2"
+    },
+    "workload": {
+      "calls": [
+        {
+          "expect": "success",
+          "input": "0x48a0d754",
+          "name": "initial",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0xc349026300000000000000000000000000000000000000000000000000000000000004b00000000000000000000000000000000000000000000000000000000000000514",
+          "name": "first",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0xc3490263000000000000000000000000000000000000000000000000000000000000015e000000000000000000000000000000000000000000000000000000000000015eff",
+          "name": "again",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0xc349026300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "name": "zero",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xc349026300000000000000000000000000000000000000000000000000000000000000560000000000000000000000000000000000000000000000000000000000000055",
+          "name": "limit",
+          "output": "0x93c6fe660000000000000000000000000000000000000000000000000000000000000056",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xc349026300000000000000000000000000000000000000000000000000000000000021030000000000000000000000000000000000000000000000000000000000002103",
+          "name": "storage",
+          "output": "0x93c6fe660000000000000000000000000000000000000000000000000000000000002103",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xc3490263ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+          "name": "both",
+          "output": "0x93c6fe66ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x24428221000000000000000000000000000000000000000000000000000000000000007b0000000000000000000000000000000000000000000000000000000000000001",
+          "name": "reserve",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x2442822100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+          "name": "closed",
+          "output": "0x1cdde67b",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x24428221ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+          "name": "priority",
+          "output": "0x93c6fe66ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0xdb006a7500000000000000000000000000000000000000000000000000000000000000c8",
+          "name": "redeem",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000001fbf",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xdb006a750000000000000000000000000000000000000000000000000000000000000000",
+          "name": "empty",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xdb006a75ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "excess",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x2e1a7d4d0000000000000000000000000000000000000000000000000000000000000063",
+          "name": "withdraw",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x2e1a7d4d0000000000000000000000000000000000000000000000000000000000000000",
+          "name": "withdrawEmpty",
+          "output": "0x1cdde67b",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x2e1a7d4dffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "withdrawLarge",
+          "output": "0x93c6fe66ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xc3490263ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000000000000000000000000000000000000000000000000000000000",
+          "name": "short",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xc3490263000000000000000000000000000000000000000000000000000000000000007b000000000000000000000000000000000000000000000000000000000000007a",
+          "name": "value",
+          "output": "0x",
+          "sender": 1,
+          "value": 1
+        },
+        {
+          "expect": "revert",
+          "input": "0xffffffff00000000000000000000000000000000000000000000000000000000000000580000000000000000000000000000000000000000000000000000000000000032",
+          "name": "unknown",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x",
+          "name": "noSelector",
+          "output": "0x",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0xc34902630000000000000000000000000000000000000000000000000000000000001f5cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "all",
+          "output": "0x",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0xc349026300000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002",
+          "name": "depleted",
+          "output": "0x93c6fe660000000000000000000000000000000000000000000000000000000000000001",
+          "sender": 1,
+          "value": 0
+        },
+        {
+          "expect": "revert",
+          "input": "0x2e1a7d4d0000000000000000000000000000000000000000000000000000000000000000",
+          "name": "withdrawOnEmpty",
+          "output": "0x1cdde67b",
+          "sender": 0,
+          "value": 0
+        },
+        {
+          "expect": "success",
+          "input": "0x48a0d754",
+          "name": "final",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "sender": 1,
+          "value": 0
+        }
+      ],
+      "source_sha256": "fe3fa6e135bc82aa661c721c2272c52bae3358c9e8a0dfc7d70c418a70b6ed33",
+      "version": 1
+    },
+    "before": {
+      "labels": [
+        "fused-early"
+      ],
+      "deploy": 122522,
+      "success": 224597,
+      "revert": 335788,
+      "total": 682907,
+      "runtime_bytes": 218,
+      "init_sha256": "0c6f7a72e28a39448c2d35ea9b9bd9121b32b8030916768f9f34cbb70a49083b",
+      "runtime_sha256": "37b15c1e986bf80b7a37d2fa8df659e4ddd6b6ce0faec31a4517efc250e9fd90",
+      "gas": {
+        "initial": 23288,
+        "first": 26515,
+        "again": 26531,
+        "zero": 23667,
+        "limit": 21488,
+        "storage": 23640,
+        "both": 21848,
+        "reserve": 26510,
+        "closed": 23611,
+        "priority": 23973,
+        "redeem": 26326,
+        "empty": 21275,
+        "excess": 23783,
+        "withdraw": 26397,
+        "withdrawEmpty": 21374,
+        "withdrawLarge": 23894,
+        "short": 21792,
+        "value": 21488,
+        "unknown": 21488,
+        "noSelector": 21144,
+        "all": 22075,
+        "depleted": 23616,
+        "withdrawOnEmpty": 21374,
+        "final": 23288
+      }
+    },
+    "after": {
+      "labels": [
+        "grouped-early-hot"
+      ],
+      "deploy": 120146,
+      "success": 224823,
+      "revert": 336046,
+      "total": 681015,
+      "runtime_bytes": 207,
+      "init_sha256": "134966f636d83178fd59b6872b3cf0bf97789fd87b34059053f6fd7e27c9df9e",
+      "runtime_sha256": "9788f30d2bdec38547e799e7ee0be677a2407bd8390b681c066db5b8666eeffc",
+      "gas": {
+        "initial": 23227,
+        "first": 26585,
+        "again": 26601,
+        "zero": 23737,
+        "limit": 21558,
+        "storage": 23710,
+        "both": 21918,
+        "reserve": 26576,
+        "closed": 23677,
+        "priority": 24039,
+        "redeem": 26375,
+        "empty": 21324,
+        "excess": 23832,
+        "withdraw": 26350,
+        "withdrawEmpty": 21327,
+        "withdrawLarge": 23847,
+        "short": 21839,
+        "value": 21364,
+        "unknown": 21524,
+        "noSelector": 21074,
+        "all": 22145,
+        "depleted": 23686,
+        "withdrawOnEmpty": 21327,
+        "final": 23227
+      }
+    },
+    "delta": {
+      "runtime_bytes": -11,
+      "deploy": -2376,
+      "success": 226,
+      "revert": 258,
+      "total": -1892
+    },
+    "external_best": {
+      "solc": {
+        "labels": [
+          "solc/viaIR/1",
+          "solc/viaIR/200"
+        ],
+        "deploy": 153864,
+        "success": 225454,
+        "revert": 336751,
+        "total": 716069,
+        "runtime_bytes": 363,
+        "init_sha256": "85aa80710825c4d05c658010bf9cf865afe48ca6bf951e394bc463dc0039f5b3",
+        "runtime_sha256": "5a920123e22ab2831aa8c38563a8db851dace6ebd5f5a69a3ae82bbf61fd7ec7",
+        "gas": {
+          "initial": 23352,
+          "first": 26646,
+          "again": 26662,
+          "zero": 23798,
+          "limit": 21619,
+          "storage": 23769,
+          "both": 21979,
+          "reserve": 26556,
+          "closed": 23659,
+          "priority": 24024,
+          "redeem": 26483,
+          "empty": 21415,
+          "excess": 23926,
+          "withdraw": 26399,
+          "withdrawEmpty": 21378,
+          "withdrawLarge": 23894,
+          "short": 21909,
+          "value": 21505,
+          "unknown": 21507,
+          "noSelector": 21044,
+          "all": 22206,
+          "depleted": 23745,
+          "withdrawOnEmpty": 21378,
+          "final": 23352
+        }
+      },
+      "solar": {
+        "labels": [
+          "solar/gas/1",
+          "solar/size/1",
+          "solar/size/200",
+          "solar/size/10000",
+          "solar/size/1000000"
+        ],
+        "deploy": 124764,
+        "success": 224783,
+        "revert": 335896,
+        "total": 685443,
+        "runtime_bytes": 228,
+        "init_sha256": "a686a539fc7a09568ebec233af4a2e31afee7f8a1f8d12264afdf4e083ac00ed",
+        "runtime_sha256": "ac22cf41c6959aa162bcd2863df28d234e34ecd7b0e8e902755fbe0d55df4b09",
+        "gas": {
+          "initial": 23273,
+          "first": 26564,
+          "again": 26580,
+          "zero": 23716,
+          "limit": 21538,
+          "storage": 23701,
+          "both": 21898,
+          "reserve": 26471,
+          "closed": 23572,
+          "priority": 23934,
+          "redeem": 26432,
+          "empty": 21368,
+          "excess": 23876,
+          "withdraw": 26350,
+          "withdrawEmpty": 21327,
+          "withdrawLarge": 23847,
+          "short": 21841,
+          "value": 21364,
+          "unknown": 21485,
+          "noSelector": 21141,
+          "all": 22124,
+          "depleted": 23677,
+          "withdrawOnEmpty": 21327,
+          "final": 23273
+        }
+      },
+      "lithe": {
+        "labels": [
+          "lithe/prague"
+        ],
+        "deploy": 125548,
+        "success": 224774,
+        "revert": 335767,
+        "total": 686089,
+        "runtime_bytes": 231,
+        "init_sha256": "0f4b8b7511cd3d82533d802c1305b2cb4959b1e3b4ab799978f7ca5c0c59afcf",
+        "runtime_sha256": "8f62a6f0090b07bb33468fc0057f084a2da86d70b4c3d4153881f0ba07503524",
+        "gas": {
+          "initial": 23316,
+          "first": 26531,
+          "again": 26547,
+          "zero": 23683,
+          "limit": 21498,
+          "storage": 23650,
+          "both": 21858,
+          "reserve": 26533,
+          "closed": 23625,
+          "priority": 23978,
+          "redeem": 26341,
+          "empty": 21278,
+          "excess": 23789,
+          "withdraw": 26416,
+          "withdrawEmpty": 21380,
+          "withdrawLarge": 23907,
+          "short": 21797,
+          "value": 21375,
+          "unknown": 21485,
+          "noSelector": 21141,
+          "all": 22091,
+          "depleted": 23626,
+          "withdrawOnEmpty": 21380,
+          "final": 23316
+        }
+      }
+    }
+  }
+}
