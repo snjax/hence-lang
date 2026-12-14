@@ -1,0 +1,9 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function due(const amount : uint; const extra : uint) : uint raises forwarded is {
+  const result : uint := Uint.wrappingAdd(amount, extra / 100);
+  if result < amount then { const reason : bytes := 0x; forward reason; }
+} with result

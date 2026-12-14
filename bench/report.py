@@ -1,14 +1,16 @@
 """Render compact, reproducible Cancun benchmark tables from the full local JSON reports."""
 import argparse
-import hashlib
 import json
+import re
+from pathlib import Path
 
+from audit import BINARY, FORMULAS, OPERATIONS, STATEFUL, check_bytes, check_release, sources
 from toolchain import HERE, ROOT, TOOLS
 
 WORK = ROOT / ".work"
 OUT = HERE / "results"
-OPS = ("add", "sub", "mul", "div")
-PROFILES = (*OPS, "token", "v1", "stable")
+PROFILES = (*BINARY, *STATEFUL)
+SNAPSHOT = OUT / "measurements.json"
 TOOLS_EXPECTED = {name: fields[0] for name, fields in TOOLS.items()}
 FAMILIES = ("solc", "solar", "lithe")
 SETTINGS = {f"{mode}/{runs}" for mode in ("solc/legacy", "solc/viaIR", "solar/gas", "solar/size")
@@ -27,19 +29,11 @@ def check_report(report):
     assert report["results"][0]["settings"] == ["candidate"]
 
 
-def check_image(name, row):
-    folder = WORK if name in OPS else ROOT / "backend"
-    for kind in ("creation", "runtime"):
-        raw = bytes.fromhex((folder / f"{name}.{kind}.hex").read_text().strip().removeprefix("0x"))
-        assert len(raw) == row[kind + "_bytes"]
-        assert hashlib.sha256(raw).hexdigest() == row[kind + "_sha256"], (name, kind)
-
-
 def metrics(name, row):
     for key in ("creation_bytes", "runtime_bytes", "deploy", "deploy_with_value"):
         if key in row:
             yield key, {"": row[key]}
-    if name in OPS:
+    if name in BINARY:
         for label, calls in row["calls"].items():
             yield label, {str(k): gas for k, gas in enumerate(calls["gas"])}
     else:
@@ -49,19 +43,34 @@ def metrics(name, row):
             yield label, calls
 
 
-def reports():
-    arithmetic, pools, original = load("arithmetic"), load("variants"), load("token.original")
-    assert set(arithmetic) == set(OPS) and set(pools) == {"v1", "token", "stable"}
+def measurements():
+    arithmetic, formulas, pools = load("arithmetic"), load("formula"), load("variants")
+    original = load("token.original")
+    assert set(arithmetic) == set(OPERATIONS) and set(formulas) == set(FORMULAS) and set(pools) == set(STATEFUL)
     check_report(original)
     assert original["matches_fixed_digests"]
     assert original["results"][1:] == pools["token"]["results"][2:]
+    reports = {**arithmetic, **formulas, **pools}
+    for name in BINARY:
+        for row in reports[name]["results"]:
+            for calls in row["calls"].values():
+                del calls["execution"]  # redundant with receipt gas and calldata
+    return dict(sources=sources(), reports=reports, experiment=original["results"][0])
+
+
+def snapshot(data):
+    # Retain every individual receipt. Use one line per array of scalar values.
+    text = json.dumps(data, indent=2)
+    return re.sub(r'\[(?:\s*(?:"[^"\\]*"|\d+),?)+\s*\]', lambda m: json.dumps(json.loads(m[0])), text) + "\n"
+
+
+def tables(data, artifacts=None):
+    assert data["sources"] == sources(), "benchmark source changed"
+    reports, original = data["reports"], data["experiment"]
+    assert set(reports) == set(PROFILES)
     for pool in ("v1", "stable"):
-        assert pools[pool]["token_sha256"] == pools["token"]["results"][0]["runtime_sha256"]
-    return {**arithmetic, **pools}, original["results"][0]
-
-
-def tables():
-    data, original = reports()
+        assert reports[pool]["token_sha256"] == reports["token"]["results"][0]["runtime_sha256"]
+    check_bytes(original, ROOT / "experiment/token/creation.hex", ROOT / "experiment/dispatch/erc20.runtime.hex")
     versions = [["tool", "version", "binary_sha256"]]
     for tool, (version, digest, *_) in TOOLS.items():
         versions.append([tool, version, digest])
@@ -69,14 +78,14 @@ def tables():
     summary = [["profile", "metric", "n", "wins", "ties", "candidate", *FAMILIES, "previous", "experiment"]]
     details = [["profile", "metric", "case", "candidate", *FAMILIES, "candidate_minus_best"]]
     for name in PROFILES:
-        report = data[name]
+        report = reports[name]
         check_report(report)
         rows = report["results"]
-        check_image(name, rows[0])
+        check_release(name, report, artifacts)
         images.append([name, rows[0]["creation_sha256"], rows[0]["runtime_sha256"]])
         actual = dict(metrics(name, rows[0]))
         others = {label: dict(metrics(name, r)) for r in rows[1:] for label in r["settings"]}
-        if name not in OPS:
+        if name not in BINARY:
             assert rows[1]["settings"] == ["experimental"]
         previous = others.pop("experimental", None)
         legacy = dict(metrics(name, original)) if name == "token" else None
@@ -90,14 +99,16 @@ def tables():
                 delta = value - min(best)
                 wins += delta < 0
                 ties += delta == 0
-                if case and (name not in OPS or case == "0"):
+                if case and (name not in BINARY or case == "0" or
+                             (name in FORMULAS and key in {FORMULAS[name][1], "overflow"})):
                     details.append([name, key, case, value, *best, delta])
             # Minimize the whole group for one compiler setting, preserving
             # the distinction from a sum of independently chosen call minima.
             totals = [min(sum(row.values()) for row in family) for family in per_family]
             controls = [sum(row[key].values()) if row else "-" for row in (previous, legacy)]
             summary.append([name, key, len(cases), wins, ties, sum(cases.values()), *totals, *controls])
-    eth = data["v1"]["historical_eth_context"]
+    eth = reports["v1"]["historical_eth_context"]
+    check_bytes(eth, ROOT / "experiment/uniswap/upstream/exchange.txt", ROOT / "experiment/uniswap/original.hex")
     context = [["profile", "runtime_bytes", "deploy", "setup_via_registry", *eth["writes"]],
                ["eth_erc20", eth["runtime_bytes"], eth["deploy"], eth["setup_via_registry"], *eth["writes"].values()]]
     images.append(["eth_erc20", eth["creation_sha256"], eth["runtime_sha256"]])
@@ -108,11 +119,19 @@ def main():
     if not __debug__:
         raise RuntimeError("Run without -O, the input checks require assertions.")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="replace tracked results instead of comparing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--offline", action="store_true", help="read tracked receipts instead of local benchmark output")
+    mode.add_argument("--write", action="store_true", help="replace tracked results instead of comparing")
+    parser.add_argument("--artifacts", type=Path, help="read hex files and certificate outputs from a release directory")
     args = parser.parse_args()
+    data = json.loads(SNAPSHOT.read_text()) if args.offline else measurements()
+    rendered_tables = tables(data, args.artifacts)
     if args.write:
         OUT.mkdir(exist_ok=True)
-    for name, rows in tables().items():
+        SNAPSHOT.write_text(snapshot(data))
+    elif not args.offline and json.loads(SNAPSHOT.read_text()) != data:
+        raise ValueError("changed measurements or benchmark sources")
+    for name, rows in rendered_tables.items():
         path = OUT / (name + ".tsv")
         rendered = "".join("\t".join(map(str, row)) + "\n" for row in rows)
         if args.write:
