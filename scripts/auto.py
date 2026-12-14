@@ -11,13 +11,15 @@ from inventory_boot import creation
 import verify_auto as checker
 
 
-def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True):
+def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
+            weights=None, early_exits=False):
     if "constructor" in parsed:
         pinned = auto_parameter.reserve(parsed, pinned)
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
-        image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards)
+        image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
+                            weights=weights, early_exits=early_exits)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)

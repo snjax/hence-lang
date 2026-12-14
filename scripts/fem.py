@@ -183,6 +183,13 @@ def perform(args, source):
         if (folder.is_symlink() or not folder.is_dir() or
                 any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
             raise ValueError("expected a package directory of regular files")
+    if args.workload is not None:
+        if engine != "auto" or any(getattr(args, k, None) is not None for k in (
+                "layout", "layout_from", "smt", "at", "peer", "router")):
+            raise ValueError("--workload requires auto without a fixed router, layout, peer or SMT solver")
+        import auto_tune
+        auto_tune.run(source, folder, args.workload, verify=args.command == "verify")
+    elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer)
     else:
         if folder.exists() or folder.is_symlink():
@@ -212,6 +219,8 @@ def main():
         cmd.add_argument("source", type=Path, help=".fem source or explicit bundle manifest")
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
+            cmd.add_argument("--workload", type=Path,
+                             help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
             cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
             cmd.add_argument("--peer", type=Path, help="approved checked source for via ... certified")
@@ -258,7 +267,7 @@ def main():
                 source = Path(tmp) / args.source.name
                 source.write_bytes(args.source.read_bytes())
                 perform(args, source)
-    except (OSError, ValueError, subprocess.CalledProcessError, ModuleNotFoundError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, ModuleNotFoundError) as exc:
         parser.exit(1, f"fem: {exc}\n")
 
 

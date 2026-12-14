@@ -164,7 +164,7 @@ def conditions(m, invariants, skip=None):
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True):
+             failures=None, events=None, fast_guards=True, early_exits=False):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
@@ -265,9 +265,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         if early != checks:
             trial, warmed, exits = candidate(early)
             # An OR-joined branch can be cheaper than splitting around
-            # SLOAD. Avoid trading away the successful call in this case.
-            if planned is None or (trial is not None and
-                                   auto_guards.path_charge(trial) <= auto_guards.path_charge(planned)):
+            # SLOAD. Trade success gas against rejection gas only when
+            # measuring both plans in a workload.
+            if early_exits or planned is None or (
+                    trial is not None and auto_guards.path_charge(trial) <= auto_guards.path_charge(planned)):
                 planned, heads, edges, checks = trial, warmed, exits, early
     if debit_heads is not None:
         debit_heads.update(heads)
@@ -427,7 +428,8 @@ def allocate(spec, invariants, compact, pinned):
     return slots, derived
 
 
-def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True):
+def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
+                weights=None, early_exits=False):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -453,7 +455,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     for m, needed in zip(spec["methods"], tests):
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
-                     fast_guards=fast_guards)
+                     fast_guards=fast_guards, early_exits=early_exits)
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
@@ -472,7 +474,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                 screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
         failures = []
         code = schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
-                        failures=failures, events=events, fast_guards=fast_guards)
+                        failures=failures, events=events, fast_guards=fast_guards,
+                        early_exits=early_exits)
         if narrow and failures:
             code, failures = narrow_guards(code, failures)
         handlers[k] = [(len(screen) + pc, edge, reason) for pc, edge, reason in failures]
@@ -496,9 +499,13 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             # Only the terminal local arm can have no argument length
             # gate. Move it there without altering the declaration order.
             arities = [len(m["inputs"]) for m in methods]
-            last = arities.index(0) if mode == "local" and arities.count(0) == 1 else len(tags) - 1
-            order = sorted((k for k in range(len(tags)) if k != last),
-                           key=lambda k: methods[k]["mutability"] != "nonpayable")
+            order = sorted(range(len(tags)), key=lambda k:
+                           methods[k]["mutability"] != "nonpayable" if weights is None else -weights[tags[k]])
+            if mode == "local" and arities.count(0) == 1:
+                last = arities.index(0)
+            else:
+                last = len(tags) - 1 if weights is None else order[-1]
+            order.remove(last)
 
             def compact_image(narrow):
                 code, entries, starts = auto_compact.make(

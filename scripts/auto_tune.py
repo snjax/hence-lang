@@ -1,0 +1,198 @@
+"""Select a scalar image by replaying weighted Cancun transactions, then certify it."""
+from contextlib import contextmanager
+from hashlib import sha256
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+import auto
+import auto_workload
+import verify_auto as checker
+
+
+@contextmanager
+def sandbox():
+    """Use the same local, pinned benchmark node and gas schedule self-test."""
+    if not __debug__:
+        raise ValueError("benchmark self-tests require Python assertions")
+    original = sys.path[:]
+    path = os.environ.get("PATH", "")
+    try:
+        sys.path.insert(0, str(checker.ROOT / "bench"))
+        from run import chain, check_gas_schedule, isolated, toolchain
+        version, digest, *_ = toolchain.TOOLS["anvil"]
+        toolchain.verify(toolchain.BIN / "anvil", digest)
+        os.environ["PATH"] = f"{toolchain.BIN}{os.pathsep}{path}"
+        with chain.anvil() as rpc:
+            check_gas_schedule(rpc)
+            yield rpc, isolated, dict(hardfork="Cancun", anvil=version, sha256=digest)
+    finally:
+        sys.path[:] = original
+        os.environ["PATH"] = path
+
+
+def send(rpc, tx):
+    ok, output = rpc.query(tx)
+    receipt = rpc.send(tx)
+    trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+    if (receipt["status"] != hex(int(ok)) or trace.get("output", "0x") != output or
+            trace.get("error") != (None if ok else "execution reverted") or trace.get("calls")):
+        raise ValueError("transaction failed receipt, output or scalar trace check")
+    logs = [{k: l[k] for k in ("address", "data", "topics")} for l in receipt["logs"]]
+    return int(receipt["gasUsed"], 16), receipt["contractAddress"], dict(
+        result="success" if ok else "revert", output=output, logs=logs)
+
+
+GAS = 12_000_000
+
+
+def measure(rpc, users, profile, creation, image):
+    gas, address, init = send(rpc, {"from": users[profile["creator"]], "gas": hex(GAS),
+                                    "data": "0x" + creation.hex()})
+    if (init["result"] != "success" or init["output"] != "0x"+image.runtime.hex() or
+            rpc.call("eth_getCode", address, "latest") != init["output"]):
+        raise ValueError("deployment did not install the exact runtime")
+
+    def state():
+        return dict(balance=int(rpc.call("eth_getBalance", address, "latest"), 16),
+                    fields={k: int(rpc.call("eth_getStorageAt", address, f"0x{v:064x}", "latest"), 16)
+                            for k, v in image.slots.items()})
+
+    observed = dict(address=address, initial=state(), logs=init["logs"], calls={})
+    totals = dict(deploy=gas * profile["deployWeight"], success=0, revert=0)
+    paid = {}
+    for name, case in profile["calls"].items():
+        paid[name], _, outcome = send(rpc, {"from": users[case["sender"]], "gas": hex(GAS),
+                                             "to": address, "data": case["input"], "value": hex(case["value"])})
+        if (case["expect"] not in (None, outcome["result"]) or
+                case["output"] not in (None, outcome["output"])):
+            raise ValueError(f"call {name} does not match expected outcome or output")
+        totals[outcome["result"]] += case["weight"] * paid[name]
+        observed["calls"][name] = dict(outcome, state=state())
+    return observed, dict(deploy=gas, gas=paid, weighted=totals, total=sum(totals.values()))
+
+
+def proposals(tags, calls):
+    # The selector frequencies are hints. Only actual receipts decide the winner.
+    weights = dict.fromkeys(tags, 0)
+    for item in calls.values():
+        tag = int.from_bytes(bytes.fromhex(item["input"][2:10]).ljust(4, b"\0"), "big")
+        if tag in weights:
+            weights[tag] += item["weight"]
+    sys.path.insert(0, str(checker.ROOT))
+    try:
+        from backend import bucket
+    finally:
+        sys.path.pop(0)
+    routers = [None]
+    if len(tags) <= 8:
+        routers.extend(("linear", "compact", "fused", "local"))
+    for metric in ("sum", "bytes", "unknownMax"):
+        try:
+            mode = bucket.choose(tags, False, weights, metric, sized_arms=True, max_depth=6)
+        except ValueError:
+            continue
+        if mode not in routers:
+            routers.append(mode)
+    for early in (False, True):
+        for router in routers:
+            label = ("default" if router is None else str(router)) + ("-early" if early else "")
+            yield label, dict(router=router, early_exits=early)
+            if router in ("compact", "fused", "local"):
+                yield label + "-hot", dict(router=router, weights=weights, early_exits=early)
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def select(tmp, raw, parsed, workload):
+    with sandbox() as (rpc, isolated, node):
+        users = rpc.call("eth_accounts")[:10]
+        profile = auto_workload.decode(workload, parsed, users, raw)
+        reference, layout = None, None
+        results, skipped, seen = {}, {}, {}
+        for label, options in proposals(parsed["selectors"], profile["calls"]):
+            path = tmp / label
+            path.mkdir()
+            try:
+                auto.prepare(path, raw, parsed, **options)
+            except ValueError as exc:
+                if label == "default":
+                    raise
+                skipped[label] = str(exc)
+                continue
+            image = checker.checked_image(path, parsed)
+            bare = checker.literal(path, "creation.hex", 49152)
+            creation = bare + bytes.fromhex(profile["arguments"][2:])
+            if (creation, image.runtime) in seen:
+                skipped[label] = "identical to "+seen[creation, image.runtime]
+                continue
+            seen[creation, image.runtime] = label
+            with isolated(rpc):
+                observed, price = measure(rpc, users, profile, creation, image)
+            if reference is None:
+                reference, layout = observed, (image.slots, image.derived)
+            if observed != reference or layout != (image.slots, image.derived):
+                raise ValueError(f"{label} differs from default outcomes, logs, storage or layout")
+            results[label] = dict(price, router=image.mode, runtimeBytes=len(image.runtime),
+                                  initBytes=len(creation), creationSHA256=digest(bare),
+                                  deployInputSHA256=digest(creation), runtimeSHA256=digest(image.runtime),
+                                  planSHA256=digest((path / "plan.json").read_bytes()))
+    winner = min(results, key=lambda key: (results[key]["total"], results[key]["runtimeBytes"]))
+    report = dict(version=1, node=node, gasLimit=GAS, accounts=users,
+                  sourceSHA256=digest(raw), workloadSHA256=digest(workload),
+                  sequence=list(profile["calls"]), profile=profile, observed=reference,
+                  candidates=results, skipped=skipped, winner=winner)
+    return tmp / winner, report
+
+
+def explain(report):
+    winner, rows = report["winner"], report["candidates"]
+    best, base = rows[winner], rows["default"]
+    print(f"Selected  {winner} ({best['router']}, {best['runtimeBytes']} bytes) from {len(rows)} images")
+    width = max(map(len, ["Transaction"] + report["sequence"]))
+    print(f"{'Transaction':<{width}}  default   selected     weight  path")
+    print(f"{'deploy':<{width}} {base['deploy']:8}   {best['deploy']:8} {report['profile']['deployWeight']:10}")
+    for name in report["sequence"]:
+        path = report["observed"]["calls"][name]["result"]
+        weight = report["profile"]["calls"][name]["weight"]
+        print(f"{name:<{width}} {base['gas'][name]:8}   {best['gas'][name]:8} {weight:10}  {path}")
+    for group in ("deploy", "success", "revert"):
+        print(f"Weighted {group:<7}  {base['weighted'][group]} -> {best['weighted'][group]}")
+    print(f"Weighted total    {base['total']} -> {best['total']} gas, saving {base['total']-best['total']}", flush=True)
+
+
+def run(source: Path, folder: Path, workload: Path, *, verify):
+    raw, profile = source.read_bytes(), workload.read_bytes()
+    record = folder.with_name(folder.name+".gas.json")
+    if verify:
+        if record.is_symlink() or not record.is_file():
+            raise ValueError("missing workload report")
+    else:
+        for path in (folder, record):
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"output already exists at {path}")
+        folder.parent.mkdir(parents=True, exist_ok=True)
+    parsed = checker.parse(raw)
+    with TemporaryDirectory(dir=folder.parent) as work:
+        winner, report = select(Path(work), raw, parsed, profile)
+        explain(report)
+        data = checker.obj(report)
+        if verify:
+            if record.read_bytes() != data:
+                raise ValueError("workload report differs from fresh replay")
+            for name in ("creation.hex", "runtime.hex", "plan.json", "source.fem", "abi.json"):
+                if (folder / name).read_bytes() != (winner / name).read_bytes():
+                    raise ValueError(f"selection does not match delivered {name}")
+            checker.audit(folder, raw, parsed)
+        else:
+            # No proof is inferred from sampling. Only publish the selected image
+            # after the same independent bytecode replay as an ordinary package.
+            checker.audit(winner, raw, parsed, create=True)
+            tmp = Path(work) / "report"
+            tmp.write_bytes(data)
+            winner.rename(folder)
+            tmp.rename(record)
+    print(f"Gas report  {record}")
