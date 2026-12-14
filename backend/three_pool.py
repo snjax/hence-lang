@@ -22,12 +22,18 @@ def catalogue():
     return methods.copy(), events.copy()
 
 
-# Slots 0..2 hold coin addresses, 3..5 hold reserves. The final three slots
-# without a scalar getter hold the LP address, pause bit and pause deadline.
-SCALARS = dict(fee=6, admin_fee=7, owner=8, initial_A=10, future_A=11,
-               initial_A_time=12, future_A_time=13, admin_actions_deadline=14,
-               transfer_ownership_deadline=15, future_fee=16, future_admin_fee=17,
-               future_owner=18)
+@lru_cache(maxsize=1)
+def getters():
+    return fixed.load_getters("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.fields")
+
+
+def __getattr__(name):
+    # Keep the old public mapping available without running Lake at import time.
+    if name == "SCALARS":
+        return getters().scalars
+    raise AttributeError(name)
+
+
 DAY = 86400
 DEN = 10**10
 PREC = 10**18
@@ -53,7 +59,7 @@ def call(name, site, *args):
 def creation_plan():
     """Obtain hints from the source constructor and storage projection."""
     root = bucket.ROOT
-    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Batch.Infer", "FormalEVM.ThreePool.Bindings"],
+    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Batch.Infer", "FormalEVM.ThreePool.Storage"],
                    cwd=root, stdout=subprocess.DEVNULL, check=True)
     return json.loads(subprocess.check_output(
         ["lake", "env", "lean", "--run", "scripts/InferThreePool.lean"], cwd=root))
@@ -87,12 +93,7 @@ def generate_body(image, methods, events):
         emit(f"{68+(len(b)+31)//32*32} 28 REVERT")
 
     emit("reply: DEST 0 STORE 32 0 RETURN done: DEST 0 0 TSTORE STOP")
-    for name, slot in SCALARS.items():
-        arm(name)
-        emit(f"{slot} SLOAD {EXIT}")
-    for name, base in (("coins", ""), ("balances", "3 ADD")):
-        arm(name)
-        emit(f"3 {I} LT ISZERO {BAD} {I} {base} SLOAD {EXIT}")
+    getters().emit(arm, emit, arg=I, reject=BAD, reply=EXIT)
 
     amp_args = ("10 SLOAD", "11 SLOAD", "12 SLOAD", "13 SLOAD", "TIMESTAMP")
     arm("A")
@@ -404,7 +405,7 @@ end FormalEVM.ThreePool
 """
     # The order is the DSL interface order. The independent binding to each
     # storage field and the required coverage live in ThreePool/Reads.lean.
-    hints = lift.module(ns, runtime_code, [labels[n+".body"] for n in ("coins","balances",*SCALARS)])
+    hints = lift.module(ns, runtime_code, [labels[n+".body"] for n in getters().names])
     local = ("revert_new_parameters", "revert_transfer_ownership", "kill_me", "unkill_me")
     writes = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in local])
     changes = ("apply_new_fee", "apply_transfer_ownership")

@@ -1,4 +1,5 @@
-"""Untrusted routing hints from an imported DSL.Fixed.Interface declaration."""
+"""Untrusted routing and getter hints from named Fixed DSL declarations."""
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -6,6 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "scripts/FixedCatalogue.lean"
+GETTERS = ROOT / "scripts/FixedGetters.lean"
 
 
 def catalogue(rows):
@@ -34,12 +36,66 @@ def _lake(*args, source=None):
     return result.stdout
 
 
-def load(module, interface):
-    """Build the DSL module and evaluate only the named interface in Lean."""
-    for name in (module, interface):
+def _evaluate(module, declaration, driver, action, *dependencies):
+    for name in (module, declaration):
         if not all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part) for part in name.split(".")):
             raise ValueError(f"expected a Lean declaration name, got {name!r}")
-    _lake("build", module, "FormalEVM.DSL.Fixed.Core", "FormalEVM.EVM.Keccak")
-    source = (f"import {module}\n" + DRIVER.read_text() +
-              f"\n#eval FormalEVM.DSL.Fixed.Interface.catalogue {interface}\n")
-    return catalogue(json.loads(_lake("env", "lean", "--stdin", source=source)))
+    _lake("build", module, *dependencies)
+    source = f"import {module}\n{driver.read_text()}\n#eval {action} {declaration}\n"
+    return json.loads(_lake("env", "lean", "--stdin", source=source))
+
+
+def load(module, interface):
+    """Build the DSL module and evaluate only the named interface in Lean."""
+    return catalogue(_evaluate(module, interface, DRIVER, "FormalEVM.DSL.Fixed.Interface.catalogue",
+                               "FormalEVM.DSL.Fixed.Core", "FormalEVM.EVM.Keccak"))
+
+
+@dataclass(frozen=True)
+class Getter:
+    name: str
+    slot: int
+    kind: str
+    count: int | None
+
+
+@dataclass(frozen=True)
+class Getters:
+    """DSL order for proof obligations, stable scalar-first order for code layout."""
+    rows: tuple[Getter, ...]
+
+    @classmethod
+    def parse(cls, data):
+        rows = tuple(Getter(*row) for row in data)
+        if len({r.name for r in rows}) != len(rows):
+            raise ValueError("ambiguous getter labels")
+        for r in rows:
+            width = 1 if r.count is None else r.count
+            if not (0 <= r.slot and 0 < width < 2**256 and r.slot + width <= 2**256):
+                raise ValueError(f"invalid getter range for {r.name}")
+        return cls(rows)
+
+    @property
+    def names(self):
+        return tuple(r.name for r in self.rows)
+
+    @property
+    def scalars(self):
+        return {r.name: r.slot for r in self.rows if r.count is None}
+
+    def emit(self, arm, emit, *, arg, reject, reply):
+        """The caller owns the ABI entry guard, rejection target and return path."""
+        for name, slot in self.scalars.items():
+            arm(name)
+            emit(f"{slot} SLOAD {reply}")
+        for r in self.rows:
+            if r.count is None:
+                continue
+            arm(r.name)
+            offset = f"{r.slot} ADD " if r.slot else ""
+            emit(f"{r.count} {arg} LT ISZERO {reject} {arg} {offset}SLOAD {reply}")
+
+
+def load_getters(module, fields):
+    return Getters.parse(_evaluate(module, fields, GETTERS, "FormalEVM.IR.Auto.Surface.getters",
+                                   "FormalEVM.IR.Auto.FieldRead"))

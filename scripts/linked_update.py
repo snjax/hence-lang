@@ -31,7 +31,7 @@ def build():
 
 def pool_layout(details):
     """The untrusted proposer reads the same names that Record.bind checks."""
-    query = """import FormalEVM.ThreePool.Bindings
+    query = """import FormalEVM.ThreePool.Storage
 import Lean.Data.Json
 #eval IO.println (Lean.toJson FormalEVM.ThreePool.slotNames).compress
 """
@@ -87,7 +87,7 @@ def hints(rt, methods, pcs):
     """Recover the elected local paths from a final image without assembler labels."""
     bodies = {name:pc + (11 if n else 6)
               for (name, (_, n, _)),pc in zip(methods.items(), pcs, strict=True)}
-    views = ("coins", "balances", *three_pool.SCALARS)
+    views = three_pool.getters().names
     actions = ("revert_new_parameters", "revert_transfer_ownership", "kill_me", "unkill_me")
     events = ("apply_new_fee", "apply_transfer_ownership")
     scheduled = ("commit_new_fee", "commit_transfer_ownership")

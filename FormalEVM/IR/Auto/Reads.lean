@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.FieldRead
 import FormalEVM.IR.Auto.Surface
 import FormalEVM.IR.Auto.Trace
 
@@ -5,29 +6,8 @@ namespace FormalEVM.IR.Auto.Surface
 open EVM DSL.Fixed WP
 set_option maxHeartbeats 1200000
 
-/-- The storage projection is part of the specification. It is independent
-of the lifter. Its equality to the declared endpoints is checked separately. -/
-structure FieldRead (σ : Type) where
-  name : String
-  slot : Nat
-  kind : Atom
-  count : Option Nat
-  get : σ → Nat → Nat
-
 variable {σ : Type} {a : σ} {c : Bytes} {s : Storage.State} {i : Input}
     {row : FieldRead σ} {layout : List (FieldRead σ)} {tr : Trace}
-
-def scalar (name : String) (slot : Nat) (kind : Atom) (get : σ → Nat) : FieldRead σ :=
-  ⟨name,slot,kind,none,fun a _ => get a⟩
-def array (name : String) (slot n : Nat) (kind : Atom) (get : σ → Nat → Nat) : FieldRead σ :=
-  ⟨name,slot,kind,some n,get⟩
-
-def FieldRead.endpoint (r : FieldRead σ) : Endpoint σ :=
-  match r.count with
-  | none => query r.name [] r.kind fun a _ => show Flow Nat from pure (r.get a 0)
-  | some n => query r.name [.scalar .uint] r.kind fun a _ k => show Flow Nat from do
-    require (k < n)
-    return r.get a k
 
 def Represents (l : List (FieldRead σ)) (a : σ) (s : Storage.State) :=
   ∀ r ∈ l, ∀ k, k < r.count.getD 1 →

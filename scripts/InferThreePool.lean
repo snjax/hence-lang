@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.Infer
-import FormalEVM.ThreePool.Bindings
+import FormalEVM.ThreePool.Storage
 import Lean.Data.Json
 
 open FormalEVM IR.Auto Batch Timed Lean

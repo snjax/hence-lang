@@ -1,0 +1,33 @@
+import FormalEVM.IR.Auto.InferReads
+import FormalEVM.DSL.ThreePool.Contract
+
+/-! The logical layout and derived getter plan precede code generation.
+There is no dependency on router, runtime or certificates. -/
+namespace FormalEVM.ThreePool
+open IR.Auto DSL.ThreePool
+set_option maxHeartbeats 3600000
+set_option maxRecDepth 64000
+
+-- Row order is physical slot order. A source view may select a subset
+-- of these names in any order.
+named_storage slotNames, storage (a : Pool) := [
+  "coinX" => a.coins.x, "coinY" => a.coins.y, "coinZ" => a.coins.z,
+  "rawX" => a.balances.x, "rawY" => a.balances.y, "rawZ" => a.balances.z,
+  "fee" => a.fee, "admin_fee" => a.adminFee,
+  "owner" => a.owner, "token" => a.token,
+  "initial_A" => a.initialA, "future_A" => a.futureA,
+  "initialTime" => a.initialTime, "futureTime" => a.futureTime,
+  "admin_actions_deadline" => a.feeDeadline,
+  "transfer_ownership_deadline" => a.ownerDeadline,
+  "future_fee" => a.futureFee, "future_admin_fee" => a.futureAdminFee,
+  "future_owner" => a.futureOwner,
+  "killed" => if a.killed then 1 else 0, "killDeadline" => a.killDeadline]
+
+def slot (name : String) := slotNames.idxOf name
+
+/-- Infer public projections from the Fixed views in declaration order. -/
+def fields : List (Surface.FieldRead Pool) := infer_reads (methods.drop 24) using storage
+
+theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
+
+end FormalEVM.ThreePool
