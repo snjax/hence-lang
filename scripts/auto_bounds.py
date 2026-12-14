@@ -59,6 +59,8 @@ def upper(t, env):
         return min(a+b, bound)
     if op == "div" and ys[0][0] == "lit" and b:
         return min(a // b, bound)
+    if op == "sub" and ys[0][0] == "lit":
+        return min(max(0, a-b), bound)
     if op in ("sub", "div"):
         return min(a, bound)
     return bound

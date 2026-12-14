@@ -18,6 +18,8 @@ def header(raw, data, image, closed):
             return auto_pack.decoded(image, t[1])
         return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
 
+    if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
+        yield "import FormalEVM.IR.Auto.Word"
     if image.packing:
         yield "import FormalEVM.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
@@ -174,6 +176,11 @@ def hypotheses(image, facts, proofs):
         if name is None:
             proofs.append("  " + pred)
         else:
+            if pred.startswith("(((flag ") and "%modulus" in pred:
+                proofs.append(f"  simp (disch := omega) only [ne_eq, productFits] at {name}")
+                proofs.append(f"  have {name}Rev := {name}")
+                proofs.append(f"  rw [Nat.mul_comm] at {name}Rev")
+                continue
             modular = "%" in pred.replace("%modulus", "")
             if modular:
                 proofs.append(f"  try simp [flag, ne_eq, exactMod] at {name}")
@@ -479,6 +486,11 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             stack[:2] = [f"({x}%{y})"]
             yield f"  have {hyp} := tickMod {path} (by rfl) (by decide) (by simp)"
             cost = None
+        elif op == 2 and stack[0].startswith("(flag "):
+            # Keep the actual modular boolean product until the branch.
+            # productFits recovers a sharp bound from either exit.
+            stack[:2] = [f"(({stack[0]}*{stack[1]})%modulus)"]
+            cost = 5
         elif op in (1, 2, 3, 4, 0x10, 0x11, 0x14):
             x, y = stack[:2]
             del stack[:2]

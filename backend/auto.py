@@ -431,6 +431,11 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             if inverted:
                 emit("ISZERO")
             stack.pop(0)
+        elif auto_stack.condition(test)[0] == "product":
+            compute(test[1][2])
+            compute(test[1][1])
+            code.extend(auto_stack.PRODUCT)
+            del stack[:2]
         elif test[0] in ("le", "ne"):
             compute(test[2])
             compute(test[1])

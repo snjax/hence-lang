@@ -15,7 +15,7 @@ from verify_inventory import WORK, literal, obj
 
 FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
 
-SUPPORT = ("FormalEVM.IR.Auto.Power", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
+SUPPORT = ("FormalEVM.IR.Auto.Word", "FormalEVM.IR.Auto.Power", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
            "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
            "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments")
 

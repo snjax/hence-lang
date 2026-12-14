@@ -140,4 +140,9 @@ def checks(result, premises):
             # The backend recognizes MAX - y as NOT(y).
             yield "le", x, ("sub", ("lit", MAX), y)
 
+        elif t[0] == "mul":
+            # Either factor may be zero. Do not reject an oversized child
+            # solely on the strength of this product's output bound.
+            yield "le", t, ("lit", MAX)
+
     yield from descend(result)

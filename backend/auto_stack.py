@@ -17,10 +17,12 @@ LIMIT = 5
 MAX_OUTPUTS = 8
 ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5), "mod": (6, 5),
          "mask": (0x16, 3), "shl": (0x1b, 3), "shr": (0x1c, 3)}
+# [y, x] -> x * ((MAX / x) < y). A zero divisor annihilates the flag.
+PRODUCT = b"\x81\x5f\x19\x04\x10\x02"
 # Condition for throwing, with arguments in either stack order.
 FAIL = {"le": (b"\x11", b"\x10"), "ne": (b"\x14", b"\x14"),
         "lt": (b"\x10\x15", b"\x11\x15"), "eq": (b"\x14\x15", b"\x14\x15"),
-        "nonzero": (b"\x15",), "zero": (b"",)}
+        "nonzero": (b"\x15",), "zero": (b"",), "product": (PRODUCT, PRODUCT)}
 
 
 def remainder(x, product):
@@ -37,6 +39,8 @@ def remainder(x, product):
 
 def condition(x):
     """Unsigned and Nat positivity both reject exactly zero."""
+    if x[0] == "le" and x[1][0] == "mul" and x[2] in (("lit", 2**256-1), ("masklit", 2**256-1)):
+        return "product", *x[1][1:]
     if x[0] in ("eq", "ne"):
         rem = remainder(x[1], x[2]) or remainder(x[2], x[1])
         if rem:
@@ -175,6 +179,7 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
     # an additional cold read on the first test's rejection path.
     join = [allow_join and i+1 < done and i not in typed and i+1 not in typed
             and not tests[i][1] and not tests[i+1][1]
+            and tests[i][0][0] != "product" and tests[i+1][0][0] != "product"
             and not any(t[0] == "scalar" and t not in parts[i] for t in parts[i+1])
             for i in range(done)]
     jump, merge = score(b"\x60\x01\x57", 13), score(b"\x17", 3)
