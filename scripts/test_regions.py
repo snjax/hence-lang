@@ -37,6 +37,16 @@ def probe (c : Bytes) (dest pc depth value literal last : Nat) : Bool :=
                 yield (f"example : probe code {args} = {expected} := by\n"
                        f"  verify_regions destinations{window} using probe")
         yield f"end At{anchor}"
+        yield f"namespace Packed{anchor}"
+        yield regions.image(data, anchor, chunk=2, packed=True)
+        yield f"example : code = At{anchor}.code := by decide +kernel"
+        yield f"end Packed{anchor}"
+    # Widths must be preserved even when the literal starts with zero.
+    data = bytes(512) + bytes.fromhex("0001ff0000")
+    yield "namespace Large"
+    yield regions.image(data, 0, packed=True)
+    yield "example : code = List.replicate 512 0 ++ [0,1,255,0,0] := by decide +kernel"
+    yield "end Large"
 
 
 def main():

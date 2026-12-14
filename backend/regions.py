@@ -1,11 +1,13 @@
 """Emit a Lean byte image with a kernel-checked fast path for suffix checks."""
 
 
-def image(runtime, start, *, chunk=512):
+def image(runtime, start, *, chunk=512, packed=False):
     """Expose code.drop start without asking the reducer to walk its prefix.
 
     The byte sequence is written once. Right-associated append keeps folding
     the complete image (for jumpdests) linear in the number of bytes.
+    The optional packed representation uses the exact width and hex bytes
+    as a big-endian literal to avoid elaborating one OfNat per byte.
     """
     if type(start) is not int or not 0 <= start <= len(runtime):
         raise ValueError("region offset outside image")
@@ -18,8 +20,12 @@ def image(runtime, start, *, chunk=512):
         for i in range(0, len(data), chunk):
             b = data[i:i + chunk]
             name = f"bytes_{len(definitions)}"
-            rows = ",\n  ".join(",".join(map(str, b[k:k+24])) for k in range(0, len(b), 24))
-            definitions.append(f"private def {name} : EVM.Bytes := [\n  {rows}]")
+            if packed:
+                value = f"EVM.write {len(b)} 0x{b.hex()}"
+            else:
+                rows = ",\n  ".join(",".join(map(str, b[k:k+24])) for k in range(0, len(b), 24))
+                value = f"[\n  {rows}]"
+            definitions.append(f"private def {name} : EVM.Bytes := {value}")
             names.append(name)
         if not names:
             return "[]"
