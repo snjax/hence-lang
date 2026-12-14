@@ -75,36 +75,42 @@ variable {c : Bytes} {i : Input} {m : Bytes} {a tail xs ys : List Nat}
   {reject ret dest pc paid arity : Nat} {out : Option Nat}
   {more : List Nat → Nat} {next : List Nat → Option Nat}
 
-private theorem resume
-    (h : Returned c i m (ys++ret::tail) reject dest pc xs paid out)
-    (cont : ∀ w, out = some w → w < modulus →
-      Returned c i m tail reject ret dest (w::ys) (more (w::ys)) (next (w::ys))) :
-    Returned c i m tail reject ret pc (xs++dest::ys)
-      (paid + (out.map fun w => more (w::ys)).getD 0) (out >>= fun w => next (w::ys)) := by
-  cases out with
-  | none => simpa [Returned] using h
-  | some w =>
-    have k := cont w rfl h.1
-    refine Returned.before (paid:=paid) k ?_
-    simpa only [List.append_assoc,List.cons_append] using h.2
 
-theorem stageSound {s : Stage} {l : Link}
+private theorem composeParts {α : Type} {ps : Option α} {inputs : α → List Nat}
+    {cost : α → Nat} {cont : α → Option (List Nat)} {beginPC : Nat}
+    (prefixPath : Runs c i m tail reject (pc+1) a beginPC paid (do return inputs (← ps)))
+    (first : Path c i ⟨pc,a++tail,m⟩ 1 ⟨pc+1,a++tail,m⟩)
+    (rest : ∀ p, ps = some p → Words (inputs p) →
+      Runs c i m tail reject beginPC (inputs p) dest (cost p) (cont p)) :
+    Runs c i m tail reject pc a dest (1 + (paid+(ps.map cost).getD 0)) (ps >>= cont) := by
+  cases ps with
+  | none =>
+    obtain ⟨r,n,h⟩ := prefixPath
+    exact ⟨r,n,first.trans h⟩
+  | some p =>
+    obtain ⟨w,h⟩ := prefixPath
+    have step := rest p rfl w
+    change Runs _ _ _ _ _ _ _ _ (1 + (paid + cost p)) (cont p)
+    cases he : cont p <;> rw [he] at step
+    · obtain ⟨r,n,h'⟩ := step
+      exact ⟨r,n,first.trans (h.trans h')⟩
+    · exact ⟨step.1,first.trans (h.trans step.2)⟩
+
+/-- A solver stage is also a reusable block for continuations with multiple
+    outputs. It needs no outer dynamic return address. -/
+theorem stageRuns {s : Stage} {l : Link}
     (ok : stageBlock c pc reject arity s l = true)
     (count : a.length = arity) (words : Words a)
-    (room : tail.length + 41 ≤ 1024)
-    (cont : ∀ bs, bs.length = s.keep.length + 1 → Words bs →
-      Returned c i m tail reject ret l.dest bs (more bs) (next bs)) :
-    Returned c i m tail reject ret pc a (stageGas pc reject s l a more) (s.eval a >>= next) := by
+    (room : tail.length + 40 ≤ 1024) :
+    Runs c i m tail reject pc a l.dest (stageGas pc reject s l a (fun _ => 0)) (s.eval a) := by
   simp only [stageBlock,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨width,kept,valid,dest⟩,entry⟩,covers⟩,code⟩,shape⟩,loop⟩ := ok
   rw [project s l covers]
   unfold stageGas
-  refine Returned.before (dest:=pc+1) (ys:=a) (paid:=1) ?_ (label.path entry (by simp;omega))
   rw [← count] at code shape
-  have run := Batch.path (i:=i) (m:=m) (tail:=ret::tail) valid (by simp;omega) words code shape
+  have run := Batch.path (i:=i) (m:=m) (tail:=tail) valid (by simp;omega) words code shape
   rw [gathers] at run
-  simp only [bind_assoc,pure_bind]
-  refine Runs.after (stack:=stack l.dest) (out:=parts s l a) run ?_
+  refine composeParts (inputs:=stack l.dest) (ps:=parts s l a) run (label.path entry (by simp;omega)) ?_
   rintro ⟨xs,ys⟩ got w
   unfold parts at got
   cases hy : gather a s.keep <;> rw [hy] at got
@@ -117,14 +123,55 @@ theorem stageSound {s : Stage} {l : Link}
   simp only [Words,stack,List.mem_append,List.mem_cons] at w
   have px : Words xs := fun x h => w x (.inl h)
   have py : Words ys := fun y h => w y (.inr (.inr h))
-  have h := Loop.sound (i:=i) (m:=m) (tail:=ys++ret::tail) loop (Batch.length hx) px
+  have h := Loop.sound (i:=i) (m:=m) (tail:=ys++tail) loop (Batch.length hx) px
     dest (by simp;omega)
-  refine resume (next:=next) (more:=more) h ?_
-  intro v _ hv
-  apply cont _ (by simp [len])
-  intro z hz
-  rcases List.mem_cons.mp hz with rfl | h
-  · exact hv
-  · exact py z h
+  cases he : result s l xs with
+  | none =>
+    change Returned _ _ _ _ _ _ _ _ _ (result s l xs) at h
+    rw [he] at h
+    simpa [Returned, Runs, stack] using h
+  | some v =>
+    change Returned _ _ _ _ _ _ _ _ _ (result s l xs) at h
+    rw [he] at h
+    simp only [Option.map_some,Option.getD_some,Nat.add_zero,Option.bind_eq_bind,
+      Option.bind_some, pure, Runs, stack, List.append_assoc, List.cons_append]
+    exact ⟨words_cons.mpr ⟨h.1,py⟩,h.2⟩
+
+theorem stageCount {s : Stage} (got : s.eval a = some ys) :
+    ys.length = s.keep.length + 1 := by
+  rw [Stage.eval] at got
+  obtain ⟨bs,h,t⟩ := Option.bind_eq_some_iff.mp got
+  obtain ⟨_,_,res⟩ := Option.bind_eq_some_iff.mp t
+  injection res with e
+  subst ys
+  simp [Batch.length h]
+
+theorem stageCost {s : Stage} {l : Link}
+    (ok : stageBlock c pc reject arity s l = true) :
+    stageGas pc reject s l a more = stageGas pc reject s l a (fun _ => 0) +
+      ((s.eval a).map more).getD 0 := by
+  simp only [stageBlock,Bool.and_eq_true] at ok
+  rw [project s l ok.1.1.1.2]
+  unfold stageGas
+  cases h : parts s l a with
+  | none => simp
+  | some p =>
+    simp only [Option.map_some, Option.getD_some, Option.bind_eq_bind, Option.bind_some]
+    cases result s l p.1 <;> simp [Nat.add_assoc]
+
+theorem stageSound {s : Stage} {l : Link}
+    (ok : stageBlock c pc reject arity s l = true)
+    (count : a.length = arity) (words : Words a)
+    (room : tail.length + 41 ≤ 1024)
+    (cont : ∀ bs, bs.length = s.keep.length + 1 → Words bs →
+      Returned c i m tail reject ret l.dest bs (more bs) (next bs)) :
+    Returned c i m tail reject ret pc a (stageGas pc reject s l a more) (s.eval a >>= next) := by
+  rw [stageCost ok]
+  have h := stageRuns (i:=i) (m:=m) (tail:=ret::tail) ok count words (by simp;omega)
+  cases he : s.eval a with
+  | none => rw [he] at h; exact h
+  | some bs =>
+    rw [he] at h
+    exact (cont bs (stageCount he) h.1).before h.2
 
 end FormalEVM.IR.Checked.Pipeline
