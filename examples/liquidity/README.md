@@ -49,7 +49,7 @@ python3 scripts/liquidity_trace.py examples/liquidity/traders.json --receipts
 {"sender": 302, "target": "pool", "method": "swapA", "args": [30, 1], "expect": 58, "children": ["A", "B"]}
 ```
 
-* Обязательны `sender`, `target` и `method`. Цели `pool`, `A`, `B` имеют адреса 256, 30 и 40. Допустимы методы [пула](../../FormalEVM/DSL/Examples/Liquidity.lean) и [токена](../../FormalEVM/DSL/Examples/Token.lean). Аргументы `args` идут в порядке ABI. Адреса должны помещаться в 160 бит, суммы в 256 бит.
+* Обязательны `sender`, `target` и `method`. Цели `pool`, `A`, `B` имеют адреса 256, 30 и 40. Допустимы методы [пула](../../FormalEVM/DSL/Contracts/Liquidity.lean) и [токена](../../FormalEVM/DSL/Examples/Token.lean). Аргументы `args` идут в порядке ABI. Адреса должны помещаться в 160 бит, суммы в 256 бит.
 * По умолчанию `args` равен `[]`, `gas` равен 300000, `static` равен `false`.
 * Необязательное `expect` принимает число для одного 32-байтного слова, строку `0x…` для произвольных байтов успешного ответа, `empty` для пустого успеха, `revert` для пустого отката или `exception` для исключения. Поле `children` задаёт ожидаемый порядок целей вложенных вызовов.
 

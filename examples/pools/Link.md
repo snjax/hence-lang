@@ -1,6 +1,6 @@
 # Linking verified two-token pools
 
-Use the pool specification in [Liquidity.lean](../../FormalEVM/DSL/Examples/Liquidity.lean)
+Use the pool specification in [Liquidity.lean](../../FormalEVM/DSL/Contracts/Liquidity.lean)
 and bind its three named endpoints in [Linked.fem](Linked.fem). The fixed-supply
 Token implementation is shared. The two deployments have distinct ledgers
 and can have different creators. Each endpoint must be distinct, above
@@ -47,7 +47,7 @@ token uses 231713. Deployment gas can change with the addresses.
 
 ## V1 profile
 
-[V1.lean](../../FormalEVM/DSL/Examples/V1.lean) has a single initial LP,
+[V1.lean](../../FormalEVM/DSL/Contracts/V1.lean) has a single initial LP,
 four views and four trades. Shares remain with the original provider.
 The [V1 link](V1.fem) selects this profile. Without a file, choose
 `--profile V1` to derive the three addresses from the creator.
