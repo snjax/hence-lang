@@ -483,6 +483,8 @@ class Market:
         self.add(0, "expired", a, 10**9, 0, ETH, 0)
         self.add(0, "first", a, 5*ETH, 0, 500*ETH)
         self.add(1, "second-pool", a, 10*ETH, 0, 200*ETH)
+        self.add(0, "zero-value", b, 0, ETH, 101*ETH)
+        self.add(0, "zero-maximum", b, ETH, ETH, 0)
         self.add(0, "zero-minimum", b, ETH, 0, 101*ETH)
         self.add(0, "rounded-token-limit", b, ETH, ETH, 100*ETH)
         self.add(0, "mint-limit", b, ETH, ETH+1, 101*ETH)

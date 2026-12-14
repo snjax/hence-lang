@@ -1,0 +1,250 @@
+{
+  "anvil": "1.4.4+05794498",
+  "deployed": {
+    "market": {
+      "poolA": {
+        "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "creationBytes": 3209,
+        "creationSHA256": "bb10388d7656dae152aae909950189ff8930f56e4ff2b08b908ee4f205d6fd5c",
+        "gas": 742708,
+        "runtimeBytes": 3190,
+        "runtimeSHA256": "684954686e3f4d67f0e9f019b914b11c36c2a586ba127fe91c9b3be4c44bd332"
+      },
+      "poolB": {
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "creationBytes": 3209,
+        "creationSHA256": "bb10388d7656dae152aae909950189ff8930f56e4ff2b08b908ee4f205d6fd5c",
+        "gas": 742708,
+        "runtimeBytes": 3190,
+        "runtimeSHA256": "684954686e3f4d67f0e9f019b914b11c36c2a586ba127fe91c9b3be4c44bd332"
+      },
+      "registry": {
+        "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+        "creationBytes": 189,
+        "creationSHA256": "b1dd3eff68781975640bb724222e6bd46d34d1d3a0756a92abd78627359e64e0",
+        "gas": 90295,
+        "runtimeBytes": 171,
+        "runtimeSHA256": "b1aceed46c0798999f6145c987d55078de24fd7f7520e6daa6593fd2ae39acf8"
+      },
+      "tokenA": {
+        "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "creationBytes": 806,
+        "creationSHA256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+        "gas": 231713,
+        "runtimeBytes": 709,
+        "runtimeSHA256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+      },
+      "tokenB": {
+        "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+        "creationBytes": 806,
+        "creationSHA256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+        "gas": 231713,
+        "runtimeBytes": 709,
+        "runtimeSHA256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+      }
+    },
+    "v1": {
+      "poolA": {
+        "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "creationBytes": 12468,
+        "creationSHA256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f",
+        "gas": 2734471,
+        "runtimeBytes": 12440,
+        "runtimeSHA256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+      },
+      "poolB": {
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "creationBytes": 12468,
+        "creationSHA256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f",
+        "gas": 2734471,
+        "runtimeBytes": 12440,
+        "runtimeSHA256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+      },
+      "registry": {
+        "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+        "creationBytes": 189,
+        "creationSHA256": "b1dd3eff68781975640bb724222e6bd46d34d1d3a0756a92abd78627359e64e0",
+        "gas": 90295,
+        "runtimeBytes": 171,
+        "runtimeSHA256": "b1aceed46c0798999f6145c987d55078de24fd7f7520e6daa6593fd2ae39acf8"
+      },
+      "tokenA": {
+        "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "creationBytes": 806,
+        "creationSHA256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+        "gas": 231713,
+        "runtimeBytes": 709,
+        "runtimeSHA256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+      },
+      "tokenB": {
+        "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+        "creationBytes": 806,
+        "creationSHA256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+        "gas": 231713,
+        "runtimeBytes": 709,
+        "runtimeSHA256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+      }
+    }
+  },
+  "events": [
+    "TokenPurchase",
+    "EthPurchase",
+    "AddLiquidity",
+    "RemoveLiquidity",
+    "Transfer",
+    "Approval"
+  ],
+  "evidenceSHA256": {
+    "market": "5510577a2993245b9aff95cd6877924d9e52e525b830e1903b46d1f99ffd59b7",
+    "v1": "5b7b83f2839aecc79b2d40f15661c07b988c2e0d649e21f82c48f11c194aebac"
+  },
+  "hardfork": "Cancun",
+  "methods": [
+    "setup",
+    "addLiquidity",
+    "removeLiquidity",
+    "ethToTokenSwapInput",
+    "ethToTokenTransferInput",
+    "ethToTokenSwapOutput",
+    "ethToTokenTransferOutput",
+    "tokenToEthSwapInput",
+    "tokenToEthTransferInput",
+    "tokenToEthSwapOutput",
+    "tokenToEthTransferOutput",
+    "tokenToTokenSwapInput",
+    "tokenToTokenTransferInput",
+    "tokenToTokenSwapOutput",
+    "tokenToTokenTransferOutput",
+    "tokenToExchangeSwapInput",
+    "tokenToExchangeTransferInput",
+    "tokenToExchangeSwapOutput",
+    "tokenToExchangeTransferOutput",
+    "getEthToTokenInputPrice",
+    "getEthToTokenOutputPrice",
+    "getTokenToEthInputPrice",
+    "getTokenToEthOutputPrice",
+    "tokenAddress",
+    "factoryAddress",
+    "balanceOf",
+    "transfer",
+    "transferFrom",
+    "approve",
+    "allowance",
+    "name",
+    "symbol",
+    "decimals",
+    "totalSupply"
+  ],
+  "origin": {
+    "commit_url": "https://github.com/Uniswap/v1-contracts/tree/c10c08d81d6114f694baa8bd32f555a40f6264da",
+    "sha256": {
+      "exchange.txt": "2fe3e203b0dffba65212270ed0460962bde22799999ff42c1cc1bb6dccef07f5",
+      "uniswap_exchange.json": "e8b5a58f5b24d3ddb9888454e1fa05f8d0f38f421862248f979937677b68a9e9",
+      "uniswap_exchange.vy": "0ec61e17c9d46d178c97443ee5c18d04eb7a8cac84179ad664b14da52d333a8f"
+    }
+  },
+  "receive": {
+    "children": [
+      [
+        "STATICCALL",
+        "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "0x70a082310000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        0,
+        null,
+        "0x00000000000000000000000000000000000000000000001dd0c885f9a0d80001"
+      ],
+      [
+        "CALL",
+        "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000016224300319b769",
+        0,
+        null,
+        "0x0000000000000000000000000000000000000000000000000000000000000001"
+      ]
+    ],
+    "logs": [
+      {
+        "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "data": "0x000000000000000000000000000000000000000000000000016224300319b769",
+        "topics": [
+          "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "0x0000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+        ]
+      },
+      {
+        "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "data": "0x",
+        "topics": [
+          "0xcd60aa75dea3072fbc07ae6d7d856b5dc5f4eee88854f5b4abf7b680ef8bc50f",
+          "0x00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "0x00000000000000000000000000000000000000000000000000038d7ea4c68000",
+          "0x000000000000000000000000000000000000000000000000016224300319b769"
+        ]
+      }
+    ],
+    "request": {
+      "data": "0x",
+      "from": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "gas": "0xf4240",
+      "to": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "value": "0x38d7ea4c68000"
+    },
+    "response": [
+      true,
+      "0x"
+    ]
+  },
+  "selectors": {
+    "AddLiquidity": "0x06239653922ac7bea6aa2b19dc486b9361821d37712eb796adfd38d81de278ca",
+    "Approval": "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+    "EthPurchase": "0x7f4091b46c33e918a0f3aa42307641d17bb67029427a5369e54b353984238705",
+    "RemoveLiquidity": "0x0fbf06c058b90cb038a618f8c2acbf6145f8b3570fd1fa56abb8f0f3f05b36e8",
+    "TokenPurchase": "0xcd60aa75dea3072fbc07ae6d7d856b5dc5f4eee88854f5b4abf7b680ef8bc50f",
+    "Transfer": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+    "addLiquidity": "0x422f1043",
+    "allowance": "0xdd62ed3e",
+    "approve": "0x095ea7b3",
+    "balanceOf": "0x70a08231",
+    "decimals": "0x313ce567",
+    "ethToTokenSwapInput": "0xf39b5b9b",
+    "ethToTokenSwapOutput": "0x6b1d4db7",
+    "ethToTokenTransferInput": "0xad65d76d",
+    "ethToTokenTransferOutput": "0x0b573638",
+    "factoryAddress": "0x966dae0e",
+    "getEthToTokenInputPrice": "0xcd7724c3",
+    "getEthToTokenOutputPrice": "0x59e94862",
+    "getExchange": "0x06f2bf62",
+    "getTokenToEthInputPrice": "0x95b68fe7",
+    "getTokenToEthOutputPrice": "0x2640f62c",
+    "name": "0x06fdde03",
+    "receive": "0x",
+    "removeLiquidity": "0xf88bf15a",
+    "setup": "0x66d38203",
+    "symbol": "0x95d89b41",
+    "tokenAddress": "0x9d76ea58",
+    "tokenToEthSwapInput": "0x95e3c50b",
+    "tokenToEthSwapOutput": "0x013efd8b",
+    "tokenToEthTransferInput": "0x7237e031",
+    "tokenToEthTransferOutput": "0xd4e4841d",
+    "tokenToExchangeSwapInput": "0xb1cb43bf",
+    "tokenToExchangeSwapOutput": "0xea650c7d",
+    "tokenToExchangeTransferInput": "0xec384a3e",
+    "tokenToExchangeTransferOutput": "0x981a1327",
+    "tokenToTokenSwapInput": "0xddf7e1a7",
+    "tokenToTokenSwapOutput": "0xb040d545",
+    "tokenToTokenTransferInput": "0xf552d91b",
+    "tokenToTokenTransferOutput": "0xf3c0efe9",
+    "totalSupply": "0x18160ddd",
+    "transfer": "0xa9059cbb",
+    "transferFrom": "0x23b872dd"
+  },
+  "transactions": 171,
+  "users": [
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+    "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+  ]
+}
