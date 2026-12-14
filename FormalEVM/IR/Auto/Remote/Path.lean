@@ -10,7 +10,7 @@ set_option maxHeartbeats 800000
 
 variable {σ : Type} {j : State} {f : World.Frame} {held : Bool} {Q : Postcondition σ}
   {pc after g : Nat} {xs ws ys : List Nat} {t : Storage.State}
-  {prog : DSL.Fixed.Flow (Result σ)} {transport : Transport}
+  {prog : DSL.Fixed.Flow (Result σ)} {transport : Relay}
 
 theorem Through.path (tail : Through j f held transport after ys ws t)
     (steps : EVM.Path (j.ledger.code f.codeAt) (World.Pure.input f)
@@ -19,13 +19,12 @@ theorem Through.path (tail : Through j f held transport after ys ws t)
   have path : EVM.Path (image p) (World.Pure.input p.env) p.cpu g ⟨after,ys,payload ws⟩ := by
     rw [h.code,h.input,h.cpu]
     exact steps
-  by_cases paid : g ≤ p.env.gas
-  · rw [eval_pure path paid]
-    refine tail (next p g ⟨after,ys,payload ws⟩ p.journal) ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged
-    unfold next
-    rw [h.env]
-  · rw [pure_short path (Nat.lt_of_not_le paid)]
-    exact transport.low _
+  let q := next p g ⟨after,ys,payload ws⟩ p.journal
+  refine transport.linear (q:=q) (cost:=g)
+    (fun n => Gate.Linear.pure (p:=fund p n) path) rfl rfl
+    (tail q ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged)
+  unfold q next
+  rw [h.env]
 
 def pending (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
     (prog : DSL.Fixed.Flow (Result σ)) : Transport :=

@@ -17,6 +17,7 @@ theorem explain {σ : Type} {init j : State} {f : World.Frame} {Q : Postconditio
     (data : EVM.slice (payload ws) off len = reasonData msg) :
     At init j f Q pc (off::len::xs) ws t (.reason msg) := by
   intro p h _
+  change Handles init f Q j p.observations (.reason msg) (eval init p)
   have price : EVM.expand (payload ws) off len = 0 := EVM.paidMemory (by simpa only [payload_size] using fits)
   have stop : EVM.step (image p) (Pure.input p.env) p.cpu = .halt 0 true (reasonData msg) := by
     rw [h.code,h.cpu]

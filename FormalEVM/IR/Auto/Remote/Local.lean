@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Remote.Core
+import FormalEVM.IR.Auto.Remote.Budget
 import FormalEVM.IR.Auto.Emit
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote
@@ -27,19 +27,12 @@ theorem Point.patchNext (h : Point j f held pc xs ws t p) :
   · rfl
 
 
-/-- Local opcode lifting only needs an out-of-gas rule. Its rollback
-    snapshot may differ from the ledger at entry to the current segment. -/
-structure Transport where
-  entry : State
-  post : List Observation → Option Outcome → Prop
-  low : ∀ obs, post obs (some ⟨entry,.exception,0,obs⟩)
-
-def Through (j : State) (f : World.Frame) (held : Bool) (transport : Transport)
+def Through (j : State) (f : World.Frame) (held : Bool) (transport : Relay)
     (pc : Nat) (xs ws : List Nat) (t : Storage.State) :=
   ∀ p, Point j f held pc xs ws t p → Staged j held p →
-    transport.post p.observations (eval transport.entry p)
+    transport.holds p
 
-variable {transport : Transport}
+variable {transport : Relay}
 
 theorem At.revert (h : Gate.Deny (j.ledger.code f.codeAt) pc)
     (lim : xs.length ≤ 1022) (denied : prog = .fail) : At j f held Q pc xs ws t prog := by
@@ -61,18 +54,24 @@ theorem Through.localOp (tail : Through j f held transport after ys zs u)
     (stable : held = false → u = {t with warm := u.warm})
     (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t := by
   intro p h staged
-  have eq := step_local (p:=p) (s:=t) (t:=u) (cost:=g) (guard:=guard)
-    (b:=⟨after,ys,payload zs⟩) (by rw [h.owner,h.slots]) (by rw [h.code,h.input,h.ctx,h.cpu];exact op)
-  by_cases paid : g ≤ p.env.gas ∧ guard ≤ p.env.gas
-  · rw [eval_advance eq pos paid.1 paid.2 room]
-    refine tail _ h.patchNext ?_
-    intro free
+  let q := next p g ⟨after,ys,payload zs⟩ (patch p.journal p.env.owner u)
+  refine transport.prepend (q:=q) (cost:=g) (need:=max g guard) (by omega) rfl rfl ?_
+    (tail q h.patchNext ?_)
+  · funext n
+    have hg := h.fund n
+    have eq := step_local (p:=fund p n) (s:=t) (t:=u) (cost:=g) (guard:=guard)
+      (b:=⟨after,ys,payload zs⟩) (by rw [hg.owner,hg.slots])
+      (by rw [hg.code,hg.input,hg.ctx,hg.cpu];exact op)
+    simp only [payment,debit]
+    split
+    · rw [advance,ite_eq_left (by simp only [fund]; omega)] at eq
+      exact halt eq _
+    · exact eval_advance eq pos (by change g ≤ n; omega) (by change guard ≤ n; omega) room _
+  · intro free
     change (patch p.journal p.env.owner u).ledger = _
     rw [h.owner,stable free,←h.slots]
     change (patch p.journal f.owner (project p.journal f.owner)).ledger = _
     rw [patch_project];exact staged free
-  · rw [advance,ite_eq_left (by omega)] at eq
-    rw [halt eq];exact transport.low _
 
 theorem Through.pureOp (tail : Through j f held transport after ys zs t)
     (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
@@ -85,14 +84,11 @@ theorem Through.envOp (tail : Through j f held transport after ys zs t)
       Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
     (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t := by
   intro p h staged
-  have path := Gate.Linear.step (op p h) pos room
-  by_cases paid : g ≤ p.env.gas
-  · rw [path.paid paid]
-    refine tail (next p g ⟨after,ys,payload zs⟩ p.journal) ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged
-    unfold next
-    rw [h.env]
-  · rw [path.low (Nat.lt_of_not_le paid)]
-    exact transport.low _
+  let q := next p g ⟨after,ys,payload zs⟩ p.journal
+  refine transport.linear (q:=q) (cost:=g) (fun n => Gate.Linear.step (op _ (h.fund n)) pos room)
+    rfl rfl (tail q ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged)
+  unfold q next
+  rw [h.env]
 
 theorem Through.self (tail : Through j f held transport (pc+1) (f.owner.val::xs) ws t)
     (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x30) (room : xs.length < 1024) :

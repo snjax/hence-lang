@@ -47,6 +47,7 @@ theorem Through.done {transport : Transport} (ready : Ready j f true)
        transport.post obs (some ⟨post,.returned [],gas,obs⟩)) :
     Through j f true transport pc xs ws t := by
   intro p h _
+  change transport.post p.observations (eval transport.entry p)
   have ok : Gate.Release (image p) p.cpu.pc := by rw [h.code,h.cpu];exact release
   have path := ok.path_rw (p:=p) (by rw [h.cpu];exact width) (by rw [h.env];exact ready.writable rfl)
   by_cases paid : 104 ≤ p.env.gas

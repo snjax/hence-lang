@@ -138,7 +138,7 @@ theorem load_payload (ws : List Nat) (k : Nat) :
 
 end Sparse
 
-variable {j : State} {f : World.Frame} {held : Bool} {transport : Transport}
+variable {j : State} {f : World.Frame} {held : Bool} {transport : Relay}
   {pc k v : Nat} {xs ws : List Nat} {t : Storage.State}
 
 theorem Through.storeWord
