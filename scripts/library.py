@@ -190,7 +190,7 @@ def dispatch(rows, reject, unknown):
 """
 
 
-def render(name, source, rows, rt, init, reject, meter, *, fast=False):
+def render(name, source, rows, rt, init, reject, meter, *, fast=False, relative=False):
     declarations, entries, functions = [], [], []
     for j, m in enumerate(rows):
         declarations.append(f"""def row{j} : Row :=
@@ -217,7 +217,7 @@ def render(name, source, rows, rt, init, reject, meter, *, fast=False):
 """)
     branch = "invalid" in meter.get("routing", {})
     if branch:
-        runtime = library_branch.dispatch(rows, meter["routing"])
+        runtime = library_branch.dispatch(rows, meter["routing"], relative=relative)
         refusal = "invalid refusal"
     elif "routing" in meter:
         emitter, suffix = (library_fast, 15) if fast else (library_hash, 17)
@@ -270,16 +270,20 @@ end FormalEVM.Certificates.{name}
 """
 
 
-def package(body, folder, *, compact=True, fast=True, branch=False):
+def package(body, folder, *, compact=True, fast=True, branch=False, relative=False):
     name = binary_source.name(body)
     source = binary_source.unit(body)
     rows = plan(name, body, folder, compact=compact)
-    conditional = library_branch.search(rows) if compact and branch else None
+    conditional = library_branch.search(rows) if compact and (branch or relative) else None
+    relative = bool(relative and conditional and library_branch.can_reorder(conditional))
     choice = library_hash.search(rows) if compact and not conditional else None
     fast = bool(choice and fast and library_fast.applies(choice))
     if conditional or choice:
-        emitter = library_branch if conditional else library_fast if fast else library_hash
-        rt, route = emitter.layout(conditional or choice)
+        if conditional:
+            rt, route = library_branch.layout(conditional, relative=relative)
+        else:
+            emitter = library_fast if fast else library_hash
+            rt, route = emitter.layout(choice)
         init, reject = initcode(rt), None
         policy = {"routing":route}
     else:
@@ -290,7 +294,7 @@ def package(body, folder, *, compact=True, fast=True, branch=False):
              **policy, "methods":{
                  m.key:{"successFrame":m.success, "revertFrame":m.failure, "selector":m.selector,
                         "plain":m.plain, "inlineGas":m.fee, "inlinePeak":m.peak} for m in rows}}
-    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter,fast=fast),
+    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter,fast=fast,relative=relative),
             "creation.hex":init.hex()+"\n", "runtime.hex":rt.hex()+"\n",
             "meter.json":json.dumps(meter, sort_keys=True, indent=2)+"\n",
             **{f"inline-{m.key}.hex":m.fragment.hex()+"\n" for m in rows}}
@@ -299,8 +303,8 @@ def package(body, folder, *, compact=True, fast=True, branch=False):
 obligation = verify.library_obligation
 
 
-def checked(source, folder, *, compact=True, fast=True, branch=False):
-    files = package(source, folder, compact=compact, fast=fast, branch=branch)
+def checked(source, folder, *, compact=True, fast=True, branch=False, relative=False):
+    files = package(source, folder, compact=compact, fast=fast, branch=branch, relative=relative)
     files["abi.json"] = verify.replay(files, folder, *obligation(source, files))
     meter = json.loads(files["meter.json"])
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
@@ -361,6 +365,7 @@ if __name__ == "__main__":
     modules = ("FormalEVM.Proof.LibraryHash",)
     conditional = (lambda s, f: checked(s, f, branch=True), "FormalEVM.Proof.LibraryBranch")
     formula.cli(__doc__, *conditional, controls=controls, branch=conditional,
+                relative=(lambda s, f: checked(s, f, relative=True), "FormalEVM.Proof.LibraryBranch"),
                 fast=(checked, "FormalEVM.Proof.LibraryFast"),
                 standard=(lambda s, f: checked(s,f,compact=False), *modules),
                 shift=(lambda s, f: checked(s,f,fast=False), *modules))

@@ -105,14 +105,15 @@ end FormalEVM.Certificates.{name}
     return package
 
 
-def cli(description, compile_source, *modules, standard=None, controls=None, shift=None, branch=None, fast=None):
+def cli(description, compile_source, *modules, standard=None, controls=None, shift=None,
+        branch=None, fast=None, relative=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="reproduce an existing output directory")
     if controls:
         parser.add_argument("--controls", action="store_true", help="also test tamper rejection")
-    if standard or shift or branch or fast:
+    if standard or shift or branch or fast or relative:
         layouts = parser.add_mutually_exclusive_group()
     if standard:
         layouts.add_argument("--standard", action="store_true", help="use the general ABI dispatcher")
@@ -120,11 +121,15 @@ def cli(description, compile_source, *modules, standard=None, controls=None, shi
         layouts.add_argument("--shift", action="store_true", help="use the original stack layout for computed jumps")
     if branch:
         layouts.add_argument("--branch", action="store_true", help="try a direct method followed by a computed jump (default)")
+    if relative:
+        layouts.add_argument("--relative", action="store_true", help="try a relative selector mask to shorten arithmetic refusals")
     if fast:
         layouts.add_argument("--fast", action="store_true", help="use a four-way computed jump when available")
     args = parser.parse_args()
     if branch and args.branch:
         compile_source, *modules = branch
+    if relative and args.relative:
+        compile_source, *modules = relative
     if fast and args.fast:
         compile_source, *modules = fast
     if standard and args.standard:

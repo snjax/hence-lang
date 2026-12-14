@@ -46,15 +46,59 @@ def opcode_fee(op):
     return 5 if op == 4 else 3
 
 
-def layout(order):
+def can_reorder(order):
+    # The bit changed by the direct selector moves the empty slot after SUB.
+    # This permits a fall-through rejection and a fall-through DIV finish.
+    first, difference, addition, quotient = order
+    return (first.selector & 48 == 32 and kind(difference) == "sub"
+            and kind(addition) == "add" and kind(quotient) == "div")
+
+
+def subguard(m):
+    # Keep y,x and the selector alive until both checks pass.
+    return bytes.fromhex("8082108363") + m.selector.to_bytes(4, "big") + bytes.fromhex("181715")
+
+
+def relative_tail(rt, difference, addition, quotient):
+    addition.offset = len(rt)
+    rt.extend([0x5b, *arm(addition), 0x60, 107, 0x56])
+    addition.success, addition.failure = 140, 133
+    difference.offset = len(rt)
+    rt.extend([0x5b, *subguard(difference), 0x60, 83, 0x57])
+    difference.success, difference.failure = 132, 118
+    # The zero bucket is shared with failed subtractions. A valid difference
+    # takes the short SWAP1 SUB path. No transfer can enter the four STOPs.
+    rt.extend(bytes.fromhex("5b5f5ffd5b9003") + RETURN + bytes(4))
+    quotient.offset = len(rt)
+    rt.extend([0x5b, *arm(quotient)])
+    quotient.success, quotient.failure = 128, 121
+    assert (addition.offset, difference.offset, quotient.offset, len(rt)) == (47, 63, 95, 107)
+    rt.extend(bytes.fromhex("5b17604f57") + RETURN)
+
+
+def layout(order, *, relative=False):
     first, *rest = order
     # Cancel a malformed selector by multiplying by the predicate
     # CALLVALUE < (CALLDATASIZE > 67). Zero maps to the direct REVERT.
     rt = bytearray.fromhex("5f3560e01c60433611341002600435602435")
-    rt.extend([0x82, 0x63, *first.selector.to_bytes(4, "big"), 0x18, 0x83, 0x60, 48,
-               0x16, 0x60, 95, 0x03, 0x57])
+    rt.extend([0x82, 0x63, *first.selector.to_bytes(4, "big"), 0x18])
+    if relative:
+        assert can_reorder(order)
+        # 47 + ((selector ^ first) & 48) instead of 95 - (selector & 48).
+        rt.extend(bytes.fromhex("80603016602f0157"))
+    else:
+        rt.extend(bytes.fromhex("83603016605f0357"))
     first.offset, first.success = len(rt), 75 + first.fee + 12
     rt.extend(first.fragment + RETURN)
+    if relative:
+        relative_tail(rt, *rest)
+    else:
+        compact_tail(rt, rest)
+    return bytes(rt), {"shift": 0, "mask": 48, "invalid": 80,
+                       "refusal": [80, *(m.failure for m in reversed(rest))]}
+
+
+def compact_tail(rt, rest):
     for m in rest:
         m.offset = 95 - (m.selector & 48)
         assert len(rt) == m.offset
@@ -66,8 +110,6 @@ def layout(order):
         m.failure = m.success - 7
     assert len(rt) == 95
     rt.extend(bytes.fromhex("5b5f5ffd5b17605f57") + RETURN)
-    return bytes(rt), {"shift": 0, "mask": 48, "invalid": 80,
-                       "refusal": [80, *(m.failure for m in reversed(rest))]}
 
 
 def push_id(pc, j, stack):
@@ -122,24 +164,24 @@ exact Runs.stop (g := 0) (rev := false) (data := write 32 v) (by
   simp [slice,expand,List.take_of_length_le])"""
 
 
-def finish():
+def finish(pc, reject):
     return f"""theorem finish (i : Input) (fee a b v : Nat) :
-    Runs rt i ⟨99,[a,b,v],[]⟩ fee
+    Runs rt i ⟨{pc},[a,b,v],[]⟩ fee
       (if (a ||| b) = 0 then ⟨fee+29,false,write 32 v⟩ else ⟨fee+22,true,[]⟩) := by
-  {tick(100, 'a,b,v', 1)}
-  {tick(101, 'a ||| b,v')}
-  {tick(103, '95,a ||| b,v')}
-  have edge : step rt i ⟨103,[95,a ||| b,v],[]⟩ =
-      if (a ||| b) = 0 then .next 10 ⟨104,[v],[]⟩ else .next 10 ⟨95,[v],[]⟩ := rfl
+  {tick(pc+1, 'a,b,v', 1)}
+  {tick(pc+2, 'a ||| b,v')}
+  {tick(pc+4, f'{reject},a ||| b,v')}
+  have edge : step rt i ⟨{pc+4},[{reject},a ||| b,v],[]⟩ =
+      if (a ||| b) = 0 then .next 10 ⟨{pc+5},[v],[]⟩ else .next 10 ⟨{reject},[v],[]⟩ := rfl
   split
   next h =>
     rw [ite_eq_left h] at edge
     refine Runs.next edge (by simp) ?_
-    {indent(ret(104,''),4)}
+    {indent(ret(pc+5,''),4)}
   next h =>
     rw [ite_eq_right h] at edge
     refine Runs.next edge (by simp) ?_
-    {indent(fail(95,'v'),4)}
+    {indent(fail(reject,'v'),4)}
 
 theorem directReturn (i : Input) (v : Nat) :
     Runs rt i ⟨42,[v,key i],[]⟩ 99 ⟨111,false,write 32 v⟩ := by
@@ -147,20 +189,51 @@ theorem directReturn (i : Input) (v : Nat) :
 """
 
 
-def body(m, j, first):
+def sub_result(error, check):
+    # The EVM condition is ISZERO(mismatch OR (x < y)).
+    v = "((x i+modulus-y i)%modulus)"
+    return f"""have edge (n : Nat) : step rt i ⟨78,[83,n,{STACK}],[]⟩ =
+      if n = 0 then .next 10 ⟨79,[{STACK}],[]⟩ else .next 10 ⟨83,[{STACK}],[]⟩ := rfl
+  have run := edge {check}
+  by_cases accepted : {error} = 0
+  · rw [ite_eq_left accepted]
+    rw [ite_eq_right (show {check} ≠ 0 by rw [flag,ite_eq_left accepted]; decide)] at run
+    refine Runs.next run (by simp) ?_
+    {tick(84, STACK, 1)}
+    {tick(85, "x i,y i,key i")}
+    {tick(86, v+",key i")}
+    exact subReturn i _
+  · rw [ite_eq_right accepted]
+    rw [ite_eq_left (show {check} = 0 by rw [flag,ite_eq_right accepted])] at run
+    refine Runs.next run (by simp) ?_
+    {indent(fail(79,STACK),4)}"""
+
+
+def body(m, j, first, relative):
     tag = m.selector & 48
-    lines, stack, pc = prove_fragment(m.offset+1, arm(m), j)
+    early = relative and kind(m) == "sub"
+    lines, stack, pc = prove_fragment(m.offset+1, subguard(m) if early else arm(m), j)
     mismatch = f"(row{j}.id ^^^ (key i))"
-    assert mismatch == stack[int(kind(m) != "div")]
     jump = ",".join(stack)
-    swap = f"  rw [Nat.or_comm _ {mismatch}]\n" if kind(m) == "div" else ""
+    tail = 107 if relative else 99
+    if pc != tail:
+        dest = 83 if early else tail
+        lines += "\n  " + tick(pc+2, str(dest)+','+jump)
+        if not early:
+            lines += "\n  " + tick(tail, jump, 8)
+    if early:
+        error = f"({mismatch} ||| (flag ((x i) < (y i))))"
+        assert stack[0] == f"(flag ({error} = 0))"
+        result = sub_result(error, stack[0])
+    else:
+        assert mismatch == stack[int(kind(m) != "div")]
+        result = f"exact finish i {m.success-29} {' '.join(stack)}"
+    swap = f"  rw [Nat.or_comm _ {mismatch}]\n" if kind(m) == "div" or early else ""
     return f"""theorem body{j} (i : Input) (direct : row{first}.id ^^^ key i ≠ 0)
     (h : bucket (key i) = {tag}) :
     Runs rt i ⟨{m.offset},[{STACK}],[]⟩ 75 (invoice rows invalid refusal i) := by
   {tick(m.offset+1, STACK, 1)}
   {lines}
-  {tick(pc+2, '99,'+jump)}
-  {tick(99, jump, 8)}
   have target : slot (.shr 0) rest (bucket (key i)) = some row{j} := by rw [h]; rfl
   have valid : allowed i := by
     apply Classical.byContradiction
@@ -176,20 +249,38 @@ def body(m, j, first):
   have good := {ARMS[kind(m)][2]} F{j}.inlined i
   rw [checkedBill (unknown := refusal) complete direct (by rw [h]; decide) target
     entry{j}.identified entry{j}.ret good price, price]
-{swap}  exact finish i {m.success-29} {" ".join(stack)}
+{swap}  {result}
 """
 
 
-def dispatch(rows, route):
+def dispatch(rows, route, *, relative=False):
     first, *others = sorted(range(4), key=lambda j: rows[j].offset)
     check = f"row{first}.id ^^^ key i"
     tag = "bucket (key i)"
-    dest = f"(95 + modulus - {tag})%modulus"
+    if relative:
+        tail, reject = 107, 79
+        pick = check
+        mask = f"32 ^^^ {tag}"
+        base = 47
+        dest = f"(47 + ({mask}))%modulus"
+        rewrite = f"""rw [Nat.and_xor_distrib_left, show 48 &&& row{first}.id = 32 by decide +kernel,
+      show 48 &&& key i = bucket (key i) by simp [bucket,tag,Index.mix]]"""
+        extra = f"""theorem subReturn (i : Input) (v : Nat) :
+    Runs rt i ⟨86,[v,key i],[]⟩ 120 ⟨132,false,write 32 v⟩ := by
+  {indent(ret(86,'key i'))}
+
+"""
+    else:
+        tail, reject = 99, 95
+        pick, mask, base = "key i", tag, 95
+        dest = f"(95 + modulus - {tag})%modulus"
+        rewrite = "rw [show 48 &&& key i = bucket (key i) by simp [bucket,tag,Index.mix]]"
+        extra = ""
     lines, _, _ = prove_fragment(33, rows[first].fragment, first)
-    methods = "\n".join(body(rows[j], j, first) for j in others)
+    methods = "\n".join(body(rows[j], j, first, relative) for j in others)
     cases = "\n".join(f"""  · rw [h]
     exact Runs.next (g := 10) (t := ⟨{rows[j].offset},[{STACK}],[]⟩) (edge i {rows[j].offset} _ _ (by decide +kernel) direct)
-      (by simp) (body{j} i direct h)""" for j in reversed(others))
+      (by simp) (body{j} i direct h)""" for j in sorted(others, key=lambda j: rows[j].selector & 48))
     return f"""open Proof.LibraryABI.Branch
 def invalid (_ : Input) := {route['invalid']}
 def refusal := cost (.shr 0) {' '.join(map(str,route['refusal']))}
@@ -200,8 +291,8 @@ theorem complete : ∀ r ∈ rows, choose row{first} rest r.id = some r := by
   simp only [rows,List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl|rfl|rfl|rfl <;> rfl
 
-{finish()}
-theorem directBody (i : Input) (hit : {check} = 0) :
+{finish(tail, reject)}
+{extra}theorem directBody (i : Input) (hit : {check} = 0) :
     Runs rt i ⟨33,[{STACK}],[]⟩ 75 (invoice rows invalid refusal i) := by
   {lines}
   rw [firstBill (by decide) hit entry{first}.identified entry{first}.ret (Fast.average F{first}.inlined i)]
@@ -209,7 +300,7 @@ theorem directBody (i : Input) (hit : {check} = 0) :
 
 {methods}
 theorem reject (i : Input) (direct : {check} ≠ 0) (h : {tag} = 0) :
-    Runs rt i ⟨95,[{STACK}],[]⟩ 75 (invoice rows invalid refusal i) := by
+    Runs rt i ⟨{reject},[{STACK}],[]⟩ 75 (invoice rows invalid refusal i) := by
   have price : allowed i → invalid i = refusal i := by
     intro ok
     rw [key_eq,ite_eq_left ok] at h
@@ -218,7 +309,7 @@ theorem reject (i : Input) (direct : {check} ≠ 0) (h : {tag} = 0) :
     rw [h]
     rfl
   rw [miss complete direct rfl h price]
-  {indent(fail(95,STACK))}
+  {indent(fail(reject,STACK))}
 
 theorem edge (i : Input) (n reason : Nat) (stk : List Nat)
     (dest : n ∈ jumpdests rt) (nz : reason ≠ 0) :
@@ -246,11 +337,11 @@ theorem current (i : Input) : Runs rt i {{}} 0 (invoice rows invalid refusal i) 
   {tick(19,"key i,"+STACK)}
   {push_id(19,first,"key i,"+STACK)}
   {tick(25,check+","+STACK)}
-  {tick(26,"key i,"+check+","+STACK)}
-  {tick(28,"48,key i,"+check+","+STACK)}
-  {tick(29,"48 &&& key i,"+check+","+STACK)}
-  rw [show 48 &&& key i = bucket (key i) by simp [bucket,tag,Index.mix]]
-  {tick(31,"95,"+tag+","+check+","+STACK)}
+  {tick(26,pick+","+check+","+STACK)}
+  {tick(28,"48,"+pick+","+check+","+STACK)}
+  {tick(29,("48 &&& ("+pick+")" if relative else "48 &&& key i")+","+check+","+STACK)}
+  {rewrite}
+  {tick(31,str(base)+","+mask+","+check+","+STACK)}
   {tick(32,dest+","+check+","+STACK)}
   by_cases direct : {check} = 0
   · rw [direct]
@@ -258,6 +349,6 @@ theorem current (i : Input) : Runs rt i {{}} 0 (invoice rows invalid refusal i) 
   have tags : {tag} = 0 ∨ {tag} = 16 ∨ {tag} = 32 ∨ {tag} = 48 := slots (.shr 0) (key i)
   rcases tags with h|h|h|h
   · rw [h]
-    exact Runs.next (g := 10) (t := ⟨95,[{STACK}],[]⟩) (edge i 95 _ _ (by decide +kernel) direct) (by simp) (reject i direct h)
+    exact Runs.next (g := 10) (t := ⟨{reject},[{STACK}],[]⟩) (edge i {reject} _ _ (by decide +kernel) direct) (by simp) (reject i direct h)
 {cases}
 """
