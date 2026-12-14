@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from prove import proofs
+from tokenproof import proofs as token_proofs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -22,6 +23,9 @@ LOCAL = ["FormalEVM/EVM/" + name for name in ("Bytes", "Machine", "Replay", "Pat
 LOCAL.append("FormalEVM/Stable/Code")
 BRIDGE = ["Word", "Frame", "Step", "Block", "Stable", "Encoding", "Pure", "Inputs",
           "Branches", "Output", "Copy", "Table", "Transport"]
+TOKEN = ["Slots", "Effects", "StorageStep", "Stateful", "Control", "Memories", "MemoryStep",
+         "Terminal", "Logs", "HashStep", "Lanes", "Columns", "Rotation", "Round", "Permute",
+         "Absorb", "Digest", "Hash", "Scan"]
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 ROOTS = {"aligned", "Block.path", "Block.transfer", "stableProduct", "Pure.Equivalent.certifies"}
 ENV = dict(os.environ)
@@ -118,7 +122,7 @@ end FormalEVM.Bridge.Pure.{name}
 """
 
 
-def verify(path, paths, dirs, packages):
+def verify(path, paths, dirs, packages, token=False):
     toolchain = (EXTERNAL / "lean-toolchain").read_text().strip()
     lean = ["lean", "+" + toolchain]
     env = {**ENV, "LEAN_PATH": os.pathsep.join([str(path), *paths])}
@@ -145,7 +149,22 @@ def verify(path, paths, dirs, packages):
         build(module.replace("/", "."), (origin / (module + ".lean")).read_text())
     roots = set(ROOTS)
     generated = []
-    for name, pair, spec in inputs(dirs, packages):
+    if token:
+        for module in TOKEN:
+            build(module, (HERE / (module + ".lean")).read_text())
+        for part in ("runtime", "creation"):
+            file = ROOT / "backend" / f"token.{part}.hex"
+            raw = bytes.fromhex(file.read_text().strip().removeprefix("0x"))
+            print(f"Token {part} ({len(raw)} bytes) sha256 {hashlib.sha256(raw).hexdigest()}",
+                  flush=True)
+        build("TokenBytes", token_proofs(ROOT / "backend"))
+        for module in ("TokenLink", "TokenLiteral"):
+            build(module, (HERE / (module + ".lean")).read_text())
+        generated.extend([*TOKEN, "TokenBytes", "TokenLink", "TokenLiteral"])
+        roots.update({"Keccak.agrees", "Keccak.abi", "Keccak.verified", "Slots.Token.Runtime.equivalent",
+                      "Slots.Token.Creation.equivalent", "ERC20.classified", "ERC20.initializes"})
+    pairs = () if token and not dirs and not packages else inputs(dirs, packages)
+    for name, pair, spec in pairs:
         module = "Bytes" + name
         if module in generated:
             raise SystemExit(f"duplicate name {name}")
@@ -183,8 +202,10 @@ if __name__ == "__main__":
                         help="directory with runtime.hex and creation.hex (repeatable)")
     parser.add_argument("--package", type=Path, action="append", default=[],
                         help="verify byte pair against Certificate.lean (repeatable)")
+    parser.add_argument("--token", action="store_true",
+                        help="verify literal token creation and runtime against ERC-20 DSL")
     args = parser.parse_args()
     run(sys.executable, "-B", HERE / "inventory.py", cwd=ROOT)
     deps = prepare()
     with tempfile.TemporaryDirectory(dir=ROOT / ".work", prefix="evmlean-check-") as tmp:
-        verify(Path(tmp), deps, args.bytes, args.package)
+        verify(Path(tmp), deps, args.bytes, args.package, args.token)
