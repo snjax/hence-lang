@@ -73,6 +73,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Exchange.Service.Full.invalid", "Exchange.Service.Full.receive", "Exchange.Service.Full.peer",
     "Exchange.queryStart", "Exchange.zeroQuote", "Exchange.quoteSpec", "World.Execution.Balance.Site.execute",
     "World.Execution.Balance.ledger", "World.Execution.eval_storage", "World.Execution.eval_enter",
+    "Market.checked", "Market.wired", "Market.installed", "Market.bounded", "Market.fragment",
+    "Market.creation", "Market.deploy", "Market.priceInputChecked", "Market.priceOutputChecked",
+    "Market.proportionChecked", "IR.GatedBucket.dispatch", "IR.GatedBucket.denied", "IR.GatedService.opened",
+    "IR.GatedService.invalid_iff", "IR.GatedService.selected_iff", "World.Execution.eval_storage_at",
+    "DSL.Exchange.Full.Route.admits_iff", "Exchange.Route.routed", "Exchange.Price.runTail",
     "Exchange.deploy", "Exchange.creation", "Exchange.selectors", "Exchange.checked", "Exchange.complete",
     "Exchange.decode", "Exchange.malformed", "Exchange.unique", "Exchange.partition", "Exchange.localVerified",
     "Exchange.setup", "Exchange.ledger", "Exchange.Represents.install", "Exchange.Price.run",
@@ -307,6 +312,8 @@ def audit(tmp):
         lines.append(f"example : LP.{name} = {exchange} := by decide +kernel")
         part = literal(ROOT / f"backend/exchange.{kind}.hex")
         lines.append(f"example : Exchange.{name} = {part} := by decide +kernel")
+        part = literal(ROOT / f"backend/market.{kind}.hex")
+        lines.append(f"set_option maxRecDepth 64000 in example : Market.{name} = {part} := by decide +kernel")
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
         flash = literal(ROOT / f"backend/flash.{kind}.hex")
@@ -532,6 +539,7 @@ def checks(args):
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/lp.py", "--check")
     run(sys.executable, "backend/exchange.py", "--check")
+    run(sys.executable, "backend/market.py", "--check")
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")

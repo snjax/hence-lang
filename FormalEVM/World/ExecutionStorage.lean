@@ -55,6 +55,15 @@ private theorem drive_storage {gas : Nat} {cpu : EVM.Frame} {s : EVM.Storage.Sta
         simp only [ite_eq_right low]
         exact ih h
 
+/-- Resume after a non-local prefix that left the journal untouched. -/
+theorem eval_storage_at {cpu : EVM.Frame} {gas : Nat} {out : EVM.Storage.Outcome}
+    (path : EVM.Storage.drive (j.ledger.code f.codeAt) (Pure.input f) (context j f)
+      (project j f.owner) (gas+1) gas cpu (project j f.owner) = out)
+    (supported : out.1 ≠ .unsupported) :
+    eval j {env := {f with gas},cpu,journal := j} = observe j f.owner out := by
+  subst out
+  simpa only [eval,lift,patch_project] using drive_storage (j := j) (f := f) supported
+
 theorem run_storage (native : precompile f.codeAt = false)
     (supported : (localRun j f).1 ≠ .unsupported) :
     run j f = observe j f.owner (localRun j f) := by

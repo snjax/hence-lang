@@ -1,5 +1,6 @@
 import FormalEVM.Exchange.PriceMath
 import FormalEVM.IR.Dispatch
+import FormalEVM.Proof.PathTail
 
 namespace FormalEVM.Exchange.Price
 open EVM DSL.Exchange IR.Region
@@ -20,18 +21,18 @@ def ops : Exact → List Insn
 
 -- Infer the next gas charge and stack from the machine definition.
 local macro "tick " h:ident : tactic =>
-  `(tactic| (apply Path.first
+  `(tactic| (apply Path.Below.first
              · simp only [step,$h:ident]
                rfl
              · simp))
 
 local macro "literal " h:ident : tactic =>
-  `(tactic| refine Path.first (push2 ($h:ident).1 ($h:ident).2) (by simp) ?_)
+  `(tactic| refine Path.Below.first (push2 ($h:ident).1 ($h:ident).2) (by simp) ?_)
 
-theorem prefixPath {c : Bytes} {pc : Nat} (e : Exact) (i : Input) (m : Bytes) (x y n : Nat)
+theorem boundedPrefix {c : Bytes} {pc : Nat} (e : Exact) (i : Input) (m : Bytes) (x y n : Nat)
     (h : sees c pc (ops e) = true) :
     let q := evaluate e x y n
-    Path c i ⟨pc,[x,y,n],m⟩ 88 ⟨pc+34,[q.bad,q.a,q.b],m⟩ := by
+    Path.Below 6 c i ⟨pc,[x,y,n],m⟩ 88 ⟨pc+34,[q.bad,q.a,q.b],m⟩ := by
   cases e <;> simp only [ops,sees,Bool.and_eq_true,decide_eq_true_eq] at h <;>
     obtain ⟨a,b,d,f,g,h,j,k,l,o,p,q,r,s,t,u,v,w,z,aa,ab,ac,ad,ae,af,ag,_⟩ := h
   · tick a; tick b; literal d; tick f; tick g; tick h; literal j; tick k; tick l; tick o
@@ -42,5 +43,11 @@ theorem prefixPath {c : Bytes} {pc : Nat} (e : Exact) (i : Input) (m : Bytes) (x
     tick p; tick q; tick r; literal s; tick t; tick u; tick v
     tick w; literal z; tick aa; tick ab; tick ac; tick ad; literal ae; tick af; tick ag
     exact .refl _
+
+theorem prefixPath {c : Bytes} {pc : Nat} (e : Exact) (i : Input) (m : Bytes) (x y n : Nat)
+    (h : sees c pc (ops e) = true) :
+    let q := evaluate e x y n
+    Path c i ⟨pc,[x,y,n],m⟩ 88 ⟨pc+34,[q.bad,q.a,q.b],m⟩ :=
+  (boundedPrefix e i m x y n h).path (by decide)
 
 end FormalEVM.Exchange.Price
