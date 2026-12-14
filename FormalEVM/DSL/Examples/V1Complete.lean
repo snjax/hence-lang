@@ -10,7 +10,7 @@ variable {s next : State} {sender dx dy minimum maximum n : Nat}
   {rs : List Reply} {p : Plan} {static : Bool} {effects : List Effect}
 
 set_option maxHeartbeats 2000000 in
-private theorem swap_required (d : Direction)
+theorem swap_required (d : Direction)
     (exec : d.swapMethod.execute {args := [dx,minimum],sender,read := s,static} rs = some p)
     (returned : p.result = .success n) (user : sender < 2^160) :
     let x := s d.input
@@ -33,7 +33,7 @@ private theorem swap_required (d : Direction)
     · contradiction
 
 set_option maxHeartbeats 2000000 in
-private theorem buy_required (d : Direction)
+theorem buy_required (d : Direction)
     (exec : d.buyMethod.execute {args := [dy,maximum],sender,read := s,static} rs = some p)
     (returned : p.result = .success n) (user : sender < 2^160) :
     let x := s d.input
