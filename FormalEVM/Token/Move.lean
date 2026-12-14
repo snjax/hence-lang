@@ -52,7 +52,7 @@ theorem emit
     exact .readonly ro (logStatic i e st _ _ _ _ tail ro ready)
   | false =>
     have done := ready.trans (logPath i e st _ _ _ _ tail ro)
-    refine Receipt.commit (post := logged st e (eventTopic "Transfer") src dst n)
+    refine ReceiptFor.commit (post := logged st e (eventTopic "Transfer") src dst n)
       .yes ?_ rep done.cost_le_need ?_
     · simp only [logged,logs]
       exact .event (by decide)
