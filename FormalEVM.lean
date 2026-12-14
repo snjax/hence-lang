@@ -1,3 +1,8 @@
+import FormalEVM.Stable.History
+import FormalEVM.Token.VaultCalls
+import FormalEVM.DSL.Examples.EndpointChecks
+import FormalEVM.IR.Formula
+import FormalEVM.Proof.Range
 import FormalEVM.Stable.SwapLogs
 import FormalEVM.Upgrade.Proxy.Migration
 import FormalEVM.Stable.Certified
