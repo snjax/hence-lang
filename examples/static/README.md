@@ -1,4 +1,6 @@
-# Verified single-view adapters
+# Verified static calls
+
+## One view
 
 One declaration names the public method and the peer method. Both use the
 same ABI signature. Bind the peer address separately with `--at`. Inputs are
@@ -89,6 +91,72 @@ installed at `--at`. These commands do not query chain state.
 
 Run `python3 scripts/test_static_package.py` to compare two verified builds
 of one source and check rejection of substitutions and incompatible policies.
+
+## Several views of the same certified library
+
+List the methods the client should expose. Public order can differ from the
+peer ABI. In this example `PoolMath` implements four methods. Only two are
+reachable through `SelectedMath`.
+
+```text
+contract SelectedMath {
+  external view ratio(x: Nat, y: Nat) via PoolMath certified
+  external view average(a: Nat, b: Nat) via PoolMath certified
+}
+```
+
+```sh
+at=0x5fbdb2315678afecb367f032d93f642f64180aa3
+peer=examples/libraries/PoolMath.fem
+client=examples/static/SelectedMath.fem
+python3 scripts/library.py "$peer" --output .work/MathLibrary
+python3 scripts/fem.py explain "$client"
+python3 scripts/fem.py build "$client" .work/Selected --at "$at" \
+    --peer "$peer" --peer-package .work/MathLibrary
+python3 scripts/fem.py verify "$client" .work/Selected --at "$at" \
+    --peer "$peer" --peer-package .work/MathLibrary
+```
+
+The library client accepts two through seventeen distinct methods of a
+single pure library. Each function takes two `Nat` values and returns one
+`uint256`. Methods must have the same name and signature at both ends. The
+client needs the peer's bytecode certificate because it relies on the
+proved 32-byte return width. ABI-only and assumed calls use the one-view
+profile above. The peer still has to fit the `scripts/library.py` expression
+and code size limits. The short client creation header limits the runtime
+to 255 bytes.
+
+The `--peer-package` directory is optional. If supplied it must match a
+strict library build, including every public and inlined method, even
+methods hidden by the client. The verifier rebuilds the selected library
+layout and proof from the approved source and compares the bytes,
+prices, selectors, inlined fragments, certificates and ABIs. Use the
+same compiler revision for this replay. Arbitrary third-party library
+builds and extra trust policies are outside this profile. Without
+`--peer-package`, the verifier binds the embedded peer to `--peer` using
+the layout recorded in `meter.json`.
+
+`Proof.LibraryRouter.Delivery` binds the two creation proofs, the actual
+runtime images, the ordered selector list and the following execution
+results. The proofs use the repository's `World.Execution` semantics.
+
+* With the client runtime installed at an ordinary address, a selector
+  outside the list fails locally with no external observations. This
+  holds even if the library is missing or changed.
+* With the verified peer also installed at `--at`, the result is
+  `LibraryRouter.report` for every frame and gas budget. The client
+  requires zero call value and a complete 68-byte head. It discards any
+  tail before its single shared `STATICCALL`. The report includes gas
+  forwarding, depth, warm and cold access, reverts and exceptions.
+* Each successful word is an admitted result of the peer's pure method
+  and the client's declared view. Pinning a directory alone cannot
+  establish which bytes are installed on a network.
+
+Run `python3 scripts/test_library_forward.py` for build, verification and
+negative controls. After `python3 bench/toolchain.py`, add `--anvil` to
+check both deployments and the nested call traces. This covers warm and
+cold gas costs, one gas below the successful budget, both
+hidden selectors and one peer arithmetic rejection.
 
 ## Cancun conformance run
 
