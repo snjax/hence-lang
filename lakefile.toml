@@ -55,3 +55,13 @@ text = false
 name = "ExchangeSourceProof"
 roots = ["FormalEVM.DSL.Exchange.Source"]
 needs = ["exchangeSource"]
+
+[[input_file]]
+name = "exchangeActions"
+path = "examples/historical/ExchangeActions.fem"
+text = false
+
+[[lean_lib]]
+name = "ExchangeActionsProof"
+roots = ["FormalEVM.DSL.Exchange.Actions"]
+needs = ["exchangeActions"]
