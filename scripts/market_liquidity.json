@@ -1,0 +1,31 @@
+{
+  "runtime":"../backend/market.runtime.hex",
+  "namespace":"FormalEVM.Market.Liquidity.Paths",
+  "imports":["FormalEVM.Market.Code","FormalEVM.Proof.Blocks","FormalEVM.Proof.MemOps"],
+  "fragments":[
+    ["addSize",1501,1507,"sig"],["addDate",1508,1517,"time short"],["supplyAdd",1517,1519,""],
+    ["funded",1520,1525,"shares"],["fresh",1525,1541,"shares"],["getFactory",1541,1546,""],
+    ["getToken",1547,1549,"factory"],["configured",1550,1555,"token empty"],
+    ["firstLock",1555,1558,""],["lookup",1559,1563,""],["find",1564,1568,"token ret"],
+    ["fromRegistry",1568,1569,"peer",["*"]],["registry",1570,1574,"self peer",["*"]],
+    ["mintFirst",1575,1578,"eth",["*"]],["firstOwner",1579,1584,"eth",["*"]],["joinFirst",1585,1592,"eth",["*"]],
+    ["more",1592,1608,"shares"],["addLock",1608,1611,"shares"],["addQuery",1612,1620,"shares"],
+    ["addCash",1620,1627,"shares",["*"]],["addFunded",1628,1634,"eth value bonus ret shares",["*"]],
+    ["addPrice",1634,1643,"eth value bonus ret shares",["*"]],["addLimit",1643,1658,"tokens minted shares",["*"]],
+    ["addFits",1658,1667,"tokens minted shares",["*"]],["addSupply",1667,1669,"supply tokens minted shares",["*"]],
+    ["addOwner",1670,1675,"tokens minted shares",["*"]],["addCredit",1676,1679,"balance key tokens minted shares",["*"]],
+    ["collectFirst",1680,1689,"tokens minted",["*"]],["collect",1680,1689,"tokens minted shares",["*"]],
+    ["firstLog",1689,1727,"tokens minted",["*"]],["moreLog",1689,1727,"tokens minted shares",["*"]],
+    ["mintLog",1731,1769,"minted",["*"]],["moreMintLog",1731,1769,"minted shares",["*"]],
+    ["initialReply",1770,1774,"minted",["*"]],["moreReply",1770,1774,"minted shares",["*"]],
+    ["removeSize",1774,1785,"sig"],["removeDate",1786,1809,"time"],["supplyRemove",1809,1811,""],
+    ["liquid",1812,1817,"shares"],["removeLock",1817,1820,"shares"],["removeQuery",1821,1829,"shares"],
+    ["removeCash",1829,1840,"shares",["*"]],["removePrice",1841,1845,"eth reserve amount shares bonus ret total",["*"]],
+    ["removeLimit",1845,1860,"eth tokens shares",["*"]],["removeOwner",1860,1865,"eth tokens shares",["*"]],
+    ["removeFunds",1866,1874,"balance key eth tokens shares",["*"]],["removeDebit",1874,1880,"balance key eth tokens shares",["*"]],
+    ["removeSupply",1881,1888,"eth tokens shares",["*"]],["send",1889,1896,"eth tokens shares",["*"]],
+    ["payout",1901,1910,"eth tokens shares",["*"]],["removeLog",1910,1949,"eth tokens shares",["*"]],
+    ["removeUnits",1950,1953,"eth tokens shares",["*"]],["burnLog",1955,1993,"eth tokens shares",["*"]],
+    ["unlock",1994,1996,"eth tokens shares",["*"]]
+  ]
+}
