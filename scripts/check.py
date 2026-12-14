@@ -54,12 +54,16 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.malformed", "Token.Metadata.certified", "Token.balanceOfCertified", "Token.allowanceCertified",
     "DSL.Examples.V1.total", "DSL.Examples.V1.deploy_iff", "DSL.Examples.V1.seed_iff", "DSL.Examples.V1.swap_iff",
     "DSL.Examples.V1.buy_iff", "DSL.Examples.V1.swap_success_iff", "DSL.Examples.V1.buy_success_iff", "World.Examples.Quota.migrate", "World.Examples.Quota.switchStorage",
+    "Liquidity.HistoryWorld.preserves", "Liquidity.HistoryWorld.certifiedHistory", "Liquidity.HistoryWorld.surplus",
+    "Liquidity.Creation.checkedLifetime", "Liquidity.Creation.preflight_sound",
+    "Liquidity.Creation.independent", "Liquidity.Creation.explained",
     "Liquidity.certified", "Liquidity.Job.allGas", "Liquidity.Job.sufficient", "Liquidity.Job.afterCalls",
     "Liquidity.Job.denied", "Liquidity.Job.readonly", "Liquidity.Job.runStatic", "Liquidity.Job.runDenied",
     "Liquidity.Change.prepare", "Liquidity.HistoryWorld.preservesOf", "Liquidity.HistoryWorld.refines",
     "Liquidity.HistoryWorld.surplusOf", "Liquidity.HistoryWorld.independentOf",
     "Flash.Loan.queryLive", "Flash.Loan.sendLive", "Flash.Loan.resolveLive",
     "Flash.Client.Solvent.payments", "Flash.Repay.live", "Flash.Outbound.live",
+    "Flash.Client.live", "Flash.Client.fundLive", "Flash.Client.Complete.solvent", "Flash.Client.rejected",
     "Liquidity.deployment", "Liquidity.complete", "Liquidity.unambiguous", "Liquidity.enter",
     "Liquidity.rejected", "Liquidity.locked", "Liquidity.separate", "Liquidity.Represents.moved",
     "Liquidity.Represents.issue", "Liquidity.View.reads", "Flash.Client.Ready.returned",
@@ -250,6 +254,7 @@ def main():
     run(sys.executable, "backend/stable.py")
     run(sys.executable, "backend/flash.py")
     run(sys.executable, "scripts/test_fixed.py")
+    run(sys.executable, "scripts/test_release.py")
     upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/pool.py", "--check")
