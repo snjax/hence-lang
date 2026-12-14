@@ -58,6 +58,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Liquidity.Creation.checkedLifetime", "Liquidity.Creation.preflight_sound",
     "Liquidity.Creation.independent", "Liquidity.Creation.explained",
     "Liquidity.certified", "Liquidity.Job.allGas", "Liquidity.Job.sufficient", "Liquidity.Job.afterCalls",
+    "Liquidity.Job.route", "Liquidity.Job.frame",
     "Liquidity.Job.denied", "Liquidity.Job.readonly", "Liquidity.Job.runStatic", "Liquidity.Job.runDenied",
     "Liquidity.Change.prepare", "Liquidity.HistoryWorld.preservesOf", "Liquidity.HistoryWorld.refines",
     "Liquidity.HistoryWorld.surplusOf", "Liquidity.HistoryWorld.independentOf",
