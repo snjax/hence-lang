@@ -29,10 +29,32 @@ def parse(raw):
     return data
 
 
+def flag(x):
+    if type(x) is not bool:
+        raise ValueError("expected a boolean")
+    return "true" if x else "false"
+
+
+def term(expr):
+    match expr:
+        case ["lit", n]:
+            return f"(.lit {nat(n)})"
+        case ["shares"]:
+            return ".shares"
+        case ["units", second]:
+            return f"(.units {flag(second)})"
+        case [op, left, right] if op in {"add", "mul", "sub", "div"}:
+            return f"(.combine .{op} {term(left)} {term(right)})"
+        case _:
+            raise ValueError("unsupported ledger expression")
+
+
 def entry(m):
     op = m["op"]
     if op == "word":
         op = "word " + nat(m["literal"])
+    elif op == "formula":
+        op = f"formula {flag(m['pair'])} {term(m['expr'])}"
     elif op not in {"total", "balance", "allowance", "send", "spend", "approve"}:
         raise ValueError("unsupported ledger operation")
     return f"⟨{name(m['name'])}, .{op}⟩"

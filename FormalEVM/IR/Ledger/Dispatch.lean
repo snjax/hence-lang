@@ -27,7 +27,7 @@ def Table.check (r : Table) (d : Scheme) (client : Bytes) :=
   decide (d.rows.length ≤ 18) && reject c r.fail &&
     dispatch selectorOf r.pc c r.fail tablePC d.rows &&
     d.rows.all (fun m => decide (lookup selectorOf (selectorOf m) d.rows = some m) &&
-      gate c (r.pc m) (lengthOf m) 9 && bind c (r.pc m+11) m.op)
+      gate c (r.pc m) (lengthOf m) 9 && bind c (r.pc m+11) (d.grant.getD 0) m.op)
 
 variable {r : Table} {d : Scheme} {client : Bytes} {i : Input} {m : Entry}
 
@@ -36,7 +36,7 @@ theorem Table.checked (ok : r.check d client = true) :
     dispatch selectorOf r.pc (image client) r.fail tablePC d.rows = true ∧
     ∀ m ∈ d.rows, lookup selectorOf (selectorOf m) d.rows = some m ∧
       gate (image client) (r.pc m) (lengthOf m) 9 = true ∧
-      bind (image client) (r.pc m+11) m.op = true := by
+      bind (image client) (r.pc m+11) (d.grant.getD 0) m.op = true := by
   simpa only [check,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq,and_assoc] using ok
 
 theorem Table.unique {n : Entry} (ok : r.check d client = true) (hm : Accepts d i m)
@@ -56,7 +56,7 @@ private theorem bounded (x : Nat) (ms : List Entry) :
 
 theorem Table.accept (ok : r.check d client = true) (h : Accepts d i m)
     (e : Storage.Env) (s : Storage.State) :
-    Reached (image client) i e s 512 ⟨finish client m.op,stack i m.op,[]⟩ s := by
+    Reached (image client) i e s 512 ⟨finish client (r.pc m+11) m.op,stack i m.op,[]⟩ s := by
   obtain ⟨size,_,valid,all⟩ := checked ok
   obtain ⟨sel,g,b⟩ := all m h.1
   have routeP := route (i := i) selectorOf r.pc d.rows (x := sig i) valid
@@ -92,7 +92,7 @@ theorem Table.deny (ok : r.check d client = true) (bad : ∀ j, ¬Accepts d i j)
     have test := guard (i := i) (x := sig i) g (rejected client)
     by_cases yes : allowed (lengthOf m) i
     · rw [ite_eq_left yes] at test
-      have dirty : Token.dirty (action m.op) i ≠ 0 :=
+      have dirty : Token.dirty (tag m.op) i ≠ 0 :=
         fun ok => bad m ⟨mem,tagEq,yes,(clean m.op i).mp ok⟩
       have tail := prepare i e s m.op b
       rw [ite_eq_right dirty] at tail
