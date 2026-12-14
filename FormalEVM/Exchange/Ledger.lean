@@ -103,7 +103,9 @@ private theorem liftEffect (link : inherited m = some k)
   | failure done => exact .failure done
   | staticViolation ro done => exact .staticViolation ro done
   | success fits valid repr logs done =>
-    refine .success fits ⟨valid,v.metadata.frame same⟩ ?_ ?_ ?_
+    refine .success fits ⟨valid,v.metadata.frame same⟩ ?_ ?_ ?_ ?_
+    · exact fun h => ⟨(same _).trans h.address,(same _).trans h.balance,
+        (same _).trans h.timestamp,(same _).trans h.payment⟩
     · rw [commits]
       exact ⟨repr,((outside st ok who _ (.inl rfl)).trans rep.token).trans (same "token").symm,
         ((outside st ok who _ (.inr rfl)).trans rep.factory).trans (same "factory").symm⟩

@@ -83,6 +83,7 @@ inductive Realizes (live : LP.Scope) (e : Storage.Env) (i : Input) (m : Method)
     (st : Storage.State) (s : DSL.State) : DSL.Outcome × DSL.State → Prop
   | success {t : DSL.State} {x : Nat} {trace : List DSL.Effect}
       (fits : x < modulus) (valid : DSL.Exchange.Valid t)
+      (clean : DSL.Ambient.Clean s → DSL.Ambient.Clean t)
       (rep : Represents live (commit st e i m) t)
       (logs : LP.Emitted e st trace (commit st e i m).logs)
       (done : Finished code i e st LP.reserve false (output m x) (commit st e i m)) :

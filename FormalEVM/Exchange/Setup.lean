@@ -41,7 +41,8 @@ private theorem install (ok : Decodes .setup i) (who : e.caller < 2^160)
       have p := write.store (by decide +kernel) (by simpa using rw) (by simp)
       have q := (p.fixed (Paths.creatorUpdate i e _)).store (by decide +kernel)
         (by simpa using rw) (by simp)
-      refine .success (by decide) (v.installed who asset fresh.2.2) ?_ .none ?_
+      refine .success (by decide) (v.installed who asset fresh.2.2) ?_ ?_ .none ?_
+      · exact fun h => ⟨h.address,h.balance,h.timestamp,h.payment⟩
       · subst a
         exact rep.install e _
       · subst a

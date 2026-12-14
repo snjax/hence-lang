@@ -17,6 +17,7 @@ inductive LocalEffect (live : LP.Scope) (j : State) (f : Frame) (m : Method)
     (s : DSL.State) : DSL.Outcome × DSL.State → Prop
   | success {t : DSL.State} {x : Nat} {trace : List DSL.Effect}
       (fits : x < EVM.modulus) (valid : DSL.Exchange.Valid t)
+      (clean : DSL.Ambient.Clean s → DSL.Ambient.Clean t)
       (rep : Represents live (changes j f m) t)
       (logs : LP.Emitted (context j f) (project j f.owner) trace (changes j f m).logs)
       (done : LocalReceipt j f LP.reserve false (output m x) (changes j f m)) :
@@ -40,8 +41,8 @@ theorem localFrame (native : precompile f.codeAt = false) (img : j.ledger.code f
   refine ⟨out,t,spec,?_⟩
   generalize (out,t) = r at *
   cases execution with
-  | success fits valid next logs done =>
-    exact .success fits valid next logs (localReceipt native img done)
+  | success fits valid clean next logs done =>
+    exact .success fits valid clean next logs (localReceipt native img done)
   | failure done => exact .failure (localReceipt native img done)
   | staticViolation ro done => exact .staticViolation ro (localException native img (done _))
 

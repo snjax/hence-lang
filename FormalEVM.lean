@@ -1,3 +1,5 @@
+import FormalEVM.Exchange.History
+import FormalEVM.World.GateWrites
 import FormalEVM.Exchange.Liquidity
 import FormalEVM.Token.TransferKeys
 import FormalEVM.Exchange.Runtime

@@ -15,7 +15,7 @@ private theorem readOnly {m : Method} {x : Nat} {cap : Nat} (v : DSL.Exchange.Va
     (path : Reached code i e st cap ⟨fragment.reply,[x],[]⟩ (commit st e i m))
     (room : cap ≤ 3000) : Verified live e i m st s := by
   refine ⟨⟨.success x,[]⟩,s,fun o u => (spec o u).trans (Prod.mk.injEq ..).symm.to_iff,
-    .success small v ?_ ?_ ?_⟩
+    .success small v id ?_ ?_ ?_⟩
   · obtain ⟨_,eq⟩ := touch
     rw [eq]
     exact rep.same rfl
