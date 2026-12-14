@@ -26,6 +26,18 @@ def controls(base):
   external view amount() = stake
 }"""
     trial(base/"split", "Two fields from the same parameter", simple)
+    # Exercise all 16 positions supported by the front end, assigning in
+    # reverse order so accidental argument/field index equality cannot help.
+    fields = ", ".join(f"x{i}" for i in range(16))
+    params = ", ".join(f"arg{i}: Nat" for i in range(16))
+    writes = "\n".join(f"    x{i} = arg{15-i}" for i in range(16))
+    trial(base/"wide", "Sixteen parameters", f"""contract Wide {{
+  state {fields}: Nat
+  constructor({params}) {{
+{writes}
+  }}
+  external view balance() = x0
+}}""".encode())
     trial(base/"invalid", "Invariant excludes valid constructor arguments", simple.replace(
         b"constructor", b"invariant stake <= 10\n  constructor"), reject=True)
     # PC 24 reads the second argument, then tests its 160-bit bound.
