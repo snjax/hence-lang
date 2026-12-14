@@ -46,15 +46,44 @@ def decode(tree, stored):
             return stored[name]
         case ["add", a, b]:
             return decode(a, stored) + decode(b, stored)
+        case ["mul", a, b]:
+            return decode(a, stored) * decode(b, stored)
+        case ["div", a, b]:
+            return decode(a, stored) // decode(b, stored)
         case ["sub", a, b]:
             return max(0, decode(a, stored) - decode(b, stored))
         case _:
             raise ValueError(f"unsupported derived field {tree}")
 
 
-def references(name, reduced):
+def scalar_abi(methods, views, errors=()):
+    """Names of arguments are not on the wire. Check all types and mutability."""
+    def uint(n):
+        return ("uint256",) * n
+
+    expected = [("function", m, uint(n), uint(returns), "view" if m in views else "nonpayable")
+                for m, (n, returns) in methods.items()]
+    expected += [("error", m, uint(n), (), "") for m, n in errors]
+
+    def check(abi):
+        signatures = []
+        constructors = 0
+        for item in abi:
+            args = tuple(x["type"] for x in item["inputs"])
+            returns = tuple(x["type"] for x in item.get("outputs", []))
+            if item["type"] == "constructor":
+                constructors += 1
+                assert constructors == 1 and not args and not returns and item["stateMutability"] == "nonpayable"
+            else:
+                signatures.append((item["type"], item["name"], args, returns, item.get("stateMutability", "")))
+        if sorted(signatures) != sorted(expected):
+            raise ValueError(f"scalar ABI mismatch {signatures} vs {expected}")
+    return check
+
+
+def references(name, reduced, check_abi):
     if not reduced:
-        yield from toolchain.builds(name)
+        yield from toolchain.builds(name, check_abi=check_abi)
         return
     # Let every compiler compete on both hand-written layouts. Fees are
     # unobservable except through the invariant and the available balance.
@@ -69,7 +98,7 @@ def references(name, reduced):
             content = path.read_text()
             assert content.count(declaration) == content.count(effect) == 1
             (folder / path.name).write_text(content.replace(declaration, "").replace(effect, ""))
-        yield from toolchain.builds(name, folder)
+        yield from toolchain.builds(name, folder, check_abi=check_abi)
 
 
 def images(rpc, name, *, methods=None, initial=None):
@@ -80,10 +109,12 @@ def images(rpc, name, *, methods=None, initial=None):
         signature = method + "(" + ",".join(["uint256"] * n) + ")"
         tags[signature] = rpc.keccak(signature.encode())[2:10]
     tags_by_name = {k.split("(")[0]: bytes.fromhex(v) for k, v in tags.items()}
+    errors = (("Invalid", 1), ("Closed", 0)) if name == "Redemption" else ()
+    check_abi = scalar_abi(methods, {"available"}, errors)
     variants = []
     for reduced in ([False, True] if name == "Allocation" else [False]):
         group = {}
-        for label, (init, rt, actual) in references(name, reduced):
+        for label, (init, rt, actual) in references(name, reduced, check_abi):
             assert actual == tags, (name, label, actual, tags)
             image = bytes.fromhex(init), bytes.fromhex(rt)
             group.setdefault(image, []).append(("derived/" if reduced else "") + label)
@@ -182,7 +213,7 @@ def scenario(name, tags):
     return cases
 
 
-def measure(rpc, init, rt, layout, derived, state, tags, cases):
+def measure(rpc, init, rt, layout, derived, state, tags, cases, *, views=None, unpack=None):
     users = rpc.call("eth_accounts")
     base = {"from": users[0], "gas": hex(2_000_000)}
     launch = dict(base, data="0x"+init.hex())
@@ -194,9 +225,15 @@ def measure(rpc, init, rt, layout, derived, state, tags, cases):
     def check(values):
         stored = {k: int(rpc.call("eth_getStorageAt", address, raw(i), "latest"), 16)
                   for k, i in layout.items()}
+        if unpack:
+            stored = unpack(stored)
         decoded = {k: decode(tree, stored) for k, tree in derived.items()}
         assert stored | decoded == values, (stored, decoded, values)
         reads = [("eth_getBalance", [address, "latest"], "0x0")]
+        if views:
+            for method, result in views(values).items():
+                view = {"to": address, "data": "0x"+tags[method].hex()}
+                reads.append(("eth_call", [view, "latest"], raw(result)))
         if "available" in tags:
             view = {"to": address, "data": "0x"+tags["available"].hex()}
             reads.append(("eth_call", [view, "latest"], raw(available(values))))

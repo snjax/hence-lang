@@ -64,7 +64,7 @@ def activate():
     return {name: v[0] for name, v in TOOLS.items()}
 
 
-def compile_json(compiler, name, settings, directory=HERE):
+def compile_json(compiler, name, settings, directory=HERE, *, check_abi=None):
     lithe = compiler == "lithe"
     source = name + (".lithe" if lithe else ".sol")
     payload = {
@@ -78,11 +78,14 @@ def compile_json(compiler, name, settings, directory=HERE):
     errors = [x for x in output.get("errors", []) if x["severity"] == "error"]
     if errors:
         raise ValueError(errors)
-    evm = output["contracts"][source][name]["evm"]
+    contract = output["contracts"][source][name]
+    if check_abi is not None:
+        check_abi(contract["abi"])
+    evm = contract["evm"]
     return evm["bytecode"]["object"], evm["deployedBytecode"]["object"], evm["methodIdentifiers"]
 
 
-def builds(name, directory=HERE):
+def builds(name, directory=HERE, *, check_abi=None):
     for runs in [1, 200, 10_000, 1_000_000]:
         for via in [True, False]:
             settings = {
@@ -92,19 +95,24 @@ def builds(name, directory=HERE):
                 "outputSelection": {"*": {"*": [
                     "evm.bytecode.object", "evm.deployedBytecode.object", "evm.methodIdentifiers"]}},
             }
+            if check_abi is not None:
+                settings["outputSelection"]["*"]["*"].append("abi")
             label = "viaIR" if via else "legacy"
-            yield f"solc/{label}/{runs}", compile_json("solc", name, settings, directory)
+            yield f"solc/{label}/{runs}", compile_json("solc", name, settings, directory, check_abi=check_abi)
         for goal in ["gas", "size"]:
             path = f"{name}.sol"
+            emit = "bin,bin-runtime,hashes" + (",abi" if check_abi is not None else "")
             cmd = [BIN / "solar", "--evm-version", "cancun", "-O", goal, "--optimize-runs", str(runs),
-                   "-j", "2", "--emit", "bin,bin-runtime,hashes", path]
+                   "-j", "2", "--emit", emit, path]
             result = subprocess.run(cmd, cwd=directory, text=True, capture_output=True)
             if result.returncode:
                 raise ValueError(result.stderr)
             obj = json.loads(result.stdout)["contracts"][path + ":" + name]
+            if check_abi is not None:
+                check_abi(obj["abi"])
             yield f"solar/{goal}/{runs}", (obj["bin"], obj["bin-runtime"], obj["hashes"])
     yield "lithe/prague", compile_json("lithe", name, {
-        "evmVersion": "prague", "compilationTarget": {f"{name}.lithe": name}}, directory)
+        "evmVersion": "prague", "compilationTarget": {f"{name}.lithe": name}}, directory, check_abi=check_abi)
 
 
 if __name__ == "__main__":
