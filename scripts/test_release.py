@@ -292,6 +292,14 @@ class Bundle(unittest.TestCase):
                 check_linked.check_profile("V1", delivered.parent, True, False)
             self.assertEqual(list(release.WORK.iterdir()), [])
 
+    def test_flash_uses_full_project(self):
+        source = "examples/flash/FullFlash.fem"
+        for check in (True,False):
+            task, smoke = check_linked.commands("Flash", self.root, check)
+            self.assertEqual(task[1], source)
+            self.assertEqual(task[2], "--check" if check else "--out")
+            self.assertEqual(smoke[1], source)
+
     def test_linked_export(self):
         evidence = []
         for profile in release.PROFILES:

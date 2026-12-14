@@ -19,8 +19,9 @@ def commands(name, target, check):
     """Each profile performs one fresh proof build, axiom audit and kernel replay."""
     mode = "--check" if check else "--out"
     if name == "Flash":
-        return (["scripts/land_flash.py", "examples/flash/allowance.json", mode, target],
-                ["bench/flash_create.py", "--bundle", target, "--boundaries"])
+        source = "examples/flash/FullFlash.fem"
+        return (["scripts/land_flash.py", source, mode, target],
+                ["bench/flash_create.py", source, "--bundle", target, "--boundaries"])
     source = f"examples/pools/projects/Full{name}.fem"
     bench = "linked_stable" if name == "Stable" else "linked_liquidity"
     return (["scripts/pool_project.py", source, mode, target],
@@ -66,7 +67,7 @@ def main():
         parser.error("--anvil and --only require --linked or --check")
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
         os.environ.pop(key, None)
-    for suite in ("test_link", "test_stable", "test_land_flash"):
+    for suite in ("test_link", "test_stable", "test_land_flash", "test_flash_source"):
         run(f"scripts/{suite}.py")
     print("Fast linker checks passed", flush=True)
     if args.linked or args.check:

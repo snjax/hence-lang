@@ -117,4 +117,3 @@ def replay(files, folder, expected, binding):
     abis = json.loads(verify.replay(certificate, folder, expected, binding))
     verify.compare_abi(files, abis["client"])
     files["library-abi.json"] = json.dumps(abis["library"], sort_keys=True, indent=2)+"\n"
-
