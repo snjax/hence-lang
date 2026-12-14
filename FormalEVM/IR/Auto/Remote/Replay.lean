@@ -1,0 +1,125 @@
+import FormalEVM.IR.Auto.Remote.Table
+import FormalEVM.IR.Auto.Remote.Consequences
+import FormalEVM.IR.Auto.KernelReplay
+import FormalEVM.IR.Auto.StackSimp
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote
+open EVM DSL.Fixed
+set_option maxHeartbeats 3000000
+
+theorem wordBound (data : Bytes) : EVM.read 32 data < 2^256 := read_lt _ _
+theorem addrBound (a : World.Address) : a.val < 2^160 := a.isLt
+
+theorem subGuard {x y : Nat} (hx : x < 2^256) (hy : y < 2^256) :
+    x < (x+2^256-y)%2^256 ↔ ¬ y ≤ x := by
+  by_cases h : y ≤ x
+  · rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem subValue {x y : Nat} (hx : x < 2^256) (h : y ≤ x) :
+    (x+2^256-y)%2^256 = x-y := by
+  rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem subBound {x y : Nat} (hx : x < 2^256) : x-y < 2^256 :=
+  Nat.lt_of_le_of_lt (Nat.sub_le x y) hx
+
+macro "remote_simp" "[" rules:ident,* "]" : tactic => `(tactic|
+  (simp (config := {contextual := true}) [Models, program, Agrees,
+    -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord, payload,
+    World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
+    Storage.State.touch, stored, logs, storeOverlay, cover,
+    Atom.accepts, Atom.decode, Field.layout, Field.decode,
+    Endpoint.admit, action, query, Header.accepts, Header.layout, DSL.Fixed.accepts,
+    applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
+    Surface.params, Surface.message, overlay, modulus, wordBound, addrBound, DSL.Checked.sub,
+    subGuard, subValue, subBound, $[$rules:ident],*]))
+
+theorem acceptedAddress (a : World.Address) :
+    DSL.Fixed.accepts [.address] [a.val] = true := by simp [DSL.Fixed.accepts, Atom.accepts, a.isLt]
+
+/- Cache one common selector calculation. Other closed ABI headers
+    are checked directly by the fallback in `finish_remote`. -/
+set_option maxRecDepth 64000 in
+theorem tokenBalanceTag : 0x70a08231 =
+    EVM.methodID (⟨"balanceOf",[.scalar .address],[.scalar .uint],true⟩ : Header).canonical := by decide +kernel
+
+macro "finish_remote" : tactic => `(tactic|
+  (repeat' first | apply And.intro | intro
+   all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | rfl | decide +kernel | omega))
+
+theorem splitIndex {P : Nat → Prop} {n : Nat}
+    (last : P n) (others : ∀ k, k < n → P k) : ∀ k, k < n+1 → P k := by
+  intro k h
+  by_cases eq : k = n
+  · exact eq.symm ▸ last
+  · exact others k (by omega)
+
+theorem emptyIndex {P : Nat → Prop} : ∀ k, k < 0 → P k := by omega
+
+def fromWords (h : Header) (data : Nat → Nat) :=
+  (List.range h.layout.length).map fun n => data (4+32*n)
+
+def transition {σ : Type} (d : Endpoint σ) (a : σ) (j : World.Execution.State) (f : World.Frame) (data : Nat → Nat) :=
+  d.body a (Surface.message j f) (fromWords d.header data)
+
+theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
+    {d : Endpoint σ} {Q : Postcondition σ} {held : Bool} {t : Trace} {s : Storage.State}
+    (valid : d.header.accepts (Surface.params d.header (World.Pure.input f)) = true)
+    (proof : ∀ data : Nat → Nat, (∀ n, data n < 2^256) →
+      t.eval data (World.Pure.input f) (World.Execution.context j f)
+        j.ledger.state.timestamp.val held Q [] s []
+        (transition d a j f data)) :
+    Models j f held Q t [] s [] (program d a j f) := by
+  unfold program DSL.Fixed.Endpoint.admit
+  simp only [valid, ite_true]
+  exact proof (WP.words (World.Pure.input f)) (fun _ => wordBound _)
+
+theorem guardDomain {P Q : Nat → Prop} {k : Nat}
+    (valid : ∀ i, i<k → P i) (invalid : ∀ i, k ≤ i → Q i) :
+    ∀ i, (i<k → P i) ∧ (k ≤ i → Q i) := fun i => ⟨valid i, invalid i⟩
+
+/-- Decode the DSL and reduce the machine independently. This avoids
+    re-expanding the program beneath every opcode and call continuation. -/
+macro "one_remote" "[" rules:ident,* "]" : tactic => `(tactic|
+  (refine ⟨rfl,?_⟩
+   intro j f a s ready
+   obtain ⟨fits,bounds⟩ := ready
+   rw [expand fits]
+   try simp only [$[$rules:ident],*] at bounds
+   apply viaWords
+   · simp [action, query, Header.accepts, Header.layout, DSL.Fixed.accepts, Atom.accepts,
+        Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
+   intro data bound
+   generalize hp : transition _ _ _ _ _ = prog
+   simp [Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, putWord,
+      World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
+      Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, query,
+      $[$rules:ident],*]
+   simp [transition, fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
+       applyArgs, List.range_succ, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind, -Nat.reducePow,
+       $[$rules:ident],*] at hp
+   subst prog
+
+   try
+     generalize idxEq : data 4 = idx
+     clear idxEq
+     revert idx
+     refine guardDomain ?_ ?_
+     case refine_2 =>
+       intro i h
+       simp [show ¬i < _ from Nat.not_lt.mpr h, DSL.Fixed.Flow.bind]
+     repeat' first | refine emptyIndex | refine splitIndex ?_ ?_
+   all_goals remote_simp [bound,bounds,$[$rules:ident],*]
+   all_goals finish_remote))
+
+/-- Prove the semantics of all lifted query and action rows. -/
+macro "replay_remote" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro | one_remote [$[$rules:ident],*]))
+
+end FormalEVM.IR.Auto.FrameProof.Remote
