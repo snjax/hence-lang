@@ -98,4 +98,92 @@ theorem shape (p : Process) (token : Address) (rest : List Nat) (a : Outcome) :
 @[simp] theorem depth (p : Process) (token : Address) (rest : List Nat) (a : Outcome) :
     (finish p token rest a).journal.depth = p.journal.depth := rfl
 
+theorem exactGas (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).env.gas =
+      p.env.gas - (fee p token + (grant p token - a.gasLeft)) := by
+  have charged := metered ran
+  have reserved := grant_le p token
+  change p.env.gas - fee p token - grant p token + a.gasLeft = _
+  omega
+
+theorem spent (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).env.gas ≤ p.env.gas - fee p token := by
+  rw [exactGas ran]
+  omega
+
+theorem observed (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).observations =
+      p.observations ++ (⟨.staticCall,child p token,a.exit,a.gasLeft⟩ :: a.observed) ∧
+    ∀ o ∈ a.observed, o.frame.readOnly = true :=
+  ⟨rfl,(readOnly ran rfl).2⟩
+
+theorem rollback (failed : a.exit.success = false) :
+    (finish p token rest a).journal = p.journal.touch token := by
+  simp only [finish,a.rollback _ failed]
+  rfl
+
+theorem ledger (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).journal.ledger = p.journal.ledger := by
+  simp only [finish,Attempt.finish]
+  split
+  · exact (readOnly ran rfl).1
+  · rfl
+
+theorem image_eq (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    image (finish p token rest a) = image p := by rw [image,ledger ran]; rfl
+
+theorem selfbalance (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).journal.ledger.balance (finish p token rest a).env.owner =
+      p.journal.ledger.balance p.env.owner := by rw [ledger ran]; rfl
+
+theorem storage (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).journal.ledger.state = p.journal.ledger.state := by
+  rw [ledger ran]
+
+theorem logs (ran : run (entry p token) (child p token) = some a) (rest : List Nat) :
+    (finish p token rest a).journal.ledger.state.logs = p.journal.ledger.state.logs := by
+  rw [ledger ran]
+
+theorem declined_journal (p : Process) (token : Address) (rest : List Nat) :
+    (declined p token rest).journal = p.journal.touch token :=
+  rollback (rest:=rest) (a := stop p token) rfl
+
+theorem declined_gas (p : Process) (token : Address) (rest : List Nat) :
+    (declined p token rest).env.gas = p.env.gas - fee p token :=
+  Nat.sub_add_cancel (grant_le p token)
+
+theorem declined_cpu (p : Process) (token : Address) (rest : List Nat) :
+    (declined p token rest).cpu = ⟨p.cpu.pc+2,0::rest,buffer p.env.owner⟩ := rfl
+
+theorem memory_length (p : Process) (e : Exit) : (memory p e).length = 64 := by
+  unfold memory EVM.put
+  split <;> simp [EVM.slice] <;> omega
+
+theorem copied (p : Process) (e : Exit) (full : 32 ≤ (data e).length) :
+    EVM.read 32 (memory p e) = EVM.read 32 (data e) := by
+  have len : ((data e).take 32).length = 32 := by rw [List.length_take,Nat.min_eq_left full]
+  have nonempty : ((data e).take 32).isEmpty = false :=
+    List.isEmpty_eq_false_iff.mpr (fun bad => by rw [bad] at len; contradiction)
+  have echo (tail : Bytes) :
+      EVM.read 32 ((data e).take 32 ++ tail) = EVM.read 32 ((data e).take 32) := by
+    simpa only [len] using front ((data e).take 32) tail
+  have original := echo ((data e).drop 32)
+  rw [List.take_append_drop] at original
+  simp only [memory,EVM.put,nonempty,Bool.false_eq_true,↓reduceIte,EVM.slice,List.take_zero,
+    List.length_nil,Nat.sub_zero,List.replicate_zero,List.nil_append]
+  exact (echo _).trans original.symm
+
+theorem mload {bs : Bytes} (ok : a.exit = .returned bs) (full : 32 ≤ bs.length) :
+    EVM.read 32 (finish p token rest a).cpu.memory = EVM.read 32 bs := by
+  change EVM.read 32 (memory p a.exit) = _
+  rw [ok]
+  exact copied _ (.returned bs) full
+
+theorem decode {bs : Bytes} (full : 32 ≤ bs.length) :
+    Wire.decode .uint (.returned bs) = .value (EVM.read 32 bs) := by
+  have nonempty : bs.isEmpty = false :=
+    List.isEmpty_eq_false_iff.mpr (fun bad => by rw [bad] at full; contradiction)
+  have fits : DSL.Ty.uint.fits (EVM.read 32 bs) = true := decide_eq_true (EVM.read_lt 32 bs)
+  simp [Wire.decode,nonempty,Nat.not_lt_of_ge full,fits]
+
 end FormalEVM.World.Execution.Balance
