@@ -92,6 +92,9 @@ def main():
         if (root / "invalid").exists():
             raise AssertionError("published a failed build")
         if not args.engine or "solver" in args.engine:
+            for name, limit, epsilon in (("Root", 64, 1), ("Band", 4, 513), ("Exact", 255, 0)):
+                run(root, "explain", SAMPLES["solver"].with_name(f"{name}.fem"),
+                    contains=f"Iteration limit  {limit}\nAbsolute tolerance  {epsilon}\n")
             bad.write_bytes(SAMPLES["solver"].read_bytes().replace(b"64", b"256"))
             run(root, "explain", bad, success=False, contains="iteration limit from 1 to 255")
         for kind in dict.fromkeys(args.engine or [*SAMPLES, "bundle"]):

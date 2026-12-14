@@ -7,8 +7,9 @@ import Lean.Data.Json
    The selected package checker parses and verifies the original bytes again. -/
 open FormalEVM.DSL Lean
 
-private def profile (engine name : String) (methods : List String) : Json :=
-  Json.mkObj [("engine", toJson engine), ("name", toJson name), ("methods", toJson methods)]
+private def profile (engine name : String) (methods : List String)
+    (extra : List (String × Json) := []) : Json :=
+  Json.mkObj ([("engine", toJson engine), ("name", toJson name), ("methods", toJson methods)] ++ extra)
 
 private def discover (raw : List Nat) : Json :=
   match Checked.parse raw with
@@ -16,6 +17,7 @@ private def discover (raw : List Nat) : Json :=
   | .error arithmetic =>
     match Checked.Solver.parse raw with
     | .ok s => profile "solver" s.contract [s.method]
+        [("limit", toJson s.limit), ("epsilon", toJson s.epsilon)]
     | .error solver =>
       match Inventory.parse raw with
       | .ok s => profile "inventory" s.name (s.methods.map (·.name))
