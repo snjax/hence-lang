@@ -42,6 +42,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
     "IR.Auto.Batch.Timed.Exact.preserved", "IR.Auto.Batch.Timed.Certified.lifetime",
+    "IR.Auto.Coverage.Complete.strictHistory", "IR.Auto.Coverage.StrictStep.rejection",
+    "IR.Auto.Coverage.StrictStep.exception", "IR.Auto.Coverage.StrictStep.noRevert",
+    "IR.Auto.Coverage.Complete.progress", "IR.Auto.Coverage.StrictStep.progress",
     "ThreePool.certified", "ThreePool.lifetime",
     "ThreePool.Ready.transition", "ThreePool.Ready.closed", "ThreePool.Ready.history",
     "IR.Auto.Coverage.sourceHistory", "ThreePool.Words.maintained",
@@ -699,10 +702,12 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_graph.py")
+    run(sys.executable, "-B", "scripts/test_fixed_catalogue.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestLifetime.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestProgress.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
@@ -773,6 +778,9 @@ def checks(args):
                 market = WORK / "Market"
                 run(sys.executable, "scripts/verify_market.py", "examples/historical", market,
                     *([] if market.exists() else ["--export"]))
+                pool = WORK / "ThreePool"
+                run(sys.executable, "-B", "scripts/verify_three_pool.py", "FormalEVM/DSL/ThreePool", pool,
+                    *([] if pool.exists() else ["--export"]))
                 run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",

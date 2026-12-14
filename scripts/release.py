@@ -86,6 +86,22 @@ def export_market(source, target, evidence):
     return info
 
 
+def export_three_pool(source, target, evidence):
+    texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
+    files = {*texts, "abi.json", "creation.hex", "runtime.hex"}
+    data = export_checked(source, target, evidence, "ThreePool", files)
+    if any(data[k] != (source / "FormalEVM/DSL/ThreePool" / k).read_bytes() for k in texts):
+        raise ValueError("ThreePool source changed")
+    info = {"sources": [f"ThreePool/{k}" for k in texts], "abi": "ThreePool/abi.json",
+            "theorem": "FormalEVM.ThreePool.lifetime",
+            "coverage": "38 methods. Fresh standalone creation, supported direct histories, supported children."}
+    for kind in ("creation", "runtime"):
+        name = f"{kind}.hex"
+        raw = bytes.fromhex(data[name].decode()[2:])
+        info[kind] = {"bytes": len(raw), "sha256": sha(raw), "file": "ThreePool/" + name}
+    return info
+
+
 def export_inventory(source, target, evidence, label, example):
     files = {"abi.json", "source.fem", "creation.hex", "runtime.hex", "plan.json",
              "manifest.json", "InventoryBundle.lean"}
@@ -404,6 +420,8 @@ def export(source, target, revision, evidence, *, linked=False):
         additions["placements"] = {"Ratio": export_placement(source, target, evidence)}
     if '"scripts/verify_market.py"' in (source / "scripts/check.py").read_text():
         images["Market"] = export_market(source, target, evidence)
+    if '"scripts/verify_three_pool.py"' in (source / "scripts/check.py").read_text():
+        images["ThreePool"] = export_three_pool(source, target, evidence)
     if (source / "scripts/test_inventory.py").is_file():
         for label in ("InventorySingle", "InventoryPair", "InventoryWarehouse"):
             example = "Warehouse" if label == "InventoryWarehouse" else "Inventory"

@@ -282,6 +282,30 @@ class Bundle(unittest.TestCase):
                 release.export_oracle(self.root, self.root / "artifacts", evidence, "Pricing")
             self.write(".work/Pricing/"+n,text)
 
+    def test_three_pool_export(self):
+        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
+        files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
+                 **{k: "model " + k for k in texts}}
+        for key, text in files.items():
+            self.write(".work/ThreePool/" + key, text)
+            if key in texts:
+                self.write("FormalEVM/DSL/ThreePool/" + key, text)
+        hashes = {k: release.sha(v.encode()) for k, v in files.items()}
+        evidence = ["Replayed ThreePool. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_three_pool(self.root, Path(tmp), evidence)
+            self.assertEqual(image["runtime"]["sha256"], release.sha(bytes([1])))
+            self.assertEqual(image["creation"]["file"], "ThreePool/creation.hex")
+            self.assertEqual(image["sources"], ["ThreePool/" + k for k in texts])
+        for key, text in files.items():
+            self.write(".work/ThreePool/" + key, text + " ")
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Unexpected ThreePool proof"):
+                release.export_three_pool(self.root, self.root / "artifacts", evidence)
+            self.write(".work/ThreePool/" + key, text)
+        self.write("FormalEVM/DSL/ThreePool/Math.lean", "changed")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "ThreePool source changed"):
+            release.export_three_pool(self.root, Path(tmp), evidence)
+
     def test_market_export(self):
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
                  "LiquidityToken.fem": "LP", "Exchange.fem": "Base", "ExchangeActions.fem": "Full"}
