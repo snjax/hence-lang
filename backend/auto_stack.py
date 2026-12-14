@@ -68,23 +68,23 @@ def score(data, gas):
 
 
 @lru_cache(maxsize=64)
-def search(layout, tests, writes, answer, typed):
+def search(layout, tests, writes, answer, typed, entry=()):
     """Return interleaved instruction bytes and guard markers, or fall back."""
     if len(writes) > 3 or len(tests) > 4 or len(answer) > MAX_OUTPUTS:
         return None
-    split = _search(layout, tests, writes, answer, typed, False)
+    split = _search(layout, tests, writes, answer, typed, False, entry)
     if not any(not a[1] and not b[1] and i not in typed and i+1 not in typed
                for i, (a, b) in enumerate(zip(tests, tests[1:]))):
         return split[2] if split else None
     # Compute a split baseline independently. Adding choices to the bounded
     # search may exhaust its budget or change which candidate it finds first.
     # Compare successful paths by actual emitted cost including branches.
-    fused = _search(layout, tests, writes, answer, typed, True)
+    fused = _search(layout, tests, writes, answer, typed, True, entry)
     feasible = [r for r in (split, fused) if r is not None]
     return min(feasible, key=lambda r: r[:2])[2] if feasible else None
 
 
-def _search(layout, tests, writes, answer, typed, allow_join):
+def _search(layout, tests, writes, answer, typed, allow_join, entry):
     slots = dict(layout)
     done = len(tests)
     # Large logs can keep more than LIMIT words alive immediately before
@@ -171,7 +171,9 @@ def _search(layout, tests, writes, answer, typed, allow_join):
         rest = jump + merge + branches[i+1] if ("guard", i-1) in stack else branches[i]
         heappush(queue, (fee + rest + estimate(i, stack), penalty, next(serial), fee, i, stack, path))
 
-    offer(0, 0, (), (), 0)
+    # The branch predicate may have kept entry values below its flag.
+    # Their reads have already been paid on every incoming path.
+    offer(0, 0, entry, (), 0)
     for _ in range(BUDGET):
         if not queue:
             break
@@ -224,7 +226,7 @@ def _search(layout, tests, writes, answer, typed, allow_join):
 
 
 def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=(),
-         reasons=None, edges=None):
+         reasons=None, edges=None, entry=(), facts=()):
     """Leave the entire suffix in consumption order, with logs above the return.
 
     A field expression depends on entry storage even when its event is
@@ -237,8 +239,9 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     if any(("sender", None) in nodes(x) for x in (*checks, *implicit, *writes.values(), *answers)):
         return None
     typed = {i: reasons[x] for i, x in enumerate(checks) if reasons and reasons.get(x)}
-    seq = search(tuple(slots.items()), tests, tuple((k, fold(v, checks)) for k, v in writes.items()),
-                 tuple(fold(v, checks) for v in (*fields, *answers)), frozenset(typed))
+    known = (*facts, *checks)
+    seq = search(tuple(slots.items()), tests, tuple((k, fold(v, known)) for k, v in writes.items()),
+                 tuple(fold(v, known) for v in (*fields, *answers)), frozenset(typed), entry)
     if seq is None:
         return None
     code = bytearray()

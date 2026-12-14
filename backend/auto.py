@@ -6,6 +6,7 @@ may be stored once their old values are dead. The validator proves all word
 bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
+from dataclasses import dataclass
 from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
 from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards
 from backend.generate import OPS, push
@@ -109,6 +110,16 @@ def simultaneous(items):
     return costs, writes
 
 
+def on_path(test, facts):
+    """Cheap consequences of comparisons in the enclosing branches."""
+    if test in facts:
+        return True
+    if test[0] == "le":
+        _, x, y = test
+        return any(t in facts for t in (("lt", x, y), ("eq", x, y), ("eq", y, x)))
+    return False
+
+
 def conditions(m, invariants, skip=None):
     """Split guards at the first operation forbidden to a static caller.
 
@@ -118,12 +129,13 @@ def conditions(m, invariants, skip=None):
     """
     items = list(rules(m["body"]))
     normal, sensitive = {}, {}
+    facts = m.get("path_conditions", ())
     active = False
 
     def require(test):
-        known = (*normal, *sensitive)
+        known = (*facts, *normal, *sensitive)
         premises = (*invariants, *known)
-        if proven(test, premises):
+        if on_path(test, facts) or proven(test, premises):
             return
         op, a, b = test
         if op == "ne":
@@ -142,7 +154,9 @@ def conditions(m, invariants, skip=None):
 
     for test, (explicit, why) in preconditions(items).items():
         if explicit:
-            normal[test] = why
+            # Relocated payloads must retain their original order.
+            if why is not None or not on_path(test, facts):
+                normal[test] = why
         else:
             require(test)
     for op, key, x in items:
@@ -164,8 +178,8 @@ def conditions(m, invariants, skip=None):
     return normal, list(sensitive), writes
 
 
-def expressions(slots, derived):
-    code, stack = bytearray(), []
+def expressions(slots, derived, entry=()):
+    code, stack = bytearray(), list(entry)
 
     def emit(*items):
         for v in items:
@@ -203,8 +217,60 @@ def expressions(slots, derived):
     return code, stack, emit, compute
 
 
+@dataclass(frozen=True)
+class Branch:
+    prefix: bytes
+    off: object
+    on: object
+
+
+def continuation_terms(tree):
+    """Words still needed below a split, after deleting implied checks."""
+    if isinstance(tree, Split):
+        yield tree.test
+        yield from continuation_terms(tree.on)
+        yield from continuation_terms(tree.off)
+        return
+    method, (reasons, implicit, writes) = tree
+    yield from reasons
+    yield from implicit
+    yield from (v for v in writes.values() if v is not None)
+    if method["output"] != "unit":
+        yield expr(method["result"])
+    for op, key, _ in rules(method["body"]):
+        if op == "emit":
+            yield from key.args
+    for reason in reasons.values():
+        if reason is not None:
+            yield from reason.args
+
+
+def decision(tree, inputs, slots, derived, fast_guards, entry):
+    """Retain shared operands below the JUMPI flag, in both continuations.
+
+    Never hoist reads into paths that would skip them. Only values used by
+    this very predicate can enter the cache. Reserve two free stack slots
+    for the bounded search even if many nested predicates share values.
+    """
+    unary = auto_guards.short_guard(tree.test, inputs) if fast_guards else None
+    predicate = unary[0] if unary else tree.test
+    uses = {v for child in (tree.on, tree.off) for t in continuation_terms(child)
+            for v in auto_stack.nodes(t) if v[0] in ("scalar", "arg")}
+    words = dict.fromkeys(v for v in auto_stack.nodes(predicate) if v in uses and v not in entry)
+    # Prefer an old storage word over a cheap calldata reload, and put
+    # storage on top for operations that subtract an argument from it.
+    keep = sorted(words, key=lambda x: x[0] != "scalar")[:auto_stack.LIMIT - 2 - len(entry)]
+    buf, stack, emit, compute = expressions(slots, derived, entry)
+    for word in reversed(keep):
+        compute(word)
+    compute(predicate)
+    if unary and not unary[1]:
+        emit("ISZERO")
+    return bytes(buf), tuple(stack[1:])
+
+
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True, early_exits=False):
+             failures=None, events=None, fast_guards=True, early_exits=False, entry=()):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
@@ -222,7 +288,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         writes.update(auto_affine.solve(writes, invariants))
     for name in derived:
         writes.pop(name, None)
-    code, stack, emit, compute = expressions(slots, derived)
+    code, stack, emit, compute = expressions(slots, derived, entry)
 
     # Implicit debit checks occur after the static-write check in the DSL.
     # On static calls, failure must be exceptional even if underfunded.
@@ -263,7 +329,8 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     def candidate(order):
         heads, exits = set(), []
         plan = auto_stack.plan(slots, order, implicit, writes, answers, denied, reject, heads,
-                               fields=fields, reasons=reasons, edges=exits)
+                               fields=fields, reasons=reasons, edges=exits, entry=entry,
+                               facts=m.get("path_conditions", ()))
         return plan, heads, exits
 
     planned, heads, edges = candidate(checks)
@@ -464,14 +531,20 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     # stack. Otherwise emit a zero-length LOG0. Neither change can survive
     # the following REVERT. The replay proves warmth and equality on each edge.
     heads = set()
-    def plan(m):
-        needed = conditions(m, invariants, skip)
+    def plan(tree, inputs, entry=()):
+        if isinstance(tree, Split):
+            prefix, live = decision(tree, inputs, slots, derived, fast_guards, entry)
+            return Branch(prefix, plan(tree.off, inputs, live), plan(tree.on, inputs, live))
+        m, needed = tree
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
-                     fast_guards=fast_guards, early_exits=early_exits)
-        return m, needed
+                     fast_guards=fast_guards, early_exits=early_exits, entry=entry)
+        return m, needed, entry
 
-    tests = [paths(m, plan) for m in spec["methods"]]
+    def leaf(m):
+        return m, conditions(m, invariants, skip)
+
+    tests = [plan(paths(m, leaf), m["inputs"]) for m in spec["methods"]]
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
@@ -491,16 +564,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         code, edges = screen, []
 
         def assemble(tree):
-            if isinstance(tree, Split):
-                buf, _, emit, compute = expressions(slots, derived)
-                unary = auto_guards.short_guard(tree.test, methods[k]["inputs"]) if fast_guards else None
-                if unary:
-                    compute(unary[0])
-                    if not unary[1]:
-                        emit("ISZERO")
-                else:
-                    compute(tree.test)
-                code.extend(buf)
+            if isinstance(tree, Branch):
+                code.extend(tree.prefix)
                 code.append(0x60 if narrow else 0x61)
                 pos = len(code)
                 code.extend(b"\x00\x57" if narrow else b"\x00\x00\x57")
@@ -509,11 +574,11 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                 code.append(0x5b)
                 assemble(tree.on)
                 return
-            method, needed = tree
+            method, needed, entry = tree
             failures = []
             block = schedule(method, slots, denied, invariants, reject, derived, needed,
                              failures=failures, events=events, fast_guards=fast_guards,
-                             early_exits=early_exits)
+                             early_exits=early_exits, entry=entry)
             if narrow and failures:
                 block, failures = narrow_guards(block, failures)
             edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)
@@ -556,7 +621,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                     local=mode == "local", grouped=mode == "grouped",
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
                 return linked(code, mode, entries, starts)
-            if fast_guards and (errors or any(isinstance(t, Split) for t in tests)):
+            if fast_guards and (errors or any(isinstance(t, Branch) for t in tests)):
                 try:
                     return compact_image(True)
                 except OverflowError:

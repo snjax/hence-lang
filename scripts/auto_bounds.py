@@ -9,6 +9,7 @@ def limits(contract, method):
     must be discarded in Lean. No hypothesis is added to the contract."""
     env = {}
     preds = [expr(i["holds"]["predicate"]) for i in contract["invariants"] if "holds" in i]
+    preds.extend(method.get("path_conditions", ()))
     preds.extend(x for op, _, x in rules(method["body"]) if op == "require")
 
     def tighten(x, n):

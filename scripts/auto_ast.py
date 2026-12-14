@@ -81,7 +81,12 @@ def paths(method, leaf, *, limit=128):
             limit -= 1
             if limit < 0:
                 raise ValueError("too many independent conditional paths")
-            return leaf(dict(method, body=unconditional(active)))
+            # Every passing test and the opposite of each failed one hold
+            # on this edge. Keep the source clauses intact for the proof.
+            arm = dict(method, body=unconditional(active))
+            if known:
+                arm["path_conditions"] = tuple(t for t, holds in known.items() if holds)
+            return leaf(arm)
         if test[0] not in ("eq", "ne", "lt", "le") or any(obligations(test)):
             raise ValueError("expected a total comparison as branch condition")
         def recurse(value):
