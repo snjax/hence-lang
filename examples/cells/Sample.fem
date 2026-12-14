@@ -1,0 +1,11 @@
+contract Sample {
+  state total: Nat
+
+  external view read() = total
+
+  external update(y: Nat) {
+    let n = (total + y) / 2
+    total = n
+    return n
+  }
+}
