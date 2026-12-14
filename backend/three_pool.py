@@ -351,7 +351,7 @@ def generate_body(image, methods, events):
     error("proSlip","Withdrawal resulted in fewer coins than expected")
 
 
-def runtime():
+def runtime(*, updates=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     methods, events = catalogue()
     tags = [v[0] for v in methods.values()]
@@ -362,8 +362,9 @@ def runtime():
     generate_body(image, methods, events)
     three_math.emit_ramp(image)
     three_math.emit_quote(image)
-    three_math.emit_d(image)
-    three_math.emit_y(image)
+    inv, out = updates or (None, None)
+    three_math.emit_d(image, update=inv)
+    three_math.emit_y(image, update=out)
     data = image.link()
     targets = {tag:image.labels[name] for name,(tag,_,_) in methods.items()}
     prefix = bucket.prefix(targets, None, mode, gate=True)

@@ -9,11 +9,11 @@ from inventory_boot import creation
 import verify_auto as checker
 
 
-def prepare(folder, raw, parsed):
+def prepare(folder, raw, parsed, *, smt=None):
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
-        image = compile_ast(parsed)
+        image = compile_ast(parsed, smt=smt)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
@@ -26,7 +26,7 @@ def prepare(folder, raw, parsed):
     (folder / "creation.hex").write_bytes(f"0x{init.hex()}\n".encode())
 
 
-def build(source: Path, out: Path):
+def build(source: Path, out: Path, *, smt=None):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -36,7 +36,7 @@ def build(source: Path, out: Path):
     with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
-        prepare(package, raw, parsed)
+        prepare(package, raw, parsed, smt=smt)
         checker.audit(package, raw, parsed, create=True)
         package.rename(out)
     return out
@@ -46,5 +46,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--smt", choices=("z3", "cvc5"))
     args = parser.parse_args()
-    build(args.source, args.out)
+    build(args.source, args.out, smt=args.smt)

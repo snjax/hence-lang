@@ -15,10 +15,10 @@ def sample(name):
     return (ROOT / f"examples/auto/{name}.fem").read_bytes()
 
 
-def trial(folder, name, raw, *, fault=None, reject=False):
+def trial(folder, name, raw, *, fault=None, reject=False, smt=None):
     data = parse(raw)
     folder.mkdir()
-    auto.prepare(folder, raw, data)
+    auto.prepare(folder, raw, data, smt=smt)
     image = checked_image(folder, data)
     init = literal(folder, "creation.hex", 49152)
     if fault:
@@ -26,7 +26,7 @@ def trial(folder, name, raw, *, fault=None, reject=False):
         # Mutate runtime *inside* the deployment as well. A stale creation
         # suffix or manifest must not cause the intended rejection.
         boot = dict(slots=list(image.slots), initial=[])
-        init = creation(boot, image.slots, image.runtime)
+        init = creation(boot, image.slots, image.runtime, reject=image.reject)
     proof = folder / "AutoProof.lean"
     proof.write_text("\n".join(generate(raw, data, image, init)) + "\n")
     result = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
@@ -63,6 +63,13 @@ def main(full):
         trial(base/"edit", "Changed bound and selector",
               reserve.replace(b"10000", b"9999").replace(b"book(", b"occupy("))
         if full:
+            product = sample("Product")
+            trial(base/"rebate", "Broken product bound",
+                  product.replace(b"997", b"1001"), reject=True)
+            trial(base/"curve", "New rates and fields", product.replace(
+                b"997", b"823").replace(b"Product", b"Market").replace(
+                b" x", b" inventory").replace(b" y", b" reserve").replace(
+                b"(x ", b"(inventory "))
             # v156() has selector 0x3b3c1400 and requires an explicit length test.
             short = trial(base/"suffix", "Trailing zero selector", b"""
 contract Price {

@@ -51,6 +51,35 @@ def infer(name, writes, invariants):
     raise ValueError(f"no affine pivot for {name}")
 
 
+def positive(x, premises):
+    if x[0] == "lit":
+        return x[1] > 0
+    if ("lt", ("lit", 0), x) in premises:
+        return True
+    if x[0] == "mul":
+        return all(positive(t, premises) for t in x[1:])
+    if x[0] == "add":
+        return any(positive(t, premises) for t in x[1:])
+    return False
+
+
+def smaller_share(check, premises):
+    """Recognize a positive denominator summand without a solver."""
+    op, expense, base = check
+    if op != "le" or expense[0] != "div" or not positive(base, premises):
+        return False
+    _, num, denominator = expense
+    if num[0] != "mul" or denominator[0] != "add":
+        return False
+    a, b = num[1:]
+    if a == base:
+        a, b = b, a
+    c, d = denominator[1:]
+    if a == d:
+        c, d = d, c
+    return b == base and a == c and positive(d, premises)
+
+
 def proven(check, guards):
     if check in guards:
         return True
@@ -103,7 +132,7 @@ def project(spec, invariants):
     return result
 
 
-def schedule(m, slots, denied, invariants, reject, derived):
+def schedule(m, slots, denied, invariants, reject, derived, needed=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
         raise ValueError("expected at most seven Nat arguments and an optional Nat return")
@@ -176,7 +205,8 @@ def schedule(m, slots, denied, invariants, reject, derived):
             stack.pop(0)
         emit(denied if static_sensitive else reject, "JUMPI")
 
-    implicit = [t for t in dict.fromkeys(costs) if not proven(t, checks)]
+    implicit = ([t for t in dict.fromkeys(costs) if not proven(t, checks)]
+                if needed is None else needed)
     checks = list(dict.fromkeys(checks))
     answers = [] if m["output"] == "unit" else [expr(m["result"])]
     outputs = answers + list(reversed(writes.values()))
@@ -220,7 +250,7 @@ def prefix(tags, entries, mode):
     return bucket.prefix(dict(zip(tags, entries)), None, mode)
 
 
-def compile_ast(data, *, router=None, compact=True):
+def compile_ast(data, *, router=None, compact=True, smt=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
@@ -228,13 +258,22 @@ def compile_ast(data, *, router=None, compact=True):
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
     derived = project(spec, invariants) if compact else {}
     slots = {k: i for i, k in enumerate(k for k in spec["scalars"] if k not in derived)}
-    debit = any(op == "debit" and not proven(("le", x, ("scalar", name)),
-           [v for test, _, v in rules(m["body"]) if test == "require"])
-           for m in spec["methods"] for op, name, x in rules(m["body"]))
+    skip = None
+    if smt is not None:
+        from backend.auto_guards import redundant
+        skip = redundant(smt, invariants)
+    tests = []
+    for m in spec["methods"]:
+        items = list(rules(m["body"]))
+        checks = tuple(x for op, _, x in items if op == "require")
+        costs = [("le", x, ("scalar", k)) for op, k, x in items if op == "debit"]
+        tests.append([t for t in dict.fromkeys(costs) if not proven(t, checks)
+                      and not (skip(t, checks) if skip else smaller_share(t, (*invariants, *checks)))])
+    debit = any(tests)
     if router in ("compact", "fused") or (router is None and len(tags) <= 3):
         methods = spec["methods"]
         def body(k, denied, reject):
-            return schedule(methods[k], slots, denied, invariants, reject, derived)
+            return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k])
         try:
             mode = router or "fused"
             code, entries, starts = auto_compact.make(
@@ -257,7 +296,7 @@ def compile_ast(data, *, router=None, compact=True):
         # SSTORE before REVERT rolls back, and is exceptional in static frames.
         code.extend(bytes.fromhex("5b5f5f555b5f5ffd"))
     entries, starts = [], []
-    for tag, m in zip(tags, spec["methods"]):
+    for tag, m, needed in zip(tags, spec["methods"], tests):
         entries.append(len(code))
         if tag % 256 == 0:
             code.extend(bytes((0x5b, 0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x34,
@@ -268,6 +307,6 @@ def compile_ast(data, *, router=None, compact=True):
                 code.extend(bytes((0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x17)))
             code.extend(bytes((0x60, reject, 0x57)))
         starts.append(len(code))
-        code.extend(schedule(m, slots, denied, invariants, reject, derived))
+        code.extend(schedule(m, slots, denied, invariants, reject, derived, needed))
     code[:length] = prefix(tags, entries, mode)
     return Image(bytes(code), slots, mode, entries, starts, derived)
