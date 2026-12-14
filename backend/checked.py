@@ -105,9 +105,14 @@ class Iteration:
 
     def emit(self, image, *, label="checked", reject="reject"):
         """[seed, fixed..., returnPc, ...] returns [last, ...] at returnPc."""
+        image.emit(f"{label}: DEST {self.limit} SWAP1")
+        self.emit_loop(image, label=label+".loop", reject=reject)
+
+    def emit_loop(self, image, *, label, reject):
+        """With a separately verified prefix which already installed the countdown."""
         ops = checked(" ".join(map(_op, self.steps)), reject)
-        image.emit(f"{label}: DEST {self.limit} SWAP1 {label}.loop: DEST {ops}")
-        image.emit(f"{advance(self.epsilon)} @{label}.loop JUMPI SWAP{self.arity}")
+        image.emit(f"{label}: DEST {ops}")
+        image.emit(f"{advance(self.epsilon)} @{label} JUMPI SWAP{self.arity}")
         image.emit("POP " * self.arity + "SWAP1 JUMP")
 
 
@@ -402,7 +407,7 @@ def schedule(arity, graph, optimize, budget):
     return min(candidates, key=Block.score)
 
 
-def compile_loop(arity, expr, limit, *, epsilon=1, optimize=True, budget=12000):
+def compile_loop(arity, expr, limit, *, epsilon=1, order=None, optimize=True, budget=12000):
     """The first argument is the iterate, all remaining inputs stay live."""
     if type(epsilon) is not int or not 0 <= epsilon < 2**256:
         raise ValueError("expected an absolute tolerance in the word range")
@@ -413,10 +418,16 @@ def compile_loop(arity, expr, limit, *, epsilon=1, optimize=True, budget=12000):
     if type(budget) is not int or budget < 0:
         raise ValueError("expected nonnegative search budget")
 
+    if order is None:
+        order = tuple(range(arity))
+    if (not all(type(k) is int for k in order) or sorted(order) != list(range(arity))
+            or order[0] != 0):
+        raise ValueError("expected a permutation of the fixed arguments")
+
     def shift(e):
         op, x, *ys = e
         if op == "arg":
-            return ("arg", x+1 if x else 0)
+            return ("arg", order[x]+1 if x else 0)
         return e if op == "lit" else (op, shift(x), shift(ys[0]))
 
     Graph(arity, expr)  # validate the original AST before adding a counter
