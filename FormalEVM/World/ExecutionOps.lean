@@ -50,6 +50,30 @@ theorem step_address (op : opcode p = 0x30) :
   dsimp only
   rw [op] <;> rfl
 
+theorem step_timestamp (op : opcode p = 0x42) :
+    step p = advance p 2 0 ⟨p.cpu.pc+1,p.journal.ledger.state.timestamp.val :: p.cpu.stack,p.cpu.memory⟩
+      p.journal := by
+  unfold opcode at op
+  rw [step,EVM.Storage.step,EVM.step]
+  dsimp only
+  rw [op]
+  change extra p = _
+  rw [extra]
+  dsimp only
+  rw [op] <;> rfl
+
+theorem step_selfbalance (op : opcode p = 0x47) :
+    step p = advance p 5 0 ⟨p.cpu.pc+1,p.journal.ledger.balance p.env.owner :: p.cpu.stack,p.cpu.memory⟩
+      p.journal := by
+  unfold opcode at op
+  rw [step,EVM.Storage.step,EVM.step]
+  dsimp only
+  rw [op]
+  change extra p = _
+  rw [extra]
+  dsimp only
+  rw [op] <;> rfl
+
 theorem step_gas (op : opcode p = 0x5a) :
     step p = advance p 2 0 ⟨p.cpu.pc+1,(p.env.gas - 2) :: p.cpu.stack,p.cpu.memory⟩
       p.journal := by

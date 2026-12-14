@@ -23,6 +23,14 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
     "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
     "Flash.Anvil.scenario", "Flash.Anvil.Replay.final", "Flash.Anvil.history", "Flash.Anvil.future",
+    "World.Execution.step_timestamp", "World.Execution.step_selfbalance",
+    "DSL.Exchange.setup_iff", "DSL.Exchange.no_second_setup", "DSL.Exchange.installed_ledger",
+    "DSL.Exchange.transfer_iff", "DSL.Exchange.transferFrom_iff", "DSL.Exchange.approve_iff",
+    "DSL.Exchange.view_iff", "DSL.Exchange.view_live_iff",
+    "DSL.Exchange.valid", "DSL.Exchange.includes", "DSL.Exchange.lpIncludes", "DSL.Exchange.translated",
+    "LP.lifetime", "LP.history", "LP.runtime", "LP.creation", "LP.deploy", "LP.admits_iff", "DSL.LP.translated",
+    "DSL.LP.view_output", "DSL.Contract.admits_included", "DSL.LP.Valid.mint", "DSL.LP.Valid.burn",
+    "Proof.Inventory.Constant.compact",
     "LP.complete", "LP.decode", "LP.malformed", "LP.unique",
     "Proof.Inventory.Derived.compact", "LP.Represents.move", "LP.Represents.approve", "LP.creditFits",
     "Proof.Inventory.sized", "Proof.Inventory.Complement.compact", "Proof.Inventory.Split.classify",
@@ -234,6 +242,9 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
+    for ns, source in (("LP","LiquidityToken"), ("Exchange","Exchange")):
+        data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
+        lines.append(f"set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
     for op, (selector, init_cost, yes, no) in OPS.items():
         key = op.lower()
         init = literal(WORK / f"{key}.creation.hex")
@@ -241,6 +252,8 @@ def audit(tmp):
         lines.append(f'example : Proof.Binary Examples.{op} "{key}" 0x{selector} {init} {rt} '
                      f'{init_cost} {yes} {no} Certificates.{op}.method := Certificates.{op}.certified')
     for name, kind in [("code","runtime"), ("init","creation")]:
+        exchange = literal(ROOT / f"backend/lp.{kind}.hex")
+        lines.append(f"example : LP.{name} = {exchange} := by decide +kernel")
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
         flash = literal(ROOT / f"backend/flash.{kind}.hex")

@@ -13,7 +13,9 @@ from history import ROOT, EXP, UNI, CURVE, OUT, PROFILES, binary, read, sha, tab
 
 ERC20 = EXP / "erc20"
 PROJECTION = "uniswap_lp"
-PAIRS = {"erc20": ("Token",), **PROFILES, PROJECTION: ("Token",)}
+PAIRS = {"erc20": ("Token",), **PROFILES,
+         "uniswap": (*PROFILES["uniswap"], "LP", "ExchangeSpec"),
+         PROJECTION: ("Token", "LP", "ExchangeSpec")}
 # Analogy only. The historical event labels do not indicate ABI compatibility.
 LOGS = {
     "uniswap": {"TokenPurchase": "Swap", "EthPurchase": "Swap",
@@ -251,7 +253,8 @@ def render(historical, current):
                               "reference" if a else "profile" if b else "-")
             summary.append((ref, profile, *totals))
             for e in sorted(left - entries, key=lambda x: (x.kind, x.signature)):
-                options = candidates(ref, profile, e, right, labels.get((ref, e), ()))
+                terms = labels.get((ref, e), ()) if profile in PROFILES.get(ref, ()) else ()
+                options = candidates(ref, profile, e, right, terms)
                 for label, o in options.items():
                     gaps.append((ref, profile, e.kind, e.signature, e.wire, label,
                                  o.wire if o else "-", e.diff(o) if o else "internal"))
