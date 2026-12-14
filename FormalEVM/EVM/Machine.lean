@@ -64,6 +64,9 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   | 0x03, x::y::s => go 3 ((x+modulus-y)%modulus::s)
   | 0x04, x::y::s => go 5 (x/y::s)
   | 0x06, x::y::s => go 5 ((if y = 0 then 0 else x%y)::s)
+  -- MULMOD takes the remainder of the untruncated product (Yellow Paper, App. H).
+  | 0x09, x::y::m::s => go 8 ((if m = 0 then 0 else (x*y)%m)::s)
+  | 0x09, _ => .exception
   | 0x10, x::y::s => go 3 (flag (x < y)::s)
   | 0x11, x::y::s => go 3 (flag (x > y)::s)
   | 0x14, x::y::s => go 3 (flag (x = y)::s)
