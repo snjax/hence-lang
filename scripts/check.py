@@ -35,6 +35,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Account.Package.proofs", "Proof.Account.Audit.sum", "Proof.Account.Audit.error",
     "Proof.Account.Timeline.outputs", "Proof.Account.Audit.meanOutputs", "Proof.Account.certify",
     "Proof.Account.Deferred.certify", "Proof.Account.Package.exits", "Proof.Account.dispatch",
+    "DSL.Account.Shape.writable", "DSL.Account.Shape.read_iff", "DSL.Account.Shape.transferWrite",
+    "DSL.Account.Committed.transport", "DSL.Account.Committed.append",
+    "Proof.Account.Migration.intact", "Proof.Account.Migration.linked", "Proof.Account.Migration.reached",
+    "Proof.Account.Migration.replay", "Proof.Account.Migration.resume", "Proof.Account.Audit.migrate",
+    "Proof.Account.Package.upgrade", "Proof.Account.Package.sameHistories", "Proof.Account.Package.sameReturn",
     "Proof.Account.Linked.replay", "Proof.Account.Package.reachable",
     "Proof.Account.run", "Proof.Account.Deferred.run",
     "Proof.Cell.plainPrecise", "Proof.Cell.bounded", "Proof.Cell.Package.exits",
@@ -370,6 +375,7 @@ def cell_suite():
     check_cells.suite()
     run(sys.executable, "bench/report_cell.py", "--offline")
     run(sys.executable, "bench/deferred.py", "--offline")
+    run(sys.executable, "bench/accounts.py", "--offline", "--require-win")
 
 
 def formula_suite(tmp):
