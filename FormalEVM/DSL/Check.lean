@@ -99,6 +99,9 @@ private def validate (s : Scope) (guarded : Bool) : Clause → Bool
       | .assign e => e.typeOf s == some ty
       | .debit e | .credit e => ty == .uint && e.typeOf s == some .uint
       | .unknown => ty == .uint
+      | .constrain caps p => ty == .uint && caps.all (fun x => x.typeOf s == some .uint) &&
+          p.typeOf {contract := s.contract, inputs := List.replicate (caps.length+1) .uint,
+                    environment := false, mutability := .pure} == some .bool
   | .emit n => s.mutability == .nonpayable && argsMatch s n.args n.inputs &&
     s.contract.events.any (fun e => e.name == n.name && e.inputs == n.inputs)
   | .call i =>

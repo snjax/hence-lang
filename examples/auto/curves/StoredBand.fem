@@ -1,0 +1,30 @@
+contract StoredBand {
+  state x, y, k, width: Nat
+  const cap = 2^112 - 1
+  constructor() { x = 1000000 y = 5000000 k = 5000000000000 width = 1000000 }
+  invariant 0 < x
+  invariant 0 < y
+  invariant x <= cap
+  invariant y <= cap
+  invariant k <= x * y
+  invariant x * y < k + width
+
+  external sellX(amount: Nat) {
+    require amount <= cap - x
+    k = x * y
+    width = x + amount
+    x += amount
+    y = ?
+  }
+
+  external sellY(amount: Nat) {
+    require amount <= cap - y
+    k = x * y
+    width = y + amount
+    y += amount
+    x = ?
+  }
+
+  external view reserveX() = x
+  external view reserveY() = y
+}

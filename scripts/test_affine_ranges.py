@@ -108,6 +108,7 @@ def measure(name, raw, parsed, image, init, cases=scenarios):
         assert trace["output"] == ("0x" if result is None else f"0x{result:064x}")
         assert trace["state"]["fields"] == {k: fields[k] for k in image.slots}
     print(name, image.slots, gas, flush=True)
+    return gas
 
 
 def corrupt(image):

@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Remote.Sequence.Domain
+import FormalEVM.IR.Auto.Remote.Sequence.Schedule
 import FormalEVM.IR.Auto.Remote.Linear
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
@@ -137,7 +138,7 @@ macro "sequence_read" "[" rules:ident,* "]" : tactic => `(tactic|
 with fresh arbitrary successful words, even across interleaved scalar reads. -/
 macro "sequence_align" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat' first
-   | (refine paired ?_ ?_ ?_)
+   | ((try schedule_edge); refine paired ?_ ?_ ?_)
    | (intro z h; unfold modulus at h)
    | sequence_read [$[$rules:ident],*]
    all_goals try simp [*,reducedWord,reducedDifference,-Nat.reducePow,DSL.Checked.Bin.eval,

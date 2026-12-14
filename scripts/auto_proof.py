@@ -732,6 +732,8 @@ def discharge(j, kind, indent, hints, slots, factors):
         yield indent + f"unfold m{j}"
         yield indent + "rw [" + ", ".join(f"← coefficient_eq {n}" for n in factors) + "]"
     wire = "wireArgs, logOne, " if hints.events else ("wireArgs, " if hints.errors else "")
+    if hints.constrained:
+        wire += "List.mapM_cons, List.mapM_nil, "
     yield indent + f"""simp [-Nat.add_eq_zero_iff, {wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
@@ -756,6 +758,19 @@ def discharge(j, kind, indent, hints, slots, factors):
         # loses their exact relationship to the source and forces expensive
         # definitional equality checks on unrelated terms with large literals.
         floors = hints.linear_division()
+
+        def solve():
+            if not floors and (hints.quotients or hints.products):
+                yield indent + "  | omega"
+                yield indent + "  |"
+                for line in hints.polynomial(slots):
+                    yield indent + "    " + line
+                # A failed polynomial proof restores the original expression.
+                # No need to send it to the solver both before and after the attempt.
+                yield indent + "  | " + (hints.tactics.solver or "omega")
+            else:
+                yield indent + "  | " + hints.tactics.arithmetic
+
         normalize = "all_goals try simp only [Nat.add_comm]"
         if floors:
             yield indent + normalize
@@ -771,20 +786,20 @@ def discharge(j, kind, indent, hints, slots, factors):
         # A positive guard can expose a delayed underfunded equation in
         # Frame.close only after ltYes/ltNo discharged the previous guard.
         yield indent + "  | (simp [equation, Update.target]; done)"
-        if not floors and (hints.quotients or hints.products):
-            yield indent + "  | omega"
-            yield indent + "  |"
-            for line in hints.polynomial(slots):
-                yield indent + "    " + line
-            # A failed polynomial proof restores the original expression.
-            # No need to send it to the solver both before and after the attempt.
-            yield indent + "  | " + (hints.tactics.solver or "omega")
-        else:
-            yield indent + "  | " + hints.tactics.arithmetic
-        yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
+        yield from solve()
+        pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if hints.constrained else ""
+        yield indent + f"all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"
         if floors:
             yield indent + normalize
-        yield indent + "all_goals " + hints.tactics.arithmetic
+        # Constraints become arithmetic goals only after namedEquations
+        # projects the final value of each field, including inferred fields.
+        if hints.constrained:
+            yield indent + "all_goals repeat' apply And.intro"
+            yield indent + "all_goals"
+            yield indent + "  first"
+            yield from solve()
+        else:
+            yield indent + "all_goals " + hints.tactics.arithmetic
 
 
 def generate(raw, data, image, init=None, *, trust=None):

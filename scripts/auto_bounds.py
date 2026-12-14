@@ -3,6 +3,13 @@ from auto_ast import expr, rules
 
 MAX = 2**256 - 1
 
+# Before generalization a read is a compound Lean expression. Associate
+# products to the right so ordered rewriting exposes n * (read * read)
+# as a linear multiple of the same monomial on both sides. The later
+# polynomial() pass instead orders fresh local atoms before numerals.
+PRODUCTS = ("Nat.mul_add, Nat.add_mul, Nat.mul_one, Nat.one_mul, "
+            "Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc")
+
 
 def wide_coefficient(n):
     """Keep single-byte literals on the existing reduction path."""
@@ -61,6 +68,7 @@ class Hints:
     def __init__(self, contract, method, slots, argument):
         self.env = limits(contract, method)
         self.inferred = any(op == "unknown" for op, _, _ in rules(method["body"]))
+        self.constrained = any(op == "constrain" for op, _, _ in rules(method["body"]))
         self.terms = {f"(s.current {i})": ("scalar", k) for k, i in slots.items()}
         for n in range(len(method["inputs"])):
             self.terms[argument(n)] = ("arg", n)
@@ -155,7 +163,7 @@ class Hints:
                 continue
             yield (f"try have rounded{pc}_{i} : {out} < {bound} + 1 := by "
                    "apply Nat.div_lt_of_lt_mul; "
-                   "simp only [Nat.mul_add, Nat.add_mul, Nat.mul_one, Nat.one_mul, Nat.mul_comm]; omega")
+                   f"simp only [{PRODUCTS}]; omega")
 
     def polynomial(self, slots):
         """Recover constraints lost by treating all products as independent.

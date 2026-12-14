@@ -156,6 +156,9 @@ structure Notice where
 inductive Change where
   | assign (value : Expr)
   | unknown
+  /-- A predicate on the final value of this unknown. Argument zero
+      denotes the result and the remaining arguments are entry snapshots. -/
+  | constrain (captures : List Expr) (predicate : Expr)
   | credit (value : Expr)
   | debit (value : Expr)
   deriving Repr, DecidableEq

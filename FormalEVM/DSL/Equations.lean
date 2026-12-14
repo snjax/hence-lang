@@ -5,17 +5,19 @@ namespace FormalEVM.DSL
 inductive Update where
   | assign (key : Key) (value : Nat)
   | unknown (key : Key)
+  | constrain (key : Key) (args : List Nat) (predicate : Expr)
   | credit (key : Key) (value : Nat)
   | debit (key : Key) (value : Nat)
   deriving Repr, DecidableEq
 
 def Update.target : Update → Key
-  | .assign k _ | .credit k _ | .debit k _ | .unknown k => k
+  | .assign k _ | .credit k _ | .debit k _ | .unknown k | .constrain k .. => k
 
 structure Equation where
   bases : List (Option Nat) := []
   plus : Nat := 0
   minus : Nat := 0
+  constraints : List (List Nat × Expr) := []
   deriving Repr, DecidableEq
 
 /-- Keys have already been evaluated. Aliases therefore share one equation. -/
@@ -27,16 +29,21 @@ def equation (k : Key) : List Update → Equation
     match u with
     | .assign _ v => {tail with bases := some v :: tail.bases}
     | .unknown _ => {tail with bases := none :: tail.bases}
+    | .constrain _ args p => {tail with constraints := (args,p) :: tail.constraints}
     | .credit _ v => {tail with plus := tail.plus + v}
     | .debit _ v => {tail with minus := tail.minus + v}
 
 def Equation.holds (eq : Equation) (start finish : Nat) : Prop :=
   let fits := fun v => eq.minus ≤ v ∧ finish + eq.minus = v + eq.plus
-  match eq.bases with
-  | [] => fits start
-  | [some v] => fits v
-  | [none] => ∃ v : Nat, fits v
-  | _ => False
+  -- Constraints are obligations on the complete simultaneous result.
+  -- A false or undefined predicate gives no permission to revert.
+  match eq.bases, eq.constraints with
+  | [], [] => fits start
+  | [some v], [] => fits v
+  | [none], [] => ∃ v : Nat, fits v
+  | [none], cs => (∃ v : Nat, fits v) ∧
+      ∀ c ∈ cs, c.2.eval {args := finish :: c.1} = some 1
+  | _, _ => False
 
 def Equations (writes : List Update) (a b : State) : Prop :=
   ∀ k, (equation k writes).holds (a k) (b k)
@@ -53,6 +60,7 @@ def underfunded (a : State) (writes : List Update) : Bool :=
 /-- A conflict or a free variable is not an extra reason to revert.
     The caller must prove feasibility and resolve unknowns via invariants. -/
 def Equation.known (eq : Equation) (start : Nat) : Option Nat := do
+  if !eq.constraints.isEmpty then none else
   let v ← match eq.bases with
     | [] => some start
     | [some n] => some n
@@ -75,16 +83,23 @@ theorem Equations.frame (eq : Equations writes a b) (h : ∀ u ∈ writes, u.tar
 
 theorem Equation.known_iff {e : Equation} {x y : Nat} (h : none ∉ e.bases) :
     e.known x = some y ↔ e.holds x y := by
-  rcases e with ⟨bases,plus,minus⟩
-  cases bases with
-  | nil => simp [known,holds]; omega
-  | cons head tail =>
-    cases tail with
-    | cons => simp [known,holds]
-    | nil =>
-      cases head with
-      | none => simp at h
-      | some v => simp [known,holds]; omega
+  rcases e with ⟨bases,plus,minus,cs⟩
+  cases cs with
+  | cons x xs =>
+    cases bases with
+    | nil => simp [known,holds]
+    | cons hd tl =>
+      cases hd <;> cases tl <;> simp_all [known,holds]
+  | nil =>
+    cases bases with
+    | nil => simp [known,holds]; omega
+    | cons head tail =>
+      cases tail with
+      | cons => simp [known,holds]
+      | nil =>
+        cases head with
+        | none => simp at h
+        | some v => simp [known,holds]; omega
 
 theorem no_unknown (h : Update.unknown k ∉ writes) : none ∉ (equation k writes).bases := by
   induction writes with

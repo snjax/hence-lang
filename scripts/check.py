@@ -38,7 +38,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
-    "ThreePool.changeNames", "ThreePool.changePaths",
+    "ThreePool.changeNames", "ThreePool.changePaths", "ThreePool.imbalancePaths", "ThreePool.unbalanced",
     "ThreePool.tradeNames", "ThreePool.swapped",
     "ThreePool.tradeChecked", "ThreePool.tradeFormula", "ThreePool.tradePaths", "ThreePool.tradeOfMachine",
     "ThreePool.singleNames", "ThreePool.singleViewed", "ThreePool.singleWriteNames", "ThreePool.singleRemoved",
@@ -255,6 +255,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryABI.Branch.key_eq", "Proof.LibraryABI.Branch.firstBill",
     "Proof.LibraryABI.Branch.miss", "Proof.LibraryABI.Branch.checkedBill", "Proof.LibraryABI.Branch.add",
     "DSL.Forward.admits", "EVM.writeRead", "Proof.calldata_words",
+    "Proof.ViewRouter.certify", "Proof.ViewRouter.Delivery.dispatch",
+    "Proof.ViewRouter.Delivery.method", "Proof.ViewRouter.Delivery.conditional",
     "Proof.OracleClient.checked", "Proof.OracleClient.certify", "Proof.OracleClient.unique",
     "Proof.OracleClient.dispatchFor", "Proof.OracleClient.promise", "Proof.OracleClient.exit",
     "Proof.OracleClient.Refines.isolated", "Proof.OracleClient.Refines.returned",
@@ -422,7 +424,7 @@ def audit(tmp):
                          ("sequenceSet", "sequences"), ("virtualSet", "virtual"),
                          ("removeSet", "removal"), ("estimateSet", "estimated"),
                          ("tradeSet", "swapped"), ("singleSet", "singleViewed"),
-                         ("singleWriteSet", "singleRemoved")):
+                         ("singleWriteSet", "singleRemoved"), ("imbalanceSet", "unbalanced")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
@@ -738,6 +740,7 @@ def checks(args):
             run(sys.executable, "bench/quota.py", "--offline")
             run(sys.executable, "bench/flash_compare.py", "--offline")
             run(sys.executable, "bench/token_proxy_compare.py", "--offline")
+            run(sys.executable, "bench/auto_affine.py", "--offline")
             mutation(tmp)
             if bundle:
                 market = WORK / "Market"
@@ -769,6 +772,12 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_auto.py", "--full")
                 run(sys.executable, "-B", "scripts/test_auto_routing.py")
                 run(sys.executable, "-B", "scripts/test_auto_denials.py")
+                run(sys.executable, "-B", "scripts/test_affine_ranges.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_curves.py", "--linked", "--history")
+                run(sys.executable, "-B", "scripts/test_auto_local.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
+                run(sys.executable, "-B", "scripts/test_library_forward.py", "--linear")
 
 
 if __name__ == "__main__":

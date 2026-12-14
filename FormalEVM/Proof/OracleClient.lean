@@ -51,7 +51,7 @@ private theorem accept (m : Bytes) (i : EVM.Input) :
   refine EVM.Path.first (g := 3) (b := ⟨70,[32],m⟩) (push1 rfl rfl) (by simp) ?_
   exact EVM.Path.first (g := 2) rfl (by simp) (.refl _)
 
-private theorem returned (m data : Bytes) (size : 32 ≤ data.length) :
+theorem returned (m data : Bytes) (size : 32 ≤ data.length) :
     EVM.expand (EVM.put m 0 (data.take 32)) 0 32 = 0 ∧
     EVM.slice (EVM.put m 0 (data.take 32)) 0 32 = data.take 32 := by
   have width : (data.take 32).length = 32 := by rw [List.length_take,Nat.min_eq_left size]

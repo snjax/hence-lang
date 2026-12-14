@@ -54,7 +54,7 @@ theorem bufferSize (small : n ≤ 7) : (widths n).buffer.toNat = max 32 (4+32*n)
   simp only [widths,UInt8.toNat_ofNat']
   omega
 
-private theorem mem (d : Bytes) (k : Nat) (len : k ≤ d.length) :
+theorem mem (d : Bytes) (k : Nat) (len : k ≤ d.length) :
     let m := EVM.put [] 0 (EVM.slice d 0 (max 32 k))
     m.take k = d.take k ∧ 32 ≤ m.length := by
   let bs := EVM.slice d 0 (max 32 k)

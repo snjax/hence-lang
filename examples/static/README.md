@@ -92,6 +92,59 @@ installed at `--at`. These commands do not query chain state.
 Run `python3 scripts/test_static_package.py` to compare two verified builds
 of one source and check rejection of substitutions and incompatible policies.
 
+## Several methods with independent assumptions
+
+One client can forward calls of different widths to the same peer.
+Choose the strength of the result claim for each method.
+
+```text
+contract Quotes {
+  external view latest() via Market
+  external view gross(amount: Nat, fee: Nat) via Market
+    assume result = amount + fee
+  external view net(amount: Nat, fee: Nat) via Market
+}
+```
+
+```sh
+at=0x5fbdb2315678afecb367f032d93f642f64180aa3
+client=examples/static/Quotes.fem
+python3 scripts/fem.py explain "$client"
+python3 scripts/fem.py build "$client" .work/Quotes --at "$at"
+python3 scripts/fem.py verify "$client" .work/Quotes --at "$at"
+cat .work/Quotes/assumptions.json
+```
+
+`assumptions.json` identifies the address, peer, signatures by selector,
+parameter names and every explicit premise. Verification reconstructs it
+from the approved source, checks the literal bytecode and creation price,
+and replays the proof with the Lean kernel and `leanchecker`. The multi-view
+profile supports distinct method names and selectors, zero through seven
+`Nat` arguments per method and a single returned word. Methods of the same
+arity share a block. An `assume` clause can change the theorem and report
+without changing either bytecode image. Certified methods use the separate
+library profile below. Mixing the profiles in one client is unsupported.
+
+The unconditional theorem `Proof.ViewRouter.Delivery.calls` describes each
+eligible request under the repository's `World.Execution` semantics, given
+the client runtime at an ordinary address. Its `Refines` result gives the
+exact dispatch and child execution costs, response checks and isolation.
+`Delivery.closed` covers locally invalid requests. Unsupported child
+executions propagate as `none`. No claim is made about the availability
+of the peer or the accuracy of its replies.
+
+For `gross`, the additional `Delivery.conditional` theorem needs an explicit
+`StaticForward.Assumes` hypothesis about the actual child reply. If the
+peer returns a full word containing 68 for inputs 1 and 2, the client
+returns 68 even though the declared sum is 3. This case is part of the
+Anvil checks. Neither `latest` nor `net` receives a result equation.
+
+```sh
+python3 scripts/test_view_router.py
+# Optional deployment, gas, reply, all-width and bytecode regressions
+python3 scripts/test_view_router.py --anvil --wide --controls
+```
+
 ## Several views of the same certified library
 
 List the methods the client should expose. Public order can differ from the
@@ -131,7 +184,11 @@ strict library build, including every public and inlined method, even
 methods hidden by the client. The verifier rebuilds the selected library
 layout and proof from the approved source and compares the bytes,
 prices, selectors, inlined fragments, certificates and ABIs. Use the
-same compiler revision for this replay. Arbitrary third-party library
+same compiler revision for this replay. One earlier certificate format
+for linear dispatch is also supported. The linker and `library.py --check`
+regenerate the old certificate and compare it byte for byte, then replay
+the current proof for the same source and executable files. Neither
+command executes proof text supplied by the peer. Arbitrary third-party library
 builds and extra trust policies are outside this profile. Without
 `--peer-package`, the verifier binds the embedded peer to `--peer` using
 the layout recorded in `meter.json`.
@@ -157,6 +214,9 @@ negative controls. After `python3 bench/toolchain.py`, add `--anvil` to
 check both deployments and the nested call traces. This covers warm and
 cold gas costs, one gas below the successful budget, both
 hidden selectors and one peer arithmetic rejection.
+Add `--linear` to also compile a three-method library, check every method
+in a different order, replay the previous certificate format and reject
+an altered version.
 
 ## Cancun conformance run
 

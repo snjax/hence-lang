@@ -1,0 +1,25 @@
+contract FeeBand {
+  state x, y: Nat
+  const scale = 1000
+  const fee = 3
+  const net = scale - fee
+  const cap = 2^112 - 1
+  constructor() { x = 1000000 y = 5000000 }
+  invariant 0 < x
+  invariant 0 < y
+  invariant x <= cap
+  invariant y <= cap
+
+  transition sell(a: storage Nat, b: storage Nat, amount: Nat) {
+    require amount <= cap - a
+    let k = a * b * scale
+    let width = a * scale + amount * net
+    a += amount
+    b = ? { k <= width * b && width * b < k + width }
+  }
+
+  external sellX(amount: Nat) { sell(x, y, amount) }
+  external sellY(amount: Nat) { sell(y, x, amount) }
+  external view reserveX() = x
+  external view reserveY() = y
+}

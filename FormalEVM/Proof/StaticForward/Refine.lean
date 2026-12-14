@@ -10,11 +10,11 @@ variable {j : State} {s : Spec} {a : Address} {f : Frame} {out : Outcome} {data 
 
 /-- Unconditional client certificate. It quantifies over unknown, unsupported
     and adversarial callees and does not demand an existence premise. -/
-structure Refines (s : Spec) (a : Address) (j : State) (f : Frame) : Prop where
+structure Refines (s : Spec) (a : Address) (j : State) (f : Frame) (actual : Frame := f) : Prop where
   decoded : Surface.Single (s.contract a.val) (Pure.input f) ↔
     allowed (widths s.arity) (selector s) (Pure.input f)
-  cost : run j f = result s.arity (selector s) a j f (body s.arity a j f)
-  unsupported : run j f = none ↔ Requested s.arity (selector s) a j f ∧ body s.arity a j f = none
+  cost : run j actual = result s.arity (selector s) a j f (body s.arity a j f)
+  unsupported : run j actual = none ↔ Requested s.arity (selector s) a j f ∧ body s.arity a j f = none
   request : Requested s.arity (selector s) a j f →
     let t := remote s.arity a j f
     Wire.frame Wire.ethereum (s.imported a.val) (ctx s f) f t.child.gas = some t.child
@@ -23,7 +23,7 @@ structure Refines (s : Spec) (a : Address) (j : State) (f : Frame) : Prop where
       let r := decode b.exit
       let d := s.outcome a.val (ctx s f).args r
       let reply := afterChild s.arity a j f b
-      run j f = some reply ∧ b.gasLeft ≤ (remote s.arity a j f).child.gas ∧
+      run j actual = some reply ∧ b.gasLeft ≤ (remote s.arity a j f).child.gas ∧
       b.pending.ledger = j.ledger ∧ (∀ o ∈ b.observed, o.frame.readOnly = true) ∧
       (s.contract a.val).admits s.method (ctx s f) [r] d DSL.empty ∧
       (reply.exit = .exception ∨ reply.exit = encode d.result)
@@ -31,14 +31,13 @@ structure Refines (s : Spec) (a : Address) (j : State) (f : Frame) : Prop where
     let p := probe (widths s.arity) j f a
     setup (widths s.arity) ≤ f.gas → StaticRead.fee p a ≤ p.env.gas → 1024 < j.depth+1 →
     let r := decode .refused
-    run j f = some (refuse j (p.env.gas - StaticRead.fee p a) 29 []) ∧
+    run j actual = some (refuse j (p.env.gas - StaticRead.fee p a) 29 []) ∧
     (s.contract a.val).admits s.method (ctx s f) [r] (s.outcome a.val (ctx s f).args r) DSL.empty
 
-theorem checked (small : s.arity ≤ 7) (valid : (s.contract a.val).valid = true)
-    (native : Calls.precompile f.codeAt = false)
-    (loaded : j.ledger.code f.codeAt = code s.arity (selector s) a) :
-    Refines s a j f := by
-  have eq := exactRun (sig := selector s) small (EVM.methodID_lt s.signature.canonical) native loaded
+/-- A shared dispatcher may debit additional gas before entering the single-view logic. -/
+theorem of_cost {actual : Frame} (small : s.arity ≤ 7) (valid : (s.contract a.val).valid = true)
+    (eq : run j actual = result s.arity (selector s) a j f (body s.arity a j f)) :
+    Refines s a j f actual := by
   refine ⟨unique small _,eq,by rw [eq]; exact unsupported,fun h => dispatch small h.1,?_,?_⟩
   · rintro ⟨hit,setupPaid,accessPaid,depth⟩ b ran
     have ⟨same,nested⟩ := readOnly ran rfl
@@ -56,6 +55,13 @@ theorem checked (small : s.arity ≤ 7) (valid : (s.contract a.val).valid = true
     dsimp only
     rw [ite_eq_right (not_or.mpr ⟨Nat.not_lt.mpr setupPaid,Nat.not_lt.mpr accessPaid⟩),
       ite_eq_left depth]
+
+theorem checked (small : s.arity ≤ 7) (valid : (s.contract a.val).valid = true)
+    (native : Calls.precompile f.codeAt = false)
+    (loaded : j.ledger.code f.codeAt = code s.arity (selector s) a) :
+    Refines s a j f := by
+  have eq := exactRun (sig := selector s) small (EVM.methodID_lt s.signature.canonical) native loaded
+  exact of_cost small valid eq
 
 theorem Refines.refused (h : Refines s a j f) (bad : ¬ Surface.Single (s.contract a.val) (Pure.input f)) :
     Surface.Refused j f := by
@@ -86,8 +92,9 @@ private theorem children (b : Outcome) (same : b.pending.ledger = j.ledger)
   · unfold refuse
     split <;> simp [Safe,static] <;> exact nested
 
+variable {actual : Frame}
 /-- Includes all nested calls and rollbacks, even if the top-level frame is mutable. -/
-theorem Refines.isolated (h : Refines s a j f) (ran : run j f = some out) :
+theorem Refines.isolated (h : Refines s a j f actual) (ran : run j actual = some out) :
     out.pending.ledger = j.ledger ∧ ∀ o ∈ out.observed, o.frame.readOnly = true := by
   rw [h.cost,result] at ran
   split at ran
@@ -106,7 +113,7 @@ private theorem failed (j : State) (g k : Nat) (seen : List Observation) :
   unfold refuse
   split <;> intro impossible <;> contradiction
 
-theorem Refines.called (h : Refines s a j f) (ran : run j f = some out)
+theorem Refines.called (h : Refines s a j f actual) (ran : run j actual = some out)
     (success : out.exit = .returned data) :
     Requested s.arity (selector s) a j f ∧
       ∃ b, body s.arity a j f = some b ∧ out = afterChild s.arity a j f b := by
@@ -126,7 +133,7 @@ theorem Refines.called (h : Refines s a j f) (ran : run j f = some out)
   · cases ran; exact (failed _ _ _ _ success).elim
 
 /-- A successful response is always one locally validated ABI word from a real child. -/
-theorem Refines.returned (h : Refines s a j f) (ran : run j f = some out)
+theorem Refines.returned (h : Refines s a j f actual) (ran : run j actual = some out)
     (success : out.exit = .returned data) :
     Requested s.arity (selector s) a j f ∧
       ∃ b n, body s.arity a j f = some b ∧ decode b.exit = .returned n ∧
@@ -150,8 +157,8 @@ def Assumes (s : Spec) (a : Address) (e : DSL.Expr) (j : State) (f : Frame) : Pr
   Requested s.arity (selector s) a j f → ∀ b n, body s.arity a j f = some b →
     decode b.exit = .returned n → e.eval (ctx s f) = some n
 
-theorem Refines.conditional (h : Refines s a j f) {e : DSL.Expr} (_declared : s.mode = .assumed e)
-    (trust : Assumes s a e j f) (ran : run j f = some out) (success : out.exit = .returned data) :
+theorem Refines.conditional (h : Refines s a j f actual) {e : DSL.Expr} (_declared : s.mode = .assumed e)
+    (trust : Assumes s a e j f) (ran : run j actual = some out) (success : out.exit = .returned data) :
     ∃ n, e.eval (ctx s f) = some n ∧ n < 2^256 ∧ data = EVM.write 32 n := by
   obtain ⟨sent,b,n,child,val,small,pack⟩ := h.returned ran success
   exact ⟨n,trust sent b n child val,small,pack⟩

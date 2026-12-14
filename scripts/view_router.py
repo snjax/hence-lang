@@ -1,0 +1,135 @@
+"""Generate and replay a read-only router with independent per-method promises."""
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import checked
+import prove
+import static_forward
+import verify
+
+MODULE = "FormalEVM.Proof.ViewRouter.Package"
+REPORT = "FormalEVM.Proof.ViewRouter.Report"
+
+
+def show(rows):
+    for r in rows:
+        claim = r["assume"]
+        evidence = f"unproved, on valid reply assume {claim}" if claim else "ABI only, result unrestricted"
+        print(f"  0x{r['selector']:08x}  {r['method']}({', '.join(r['arguments'])})  {evidence}", flush=True)
+
+
+def router(address, rows):
+    """Only the selector whitelist depends on the number of methods. Every
+    method of the same width shares its gate, call and response validation."""
+    widths = list(dict.fromkeys(len(row["arguments"]) for row in rows))
+    bad = 5 + 11 * len(rows)
+    if bad + 4 + 64 * len(widths) > 24576:
+        raise ValueError("forwarding router exceeds the runtime size limit")
+    if len(set(row["selector"] for row in rows)) != len(rows):
+        raise ValueError("duplicate ABI selector")
+    code = bytearray.fromhex("5f3560e01c")
+    for row in rows:
+        pos = bad + 4 + 64 * widths.index(len(row["arguments"]))
+        code.extend([0x80, 0x63, *row["selector"].to_bytes(4, "big"), 0x14,
+                     0x61, *pos.to_bytes(2, "big"), 0x57])
+    code.extend(bytes.fromhex("5b5f5ffd"))
+    for n in widths:
+        wire = 4 + 32 * n
+        good = len(code) + 59
+        code.extend([0x5b, 0x60, wire, 0x36, 0x10, 0x34, 0x17, 0x61, *bad.to_bytes(2, "big"), 0x57,
+                     0x50, 0x60, max(32, wire), 0x5f, 0x5f, 0x37, 0x60, 32, 0x5f, 0x60, wire,
+                     0x5f, 0x73, *bytes.fromhex(address[2:]), 0x5a, 0xfa,
+                     0x3d, 0x60, 31, 0x10, 0x16, 0x61, *good.to_bytes(2, "big"), 0x57,
+                     0x5b, 0x5f, 0x5f, 0xfd, 0x5b, 0x60, 32, 0x5f, 0xf3])
+    return bytes(code)
+
+
+def documents(raw, address, init, rt, base, total):
+    cert = f"""import {MODULE}
+
+namespace FormalEVM.StaticViews
+open EVM Proof DSL.ViewRouter
+{checked.SETTINGS}
+def source : List Nat := {list(raw)}
+def dest : World.Address := ⟨{address},by decide +kernel⟩
+def init : Bytes := {list(init)}
+def rt : Bytes := {list(rt)}
+
+{checked.loader(len(rt))}
+
+theorem valid : ((description source).contract dest.val).valid = true := by decide +kernel
+
+theorem certified : Proof.ViewRouter.Delivery source dest init rt {base} {total} :=
+  Proof.ViewRouter.certify (by decide +kernel) valid
+    (Deployment.ofBoot (Proof.initSpec valid rfl rfl rfl) creation (by decide +kernel))
+    (by decide +kernel) (by decide +kernel)
+
+end FormalEVM.StaticViews
+"""
+    expected = f"""import {MODULE}
+import {REPORT}
+namespace FormalEVM.Request
+{checked.SETTINGS}
+def raw : List Nat := {list(raw)}
+def Delivery : Prop :=
+  Proof.ViewRouter.Delivery raw ⟨{address},by decide +kernel⟩ {list(init)} {list(rt)} {base} {total}
+
+#eval IO.println ("ABI " ++ (Lean.Json.arr #[
+  DSL.abiJson ((DSL.ViewRouter.description raw).contract {address}).abi,
+  DSL.ViewRouter.report (DSL.ViewRouter.description raw),
+  Lean.toJson (DSL.ViewRouter.description raw).target]).compress)
+end FormalEVM.Request
+"""
+    binding = f"""import Expected
+import Certificate
+namespace FormalEVM.Request
+{checked.SETTINGS}
+theorem delivered : Delivery := StaticViews.certified
+#print axioms delivered
+end FormalEVM.Request
+"""
+    return cert, expected, binding
+
+
+def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False):
+    if peer is not None or peer_package is not None:
+        raise ValueError("--peer and --peer-package require a certified method")
+    address = static_forward.target(at)
+    raw = source.read_bytes()
+    rows = views["evidence"]
+    rt = router(address, rows)
+    init = checked.initcode(rt)
+    base, _, total = prove.prices(rt, init)
+    cert, expected, binding = documents(raw, address, init, rt, base, total)
+    package = {
+        "runtime.hex": rt.hex() + "\n",
+        "creation.hex": init.hex() + "\n",
+        "meter.json": checked.dumps(dict(creationIntrinsic=base, deployment=total, target=address)),
+        "assumptions.json": checked.dumps(dict(peer=views["peer"], target=address, methods=rows)),
+        "Certificate.lean": cert,
+    }
+    if verify_only:
+        if {p.name for p in folder.iterdir()} != {*package, "abi.json"}:
+            raise ValueError("unexpected or missing forwarding package files")
+        for k, v in package.items():
+            if (folder / k).read_bytes() != v.encode():
+                raise ValueError(f"forwarding package differs from reconstruction in {k}")
+    checked.WORK.mkdir(exist_ok=True)
+    subprocess.run(["lake", "build", MODULE, REPORT], cwd=checked.ROOT, check=True)
+    with TemporaryDirectory(dir=checked.WORK) as tmp:
+        reports = verify.replay(package, Path(tmp), expected, binding)
+    abi, claims, name = checked.loads(reports)
+    if checked.dumps(claims) != checked.dumps(rows) or name != views["peer"]:
+        raise ValueError("parsed premises differ from the independent verification report")
+    package["abi.json"] = checked.dumps(abi)
+    if verify_only:
+        verify.compare_abi({"abi.json": (folder / "abi.json").read_text()}, abi)
+    else:
+        folder.mkdir()
+        for k, v in package.items():
+            (folder / k).write_text(v)
+    print(f"Kernel replay completed. Target  {address}\nGas  deployment {total}")
+    print("Peer code unrestricted. Successful calls forward the first returned word.")
+    if any(r["assume"] is not None for r in rows):
+        print("Result equations are conditional. No runtime check of the equations.")

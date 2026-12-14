@@ -49,6 +49,13 @@ def reconstruct(source, folder, approved, layout):
             continue
         if approved is None or all(approved.get(k) == v for k, v in files.items()):
             return variant, files
+        # A pinned linear library may use the older monolithic entry proof.
+        # Match even that proof byte for byte, then replay the split version
+        # against exactly the same source, ABI, instructions and prices.
+        if all(approved.get(k) == v for k, v in files.items() if k != "Certificate.lean"):
+            compact = LAYOUTS[variant].get("compact", True)
+            if approved["Certificate.lean"] == library.previous_certificate(source, folder, files, compact=compact):
+                return variant, files
     raise ValueError("no reconstructed strict proof matches --peer-package and --peer")
 
 

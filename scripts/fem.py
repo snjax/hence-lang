@@ -28,7 +28,8 @@ def discover(source: Path, *, candidate=False, engine=None):
         from verify_auto import SUPPORT
         support = SUPPORT
     run(ROOT, "build", "FormalEVM.DSL.Source.CheckedUpdate", "FormalEVM.DSL.Inventory.Source",
-        "FormalEVM.DSL.Ledger.Core", "FormalEVM.IR.Auto.Export", "FormalEVM.DSL.LibraryForward", *support)
+        "FormalEVM.DSL.Ledger.Core", "FormalEVM.IR.Auto.Export", "FormalEVM.DSL.LibraryForward",
+        "FormalEVM.Proof.ViewRouter.Report", *support)
     opts = ["--candidate"] if candidate else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source), *opts))
     if "error" in info:
@@ -119,7 +120,10 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     elif engine == "static":
         if at is None:
             raise ValueError("specify the approved external address with --at 0x...")
-        if views is not None:
+        if views is not None and views["mode"] == "views":
+            import view_router
+            view_router.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
+        elif views is not None:
             import library_forward
             library_forward.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
         else:
@@ -183,10 +187,16 @@ def perform(args, source):
         print(f"Profile  {engine} ({ENGINES[engine]})\n"
               f"Contract  {info['name']}\n"
               f"Methods  {', '.join(info['methods'])}", flush=True)
+        if engine == "static" and info.get("evidence"):
+            import view_router
+            view_router.show(info["evidence"])
         if args.command == "explain":
             if engine == "static":
-                print(f"Arguments  {info['arity']} uint256\nPeer  {info['peer']} (--at required)")
+                if "arity" in info:
+                    print(f"Arguments  {info['arity']} uint256")
+                print(f"Peer  {info['peer']} (--at required)")
                 hint = {"abi":"ABI only", "assumed":"conditional result requires a promise",
+                        "views":"per-method ABI and explicit assumptions for successful replies",
                         "certified":"checked bytecode (--peer source.fem required, --peer-package DIR pins a build)"}
                 if views:
                     hint["certified"] = "binary pure library (--peer source.fem required, --peer-package DIR pins a build)"

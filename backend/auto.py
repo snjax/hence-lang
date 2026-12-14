@@ -51,6 +51,55 @@ def proven(check, guards):
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
 
+def captured(constraints, *, linear=False):
+    """Each symbol denotes a value on entry, even for a field being written.
+
+    Normally keep a whole capture as one atom. In the second search, expose
+    sums and literal multiples so that different let expressions can share
+    a basis. Keep subtraction, division and nonlinear terms opaque.
+    """
+    snapshots, predicates = {}, []
+
+    def symbol(term):
+        if linear:
+            if term[0] == "lit":
+                return term
+            if term[0] == "add" or (term[0] == "mul" and (term[1][0] == "lit" or term[2][0] == "lit")):
+                return term[0], symbol(term[1]), symbol(term[2])
+        return "scalar", snapshots.setdefault(term, f"${len(snapshots)}")
+
+    for name, (captures, test) in constraints:
+        refs = [("scalar", name), *map(symbol, captures)]
+
+        def instantiate(term):
+            if term[0] == "arg":
+                return refs[term[1]]
+            if term[0] == "lit":
+                return term
+            if len(term) != 3:
+                raise ValueError("expected numeric condition on inferred value")
+            return term[0], instantiate(term[1]), instantiate(term[2])
+
+        predicates.append(instantiate(test))
+    return {k: t for t, k in snapshots.items()}, predicates
+
+
+def infer(items, writes, invariants, checks):
+    """Local constraints apply only on exit. Never subtract a supposed copy
+    of a postcondition on entry as one could do for a global invariant."""
+    constraints = [(name, data) for op, name, data in items if op == "constrain"]
+    if not constraints:
+        return auto_affine.solve(writes, invariants, checks)
+    fixed, predicates = captured(constraints)
+    try:
+        return auto_affine.absolute({**writes, **fixed}, [*invariants, *predicates], checks)
+    except ValueError:
+        exposed, rows = captured(constraints, linear=True)
+        if exposed == fixed and rows == predicates:
+            raise
+        return auto_affine.absolute({**writes, **exposed}, [*invariants, *rows], checks)
+
+
 def project(spec, invariants, pinned):
     fixed = set(dict(initial(spec))) | set(pinned) | set(spec["addresses"])
     groups = []
@@ -67,7 +116,7 @@ def project(spec, invariants, pinned):
             groups.append(writes)
         if not guarded and any(op == "unknown" for op, _, _ in items):
             try:
-                auto_affine.solve(simultaneous(items)[1], invariants, preconditions(items))
+                infer(items, simultaneous(items)[1], invariants, preconditions(items))
             except ValueError:
                 # Do not start rounding updates which previously lacked a
                 # whole-number witness. The actual synthesis must still pass.
@@ -176,7 +225,7 @@ def conditions(m, invariants, skip=None):
             if op == "emit":
                 for arg in key.args:
                     defined(arg)
-            elif x is not None:
+            elif op != "constrain" and x is not None:
                 defined(x)
     costs, writes = simultaneous(items)
     for cost in costs:
@@ -293,7 +342,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 raise ValueError("invalid event fields")
             emissions.append((mask, tag, name.args))
     if any(x is None and name not in derived for name, x in writes.items()):
-        writes.update(auto_affine.solve(writes, invariants, checks))
+        writes.update(infer(rules(m["body"]), writes, invariants, checks))
     for name in derived:
         writes.pop(name, None)
     code, stack, emit, compute = expressions(slots, derived, entry)
