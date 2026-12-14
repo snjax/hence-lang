@@ -59,10 +59,10 @@ def write(folder, link, images, origin):
     return modules
 
 
-def record(folder, link, images, origin, modules, out, replay):
+def record(folder, link, images, origin, modules, out, replay, *, extra_roots=()):
     dependencies = dict(re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", out, re.M))
     dependencies.update({root: "" for root in re.findall(r"^'([^']+)' does not depend on any axioms$", out, re.M)})
-    if set(dependencies) != set(roots(origin)):
+    if set(dependencies) != set(roots(origin)) | set(extra_roots):
         raise ValueError("incomplete root audit")
     for name, axioms in dependencies.items():
         if axioms and set(axioms.split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
@@ -76,14 +76,24 @@ def record(folder, link, images, origin, modules, out, replay):
     total = prices(images["stable.creation"], images["stable.runtime"])[2]
     info = dict(
         addresses={key: f"0x{value:040x}" for key, value in zip(ORDER, (*link.coins, link.pool))},
-        create=dict(sender=f"0x{origin.sender:040x}", nonce=origin.nonce, order=ORDER),
         pool_deploy_gas_empty_access_list=total,
         modules=sorted(modules), toolchain=(folder / "lean-toolchain").read_text().strip(),
         axioms={name: ax.split(", ") if ax else [] for name, ax in dependencies.items()},
         sha256={key: hashlib.sha256(value).hexdigest()
                 for key, value in dict(images, **{"link.fem": (link.source + "\n").encode()}).items()})
+    if origin is not None:
+        info["create"] = dict(sender=f"0x{origin.sender:040x}", nonce=origin.nonce, order=ORDER)
     (folder / "manifest.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
     print(f"Verified {len(modules)} modules and {len(dependencies)} roots, deployment {total} gas")
+
+
+def audit(folder, link, images, origin, modules, *, extra_roots=()):
+    print(f"Building {len(modules)} linked Stable modules", flush=True)
+    run(folder, "build")
+    out = run(folder, "env", "lean", "--trust=0", "StableLink.lean")
+    print("Replaying StableLink and FixedStableB", flush=True)
+    replay = run(folder, "env", "leanchecker", "-v", "StableLink", "FixedStableB")
+    record(folder, link, images, origin, modules, out, replay, extra_roots=extra_roots)
 
 
 def process(origin, target, check):
@@ -100,12 +110,7 @@ def process(origin, target, check):
         modules = write(folder, link, images, origin)
         if supplied is not None:
             compare({k:v for k,v in supplied.items() if k not in GENERATED}, files(folder))
-        print(f"Building {len(modules)} linked Stable modules", flush=True)
-        run(folder, "build")
-        out = run(folder, "env", "lean", "--trust=0", "StableLink.lean")
-        print("Replaying StableLink and FixedStableB", flush=True)
-        replay = run(folder, "env", "leanchecker", "-v", "StableLink", "FixedStableB")
-        record(folder, link, images, origin, modules, out, replay)
+        audit(folder, link, images, origin, modules)
         if supplied is not None:
             compare(supplied, files(folder))
         else:
