@@ -1,0 +1,147 @@
+import FormalEVM.IR.Auto.Remote.Call
+import FormalEVM.IR.Auto.Remote.Local
+import FormalEVM.IR.Auto.Remote.Terminal
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote
+open EVM World World.Execution DSL.Fixed WP
+set_option maxHeartbeats 1600000
+set_option maxRecDepth 16000
+
+/-- A proof hint, decoded from final linked bytes. An invoke instruction
+    checks a whole strict-call helper but never trusts an external selector,
+    return value, access list or jump target supplied by the hint. -/
+inductive Trace where
+  | op (step : EmitOp) (tail : Trace)
+  | branch (d : Nat) (no yes : Trace)
+  | self (tail : Trace)
+  | word (k : Nat) (tail : Trace)
+  | invoke (d ret : Nat) (tail : Trace)
+  | reply | done | revert
+  deriving Repr
+
+def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
+  | .op inst tail, pc => inst.check c labels pc && tail.check c labels (inst.after pc)
+  | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
+      no.check c labels (pc+1) && yes.check c labels d
+  | .self tail, pc => Region.sees c pc [.op 48] && tail.check c labels (pc+1)
+  | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
+  | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
+  | .reply, pc => Region.sees c pc [.op 243]
+  | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
+  | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
+
+def safeOp (held : Bool) : EmitOp → Prop
+  | .store => held = true
+  | .log _ => False
+  | _ => True
+
+variable {σ : Type}
+
+def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
+    (held : Bool) (Q : Postcondition σ) :
+    Trace → List Nat → Storage.State → List Nat → DSL.Fixed.Flow (Result σ) → Prop
+  | .op inst tail, xs, t, ws, prog =>
+    safeOp held inst ∧ inst.eval data i e time
+      (fun ys u zs => tail.eval data i e time held Q ys u zs prog) xs t ws
+  | .branch d no yes, k::x::xs, t, ws, prog =>
+    if k = d ∧ xs.length ≤ 1024 then
+      (x = 0 → no.eval data i e time held Q xs t ws prog) ∧
+      (x ≠ 0 → yes.eval data i e time held Q xs t ws prog)
+    else False
+  | .self tail, xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time held Q (e.self::xs) t ws prog else False
+  | .word k tail, off::v::xs, t, ws, prog =>
+    if off = 32*k ∧ k ≤ ws.length ∧ xs.length ≤ 1024 then
+      tail.eval data i e time held Q xs t (putWord ws k v) prog
+    else False
+  | .invoke _ ret tail, xs, t, ws, .call req resume =>
+    let rest := xs.drop 6
+    readOK req ∧ xs = operands req ret rest ∧ ws = encoded req ∧ rest.length ≤ 1017 ∧
+    resume .reverted = .fail ∧ resume .malformed = .fail ∧
+    ∀ n, n < 2^256 → ∀ warm,
+      tail.eval data i e time held Q (n::rest) {t with warm} (n::req.args) (resume (.returned [n]))
+  | .reply, a::b::_, t, v::_, .done res =>
+    if held = false ∧ a = 0 ∧ b = 32 then Q res t (EVM.write 32 v) else False
+  | .done, xs, t, _, .done res =>
+    if held = true ∧ xs.length ≤ 1022 then Q res t [] else False
+  | .revert, xs, _, _, prog => xs.length ≤ 1022 ∧ prog = .fail
+  | _, _, _, _, _ => False
+
+variable {j : State} {f : World.Frame} {held : Bool} {Q : Postcondition σ}
+  {pc : Nat} {xs ws labels : List Nat} {c : EVM.Bytes} {tr : Trace}
+  {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
+
+def Models (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
+    (tr : Trace) (xs : List Nat) (t : Storage.State) (ws : List Nat)
+    (prog : DSL.Fixed.Flow (Result σ)) :=
+  tr.eval (words (Pure.input f)) (Pure.input f) (context j f)
+    j.ledger.state.timestamp.val held Q xs t ws prog
+
+theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+    (ready : Ready j f held) (ok : tr.check c labels pc = true)
+    (proof : Models j f held Q tr xs t ws prog) : At j f held Q pc xs ws t prog := by
+  subst c labels
+  unfold Models at proof
+  induction tr generalizing pc xs t ws prog with
+  | op step tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    exact At.emitOp ready proof.1 first proof.2 (fun _ _ _ h => ih h last)
+  | branch d no yes ih jh =>
+    rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,room⟩ := h
+      have path := Proof.Steps.conditional (i := World.Pure.input f)
+        (s := xs) (x := x) (mem := payload ws) ok.1.1.1 ok.1.1.2
+      by_cases eq : x = 0
+      · rw [ite_eq_left eq] at path
+        exact (ih (proof.1 eq) ok.1.2).pureOp path (by decide) room
+      rw [ite_eq_right eq] at path
+      exact (jh (proof.2 eq) ok.2).pureOp path (by decide) room
+  | self tail ih =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact At.self (ih proof ok.2) ok.1 (by assumption)
+  | word k tail ih =>
+    rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,bound,room⟩ := h
+      exact (ih proof ok.2).mstore ok.1 bound room
+  | invoke d ret tail ih =>
+    cases prog <;> try contradiction
+    obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
+    rw [stk,mem]
+    exact At.invoke ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
+  | done =>
+    cases prog <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,room⟩ := h
+      exact At.done ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room proof
+  | reply =>
+    rcases xs with _|⟨a,_|⟨b,xs⟩⟩ <;> try contradiction
+    cases ws <;> try contradiction
+    cases prog <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,rfl⟩ := h
+      exact At.reply ok proof
+  | revert =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    exact At.revert ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ proof.1 proof.2
+
+end FormalEVM.IR.Auto.FrameProof.Remote
