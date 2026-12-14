@@ -99,18 +99,24 @@ end FormalEVM.Certificates.{name}
     return package
 
 
-def cli(description, compile_source, *modules, standard=None, controls=None):
+def cli(description, compile_source, *modules, standard=None, controls=None, shift=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="reproduce an existing output directory")
     if controls:
         parser.add_argument("--controls", action="store_true", help="also test tamper rejection")
+    if standard or shift:
+        layouts = parser.add_mutually_exclusive_group()
     if standard:
-        parser.add_argument("--standard", action="store_true", help="use the general ABI dispatcher")
+        layouts.add_argument("--standard", action="store_true", help="use the general ABI dispatcher")
+    if shift:
+        layouts.add_argument("--shift", action="store_true", help="use the original stack layout for computed jumps")
     args = parser.parse_args()
     if standard and args.standard:
         compile_source, *modules = standard
+    if shift and args.shift:
+        compile_source, *modules = shift
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
