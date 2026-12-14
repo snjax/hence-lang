@@ -7,7 +7,7 @@ import sys
 import flash_grant
 from flash_compare import Replay
 from run import intrinsic, isolated, toolchain
-from v1 import A, POOL, SUPPLY, amount, chain, check_gas_schedule, words
+from v1 import POOL, SUPPLY, amount, chain, check_gas_schedule, words
 
 sys.path.insert(0, str(toolchain.ROOT / "scripts"))
 import allowance
@@ -51,20 +51,20 @@ def samples : List (Nat × Nat × List Nat) := [{args}]
     return tuple(map(bytes, binaries)), frames
 
 
-def create(c, image, runtime, cost, n):
+def create(c, image, runtime, cost, n, offset=54, limit=60_000):
     """Use a real nonce-2 creation, checking gas before and after the token call."""
-    assert len(image) == 208 and image[54:176] == runtime and image[176:] == n.to_bytes(32, "big")
+    assert image[offset:] == runtime + n.to_bytes(32, "big")
     base = intrinsic(image) + 32_000 + 2 * ((len(image) + 31) // 32)
-    addr, rc = flash_grant.deploy(c, image, runtime, cost, base + 60_000)
+    addr, rc = flash_grant.deploy(c, image, runtime, cost, base + limit)
     trace = c.rpc.call("debug_traceTransaction", rc["transactionHash"],
                        {"tracer": "callTracer", "tracerConfig": {"withLog": True}})
     assert trace["type"] == "CREATE" and trace["to"] == addr
     assert trace["output"] == "0x" + runtime.hex()
     payment, = trace["calls"]
-    assert (payment["type"], payment["from"], payment["to"]) == ("CALL", addr, A)
-    assert payment["input"] == c.data("approve", POOL, n) and payment["output"] == words(1)
+    assert (payment["type"], payment["from"], payment["to"]) == ("CALL", addr, c.asset)
+    assert payment["input"] == c.data("approve", c.lender, n) and payment["output"] == words(1)
     assert int(payment["gas"], 16) == 30_000 and amount(payment) == (24_168 if n else 4_268)
-    assert chain.logs(payment) == chain.logs(rc) == [c.event(A, "Approval", [addr, POOL], n)]
+    assert chain.logs(payment) == chain.logs(rc) == [c.event(c.asset, "Approval", [addr, c.lender], n)]
     c.state(addr, 0, 0, n, 0)
     return addr
 
@@ -77,8 +77,8 @@ def check_state(c, addr, expected):
     def key(*values):
         return c.rpc.keccak(bytes.fromhex(words(*values)[2:]))
 
-    for slot, value in [(key(POOL, 0), pool), (key(addr, 0), cash), (key(POOL, key(addr, 1)), n)]:
-        assert c.rpc.call("eth_getStorageAt", A, slot, "latest") == words(value)
+    for slot, value in [(key(c.lender, 0), pool), (key(addr, 0), cash), (key(c.lender, key(addr, 1)), n)]:
+        assert c.rpc.call("eth_getStorageAt", c.asset, slot, "latest") == words(value)
 
 
 def loan(c, addr, i, principal, before, expected):
@@ -90,32 +90,32 @@ def loan(c, addr, i, principal, before, expected):
         assert not ok and not calls
         return
     assert (calls[0]["type"], calls[0]["to"], calls[0]["input"], calls[0]["output"]) == (
-        "STATICCALL", A, c.data("balanceOf", POOL), words(before["pool"]))
+        "STATICCALL", c.asset, c.data("balanceOf", c.lender), words(before["pool"]))
     if principal > before["pool"]:
         assert not ok and len(calls) == 1
         return
     assert [f["type"] for f in calls] == ["STATICCALL", "CALL", "CALL"] + ["STATICCALL"] * ok
     assert (calls[1]["to"], calls[1]["input"], calls[1]["output"]) == (
-        A, c.data("transfer", addr, principal), words(1))
+        c.asset, c.data("transfer", addr, principal), words(1))
     hook = calls[2]
     assert hook["to"] == addr and hook["input"] == c.data("onFlash", principal, fee)
     probe, *repays = hook["calls"]
-    assert probe["type"] == "STATICCALL" and probe["to"] == POOL
+    assert probe["type"] == "STATICCALL" and probe["to"] == c.lender
     assert probe["input"] == c.data("feesPaid") and probe["error"] == "execution reverted"
     assert not probe.get("output") and len(repays) == 1 + (before["allowance"] >= principal)
     for index, frame in enumerate(repays):
         due = principal if index == 0 else fee
-        assert frame["to"] == POOL and frame["input"] == c.data("repay", due)
+        assert frame["to"] == c.lender and frame["input"] == c.data("repay", due)
         pull, = frame["calls"]
-        assert pull["to"] == A and pull["input"] == c.data("transferFrom", addr, POOL, due)
+        assert pull["to"] == c.asset and pull["input"] == c.data("transferFrom", addr, c.lender, due)
         assert ("error" in pull) == (not ok and index + 1 == len(repays))
     if ok:
         assert (calls[-1]["to"], calls[-1]["input"], calls[-1]["output"]) == (
-            A, c.data("balanceOf", POOL), words(expected["pool"]))
-        assert logs == [c.event(A, "Transfer", [POOL, addr], principal),
-                        c.event(A, "Transfer", [addr, POOL], principal),
-                        c.event(A, "Transfer", [addr, POOL], fee),
-                        c.event(POOL, "Settled", [addr], principal, fee)]
+            c.asset, c.data("balanceOf", c.lender), words(expected["pool"]))
+        assert logs == [c.event(c.asset, "Transfer", [c.lender, addr], principal),
+                        c.event(c.asset, "Transfer", [addr, c.lender], principal),
+                        c.event(c.asset, "Transfer", [addr, c.lender], fee),
+                        c.event(c.lender, "Settled", [addr], principal, fee)]
 
 
 def replay(rpc, raw, frames, case, package):
@@ -130,6 +130,7 @@ def replay(rpc, raw, frames, case, package):
     flash_grant.fixed_sites(c, *raw[:4])
     assert len(frames) == 2 + len(requests)
     c.script = frames.copy()
+    assert len(image) == 208 and len(runtime) == 122
     addr = create(c, image, runtime, cost, n)
     assert addr == "0x" + raw[6].hex()
     c.provision(POOL, x)
