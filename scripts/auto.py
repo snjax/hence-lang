@@ -44,12 +44,23 @@ def previous(package):
     return plan["slots"]
 
 
-def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True, trust=None):
+def frontend(raw, candidate=None):
+    """Only builds can reuse the ephemeral result of CLI discovery."""
+    if candidate is None:
+        return checker.parse(raw)
+    checker.require_source(raw)
+    if bytes(candidate["raw"]) != raw:
+        raise ValueError("source changed after profile selection")
+    return candidate["parsed"]
+
+
+def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True,
+          trust=None, candidate=None):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
     raw = Path(source).read_bytes()
-    parsed = checker.parse(raw)
+    parsed = frontend(raw, candidate)
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"

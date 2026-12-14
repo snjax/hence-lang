@@ -20,12 +20,17 @@ ENGINES = {
 }
 
 
-def discover(source: Path):
+def discover(source: Path, *, candidate=False, engine=None):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
+    support = ()
+    if candidate and engine == "auto":
+        from verify_auto import SUPPORT
+        support = SUPPORT
     run(ROOT, "build", "FormalEVM.DSL.Source.CheckedUpdate", "FormalEVM.DSL.Inventory.Source",
-        "FormalEVM.DSL.Ledger.Core", "FormalEVM.DSL.Source.Factory", "FormalEVM.DSL.StaticForward")
-    info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
+        "FormalEVM.DSL.Ledger.Core", "FormalEVM.IR.Auto.Export", "FormalEVM.DSL.StaticForward", *support)
+    opts = ["--candidate"] if candidate else []
+    info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source), *opts))
     if "error" in info:
         raise ValueError("The contract did not parse.\n"
                          f"  DSL      {info['error']}\n"
@@ -37,6 +42,15 @@ def discover(source: Path):
                          f"  Inventory  {info['inventory']}\n"
                          f"  Static  {info['static']}\n"
                          "For a deployment manifest, pass --engine bundle.")
+    if candidate and info["engine"] == "auto":
+        # With no forced profile, defer building proof modules until a match.
+        if not support:
+            from verify_auto import SUPPORT
+            run(ROOT, "build", *SUPPORT)
+        contract = info["candidate"]["parsed"]["ast"]["contract"]
+        if (info["name"] != contract["name"] or
+                info["methods"] != [method["name"] for method in contract["methods"]]):
+            raise ValueError("profile disagrees with parsed contract")
     return info
 
 
@@ -87,7 +101,7 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
-            at=None, peer=None, router=None, trust=None):
+            at=None, peer=None, router=None, trust=None, candidate=None):
     if trust and engine != "auto":
         raise ValueError("--trust requires a scalar contract (auto)")
     if router is not None and engine != "auto":
@@ -129,7 +143,8 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
             replay(source, folder, trust=trust)
         else:
             from auto import build, previous
-            build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust)
+            build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust,
+                  candidate=candidate)
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -140,6 +155,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
 
 
 def perform(args, source):
+    candidate = None
     if args.engine == "bundle":
         import bundle
         bundle.build()
@@ -151,7 +167,9 @@ def perform(args, source):
                 print(f"  {item['name']}  {item['address']}  nonce {item['nonce']}")
             return
     else:
-        info = discover(source)
+        reuse = args.command == "build" and args.engine in (None, "auto")
+        info = discover(source, candidate=reuse, engine=args.engine)
+        candidate = info.get("candidate")
         engine = info["engine"]
         if args.engine and args.engine != engine:
             raise ValueError(f"expected profile {args.engine}, source selects {engine}")
@@ -190,7 +208,8 @@ def perform(args, source):
                 "layout", "layout_from", "smt", "at", "peer", "router")):
             raise ValueError("--workload requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
-        auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust)
+        auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust,
+                      candidate=candidate)
     elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer, trust=args.trust)
     else:
@@ -200,7 +219,8 @@ def perform(args, source):
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
-                    layout=layout, at=args.at, peer=args.peer, router=args.router, trust=args.trust)
+                    layout=layout, at=args.at, peer=args.peer, router=args.router, trust=args.trust,
+                    candidate=candidate)
             target.rename(folder)
     print(f"Verified  {folder}")
 

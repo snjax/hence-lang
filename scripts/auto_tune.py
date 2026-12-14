@@ -164,7 +164,7 @@ def explain(report):
     print(f"Weighted total    {base['total']} -> {best['total']} gas, saving {base['total']-best['total']}", flush=True)
 
 
-def run(source: Path, folder: Path, workload: Path, *, verify, trust=None):
+def run(source: Path, folder: Path, workload: Path, *, verify, trust=None, candidate=None):
     raw, profile = source.read_bytes(), workload.read_bytes()
     record = folder.with_name(folder.name+".gas.json")
     if verify:
@@ -175,7 +175,7 @@ def run(source: Path, folder: Path, workload: Path, *, verify, trust=None):
             if path.exists() or path.is_symlink():
                 raise ValueError(f"output already exists at {path}")
         folder.parent.mkdir(parents=True, exist_ok=True)
-    parsed = checker.parse(raw)
+    parsed = checker.parse(raw) if verify else auto.frontend(raw, candidate)
     with TemporaryDirectory(dir=folder.parent) as work:
         winner, report = select(Path(work), raw, parsed, profile)
         explain(report)

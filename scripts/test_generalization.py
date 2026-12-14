@@ -8,9 +8,10 @@
 Default smoke covers 3 programs. Extended covers 12, plus matching
 when a trusted SMT solver is explicitly selected. Each integer seed
 reproduces the same source. Keep --out for sources, packages, changed
-candidates, timings and complete diagnostics. Discover and parse timings
-include Lake dependencies. Replay includes the independent ABI and
-deployment statement, generated proof, final binding and leanchecker.
+candidates, timings and complete diagnostics. Discover includes parsing
+and Lake dependencies. Bind compares the discovered bytes with the source.
+Replay includes the independent ABI and deployment statement, generated
+proof, final binding and leanchecker.
 Use --family matching separately to exercise nonlinear reasoning. A
 failure to prove its product invariant counts as an ordinary test failure.
 Reject measures a second audit against changed bytes and a fresh proof.
@@ -255,7 +256,7 @@ def time_dependencies(record):
     run = checker.run
 
     def observe(root, command, *args):
-        if command != "build" or record["stage"] == "parse":
+        if command != "build" or record["stage"] == "bind":
             return run(root, command, *args)
         phase = "reject_setup" if "mutate" in record["seconds"] else "setup"
         with frontend, stage(record, phase):
@@ -268,12 +269,13 @@ def time_dependencies(record):
 def build(source, package, record):
     """Time the real frontend, compiler, lifter and kernel, without replacing their work."""
     parsed = None
+    bind = auto.frontend
 
     def timed(fn, name):
         @wraps(fn)
         def call(*args, **kwargs):
             nonlocal parsed
-            barrier = frontend if name in ("discover", "parse") else nullcontext()
+            barrier = frontend if name in ("discover", "bind") else nullcontext()
             with barrier, stage(record, name):
                 try:
                     result = fn(*args, **kwargs)
@@ -282,8 +284,16 @@ def build(source, package, record):
                     if name == "replay":
                         (source.parent / "failed.lean").write_bytes(args[4])
                     raise
-            if name == "parse":
+            if name == "bind":
                 parsed = result
+            if name == "discover":
+                try:
+                    bind(source.read_bytes() + b" ", result["candidate"])
+                except ValueError as exc:
+                    if "source changed" not in str(exc):
+                        raise
+                else:
+                    raise AssertionError("reused the AST after an edit")
             return result
         return call
 
@@ -291,11 +301,15 @@ def build(source, package, record):
                               layout=None, layout_from=None, router=None, workload=None,
                               at=None, peer=None, trust=record["trust"])
     with ExitStack() as stack:
-        for owner, attr, name in [(fem, "discover", "discover"), (checker, "parse", "parse"),
+        # The build must reuse discovery exactly once. Independent verification
+        # still parses fresh source via verify_auto.parse.
+        fresh = stack.enter_context(patch.object(checker, "parse", wraps=checker.parse))
+        for owner, attr, name in [(fem, "discover", "discover"), (auto, "frontend", "bind"),
                                   (auto, "prepare", "compile"), (checker, "evidence", "lift"),
                                   (checker, "certify", "replay")]:
             stack.enter_context(patch.object(owner, attr, timed(getattr(owner, attr), name)))
         fem.perform(args, source)
+        fresh.assert_not_called()
     if parsed is None or "replay" not in record["seconds"]:
         raise AssertionError("the auto build did not replay the generated proof")
     return parsed

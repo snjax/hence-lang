@@ -14,14 +14,20 @@ from verify_inventory import WORK, literal, obj
 
 FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
 
+SUPPORT = ("FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
+           "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
+           "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments")
 
-def parse(raw):
+
+def require_source(raw):
     if not 0 < len(raw) <= 16384:
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
-        "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
-        "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Factory")
+
+
+def parse(raw):
+    require_source(raw)
+    run(ROOT, "build", *SUPPORT, "FormalEVM.IR.Auto.Export")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
         path.write_bytes(raw)

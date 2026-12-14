@@ -1,7 +1,7 @@
 import FormalEVM.DSL.Source.CheckedUpdate
 import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
-import FormalEVM.DSL.Source.Factory
+import FormalEVM.IR.Auto.Export
 import FormalEVM.DSL.StaticForward
 import Lean.Data.Json
 
@@ -13,7 +13,14 @@ private def profile (engine name : String) (methods : List String)
     (extra : List (String × Json) := []) : Json :=
   Json.mkObj ([("engine", toJson engine), ("name", toJson name), ("methods", toJson methods)] ++ extra)
 
-private def discover (raw : List Nat) : Json :=
+private def scalar (raw : List Nat) (candidate : Bool) (p : Source.Program)
+    (entry : Option Method := none) : Json :=
+  let extra := if candidate then
+    [("candidate", Json.mkObj [("raw", toJson raw),
+      ("parsed", FormalEVM.IR.Auto.exportJson p entry)])] else []
+  profile "auto" p.contract.name (p.contract.methods.map (·.name)) extra
+
+private def discover (raw : List Nat) (candidate : Bool) : Json :=
   match Checked.parse raw with
   | .ok s => profile "checked" s.contract [s.method]
   | .error arithmetic =>
@@ -39,7 +46,7 @@ private def discover (raw : List Nat) : Json :=
               match Source.parse raw with
               | .error e =>
                 match Source.Factory.parse raw with
-                | .ok f => profile "auto" f.program.contract.name (f.program.contract.methods.map (·.name))
+                | .ok f => scalar raw candidate f.program f.entry
                 | .error _ =>
                   match StaticForward.parse raw with
                   | .ok s =>
@@ -55,9 +62,12 @@ private def discover (raw : List Nat) : Json :=
               | .ok p =>
                 match Ledger.recognize p with
                 | .ok d => profile "ledger" d.name (d.rows.map (·.name))
-                | .error _ => profile "auto" p.contract.name (p.contract.methods.map (·.name))
+                | .error _ => scalar raw candidate p
 
 def main (args : List String) : IO Unit := do
-  let [file] := args | throw (IO.userError "expected one input")
+  let (file, candidate) ← match args with
+    | [file] => pure (file, false)
+    | [file, "--candidate"] => pure (file, true)
+    | _ => throw (IO.userError "expected one input and optional --candidate")
   let raw ← IO.FS.readBinFile file
-  IO.println (discover (raw.data.toList.map UInt8.toNat)).compress
+  IO.println (discover (raw.data.toList.map UInt8.toNat) candidate).compress
