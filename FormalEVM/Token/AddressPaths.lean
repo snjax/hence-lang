@@ -35,37 +35,37 @@ theorem address_allowance (i : Input) : AddressPath .allowance i := by
 
 theorem address_transfer (i : Input) : AddressPath .transfer i := by
   unfold AddressPath
-  refine Path.first (g := 3) (b := ⟨381,[4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨382,[arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨383,[arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨385,[160,arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨386,[(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨388,[48,(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  exact Path.cons (lastGuard i 388 (arg i 4 >>> 160) [arg i 4] ([]) (by decide +kernel)) (by simp) (.refl _)
+  refine Path.first (g := 3) (b := ⟨365,[4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨366,[arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨367,[arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨369,[160,arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨370,[(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨372,[48,(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  exact Path.cons (lastGuard i 372 (arg i 4 >>> 160) [arg i 4] ([]) (by decide +kernel)) (by simp) (.refl _)
 
 theorem address_approve (i : Input) : AddressPath .approve i := by
   unfold AddressPath
-  refine Path.first (g := 3) (b := ⟨509,[4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨510,[arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨511,[arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨513,[160,arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨514,[(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨516,[48,(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  exact Path.cons (lastGuard i 516 (arg i 4 >>> 160) [arg i 4] ([]) (by decide +kernel)) (by simp) (.refl _)
+  refine Path.first (g := 3) (b := ⟨493,[4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨494,[arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨495,[arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨497,[160,arg i 4,arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨498,[(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨500,[48,(arg i 4 >>> 160),arg i 4],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  exact Path.cons (lastGuard i 500 (arg i 4 >>> 160) [arg i 4] ([]) (by decide +kernel)) (by simp) (.refl _)
 
 theorem address_transferFrom (i : Input) : AddressPath .transferFrom i := by
   unfold AddressPath
-  refine Path.first (g := 3) (b := ⟨421,[36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨422,[arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨424,[4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨425,[arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨426,[arg i 36,arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨427,[arg i 4,arg i 36,arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨428,[(arg i 4 ||| arg i 36),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨430,[160,(arg i 4 ||| arg i 36),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨431,[((arg i 4 ||| arg i 36) >>> 160),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  refine Path.first (g := 3) (b := ⟨433,[48,((arg i 4 ||| arg i 36) >>> 160),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
-  exact Path.cons (lastGuard i 433 ((arg i 4 ||| arg i 36) >>> 160) [arg i 4,arg i 36] ([]) (by decide +kernel)) (by simp) (.refl _)
+  refine Path.first (g := 3) (b := ⟨405,[36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨406,[arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨408,[4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨409,[arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨410,[arg i 36,arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨411,[arg i 4,arg i 36,arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨412,[(arg i 4 ||| arg i 36),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨414,[160,(arg i 4 ||| arg i 36),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨415,[((arg i 4 ||| arg i 36) >>> 160),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  refine Path.first (g := 3) (b := ⟨417,[48,((arg i 4 ||| arg i 36) >>> 160),arg i 4,arg i 36],[]⟩) (by rfl) (by simp [addressCost]) ?_
+  exact Path.cons (lastGuard i 417 ((arg i 4 ||| arg i 36) >>> 160) [arg i 4,arg i 36] ([]) (by decide +kernel)) (by simp) (.refl _)
 
 theorem addressPaths (m : Method) (i : Input) : AddressPath m i := by
   cases m

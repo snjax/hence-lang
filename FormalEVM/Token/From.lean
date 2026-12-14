@@ -22,35 +22,35 @@ local notation "mem" => write 32 e.caller ++ write 32 (allowanceRoot src)
 local notation "readFee" => Storage.sloadCost (s.warm key)
 
 private theorem start (ok : Decodes .transferFrom i) :
-    Storage.Plain code i e {} s 141 ⟨if n = 0 then 604 else 443,[n,src,dst],[]⟩ s := by
-  have pre : Storage.Plain code i e {} s 116 ⟨434,[src,dst],[]⟩ s := .ofPure (decoded ok)
+    Storage.Plain code i e {} s 141 ⟨if n = 0 then 588 else 427,[n,src,dst],[]⟩ s := by
+  have pre : Storage.Plain code i e {} s 116 ⟨418,[src,dst],[]⟩ s := .ofPure (decoded ok)
   refine Storage.join (k := 25) pre ?_
-  refine Storage.first (g := 3) (b := ⟨436,[68,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨437,[n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨438,[n,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨439,[flag (n = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨442,[604,flag (n = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨420,[68,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨421,[n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨422,[n,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨423,[flag (n = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨426,[588,flag (n = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
   exact Storage.one (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp)
 
 private theorem ownerGuard (ok : Decodes .transferFrom i) (nz : n = 0) :
-    Storage.Plain code i e {} s 161 ⟨if src = 0 then 52 else 610,[n,src,dst],[]⟩ s := by
+    Storage.Plain code i e {} s 161 ⟨if src = 0 then 52 else 594,[n,src,dst],[]⟩ s := by
   have pre := start i e s ok
   rw [ite_eq_left nz] at pre
   refine Storage.join (k := 20) pre ?_
-  refine Storage.first (g := 1) (b := ⟨605,[n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨606,[src,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨607,[flag (src = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨609,[52,flag (src = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 1) (b := ⟨589,[n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨590,[src,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨591,[flag (src = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨593,[52,flag (src = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
   exact Storage.one (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp)
 
 private theorem callerGuard (ok : Decodes .transferFrom i) (nz : n = 0) (good : src ≠ 0) :
-    Storage.Plain code i e {} s 179 ⟨if e.caller = 0 then 61 else 615,[n,src,dst],[]⟩ s := by
+    Storage.Plain code i e {} s 179 ⟨if e.caller = 0 then 61 else 599,[n,src,dst],[]⟩ s := by
   have pre := ownerGuard i e s ok nz
   rw [ite_eq_right good] at pre
   refine Storage.join (k := 18) pre ?_
-  refine Storage.first (g := 2) (b := ⟨611,[e.caller,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨612,[flag (e.caller = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨614,[61,flag (e.caller = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨595,[e.caller,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨596,[flag (e.caller = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨598,[61,flag (e.caller = 0),n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
   exact Storage.one (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp)
 
 private theorem revertAt {last : Frame} {t : Storage.State} {cost : Nat} {d : Bytes}
@@ -81,12 +81,12 @@ theorem badSpender (ok : Decodes .transferFrom i) (zero : n = 0) (good : src ≠
 
 theorem zero (ok : Decodes .transferFrom i) (nz : n = 0) (good : src ≠ 0)
     (caller : e.caller ≠ 0) :
-    Storage.Plain code i e {} s 179 ⟨615,[n,src,dst],[]⟩ s := by
+    Storage.Plain code i e {} s 179 ⟨599,[n,src,dst],[]⟩ s := by
   have pre := callerGuard i e s ok nz good
   rwa [ite_eq_right caller] at pre
 
 private theorem lookup (ok : Decodes .transferFrom i) (pos : n ≠ 0) :
-    Storage.Plain code i e {} s 274 ⟨466,[key,key,n,src,dst],mem⟩ s := by
+    Storage.Plain code i e {} s 274 ⟨450,[key,key,n,src,dst],mem⟩ s := by
   have pre := start i e s ok
   rw [ite_eq_right pos] at pre
   let m := write 32 src
@@ -94,77 +94,77 @@ private theorem lookup (ok : Decodes .transferFrom i) (pos : n ≠ 0) :
   let w := allowanceRoot src
   let m₂ := m ++ write 32 w
   refine Storage.join (k := 133) pre ?_
-  refine Storage.first (g := 3) (b := ⟨444,[src,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨445,[0,src,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨446,[n,src,dst],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨428,[src,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨429,[0,src,n,src,dst],[]⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨430,[n,src,dst],m⟩) (t := s)
     (Storage.mstore («n» := 0) rfl rfl (by decide +kernel) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨448,[1,n,src,dst],m⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨450,[32,1,n,src,dst],m⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨451,[n,src,dst],m₁⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨432,[1,n,src,dst],m⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨434,[32,1,n,src,dst],m⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨435,[n,src,dst],m₁⟩) (t := s)
     (Storage.mstore («n» := 32) rfl rfl (by decide +kernel) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨453,[64,n,src,dst],m₁⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨454,[0,64,n,src,dst],m₁⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 42) (b := ⟨455,[w,n,src,dst],m₁⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨437,[64,n,src,dst],m₁⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨438,[0,64,n,src,dst],m₁⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 42) (b := ⟨439,[w,n,src,dst],m₁⟩) (t := s)
     (Storage.hashPair (a := src) (b := 1) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨457,[32,w,n,src,dst],m₁⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨458,[n,src,dst],m₂⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨441,[32,w,n,src,dst],m₁⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨442,[n,src,dst],m₂⟩) (t := s)
     (Storage.mstore («n» := 64) rfl rfl (by decide +kernel) rfl) (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨459,[e.caller,n,src,dst],m₂⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨460,[0,e.caller,n,src,dst],m₂⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨461,[n,src,dst],mem⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨443,[e.caller,n,src,dst],m₂⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨444,[0,e.caller,n,src,dst],m₂⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨445,[n,src,dst],mem⟩) (t := s)
     (Storage.mstore («n» := 64) rfl rfl (by decide +kernel) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨463,[64,n,src,dst],mem⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨464,[0,64,n,src,dst],mem⟩) (t := s) rfl (by simp) ?_
-  refine Storage.first (g := 42) (b := ⟨465,[key,n,src,dst],mem⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨447,[64,n,src,dst],mem⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨448,[0,64,n,src,dst],mem⟩) (t := s) rfl (by simp) ?_
+  refine Storage.first (g := 42) (b := ⟨449,[key,n,src,dst],mem⟩) (t := s)
     (Storage.hashPair (a := e.caller) (b := w) rfl) (by simp) ?_
-  exact Storage.first (g := 3) (b := ⟨466,[key,key,n,src,dst],mem⟩) (t := s) rfl (by simp) (.refl _ _)
+  exact Storage.first (g := 3) (b := ⟨450,[key,key,n,src,dst],mem⟩) (t := s) rfl (by simp) (.refl _ _)
 
 private theorem isMax (ok : Decodes .transferFrom i) {amount : Nat}
     (reads : s.current key = amount) (pos : n ≠ 0) :
     Storage.Plain code i e {} s (274 + readFee + 22)
-      ⟨if modulus - 1 - amount = 0 then 718 else 474,[amount,key,n,src,dst],mem⟩ (s.touch key) := by
-  have load : Storage.Plain code i e ⟨466,[key,key,n,src,dst],mem⟩ s readFee
-      ⟨467,[s.current key,key,n,src,dst],mem⟩ (s.touch key) :=
+      ⟨if modulus - 1 - amount = 0 then 702 else 458,[amount,key,n,src,dst],mem⟩ (s.touch key) := by
+  have load : Storage.Plain code i e ⟨450,[key,key,n,src,dst],mem⟩ s readFee
+      ⟨451,[s.current key,key,n,src,dst],mem⟩ (s.touch key) :=
     Storage.loadStep rfl (by simp)
   rw [reads] at load
   refine Storage.join (Storage.join (lookup i e s ok pos) load) ?_
   let m := modulus - 1 - amount
   let t := s.touch key
-  refine Storage.first (g := 3) (b := ⟨468,[amount,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨469,[m,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨470,[flag (m = 0),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨473,[718,flag (m = 0),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨452,[amount,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨453,[m,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨454,[flag (m = 0),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨457,[702,flag (m = 0),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
   exact Storage.one (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp)
 
 theorem infinite (ok : Decodes .transferFrom i) {amount : Nat}
     (reads : s.current key = amount) (pos : n ≠ 0) (unlimited : amount = 2^256-1) :
-    Storage.Plain code i e {} s (312 + readFee) ⟨615,[n,src,dst],mem⟩ (s.touch key) := by
+    Storage.Plain code i e {} s (312 + readFee) ⟨599,[n,src,dst],mem⟩ (s.touch key) := by
   have pre := isMax i e s ok reads pos
   have maxed : modulus - 1 - amount = 0 := Nat.sub_eq_zero_of_le (Nat.le_of_eq unlimited.symm)
   rw [ite_eq_left maxed] at pre
   rw [show 312 + readFee = 274 + readFee + 22 + 16 by omega]
   refine Storage.join pre ?_
   let t := s.touch key
-  refine Storage.first (g := 1) (b := ⟨719,[amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨720,[key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨721,[n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨724,[615,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 1) (b := ⟨703,[amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨704,[key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨705,[n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨708,[599,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
   exact Storage.one (Storage.jump rfl (by rw [destinations]; decide)) (by simp)
 
 private theorem bounded (ok : Decodes .transferFrom i) {amount : Nat}
     (reads : s.current key = amount) (pos : n ≠ 0) (finite : amount < 2^256-1) :
     Storage.Plain code i e {} s (318 + readFee)
-      ⟨if amount < n then 97 else 480,[amount,key,n,src,dst],mem⟩ (s.touch key) := by
+      ⟨if amount < n then 97 else 464,[amount,key,n,src,dst],mem⟩ (s.touch key) := by
   have pre := isMax i e s ok reads pos
   have cap : modulus - 1 - amount ≠ 0 := Nat.ne_of_gt (Nat.sub_pos_of_lt finite)
   rw [ite_eq_right cap] at pre
   rw [show 318 + readFee = 274 + readFee + 22 + 22 by omega]
   refine Storage.join pre ?_
   let t := s.touch key
-  refine Storage.first (g := 3) (b := ⟨475,[n,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨476,[amount,n,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨477,[flag (amount < n),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨479,[97,flag (amount < n),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨459,[n,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨460,[amount,n,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨461,[flag (amount < n),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨463,[97,flag (amount < n),amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
   exact Storage.one (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp)
 
 theorem low (ok : Decodes .transferFrom i) {amount : Nat}
@@ -183,7 +183,7 @@ private theorem spend (ok : Decodes .transferFrom i) {amount : Nat}
     (reads : s.current key = amount) (pos : n ≠ 0)
     (enough : n ≤ amount) (finite : amount < 2^256-1) :
     Storage.Plain code i e {} s (330 + readFee)
-      ⟨484,[key,amount-n,n,src,dst],mem⟩ (s.touch key) := by
+      ⟨468,[key,amount-n,n,src,dst],mem⟩ (s.touch key) := by
   have pre := bounded i e s ok reads pos finite
   rw [ite_eq_right (Nat.not_lt_of_ge enough)] at pre
   have balance : (amount + modulus - n) % modulus = amount - n := by
@@ -192,11 +192,11 @@ private theorem spend (ok : Decodes .transferFrom i) {amount : Nat}
   rw [show 330 + readFee = 318 + readFee + 12 by omega]
   refine Storage.join pre ?_
   let t := s.touch key
-  refine Storage.first (g := 3) (b := ⟨481,[n,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨482,[amount,n,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨483,[amount-n,key,n,src,dst],mem⟩) (t := t) ?_ (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨465,[n,amount,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨466,[amount,n,key,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨467,[amount-n,key,n,src,dst],mem⟩) (t := t) ?_ (by simp) ?_
   · apply Storage.step_next
-    change Action.next 3 ⟨483,[(amount + modulus - n) % modulus,key,n,src,dst],mem⟩ = _
+    change Action.next 3 ⟨467,[(amount + modulus - n) % modulus,key,n,src,dst],mem⟩ = _
     rw [balance]
   exact Storage.one rfl (by simp)
 
@@ -212,15 +212,15 @@ theorem debit (ok : Decodes .transferFrom i) {amount : Nat}
     let writeFee := Storage.writePrice (s.touch key) e key (amount-n)
     Storage.Path code i e {} s (330 + readFee + writeFee + 11)
       (330 + readFee + max 2301 (writeFee + 11))
-      ⟨615,[n,src,dst],mem⟩ ((s.touch key).store e key (amount-n)) := by
+      ⟨599,[n,src,dst],mem⟩ ((s.touch key).store e key (amount-n)) := by
   let t := (s.touch key).store e key (amount-n)
   let w := Storage.writePrice (s.touch key) e key (amount-n)
-  have store : Storage.Path code i e ⟨484,[key,amount-n,n,src,dst],mem⟩ (s.touch key)
-      w (max 2301 w) ⟨485,[n,src,dst],mem⟩ t :=
+  have store : Storage.Path code i e ⟨468,[key,amount-n,n,src,dst],mem⟩ (s.touch key)
+      w (max 2301 w) ⟨469,[n,src,dst],mem⟩ t :=
     Storage.writeStep rfl rw (by simp)
-  have tail : Storage.Plain code i e ⟨485,[n,src,dst],mem⟩ t 11
-      ⟨615,[n,src,dst],mem⟩ t := by
-    refine Storage.first (g := 3) (b := ⟨488,[615,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
+  have tail : Storage.Plain code i e ⟨469,[n,src,dst],mem⟩ t 11
+      ⟨599,[n,src,dst],mem⟩ t := by
+    refine Storage.first (g := 3) (b := ⟨472,[599,n,src,dst],mem⟩) (t := t) rfl (by simp) ?_
     exact Storage.one (Storage.jump rfl (by rw [destinations]; decide)) (by simp)
   have path := ((spend i e s ok reads pos enough finite).trans store).trans tail
   rw [show max (max (330 + readFee) (330 + readFee + max 2301 w)) (330 + readFee + w + 11)

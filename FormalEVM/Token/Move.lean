@@ -18,12 +18,12 @@ theorem Shaped.small {m : Bytes} (h : Shaped m) : m.length ≤ 64 := by
 variable {i : Input} {e : Storage.Env} {entry st : Storage.State} {keys : Scope}
   {s mid : DSL.State} {cost need n src dst : Nat} {m : Bytes}
 
-theorem topic : read 32 (code.drop 675) = eventTopic "Transfer" := by decide +kernel
+theorem topic : read 32 (code.drop 659) = eventTopic "Transfer" := by decide +kernel
 
 theorem prepare (i : Input) (e : Storage.Env) (st : Storage.State)
     (n src dst : Nat) (mem : Shaped m) :
-    ∃ g tail, Storage.Plain code i e ⟨671,[n,src,dst],m⟩ st g
-      ⟨591,[eventTopic "Transfer",src,dst],write 32 n ++ tail⟩ st := by
+    ∃ g tail, Storage.Plain code i e ⟨655,[n,src,dst],m⟩ st g
+      ⟨575,[eventTopic "Transfer",src,dst],write 32 n ++ tail⟩ st := by
   rw [← topic]
   rcases mem with rfl | ⟨x,y,rfl⟩
   · refine ⟨23,[],?_⟩
@@ -40,7 +40,7 @@ def Paid (keys : Scope) (i : Input) (e : Storage.Env) (entry : Storage.State)
     (DSL.move mid (bal src) (bal dst) n)
 
 theorem emit
-    (p : Storage.Path code i e {} entry cost need ⟨671,[n,src,dst],m⟩ st)
+    (p : Storage.Path code i e {} entry cost need ⟨655,[n,src,dst],m⟩ st)
     (mem : Shaped m) (logs : st.logs = entry.logs)
     (rep : Represents keys st (DSL.move mid (bal src) (bal dst) n)) :
     Paid keys i e entry s mid src dst n := by
@@ -62,15 +62,15 @@ theorem emit
 
 theorem keyPath (i : Input) (e : Storage.Env) (st : Storage.State)
     (n src dst : Nat) (mem : Shaped m) :
-    ∃ g, Storage.Plain code i e ⟨627,[n,src,dst],m⟩ st g
-      ⟨639,[balanceSlot src,balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st := by
+    ∃ g, Storage.Plain code i e ⟨611,[n,src,dst],m⟩ st g
+      ⟨623,[balanceSlot src,balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st := by
   rcases mem with rfl | ⟨x,y,rfl⟩
   · exact ⟨_,keyEmpty i e st n src dst⟩
   · exact ⟨_,keyFull i e st n src dst x y⟩
 
 theorem pay
     (p : Storage.Path code i e {} entry cost need
-      ⟨653,[st.current (balanceSlot src),balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st)
+      ⟨637,[st.current (balanceSlot src),balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st)
     (logs : st.logs = entry.logs)
     (written : Represents keys (Cell.moveWords st e src dst n) (DSL.move mid (bal src) (bal dst) n)) :
     Paid keys i e entry s mid src dst n := by

@@ -238,27 +238,27 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
 
 
 MOVE = [
-    ("sender", 389, 394, "dst", []),
-    ("start", 394, 402, "dst", []),
-    ("receiver", 615, 621, "n src dst", ["*"]),
-    ("amount", 621, 627, "n src dst", ["*"]),
-    ("keyEmpty", 627, 639, "n src dst", []),
-    ("keyFull", 627, 639, "n src dst", ["x", "y"]),
-    ("check", 640, 646, "funds k n src dst", ["*"]),
-    ("same", 646, 653, "funds k n src dst", ["*"]),
-    ("self", 711, 718, "funds k n src dst", ["*"]),
-    ("debit", 653, 657, "funds k n src dst", ["*"]),
-    ("destKey", 658, 666, "n src dst", ["src", "0"]),
-    ("credit", 667, 670, "funds k n src dst", ["*"]),
-    ("emitEmpty", 671, 711, "n src dst", []),
-    ("emitFull", 671, 711, "n src dst", ["x", "y"]),
+    ("sender", 373, 378, "dst", []),
+    ("start", 378, 386, "dst", []),
+    ("receiver", 599, 605, "n src dst", ["*"]),
+    ("amount", 605, 611, "n src dst", ["*"]),
+    ("keyEmpty", 611, 623, "n src dst", []),
+    ("keyFull", 611, 623, "n src dst", ["x", "y"]),
+    ("check", 624, 630, "funds k n src dst", ["*"]),
+    ("same", 630, 637, "funds k n src dst", ["*"]),
+    ("self", 695, 702, "funds k n src dst", ["*"]),
+    ("debit", 637, 641, "funds k n src dst", ["*"]),
+    ("destKey", 642, 650, "n src dst", ["src", "0"]),
+    ("credit", 651, 654, "funds k n src dst", ["*"]),
+    ("emitEmpty", 655, 695, "n src dst", []),
+    ("emitFull", 655, 695, "n src dst", ["x", "y"]),
 ]
 
 APPROVAL = [
-    ("owner", 517, 522, "dst", []),
-    ("spender", 522, 527, "dst", []),
-    ("prepare", 527, 556, "dst", []),
-    ("topics", 557, 591, "dst", ["n", "root"]),
+    ("owner", 501, 506, "dst", []),
+    ("spender", 506, 511, "dst", []),
+    ("prepare", 511, 540, "dst", []),
+    ("topics", 541, 575, "dst", ["n", "root"]),
 ]
 
 
