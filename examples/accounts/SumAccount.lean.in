@@ -56,7 +56,7 @@ theorem reachable {gas : Nat} (native : Calls.precompile target = false) (free :
     Reachable init l creator target budget access "update" gas ys ↔
       (∀ p ∈ ys, p.1 < 2^160 ∧ p.2 < 2^256) ∧
       ∀ who, who < 2^160 → (stream who ys).sum < 2^256 := by
-  rw [Package.reachable certified sourceShape native free funded funds creator ys]
+  rw [Package.reachable (c := Request.SumAccount) certified sourceShape native free funded funds creator ys]
   simpa [DSL.empty] using DSL.Account.reachableSum (ys := ys) (start := DSL.empty)
     sourceShape (fun _ _ => by change 0 < 2^256; decide)
 

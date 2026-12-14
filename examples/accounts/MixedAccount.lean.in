@@ -59,7 +59,7 @@ theorem reachable {gas : Nat} (native : Calls.precompile target = false) (free :
       (∀ p ∈ ys, p.1 < 2^160 ∧ p.2 < 2^256) ∧
       ∀ who, ((stream who ys).foldl
         (DSL.Cell.accumulate (.add (.arg 1) (.div (.arg 0) (.arg 1)))) (some 0)).isSome = true := by
-  rw [Package.reachable certified sourceShape native free funded funds creator ys]
+  rw [Package.reachable (c := Request.MixedAccount) certified sourceShape native free funded funds creator ys]
   exact DSL.Account.reachable sourceShape
 
 end FormalEVM.Certificates.MixedAccount
