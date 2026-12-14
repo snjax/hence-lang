@@ -41,6 +41,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "World.Execution.StaticRead.Site.checked", "World.Execution.StaticRead.site", "World.Execution.Send.site",
     "Exchange.Factory.message", "Exchange.Factory.replay", "Exchange.Factory.checked",
     "Exchange.Payment.entered", "Exchange.Payment.declined", "Exchange.Payment.forbidden",
+    "DSL.Exchange.Full.Trade.admits_iff", "Exchange.Trade.direct",
     "Exchange.Liquidity.add", "Exchange.Liquidity.remove",
     "Exchange.history", "Exchange.lifetime", "Exchange.emptyCode", "Exchange.Known.available",
     "Exchange.Matches.total", "Exchange.Matches.progress", "Exchange.QuoteFrame.same",
