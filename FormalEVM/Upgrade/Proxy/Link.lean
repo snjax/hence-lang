@@ -53,10 +53,11 @@ def sample : Addresses := ⟨0x401,0x402⟩
 theorem sampleRuntime : sample.runtime = code := by decide +kernel
 theorem sampleCreation : sample.creation = init := by decide +kernel
 
-structure Linked (d : Addresses) (j : State) (owner : Address) : Prop where
+structure Linked (d : Addresses) (j : State) (owner : Address)
+    (image : Bytes := Second.code) : Prop where
   proxy : j.ledger.code owner = d.runtime
   first : j.ledger.code d.first = Upgrade.code
-  second : j.ledger.code d.second = Second.code
+  second : j.ledger.code d.second = image
   native : precompile owner = false
   native1 : precompile d.first = false
   native2 : precompile d.second = false

@@ -175,9 +175,9 @@ theorem Valid.executed (v : t.Valid) (installed : image p = code)
     ∃ a, t.site.Result k s p a ∧ Path (t.atCall p) (resume (t.ticket p) a) := by
   have entered : beginCall (t.atCall p) = .entered (t.ticket p) := by
     rw [v.begin installed,ite_eq_right (Nat.not_lt_of_ge enough),ite_eq_right (Nat.not_lt_of_ge depth)]
-  obtain ⟨a,info,path⟩ := Token.External.entered entered cert.ready
+  obtain ⟨a,info,path⟩ := Token.External.Profile.entered entered cert.configured
   refine ⟨a,⟨info,t.packet.amount_args cert.fits,?_⟩,path⟩
-  refine info.boolean cert.ready.installed (t.packet.decodes cert.fits) ?_
+  refine info.success (t.packet.decodes cert.fits) ?_
   change (Token.method t.packet.method).output = .bool
   unfold V1.Packet.method
   split <;> rfl

@@ -3,15 +3,16 @@ import FormalEVM.DSL.Examples.Interfaces
 
 namespace FormalEVM.DSL.Examples
 
-def BorrowerABI : Interface := {
-  functions := [⟨"onFlash", [.uint,.uint], .bool, .nonpayable⟩]
-}
-
 open scoped FormalEVM.DSL.Syntax
 
+interface BorrowerABI {
+  onFlash(uint256, uint256): bool
+}
+
 contract Flash {
-  const lender = address(256)
-  const asset = address(30)
+  endpoint Asset using TokenABI certified Token
+  endpoint Borrower using BorrowerABI
+  links distinct { lender: address asset: Asset }
   state fees: Nat
   event Settled(indexed address, Nat, Nat)
   error Underpaid(Nat, Nat)
@@ -19,22 +20,18 @@ contract Flash {
   external view feesPaid() = fees
 
   external repay(amount: Nat) {
-    let paid: Bool = call asset.transferFrom(msg.sender, lender, amount) using TokenABI certified Token
-    require paid
+    require call asset.transferFrom(msg.sender, lender, amount)
     return true
   }
 
-  external loan(borrower: address, amount: Nat) {
+  external loan(borrower: Borrower, amount: Nat) {
     require amount > 0
     let fee = 1 + amount / 1000
-    let cash: Nat = call asset.balanceOf(lender) using TokenABI certified Token
+    let cash: Nat = call asset.balanceOf(lender)
     require amount <= cash
-    let sent: Bool = call asset.transfer(borrower, amount) using TokenABI certified Token
-    require sent
-    let accepted: Bool = call borrower.onFlash(amount, fee) using BorrowerABI
-      callback [repay] during flash
-    require accepted
-    let received: Nat = call asset.balanceOf(lender) using TokenABI certified Token
+    require call asset.transfer(borrower, amount)
+    require call borrower.onFlash(amount, fee) callback [repay] during flash
+    let received: Nat = call asset.balanceOf(lender)
     require received >= cash + fee else Underpaid(received, cash + fee)
     fees += fee
     emit Settled(borrower, amount, fee)
@@ -42,9 +39,12 @@ contract Flash {
   }
 }
 
+link Flash nonzero outsideCancunPrecompiles { lender := 256, asset := 30 }
+
 contract Quote {
-  external read(asset: address, owner: address) {
-    let quantity: Nat = call asset.balanceOf(owner) using TokenABI assuming ExactBalance
+  endpoint Asset using TokenABI assuming ExactBalance
+  external read(asset: Asset, owner: address) {
+    let quantity: Nat = call asset.balanceOf(owner)
     return quantity
   }
 }

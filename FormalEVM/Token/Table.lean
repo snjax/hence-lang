@@ -17,7 +17,7 @@ theorem index (i : Input) : slot (sig i) < 32 := by
   exact h
 
 theorem destinations : jumpdests code =
-    [718,711,671,615,604,591,490,402,362,318,282,252,232,219,190,136,120,110,
+    [702,695,655,599,588,575,474,386,346,310,282,252,232,219,190,136,120,110,
      97,85,79,70,61,52,48] := by decide +kernel
 
 theorem safe : ∀ idx : Fin 32, entry idx.val ∈ jumpdests code := by

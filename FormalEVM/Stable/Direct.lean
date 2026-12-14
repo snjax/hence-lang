@@ -51,7 +51,7 @@ theorem Linked.visit (h : Linked k j z) (li : listed a)
       Linked k out.pending (replaceToken z a t) := by
   have native : Calls.precompile (addr a) = false := by
     rcases li with rfl | rfl | rfl <;> decide
-  obtain ⟨out,t,run,change⟩ := v.exec native (h.token a li) (h.valid.covered a li).asset (h.funds a li)
+  obtain ⟨out,t,run,change⟩ := v.profile native (h.token a li) (h.valid.covered a li).asset (h.funds a li)
   exact ⟨out,t,run,change,h.direct li v change⟩
 
 end FormalEVM.Stable

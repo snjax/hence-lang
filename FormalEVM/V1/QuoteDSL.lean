@@ -65,7 +65,7 @@ theorem accepted_iff :
   apply Classical.byContradiction
   intro bad
   obtain ⟨_,_,declined⟩ := denied_frame (asset := asset) bad
-  exact absurd (congrArg EVM.Frame.pc (h.symm.trans declined)) (by decide : ¬600 = 58)
+  exact absurd (congrArg EVM.Frame.pc (h.symm.trans declined)) (by decide : ¬602 = 58)
 
 variable {s : DSL.State}
 

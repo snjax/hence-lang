@@ -68,13 +68,15 @@ def vacant (l : Ledger Accounts) (addr : Address) :=
   l.nonce addr == 0 && (l.code addr).isEmpty
 
 /-- All three creations must have succeeded before any call is admitted. -/
-def launch (d : Addresses) (creator addr : Address) (l : Ledger Accounts) :
+def launchCode (initcode image : Bytes) (d : Addresses) (creator addr : Address) (l : Ledger Accounts) :
     Option State := do
   if !(vacant l d.first && vacant l d.second && vacant l addr) then return ← none
   let l ← create Upgrade.init creator d.first (required Upgrade.code creator d.first) l
-  let l ← create Second.init creator d.second (required Second.code creator d.second) l
+  let l ← create initcode creator d.second (required image creator d.second) l
   let l ← create d.creation creator addr (required d.runtime creator addr) l
   return start l
+
+def launch := launchCode Second.init Second.code
 
 structure Destinations (d : Addresses) (addr : Address) : Prop where
   first : d.first ≠ addr
@@ -84,24 +86,24 @@ structure Destinations (d : Addresses) (addr : Address) : Prop where
   impl1 : precompile d.first = false
   impl2 : precompile d.second = false
 
-structure Live (d : Addresses) (j : State) (addr creator : Address) : Prop
-    extends Linked d j addr where
+structure Live (d : Addresses) (j : State) (addr creator : Address)
+    (image : Bytes := Second.code) : Prop extends Linked d j addr image where
   installed : Installed creator (project j addr)
   originals : ∀ k, k < EVM.modulus → j.ledger.state.original addr k < EVM.modulus
 
-theorem launched (d : Addresses) (creator addr : Address) (l : Ledger Accounts)
+theorem launchedCode {initcode image : Bytes} (short : Small image)
+    (two : initcode = envelope image) (d : Addresses) (creator addr : Address) (l : Ledger Accounts)
     (h : Destinations d addr)
     (vacant1 : vacant l d.first) (vacant2 : vacant l d.second) (vacantProxy : vacant l addr) :
-    ∃ j, launch d creator addr l = some j ∧ Live d j addr creator ∧
+    ∃ j, launchCode initcode image d creator addr l = some j ∧ Live d j addr creator image ∧
       Represents (project j addr) (genesis creator) ∧
       (∀ a, a ≠ addr → a ≠ d.first → a ≠ d.second →
         j.ledger.code a = l.code a ∧ j.ledger.state.current a = l.state.current a) := by
   have one : Upgrade.init = envelope Upgrade.code := rfl
-  have two : Second.init = envelope Second.code := rfl
   have three : d.creation = envelope d.runtime := rfl
-  rw [launch,one,two,three,vacant1,vacant2,vacantProxy]
+  rw [launchCode,one,two,three,vacant1,vacant2,vacantProxy]
   simp only [Bool.and_self,Bool.not_true, Bool.false_eq_true, ↓reduceIte,Option.bind_eq_bind,
-    Option.bind_some,createImage small,createImage secondSmall,createImage (proxySmall d)]
+    Option.bind_some,createImage small,createImage short,createImage (proxySmall d)]
   refine ⟨_,rfl,?_⟩
   let st := installed creator.val addr.val []
   have same (l : Ledger Accounts) :
@@ -119,5 +121,14 @@ theorem launched (d : Addresses) (creator addr : Address) (l : Ledger Accounts)
   · exact (rep _).valid
   · intro a a0 a1 a2
     simp [start,place,a0,a1,a2]
+
+theorem launched (d : Addresses) (creator addr : Address) (l : Ledger Accounts)
+    (h : Destinations d addr)
+    (vacant1 : vacant l d.first) (vacant2 : vacant l d.second) (vacantProxy : vacant l addr) :
+    ∃ j, launch d creator addr l = some j ∧ Live d j addr creator ∧
+      Represents (project j addr) (genesis creator) ∧
+      (∀ a, a ≠ addr → a ≠ d.first → a ≠ d.second →
+        j.ledger.code a = l.code a ∧ j.ledger.state.current a = l.state.current a) :=
+  launchedCode (initcode := Second.init) secondSmall rfl d creator addr l h vacant1 vacant2 vacantProxy
 
 end FormalEVM.Upgrade.Proxy

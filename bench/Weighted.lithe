@@ -1,0 +1,7 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function blend(const x : uint; const y : uint) : uint is
+  Uint.wrappingAdd(Uint.wrappingMul(x / 4, 3), y / 4)

@@ -11,8 +11,8 @@ set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
 theorem prices (i : Input) (e : Storage.Env) (s : Storage.State) (dx x y z input output px py unitOut : Nat) (word710 : x < modulus) (word717 : x < modulus) (word720 : y < modulus) (word724 : z < modulus) (word737 : x < modulus) (word741 : y < modulus) (word745 : z < modulus) :
-    Storage.Plain code i e ⟨707,[dx],scratch [x,y,z,0,input,output,px,py,unitOut]⟩ s 168
-      ⟨770,[],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,(z*((y * ((x * 27) % modulus)) % modulus)%modulus),(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩ s := by
+    Storage.Plain code i e ⟨707,[dx],scratch [x,y,z,0,input,output,px,py,unitOut]⟩ s 163
+      ⟨768,[],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,(z*((y * ((x * 27) % modulus)) % modulus)%modulus),(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩ s := by
   refine Storage.first (g := 1) (b := ⟨708,[dx],scratch [x,y,z,0,input,output,px,py,unitOut]⟩) (t := s)
     rfl (by simp) ?_
   refine Storage.first (g := 2) (b := ⟨709,[0,dx],scratch [x,y,z,0,input,output,px,py,unitOut]⟩) (t := s)
@@ -67,202 +67,202 @@ theorem prices (i : Input) (e : Storage.Env) (s : Storage.State) (dx x y z input
     rfl (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨745,[z,((y * ((x * 27) % modulus)) % modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,0,((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word745))) (by simp) ?_
-  refine Storage.across (gas := 56) (b := ⟨762,[(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,0,((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
-    (Wide.widePath ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,trivial⟩ z ((y * ((x * 27) % modulus)) % modulus) (by simp)) (by decide) ?_
-  refine Storage.first (g := 3) (b := ⟨765,[416,(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,0,((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.across (gas := 51) (b := ⟨760,[(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,0,((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
+    (Wide.widePath ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,trivial⟩ z ((y * ((x * 27) % modulus)) % modulus) (by simp)) (by decide) ?_
+  refine Storage.first (g := 3) (b := ⟨763,[416,(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,0,((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨766,[(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨764,[(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 480) rfl (by simp) (by decide) (scratch_write _ 13 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨769,[384,(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨767,[384,(z*((y * ((x * 27) % modulus)) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,0,(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨770,[],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,(z*((y * ((x * 27) % modulus)) % modulus)%modulus),(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨768,[],scratch [x,y,z,0,input,output,px,py,unitOut,0,((x + dx) % modulus),0,(z*((y * ((x * 27) % modulus)) % modulus)%modulus),(Wide.high z ((y * ((x * 27) % modulus)) % modulus)),((6000 * ((z + ((y + x) % modulus)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 480) rfl (by simp) (by decide) (scratch_write _ 12 _)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem forD (i : Input) (e : Storage.Env) (s : Storage.State) (x y z input output px py unitOut u wl wh rate : Nat) (word786 : rate < modulus) (word794 : rate < modulus) :
-    Storage.Plain code i e ⟨770,[],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s 42
-      ⟨797,[10,(rate / 6000),(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨773,[887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+theorem forD (i : Input) (e : Storage.Env) (s : Storage.State) (x y z input output px py unitOut u wl wh rate : Nat) (word784 : rate < modulus) (word792 : rate < modulus) :
+    Storage.Plain code i e ⟨768,[],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s 42
+      ⟨795,[10,(rate / 6000),(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨771,[885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨776,[1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨774,[1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨778,[2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨776,[2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨779,[0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨777,[0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨782,[3000,0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨780,[3000,0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨785,[448,3000,0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨783,[448,3000,0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨786,[rate,3000,0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word786))) (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨787,[(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨784,[rate,3000,0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word784))) (by simp) ?_
+  refine Storage.first (g := 5) (b := ⟨785,[(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨790,[6000,(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨788,[6000,(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨793,[448,6000,(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨791,[448,6000,(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨794,[rate,6000,(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word794))) (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨795,[(rate / 6000),(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨792,[rate,6000,(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word792))) (by simp) ?_
+  refine Storage.first (g := 5) (b := ⟨793,[(rate / 6000),(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨797,[10,(rate / 6000),(rate / 3000),0,2,1369,887],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨795,[10,(rate / 6000),(rate / 3000),0,2,1365,885],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem storedD (i : Input) (e : Storage.Env) (s : Storage.State) (d x y z input output px py unitOut u wl wh rate : Nat) (word924 : u < modulus) (word927 : z < modulus) (word940 : u < modulus) (word943 : z < modulus) :
-    Storage.Plain code i e ⟨887,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s 152
-      ⟨951,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),((27 * ((z * u) % modulus)) % modulus),wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨888,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+theorem storedD (i : Input) (e : Storage.Env) (s : Storage.State) (d x y z input output px py unitOut u wl wh rate : Nat) (word920 : u < modulus) (word923 : z < modulus) (word936 : u < modulus) (word939 : z < modulus) :
+    Storage.Plain code i e ⟨885,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s 147
+      ⟨947,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),((27 * ((z * u) % modulus)) % modulus),wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨886,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨889,[d,d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨887,[d,d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨892,[288,d,d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨890,[288,d,d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨893,[d],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨891,[d],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
     (Storage.mstore (n := 480) rfl (by simp) (by decide) (scratch_write _ 9 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨894,[d,d],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨892,[d,d],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨895,[((d * d) % modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨893,[((d * d) % modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨896,[((d * d) % modulus),((d * d) % modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨894,[((d * d) % modulus),((d * d) % modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.across (gas := 56) (b := ⟨913,[(Wide.high ((d * d) % modulus) ((d * d) % modulus)),(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
-    (Wide.widePath ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,trivial⟩ ((d * d) % modulus) ((d * d) % modulus) (by simp)) (by decide) ?_
-  refine Storage.first (g := 3) (b := ⟨916,[480,(Wide.high ((d * d) % modulus) ((d * d) % modulus)),(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
+  refine Storage.across (gas := 51) (b := ⟨909,[(Wide.high ((d * d) % modulus) ((d * d) % modulus)),(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
+    (Wide.widePath ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,trivial⟩ ((d * d) % modulus) ((d * d) % modulus) (by simp)) (by decide) ?_
+  refine Storage.first (g := 3) (b := ⟨912,[480,(Wide.high ((d * d) % modulus) ((d * d) % modulus)),(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨917,[(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 6) (b := ⟨913,[(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     (Storage.mstore (n := 480) rfl (by simp) (by decide) (scratch_write _ 15 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨919,[96,(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨915,[96,(((d * d) % modulus)*((d * d) % modulus)%modulus)],scratch [x,y,z,0,input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨920,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨916,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     (Storage.mstore (n := 512) rfl (by simp) (by decide) (scratch_write _ 3 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨923,[320],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨919,[320],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨924,[u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word924))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨926,[64,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨920,[u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word920))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨922,[64,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨927,[z,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word927))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨928,[((z + u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨923,[z,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word923))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨924,[((z + u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨931,[6000,((z + u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨927,[6000,((z + u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨932,[((6000 * ((z + u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨928,[((6000 * ((z + u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨935,[352,((6000 * ((z + u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨931,[352,((6000 * ((z + u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,0,wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨936,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨932,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     (Storage.mstore (n := 512) rfl (by simp) (by decide) (scratch_write _ 11 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨939,[320],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨935,[320],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨940,[u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word940))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨942,[64,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨936,[u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word936))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨938,[64,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨943,[z,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word943))) (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨944,[((z * u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨939,[z,u],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word939))) (by simp) ?_
+  refine Storage.first (g := 5) (b := ⟨940,[((z * u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨946,[27,((z * u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨942,[27,((z * u) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨947,[((27 * ((z * u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨943,[((27 * ((z * u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨950,[384,((27 * ((z * u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨946,[384,((27 * ((z * u) % modulus)) % modulus)],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),wl,wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨951,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),((27 * ((z * u) % modulus)) % modulus),wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨947,[],scratch [x,y,z,(((d * d) % modulus)*((d * d) % modulus)%modulus),input,output,px,py,unitOut,d,u,((6000 * ((z + u) % modulus)) % modulus),((27 * ((z * u) % modulus)) % modulus),wh,rate,(Wide.high ((d * d) % modulus) ((d * d) % modulus))]⟩) (t := s)
     (Storage.mstore (n := 512) rfl (by simp) (by decide) (scratch_write _ 12 _)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem forY (i : Input) (e : Storage.Env) (s : Storage.State) (x y z dl input output px py unitOut d u uz wl wh rate dh : Nat) (word956 : z < modulus) (word963 : u < modulus) (word970 : d < modulus) (word977 : d < modulus) (word983 : d < modulus) (word1001 : y < modulus) (word1004 : y < modulus) :
-    Storage.Plain code i e ⟨951,[],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩ s 117
-      ⟨1006,[10,y,y,0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨953,[3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+theorem forY (i : Input) (e : Storage.Env) (s : Storage.State) (x y z dl input output px py unitOut d u uz wl wh rate dh : Nat) (word952 : z < modulus) (word959 : u < modulus) (word966 : d < modulus) (word973 : d < modulus) (word979 : d < modulus) (word997 : y < modulus) (word1000 : y < modulus) :
+    Storage.Plain code i e ⟨947,[],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩ s 117
+      ⟨1002,[10,y,y,0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨949,[3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨955,[64,3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨951,[64,3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨956,[z,3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word956))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨958,[3,z,3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨952,[z,3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word952))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨954,[3,z,3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨959,[((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨955,[((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨962,[320,((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨958,[320,((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨963,[u,((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word963))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨965,[3,u,((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨959,[u,((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word959))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨961,[3,u,((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨966,[((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨962,[((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨969,[288,((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨965,[288,((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨970,[d,((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word970))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨971,[d,d,((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨966,[d,((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word966))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨967,[d,d,((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨972,[((d * d) % modulus),((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨968,[((d * d) % modulus),((3 * u) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨973,[(((d * d) % modulus) / ((3 * u) % modulus)),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨969,[(((d * d) % modulus) / ((3 * u) % modulus)),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨976,[288,(((d * d) % modulus) / ((3 * u) % modulus)),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨972,[288,(((d * d) % modulus) / ((3 * u) % modulus)),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨977,[d,(((d * d) % modulus) / ((3 * u) % modulus)),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word977))) (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨978,[((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨973,[d,(((d * d) % modulus) / ((3 * u) % modulus)),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word973))) (by simp) ?_
+  refine Storage.first (g := 5) (b := ⟨974,[((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus),((3 * z) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨979,[(((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus)),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨975,[(((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus)),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨982,[288,(((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus)),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨978,[288,(((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus)),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨983,[d,(((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus)),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word983))) (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨984,[((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨979,[d,(((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus)),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word979))) (by simp) ?_
+  refine Storage.first (g := 5) (b := ⟨980,[((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus),3],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨985,[(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨981,[(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨988,[512,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨984,[512,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨989,[],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 6) (b := ⟨985,[],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     (Storage.mstore (n := 512) rfl (by simp) (by decide) (scratch_write _ 16 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨992,[1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨988,[1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨995,[1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨991,[1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨997,[2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨993,[2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨998,[0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨994,[0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1000,[32,0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨996,[32,0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1001,[y,0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word1001))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1003,[32,y,0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨997,[y,0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word997))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨999,[32,y,0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1004,[y,y,0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word1004))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1006,[10,y,y,0,2,1441,1079],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1000,[y,y,0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word1000))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1002,[10,y,y,0,2,1433,1075],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,(((d * (((d * (((d * d) % modulus) / ((3 * u) % modulus))) % modulus) / ((3 * z) % modulus))) % modulus) / 3)]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem normal (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨1079,[v],m⟩ s 12
-      ⟨1087,[v],m⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨1080,[v],m⟩) (t := s)
+    Storage.Plain code i e ⟨1075,[v],m⟩ s 12
+      ⟨1083,[v],m⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨1076,[v],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1083,[1087,v],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1079,[1083,v],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 8) (b := ⟨1087,[v],m⟩) (t := s)
+  refine Storage.first (g := 8) (b := ⟨1083,[v],m⟩) (t := s)
     (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem large (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨1084,[],m⟩ s 4
-      ⟨1087,[1],m⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨1085,[],m⟩) (t := s)
+    Storage.Plain code i e ⟨1080,[],m⟩ s 4
+      ⟨1083,[1],m⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨1081,[],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1087,[1],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨1083,[1],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 

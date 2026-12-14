@@ -7,7 +7,7 @@ open World World.Execution EVM.Deployment
 set_option maxRecDepth 12000
 set_option maxHeartbeats 600000
 
-def deployGas (access : AccessList) := 218670 + accessFee access
+def deployGas (access : AccessList) := 219114 + accessFee access
 
 /-- The successful branch is possible precisely for a zero-value deployment
     paying the intrinsic fee, constructor work and full runtime deposit. -/

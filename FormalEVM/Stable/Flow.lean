@@ -39,7 +39,7 @@ theorem initialSeed (p : Process) : Flow p (seedStart p) [] :=
   ⟨rfl,rfl,rfl,rfl,rfl,fun _ _ => ⟨rfl,rfl⟩,rfl,
     Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)⟩
 
-theorem initialSwap (p : Process) (m : Bytes) : Flow p (locked p 1133 m) [] :=
+theorem initialSwap (p : Process) (m : Bytes) : Flow p (locked p 1129 m) [] :=
   ⟨rfl,rfl,rfl,rfl,rfl,fun _ _ => ⟨rfl,rfl⟩,rfl,Nat.sub_le _ _⟩
 
 theorem Flow.owner (h : Flow p q targets) : q.env.owner = p.env.owner :=

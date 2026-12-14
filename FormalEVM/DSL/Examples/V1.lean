@@ -9,9 +9,8 @@ open scoped FormalEVM.DSL.Syntax
    The deployment profile binds the pool and both token addresses. -/
 contract V1 {
   guard transient
-  const pool = address(256)
-  const assetA = address(30)
-  const assetB = address(40)
+  endpoint Asset using TokenABI certified Token
+  links distinct { pool: address assetA: Asset assetB: Asset }
   entity Provider(owner: address) { units: Nat }
   state reserveA: Nat
   state reserveB: Nat
@@ -24,9 +23,8 @@ contract V1 {
   event Swap(indexed address, indexed address, Nat, Nat)
   event Seed(indexed address, Nat, Nat)
 
-  transition collect(asset: address, amount: Nat) {
-    let paid: Bool = call asset.transferFrom(msg.sender, pool, amount) using TokenABI certified Token
-    require paid
+  transition collect(asset: Asset, amount: Nat) {
+    require call asset.transferFrom(msg.sender, pool, amount)
   }
 
   external seed(a: Nat, b: Nat) {
@@ -68,11 +66,10 @@ contract V1 {
     return dx
   }
 
-  transition settle(input: address, output: address, dx: Nat, dy: Nat) {
+  transition settle(input: Asset, output: Asset, dx: Nat, dy: Nat) {
     require msg.sender != pool
     collect(input, dx)
-    let sent: Bool = call output.transfer(msg.sender, dy) using TokenABI certified Token
-    require sent
+    require call output.transfer(msg.sender, dy)
     emit Swap(msg.sender, input, dx, dy)
   }
 
@@ -108,5 +105,7 @@ contract V1 {
     return dx
   }
 }
+
+link V1 nonzero outsideCancunPrecompiles { pool := 256, assetA := 30, assetB := 40 }
 
 end FormalEVM.DSL.Examples

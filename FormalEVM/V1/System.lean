@@ -93,14 +93,14 @@ theorem Linked.first (h : Linked k p.journal z) (tracked : Tracked k p.env.sende
     (pool : p.env.owner = 256) (target : c.target = 30)
     (sender : c.packet.sender = p.env.sender) (owner : c.packet.pool = p.env.owner)
     (fits : c.packet.amount < EVM.modulus) : c.Enabled k.left z.left p := by
-  refine ⟨by rw [target]; decide,by rw [target]; exact h.tokenA,h.valid.left.reachable,
+  refine ⟨by rw [target]; decide,by rw [target,h.tokenA]; exact Token.External.standard,h.valid.left.reachable,
     by rw [target]; exact h.left,fits,tracked.left.covers sender owner pool fits⟩
 
 theorem Linked.second (h : Linked k p.journal z) (tracked : Tracked k p.env.sender.val)
     (pool : p.env.owner = 256) (target : c.target = 40)
     (sender : c.packet.sender = p.env.sender) (owner : c.packet.pool = p.env.owner)
     (fits : c.packet.amount < EVM.modulus) : c.Enabled k.right z.right p := by
-  refine ⟨by rw [target]; decide,by rw [target]; exact h.tokenB,h.valid.right.reachable,
+  refine ⟨by rw [target]; decide,by rw [target,h.tokenB]; exact Token.External.standard,h.valid.right.reachable,
     by rw [target]; exact h.right,fits,tracked.right.covers sender owner pool fits⟩
 
 theorem Linked.rebase {j' : State} (h : Linked k j z)

@@ -22,7 +22,7 @@ private theorem adminFloor {g : Nat} (fits : 2*unitOut < modulus) :
 
 theorem normal (small : dx < cap) (word : y < modulus) (fits : 2*unitOut < modulus)
     (prefixPath : Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s gas
-      ⟨1087,[min y v],scratch [x,y,z,dl,input,output,px,py,unitOut,d,x+dx,uz,wl,wh,rate,dh,aux]⟩ s) :
+      ⟨1083,[min y v],scratch [x,y,z,dl,input,output,px,py,unitOut,d,x+dx,uz,wl,wh,rate,dh,aux]⟩ s) :
     PriceResult i e s x y z dx input output px py unitOut v := by
   have p := Storage.join prefixPath
     (standard i e s _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ word (by omega) (by omega))
@@ -41,7 +41,7 @@ theorem normal (small : dx < cap) (word : y < modulus) (fits : 2*unitOut < modul
 theorem huge (big : ¬dx < cap) (positive : 0 < y) (word : y < modulus)
     (fits : 2*unitOut < modulus)
     (prefixPath : Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s gas
-       ⟨1087,[1],scratch [x,y,z,0,input,output,px,py,unitOut]⟩ s) :
+       ⟨1083,[1],scratch [x,y,z,0,input,output,px,py,unitOut]⟩ s) :
     PriceResult i e s x y z dx input output px py unitOut 1 := by
   have p := Storage.join prefixPath
     (large i e s _ _ _ _ _ _ _ _ _ word (by omega) (by omega))

@@ -18,16 +18,16 @@ def loadCost (s : Storage.State) (d : Direction) :=
   3 + Storage.sloadCost (s.warm 0) + 46 + (if 30 = d.inAsset then 0 else 3) + 9
 
 def beforeAddress (caller x y asset mode : Nat) : Frame :=
-  ⟨483,[caller,flag (x = 0),x,y,asset,mode],[]⟩
+  ⟨485,[caller,flag (x = 0),x,y,asset,mode],[]⟩
 
 def afterAddress (pool caller x y asset mode : Nat) : Frame :=
-  ⟨484,[pool,caller,flag (x = 0),x,y,asset,mode],[]⟩
+  ⟨486,[pool,caller,flag (x = 0),x,y,asset,mode],[]⟩
 
 variable {x y : Nat}
 
 theorem load (i : Input) (e : Storage.Env) (s : Storage.State) (d : Direction) (mode : Nat)
     (slot : s.current 0 = reserves d x y) (bx : x ≤ 10^24) (by' : y ≤ 10^24) :
-    Storage.Plain code i e ⟨456,[d.inAsset,mode],[]⟩ s (loadCost s d)
+    Storage.Plain code i e ⟨458,[d.inAsset,mode],[]⟩ s (loadCost s d)
       (beforeAddress e.caller x y d.inAsset mode) (s.touch 0) := by
   have first := Storage.join (key i e s d.inAsset mode) (Storage.loadStep rfl (by simp))
   rw [slot] at first
@@ -48,8 +48,8 @@ def extra (dx : Nat) := if dx >>> 161 = 0 then 0 else 23
 theorem priceArgument (i : Input) (e : Storage.Env) (s : Storage.State)
     (x y asset mode : Nat) :
     let dx := read 32 (i.data.drop 4)
-    Storage.Plain code i e ⟨501,[x,y,asset,mode],[]⟩ s (28 + extra dx)
-      ⟨512,[clipped dx,x,y,asset,mode],[]⟩ s := by
+    Storage.Plain code i e ⟨503,[x,y,asset,mode],[]⟩ s (28 + extra dx)
+      ⟨514,[clipped dx,x,y,asset,mode],[]⟩ s := by
   have h := threshold i e s x y asset mode
   dsimp only [clipped,extra]
   by_cases lo : read 32 (i.data.drop 4) >>> 161 = 0
@@ -59,7 +59,7 @@ theorem priceArgument (i : Input) (e : Storage.Env) (s : Storage.State)
     exact Storage.join h (clamp i e s _ x y asset mode)
 
 def ready (dx dy x y asset mode : Nat) : Frame :=
-  ⟨600,[0,1,dx,dy,x,y,asset,mode],[]⟩
+  ⟨602,[0,1,dx,dy,x,y,asset,mode],[]⟩
 
 def stopped (stack : List Nat) : Frame := ⟨58,stack,[]⟩
 
@@ -74,7 +74,7 @@ def inputPlan (x y asset mode dx limit : Nat) : Nat × Frame :=
 theorem inputPath (i : Input) (e : Storage.Env) (s : Storage.State) (asset mode : Nat)
     (hx : 0 < x) (bx : x ≤ 10^24) (by' : y ≤ 10^24) :
     let result := inputPlan x y asset mode (read 32 (i.data.drop 4)) (read 32 (i.data.drop 36))
-    Storage.Plain code i e ⟨494,[x,y,asset,mode],[]⟩ s result.1 result.2 s := by
+    Storage.Plain code i e ⟨496,[x,y,asset,mode],[]⟩ s result.1 result.2 s := by
   have m := minimum i e s x y asset mode
   dsimp only [inputPlan]
   by_cases zero : read 32 (i.data.drop 36) = 0
@@ -105,7 +105,7 @@ private theorem flag_zero (p : Prop) [Decidable p] : flag p = 0 ↔ ¬p := by
 theorem outputPath (i : Input) (e : Storage.Env) (s : Storage.State) (asset mode : Nat)
     (bx : x ≤ 10^24) (by' : y ≤ 10^24) :
     let result := outputPlan x y asset mode (read 32 (i.data.drop 4)) (read 32 (i.data.drop 36))
-    Storage.Plain code i e ⟨556,[x,y,asset,mode],[]⟩ s result.1 result.2 s := by
+    Storage.Plain code i e ⟨558,[x,y,asset,mode],[]⟩ s result.1 result.2 s := by
   have h := buy i e s x y asset mode
   simp only [Nat.or_eq_zero_iff,flag_zero,Decidable.not_not] at h
   dsimp only [outputPlan]

@@ -83,7 +83,7 @@ theorem finalized (h : Linked k p.journal z) (other : p.env.sender.val ≠ 257)
 theorem resolve (h : Linked k p.journal z) (loc : AtPool p.env)
     (scope : Tracked k p.env.sender.val) (other : p.env.sender.val ≠ 257)
     (rw : p.env.readOnly = false) (price : Priced d z.pool (dx p.env) (minimum p.env) r v)
-    (cpu : p.cpu = ⟨1133,[0,1],mem d z.pool (dx p.env) v dl tail⟩) (entry : State) :
+    (cpu : p.cpu = ⟨1129,[0,1],mem d z.pool (dx p.env) v dl tail⟩) (entry : State) :
     (V1.Abort p ∧ ¬ Funded z d p v) ∨ ∃ out, eval entry p = some out ∧
       Receipt k z d p v (mem d z.pool (dx p.env) v dl tail) out := by
   have scratch := Setup.routeMemory (i := Pure.input p.env) price

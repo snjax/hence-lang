@@ -1,0 +1,98 @@
+"""Fast template checks and an optional kernel test against a built FixedToken package."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import fixed
+import verify_fixed
+
+SAMPLE = (fixed.ROOT / "examples/tokens/StableB.fem").read_text()
+
+
+def fast():
+    p = fixed.parse(SAMPLE)
+    assert p == fixed.Parameters("StableB", "Stable B", "STB", 6, 10**24)
+    init, code = fixed.compile_images(p)
+    assert len(code) == 709 and len(init) == 806 and init.endswith(code)
+    original = fixed.Parameters("Original", "Formal Token", "FMT", 18, 10**24)
+    a, b = fixed.compile_images(original)
+    assert (a, b) == tuple(fixed.hexcode(fixed.ROOT / "backend", "token." + kind)
+                          for kind in ("creation", "runtime"))
+    assert code != b and init[:-len(code)] == a[:-len(b)]
+    for old, new in [("Stable B", "e"), ("STB", "Z"), ("= 6", "= 0"),
+                     ("= 6", "= 255"), ("10^24", "1"), ("10^24", str(2**80 - 1))]:
+        init2, code2 = fixed.compile_images(fixed.parse(SAMPLE.replace(old, new)))
+        assert code2 != code and len(code2) == len(code)
+        assert init2.endswith(code2) and len(init2) == len(init)
+        assert (init2[:-len(code2)] == init[:-len(code)]) == (old != "10^24")
+    for old, new in [("StableB", "Token"), ("Stable B", ""), ("Stable B", "longlonglongq"),
+                     ("STB", "abcd"), ("STB", "!"), ("10^24", "0"), ("10^24", str(2**80)),
+                     ("= 6", "= -1"), ("= 6", "= 256"), ("= 6", "= 1 decimals = 2"),
+                     ("10^24", "10^25"), ("10^24", "10+1"), ("}", "} extra")]:
+        try:
+            fixed.parse(SAMPLE.replace(old, new))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError((old, new))
+    with TemporaryDirectory() as folder:
+        for old, new in [("10^24", "1"), ("= 6", "= 18")]:
+            try:
+                fixed.library(Path(folder), SAMPLE.replace(old, new), stable=True)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Stable profile accepted incompatible units")
+    print("Verified original images, fixed-width limits and profile restrictions")
+
+
+def negative(folder):
+    """Rebuild only the proof imports. Each rejected file must fail at the binding theorem."""
+    subprocess.run(["lake", "build", "FixedStableB.Bridge"], check=True, cwd=folder)
+    with TemporaryDirectory(dir=folder) as tmp:
+        temp = Path(tmp)
+        for case in ["control", "creation", "runtime", "supply", "decimals"]:
+            for kind in ["creation", "runtime"]:
+                b = bytearray(fixed.hexcode(folder, kind))
+                if kind == case:
+                    b[0] ^= 1
+                (temp / (kind + ".hex")).write_text("0x" + b.hex())
+            source = SAMPLE
+            if case == "supply":
+                source = SAMPLE.replace("10^24", "10^23")
+            if case == "decimals":
+                source = SAMPLE.replace("= 6", "= 7")
+            text = ("import FixedStableB.Bridge\n" + verify_fixed.expected(source, "StableB")
+                    + verify_fixed.binding("StableB", fixed.hexcode(temp, "creation"),
+                                           fixed.hexcode(temp, "runtime")))
+            path = temp / "Binding.lean"
+            path.write_text(text)
+            proc = subprocess.run(["lake", "env", "lean", "--trust=0", str(path)],
+                                  text=True, capture_output=True, cwd=folder)
+            if case == "control":
+                assert proc.returncode == 0, proc.stdout + proc.stderr
+            else:
+                assert (proc.returncode != 0 and "type mismatch" in proc.stdout.lower()
+                        and "StableB.conforms" in proc.stdout), proc.stdout + proc.stderr
+        abi = json.loads((folder / "abi.json").read_text())
+        event = next(i for i in abi if i["type"] == "event")
+        event["inputs"][0]["indexed"] = 1
+        (temp / "abi.json").write_text(json.dumps(abi))
+        proc = subprocess.run(["python3", fixed.ROOT / "scripts/verify_fixed.py",
+                               fixed.ROOT / "examples/tokens/StableB.fem", temp],
+                              text=True, capture_output=True)
+        assert proc.returncode != 0 and "ABI differs" in proc.stderr, proc.stdout + proc.stderr
+    print("Verified binding and rejected mutated creation, runtime, supply, decimals and ABI")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run without -O")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--negative", type=Path, help="path to the StableB package")
+    args = parser.parse_args()
+    fast()
+    if args.negative:
+        negative(args.negative.resolve())

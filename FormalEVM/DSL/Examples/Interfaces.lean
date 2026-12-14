@@ -1,28 +1,29 @@
-import FormalEVM.DSL.Core
+import FormalEVM.DSL.Syntax
 
 namespace FormalEVM.DSL.Examples
+open scoped FormalEVM.DSL.Syntax
 
-def TokenABI : Interface := {
-  functions := [
-    ⟨"name", [], .string, .view⟩,
-    ⟨"symbol", [], .string, .view⟩,
-    ⟨"decimals", [], .uint8, .view⟩,
-    ⟨"totalSupply", [], .uint, .view⟩,
-    ⟨"balanceOf", [.address], .uint, .view⟩,
-    ⟨"allowance", [.address, .address], .uint, .view⟩,
-    ⟨"transfer", [.address, .uint], .bool, .nonpayable⟩,
-    ⟨"approve", [.address, .uint], .bool, .nonpayable⟩,
-    ⟨"transferFrom", [.address, .address, .uint], .bool, .nonpayable⟩]
-  events := [
-    ⟨"Transfer", [.address, .address, .uint], [true, true, false]⟩,
-    ⟨"Approval", [.address, .address, .uint], [true, true, false]⟩]
-  errors := [
-    ⟨"ERC20InvalidSender", [.address]⟩,
-    ⟨"ERC20InvalidReceiver", [.address]⟩,
-    ⟨"ERC20InvalidApprover", [.address]⟩,
-    ⟨"ERC20InvalidSpender", [.address]⟩,
-    ⟨"ERC20InsufficientAllowance", [.address, .uint, .uint]⟩,
-    ⟨"ERC20InsufficientBalance", [.address, .uint, .uint]⟩]
+interface TokenABI {
+  view name(): string
+  view symbol(): string
+  view decimals(): uint8
+  view totalSupply(): uint256
+  view balanceOf(address): uint256
+  view allowance(address, address): uint256
+
+  transfer(address, uint256): bool
+  approve(address, uint256): bool
+  transferFrom(address, address, uint256): bool
+
+  event Transfer(indexed address, indexed address, uint256)
+  event Approval(indexed address, indexed address, uint256)
+
+  error ERC20InvalidSender(address)
+  error ERC20InvalidReceiver(address)
+  error ERC20InvalidApprover(address)
+  error ERC20InvalidSpender(address)
+  error ERC20InsufficientAllowance(address, uint256, uint256)
+  error ERC20InsufficientBalance(address, uint256, uint256)
 }
 
 end FormalEVM.DSL.Examples

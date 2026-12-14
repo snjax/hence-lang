@@ -68,8 +68,8 @@ theorem prepC (installed : image q = code) (cpu : q.cpu = (b p).done)
     bodyC (Pure.input p.env) p.env.sender.val p.env.owner.val
 
 theorem prepDebit (installed : image p = code) (scratch : Scratch src dst dy m) :
-    Prepared (locked p 1133 m) 72 (debit p src m) := by
-  refine introCall (pc := 1145) (g := 16) (cost := 51) (vin scratch.aligned)
+    Prepared (locked p 1129 m) 72 (debit p src m) := by
+  refine introCall (pc := 1141) (g := 16) (cost := 51) (vin scratch.aligned)
     installed (headSwap _ _ _ m scratch.size) rfl ?_
   simpa only [debit,collect,pull,Transfer.start,Transfer.memory,V1.Packet.memory,
     V1.Packet.tail,List.append_assoc] using!

@@ -1,3 +1,4 @@
+import FormalEVM.Token.Issue
 import FormalEVM.Stable.Deployment
 import FormalEVM.Stable.System
 import FormalEVM.V1.Creation
@@ -7,7 +8,7 @@ open World World.Execution EVM.Deployment
 set_option maxRecDepth 12000
 set_option maxHeartbeats 600000
 
-def deployGas (access : AccessList) := 416186 + accessFee access
+def deployGas (access : AccessList) := 413592 + accessFee access
 
 /-- The successful branch is possible precisely for a zero-value deployment
     paying the intrinsic fee, constructor work and full runtime deposit. -/
@@ -73,6 +74,42 @@ def model (one two three : Request) : System :=
 
 /-- No global hash-injectivity hypothesis. Each balance minted during
     deployment must be separate only from the other cells in its scope. -/
+theorem bootstrapWith (A B C : Token.External.Issue)
+    (pool one two three : Request) (k : Scopes)
+    (nzA : one.creator.val ≠ 0) (nzB : two.creator.val ≠ 0) (nzC : three.creator.val ≠ 0)
+    (sepA : Token.Apart (k 30) (.balance one.creator.val))
+    (sepB : Token.Apart (k 40) (.balance two.creator.val))
+    (sepC : Token.Apart (k 50) (.balance three.creator.val))
+    (funds : deployGas pool.access ≤ pool.gas)
+    (fundsA : A.cost one.creator.val 30 one.access ≤ one.gas) (fundsB : B.cost two.creator.val 40 two.access ≤ two.gas)
+    (fundsC : C.cost three.creator.val 50 three.access ≤ three.gas) :
+    ∃ j, activate (pool.deploy init 257) (one.deploy A.init 30)
+          (two.deploy B.init 40) (three.deploy C.init 50) = some j ∧
+        Linked k j (model one two three) ∧
+        j.ledger.state.original = j.ledger.state.current ∧
+        (∀ who slot, j.ledger.state.transient who slot = 0) ∧
+        j.ledger.state.logs = [] ∧ j.ledger.state.refund = 0 ∧ j.depth = 0 := by
+  obtain ⟨p,_,_,rep,_,_⟩ := ready _ 257 _ _ pool.creator.isLt funds
+  obtain ⟨_, a,ra⟩ := A.deploy _ 30 _ _ (k 30) nzA one.creator.isLt fundsA sepA
+  obtain ⟨_, b,rb⟩ := B.deploy _ 40 _ _ (k 40) nzB two.creator.isLt fundsB sepB
+  obtain ⟨_, c,rc⟩ := C.deploy _ 50 _ _ (k 50) nzC three.creator.isLt fundsC sepC
+  unfold V1.Creation.Request.deploy
+  rw [p,a,b,c]
+  refine ⟨_,rfl,?_,rfl,fun _ _ => rfl,rfl,rfl,rfl⟩
+  refine ⟨rfl,?_,rep.stable rfl,?_,Custody.initial ?_⟩
+  · rintro _ (rfl|rfl|rfl)
+    · exact A.profile
+    · exact B.profile
+    · exact C.profile
+  · rintro _ (rfl|rfl|rfl) k hk
+    · exact ra k hk
+    · exact rb k hk
+    · exact rc k hk
+  · rintro _ (rfl|rfl|rfl)
+    · exact Vault.Asset.initial one.creator.isLt nzA
+    · exact Vault.Asset.initial two.creator.isLt nzB
+    · exact Vault.Asset.initial three.creator.isLt nzC
+
 theorem bootstrap (pool one two three : Request) (k : Scopes)
     (nzA : one.creator.val ≠ 0) (nzB : two.creator.val ≠ 0) (nzC : three.creator.val ≠ 0)
     (sepA : Token.Apart (k 30) (.balance one.creator.val))
@@ -86,23 +123,8 @@ theorem bootstrap (pool one two three : Request) (k : Scopes)
         Linked k j (model one two three) ∧
         j.ledger.state.original = j.ledger.state.current ∧
         (∀ who slot, j.ledger.state.transient who slot = 0) ∧
-        j.ledger.state.logs = [] ∧ j.ledger.state.refund = 0 ∧ j.depth = 0 := by
-  obtain ⟨p,_,_,rep,_,_⟩ := ready _ 257 _ _ pool.creator.isLt funds
-  obtain ⟨a,_,_,_,ra⟩ := Token.Creation.ready _ 30 _ _ (k 30) nzA one.creator.isLt fundsA
-  obtain ⟨b,_,_,_,rb⟩ := Token.Creation.ready _ 40 _ _ (k 40) nzB two.creator.isLt fundsB
-  obtain ⟨c,_,_,_,rc⟩ := Token.Creation.ready _ 50 _ _ (k 50) nzC three.creator.isLt fundsC
-  unfold V1.Creation.Request.deploy
-  rw [p,a,b,c]
-  refine ⟨_,rfl,?_,rfl,fun _ _ => rfl,rfl,rfl,rfl⟩
-  refine ⟨rfl,?_,rep.stable rfl,?_,Custody.initial ?_⟩
-  · rintro _ (rfl|rfl|rfl) <;> rfl
-  · rintro _ (rfl|rfl|rfl) k hk
-    · exact ra.mpr sepA k hk
-    · exact rb.mpr sepB k hk
-    · exact rc.mpr sepC k hk
-  · rintro _ (rfl|rfl|rfl)
-    · exact Vault.Asset.initial one.creator.isLt nzA
-    · exact Vault.Asset.initial two.creator.isLt nzB
-    · exact Vault.Asset.initial three.creator.isLt nzC
+        j.ledger.state.logs = [] ∧ j.ledger.state.refund = 0 ∧ j.depth = 0 :=
+  bootstrapWith Token.External.fixed Token.External.fixed Token.External.fixed
+    pool one two three k nzA nzB nzC sepA sepB sepC funds fundsA fundsB fundsC
 
 end FormalEVM.Stable.Creation

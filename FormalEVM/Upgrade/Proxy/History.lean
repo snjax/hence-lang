@@ -8,15 +8,23 @@ set_option maxRecDepth 5000
 variable {d : Addresses} {j : State} {f : Frame} {creator addr : Address} {s : DSL.State}
   {m : Method} {a : Outcome}
 
+theorem returnedCode {image : Bytes} (paid : prepareFee j f + fee d j f ≤ f.gas) (depth : j.depth < 1024)
+    {bs : Bytes} {left : Nat} {post : EVM.Storage.State}
+    (body : executeCode d j f image = (.done false bs left,post))
+    (gas : 20 ≤ reserve d j f + left) :
+    (expectedCode d j f image).pending = committed d j f post ∧
+    (expectedCode d j f image).exit = .returned bs := by
+  rw [expectedCode,ite_eq_right (Nat.not_lt.mpr paid),ite_eq_right (Nat.not_le.mpr depth),body]
+  simp only [settled,accepted,ite_eq_right (Nat.not_lt.mpr gas)]
+  exact ⟨trivial,trivial⟩
+
 private theorem returned (paid : prepareFee j f + fee d j f ≤ f.gas) (depth : j.depth < 1024)
     {bs : Bytes} {left : Nat} {post : EVM.Storage.State}
     (body : execute d j f s = (.done false bs left,post))
     (gas : 20 ≤ reserve d j f + left) :
     (expected d j f s).pending = committed d j f post ∧
-    (expected d j f s).exit = .returned bs := by
-  rw [expected,ite_eq_right (Nat.not_lt.mpr paid),ite_eq_right (Nat.not_le.mpr depth),body]
-  simp only [settled,accepted,ite_eq_right (Nat.not_lt.mpr gas)]
-  exact ⟨trivial,trivial⟩
+    (expected d j f s).exit = .returned bs :=
+  returnedCode (image := implementation s) paid depth body gas
 
 /-- Completeness from raw input. Every successful execution is justified
     by one decoded method, with exactly its output and allowed update. -/

@@ -10,13 +10,13 @@ open scoped FormalEVM.DSL.Syntax
 set_option maxHeartbeats 5000000 in
 contract Stable {
   guard transient
-  const pool = address(257)
-  const coinA = address(30)
-  const coinB = address(40)
-  const coinC = address(50)
   const scale = 10^12
 
-  entity Coin(owner: address) { reserve: Nat accrued: Nat }
+  entity Coin(owner: address) using TokenABI certified Token {
+    reserve: Nat
+    accrued: Nat
+  }
+  links distinct { pool: address coinA: Coin coinB: Coin coinC: Coin }
   state provider: address
   state shares: Nat
 
@@ -33,8 +33,7 @@ contract Stable {
   external view totalShares() = shares
 
   transition collect(asset: Coin, amount: Nat) {
-    let paid: Bool = call asset.transferFrom(msg.sender, pool, amount) using TokenABI certified Token
-    require paid
+    require call asset.transferFrom(msg.sender, pool, amount)
   }
 
   external seed(lots: Nat) {
@@ -81,8 +80,7 @@ contract Stable {
     let paid = (dy-fee) / unitOut
     require paid >= minimum
     collect(input, amount)
-    let sent: Bool = call output.transfer(msg.sender, paid) using TokenABI certified Token
-    require sent
+    require call output.transfer(msg.sender, paid)
     input.reserve += dx
     output.reserve -= (paid+admin)*unitOut
     output.accrued += admin
@@ -115,5 +113,8 @@ contract Stable {
     return payout
   }
 }
+
+set_option maxHeartbeats 5000000 in
+link Stable nonzero outsideCancunPrecompiles { pool := 257, coinA := 30, coinB := 40, coinC := 50 }
 
 end FormalEVM.DSL.Examples

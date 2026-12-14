@@ -96,7 +96,7 @@ def mem (d : Route) (s : DSL.State) (n v dl : Nat) (tail : List Nat) :=
   Setup.memory d s n v (cell s d.input) (cell s d.output) dl tail
 
 def stage (j : State) (f : Frame) (d : Route) (s : DSL.State) (v g dl : Nat) (tail : List Nat) :=
-  applyStorage (checked j f d) g ⟨1133,[0,1],mem d s (dx f) v dl tail⟩
+  applyStorage (checked j f d) g ⟨1129,[0,1],mem d s (dx f) v dl tail⟩
     (Setup.touched d (project j f.owner))
 
 theorem stageLinked (h : Linked k j z) (f : Frame) (d : Route) (v g dl : Nat) (tail : List Nat) :

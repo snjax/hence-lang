@@ -1,0 +1,3 @@
+contract Average {
+  external pure mean(x: Nat, y: Nat) = (x + y) / 2
+}

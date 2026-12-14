@@ -11,60 +11,11 @@ namespace Transfer
 variable {c : Site} {k : Token.Scope} {s u : DSL.State} {p q : Process}
 variable {t : Transfer}
 
-private theorem complete (h : c.Enabled k s p) (pool : p.env.owner.val = 257)
-    (mutable : p.env.readOnly = false) :
-    Token.MaxGas.Complete c.packet.input (context p.journal (c.child p))
-      (project p.journal c.target) := by
-  let e := context p.journal (c.child p)
-  have caller : e.caller ≠ 0 := by
-    change p.env.owner.val ≠ 0
-    rw [pool]
-    decide
-  have decoded := c.packet.decodes h.fits
-  have keys := h.covers
-  rw [Packet.method] at decoded keys
-  split at decoded
-  next yes =>
-    rw [ite_eq_left yes] at keys
-    have member : k (.allowance (Token.arg c.packet.input 4) e.caller) := keys.2.1
-    have eq := h.rep _ member
-    simp only [Token.Cell.Matches,Token.Cell.key,Token.Cell.slot] at eq
-    apply Token.MaxGas.transferFrom decoded _ caller mutable
-    rw [eq]
-    exact (h.valid.valid.2 _ _).1
-  next => exact Token.MaxGas.transfer decoded _ caller mutable
-
 theorem budget (h : c.Enabled k s p) (pool : p.env.owner.val = 257)
     (mutable : p.env.readOnly = false)
     (child : Child s (Token.method c.packet.method).name c.packet.args u) :
-    ∃ cost need post, c.Budget p cost need post := by
-  obtain ⟨events,spec⟩ := child
-  have actual : Token.Admits c.packet.method c.packet.input (context p.journal (c.child p)) s
-      ⟨.success 1,events⟩ u := by
-    have caller : (context p.journal (c.child p)).caller = 257 := pool
-    have mode : (context p.journal (c.child p)).static = false := mutable
-    rw [Token.Admits,c.packet.amount_args h.fits,caller,mode]
-    exact spec
-  obtain ⟨out,next,unique,receipt⟩ := Token.methodCorrect c.packet.method (c.packet.decodes h.fits)
-    h.valid (e := context p.journal (c.child p)) p.env.owner.isLt h.rep h.covers
-  obtain ⟨rfl,rfl⟩ := (unique _ _).mp actual
-  have output : (Token.method c.packet.method).output = .bool := by
-    unfold Packet.method
-    split <;> rfl
-  rw [output] at receipt
-  cases receipt with
-  | @commit _ _ _ _ post cost need encoded _ _ le run =>
-    cases encoded
-    have limit : need ≤ Token.MaxGas.reserve := by
-      apply Nat.le_of_not_gt
-      intro low
-      have completed := complete h pool mutable
-      unfold Token.MaxGas.Complete at completed
-      rw [run,ite_eq_left low] at completed
-      exact completed rfl
-    refine ⟨cost,need,post,le,limit,?_⟩
-    intro gas enough
-    rw [run,ite_eq_right (Nat.not_lt_of_ge enough)]
+    ∃ cost need post, c.Budget p cost need post :=
+  h.budgetAt pool (by decide) mutable child
 
 def Verified (t : Transfer) (s : DSL.State) : Prop :=
   ∃ u, Child s (Token.method t.packet.method).name t.packet.args u
@@ -94,7 +45,7 @@ theorem Valid.funded (v : t.Valid) (installed : image p = code) (cert : t.site.E
     (EVM.Storage.run (p.journal.ledger.code t.site.target) t.site.packet.input
       (context p.journal (t.site.child p)) (t.site.offer p)
       (project p.journal t.site.target)) = some a at physical
-  rw [cert.installed,receipt.run _ affordable] at physical
+  rw [receipt.run _ affordable] at physical
   have actual := Option.some.inj physical
   have yes : a.exit.success = true := by rw [←actual]; rfl
   have left : a.gasLeft = t.site.offer p - cost := by rw [←actual]

@@ -12,32 +12,32 @@ structure Target (c : ArithmeticContext) (u d : Nat) : Prop where
   root : 0 < d ∧ d ≤ dMax
 
 private theorem target (ok : Target c u d) (h l t hi lo tries : Nat) (word : l < modulus) :
-    ArithmeticPath c 1599 [h,l,t,hi,lo,tries,1441,1079] 1621
-      [flag (fourth d ≤ l+modulus*h),t,hi,lo,tries,1441,1079] := by
+    ArithmeticPath c 1583 [h,l,t,hi,lo,tries,1433,1075] 1603
+      [flag (fourth d ≤ l+modulus*h),t,hi,lo,tries,1433,1075] := by
   have endPath := comparison (c := c) h l (read 32 (c.m.drop 480)) (read 32 (c.m.drop 96))
-    t hi lo tries 1441 1079 word (read_lt 32 _)
+    t hi lo tries 1433 1075 word (read_lt 32 _)
   rw [ok.target] at endPath
   exact ArithmeticPath.via (dTarget c.i c.e c.s _ _ _ _ _ _ _ _ c.m
     (Nat.le_trans (by decide) ok.allocated)) endPath
 
 private theorem overflowPath (ok : Target c u d) (h l t hi lo tries n : Nat)
     (large : modulus*modulus ≤ n) :
-    ArithmeticPath c 1590 [h,l,t,hi,lo,tries,1441,1079] 1621
-      [flag (fourth d ≤ n),t,hi,lo,tries,1441,1079] := by
+    ArithmeticPath c 1574 [h,l,t,hi,lo,tries,1433,1075] 1603
+      [flag (fourth d ≤ n),t,hi,lo,tries,1433,1075] := by
   have yes : fourth d ≤ n := Nat.le_trans (Nat.le_of_lt (fits ok.root.2)) large
   rw [show flag (fourth d ≤ n) = 1 by simp [flag,yes]]
   exact ⟨_,overflow ..⟩
 
 private theorem multiply (ok : Target c u d) (h l t hi lo tries : Nat)
     (high : h < modulus) (low : l < modulus) :
-    ArithmeticPath c 1531 [h,l,t,hi,lo,tries,1441,1079] 1621
-      [flag (fourth d ≤ u*(l+modulus*h)),t,hi,lo,tries,1441,1079] := by
+    ArithmeticPath c 1519 [h,l,t,hi,lo,tries,1433,1075] 1603
+      [flag (fourth d ≤ u*(l+modulus*h)),t,hi,lo,tries,1433,1075] := by
   have size : 352 ≤ c.m.length := Nat.le_trans (by decide) ok.allocated
-  have p := yThird c.i c.e c.s h l t hi lo tries 1441 1079 c.m size
-  have q := yCarry c.i c.e c.s (u*h%modulus) l t hi lo tries 1441 1079 c.m size
+  have p := yThird c.i c.e c.s h l t hi lo tries 1433 1075 c.m size
+  have q := yCarry c.i c.e c.s (u*h%modulus) l t hi lo tries 1433 1075 c.m size
   rw [ok.loaded] at p q
   change Storage.Plain _ _ _
-    ⟨1556,_,_⟩ _ _ ⟨if flag (Wide.high u l > Wide.mid u h l) = 0 then 1599 else 1590,_,_⟩ _ at q
+    ⟨1542,_,_⟩ _ _ ⟨if flag (Wide.high u l > Wide.mid u h l) = 0 then 1583 else 1574,_,_⟩ _ at q
   rcases Wide.scale ok.value.2 high low with ⟨top,noCarry,eq⟩|⟨big,large⟩
   · rw [ite_eq_left top] at p
     rw [ite_eq_left (show flag (Wide.high u l > Wide.mid u h l) = 0 by
@@ -55,13 +55,13 @@ private theorem multiply (ok : Target c u d) (h l t hi lo tries : Nat)
 private theorem wideY (ok : Target c u d) (r t hi lo tries : Nat) (rate : r < modulus)
     (small : t ≤ reserveMax) (bz : z ≤ reserveMax)
     (third : read 32 (c.m.drop 64) = z) :
-    ArithmeticPath c 1505 [r,t,hi,lo,tries,1441,1079] 1621
-      [flag (fourth d ≤ r*weight u t z),t,hi,lo,tries,1441,1079] := by
+    ArithmeticPath c 1495 [r,t,hi,lo,tries,1433,1075] 1603
+      [flag (fourth d ≤ r*weight u t z),t,hi,lo,tries,1433,1075] := by
   have prod := Nat.mul_le_mul bz small
   have two : z*t < modulus := Nat.lt_of_le_of_lt prod (by decide)
   have three : 27*(z*t) < modulus :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ prod) (by decide)
-  have p := yLarge c.i c.e c.s r t hi lo tries 1441 1079 c.m
+  have p := yLarge c.i c.e c.s r t hi lo tries 1433 1075 c.m
     (Nat.le_trans (by decide) ok.allocated)
   rw [third,Nat.mod_eq_of_lt two,Nat.mod_eq_of_lt three] at p
   have q := multiply ok _ _ t hi lo tries (Wide.high_lt three rate)
@@ -76,14 +76,14 @@ private theorem wideY (ok : Target c u d) (r t hi lo tries : Nat) (rate : r < mo
 private theorem narrowY (ok : Target c u d) (r t hi lo tries : Nat)
     (small : t ≤ reserveMax) (bz : z ≤ reserveMax) (early : u < 2^121)
     (le : r ≤ 6000*(u+t+z)) (known : u < 2^121 → read 32 (c.m.drop 384) = 27*u*z) :
-    ArithmeticPath c 1478 [r,t,hi,lo,tries,1441,1079] 1621
-      [flag (fourth d ≤ r*weight u t z),t,hi,lo,tries,1441,1079] := by
+    ArithmeticPath c 1470 [r,t,hi,lo,tries,1433,1075] 1603
+      [flag (fourth d ≤ r*weight u t z),t,hi,lo,tries,1433,1075] := by
   have maximum : r ≤ 6000*(2^121+reserveMax+reserveMax) := Nat.le_trans le
     (Nat.mul_le_mul_left _ (Nat.add_le_add (Nat.add_le_add (Nat.le_of_lt early) small) bz))
   have tr : t*r < modulus := Nat.lt_of_le_of_lt (Nat.mul_le_mul small maximum) (by decide)
   have w : 27*u*z < modulus :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.mul_le_mul_left _ (Nat.le_of_lt early)) bz) (by decide)
-  have p := yEarly c.i c.e c.s r t hi lo tries 1441 1079 c.m
+  have p := yEarly c.i c.e c.s r t hi lo tries 1433 1075 c.m
     (Nat.le_trans (by decide) ok.allocated)
   rw [known early,Nat.mod_eq_of_lt tr] at p
   have q := target ok (Wide.high (27*u*z) (t*r)) _ t hi lo tries (Wide.low_lt (27*u*z*(t*r)))
@@ -97,7 +97,7 @@ theorem yCorrect (ok : Target c u d) (hy : 0 < y) (hz : 0 < z)
     (third : read 32 (c.m.drop 64) = z) (root : read 32 (c.m.drop 288) = d)
     (rate : read 32 (c.m.drop 352) = 6000*(u+z)) (limit : 6000*(u+y+z) < modulus)
     (known : u < 2^121 → read 32 (c.m.drop 384) = 27*u*z) :
-    Loop.Correct c 1441 1079 (min y v) y := by
+    Loop.Correct c 1433 1075 (min y v) y := by
   have crossing := (solveY_iff ok.value.1 hz ok.root.1).mp solved
   have pos := y_pos ok.root.1 crossing
   refine ⟨⟨by omega,by omega⟩,Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ by') (by decide),
@@ -106,7 +106,7 @@ theorem yCorrect (ok : Target c u d) (hy : 0 < y) (hz : 0 < z)
   have small : t ≤ reserveMax := Nat.le_trans (Nat.le_of_lt lt) by'
   have fit : 6000*t < modulus := by omega
   have bound : 6000*(u+t+z) < modulus := by omega
-  have p := yRate c.i c.e c.s t hi lo tries 1441 1079 c.m
+  have p := yRate c.i c.e c.s t hi lo tries 1433 1075 c.m
     (Nat.le_trans (by decide) ok.allocated)
   rw [ok.loaded,root,rate,Nat.mod_eq_of_lt fit,Nat.mod_eq_of_lt (rate_fits ok.root.2),
     show 6000*(u+z)+6000*t = 6000*(u+t+z) by omega,Nat.mod_eq_of_lt bound,

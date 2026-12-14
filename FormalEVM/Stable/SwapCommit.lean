@@ -31,7 +31,7 @@ structure Bounds (input output px py unitOut paid u charge : Nat) : Prop where
   fee : charge < modulus
 
 def start (sender dx paid charge input output px py unitOut u : Nat) (tail : List Nat) : Frame :=
-  ⟨1206,[],scratch ([1,sender,paid,dx,input,output,px,py,unitOut,paid,u,charge] ++ tail)⟩
+  ⟨1202,[],scratch ([1,sender,paid,dx,input,output,px,py,unitOut,paid,u,charge] ++ tail)⟩
 
 def post (e : Storage.Env) (s : Storage.State) (input output first second dx paid charge : Nat) :=
   let st := (s.store e input first).store e output second

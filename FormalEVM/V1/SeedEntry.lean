@@ -17,11 +17,13 @@ instance (f : Frame) (s : DSL.State) : Decidable (Allowed f s) := by
   unfold Allowed
   infer_instance
 
-def failed (f : Frame) (issued : Nat) :=
-  EVM.flag (arg (Pure.input f) 36 = 0) ||| (EVM.flag (arg (Pure.input f) 4 = 0) ||| issued)
+def failed (f : Frame) :=
+  EVM.flag (arg (Pure.input f) 36 = 0) ||| EVM.flag (arg (Pure.input f) 4 = 0)
 
-def dest (f : Frame) (issued : Nat) :=
-  if EVM.flag (f.owner.val = f.sender.val) ||| failed f issued = 0 then 295 else 58
+def target (f : Frame) :=
+  if EVM.flag (f.owner.val = f.sender.val) ||| failed f = 0 then 297 else 58
+
+def dest (f : Frame) (supply : Nat) := if supply = 0 then target f else 58
 
 variable {s : DSL.State} {st : EVM.Storage.State} {f : Frame} {j : State} {p : Process}
 
@@ -37,65 +39,83 @@ private theorem iszero (p : Prop) [Decidable p] : EVM.flag p = 0 ↔ ¬p := by
   by_cases h : p <;> simp [EVM.flag,h]
 
 theorem destination (owner : f.owner.val = 256) (rep : StorageRep st s) (h : Reachable s) :
-    dest f (st.current 1) = if Allowed f s then 295 else 58 := by
-  unfold dest Allowed failed
+    dest f (st.current 1) = if Allowed f s then 297 else 58 := by
+  unfold dest target Allowed failed
   simp only [Nat.or_eq_zero_iff,iszero,unissued rep h,owner]
-  split <;> split <;> first | rfl | omega
+  split <;> split <;> try split
+  all_goals first | rfl | omega
 
-def loadCost (st : EVM.Storage.State) := 3 + EVM.Storage.sloadCost (st.warm 1) + 26
+def loadCost (st : EVM.Storage.State) := 3 + EVM.Storage.sloadCost (st.warm 1) + 13
 
-def beforeAddress (f : Frame) (issued : Nat) : EVM.Frame :=
-  ⟨289,[f.sender.val,failed f issued],[]⟩
+def beforeAddress (f : Frame) : EVM.Frame :=
+  ⟨291,[f.sender.val,failed f],[]⟩
 
 def loaded (p : Process) : Process :=
   let st := project p.journal p.env.owner
-  applyStorage p (loadCost st) (beforeAddress p.env (st.current 1)) (st.touch 1)
+  applyStorage p (loadCost st + 23) (beforeAddress p.env) (st.touch 1)
+
+def checkCost (p : Process) :=
+  let st := project p.journal p.env.owner
+  if st.current 1 = 0 then loadCost st + 23 + 2 + 19 else loadCost st
 
 def checked (p : Process) : Process :=
   let st := project p.journal p.env.owner
-  applyStorage p (loadCost st + 2 + 19) ⟨dest p.env (st.current 1),[],[]⟩ (st.touch 1)
-
-def checkCost (p : Process) := loadCost (project p.journal p.env.owner) + 2 + 19
+  applyStorage p (checkCost p) ⟨dest p.env (st.current 1),[],[]⟩ (st.touch 1)
 
 def prepared (j : State) (f : Frame) : Process :=
   let p := beginBody j f .seed
-  next (checked p) 5 ⟨298,[0,1],[]⟩ (checked p).journal
+  next (checked p) 5 ⟨300,[0,1],[]⟩ (checked p).journal
 
 def cost (j : State) (f : Frame) :=
   entryCost .seed + (checkCost (beginBody j f .seed) + 5)
 
 private theorem load (installed : image p = code) (cpu : p.cpu = ⟨275,[],[]⟩) :
-    Straight p (loadCost (project p.journal p.env.owner)) (loaded p) := by
+    let st := project p.journal p.env.owner
+    EVM.Storage.Plain (image p) (Pure.input p.env) (context p.journal p.env)
+      p.cpu st (loadCost st) ⟨if st.current 1 = 0 then 281 else 58,[],[]⟩ (st.touch 1) := by
   let st := project p.journal p.env.owner
-  have path : EVM.Storage.Plain (image p) (Pure.input p.env) (context p.journal p.env)
-      p.cpu st (loadCost st) (beforeAddress p.env (st.current 1)) (st.touch 1) := by
-    rw [installed,cpu]
-    have part := slot (Pure.input p.env) (context p.journal p.env) st
-    exact EVM.Storage.join (EVM.Storage.join part (EVM.Storage.loadStep rfl (by simp)))
-      (amounts _ _ _ _)
-  exact Straight.storage (p := p) path
+  rw [installed,cpu]
+  have part := slot (Pure.input p.env) (context p.journal p.env) st
+  exact EVM.Storage.join (EVM.Storage.join part (EVM.Storage.loadStep rfl (by simp)))
+    (issued _ _ _ _)
 
+/-- The early reject branch consumes only the slot read and the first jump.
+    Otherwise both amount checks and the address comparison are metered. -/
 theorem check (installed : image p = code) (cpu : p.cpu = ⟨275,[],[]⟩) :
     Straight p (checkCost p) (checked p) := by
-  let q := loaded p
+  have read := load installed cpu
+  dsimp only at read
+  by_cases fresh : (project p.journal p.env.owner).current 1 = 0
+  case neg =>
+    rw [ite_eq_right fresh] at read
+    simpa only [checked,checkCost,dest,ite_eq_right fresh] using Straight.storage (p := p) read
+  rw [ite_eq_left fresh] at read
   let st := project p.journal p.env.owner
-  let b : EVM.Frame := ⟨290,[p.env.owner.val,p.env.sender.val,failed p.env (st.current 1)],[]⟩
+  have args : EVM.Storage.Plain (image p) (Pure.input p.env) (context p.journal p.env)
+      ⟨281,[],[]⟩ (st.touch 1) 23 (beforeAddress p.env) (st.touch 1) := by
+    rw [installed]
+    exact amounts _ _ _
+  let q := loaded p
+  have first : Straight p (loadCost st + 23) q :=
+    Straight.storage (p := p) (EVM.Storage.join read args)
+  let b : EVM.Frame := ⟨292,[p.env.owner.val,p.env.sender.val,failed p.env],[]⟩
   let r := next q 2 b q.journal
   have addr := step_address (p := q) (by rw [opcode,show image q = code from installed]; rfl)
   have qr : Straight q 2 r := Straight.single addr (by decide) (show 3 ≤ 1024 by decide)
   have branch : EVM.Storage.Plain (image r) (Pure.input r.env) (context r.journal r.env)
-      r.cpu (project r.journal r.env.owner) 19 ⟨dest p.env (st.current 1),[],[]⟩
+      r.cpu (project r.journal r.env.owner) 19 ⟨target p.env,[],[]⟩
       (project r.journal r.env.owner) := by
     rw [show image r = code from installed]
     exact pool _ _ _ _ _ _
-  have last : Straight r 19 (next r 19 ⟨dest p.env (st.current 1),[],[]⟩ r.journal) := by
+  have last : Straight r 19 (next r 19 ⟨target p.env,[],[]⟩ r.journal) := by
     exact Straight.unchanged (p := r) branch
-  have all := ((load installed cpu).trans qr).trans last
-  simpa only [checked,loaded,checkCost,q,r,next,applyStorage,Nat.sub_sub] using all
+  have all := (first.trans qr).trans last
+  simpa only [checked,loaded,checkCost,dest,ite_eq_left fresh,q,r,next,applyStorage,
+              Nat.sub_sub] using all
 
 theorem decision (rep : StorageRep (project j f.owner) s)
     (h : Reachable s) (owner : f.owner.val = 256) :
-    (checked (beginBody j f .seed)).cpu = ⟨if Allowed f s then 295 else 58,[],[]⟩ := by
+    (checked (beginBody j f .seed)).cpu = ⟨if Allowed f s then 297 else 58,[],[]⟩ := by
   rw [← destination owner rep h]
   rfl
 
@@ -105,10 +125,10 @@ theorem ready (installed : j.ledger.code f.codeAt = code)
     Straight (beginBody j f .seed) (checkCost (beginBody j f .seed) + 5) (prepared j f) := by
   let p := beginBody j f .seed
   let q := checked p
-  have entry : q.cpu = ⟨295,[],[]⟩ := by
+  have entry : q.cpu = ⟨297,[],[]⟩ := by
     rw [decision rep h owner,ite_eq_left good]
   have endPath : EVM.Storage.Plain (image q) (Pure.input q.env) (context q.journal q.env)
-      q.cpu (project q.journal q.env.owner) 5 ⟨298,[0,1],[]⟩ (project q.journal q.env.owner) := by
+      q.cpu (project q.journal q.env.owner) 5 ⟨300,[0,1],[]⟩ (project q.journal q.env.owner) := by
     rw [show image q = code from installed,entry]
     exact lock _ _ _
   exact (check (p := p) installed rfl).trans (Straight.unchanged (p := q) endPath)
@@ -133,7 +153,7 @@ theorem prepared_gas (j : State) (f : Frame) :
   change f.gas - entryCost .seed - checkCost (beginBody j f .seed) - 5 = _
   rw [Nat.sub_sub,Nat.sub_sub,cost]
 
-theorem prepared_cpu (j : State) (f : Frame) : (prepared j f).cpu = ⟨298,[0,1],[]⟩ := rfl
+theorem prepared_cpu (j : State) (f : Frame) : (prepared j f).cpu = ⟨300,[0,1],[]⟩ := rfl
 
 theorem rejected (native : precompile f.codeAt = false)
     (installed : j.ledger.code f.codeAt = code)

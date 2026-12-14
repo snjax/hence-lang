@@ -46,6 +46,27 @@ theorem supported {one two three : Request} {calls : List Invocation}
 
 /-- Deployment and all prefixes of a history, with one executable check
     instead of assumptions of injectivity of the storage-address function. -/
+theorem checkedWith (A B C : Token.External.Issue)
+    (pool one two three : Request)
+    (nzA : one.creator.val ≠ 0) (nzB : two.creator.val ≠ 0) (nzC : three.creator.val ≠ 0)
+    (funds : deployGas pool.access ≤ pool.gas)
+    (fundsA : A.cost one.creator.val 30 one.access ≤ one.gas) (fundsB : B.cost two.creator.val 40 two.access ≤ two.gas)
+    (fundsC : C.cost three.creator.val 50 three.access ≤ three.gas)
+    (calls : List Invocation) (targets : ∀ i ∈ calls, Target i.frame)
+    (h : check one two three calls = true) :
+    let k := scopes one two three calls
+    ∃ j receipts final last,
+      activate (pool.deploy init 257) (one.deploy A.init 30)
+        (two.deploy B.init 40) (three.deploy C.init 50) = some j ∧
+      series calls j = some (receipts,final) ∧
+      Explains (Linked k) (Step k) calls j (model one two three) receipts final last ∧
+      Linked k final last :=
+  lifetimeWith A B C pool one two three (scopes one two three calls) nzA nzB nzC
+    (Token.PoolScope.minted (checks h 30 (by simp [listed])))
+    (Token.PoolScope.minted (checks h 40 (by simp [listed])))
+    (Token.PoolScope.minted (checks h 50 (by simp [listed])))
+    funds fundsA fundsB fundsC calls (fun i mem => supported h mem (targets i mem))
+
 theorem checkedLifetime (pool one two three : Request)
     (nzA : one.creator.val ≠ 0) (nzB : two.creator.val ≠ 0) (nzC : three.creator.val ≠ 0)
     (funds : deployGas pool.access ≤ pool.gas)
@@ -60,10 +81,7 @@ theorem checkedLifetime (pool one two three : Request)
       series calls j = some (receipts,final) ∧
       Explains (Linked k) (Step k) calls j (model one two three) receipts final last ∧
       Linked k final last :=
-  lifetime pool one two three (scopes one two three calls) nzA nzB nzC
-    (Token.PoolScope.minted (checks h 30 (by simp [listed])))
-    (Token.PoolScope.minted (checks h 40 (by simp [listed])))
-    (Token.PoolScope.minted (checks h 50 (by simp [listed])))
-    funds fundsA fundsB fundsC calls (fun i mem => supported h mem (targets i mem))
+  checkedWith Token.External.fixed Token.External.fixed Token.External.fixed
+    pool one two three nzA nzB nzC funds fundsA fundsB fundsC calls targets h
 
 end FormalEVM.Stable.Creation

@@ -1,0 +1,101 @@
+"""Candidate stack fragment and relocation proof for a two-word arithmetic body."""
+
+
+def decode(data):
+    """Parse at instruction boundaries. Never match bytes inside PUSH data."""
+    pc = 0
+    while pc < len(data):
+        start = pc
+        op = data[pc]
+        pc += 1 + max(0, min(32, op-0x5f)) * (op <= 0x7f)
+        if pc > len(data):
+            raise ValueError("Truncated PUSH")
+        if op == 0x60 and pc < len(data) and data[pc] == 0x35:
+            pc += 1
+            yield {4: "a", 36: "b"}[data[start+1]]
+        else:
+            yield data[start:pc]
+
+
+def binary(op, x, y):
+    return {1: f"(({x}+{y})%modulus)", 2: f"(({x}*{y})%modulus)",
+            3: f"(({x}+modulus-{y})%modulus)", 4: f"({x}/{y})",
+            6: f"(if {y} = 0 then 0 else {x}%{y})", 16: f"(flag ({x} < {y}))",
+            17: f"(flag ({x} > {y}))", 22: f"({x} &&& {y})", 23: f"({x} ||| {y})",
+            24: f"({x} ^^^ {y})", 28: f"({y} >>> {x})"}[op]
+
+
+def render(name, body, plain, hint):
+    ops = list(decode(body))
+    code, lines, stack = bytearray(), [], ["a", "b"]
+    paid, peak = 0, 2
+
+    def emit(data):
+        nonlocal paid, peak
+        op = data[0]
+        start = len(code)
+        code.extend(data)
+        fee = {2: 5, 4: 5, 6: 5, 0x50: 2, 0x5f: 2}.get(op, 3)
+        if 0x5f <= op <= 0x7f:
+            stack.insert(0, str(int.from_bytes(data[1:], "big")))
+        elif 0x80 <= op <= 0x8f:
+            stack.insert(0, stack[op-0x80])
+        elif 0x90 <= op <= 0x9f:
+            n = op-0x8f
+            stack[0], stack[n] = stack[n], stack[0]
+        elif op == 0x50:
+            stack.pop(0)
+        elif op == 0x15:
+            stack[0] = f"(flag ({stack[0]} = 0))"
+        else:
+            stack.insert(0, binary(op, stack.pop(0), stack.pop(0)))
+        peak = max(peak, len(stack))
+        paid += fee
+        values = "::".join(stack + ["stk"])
+        lines.append(f"""    refine Inline.tick (k := {start}) (toPC := {len(code)}) (fee := {fee}) (next := {values})
+      (by exact ⟨of_decide_eq_true rfl,of_decide_eq_true rfl,of_decide_eq_true rfl,of_decide_eq_true rfl,of_decide_eq_true rfl⟩) (by rfl)
+      (by simp only [List.length_cons]; omega) ?_""")
+
+    # Consume the input words immediately when their only uses are the first two loads.
+    if ops[:2] in (["a", "b"], ["b", "a"]) and not any(isinstance(v, str) for v in ops[2:]):
+        if ops[0] == "a":
+            emit(b"\x90")
+        ops = ops[2:]
+    for v in ops:
+        if isinstance(v, str):
+            pos = stack.index(v)
+            if pos >= 16:
+                raise ValueError("Inline input deeper than DUP16")
+            emit(bytes([0x80 + pos]))
+        else:
+            emit(v)
+    if plain:
+        emit(b"\x5f")
+    scratch = len(stack) - 2
+    for _ in range(scratch):
+        emit(b"\x91")
+        emit(b"\x50")
+    if scratch % 2:
+        emit(b"\x90")
+    bad, value = stack
+    return bytes(code), paid, peak, f"""
+namespace FormalEVM.Certificates.{name}
+open EVM Proof
+set_option maxHeartbeats 5000000
+set_option maxRecDepth 8000
+
+def fragment : Bytes := {list(code)}
+
+theorem inlined : Inline method fragment {paid} {peak} where
+  fits := by decide
+  execute := by
+    intro a b wa wb p q mem request stk room
+    refine ⟨{bad}, {value}, ?_, ?_⟩
+    · let i := Inline.args a b
+      have op : Correct method.result (x i) (y i) _ _ := {hint}
+      simpa only [i, Inline.first wa, Inline.second wb, Nat.zero_or, Nat.or_zero] using op
+{chr(10).join(lines)}
+    exact .refl _
+
+end FormalEVM.Certificates.{name}
+"""
