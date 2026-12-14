@@ -1,26 +1,21 @@
 """Uncertified compact Inventory router proposals for differential measurements."""
 import argparse
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def push(value):
-    width = (value.bit_length() + 7) // 8
-    return bytes([95 + width]) + value.to_bytes(width, "big")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import inventory_boot
+import inventory_complement
+sys.path.pop(0)
 
 
 def boot(plan, runtime):
-    """Minimal-width loader matching the original Inventory creation layout."""
-    init = bytes.fromhex("34156008575f5ffd5b")
-    for name, amount in plan["initial"]:
-        if amount:
-            init += push(amount) + push(plan["layout"][name]) + b"\x55"
-    init += push(len(runtime)) + b"\x80"
-    offset = 0
-    while offset != len(init) + len(push(offset)) + 4:
-        offset = len(init) + len(push(offset)) + 4
-    return init + push(offset) + bytes.fromhex("5f395ff3") + runtime
+    if plan.get("kept") is not None:
+        return inventory_complement.creation(plan, plan["kept"], runtime)
+    return inventory_boot.creation(plan, plan["layout"], runtime)
 
 
 def guarded(plan, *, push0=True):
@@ -35,8 +30,12 @@ def multiplied(plan, *, push0=False):
 
 def compact(plan, *, multiply, push0):
     """Return (runtime, body PCs, reject PC) for the short-jump profile."""
-    reads = [m for m in plan["methods"] if m["op"] == "read"]
-    moves = [m for m in plan["methods"] if m["op"] == "move"]
+    by_name = {m["name"]: m for m in plan["methods"]}
+    order = plan.get("order", list(by_name))
+    if sorted(order) != sorted(by_name):
+        raise ValueError("order must contain each method exactly once")
+    reads = [by_name[k] for k in order if by_name[k]["op"] == "read"]
+    moves = [by_name[k] for k in order if by_name[k]["op"] == "move"]
     methods = reads + moves
     if not methods or len(methods) != len(plan["methods"]):
         raise ValueError("expected a nonempty list of reads and moves")
@@ -65,6 +64,17 @@ def compact(plan, *, multiply, push0):
 
     def body(m):
         body_pc[m["name"]] = len(buf)
+        if plan.get("kept") is not None:
+            # The complement body includes an embedded PUSH1 fail for transfers.
+            # Defer patching it until the shared reject block has been laid out.
+            origin = len(buf)
+            code = inventory_complement.body(plan, plan["kept"], m, 0)
+            if m["op"] == "move":
+                if code[-8:-4] != bytes.fromhex("10600057"):
+                    raise ValueError("unexpected complement guard format")
+                fixups[origin + len(code) - 6] = fail
+            buf.extend(code)
+            return
         src = slot(m["src"])
         if m["op"] == "read":
             buf.extend(src + bytes.fromhex("545f5260205ff3"))
@@ -108,6 +118,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("--multiply", action="store_true")
+    parser.add_argument("--kept", help="store this field only in a two-slot plan")
     parser.add_argument("--push0", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--candidate-only", action="store_true")
     args = parser.parse_args()
@@ -118,6 +129,13 @@ def main():
         for name in ("plan.json", "source.fem", "abi.json"):
             (p/name).write_bytes((args.package/name).read_bytes())
         plan = json.loads((p/"plan.json").read_bytes())
+        if args.kept:
+            plan["kept"] = args.kept
+            plan["layout"] = {args.kept: 0}
+        plan["router"] = "multiplied" if args.multiply else "guarded"
+        methods = {m["name"]: m for m in plan["methods"]}
+        plan["order"] = sorted(plan.get("order", methods), key=lambda k: methods[k]["op"] != "read")
+        (p/"plan.json").write_text(json.dumps(plan))
         mode = multiplied if args.multiply else guarded
         options = {} if args.push0 is None else {"push0": args.push0}
         rt, offsets, reject = mode(plan, **options)

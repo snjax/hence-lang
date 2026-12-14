@@ -20,18 +20,24 @@ def selector(m):
 def validate(plan, abi, rpc):
     slots = plan["slots"]
     layout = plan["layout"]
-    assert slots and len(set(slots)) == len(slots) and set(slots) == set(layout)
+    assert slots and len(set(slots)) == len(slots)
+    if plan.get("kept") is None:
+        assert set(slots) == set(layout)
+    else:
+        assert len(slots) == 2 and plan["kept"] in slots and layout == {plan["kept"]: 0}
     assert all(type(k) is int and 0 <= k < 256 for k in layout.values())
-    assert len(set(layout.values())) == len(slots)
+    assert len(set(layout.values())) == len(layout)
     initial = dict(plan["initial"])
-    assert len(initial) == len(plan["initial"]) and initial.keys() <= layout.keys()
+    assert len(initial) == len(plan["initial"]) and initial.keys() <= set(slots)
     assert plan["balances"] == [initial.get(k, 0) for k in slots]
     assert all(type(n) is int and 0 <= n <= MAX for n in plan["balances"])
-    assert sum(plan["balances"]) == plan["total"] <= MAX
+    assert type(plan["total"]) is int and sum(plan["balances"]) == plan["total"] <= MAX
     specs = []
     methods = plan["methods"]
     assert methods and len(set(m["name"] for m in methods)) == len(methods)
     assert len(set(m["selector"] for m in methods)) == len(methods)
+    assert sorted(plan["order"]) == sorted(m["name"] for m in methods)
+    assert plan["router"] in ("standard", "guarded", "multiplied")
     for m in methods:
         assert re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", m["name"]), m
         assert m["op"] in ("move", "read") and m["src"] in slots
@@ -215,6 +221,8 @@ def measure(rpc, plan, layout, history, init, runtime):
 def run(pkg, omit, only):
     tools = toolchain.activate()
     plan = json.loads((pkg/"plan.json").read_bytes())
+    plan.setdefault("order", [m["name"] for m in plan["methods"]])
+    plan.setdefault("router", "standard")
     abi = json.loads((pkg/"abi.json").read_bytes())
     init, runtime = (hexfile(pkg/f"{k}.hex") for k in ("creation", "runtime"))
     layout = plan["layout"]
