@@ -13,7 +13,7 @@ def Solver.parse (raw : List Nat) : Except String Solver := do
   let (contract, method, names, rest) ← head raw
   let "iterate"::"("::seed::","::cap::","::body := rest | throw "expected iterate(seed, cap, expression)"
   unless names.head? = some seed do throw "expected the first argument as seed"
-  let some limit := cap.toNat? | throw "expected a decimal iteration limit"
+  let (.lit limit,[]) ← expression [] [cap] | throw "expected a decimal iteration limit"
   unless 1 ≤ limit && limit ≤ 255 do throw "expected an iteration limit from 1 to 255"
   let (result,[")","}"]) ← expression names body | throw "expected end of iteration"
   return {contract, method, names, result, limit}
