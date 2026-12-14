@@ -19,7 +19,6 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from audit import check_source, fields
 from compare import compare
@@ -103,11 +102,11 @@ external function update(const y : uint) : uint{raises} is {{
 
 def builds(name):
     # Reuse the pinned run counts, optimizer settings and metadata policy.
-    with TemporaryDirectory() as folder, patch.object(toolchain, "HERE", Path(folder)):
+    with TemporaryDirectory() as folder:
         (Path(folder) / f"{name}.lithe").write_text(lithe(name))
         for direct in (True, False):
             (Path(folder) / f"{name}.sol").write_text(solidity(name, direct))
-            for label, result in toolchain.builds(name):
+            for label, result in toolchain.builds(name, Path(folder)):
                 if direct and label.startswith("lithe/"):
                     continue
                 yield ("direct/" if direct else "mapping/") + label, result
@@ -127,7 +126,10 @@ def package(name, root, examples):
         {"type": "function", "name": method, "stateMutability": mode, "inputs": [arg], "outputs": [uint]}
         for method, mode, arg in (("read", "view", addr), ("update", "nonpayable", uint))]
     meter = json.loads((folder / "meter.json").read_text())
-    assert meter["layout"] == "account-" + MODES[name]
+    if MODES[name] == "mixed":
+        assert meter["layout"] in ("account-fused", "account-early")
+    else:
+        assert meter["layout"] == "account-" + MODES[name]
     assert IDS == {READ: f"{meter['readSelector']:08x}", UPDATE: f"{meter['updateSelector']:08x}"}
     base = 32000 + intrinsic(init) + 2 * ((len(init) + 31) // 32)
     deploy = base + meter["creationFrame"] + 200 * len(rt)
@@ -144,7 +146,8 @@ def package(name, root, examples):
                                   "sha256": hashlib.sha256(code).hexdigest()}
     profile, kind = {
         "plain": ("Certified true", "InlinePlain"), "checked": ("Certified false", "Inline"),
-        "mixed": ("Deferred.Certified true", "InlineLast true"),
+        "mixed": ("Early.Certified " + ("true" if meter["layout"] == "account-fused" else "false"),
+                  "Proof.Account.Early.InlineInput"),
         "deferred": ("Deferred.Certified false", "InlineLast false"),
     }[MODES[name]]
     assert f"theorem inlined : {kind} method fragment {meter['inlineGas']} {meter['inlinePeak']} where" in proof
@@ -183,14 +186,20 @@ def charge(mode, x, data, value, update, meter, result, warm=False):
     """Frame charge, minimum gas and pre-cap refund. Mirrors Account.Receipt."""
     load = 100 if warm else 2100
     status, output = result
+    fused = meter["layout"] == "account-fused"
     if value or data[:4] != update or len(data) < 36:
-        used = 106 + load if status == "return" else 68 if data[:4] == update else 99
+        short = 77 if fused else 68
+        used = 106 + load if status == "return" else short if data[:4] == update else 99
         return used, used, 0
     y = int.from_bytes(data[4:36], "big")
     n = next_value(mode, x, y)
     late = mode in ("mixed", "deferred")
-    pre = load + meter["inlineGas"] + (83 if mode in ("mixed", "checked") else 70)
-    if n is None or (mode == "checked" and n > MAX):
+    if n is None:
+        assert mode == "mixed"
+        cost = 77 if fused else 81
+        return cost, cost, 0
+    pre = load + meter["inlineGas"] + {"mixed": 79 if fused else 87, "checked": 83}.get(mode, 70)
+    if mode == "checked" and n > MAX:
         return pre, pre, 0
     if status == "staticViolation":
         return LIMIT, LIMIT, 0

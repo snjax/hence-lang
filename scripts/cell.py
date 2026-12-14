@@ -93,6 +93,7 @@ def certificate(name, source, plan, local, rt, init, meter):
         specialization = f" (mixed :={flag})"
         extra = "rfl "
     elif account and root.endswith(".Early"):
+        specialization = f" (fused :={flag})"
         extra = "rfl "
     elif account:
         extra = "precision "
@@ -195,9 +196,10 @@ def checked(body, folder, *, compact=True):
         layout = "account-" + mode
     hint = ("InRange.finish " if plain else "") + plan["PROOF"]
     fragment, fee, peak, local, early = inline.plan(
-        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=short, deferred=deferred, optimize=True, keyed=keyed)
+        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=short, deferred=deferred, optimize=True, keyed=keyed,
+        fused=keyed and compact)
     if early:
-        layout = "account-early"
+        layout = "account-fused" if compact else "account-early"
     code = outputs(folder / "Link.lean", linker(layout, read, update, fragment), "CODE INIT")
     rt, init = (bytes.fromhex(code[key]) for key in ("CODE", "INIT"))
     base, boot, paid = prove.prices(rt, init)

@@ -61,7 +61,7 @@ theorem updated (p : Path (runtime plain r w b) i {} 63 ⟨57,[x i],[]⟩)
     next no =>
       have branch := checkResult pre i bad result (image ▸ dest)
       rw [ite_eq_right no,← image] at branch
-      have denied := abort (r := r) (w := w) (b := [0x33,0x54] ++ (b ++ finish false))
+      have denied := abort (fused := false) (r := r) (w := w) (b := [0x33,0x54] ++ (b ++ finish false))
         (Storage.join body (Storage.Path.ofPure branch)) (by simp) gas
       rw [show 65 + load s e.caller + fee + 13 + 5 = 83 + load s e.caller + fee by omega] at denied
       exact denied

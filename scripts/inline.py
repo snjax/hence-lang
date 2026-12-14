@@ -100,7 +100,7 @@ def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=Fals
 
 
 def plan(name, body, plain, hint, *, tight=False, deferred=None, optimize=False,
-         compact_sub=False, keyed=False):
+         compact_sub=False, keyed=False, fused=False):
     ops = list(decode(body))
     code, lines, stack = bytearray(), [], ["a", "b"]
     paid, peak = 0, 2
@@ -193,9 +193,11 @@ def plan(name, body, plain, hint, *, tight=False, deferred=None, optimize=False,
         if keyed and deferred and stack[0] == "(flag (b = 0))":
             old = improved if improved is not None else code
             cost = sum(charge(op[0]) for op in decode(old))
-            # 17 gas before SLOAD replaces the 13 gas invalid-bit gate.
-            # Permit at most one extra byte over the original runtime.
-            short = schedule(graph, stack[1:], cost - 4, len(old) - 3, peak)
+            # Fusing with the ABI gate replaces a 13 gas branch with 9 gas
+            # of predicates of equal size. A split guard takes 17 gas and
+            # four extra bytes. Allow it at most one byte of net growth.
+            budget, size = (cost + 4, len(old)) if fused else (cost - 4, len(old) - 3)
+            short = schedule(graph, stack[1:], budget, size, peak)
             if short is not None:
                 early, improved, goal = True, short, stack[1:]
         if improved is not None:

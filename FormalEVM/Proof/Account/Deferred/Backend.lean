@@ -20,7 +20,7 @@ theorem run (fr : r < 2^32) (fw : w < 2^32)
     Storage.run (runtime mixed r w b) i e gas s =
       receipt (prices mixed) r w m.result fee i e gas s := by
   let body := b ++ suffix mixed 49
-  refine Account.dispatch (gate := [0x33,0x54]) (b := body) fr fw reject setter i e gas s ⟨rfl,rfl,rfl⟩ ?_ word
+  refine Account.dispatch (fused := false) (gate := [0x33,0x54]) (b := body) fr fw reject setter i e gas s ⟨rfl,rfl,rfl⟩ ?_ word
   intro p small
   have head := Storage.join (Storage.Path.ofPure p) (loadUpdate r w body i e s)
   rw [← Nat.add_assoc] at head

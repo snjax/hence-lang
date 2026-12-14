@@ -22,13 +22,13 @@ def main():
 """
     # Both a different arithmetic operation and different names must work.
     # The last formula can also be undefined when points != 0.
-    for formula, expected in (
-        ("member.score / points + 41", "account-early"),
-        ("member.score / points * points", "account-early"),
-        ("member.score / points + points / member.score", "account-mixed"),
+    for formula, compact, expected in (
+        ("member.score / points + 41", False, "account-early"),
+        ("member.score / points * points", True, "account-fused"),
+        ("member.score / points + points / member.score", True, "account-mixed"),
     ):
         with TemporaryDirectory(dir=verify.WORK) as work:
-            bundle = cell.checked(source.replace("FORMULA", formula), Path(work))
+            bundle = cell.checked(source.replace("FORMULA", formula), Path(work), compact=compact)
             actual = json.loads(bundle["meter.json"])["layout"]
             if actual != expected:
                 raise AssertionError(f"{formula}: expected {expected}, got {actual}")
