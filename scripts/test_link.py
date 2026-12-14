@@ -67,6 +67,20 @@ class LinkTests(unittest.TestCase):
             self.assertEqual(images, {k: read_image(ROOT / "backend" / (k + ".hex")) for k in link.images})
             self.assertEqual(gas(*[images[k] for k in link.images[:2]]), price)
 
+    def test_full_addresses(self):
+        for source, length, price in (("V1", 852, 237510), ("Anvil", 1512, 380119)):
+            link = Link.parse((ROOT / f"examples/pools/{source}.fem").read_text())
+            images = compile_images(link)
+            init, runtime = [images[k] for k in link.images[:2]]
+            self.assertEqual(len(runtime), length)
+            self.assertEqual(gas(init, runtime)[2], price)
+            self.assertEqual(link.mask, 1)
+            self.assertTrue(link.shared)
+            self.assertEqual(runtime.count(link.a.to_bytes(20, "big")), 1 if link.v1 else 2)
+            self.assertEqual(runtime.count(link.b.to_bytes(20, "big")), 2)
+        self.assertEqual(Link(256, 2**159, 2**159+1).mask, 0)
+        self.assertEqual(Link(256, 2**159+128, 2**159+127).mask, 128)
+
     def test_relocation(self):
         compile_images(Link.parse(declaration()))
         import liquidity
@@ -80,7 +94,8 @@ class LinkTests(unittest.TestCase):
                 link = Link(13, a, b, profile)
                 code, actual = runtime(link.pool, a, b)
                 self.assertEqual(len(code), link.pc(length))
-                self.assertEqual({k: link.pc(v) for k, v in baseline["labels"].items()}, actual["labels"])
+                labels = {k: link.pc(v) for k, v in baseline["labels"].items()}
+                self.assertEqual(labels | link.extra_destinations(), actual["labels"])
 
     def test_no_assembler(self):
         subprocess.run([sys.executable, "-B", "-c",

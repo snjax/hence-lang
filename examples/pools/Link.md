@@ -42,7 +42,7 @@ python3 bench/linked_liquidity.py
 The last command starts a disposable Cancun chain. It checks deployment
 addresses and code, all twelve methods, rollback on a failed second
 transfer, a direct donation, two LPs and a new epoch after full redemption.
-For this sender and nonce the pool uses 401516 deployment gas and each
+For this sender and nonce the pool uses 380119 deployment gas and each
 token uses 231713. Deployment gas can change with the addresses.
 
 ## V1 profile
@@ -60,10 +60,17 @@ python3 bench/linked_liquidity.py .work/PairV1
 ```
 
 This run checks all nine methods including rejection of a second seed.
-V1 deployment costs 256096 gas with these endpoints. The linker uses
-the shortest push for each literal address and for the XOR of the two
-token addresses, then adjusts entry alignment, jump locations, creation
-and each affected execution proof.
+V1 deployment costs 237510 gas with these endpoints.
+
+When both addresses take 20 bytes, each pair of trades shares one
+address literal. The first seed transfer reuses the same code in both
+pools. Liquidity also shares the second literal with its second transfer.
+V1 keeps that transfer inline to reduce gas spent on a failed seed.
+For a bit set only in the low byte of A, the two direction tests use
+a bit mask. Otherwise the code compares the full address. Only A and B
+reach these branches. The generated proofs check the selected branch,
+both jumps through the shared code, stack and memory effects and gas costs
+for the actual byte sequence.
 
 ## Certificate and boundary
 
