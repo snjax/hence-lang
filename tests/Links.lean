@@ -19,6 +19,28 @@ link V1 as OriginalV1 { assetB := 40, assetA := 30, pool := 256 }
 link Stable as OriginalStable { coinC := 50, pool := 257, coinB := 40, coinA := 30 }
 link Flash as OriginalFlash { asset := 30, lender := 256 }
 example : OriginalV1 = V1 := rfl
+link V1 as DefaultV1 { pool := 256, assetA := 30, assetB := 40 } with netPermille := 997
+link V1 as PricedV1 { pool := 256, assetA := 30, assetB := 40 } with netPermille := 995
+example : DefaultV1 = V1 := rfl
+example : PricedV1.abi = V1.abi := rfl
+example : PricedV1.links.addresses = V1.links.addresses := rfl
+example : PricedV1 ≠ V1 := by decide +kernel
+
+contract Ratio {
+  parameter multiplier = 3
+  parameter divisor = 2
+  links { owner: address }
+  external pure scale(x: Nat) = x * multiplier / divisor
+}
+link Ratio as Named { owner := 7 } with divisor := 5 with multiplier := 12
+link Ratio as Partial { owner := 7 } with multiplier := 7
+example : Named = Ratio.bind ⟨7⟩ (by decide +kernel) 12 5 := rfl
+example : Partial = Ratio.bind ⟨7⟩ (by decide +kernel) 7 2 := rfl
+
+/-- error: parameters require a linked family -/
+#guard_msgs in
+contract Unlinked { parameter numerator = 3 }
+
 example : OriginalStable = Stable := rfl
 example : OriginalFlash = Flash := rfl
 

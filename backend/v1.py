@@ -78,7 +78,7 @@ def seed_target(a, b, side):
     return a if side == "A" else b
 
 
-def emit_trades(emit, call, a=A, b=B):
+def emit_trades(emit, call, a=A, b=B, *, net_permille=997):
     # Only the two dispatch literals reach either orientation test.
     # A bit present in A alone selects the same edge at both sites.
     bits = a & ~b & 255
@@ -89,13 +89,13 @@ def emit_trades(emit, call, a=A, b=B):
     # flag, inputAsset, y, x. For dx >= 2^161, exactIn = y-1 for positive y.
     # Clamp only the quote. The token sees the full unmodified amount.
     emit(f"36 LOAD ISZERO @reject JUMPI 4 LOAD DUP1 {CAP} SHR @clamp JUMPI")
-    emit("net: DEST 997 MUL DUP1 DUP3 1000 MUL ADD DUP4 DUP3 MUL DIV SWAP1 POP")
+    emit(f"net: DEST {net_permille} MUL DUP1 DUP3 1000 MUL ADD DUP4 DUP3 MUL DIV SWAP1 POP")
     emit("36 LOAD DUP2 LT @reject JUMPI 4 LOAD @settle JUMP")
     emit(f"clamp: DEST POP 1 {CAP} SHL @net JUMP")
 
     emit("buy: DEST 4 LOAD DUP1 ISZERO DUP4 DUP3 LT ISZERO OR @reject JUMPI")
     # flag, inputAsset, y, x, dy. V1 adds one even on exact division.
-    emit("DUP1 DUP4 SUB 997 MUL DUP2 DUP4 MUL 1000 MUL DIV 1 ADD 36 LOAD DUP2 GT @reject JUMPI")
+    emit(f"DUP1 DUP4 SUB {net_permille} MUL DUP2 DUP4 MUL 1000 MUL DIV 1 ADD 36 LOAD DUP2 GT @reject JUMPI")
 
     # flag, inputAsset, y, x, dy, dx. Keep the lock through both external calls.
     emit("settle: DEST 1 0 trade.lock: TSTORE")
@@ -116,7 +116,7 @@ def validate_pool(pool, asset_a, asset_b):
         raise ValueError('expected distinct addresses outside the Cancun precompile range')
 
 
-def runtime(pool=POOL, asset_a=A, asset_b=B):
+def runtime(pool=POOL, asset_a=A, asset_b=B, *, net_permille=997):
     validate_pool(pool, asset_a, asset_b)
     methods, table = dispatch()
     code = Image()
@@ -128,8 +128,10 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
     def call(name, size, target):
         emit_call(emit, name, size, target)
 
-    if not (1000 * SUPPLY**2 < 997 * 2**CAP and 997 * 2**CAP * SUPPLY < 2**256
-            and 1000 * SUPPLY + 997 * 2**CAP < 2**256 and 1000 * SUPPLY**2 < 2**256
+    if type(net_permille) is not int or not 0 < net_permille < 1000:
+        raise ValueError("expected a positive fee and net input")
+    if not (1000 * SUPPLY**2 < net_permille * 2**CAP and net_permille * 2**CAP * SUPPLY < 2**256
+            and 1000 * SUPPLY + net_permille * 2**CAP < 2**256 and 1000 * SUPPLY**2 < 2**256
             and SUPPLY < 2**128):
         raise ValueError("invalid bound for the fixed asset profile")
 
@@ -163,14 +165,14 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
     emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
     emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
 
-    emit_trades(emit, call, asset_a, asset_b)
+    emit_trades(emit, call, asset_a, asset_b, net_permille=net_permille)
     raw = code.link(table)
     return raw, dict(methods=methods, table=table, labels=code.labels, pool=pool, assets=[asset_a, asset_b],
                      supply=SUPPLY, quote_cap=2**CAP, shift=SHIFT)
 
 
-def artifacts(pool=POOL, asset_a=A, asset_b=B):
-    raw, metadata = runtime(pool, asset_a, asset_b)
+def artifacts(pool=POOL, asset_a=A, asset_b=B, *, net_permille=997):
+    raw, metadata = runtime(pool, asset_a, asset_b, net_permille=net_permille)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

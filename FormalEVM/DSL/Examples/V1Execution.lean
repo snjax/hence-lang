@@ -80,7 +80,7 @@ theorem execute_out (d : Direction)
     let dx := exactOut (s d.input) (s d.output) dy
     d.buyMethod.execute (request s sender dy maximum) replies =
       some (settledPlan d sender dx dy dx) := by
-  have nonzero : 997 * (s d.output - dy) ≠ 0 := by omega
+  have nonzero : v1NetPermille * (s d.output - dy) ≠ 0 := by omega
   have fit := Nat.lt_of_le_of_lt enough limit
   have fits := Nat.le_of_lt hy
   have covered := Nat.not_lt_of_ge fits

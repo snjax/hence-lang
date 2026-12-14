@@ -1,6 +1,7 @@
 import FormalEVM.DSL.Examples.LiquidityEpochs
 
 namespace FormalEVM.DSL.Examples.Liquidity
+open scoped FormalEVM.DSL.Examples.V1
 
 namespace Mark
 
@@ -17,7 +18,7 @@ structure Book where
 
 def fill (x y dx dy supply : Nat) (reverse : Bool) : Book where
   result := if reverse then ⟨y-dy,x+dx,supply⟩ else ⟨x+dx,y-dy,supply⟩
-  fees := 3 * (dx * (y-dy)) * supply^2
+  fees := (1000 - v1NetPermille) * (dx * (y-dy)) * supply^2
   rounding := tradeDust x y dx dy * supply^2
 
 def join (a : Mark) (m : Nat) : Book :=
@@ -166,8 +167,8 @@ namespace Mark
     division. For an exact input the remainder may vanish. -/
 def clears (a : Mark) (q : LPCall) : Bool :=
   let m := q.args.head?.getD 0
-  if q.name = "swapA" then decide ((997*m*a.y) % (1000*a.x + 997*m) = 0)
-  else if q.name = "swapB" then decide ((997*m*a.x) % (1000*a.y + 997*m) = 0)
+  if q.name = "swapA" then decide ((v1NetPermille*m*a.y) % (1000*a.x + v1NetPermille*m) = 0)
+  else if q.name = "swapB" then decide ((v1NetPermille*m*a.x) % (1000*a.y + v1NetPermille*m) = 0)
   else !a.charges q
 
 def integralPath (a : Mark) : List LPCall → Bool
@@ -190,7 +191,7 @@ private theorem filled {x y dx dy supply : Nat} (reverse : Bool)
     unfold V1.Fair at fair
     omega
   have pos : 0 < supply ^ 2 := Nat.pow_pos live
-  exact ⟨Nat.ne_of_gt (Nat.mul_pos (Nat.mul_pos (by decide : 0 < 3) gross) pos),
+  exact ⟨Nat.ne_of_gt (Nat.mul_pos (Nat.mul_pos (by decide : 0 < (1000 - v1NetPermille)) gross) pos),
     by simp only [fill,Nat.mul_eq_zero,Nat.ne_of_gt pos,or_false]⟩
 
 private theorem buy_dust {x y dy : Nat} (fit : dy < y) :
@@ -279,9 +280,9 @@ theorem Activity.columns (h : Activity s qs u) (pre : Valid s)
 
 -- Equal output at an integral quote. Only buyB rounds up the input.
 example :
-    let start := Mark.mk 2000 1997 2000
-    let swap := start.entry ⟨"swapA",[2000,997],17⟩
-    let buy := start.entry ⟨"buyB",[997,2001],17⟩
+    let start := Mark.mk 2000 (1000 + v1NetPermille) 2000
+    let swap := start.entry ⟨"swapA",[2000,v1NetPermille],17⟩
+    let buy := start.entry ⟨"buyB",[v1NetPermille,2001],17⟩
     swap.result = ⟨4000,1000,2000⟩ ∧ 0 < swap.fees ∧ swap.rounding = 0 ∧
     buy.result = ⟨4001,1000,2000⟩ ∧ 0 < buy.fees ∧ 0 < buy.rounding := by decide +kernel
 

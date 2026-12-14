@@ -33,7 +33,7 @@ theorem applicable_iff : applicable = Creation.preflight := rfl
 theorem delivered :
     DSL.Examples.@PROFILE@.links.addresses = [@POOL@, @A@, @B@] ∧
     DSL.Examples.@PROFILE@ = DSL.Examples.@PROFILE@.bind
-      {pool := @POOL@, assetA := @A@, assetB := @B@} (by decide +kernel) ∧
+      {pool := @POOL@, assetA := @A@, assetB := @B@} (by decide +kernel)@PARAMS@ ∧
     init = suppliedInit ∧ code = suppliedRuntime ∧
     Token.init = suppliedTokenInit ∧ Token.code = suppliedTokenRuntime ∧
     Proof.Deployment.Price DSL.Examples.@PROFILE@ suppliedInit suppliedRuntime @BASE@ @TOTAL@ ∧

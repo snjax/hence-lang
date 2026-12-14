@@ -1,6 +1,7 @@
 import FormalEVM.DSL.Examples.LiquidityRights
 
 namespace FormalEVM.DSL.Examples.Liquidity
+open scoped FormalEVM.DSL.Examples.V1
 
 /-- Observable LP pricing state. The exact squared geometric mean per LP
     unit is `product / weight`, defined only for a positive supply. -/
@@ -229,32 +230,32 @@ theorem remove_growth (s : State) (lp : Nat) (fits : m ≤ S s) :
   growth_formula (a := mark s) (b := mark (remove s lp m)) (exit_gap _ fits) (exit_gap _ fits)
 
 /-- Slack in the exact fee-adjusted inequality. -/
-def tradeDust (x y dx dy : Nat) := 997 * (dx * (y-dy)) - 1000 * (x*dy)
+def tradeDust (x y dx dy : Nat) := v1NetPermille * (dx * (y-dy)) - 1000 * (x*dy)
 
 theorem input_dust (x y dx : Nat) :
     tradeDust x y dx (V1.exactIn x y dx) =
-      (997*dx*y) % (1000*x + 997*dx) := by
-  let p := 997*dx*y
-  let d := 1000*x + 997*dx
-  have expansion : d * (p / d) = 1000 * (x * (p/d)) + 997 * (dx * (p/d)) :=
-    by rw [← Nat.mul_assoc,← Nat.mul_assoc 997,← Nat.add_mul]
+      (v1NetPermille*dx*y) % (1000*x + v1NetPermille*dx) := by
+  let p := v1NetPermille*dx*y
+  let d := 1000*x + v1NetPermille*dx
+  have expansion : d * (p / d) = 1000 * (x * (p/d)) + v1NetPermille * (dx * (p/d)) :=
+    by rw [← Nat.mul_assoc,← Nat.mul_assoc v1NetPermille,← Nat.add_mul]
   have division := Nat.mod_add_div p d
   rw [expansion] at division
-  change 997 * (dx * (y-p/d)) - 1000 * (x*(p/d)) = p%d
-  rw [Nat.mul_sub,Nat.mul_sub,← Nat.mul_assoc 997 dx y]
-  change p - 997*(dx*(p/d)) - 1000*(x*(p/d)) = p%d
+  change v1NetPermille * (dx * (y-p/d)) - 1000 * (x*(p/d)) = p%d
+  rw [Nat.mul_sub,Nat.mul_sub,← Nat.mul_assoc v1NetPermille dx y]
+  change p - v1NetPermille*(dx*(p/d)) - 1000*(x*(p/d)) = p%d
   omega
 
 /-- Exact-output quotes add one even for an integral quotient. The
     remainder in this direction lies in (0,d], unlike exact-input. -/
 theorem output_dust (x y dy : Nat) :
     tradeDust x y (V1.exactOut x y dy) dy =
-      997*(y-dy) - (1000*x*dy) % (997*(y-dy)) := by
+      v1NetPermille*(y-dy) - (1000*x*dy) % (v1NetPermille*(y-dy)) := by
   let p := 1000*x*dy
-  let d := 997*(y-dy)
+  let d := v1NetPermille*(y-dy)
   have division := Nat.mod_add_div p d
-  change 997 * ((p/d+1)*(y-dy)) - 1000*(x*dy) = d - p%d
-  rw [Nat.mul_comm (p/d+1),← Nat.mul_assoc 997,← Nat.mul_assoc 1000]
+  change v1NetPermille * ((p/d+1)*(y-dy)) - 1000*(x*dy) = d - p%d
+  rw [Nat.mul_comm (p/d+1),← Nat.mul_assoc v1NetPermille,← Nat.mul_assoc 1000]
   change d * (p/d+1) - p = d - p%d
   rw [Nat.mul_add,Nat.mul_one]
   omega
@@ -262,7 +263,7 @@ theorem output_dust (x y dy : Nat) :
 theorem trade_growth (s : State) (d : V1.Direction)
     (fair : V1.Fair (s d.input) (s d.output) dx dy) (fit : dy ≤ s d.output) :
     1000 * (mark s).increment (mark (d.update s dx dy)) =
-      (3 * (dx * (s d.output - dy)) + tradeDust (s d.input) (s d.output) dx dy) * S s ^ 2 := by
+      ((1000 - v1NetPermille) * (dx * (s d.output - dy)) + tradeDust (s d.input) (s d.output) dx dy) * S s ^ 2 := by
   have products : (mark s).product = s d.input * s d.output ∧
       (mark (d.update s dx dy)).product = (s d.input + dx) * (s d.output - dy) ∧
       (mark (d.update s dx dy)).weight = S s ^ 2 := by
@@ -289,7 +290,7 @@ theorem trade_strict (s : State) (d : V1.Direction) (live : 0 < S s)
     unfold V1.Fair at fair
     omega
   have bound := Nat.mul_pos
-    (Nat.add_pos_left (Nat.mul_pos (by decide : 0 < 3) gross)
+    (Nat.add_pos_left (Nat.mul_pos (by decide : 0 < (1000 - v1NetPermille)) gross)
       (tradeDust (s d.input) (s d.output) dx dy))
     (Nat.pow_pos live (n := 2))
   rw [← growth] at bound

@@ -46,7 +46,7 @@ theorem buy_required (d : Direction)
     Direction.input,Direction.output,replies,exactOut] at h ⊢
   all_goals
     obtain ⟨⟨wire,limit⟩,hx,positive,hy,rest⟩ := h
-    have nz := Nat.ne_of_gt (Nat.mul_pos (by decide : 0 < 997) (Nat.sub_pos_of_lt hy))
+    have nz := Nat.ne_of_gt (Nat.mul_pos (by decide : 0 < v1NetPermille) (Nat.sub_pos_of_lt hy))
     simp [wire,nz,Nat.le_of_lt hy] at rest
     obtain ⟨enough,other,_,_,_,_,rfl,rfl,_,_,rfl,rfl,mutable,rfl⟩ := rest
     exact ⟨wire,limit,Nat.pos_of_ne_zero hx,Nat.pos_of_ne_zero positive,hy,enough,other,rfl,mutable⟩

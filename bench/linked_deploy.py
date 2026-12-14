@@ -9,11 +9,21 @@ STABLE = ["coinA", "coinB", "coinC", "pool"]
 PAIR = ["assetA", "assetB", "pool"]
 
 
+def net_permille(manifest, name):
+    project = manifest.get("project", {})
+    if "netPermille" not in project:
+        return 997
+    n = project["netPermille"]
+    assert name in ("V1", "Liquidity") and type(n) is int and 343 <= n < 1000 and project["feePermille"] == 1000-n
+    return n
+
+
 class Package:
     def __init__(self, folder):
         manifest = json.loads((folder / "manifest.json").read_text())
         self.name, = [name for name in ("Liquidity", "V1", "Stable")
                       if (folder / (name.lower() + ".creation.hex")).exists()]
+        self.net_permille = net_permille(manifest, self.name)
         self.order = STABLE if self.name == "Stable" else PAIR
         assert manifest["create"] == {"sender": ANVIL, "nonce": 0, "order": self.order}
         self.addresses = {key: manifest["addresses"][key] for key in self.order}

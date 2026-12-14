@@ -4,7 +4,7 @@ from run import MAX, chain
 from v1 import ETH, SUPPLY, amount, trades, words
 
 
-def history(h, addresses, lp):
+def history(h, addresses, lp, *, net_permille=997):
     pool = h.pool = addresses["pool"]
     a, b = addresses["assetA"], addresses["assetB"]
     owner, other = h.owner, h.other
@@ -103,7 +103,7 @@ def history(h, addresses, lp):
     fail("dust", "swapB", 1, 1)
     fail("noMinimum", "swapA", ETH, 0)
     fail("reserve", "buyB", y, MAX)
-    for name, n, limit, dx, dy, forward, next_x, next_y in trades(x, y):
+    for name, n, limit, dx, dy, forward, next_x, next_y in trades(x, y, net_permille=net_permille):
         paid, sent = (a, b) if forward else (b, a)
         h.check_abi(name, n, limit, target=pool)
         fail(name, name, n, limit + (1 if name.startswith("swap") else -1))

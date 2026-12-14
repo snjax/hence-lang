@@ -38,6 +38,17 @@ example : PoolSource.Translation src links Examples.{name} := ⟨by decide +kern
 example : (PoolSource.parse edited links).toOption ≠ some Examples.{name} := by
   decide +kernel
 """)
+            if name == "V1":
+                priced = (lp.ROOT / "examples/pools/projects/FeeV1.fem").read_bytes()
+                with module.open("a") as out:
+                    out.write(f"""
+def fee : List Nat := {lp.literal(priced)}
+abbrev pricedV1 := Examples.V1.bind Examples.V1.links Examples.V1.wiring (netPermille := 995)
+example : PoolSource.PricedTranslation fee links pricedV1 995 := ⟨by decide +kernel⟩
+example : (PoolSource.parse fee links).toOption ≠ some Examples.V1 := by decide +kernel
+example : (PoolSource.parseWithRate fee links).toOption ≠ some (pricedV1,some 997) := by
+  decide +kernel
+""")
             lp.run(lp.ROOT, "env", "lean", "--trust=0", str(module))
             print(f"{name}: kernel checked the source and distinguished its mutation", flush=True)
 

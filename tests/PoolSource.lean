@@ -8,6 +8,7 @@ open FormalEVM.DSL
 namespace PoolSourceTests
 
 def v1 := include_str "../examples/pools/projects/FullV1.fem"
+def fee := include_str "../examples/pools/projects/FeeV1.fem"
 def lp := include_str "../examples/pools/projects/FullLiquidity.fem"
 
 def stable := include_str "../examples/pools/projects/FullStable.fem"
@@ -16,6 +17,24 @@ def decode (text : String) (links := [256,30,40]) :=
   (PoolSource.parse (text.toUTF8.data.toList.map UInt8.toNat) links).toOption
 
 #guard decode v1 == some Examples.V1
+#guard decode fee == some (Examples.V1.bind ⟨256,30,40⟩ (by decide +kernel) (netPermille := 995))
+#guard decode (fee.replace "995" "997") == some Examples.V1
+#guard (decode (fee.replace "995" "1000")).isNone
+#guard (decode (fee.replace "995" "342")).isNone
+#guard (decode (fee.replace "995" "995 const netPermille = 998")).isNone
+#guard (decode (fee.replace "state reserveA:" "state netPermille: Nat state reserveA:")).isNone
+#guard (decode (fee.replace "let net =" "let netPermille =")).isNone
+#guard (decode (fee.replace "let net =" "netPermille =")).isNone
+
+-- The V1 quote caps only the input used for pricing. This bound is sharp
+-- on the range accepted by the quote proof. One step lower already changes
+-- the rounded output before the subsequent token transfer is attempted.
+example (n : Nat) : 343 ≤ n ↔ 1000 * (10^24)^2 ≤ n * 2^161 := by omega
+
+example : let x := 10^24
+          let price := fun dx : Nat => 342 * dx * x / (1000 * x + 342 * dx)
+          price (2^161) < price (2^256 - 1) := by decide +kernel
+
 #guard decode lp == some Examples.Liquidity
 #guard decode (v1.replace "net" "afterFee") == some Examples.V1
 #guard decode (lp.replace "&&" "\r\n require") == some Examples.Liquidity

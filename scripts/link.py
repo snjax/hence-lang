@@ -9,14 +9,15 @@ from link_proof import ROOT, Link, arguments, audit, proof, read_image, request
 from verify_link import compare, files, verify
 
 
-def compile_images(link):
+def compile_images(link, *, net_permille=None):
     if str(ROOT / "backend") not in sys.path:
         sys.path.insert(0, str(ROOT / "backend"))
     if link.v1:
         from v1 import artifacts as assemble
     else:
         from liquidity import artifacts as assemble
-    artifacts = assemble(link.pool, link.a, link.b)
+    kwargs = {} if net_permille is None else {"net_permille": net_permille}
+    artifacts = assemble(link.pool, link.a, link.b, **kwargs)
     return {
         key: bytes.fromhex(artifacts[key + ".hex"].removeprefix("0x")) if key.startswith(link.prefix + ".")
         else read_image(ROOT / "backend" / (key + ".hex"))

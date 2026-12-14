@@ -20,8 +20,9 @@ LIMIT = 10**36
 ADDRESS = "4 LOAD DUP1 160 SHR @reject JUMPI"
 
 
-def runtime(pool=POOL, asset_a=A, asset_b=B):
+def runtime(pool=POOL, asset_a=A, asset_b=B, *, net_permille=997):
     v1.validate_pool(pool, asset_a, asset_b)
+    old, meta = v1.runtime(net_permille=net_permille)
     methods, table = dispatch(METHODS, SHIFT)
     code = Image()
     emit = code.emit
@@ -67,7 +68,7 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
     emit(f"lp.log: DEST 0 STORE 4 LOAD CALLER {TRANSFER} 32 0 LOG3")
     emit("1 0 STORE 32 0 RETURN")
     emit("ALIGN2")
-    emit_trades(emit, call, asset_a, asset_b)
+    emit_trades(emit, call, asset_a, asset_b, net_permille=net_permille)
 
     emit("initial: DEST CALLER ISZERO CALLER ADDRESS EQ OR @reject JUMPI")
     emit("1 0 seed.lock: TSTORE")
@@ -131,7 +132,6 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
         emit(f"CALLER {PROVIDED if incoming else REMOVED} 96 0 LOG2 0 0 {name}.release: TSTORE STOP")
 
     raw = code.link(table)
-    old, meta = v1.runtime()
     start = meta["labels"]["quote"]
     if (asset_a, asset_b) == (A, B) and (code.labels["reject"] != meta["labels"]["reject"] or code.labels["quote"] != start
             or old[start:] != raw[start:len(old)]):
@@ -140,8 +140,8 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
                      supply=SUPPLY, max_shares=LIMIT, quote_cap=2**CAP, shift=SHIFT)
 
 
-def artifacts(pool=POOL, asset_a=A, asset_b=B):
-    raw, metadata = runtime(pool, asset_a, asset_b)
+def artifacts(pool=POOL, asset_a=A, asset_b=B, *, net_permille=997):
+    raw, metadata = runtime(pool, asset_a, asset_b, net_permille=net_permille)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")
