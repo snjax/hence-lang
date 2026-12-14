@@ -65,7 +65,7 @@ def gate (s : S) (q : Query) : S × Reply :=
 
 def Consistent : Event → Prop
   | (q, .view n) => p.read p.snapshot q = some n
-  | (q, .callback _) => ∃ phase, Permits p q phase
+  | (q, .callback n) => ∃ phase s t, Permits p q phase ∧ p.callback phase s q = some (t,n)
   | (_, .reject) => True
 
 /-- A named callback needs an independent invariant-preservation proof.
@@ -86,7 +86,7 @@ theorem gate_safe {valid : S → Prop} (hook : Preserves p valid) {s : S} (h : v
       split
       · exact ⟨h, trivial⟩
       · next t n effect =>
-        exact ⟨hook s q phase t n h ok effect, phase, ok⟩
+        exact ⟨hook s q phase t n h ok effect, phase, s, t, ok, effect⟩
 
 /-- Arbitrarily many entries and arbitrary nesting. Aborting a descendant
     keeps its observed calls in the trace, even when it discards all writes. -/

@@ -1,4 +1,5 @@
 import FormalEVM.World.Dependency
+import FormalEVM.DSL.Semantics
 import FormalEVM.EVM.Bytes
 
 namespace FormalEVM.World.Wire
@@ -57,7 +58,7 @@ structure Outgoing where
 def request (ids : Selectors) (i : DSL.Interaction) (ctx : DSL.Context) : Option Outgoing := do
   let a ← i.target.eval ctx
   if bound : a < 2^160 then
-    let values ← i.args.mapM (·.eval ctx)
+    let values ← DSL.wireArgs ctx i.method.inputs i.args
     let payload ← arguments i.method.inputs values
     let sel := ids i.method.canonical
     let kind := if i.method.mutability == .nonpayable then Kind.call 0 else .staticCall
