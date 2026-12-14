@@ -57,9 +57,9 @@ def package {c : Bytes} {pc reject : Nat} {tr : Chain} (u : Bool)
 
 theorem otherBound {i j : Nat} (h : valid i j) : 3-i-j < 3 := by unfold valid at h; omega
 
-macro "match_price" h:ident "using" "[" divisor:ident "," rateLaw:ident "]" : tactic => `(tactic|
+macro "match_amount" h:ident "using" "[" divisor:ident "," rateLaw:ident "]" : tactic => `(tactic|
   as_aux_lemma =>
-    rw [price,factored $h]
+    rw [factored $h]
     have hj := $h.2.1
     have hi := $h.1
     have hk := otherBound $h
@@ -67,5 +67,9 @@ macro "match_price" h:ident "using" "[" divisor:ident "," rateLaw:ident "]" : ta
       [delta,scaled,afterD,first,second,difference,pay,scale,norm,mulDiv,charge,precision,
        feeDenominator,Option.bind_assoc,otherCoin $h,coinGet _ hi,coinGet _ hj,coinGet _ hk,
        ↓selectFlag,rawRate,DSL.Checked.div,↓$divisor:ident,$rateLaw:ident])
+
+macro "match_price" h:ident "using" "[" divisor:ident "," rateLaw:ident "]" : tactic => `(tactic|
+  (rw [price]
+   match_amount $h using [$divisor:ident,$rateLaw:ident]))
 
 end FormalEVM.ThreePool.Math.Quote
