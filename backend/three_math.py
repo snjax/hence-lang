@@ -1,12 +1,13 @@
 """Relocatable checked integer solvers for the historical three-asset pool."""
 import argparse
+from dataclasses import dataclass
 import re
 
 if __package__:
-    from .checked import ADVANCE, GUARDS, checked
+    from .checked import ADVANCE, GUARDS, Iteration, checked, compile_loop
     from .generate import Image
 else:
-    from checked import ADVANCE, GUARDS, checked
+    from checked import ADVANCE, GUARDS, Iteration, checked, compile_loop
     from generate import Image
 
 
@@ -38,17 +39,41 @@ CLEAN4 = "SWAP4 POP POP POP POP SWAP1 JUMP"
 CLEAN6 = "SWAP6 POP POP POP POP POP POP SWAP1 JUMP"
 
 
-def emit_d(image, *, reject="reject", label="getD"):
+@dataclass(frozen=True)
+class Update:
+    source: bytes
+    iteration: Iteration
+
+    @classmethod
+    def compile(cls, source, desc, *, invariant, optimize=True, budget=12000):
+        """Use the AST proposal from scripts.checked.describe(source, solver=True)."""
+        order = (0, 3, 4, 5, 1, 2) if invariant else (0, 1, 2, 3)
+        if desc["limit"] != 255 or desc["epsilon"] != 1 or desc["arity"] != len(order):
+            raise ValueError("incompatible coefficient list or solver stopping rule")
+        return cls(source, compile_loop(len(order), desc["ast"], 255, order=order,
+                                        optimize=optimize, budget=budget))
+
+    def lean(self):
+        return f"⟨{list(self.source)},{self.iteration.plan_lean()}⟩"
+
+
+def emit_d(image, *, reject="reject", label="getD", update=None):
     """[x, y, z, amp, ret, ...] -> [D, ...] at ret. Inputs are scaled reserves."""
     image.emit(f"{label}: DEST {checked(SUM, reject)} DUP1 @{label}.init JUMPI {CLEAN4}")
-    image.emit(f"{label}.init: DEST {checked(D_INIT, reject)} {label}.loop: DEST")
-    image.emit(f"{checked(D_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN6}")
+    image.emit(f"{label}.init: DEST {checked(D_INIT, reject)}")
+    if update is None:
+        image.emit(f"{label}.loop: DEST {checked(D_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN6}")
+    else:
+        update.iteration.emit_loop(image, label=label+".loop", reject=reject)
 
 
-def emit_y(image, *, reject="reject", label="solveY"):
+def emit_y(image, *, reject="reject", label="solveY", update=None):
     """[x, z, amp, D, ret, ...] -> [y, ...]. Keep retained coins in index order."""
-    image.emit(f"{label}: DEST {checked(Y_INIT, reject)} {label}.loop: DEST")
-    image.emit(f"{checked(Y_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN4}")
+    image.emit(f"{label}: DEST {checked(Y_INIT, reject)}")
+    if update is None:
+        image.emit(f"{label}.loop: DEST {checked(Y_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN4}")
+    else:
+        update.iteration.emit_loop(image, label=label+".loop", reject=reject)
 
 
 def emit_ramp(image, *, reject="reject", label="ramp"):
@@ -95,7 +120,7 @@ def emit_quote(image, *, reject="reject", d="getD", y="solveY"):
     """, reject))
 
 
-def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=False):
+def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=False, updates=None):
     """Bind both checkers to the final byte array under namespace.code."""
     if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
         raise ValueError("expected a FormalEVM module namespace")
@@ -103,6 +128,31 @@ def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=
     if any(type(n) is not int or not 0 <= n < 24576 for n in (pc, start, out, bad)):
         raise ValueError("invalid solver location")
     check = "verify_regions destinations" + (" from regionStart" if window else "") + " using"
+    if updates is not None:
+        inv, new_y = updates
+        defs = ("Auto.test, IR.Checked.Loop.check, IR.Checked.label, IR.Checked.Within.advance, "
+                "IR.Checked.Within.check, IR.Checked.finish")
+        return f"""import FormalEVM.ThreePool.Math.Auto
+import {namespace}.Code
+
+namespace {namespace}
+open FormalEVM.ThreePool.Math
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+
+def invUpdate : IR.Checked.Loop.Update := {inv.lean()}
+def outUpdate : IR.Checked.Loop.Update := {new_y.lean()}
+
+theorem checkInv : checkD code {pc} {start} {bad} (Auto.test invUpdate) = true := by
+  {check} checkD, initD, {defs}
+theorem checkOut : checkY code {out} {bad} (Auto.test outUpdate) = true := by
+  {check} checkY, {defs}
+
+theorem compiled : Auto.Certified code {pc} {start} {out} {bad} invUpdate outUpdate :=
+  Auto.certify checkInv checkOut
+
+end {namespace}
+"""
     return f"""import FormalEVM.IR.Checked.Cursor
 import FormalEVM.ThreePool.Math
 import {namespace}.Code
@@ -121,12 +171,13 @@ end {namespace}
 """
 
 
-def sample():
+def sample(updates=None):
     """Four calldata words and a fifth nonzero word to select the y solver."""
     image = Image()
     image.emit("42 @reply 96 LOAD 64 LOAD 32 LOAD 0 LOAD 128 LOAD @solveY JUMPI")
-    emit_d(image)
-    emit_y(image)
+    inv, out = updates or (None, None)
+    emit_d(image, update=inv)
+    emit_y(image, update=out)
     image.emit("reply: DEST 0 STORE 42 XOR @reject JUMPI 32 0 RETURN")
     image.emit("reject: DEST 0 0 REVERT")
     return image.link(), image.labels
