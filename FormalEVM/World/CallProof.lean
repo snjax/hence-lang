@@ -33,6 +33,7 @@ structure Entered (p : Running S O) (t : Ticket S O) : Prop where
   depth : p.journal.depth + 1 ≤ 1024
   touch : t.suspended.journal = p.journal.touch t.msg.target
   owner : t.suspended.env.owner = p.env.owner
+  history : t.suspended.observations = p.observations
   reserved : t.suspended.env.gas = p.env.gas - overhead p t.msg -
     forwarded (p.env.gas - overhead p t.msg) t.msg.requested
   dispatch : p.env.child t.msg.kind t.msg.target
@@ -56,7 +57,7 @@ theorem entered (h : beginCall p = .entered t) : Entered p t := by
         · contradiction
         next allowed =>
           cases h
-          exact ⟨parsed, Nat.le_of_not_gt paid, by dsimp; omega, by omega, rfl, rfl, rfl, routed⟩
+          exact ⟨parsed, Nat.le_of_not_gt paid, by dsimp; omega, by omega, rfl, rfl, rfl, rfl, routed⟩
 
 theorem gas (h : beginCall p = .entered t) :
     p.env.gas + stipend t.msg =
