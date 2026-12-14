@@ -246,7 +246,8 @@ def execution(j, m, image, proofs):
             yield from finish(j, m, image, proofs, facts, "write", st, "0", "  ")
             return
         elif op == 0x52:
-            yield f"  have paid := answer {previous} (by decide +kernel) (by simp)"
+            rule = "answerSized" if code[pc+1:pc+2] == b"\x59" else "answer"
+            yield f"  have paid := {rule} {previous} (by decide +kernel) (by simp)"
             yield from finish(j, m, image, proofs, facts, "write" if static else "view", st, stack[1], "  ")
             return
         else:
