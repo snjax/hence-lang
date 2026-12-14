@@ -143,10 +143,13 @@ set_option maxRecDepth 16000 in
 theorem stableProduct {pc x y : Nat} {tail : List Nat} {m : Bytes} (i : Input)
     {s : Ethereum.State} (installed : image s = Stable.code)
     (hit : pc ∈ productSites) (start : frame s = ⟨pc,x::y::tail,m⟩)
-    (bound : tail.length ≤ 1019) (hx : x < modulus) (hy : y < modulus) :
+    (bound : tail.length ≤ 1019) :
     Simulates Stable.code i ⟨pc,x::y::tail,m⟩ 15 51
       ⟨pc+15,x*y/modulus::x*y%modulus::tail,m⟩ s := by
-  rw [← Wide.high_eq hx hy]
+  have fits (w : Nat) (mem : w ∈ (frame s).stack) : w < modulus := by
+    obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+    exact Word.fits a
+  rw [← Wide.high_eq (fits x (by rw [start]; simp)) (fits y (by rw [start]; simp))]
   exact (productBlock i (sites hit) bound).transfer (by decide +kernel) installed start
 
 end FormalEVM.Bridge

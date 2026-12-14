@@ -44,16 +44,36 @@ def bundles():
             yield name, init[:-len(code)], code
 
 
+def stable_product_sites(runtime):
+    source = (ROOT / "FormalEVM/Stable/Code.lean").read_text()
+    words = re.search(r"def code : EVM.Bytes := \[([0-9,\s]+)\]", source)
+    if not words or bytes(map(int, words.group(1).split(","))) != runtime:
+        raise ValueError("Stable.code and stable.runtime.hex differ")
+    sites = re.search(r"def productSites : List Nat := \[([0-9,\s]+)\]",
+                      (HERE / "Stable.lean").read_text())
+    fragment = bytes.fromhex("5f1982820991028082109080920303")
+    observed = [pc for pc, _ in disassemble(runtime) if runtime.startswith(fragment, pc)]
+    if not sites or list(map(int, sites.group(1).split(","))) != observed:
+        raise ValueError(f"expected Stable product sites {observed}")
+    return observed
+
+
 def main():
     count = Counter()
+    products = []
     if not BRIDGED or BRIDGED - PURE:
         raise ValueError("unexpected Supported declaration")
     print("bundle         init bytes   runtime bytes   instructions   bridged")
     for name, constructor, runtime in bundles():
+        if name == "stable":
+            products = stable_product_sites(runtime)
         local = Counter(op for part in (constructor, runtime) for _, op in disassemble(part))
         count.update(local)
         print(f"{name:14} {len(constructor):10} {len(runtime):15} {local.total():14}"
               f" {sum(local[x] for x in BRIDGED):12}")
+    if not products:
+        raise ValueError("missing Stable product sites")
+    print("Stable product PCs", *products)
     for label, ops in (("bridged", BRIDGED), ("other pure", PURE - BRIDGED),
                        ("storage", STORAGE), ("world", WORLD)):
         used = sorted(ops.intersection(count))

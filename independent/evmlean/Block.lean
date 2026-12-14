@@ -41,6 +41,13 @@ private theorem continued {s t : State} (h : refStep s = .ok (t,.none))
   simp only [h,bind,Except.bind]
   rw [← env]
 
+/-- A chain of actual nonterminal Cancun transitions. -/
+inductive Reached : State → Nat → State → Prop
+  | stop (s) : Reached s 0 s
+  | step {s t u : State} {k : Nat}
+      (first : refStep s = .ok (t,.none))
+      (rest : Reached t k u) : Reached s (k+1) u
+
 /-- On success both interpreters consume the same gas and reach the same
     projected cut point, for any continuation fuel. On exhaustion both fail
     during this block, even when the continuation would be unsupported. -/
@@ -49,7 +56,7 @@ def Simulates (code : Bytes) (i : Input) (a : Frame) (n cost : Nat) (b : Frame)
   if gas s < cost then
     ∀ fuel, drive code i (fuel+n) (gas s) a = .exception ∧
       reference s (fuel+n) = .error .OutOfGass
-  else ∃ t : State, image t = code ∧ frame t = b ∧ gas t = gas s - cost ∧
+  else ∃ t : State, Reached s n t ∧ image t = code ∧ frame t = b ∧ gas t = gas s - cost ∧
     t.executionEnv = s.executionEnv ∧
     ∀ fuel, drive code i (fuel+n) (gas s) a = drive code i fuel (gas t) b ∧
       reference s (fuel+n) = reference t fuel
@@ -62,7 +69,7 @@ theorem Block.transfer (p : Block code i a n cost b) (size : code.length < modul
   | refl a =>
     unfold Simulates
     rw [ite_eq_right (Nat.not_lt_zero _)]
-    exact ⟨s,compiled,initial,rfl,rfl,fun _ => ⟨rfl,rfl⟩⟩
+    exact ⟨s,.stop _,compiled,initial,rfl,rfl,fun _ => ⟨rfl,rfl⟩⟩
   | @cons a b c g tail n ok edge bounds rest ih =>
     have localOk : Eligible (image s) (frame s) := by rwa [compiled,initial]
     obtain ⟨fee,st,localStep,external⟩ := aligned s i localOk
@@ -103,8 +110,8 @@ theorem Block.transfer (p : Block code i a n cost b) (size : code.length < modul
       exact tailRun fuel
     next enough =>
       rw [ite_eq_right (by omega)] at tailRun
-      obtain ⟨t,imageT,frameT,gasT,envT,restT⟩ := tailRun
-      refine ⟨t,imageT,frameT,?_,envT,?_⟩
+      obtain ⟨t,trace,imageT,frameT,gasT,envT,restT⟩ := tailRun
+      refine ⟨t,.step external trace,imageT,frameT,?_,envT,?_⟩
       · rw [gasT,spent,Nat.sub_sub]
       · intro fuel
         rw [nextLocal,show fuel+(n+1) = (fuel+n)+1 from rfl,paid]
