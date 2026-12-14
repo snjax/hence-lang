@@ -86,6 +86,37 @@ theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : 
   simp only [valid, ite_true]
   exact proof (WP.words (World.Pure.input f)) (fun _ => wordBound _)
 
+/-- Check a discriminant before the rest of a trace. Calldata and the
+    admissibility test use the same arbitrary word, even on failing paths. -/
+def admitted {σ : Type} (d : Endpoint σ) (a : σ) (j : World.Execution.State) (f : World.Frame) (data : Nat → Nat) :=
+  d.admit a (Surface.message j f) (fromWords d.header data)
+
+def replaceWord (data : Nat → Nat) (atByte val k : Nat) :=
+  if k = atByte then val else data k
+
+theorem viaWord {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
+    {d : Endpoint σ} {Q : Postcondition σ} {held : Bool} {t : Trace} {s : Storage.State}
+    (atByte : Nat)
+    (proof : ∀ data : Nat → Nat, (∀ n, data n < 2^256) → ∀ v, v < 2^256 →
+      t.eval (replaceWord data atByte v) (World.Pure.input f) (World.Execution.context j f)
+        j.ledger.state.timestamp.val held Q [] s []
+        (admitted d a j f (replaceWord data atByte v))) :
+    Models j f held Q t [] s [] (program d a j f) := by
+  let data := WP.words (World.Pure.input f)
+  have same : replaceWord data atByte (data atByte) = data := by
+    funext k
+    by_cases h : k = atByte <;> simp [replaceWord,h]
+  have h := proof data (fun _ => wordBound _) (data atByte) (wordBound _)
+  rw [same] at h
+  exact h
+
+theorem booleanCases {P : Nat → Prop} (bad : ∀ n, ¬ n < 2 → n < 2^256 → P n)
+    (no : P 0) (yes : P 1) : ∀ n, n < 2^256 → P n := by
+  intro n hn
+  by_cases h : n < 2
+  · rcases (show n = 0 ∨ n = 1 by omega) with rfl | rfl <;> assumption
+  exact bad n h hn
+
 theorem guardDomain {P Q : Nat → Prop} {k : Nat}
     (valid : ∀ i, i<k → P i) (invalid : ∀ i, k ≤ i → Q i) :
     ∀ i, (i<k → P i) ∧ (k ≤ i → Q i) := fun i => ⟨valid i, invalid i⟩
