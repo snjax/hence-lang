@@ -1,0 +1,108 @@
+"""Relocatable checked integer solvers for the historical three-asset pool."""
+import argparse
+import re
+
+if __package__:
+    from .generate import Image
+else:
+    from generate import Image
+
+
+# Every arithmetic operation leaves [fault, value]. Arithmetic aborts take
+# the shared jump. Neither loop touches memory, storage or the environment.
+GUARDS = {
+    "ADD!": "DUP2 ADD SWAP1 DUP2 LT",
+    "SUB!": "DUP1 SWAP2 SWAP1 SUB DUP1 SWAP2 LT",
+    "MUL!": "DUP2 DUP2 MUL SWAP2 DUP2 DUP4 DIV EQ SWAP1 ISZERO OR ISZERO",
+    "DIV!": "DUP2 SWAP1 DIV SWAP1 ISZERO",
+}
+
+SUM = "DUP2 DUP2 ADD! DUP4 SWAP1 ADD!"
+D_INIT = """
+    SWAP4 3 MUL! DUP5 DUP2 MUL! SWAP1 1 SWAP1 SUB!
+    SWAP2 3 MUL! SWAP3 3 MUL! SWAP4 3 MUL! SWAP5 255 SWAP1
+"""
+# [d, k, u, v, a, b, c] -> [next, d, k, u, v, a, b, c]
+D_STEP = """
+    DUP1 DUP1 MUL! DUP6 SWAP1 DIV! DUP2 SWAP1 MUL! DUP7 SWAP1 DIV!
+    DUP2 SWAP1 MUL! DUP8 SWAP1 DIV!
+    DUP1 3 MUL! DUP5 ADD! DUP3 DUP7 MUL! DUP3 4 MUL! SWAP1 ADD!
+    SWAP2 POP DUP3 SWAP1 MUL! DIV!
+"""
+Y_INIT = """
+    SWAP2 3 MUL! DUP2 DUP4 ADD!
+    SWAP3 3 MUL! DUP5 DUP1 MUL! DIV!
+    SWAP2 3 MUL! SWAP1 SWAP2 DUP5 SWAP1 MUL! DIV!
+    DUP2 3 MUL! DUP5 DUP3 MUL! DIV!
+    SWAP1 POP SWAP1 DUP4 DIV! SWAP1 SWAP2 ADD! 255 DUP4
+"""
+# [y, k, b, c, d] -> [next, y, k, b, c, d]
+Y_STEP = """
+    DUP1 DUP1 MUL! DUP5 SWAP1 ADD!
+    DUP2 2 MUL! DUP5 SWAP1 ADD! DUP7 SWAP1 SUB! SWAP1 DIV!
+"""
+# (w - v + [w < v]) mod 2^256 == [w > v] iff the difference is at most one.
+ADVANCE = """
+    DUP2 DUP2 GT DUP3 DUP3 LT DUP4 DUP4 SUB ADD EQ
+    SWAP2 POP SWAP1 SWAP2 1 SWAP1 SUB SWAP2 DUP3 ISZERO OR ISZERO
+"""
+CLEAN4 = "SWAP4 POP POP POP POP SWAP1 JUMP"
+CLEAN6 = "SWAP6 POP POP POP POP POP POP SWAP1 JUMP"
+
+
+def checked(ops, reject):
+    return " ".join(f"{GUARDS[op]} @{reject} JUMPI" if op in GUARDS else op
+                    for op in ops.split())
+
+
+def emit_d(image, *, reject="reject", label="getD"):
+    """[x, y, z, amp, ret, ...] -> [D, ...] at ret. Inputs are scaled reserves."""
+    image.emit(f"{label}: DEST {checked(SUM, reject)} DUP1 @{label}.init JUMPI {CLEAN4}")
+    image.emit(f"{label}.init: DEST {checked(D_INIT, reject)} {label}.loop: DEST")
+    image.emit(f"{checked(D_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN6}")
+
+
+def emit_y(image, *, reject="reject", label="solveY"):
+    """[x, z, amp, D, ret, ...] -> [y, ...]. Keep retained coins in index order."""
+    image.emit(f"{label}: DEST {checked(Y_INIT, reject)} {label}.loop: DEST")
+    image.emit(f"{checked(Y_STEP, reject)} {ADVANCE} @{label}.loop JUMPI {CLEAN4}")
+
+
+def binding(namespace, labels, *, reject="reject", d="getD", y="solveY"):
+    """Bind both checkers to the final byte array under namespace.code."""
+    if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
+        raise ValueError("expected a FormalEVM module namespace")
+    pc, start, out, bad = (labels[k] for k in (d, d+".init", y, reject))
+    if any(type(n) is not int or not 0 <= n < 24576 for n in (pc, start, out, bad)):
+        raise ValueError("invalid solver location")
+    return f"""import FormalEVM.ThreePool.Math
+import {namespace}.Code
+
+namespace {namespace}
+open FormalEVM.ThreePool.Math
+set_option maxRecDepth 64000
+set_option maxHeartbeats 8000000
+
+theorem checkInv : checkD code {pc} {start} {bad} = true := by decide +kernel
+theorem checkOut : checkY code {out} {bad} = true := by decide +kernel
+
+end {namespace}
+"""
+
+
+def sample():
+    """Four calldata words and a fifth nonzero word to select the y solver."""
+    image = Image()
+    image.emit("42 @reply 96 LOAD 64 LOAD 32 LOAD 0 LOAD 128 LOAD @solveY JUMPI")
+    emit_d(image)
+    emit_y(image)
+    image.emit("reply: DEST 0 STORE 42 XOR @reject JUMPI 32 0 RETURN")
+    image.emit("reject: DEST 0 0 REVERT")
+    return image.link(), image.labels
+
+
+if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    code, labels = sample()
+    print(code.hex())
+    print(labels)
