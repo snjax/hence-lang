@@ -27,7 +27,7 @@ def Observes (slot : String) (s : Storage.State) (o : DSL.Outcome) (z : DSL.Stat
 /-- For every typed call, the DSL transition exists and is unique. Its
     result and state explain any funded completion. The exception case is
     bounded uniformly, including the cold zero-to-nonzero SSTORE. -/
-def Refines (c : DSL.Contract) (slot : String) (rt : Bytes) (fee : Nat) : Prop :=
+def Refines (c : DSL.Contract) (slot : String) (rt : Bytes) (bound : Nat) : Prop :=
   ∀ (i : Input) (e : Storage.Env) (gas : Nat) (s : Storage.State) (z : DSL.State)
     (method : DSL.Signature), e.caller < 2^160 → Represents slot s z →
     World.Surface.Decodes c method i →
@@ -35,6 +35,6 @@ def Refines (c : DSL.Contract) (slot : String) (rt : Bytes) (fee : Nat) : Prop :
       (∀ out state, c.admits method.name
         {args := World.Surface.args method i, sender := e.caller, read := z, static := e.static}
         [] out state ↔ out = o ∧ state = next) ∧ o.trace = [] ∧
-      Observes slot s o next gas (22199+fee) (Storage.run rt i e gas s)
+      Observes slot s o next gas bound (Storage.run rt i e gas s)
 
 end FormalEVM.Proof.Cell

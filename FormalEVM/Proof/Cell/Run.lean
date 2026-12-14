@@ -5,11 +5,19 @@ namespace FormalEVM.Proof.Cell
 open EVM
 set_option maxHeartbeats 1000000
 
+structure Prices where
+  viewCost : Nat
+  updateCost : Nat
+  miss : Nat → Input → Nat
+  short : Nat
+
+def standard : Prices := ⟨83,86,fun _ _ => 73,65⟩
+
 /-- Exact charges in the frame. Loading slot zero warms it before SSTORE.
     An undefined value or a value outside the ABI range rejects before SSTORE. -/
-def updateResult (s : Storage.State) (e : Storage.Env) (fee gas : Nat)
+def updateResult (price : Nat) (s : Storage.State) (e : Storage.Env) (fee gas : Nat)
     (value : Option Nat) : Storage.Outcome :=
-  let cost := 86 + load s + fee
+  let cost := price + load s + fee
   match value with
   | none => refused s cost gas
   | some n => writeResult s e cost n gas
@@ -18,20 +26,20 @@ def evaluate (expr : DSL.Expr) (s : Storage.State) (i : Input) :=
   expr.output .uint {args := [s.current 0,read 32 (i.data.drop 4)]}
 
 /-- Total over calldata and gas. No machine layout occurs in the classifier. -/
-def receipt (r w : Nat) (expr : DSL.Expr) (fee : Nat) (i : Input) (e : Storage.Env)
+def receipt (prices : Prices) (r w : Nat) (expr : DSL.Expr) (fee : Nat) (i : Input) (e : Storage.Env)
     (gas : Nat) (s : Storage.State) : Storage.Outcome :=
   if read 4 i.data = w then
-    if i.value = 0 ∧ 36 ≤ i.data.length then updateResult s e fee gas (evaluate expr s i)
-    else refused s 65 gas
-  else if i.value = 0 ∧ 4 ≤ i.data.length ∧ read 4 i.data = r then viewed s gas
-  else refused s 73 gas
+    if i.value = 0 ∧ 36 ≤ i.data.length then updateResult prices.updateCost s e fee gas (evaluate expr s i)
+    else refused s prices.short gas
+  else if i.value = 0 ∧ 4 ≤ i.data.length ∧ read 4 i.data = r then viewed prices.viewCost s gas
+  else refused s (prices.miss r i) gas
 
 variable {r w fee peak : Nat} {b : Bytes} {i : Input} {m : DSL.Method}
 
 theorem updated (p : Path (runtime r w b) i {} 60 ⟨53,[sig i],[]⟩)
     (dest : 39 ∈ jumpdests (runtime r w b)) (inline : Inline m b fee peak) (room : peak < 1024)
     (s : Storage.State) (word : s.current 0 < modulus) (e : Storage.Env) (gas : Nat) :
-    Storage.run (runtime r w b) i e gas s = updateResult s e fee gas (evaluate m.result s i) := by
+    Storage.run (runtime r w b) i e gas s = updateResult 86 s e fee gas (evaluate m.result s i) := by
   have head := Storage.join (Storage.Path.ofPure (p.trans (beforeWrite r w b i))) (loadUpdate r w b i e s)
   obtain ⟨bad,n,h,path⟩ := inline.execute (s.current 0) (x i) word (xWord i)
     (front r w) finish [] i [sig i] (by simp; omega)
@@ -62,7 +70,7 @@ theorem run (fr : r < 2^32) (fw : w < 2^32)
     (inline : Inline m b fee peak) (room : peak < 1024)
     (i : Input) (e : Storage.Env) (gas : Nat) (s : Storage.State)
     (word : read 4 i.data = w → i.value = 0 ∧ 36 ≤ i.data.length → s.current 0 < modulus) :
-    Storage.run (runtime r w b) i e gas s = receipt r w m.result fee i e gas s := by
+    Storage.run (runtime r w b) i e gas s = receipt standard r w m.result fee i e gas s := by
   have first := route i fw setter
   unfold receipt
   by_cases write : sig i = w

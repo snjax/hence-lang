@@ -55,9 +55,9 @@ theorem send (r w : Nat) (b : Bytes) (i : Input) (n : Nat) :
 def refused (s : Storage.State) (cost gas : Nat) : Storage.Outcome :=
   if gas < cost then (.exception,s) else (.done true [] (gas-cost),s)
 
-def viewed (s : Storage.State) (gas : Nat) : Storage.Outcome :=
-  if gas < 83 + load s then (.exception,s)
-  else (.done false (write 32 (s.current 0)) (gas-(83+load s)),s.touch 0)
+def viewed (price : Nat) (s : Storage.State) (gas : Nat) : Storage.Outcome :=
+  if gas < price + load s then (.exception,s)
+  else (.done false (write 32 (s.current 0)) (gas-(price+load s)),s.touch 0)
 
 variable {r w cost : Nat} {b : Bytes} {i : Input} {s t : Storage.State} {e : Storage.Env}
 
@@ -70,7 +70,7 @@ theorem abort {stack : List Nat}
 
 theorem readResult (p : Path (runtime r w b) i {} 68 ⟨31,[],[]⟩)
     (s : Storage.State) (e : Storage.Env) (gas : Nat) :
-    Storage.run (runtime r w b) i e gas s = viewed s gas := by
+    Storage.run (runtime r w b) i e gas s = viewed 83 s gas := by
   obtain ⟨post,h⟩ := send r w b i (s.current 0)
   have body := Storage.join (Storage.Path.ofPure (p.trans (beforeView r w b i))) (loadView r w b i e s)
   have last := Storage.stop (Storage.join body (Storage.Path.ofPure post)) (Storage.step_halt h) gas
