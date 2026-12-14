@@ -30,8 +30,9 @@ def receipt (d : Scheme) (slot : String → Nat) (initcode rt : Bytes)
 
 variable {d : Scheme} {slot : String → Nat} {initcode rt : Bytes}
 
-theorem run (ok : d.Valid) (l : Layout d slot) (h : checked d slot initcode rt = true)
-    (sender addr value gas : Nat) (access : Deployment.AccessList) :
+theorem runFresh (h : checked d slot initcode rt = true)
+    (sender addr value gas : Nat) (access : Deployment.AccessList)
+    (fresh : Fresh slot d.initial (Deployment.initial addr access)) :
     Deployment.run initcode sender addr value gas access =
       receipt d slot initcode rt addr value gas access := by
   simp only [checked,Bool.and_eq_true,decide_eq_true_eq] at h
@@ -40,7 +41,6 @@ theorem run (ok : d.Valid) (l : Layout d slot) (h : checked d slot initcode rt =
   by_cases z : value = 0
   · subst value
     rw [ite_eq_left rfl]
-    have fresh := Fresh.start ok l addr access
     refine Deployment.success small code (refund fresh) ?_ gas
     intro budget
     have pre := Storage.join (Storage.Path.ofPure (entry head))
@@ -50,6 +50,12 @@ theorem run (ok : d.Valid) (l : Layout d slot) (h : checked d slot initcode rt =
       (Storage.step_halt halt) budget
   · rw [ite_eq_right z]
     exact Deployment.reversion small (deny head z _ _) gas
+
+theorem run (ok : d.Valid) (l : Layout d slot) (h : checked d slot initcode rt = true)
+    (sender addr value gas : Nat) (access : Deployment.AccessList) :
+    Deployment.run initcode sender addr value gas access =
+      receipt d slot initcode rt addr value gas access :=
+  runFresh h sender addr value gas access (Fresh.start ok l addr access)
 
 theorem installed (ok : d.Valid) (l : Layout d slot) (h : checked d slot initcode rt = true)
     {sender addr value gas paid : Nat} {access : Deployment.AccessList}
