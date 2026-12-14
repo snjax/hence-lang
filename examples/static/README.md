@@ -81,7 +81,7 @@ The linker reads the peer's creation bytes, runtime, plan and meter directly.
 It compares those four files byte for byte during verification. It reconstructs
 the peer certificate from the approved source and the checked plan, checks
 both ABIs against their own declarations and replays the combined proof.
-The peer must be a strict `checked` package. Extra files such as `trust.json`,
+This single-formula client requires a strict `checked` package. Extra files such as `trust.json`,
 symbolic links and changes to the approved source or proof cause rejection.
 
 With `--peer` alone the builder chooses a fresh compilation. The verifier
@@ -171,6 +171,11 @@ python3 scripts/fem.py build "$client" .work/LimitsView --at "$at" \
 python3 scripts/fem.py verify "$client" .work/LimitsView --at "$at" \
     --peer "$peer" --peer-package .work/Limits
 cat .work/LimitsView/assumptions.json
+```
+
+With Anvil installed, run the optional transaction and mutation checks.
+
+```sh
 python3 scripts/test_view_link.py --anvil --controls --wide
 ```
 
@@ -203,6 +208,18 @@ verified layout, and its transaction-original words must fit in 256 bits.
 The peer creation theorem establishes `Good` on successful initialization.
 The client does no on-chain code hash check. Replacing the target code or
 using an incompatible storage layout invalidates the linked result claim.
+
+The [compiler-only release](../../scripts/fem.md#воспроизведение-проверки-компилятора)
+also checks a generated `Matching` peer with two getters and a `Quotes`
+client using them in reverse order. This test checks that removing a used
+Z3 dependency from the linked `trust.json` causes rejection.
+
+To exercise both peer and client trust records independently, run
+the following with the [pinned solver packages](../../scripts/fem.md#доверие-к-солверам).
+
+```sh
+python3 scripts/test_view_trust.py --trust z3 --controls
+```
 
 ### Read state initialized from constructor arguments
 
@@ -268,8 +285,8 @@ The library client accepts two through seventeen distinct methods of a
 single pure library. Each function takes two `Nat` values and returns one
 `uint256`. Methods must have the same name and signature at both ends. The
 client needs the peer's bytecode certificate because it relies on the
-proved 32-byte return width. ABI-only and assumed calls use the one-view
-profile above. The peer still has to fit the `scripts/library.py` expression
+proved 32-byte return width. ABI-only and assumed calls also support
+[several methods with independent assumptions](#several-methods-with-independent-assumptions). The peer still has to fit the `scripts/library.py` expression
 and code size limits. The short client creation header limits the runtime
 to 255 bytes.
 
