@@ -38,16 +38,16 @@ private theorem deduct (p : ReachedFrom origin c i e st 49500 ⟨r.spend,[a,b,n]
   rw [r.transferTopic] at pay
   exact pay.logTrue r.emitValid rw (by decide)
 
-theorem transferFrom (entry : ReachedFrom origin c i e st 512 ⟨r.fromPair,[arg i 4,arg i 36,1],[]⟩ st)
-    (ok : Decodes .transferFrom i) (v : DSL.LP.Valid s)
+theorem transferFromClean (entry : ReachedFrom origin c i e st 512 ⟨r.fromPair,[arg i 4,arg i 36,1],[]⟩ st)
+    (first : arg i 4 < 2^160) (second : arg i 36 < 2^160) (v : DSL.LP.Valid s)
     (rep : Represents live st s) (sep : Separate live) (pair : live (arg i 4) e.caller) :
     RealizationFrom origin c live e i .transferFrom st s
       (DSL.LP.spendResult s (arg i 4) (arg i 36) e.caller (arg i 68) e.static) := by
   let a := arg i 4
   let b := arg i 36
   let n := arg i 68
-  have ha : a < 2^160 := ok.first (by simp)
-  have hb : b < 2^160 := ok.second (by simp)
+  have ha : a < 2^160 := first
+  have hb : b < 2^160 := second
   have start : ReachedFrom origin c i e st 529 ⟨r.movePC,[n,a,b,1],[]⟩ st :=
     entry.fixed (r.fromArgs i e st a b)
   change ReachedFrom origin c i e st 529 ⟨r.movePC,[arg i 68,a,b,1],[]⟩ st at start
@@ -86,5 +86,12 @@ theorem transferFrom (entry : ReachedFrom origin c i e st 512 ⟨r.fromPair,[arg
     subst n
     exact .success (by decide) (v.spend b e.caller (Nat.le_of_not_gt short))
       (represented.same rfl) (.event (by decide)) run
+
+theorem transferFrom (entry : ReachedFrom origin c i e st 512 ⟨r.fromPair,[arg i 4,arg i 36,1],[]⟩ st)
+    (ok : Decodes .transferFrom i) (v : DSL.LP.Valid s)
+    (rep : Represents live st s) (sep : Separate live) (pair : live (arg i 4) e.caller) :
+    RealizationFrom origin c live e i .transferFrom st s
+      (DSL.LP.spendResult s (arg i 4) (arg i 36) e.caller (arg i 68) e.static) :=
+  transferFromClean r entry (ok.first (by simp)) (ok.second (by simp)) v rep sep pair
 
 end FormalEVM.LP
