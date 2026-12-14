@@ -112,6 +112,8 @@ namespace FormalEVM.Bridge.Pure.{name}
 theorem linked : {kind} {cert}.certified{args} :=
   {kind.lower()} {cert}.certified{proof} Constructor.runtime runtime
 
+theorem classified : {kind}Classified {cert}.certified := linked.classified
+
 end FormalEVM.Bridge.Pure.{name}
 """
 
@@ -164,6 +166,7 @@ def verify(path, paths, dirs, packages):
             build("Linked" + name, linked)
             generated.extend(["DSL" + name, "Linked" + name])
             roots.add(f"Pure.{name}.linked")
+            roots.add(f"Pure.{name}.classified")
     audit = "".join(f"import {m}\n" for m in generated) + (HERE / "Audit.lean").read_text()
     audit += "".join(f"#print axioms FormalEVM.Bridge.{r}\n" for r in sorted(roots - ROOTS))
     check_report(build("Audit", audit), roots)
