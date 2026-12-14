@@ -52,6 +52,31 @@ class Trace(unittest.TestCase):
         with self.assertRaises(ValueError):
             trace.check([call], [])
 
+    def test_claims_are_independent_of_observations(self):
+        call = self.example["calls"][9]
+        child = {"sender": 256, "input": "0x1234", "gas": 300, "static": False,
+                 "exit": "returned", "data": "0x", "gasLeft": 50}
+        row = {"exit": "returned", "data": "0x" + "00"*31 + "3a", "gasLeft": 600,
+               "logs": 3, "children": [child | {"target": t} for t in (30, 40)]}
+
+        def generate(request):
+            return trace.receipts_source({"calls": [request]}, [row]).split("def requested")
+
+        obs, claims = generate(call)
+        self.assertIn("⟨.returned (EVM.write 32 58), 600, 3,", obs)
+        self.assertIn("(⟨30, 30, 256, 0, [18, 52], 300, false⟩, .returned [], 50)", obs)
+        self.assertIn("(some (.returned (EVM.write 32 58)), some [30, 40])", claims)
+        self.assertIn("rs.map row = reported", claims)
+        self.assertIn("answers (rs.map row) = expects (rs.map row)", claims)
+        for illegal in ("native_decide", "axiom ", "sorry", "@ROWS@", "@STEP@"):
+            self.assertNotIn(illegal, obs + claims)
+        for changes in ({"expect": 59}, {"expect": "revert"}, {"children": ["B", "A"]}):
+            actual, changed = generate(call | changes)
+            self.assertEqual(actual, obs)
+            self.assertNotEqual(changed, claims)
+        self.assertIn("(none, none)", generate({})[1])
+        self.assertIn("(none, some [])", generate({"children": []})[1])
+
     def test_reverts_and_exceptions_differ(self):
         self.assertEqual(trace.expected("empty"), ("returned", b""))
         self.assertEqual(trace.expected("revert"), ("reverted", b""))
