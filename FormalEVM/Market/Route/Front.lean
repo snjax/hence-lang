@@ -80,16 +80,28 @@ private theorem targetPath (r : Nat) : let a := Kind.mk m w true;
 def Kind.fee (a : Kind) :=
   if a.transfer then if a.market = .exchange then 106 else 85 else 59
 
+/-- Price through the last guard actually reached (exclusive of REVERT).
+    A short request, dirty recipient, and self-recipient exit earlier. -/
+def Kind.frontFee (a : Kind) (d : Snapshot) : Nat :=
+  if a.size ≤ d.input.data.length ∧ d.input.value = 0 then
+    if a.transfer then
+      if word d.input 132 < 2^160 then
+        if a.market = .exchange ∧ d.owner = word d.input 132 then 78 else a.fee
+      else 57
+    else a.fee
+  else 29
+
 /-- All four ABI layouts, including the self-recipient rule that only
     applies to direct exchanges, stop before the first transient write. -/
 inductive Front (a : Kind) (x : Snapshot) (sig : Nat) : Prop where
   | passed (ok : a.Ready x)
       (path : ReadPath code x ⟨a.pc,[sig],[]⟩ a.fee (a.hit x))
   | denied (off : ¬ a.Ready x) {gas : Nat} {xs : List Nat}
-      (bound : gas ≤ a.fee) (room : xs.length ≤ 2)
+      (fee : gas = a.frontFee x) (bound : gas ≤ a.fee) (room : xs.length ≤ 2)
       (path : ReadPath code x ⟨a.pc,[sig],[]⟩ gas ⟨63,xs,[]⟩)
 
 private theorem transferLast {a : Kind} {sig : Nat} (tr : a.transfer = true)
+    (paid : a.frontFee d = a.fee)
     (pre : ReadPath code d ⟨a.pc,[sig],[]⟩ (a.fee-28) ⟨a.lock-10,[word d.input 132],[]⟩)
     (ok : a.Ready d ↔ word d.input 164 < 2^160) : Front a d sig := by
   obtain ⟨market,w,t⟩ := a
@@ -102,7 +114,7 @@ private theorem transferLast {a : Kind} {sig : Nat} (tr : a.transfer = true)
   · simp only [good,↓reduceIte] at h
     exact Front.passed (ok.mpr good) h
   · simp only [good,↓reduceIte] at h
-    exact .denied (mt ok.mp good) (Nat.le_refl _) (by simp) h
+    exact .denied (mt ok.mp good) paid.symm (Nat.le_refl _) (by simp) h
 
 theorem front (sig : Nat) : Front k d sig := by
   have h := gate k d sig
@@ -118,7 +130,7 @@ theorem front (sig : Nat) : Front k d sig := by
       · simp only [addr,↓reduceIte] at q
         exact .passed (ok.mpr addr) q
       · simp only [addr,↓reduceIte] at q
-        exact .denied (mt ok.mp addr) (Nat.le_refl _) (by simp) q
+        exact .denied (mt ok.mp addr) (by simp [Kind.frontFee,good,Kind.fee]) (Nat.le_refl _) (by simp) q
     · have q := h.trans (recipientPath d market w)
       have ok := Kind.ready ⟨market,w,true⟩ d
       simp only [good,true_and,forall_const] at ok
@@ -126,18 +138,20 @@ theorem front (sig : Nat) : Front k d sig := by
       · simp only [addr,↓reduceIte] at q
         cases market
         · rw [show (Kind.mk .token w true).pc + 21 = (Kind.mk .token w true).lock - 10 by cases w <;> rfl] at q
-          exact transferLast d rfl q (by simpa [addr] using ok)
+          exact transferLast d rfl (by simp [Kind.frontFee,good,addr]) q (by simpa [addr] using ok)
         · rw [show (Kind.mk .exchange w true).pc + 21 = 2723 + offset w by cases w <;> rfl] at q
           have r := q.trans (selfPath d w (word d.input 132))
           by_cases self : d.owner = word d.input 132
           · simp only [self,↓reduceIte] at r
-            exact .denied (fun ready => (ok.mp ready).2.1 rfl self) (by simp [Kind.fee]) (by simp) r
+            exact .denied (fun ready => (ok.mp ready).2.1 rfl self)
+              (by simp [Kind.frontFee,good,addr,self]) (by simp [Kind.fee]) (by simp) r
           · simp only [self,↓reduceIte] at r
             rw [show 2729 + offset w = (Kind.mk .exchange w true).lock - 10 by cases w <;> rfl] at r
-            exact transferLast d rfl r (by simpa [addr,self] using ok)
+            exact transferLast d rfl (by simp [Kind.frontFee,good,addr,self]) r (by simpa [addr,self] using ok)
       · simp only [addr,↓reduceIte] at q
-        exact .denied (fun ready => addr (ok.mp ready).1) (by cases market <;> simp [Kind.fee]) (by simp) q
+        exact .denied (fun ready => addr (ok.mp ready).1) (by simp [Kind.frontFee,good,addr])
+          (by cases market <;> simp [Kind.fee]) (by simp) q
   · simp only [good,↓reduceIte] at h
-    exact .denied (fun ok => good ((k.ready d).mp ok).1) cheap (by simp) h
+    exact .denied (fun ok => good ((k.ready d).mp ok).1) (by simp [Kind.frontFee,good]) cheap (by simp) h
 
 end FormalEVM.Market.Route
