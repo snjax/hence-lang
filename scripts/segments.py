@@ -47,6 +47,9 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
     scratch = mem[:1] == ["scratch"]
     if scratch:
         mem.pop(0)
+    suffix = scratch and mem[-1:] == ["*tail"]
+    if suffix:
+        mem.pop()
     if any(not (x.isalpha() or x.isdecimal()) for x in stack + ([] if mem == ["*"] else mem)):
         raise ValueError(f"{name}: expected names or decimal literals")
     pc, fee, lines = start, 0, []
@@ -60,7 +63,12 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
     if mem == ["*"]:
         binder += " (m : Bytes)"
 
+    if suffix:
+        binder += " (tail : List Nat)"
+
     def memexpr():
+        if suffix:
+            return "scratch ([" + ",".join(mem) + "] ++ tail)"
         if scratch:
             return "scratch [" + ",".join(mem) + "]"
         return "m" if mem == ["*"] else " ++ ".join("write 32 " + v for v in mem) or "[]"
@@ -165,7 +173,8 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
                 bound = "(by decide)" if v.isdecimal() else f"word{pc}"
                 if not v.isdecimal():
                     constraints.append(f"({bound} : {v} < modulus)")
-                proof = ("(Storage.step_next (loadPaid rfl (by simp) "
+                fits = "(by simp; omega)" if suffix else "(by simp)"
+                proof = (f"(Storage.step_next (loadPaid rfl {fits} "
                          f"(scratch_read rfl (by decide) {bound})))")
                 push(v)
             else:
@@ -177,13 +186,18 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
             off, val = int(pop()), pop()
             n = len(mem) * 32
             require(mem != ["*"] and off % 32 == 0 and (off <= n or scratch), "expected aligned MSTORE")
+            if suffix:
+                require(off < n, "MSTORE into unknown memory suffix")
             if off > n:
                 require(off <= 4096, "split large sparse memory into separate lemmas")
                 mem.extend(["0"] * ((off - n) // 32))
             mem[off // 32:off // 32 + 1] = [val]
             cost += mem_cost(len(mem)) - mem_cost(n // 32)
             rewrite = f"(scratch_write _ {off // 32} _)" if scratch and scratch_store else "rfl"
-            proof = f"(Storage.mstore (n := {n}) rfl (by simp) (by decide) {rewrite})"
+            if suffix:
+                proof = f"(Storage.step_next (storePaid rfl (by simp; omega) (scratch_replace _ {off // 32} _ (by simp <;> omega))))"
+            else:
+                proof = f"(Storage.mstore (n := {n}) rfl (by simp) (by decide) {rewrite})"
         elif op in (0x56, 0x57):
             require(pc == end, "jump must end fragment")
             dest = pop()
