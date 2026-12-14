@@ -51,13 +51,15 @@ def entry : KeyId → Bucket.Method
 def selected : KeyId → Method
 {methods}
 """
-    if image.mode in ("linear", "compact", "fused"):
+    if image.mode in ("linear", "compact", "fused", "local"):
         router = "Linear" if image.mode == "linear" else "Auto.Compact"
         yield f"def dispatch : {router} KeyId spec code where"
-        if image.mode == "fused":
+        if image.mode in ("fused", "local"):
             yield f"  consume := fun k => decide (k = .k{len(ms)-1})"
-        if image.mode in ("compact", "fused"):
-            if image.mask:
+        if image.mode in ("compact", "fused", "local"):
+            if image.mode == "local":
+                yield "  pay := true"
+            elif image.mask:
                 yield "  mask := true"
             last = len(ms)-1
             order = sorted(range(last), key=image.entries.__getitem__) + [last]
@@ -170,7 +172,7 @@ def execution(j, m, image, proofs, contract):
     stack = []
     inputs = seq(load(a) for a in range(len(m["inputs"])))
     handler = "Handler"
-    if image.mode == "compact" or (image.mode == "fused" and j != len(image.entries)-1):
+    if image.mode == "compact" or (image.mode in ("fused", "local") and j != len(image.entries)-1):
         handler = "Auto.Compact.Handler"
         stack.append("(Region.sig i)")
     yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc} := by
@@ -491,7 +493,7 @@ theorem runtime : Runtime spec layout code := by
     cases k"""
     for j in range(len(image.entries)):
         yield f"    · exact arm{j}"
-    if image.mode not in ("linear", "compact", "fused"):
+    if image.mode not in ("linear", "compact", "fused", "local"):
         yield """  · intro i e s k bad
     exact absurd (uintOnly _ (by cases k <;> decide +kernel) i) bad
 
