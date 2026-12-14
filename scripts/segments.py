@@ -38,7 +38,7 @@ def binary(op, x, y):
     return f"({expr} % modulus)" if op in (1, 2, 3) else expr
 
 
-def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False):
+def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False, word_store=False):
     """Emit a lemma for [start,end). Stack names are top first, memory low first."""
     if not (0 <= start < end <= len(code)) or not {start, end} <= set(boundaries(code)):
         raise ValueError(f"{name}: expected instruction boundaries, got [{start},{end})")
@@ -191,9 +191,22 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
             if off > n:
                 require(off <= 4096, "split large sparse memory into separate lemmas")
                 mem.extend(["0"] * ((off - n) // 32))
+            before = mem[:]
             mem[off // 32:off // 32 + 1] = [val]
             cost += mem_cost(len(mem)) - mem_cost(n // 32)
             rewrite = f"(scratch_write _ {off // 32} _)" if scratch and scratch_store else "rfl"
+            if word_store:
+                require(not scratch and off <= n, "expected a full-word store")
+                if off == n:
+                    rewrite = ("(by simpa only [List.nil_append] using V1.Prepare.appendWord "
+                               "(m := []) (offset := 0) (v := " + val + ") rfl)" if not n else
+                               "(V1.Prepare.appendWord (by simp))")
+                else:
+                    def words(xs):
+                        return "(" + (" ++ ".join("write 32 " + v for v in xs) or "[]") + ")"
+                    i = off // 32
+                    rewrite = (f"(V1.Prepare.replaceWord {words(before[:i])} {words(before[i+1:])} "
+                               f"{before[i]} (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))")
             if suffix:
                 proof = f"(Storage.step_next (storePaid rfl (by simp; omega) (scratch_replace _ {off // 32} _ (by simp <;> omega))))"
             else:

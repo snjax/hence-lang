@@ -68,10 +68,12 @@ def check_release(name, report, artifacts=None):
     else:
         folder, stem = artifacts or (WORK if name in OPERATIONS else ROOT / "backend"), name + "."
     init, runtime = check_bytes(row, folder / (stem + "creation.hex"), folder / (stem + "runtime.hex"))
-    if artifacts and name not in FORMULAS:
+    if artifacts:
         manifest = json.loads((artifacts / "manifest.json").read_text())["images"][name]
         for kind in ("creation", "runtime"):
-            assert manifest[kind] == {k: row[kind + "_" + k] for k in ("bytes", "sha256")}, name
+            expected = {k: row[kind + "_" + k] for k in ("bytes", "sha256")}
+            expected["file"] = (folder / (stem + kind + ".hex")).relative_to(artifacts).as_posix()
+            assert manifest[kind] == expected, (name, kind, manifest[kind], expected)
     if name in BINARY:
         prices = check_binary(name, report, init, runtime, folder)
     else:

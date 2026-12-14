@@ -12,7 +12,8 @@ ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 
 def run(folder, *args):
-    proc = subprocess.run(["lake", *args], cwd=folder, text=True, capture_output=True)
+    env = {**os.environ, "LEAN_NUM_THREADS": "2"} if "leanchecker" in args else None
+    proc = subprocess.run(["lake", *args], cwd=folder, text=True, capture_output=True, env=env)
     if proc.returncode:
         raise SystemExit(proc.stdout + proc.stderr)
     return proc.stdout
