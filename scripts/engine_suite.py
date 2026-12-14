@@ -10,11 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 EXAMPLES = {
     "AutoReserve": ("auto", "examples/auto/Reserve.fem"),
+    "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
+    "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
+    "AutoBooking": ("auto", "examples/auto/Booking.fem"),
     "AutoProduct": ("auto", "examples/auto/Product.fem"),
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
     "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
     "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.fem"),
     "PreparedReserve": ("prepared", "examples/checked/prepared/Reserve.fem"),
+    "PipelineQuote": ("pipeline", "examples/checked/pipeline/Quote.fem"),
     "LedgerSplit": ("ledger", "examples/ledgers/Split.fem"),
     "LedgerCredits": ("ledger", "examples/ledgers/Credits.fem"),
     "LedgerLiquidity": ("ledger", "examples/historical/LiquidityToken.fem"),
@@ -23,6 +27,7 @@ PROOFS = {
     "auto": ("AutoProof.lean", "FormalEVM.Generated.verified"),
     "ledger": ("LedgerBundle.lean", "LedgerBundle.delivered"),
     "checked": ("Certificate.lean", "FormalEVM.Certificate.certified"),
+    "pipeline": ("Certificate.lean", "FormalEVM.Certificate.certified"),
     "prepared": ("Certificate.lean", "FormalEVM.Certificate.certified"),
     "solver": ("Certificate.lean", "FormalEVM.Certificate.certified"),
 }
@@ -30,7 +35,7 @@ PROOFS = {
 
 def files(profile):
     common = {"creation.hex", "runtime.hex", "abi.json", "plan.json", PROOFS[profile][0]}
-    if profile in ("solver", "checked", "prepared"):
+    if profile in ("solver", "checked", "prepared", "pipeline"):
         return common | {"meter.json"}
     return common | {"source.fem", "manifest.json"}
 
@@ -43,6 +48,8 @@ def run(label, profile, src):
             args = ["scripts/checked.py", src, "--solver", "--controls", "--out", fresh]
         else:
             args = ["scripts/fem.py", "build", src, fresh, "--engine", profile]
+        if label == "AutoReserveV2":
+            args.extend(["--layout-from", WORK / "AutoReserve"])
         subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
         expected = files(profile)
         if {p.name for p in fresh.iterdir()} != expected:
@@ -67,3 +74,6 @@ if __name__ == "__main__":
         run(name, engine, source)
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "prove", EXAMPLES["AutoProduct"][1],
                     "--nondecreasing", "x * y", "--package", WORK / "AutoProduct"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", EXAMPLES["AutoReserve"][1],
+                    WORK / "AutoReserve", EXAMPLES["AutoReserveV2"][1], WORK / "AutoReserveV2"],
+                   cwd=ROOT, check=True)

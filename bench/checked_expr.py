@@ -73,7 +73,7 @@ def requests(name, selector):
         yield "abi", raw, value, None
 
 
-def lean_bills(source, plan, requests, *, solver=False, prepared=False):
+def lean_bills(source, plan, requests, *, solver=False, prepared=False, pipeline=False):
     """Compute the exact bill used by Certified.source on every input."""
     cases = ",".join(f"⟨{list(data)},{n}⟩" for _, data, n, _ in requests)
     module = "Solver" if solver else "Contract"
@@ -82,8 +82,12 @@ def lean_bills(source, plan, requests, *, solver=False, prepared=False):
     if prepared:
         module, profile = "Prepared.Contract", "Checked.Prepared"
         parser, typ, hint = "Source.Prepared", "IR.Checked.Prepared.Plan", checked.prepared_hint
+    if pipeline:
+        module, profile = "Pipeline.Contract", "Checked.Pipeline"
+        parser, typ, hint = "Source.Pipeline", "IR.Checked.Pipeline.Plan", checked.pipeline_hint
     code = f"""import FormalEVM.IR.Checked.{module}
 open FormalEVM
+{checked.SETTINGS}
 def inputs : List EVM.Input := [{cases}]
 #eval show IO Unit from do
   let .ok s := DSL.{parser}.parse {list(source)} | throw (IO.userError "source")
@@ -95,8 +99,11 @@ def inputs : List EVM.Input := [{cases}]
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         path = Path(tmp) / "Bill.lean"
         path.write_text(code)
-        output = subprocess.check_output(["lean", path], text=True, cwd=checked.ROOT,
-                                         env=checked.verify.environment(tmp))
+        result = subprocess.run(["lean", path], text=True, cwd=checked.ROOT,
+                                env=checked.verify.environment(tmp), stdout=subprocess.PIPE)
+        if result.returncode:
+            raise ValueError(result.stdout)
+        output = result.stdout
     bills = []
     for line, (_, _, _, expected) in zip(output.splitlines(), requests, strict=True):
         fee, revert, value = line.split()
@@ -117,7 +124,7 @@ def prepare(path, mode, packages, *, solver=False):
     return saved
 
 
-def measure(rpc, path, pkg, *, solver=False, prepared=False, requests_for=requests):
+def measure(rpc, path, pkg, *, solver=False, prepared=False, pipeline=False, requests_for=requests):
     init, runtime = (bytes.fromhex(pkg[f"{k}.hex"]) for k in ("creation", "runtime"))
     meter = checked.loads(pkg["meter.json"])
     abi, = checked.loads(pkg["abi.json"])
@@ -129,7 +136,7 @@ def measure(rpc, path, pkg, *, solver=False, prepared=False, requests_for=reques
     assert int(selector, 16) == meter["selector"]
     cases = list(requests_for(path.stem, bytes.fromhex(selector[2:])))
     assert len(cases[0][1]) == 4 + 32 * len(args)
-    fees = lean_bills(path.read_bytes(), pkg["plan.json"], cases, solver=solver, prepared=prepared)
+    fees = lean_bills(path.read_bytes(), pkg["plan.json"], cases, solver=solver, prepared=prepared, pipeline=pipeline)
     base = {"from": rpc.call("eth_accounts")[0], "gas": hex(1_000_000)}
     create = dict(base, data="0x" + init.hex())
     failed = execute(rpc, dict(create, value="0x1"), (False, "0x"))
@@ -151,7 +158,7 @@ def measure(rpc, path, pkg, *, solver=False, prepared=False, requests_for=reques
                 assert edge["status"] == hex(int(cap == used)) and int(edge["gasUsed"], 16) == cap
         groups[kind].append(fee)
     assert set(groups["abi"]) == {54}
-    if solver or prepared:
+    if solver or prepared or pipeline:
         return [len(init), len(runtime), meter["deployment"]], cases, fees
     assert set(groups["success"]) == {meter["successFrame"]}
     faults = groups["fault"]

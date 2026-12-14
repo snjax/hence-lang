@@ -1,5 +1,6 @@
 """Compile a scalar transition system, synthesize Lean proofs and publish after kernel replay."""
 import argparse
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -9,11 +10,11 @@ from inventory_boot import creation
 import verify_auto as checker
 
 
-def prepare(folder, raw, parsed, *, smt=None):
+def prepare(folder, raw, parsed, *, smt=None, pinned=None):
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
-        image = compile_ast(parsed, smt=smt)
+        image = compile_ast(parsed, smt=smt, pinned=pinned)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
@@ -26,7 +27,16 @@ def prepare(folder, raw, parsed, *, smt=None):
     (folder / "creation.hex").write_bytes(f"0x{init.hex()}\n".encode())
 
 
-def build(source: Path, out: Path, *, smt=None):
+def previous(package):
+    if package is None:
+        return None
+    plan = json.loads((package / "plan.json").read_bytes(), object_pairs_hook=checker.unique)
+    if not isinstance(plan, dict) or not isinstance(plan.get("slots"), dict):
+        raise ValueError("expected a scalar layout in plan.json")
+    return plan["slots"]
+
+
+def build(source: Path, out: Path, *, smt=None, pinned=None):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -36,7 +46,7 @@ def build(source: Path, out: Path, *, smt=None):
     with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
-        prepare(package, raw, parsed, smt=smt)
+        prepare(package, raw, parsed, smt=smt, pinned=pinned)
         checker.audit(package, raw, parsed, create=True)
         package.rename(out)
     return out

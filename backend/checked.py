@@ -193,7 +193,7 @@ class Graph:
         seq.extend([("pop",)] * len(self.args))
         return tuple(seq)
 
-    def dag(self, beam=64, *, collect=None, preload=()):
+    def dag(self, beam=64, *, collect=None, preload=(), compact=False):
         """Schedule each binary node once. Track last use of every operand.
 
         A bounded beam explores different topological orders and both
@@ -268,6 +268,15 @@ class Graph:
                 copy(x)
             return tuple(ops), tuple(words[2:])
 
+        def rank(pair):
+            (remaining, stack), (gas, _) = pair
+            if compact:
+                # Prefer finishing an early subtree over starting many
+                # independent calculations. Every candidate at this depth
+                # has the same number of remaining binary operations.
+                return gas + 6*len(stack) - sum(remaining)
+            return gas
+
         frontier = {(todo, tuple(initial)): (0, tuple(prefix))}
         while frontier:
             choices = {}
@@ -296,7 +305,7 @@ class Graph:
                         cost = overhead + sum(_cost(s)[0] for s in pre)
                         if key not in choices or cost < choices[key][0]:
                             choices[key] = cost, seq + pre + (step,)
-            frontier = dict(sorted(choices.items(), key=lambda pair: pair[1][0])[:beam])
+            frontier = dict(sorted(choices.items(), key=rank)[:beam])
         return None
 
     def search(self, budget, ceiling=None):

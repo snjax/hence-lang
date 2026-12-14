@@ -13,7 +13,7 @@ def header(raw, data, image):
             return str(t[1])
         if t[0] == "scalar":
             return f"(s.current {image.slots[t[1]]})"
-        return "(" + decode(t[1]) + ("+" if t[0] == "add" else "-") + decode(t[2]) + ")"
+        return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*"}[t[0]] + decode(t[2]) + ")"
 
     locations = [f"({quote(k)}, .direct {i})" for k, i in image.slots.items()]
     for k, tree in image.derived.items():
@@ -442,7 +442,7 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
         pad = "    "
     proofs.append(pad + "constructor")
-    proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
+    proofs.append(pad + "· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ | refine touchValid ?_ | omega | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega)")
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"

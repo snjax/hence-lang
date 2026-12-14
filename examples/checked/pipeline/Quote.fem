@@ -1,0 +1,43 @@
+contract Quote {
+  external checked get_dy(rawX: Nat, rawY: Nat, rawZ: Nat, amp: Nat, fee: Nat, i: Nat, j: Nat, dx: Nat) {
+    let wad = 1000000000000000000
+    let scaled = 1000000000000000000000000000000
+    let x = rawX * wad / wad
+    let y = rawY * scaled / wad
+    let z = rawZ * scaled / wad
+    let gain = 3 * amp
+    let sum = x + y + z
+    let a = 3 * x
+    let b = 3 * y
+    let c = 3 * z
+    let u = gain * sum
+    let v = gain - 1
+    let delta = i * i + j * j - 2 * i * j
+    let amount = dx / (1 - 1 / (delta + 1))
+    let d = iterate(sum, 255,
+      (u + 3 * (sum * sum / a * sum / b * sum / c)) * sum /
+      (v * sum + 4 * (sum * sum / a * sum / b * sum / c)))
+    let ix = 1 / (i + 1)
+    let iz = 1 / (3 - i)
+    let iy = 1 - ix - iz
+    let jx = 1 / (j + 1)
+    let jz = 1 / (3 - j)
+    let jy = 1 - jx - jz
+    let rateIn = wad * ix + scaled * (1 - ix)
+    let rateOut = wad * jx + scaled * (1 - jx)
+    let increase = amount * rateIn / wad
+    let newX = x + increase * ix
+    let newY = y + increase * iy
+    let newZ = z + increase * iz
+    let first = newY * jx + newX * (1 - jx)
+    let second = newY * jz + newZ * (1 - jz)
+    let out = x * jx + y * jy + z * jz
+    let numerator = d * d / (3 * first) * d / (3 * second) * d / (3 * gain)
+    let adjust = first + second + d / gain
+    let seed = d
+    let reserve = iterate(seed, 255, (seed * seed + numerator) / (2 * seed + adjust - d))
+    let gross = out - reserve - 1
+    let paid = gross * wad / rateOut
+    return paid - paid * fee / 10000000000
+  }
+}

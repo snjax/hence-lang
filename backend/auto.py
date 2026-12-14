@@ -7,49 +7,8 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
 from scripts.auto_ast import Image, expr, initial, rules
-from backend import bucket, auto_compact, auto_stack
+from backend import bucket, auto_affine, auto_compact, auto_stack
 from backend.generate import OPS, push
-
-
-def terms(x, sign=1):
-    if x[0] in ("add", "sub"):
-        yield from terms(x[1], sign)
-        yield from terms(x[2], -sign if x[0] == "sub" else sign)
-    else:
-        yield x, sign
-
-
-def infer(name, writes, invariants):
-    """Isolate a scalar in an affine invariant and cancel equal terms.
-    Equality is only a proposal. The kernel checks every invariant on the post-state."""
-    target = ("scalar", name)
-    for inv in invariants:
-        if inv[0] != "eq":
-            continue
-        cs = Counter()
-        for item, sign in terms(("sub", inv[1], inv[2])):
-            cs[item] += sign
-        if abs(cs[target]) != 1:
-            continue
-        # Invariant at exit minus invariant at entry. Unknowns in the
-        # same equation require a different pivot.
-        diff = Counter()
-        for field, value in writes.items():
-            k = ("scalar", field)
-            if k == target or not cs[k]:
-                continue
-            if value is None:
-                break
-            for item, sign in terms(("sub", k, value)):
-                diff[item] += sign * cs[k] * cs[target]
-        else:
-            y = target
-            for op, direction in (("add", 1), ("sub", -1)):
-                for x, coefficient in diff.items():
-                    for _ in range(direction * coefficient):
-                        y = op, y, x
-            return y
-    raise ValueError(f"no affine pivot for {name}")
 
 
 def positive(x, premises):
@@ -89,11 +48,8 @@ def proven(check, guards):
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
 
-def project(spec, invariants):
-    """Solve independent, unit-coefficient pivots in the state decoder.
-    Restrict storage elimination to implicit assignments and never remove
-    the only write of a method (that would change STATICCALL behaviour)."""
-    fixed = set(dict(initial(spec)))
+def project(spec, invariants, pinned):
+    fixed = set(dict(initial(spec))) | set(pinned)
     groups = []
     choices = set()
     for m in spec["methods"]:
@@ -104,33 +60,7 @@ def project(spec, invariants):
                 (choices if op == "unknown" else fixed).add(key)
         if writes:
             groups.append(writes)
-    result = {}
-    for eq in invariants:
-        if eq[0] != "eq":
-            continue
-        summands = list(terms(("sub", eq[1], eq[2])))
-        if any(x[0] not in ("scalar", "lit") for x, _ in summands):
-            continue
-        fields = {x[1] for x, _ in summands if x[0] == "scalar"}
-        if fields.intersection(result):
-            continue
-        for name in sorted(fields & choices - fixed):
-            k = ("scalar", name)
-            sign = sum(v for x, v in summands if x == k)
-            if abs(sign) != 1 or any(g - result.keys() == {name} for g in groups):
-                continue
-            def side(direction):
-                xs = [x for x, v in summands if x != k and v * sign == direction]
-                if not xs:
-                    return ("lit", 0)
-                t = xs[0]
-                for x in xs[1:]:
-                    t = ("add", t, x)
-                return t
-            result[name] = ("sub", side(-1), side(1))
-            fixed.update(fields)
-            break
-    return result
+    return auto_affine.project(invariants, fixed, groups, choices)
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
@@ -157,11 +87,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             if op == "debit":
                 costs.append(("le", x, start))
             writes[name] = ("sub" if op == "debit" else "add", start, x)
+    if any(x is None and name not in derived for name, x in writes.items()):
+        writes.update(auto_affine.solve(writes, invariants))
     for name in derived:
         writes.pop(name, None)
-    for name in writes:
-        if writes[name] is None:
-            writes[name] = infer(name, writes, invariants)
     code, stack = bytearray(), []
 
     def emit(*items):
@@ -300,7 +229,28 @@ def prefix(tags, entries, mode):
     return bucket.prefix(dict(zip(tags, entries)), None, mode)
 
 
-def compile_ast(data, *, router=None, compact=True, smt=None):
+def allocate(spec, invariants, compact, pinned):
+    """Keep physical slots by field name. This proposes a layout, not an upgrade proof."""
+    if not isinstance(pinned, dict) or not set(pinned) <= set(spec["scalars"]):
+        raise ValueError("an earlier physical field is missing")
+    if (any(type(k) is not int or not 0 <= k < 256 for k in pinned.values())
+            or len(set(pinned.values())) != len(pinned)):
+        raise ValueError("invalid fixed slots")
+    derived = project(spec, invariants, pinned) if compact else {}
+    free = iter(i for i in range(256) if i not in pinned.values())
+    slots = {}
+    for name in spec["scalars"]:
+        if name in pinned:
+            slots[name] = pinned[name]
+        elif name not in derived:
+            i = next(free, None)
+            if i is None:
+                raise ValueError("no free scalar slots")
+            slots[name] = i
+    return slots, derived
+
+
+def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -309,8 +259,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
-    derived = project(spec, invariants) if compact else {}
-    slots = {k: i for i, k in enumerate(k for k in spec["scalars"] if k not in derived)}
+    slots, derived = allocate(spec, invariants, compact, {} if pinned is None else pinned)
     skip = None
     if smt is not None:
         from backend.auto_guards import redundant
