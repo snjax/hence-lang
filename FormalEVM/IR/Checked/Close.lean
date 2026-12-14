@@ -65,16 +65,17 @@ theorem comparePath (room : tail.length + 6 ≤ 1024) (wv : v < modulus) (ww : w
   tick a;tick b;tick d;tick e;tick f;tick g;tick h;tick j;tick l;tick n;tick o
   exact .refl _
 
-def again (k v w : Nat) := flag ((flag (k = 0) ||| flag (close v w)) = 0)
+def repeatIf (k b : Nat) := flag ((flag (k = 0) ||| b) = 0)
 
-theorem again_zero (k v w : Nat) : again k v w = 0 ↔ close v w ∨ k = 0 := by
-  simp only [again,Proof.flag_zero,Nat.or_eq_zero_iff]
-  by_cases c : close v w <;> simp [c]
+theorem repeatIf_zero (k : Nat) (ok : Prop) [Decidable ok] :
+    repeatIf k (flag ok) = 0 ↔ ok ∨ k = 0 := by
+  simp only [repeatIf,Proof.flag_zero,Nat.or_eq_zero_iff]
+  by_cases c : ok <;> simp [c]
 
-theorem againPath (room : tail.length + 4 ≤ 1024) (limit : k < 255)
+theorem repeatIfPath {b : Nat} (room : tail.length + 4 ≤ 1024) (limit : k < 255)
     (ops : sees c pc againOps = true) :
-    Path c i ⟨pc,flag (close v w)::w::v::(k+1)::tail,m⟩ 35
-      ⟨pc+13,again k v w::w::k::tail,m⟩ := by
+    Path c i ⟨pc,b::w::v::(k+1)::tail,m⟩ 35
+      ⟨pc+13,repeatIf k b::w::k::tail,m⟩ := by
   simp only [againOps,sees,Bool.and_eq_true,decide_eq_true_eq] at ops
   obtain ⟨a,b,d,e,⟨f,f'⟩,g,h,j,l,n,o,p,_⟩ := ops
   tick a;tick b;tick d;tick e
@@ -86,6 +87,17 @@ theorem againPath (room : tail.length + 4 ≤ 1024) (limit : k < 255)
   simp only [count]
   tick j;tick l;tick n;tick o;tick p
   exact .refl _
+
+def again (k v w : Nat) := repeatIf k (flag (close v w))
+
+theorem again_zero (k v w : Nat) : again k v w = 0 ↔ close v w ∨ k = 0 :=
+  repeatIf_zero _ _
+
+theorem againPath (room : tail.length + 4 ≤ 1024) (limit : k < 255)
+    (ops : sees c pc againOps = true) :
+    Path c i ⟨pc,flag (close v w)::w::v::(k+1)::tail,m⟩ 35
+      ⟨pc+13,again k v w::w::k::tail,m⟩ :=
+  repeatIfPath room limit ops
 
 def advance (c : Bytes) (pc entry : Nat) : Bool :=
   sees c pc compareOps && sees c (pc+11) againOps &&

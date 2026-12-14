@@ -11,15 +11,44 @@ set_option maxHeartbeats 1000000
 variable {i : Input} {e : Storage.Env} {st : Storage.State} {s : DSL.State}
   {d : Scheme} {live : LP.Scope} {client : Bytes} {r : Table}
 
-theorem realize (op : Op) (fits : op.fits = true)
-    (entry : Reached (image client) i e st 512 ⟨finish client op,stack i op,[]⟩ st)
+/-- The expression evaluator may warm the same key repeatedly, or two
+    different keys. Keep the exact warm set in either case. -/
+def Executed (c : Bytes) (live : LP.Scope) (e : Storage.Env) (i : Input) (op : Op)
+    (st : Storage.State) (s : DSL.State) (result : DSL.Outcome × DSL.State) :=
+  match op with
+  | .formula _ f =>
+    let t := Eval.reads i st f
+    let n := f.value s (arg i 4) (arg i 36)
+    result = observed s n ∧ n < modulus ∧ LP.Represents live t s ∧
+      t.current = st.current ∧ t.logs = st.logs ∧
+      Finished c i e st LP.reserve false (write 32 n) t
+  | _ => LP.Realization c live e i (action op) st s result
+
+theorem realize {pc g : Nat} (op : Op) (fits : op.fits g = true)
+    (issue : ∀ p t, op = .formula p t → DSL.LP.supply s = g)
+    (body : IR.Ledger.bind (image client) pc g op = true)
+    (entry : Reached (image client) i e st 512 ⟨finish client pc op,stack i op,[]⟩ st)
     (who : e.caller < 2^160) (clean : op.Clean (arg i 4) (arg i 36))
     (v : DSL.LP.Valid s) (rep : LP.Represents live st s) (sep : LP.Separate live)
     (used : LP.Uses live e i (action op)) :
-    LP.Realization (image client) live e i (action op) st s
+    Executed (image client) live e i op st s
       (op.effect s e.caller (arg i 4) (arg i 36) (arg i 68) e.static) := by
   let f := fragment client
   cases op with
+  | formula pair term =>
+    simp only [IR.Ledger.bind,Bool.and_eq_true,decide_eq_true_eq] at body
+    obtain ⟨⟨⟨_,check⟩,edge⟩,peak,budget⟩ := body
+    have same := issue pair term rfl
+    have computed := Eval.path (pc := pc + Operands.size pair) (f := term)
+      (pair := pair) (tail := []) v same clean fits check (by simpa using peak) rep entry
+    have atReply := computed.fixed (Storage.Path.ofPure (follow edge (by simp)))
+    have beginReply := atReply.fixed (Storage.Path.ofPure
+      (IR.Ledger.enter (pc := 13) (c := image client) rfl (by simp)))
+    have clear := Eval.unchanged i st term
+    refine ⟨rfl,(Term.bounded v same (arg i 4) (arg i 36) (pair := pair) (e := term) fits).2,
+      rep.same clear.1,clear.1,clear.2,?_⟩
+    exact beginReply.reply (len := 0) (fee := 6) (tail := [])
+      f.replyValid rfl (by decide) (by simp; rfl) (by unfold LP.reserve;omega)
   | total => exact LP.totalSupply f.toShared entry v rep
   | balance => exact LP.balanceOfClean f.toShared entry clean v rep
   | allowance => exact LP.allowance f.toShared entry v rep used
@@ -29,7 +58,7 @@ theorem realize (op : Op) (fits : op.fits = true)
     change _ ∧ _ at clean
     exact LP.transferFromClean f entry clean.1 clean.2 v rep sep used
   | word n =>
-    exact .success (of_decide_eq_true fits) v rep .none
+    exact LP.RealizationFrom.success (of_decide_eq_true fits) v rep .none
       (LP.reply f.toShared entry (.inl rfl) (by decide))
 
 def Matches (d : Scheme) (c : Bytes) (live : LP.Scope) (i : Input) (e : Storage.Env)
@@ -38,24 +67,26 @@ def Matches (d : Scheme) (c : Bytes) (live : LP.Scope) (i : Input) (e : Storage.
     (∀ o u, d.contract.admits m.name
       {sender := e.caller, read := s, static := e.static,
        args := m.op.arguments (arg i 4) (arg i 36) (arg i 68)} [] o u ↔ (o,u) = (out,t)) ∧
-      LP.Realization c live e i (action m.op) st s (out,t)) ∨
+      d.Fixed t ∧ Executed c live e i m.op st s (out,t)) ∨
   ((∀ m, ¬ Accepts d i m) ∧ ∃ cost, cost ≤ 512 ∧ ∀ gas,
     Storage.run c i e gas st = Region.denied st cost gas)
 
 def Runtime (d : Scheme) (c : Bytes) := ∀ (live : LP.Scope) (i : Input)
     (e : Storage.Env) (st : Storage.State) (s : DSL.State), e.caller < 2^160 →
-    DSL.LP.Valid s → LP.Represents live st s → LP.Separate live →
+    DSL.LP.Valid s → d.Fixed s → LP.Represents live st s → LP.Separate live →
     (∀ m, Accepts d i m → LP.Uses live e i (action m.op)) → Matches d c live i e st s
 
 theorem runtime (ok : d.check = true) (checked : r.check d client = true) :
     Runtime d (image client) := by
-  intro live i e st s who v rep sep used
+  intro live i e st s who v fixed rep sep used
   by_cases h : ∃ m, Accepts d i m
   · obtain ⟨m,legal⟩ := h
     have body := realize m.op ((Scheme.checked ok).2.2 m legal.1).1
+      (fixed m legal.1) (((Table.checked checked).2.2.2 m legal.1).2.2)
       (Table.accept checked legal e st) who legal.2.2.2 v rep sep (used m legal)
     exact .inl ⟨m,legal,fun _ hn => Table.unique checked hn legal,_,_,
-      fun _ _ => admits_iff ok legal.1 v who legal.2.2.2 (read_lt 32 _) (read_lt 32 _), body⟩
+      fun _ _ => admits_iff ok legal.1 v fixed who legal.2.2.2 (read_lt 32 _) (read_lt 32 _),
+        fixed_next fixed m.op, body⟩
   have bad : ∀ m, ¬ Accepts d i m := fun m ok => h ⟨m,ok⟩
   exact .inr ⟨bad,Table.deny checked bad e st⟩
 

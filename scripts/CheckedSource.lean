@@ -29,5 +29,5 @@ def main (args : List String) : IO Unit := do
   | ["solver"] =>
     match Solver.parse raw with
     | .error e => throw (IO.userError e)
-    | .ok s => output s.toSource [("limit",Lean.toJson s.limit)]
+    | .ok s => output s.toSource [("limit",Lean.toJson s.limit),("epsilon",Lean.toJson s.epsilon)]
   | _ => throw (IO.userError "invalid mode")

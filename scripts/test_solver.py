@@ -21,16 +21,19 @@ example : Loop.keep 1 (.arg 0) [.swap 2,.pop,.dup 2] = false := by decide +kerne
         if arity == 16:
             expr = ("arg", 0)  # maximum arity, sixteen POPs in cleanup
         limit = (1, 2, 99, 255)[i % 4]
+        eps = (0, 1, 2, 255, 256, 1 << 255, 2**256-1)[i % 7]
         image = checked.Image()
         image.emit("STOP " * (0, 247, 301)[i % 3])
         image.emit("fail: DEST 0 0 REVERT")
-        loop = checked.compile_loop(arity, expr, limit, budget=200)
+        loop = checked.compile_loop(arity, expr, limit, epsilon=eps, budget=200)
         loop.emit(image, label="do", reject="fail")
         rt = image.link()
         pc, fail = image.labels["do"], image.labels["fail"]
-        args = f"{pc} {fail} {arity} {limit} {lean_expr(expr)} {loop.plan_lean()}"
+        args = f"{pc} {fail} {arity} {limit} {lean_expr(expr)} {loop.plan_lean()} {eps}"
         yield f"def c{i} : FormalEVM.EVM.Bytes := {list(rt)}"
         yield f"example : Loop.block c{i} {args} = true := by decide +kernel"
+        changed = args.rsplit(" ", 1)[0] + " " + str(eps ^ 1)
+        yield f"example : Loop.block c{i} {changed} = false := by decide +kernel"
         # Alter both short and wide encodings of the back edge.
         back = len(rt) - arity - 5
         yield f"example : Loop.block (c{i}.set {back} 0) {args} = false := by decide +kernel"
@@ -42,7 +45,9 @@ example : Loop.keep 1 (.arg 0) [.swap 2,.pop,.dup 2] = false := by decide +kerne
     args = f"{list(rt)} {meter['selector']} 9 {checked.hint(package['plan.json'])}"
     for src in (raw, raw.replace(b"9", b"10"), raw.replace(b"9", b"256"),
                 raw.replace(b"9", b"0"), raw.replace(b"(x, 9", b"(p, 9"),
-                raw.replace(b"+", b"-"), raw.replace(b"checked", b"pure")):
+                raw.replace(b"+", b"-"), raw.replace(b"checked", b"pure"),
+                raw.replace(b"p)", b"p, 0)"), raw.replace(b"p)", b"p, 12)"),
+                raw.replace(b"p)", b"p, " + str(2**256).encode() + b")")):
         ok = str(src == raw).lower()
         yield f"example : Solver.validates {list(src)} {args} = {ok} := by decide +kernel"
 
