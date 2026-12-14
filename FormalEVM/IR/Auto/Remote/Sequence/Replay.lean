@@ -1,0 +1,91 @@
+import FormalEVM.IR.Auto.Remote.Sequence.Split
+import FormalEVM.IR.Auto.Remote.Replay
+import FormalEVM.IR.Auto.Remote.Sequence.Table
+import FormalEVM.IR.Auto.Remote.Sequence.Consequences
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+open EVM DSL.Fixed World.Execution
+set_option maxHeartbeats 3000000
+set_option maxRecDepth 64000
+
+theorem tokenTransferTag : 0xa9059cbb =
+    EVM.methodID (⟨"transfer",[.scalar .address,.scalar .uint],[.scalar .bool],false⟩ : Header).canonical := by decide +kernel
+
+theorem acceptedTransfer {a v : Nat} (addr : a < 2^160) (bound : v < 2^256) :
+    DSL.Fixed.accepts [.address,.uint] [a,v] = true := by
+  simp [DSL.Fixed.accepts, Atom.accepts, addr, bound]
+
+theorem positive (v : Nat) : 0 < v ↔ v ≠ 0 := Nat.pos_iff_ne_zero
+
+macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
+  (simp (config := {contextual := true, maxSteps := 300000}) [Models, program, Agrees, asks, sends,
+    -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord, payload,
+    World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
+    Storage.State.touch, stored, logs, storeOverlay, cover,
+    Atom.accepts, Atom.decode, Field.layout, Field.decode,
+    Endpoint.admit, action, query, Header.accepts, Header.layout, DSL.Fixed.accepts,
+    applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
+    Surface.params, Surface.message, overlay, modulus, wordBound, addrBound, DSL.Checked.sub,
+    subGuard, subValue, subBound, $[$rules:ident],*]))
+
+macro "ack_cases" : tactic => `(tactic|
+  (funext r
+   cases r with
+   | returned vals =>
+     match vals with
+     | [] => rfl
+     | [1] => rfl
+     | 1 :: _ :: _ => rfl
+     | 0 :: _ => rfl
+     | (_+2) :: _ => rfl
+   | _ => rfl))
+
+macro "finish_sequence" : tactic => `(tactic|
+  (repeat' first | apply And.intro | intro
+   all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | (exact tokenTransferTag) |
+     (apply acceptedTransfer <;> omega) | rfl | ack_cases))
+
+theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
+    {d : Endpoint σ} {Q : Postcondition σ} {t : Trace} {s : Storage.State}
+    (valid : d.header.accepts (Surface.params d.header (World.Pure.input f)) = true)
+    (proof : ∀ data : Nat → Nat, (∀ n, data n < 2^256) →
+      t.eval data (World.Pure.input f) (World.Execution.context j f)
+        j.ledger.state.timestamp.val j.ledger.state.logs Q [] s []
+        (transition d a j f data)) :
+    Models j f Q t [] s [] (program d a j f) := by
+  unfold program DSL.Fixed.Endpoint.admit
+  simp only [valid, ite_true]
+  exact proof (WP.words (World.Pure.input f)) (fun _ => wordBound _)
+
+/-- Decode the DSL and reduce the machine independently. This avoids
+    re-expanding the program beneath every opcode and call continuation. -/
+macro "one_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
+  (refine ⟨rfl,?_⟩
+   intro j f a s history ready
+   obtain ⟨fits,bounds⟩ := ready
+   rw [expand fits]
+   try simp only [$[$rules:ident],*] at bounds
+   apply viaWords
+   · simp [action, query, Header.accepts, Header.layout, DSL.Fixed.accepts, Atom.accepts,
+        Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
+   intro data bound
+   generalize hp : transition _ _ _ _ _ = prog
+   simp (config := {maxSteps := 300000}) [↓askStep, ↓sendStep, AbiCall.Ack.compat, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, putWord,
+      World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
+      Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, query,
+      $[$rules:ident],*]
+   simp (config := {maxSteps := 300000}) [transition, fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
+       applyArgs, List.range_succ, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind, -Nat.reducePow,
+       $[$rules:ident],*] at hp
+   subst prog
+
+   all_goals sequence_simp [bound,bounds,history,$[$rules:ident],*]
+   all_goals finish_sequence))
+
+macro "replay_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro | one_sequence [$[$rules:ident],*]))
+
+end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
