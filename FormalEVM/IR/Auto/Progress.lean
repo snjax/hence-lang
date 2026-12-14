@@ -1,0 +1,88 @@
+import FormalEVM.IR.Auto.StrictHistory
+
+/-! Lookup by checked ABI row. Only the group indices and modes enter the
+computable policy. The router's selector uniqueness proves that they refer
+to the selected method, regardless of the order of the group proofs. -/
+namespace FormalEVM.IR.Auto.Coverage
+open EVM World.Execution DSL.Fixed FrameProof
+set_option maxHeartbeats 800000
+
+variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+    {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)}
+    {ready : σ → Storage.State → Prop} {idx : Nat} {g : Group σ}
+    {a b : σ} {j final : State} {f : World.Frame} {o : Outcome}
+    {d : Endpoint σ} {r : DSL.Fixed.Result σ}
+
+/-- Available to local reads in all contexts, to local writes in mutable
+contexts. A remote group cannot acquire a local gas guarantee. -/
+def eligible (gs : List (Group σ)) (idx : Nat) (static : Bool) :=
+  gs.any (fun g => g.indices.contains idx) &&
+    gs.all (fun g => !g.indices.contains idx ||
+      (!g.mode.calls && (!g.mode.localWrite || !static)))
+
+private theorem lookup {α β γ : Type} {xs : List α} {x : α} {ids : List Nat}
+    {f : α → β} {tag : β → γ} (hin : ((xs.map f).map tag).Nodup)
+    (row : xs[idx]? = some x) (member : x ∈ pick xs ids) : idx ∈ ids := by
+  obtain ⟨k,kin,eq⟩ := List.mem_filterMap.mp member
+  have mapped : ((xs.map f).map tag)[idx]? = some (tag (f x)) := by simp [row]
+  have same : idx = k := (hin.getElem?_inj (List.getElem?_eq_some_iff.mp mapped).choose).mp
+    (mapped.trans (by simp [eq]))
+  exact same.symm ▸ kin
+
+theorem Complete.eligibleGroup (ok : Complete c p encode events ds gs)
+    (row : ds[idx]? = some d) (policy : eligible gs idx f.readOnly = true)
+    (group : g ∈ gs) (member : d ∈ pick ds g.indices) :
+    g.mode.calls = false ∧ (g.mode.localWrite = false ∨ f.readOnly = false) := by
+  obtain ⟨_,router⟩ := ok.routed
+  have kin := lookup router.distinct row member
+  simp only [eligible,Bool.and_eq_true,List.all_eq_true] at policy
+  have each := policy.2 g group
+  simpa [kin] using each
+
+/-- Independent of the budget at which the certificate is requested. -/
+theorem Complete.progress (ok : Complete c p encode events ds gs)
+    (supply : Supplied ready encode gs) (image : j.ledger.code f.codeAt = c)
+    (native : World.Calls.precompile f.codeAt = false) (direct : f.codeAt = f.owner)
+    (initial : ready a (project j f.owner)) (free : ¬Gate.locked j f.owner)
+    (row : ds[idx]? = some d) (hit : Hit f d) (allow : Allows f d)
+    (policy : eligible gs idx f.readOnly = true)
+    (done : Remote.program d a j f = .done r) :
+    ∃ t cost need, Charge j f t (.returned (payload r.values)) cost need := by
+  obtain ⟨g,group,member,checked⟩ :=
+    ok.checked supply image native direct initial free (List.mem_of_getElem? row) hit allow
+  obtain ⟨internal,write⟩ := ok.eligibleGroup row policy group member
+  exact checked.progress internal write done
+
+/-- Even an exceptional local receipt on a source-successful call establishes
+a concrete threshold at which retrying the same frame will succeed. -/
+theorem StrictStep.progress (h : StrictStep p ds gs encode j a f o b)
+    (ok : Complete c p encode events ds gs)
+    (free : ¬Gate.locked j f.owner) (row : ds[idx]? = some d)
+    (hit : Hit f d) (allow : Allows f d) (policy : eligible gs idx f.readOnly = true)
+    (done : Remote.program d a j f = .done r) :
+    ∃ t cost need, Charge j f t (.returned (payload r.values)) cost need ∧
+      ((f.gas < need ∧ o = ⟨j,.exception,0,[]⟩) ∨
+       (need ≤ f.gas ∧ o = ⟨t,.returned (payload r.values),f.gas-cost,[]⟩)) := by
+  have mem := List.mem_of_getElem? row
+  cases h.classified with
+  | busy => contradiction
+  | unknown _ miss _ => exact False.elim (miss d mem hit)
+  | malformed _ other sig bad _ =>
+    cases ok.unique mem other (hit.symm.trans sig)
+    contradiction
+  | selected _ other sig _ group member checked =>
+    cases ok.unique mem other (hit.symm.trans sig)
+    obtain ⟨internal,write⟩ := ok.eligibleGroup row policy group member
+    obtain ⟨t,cost,need,bill⟩ := checked.progress internal write done
+    exact ⟨t,cost,need,bill,bill.current h.actual⟩
+
+/-- Forget only the extra failure evidence when applying a source invariant. -/
+theorem projectStrict {linked : State → σ → Prop}
+    {calls : List Invocation} {receipts : List Outcome}
+    (h : Explains linked (StrictStep p ds gs encode) calls j a receipts final b) :
+    Explains linked (Step ds encode) calls j a receipts final b := by
+  induction h with
+  | nil pre => exact .nil pre
+  | cons pre entry ran step _ ih => exact .cons pre entry ran step.step ih
+
+end FormalEVM.IR.Auto.Coverage
