@@ -61,3 +61,30 @@ The current Rate candidate uses two words. Its read pays for the second
 slot. The packed references expose the remaining savings for this workload.
 The four layouts describe separate deployments. Changing a live layout
 requires a migration proof.
+
+## Effect of compiling remainders as MOD
+
+The previous revision of `summary.tsv` already used physical-slot reuse and
+derived quotients. Replacing a remainder or divisibility calculation with
+`MOD` saved five runtime bytes and 1,080 deployment gas on all three
+constant-divisor examples. Reference images and workloads stayed the same.
+
+| Contract | Runtime bytes | Deploy | Previous total | Current total | Best reference total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batches | 89 | 72,477 | 667,803 | 666,672 | 667,158 |
+| Tranches | 89 | 72,477 | 667,803 | 666,672 | 667,444 |
+| Sharing | 97 | 74,211 | 666,889 | 665,656 | 666,299 |
+| Rate | 101 | 97,273 | 661,501 | 661,501 | 615,007 |
+
+Solar gas/1 has the lowest reference total for each history. Comparing
+individual transactions to their separate minima gives a different result.
+Of 35 successful calls across Batches, Tranches and Sharing, 12 getters
+cost 12–16 gas more than the minimum. Of 40 rejections, 21 cost 11–69
+more. Rate costs 4,304 less over this history than the cheapest two-word
+reference (Lithe) and 46,494 more than the best one-word reference
+(Solar, biased). All nine successful Rate calls cost more than the
+per-call minima across layouts.
+
+Run `python3 scripts/test_affine_ranges.py --gas --linked` to exercise the
+ordinary and pinned layouts, swapped factors, merged checks in both orders
+and independent rejection of modified bytecode.
