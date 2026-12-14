@@ -4,6 +4,7 @@ The source is trusted Lean DSL, as for other Lean files in this repository.
 Build candidates remain in a temporary directory until verification succeeds.
 """
 import argparse
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -74,13 +75,18 @@ def checked(body, folder):
     plain = values["MODE"] == "plain"
     hint = ("InRange.finish " if plain else "") + values["PROOF"]
     proof = prove.render(name, key, sig, hint, runtime, init, source=source, plain=plain)
-    fragment, local = inline.render(name, bytes.fromhex(values["BODY"]), plain, hint)
+    fragment, fee, peak, local = inline.render(name, bytes.fromhex(values["BODY"]), plain, hint)
     proof = "import FormalEVM.Proof.Relocate\n" + proof + local
     root = f"FormalEVM.Certificates.{name}.certified"
     proof = proof.replace("import FormalEVM.Proof.Binary", "import FormalEVM.Proof.Deployment", 1)
     base = 53000 + 2*((len(init)+31)//32) + sum(4 if b == 0 else 16 for b in init)
     words = (len(runtime)+31)//32
-    price = base + 31 + 6*words + words*words//512 + 200*len(runtime)
+    boot = 31 + 6*words + words*words//512
+    price = base + boot + 200*len(runtime)
+    paid = prove.prefix(runtime)[1]
+    meter = {"creationFrame": boot, "creationIntrinsic": base, "deployment": price,
+             "successFrame": paid+23, "revertFrame": paid+15, "inlineGas": fee,
+             "inlinePeak": peak, "selector": int(sig, 16)}
     proof += f"""
 namespace FormalEVM.Certificates.{name}
 
@@ -93,10 +99,10 @@ end FormalEVM.Certificates.{name}
 #print axioms FormalEVM.Certificates.{name}.deployment
 """
     package = {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n",
-               "inline.hex": fragment.hex()+"\n"}
+               "inline.hex": fragment.hex()+"\n", "meter.json": json.dumps(meter, indent=2, sort_keys=True)+"\n"}
     package["abi.json"] = verify.check(body, package, folder)
     print(f"{name}.{key} {sig}  init {len(init)} B  runtime {len(runtime)} B  "
-          f"inline {len(fragment)} B  deploy {price}  {values['MODE']}  {root}")
+          f"inline {len(fragment)} B/{fee} gas  success {paid+23}  revert {paid+15}  deploy {price}  {values['MODE']}  {root}")
     return package
 
 

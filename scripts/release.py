@@ -57,9 +57,9 @@ def export(source, target, revision, evidence):
         folder = source / ".work" / path.stem
         dest = target / path.stem
         dest.mkdir()
-        for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json"):
+        for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json", "meter.json"):
             shutil.copyfile(folder / filename, dest / filename)
-        info = {"abi": f"{path.stem}/abi.json", "source": f"examples/{path.name}"}
+        info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": f"examples/{path.name}"}
         for label in ("creation", "runtime", "inline"):
             raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
             if not raw:

@@ -78,7 +78,7 @@ def render(name, body, plain, hint):
     if scratch % 2:
         emit(b"\x90")
     bad, value = stack
-    return bytes(code), f"""
+    return bytes(code), paid, peak, f"""
 namespace FormalEVM.Certificates.{name}
 open EVM Proof
 set_option maxHeartbeats 5000000
