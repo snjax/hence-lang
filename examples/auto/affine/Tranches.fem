@@ -1,0 +1,16 @@
+contract Tranches {
+  state issued, tranches: Nat
+  const width = 11
+  invariant issued <= 5000
+  invariant tranches * width <= issued
+  invariant issued < (tranches + 1) * width
+
+  external issue(units: Nat) {
+    require units <= 5000 - issued
+    issued += units
+    tranches = ?
+  }
+
+  external view complete() = tranches
+  external view progress() = issued - tranches * width
+}

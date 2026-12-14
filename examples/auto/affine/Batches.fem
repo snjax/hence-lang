@@ -1,0 +1,17 @@
+contract Batches {
+  state received, boxes, loose: Nat
+  const size = 7
+  invariant received <= 10000
+  invariant boxes * size + loose == received
+  invariant loose < size
+
+  external deliver(count: Nat) {
+    require count <= 10000 - received
+    received += count
+    boxes = ?
+    loose = ?
+  }
+
+  external view packed() = boxes
+  external view remaining() = loose
+}

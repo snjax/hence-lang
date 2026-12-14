@@ -54,17 +54,25 @@ def proven(check, guards):
 def project(spec, invariants, pinned):
     fixed = set(dict(initial(spec))) | set(pinned) | set(spec["addresses"])
     groups = []
-    choices = set()
+    choices, inexact = set(), set()
     for m in spec["methods"]:
         writes = set()
         guarded = any(r["guards"] for r in m["body"])
-        for op, key, _ in rules(unconditional(m["body"])):
+        items = list(rules(unconditional(m["body"])))
+        for op, key, _ in items:
             if op not in ("require", "emit") and key is not None:
                 writes.add(key)
                 (choices if op == "unknown" and not guarded else fixed).add(key)
         if writes:
             groups.append(writes)
-    return auto_affine.project(invariants, fixed, groups, choices)
+        if not guarded and any(op == "unknown" for op, _, _ in items):
+            try:
+                auto_affine.solve(simultaneous(items)[1], invariants, preconditions(items))
+            except ValueError:
+                # Do not start rounding updates which previously lacked a
+                # whole-number witness. The actual synthesis must still pass.
+                inexact.update(writes)
+    return auto_affine.project(invariants, fixed, groups, choices, choices - inexact)
 
 
 def simultaneous(items):
@@ -285,7 +293,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 raise ValueError("invalid event fields")
             emissions.append((mask, tag, name.args))
     if any(x is None and name not in derived for name, x in writes.items()):
-        writes.update(auto_affine.solve(writes, invariants))
+        writes.update(auto_affine.solve(writes, invariants, checks))
     for name in derived:
         writes.pop(name, None)
     code, stack, emit, compute = expressions(slots, derived, entry)

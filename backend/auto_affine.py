@@ -1,6 +1,7 @@
 """Untrusted synthesis for simultaneous Nat equations. Only the generated
 decoder and concrete instruction stream go to the independent checker."""
 from fractions import Fraction
+from math import lcm
 
 UNIT = ("lit", 1)
 MAX = 2**256 - 1
@@ -78,7 +79,146 @@ def render(row):
     return ("sub", total(plus), total(minus)) if minus else total(plus)
 
 
-def solve(writes, invariants):
+def integral(row):
+    return all(n.denominator == 1 for n in row.values())
+
+
+def ratio(row):
+    """For a derived slot the original equation must hold at every step.
+    A floor alone cannot prove the equation. The independent checker still
+    has to establish exactness on deployment and every successful update."""
+    d = lcm(*(n.denominator for n in row.values()))
+    if not 1 < d <= MAX:
+        raise ValueError("unsupported decoder denominator")
+    return ("div", render({x: n * d for x, n in row.items()}), ("lit", d))
+
+
+def discharge(row, guards):
+    """Look for an integral witness by eliminating fractional atoms using
+    entry conditions, e.g. x = 3 * (x / 3). Guards stay in the actual code."""
+    fractional = [x for x, n in row.items() if n.denominator != 1]
+    if not fractional:
+        return row
+    equations = []
+    for test in guards:
+        if test[0] == "eq":
+            known = {}
+            expand(test[1], 1, known)
+            expand(test[2], -1, known)
+            equations.append(known)
+    updated = row.copy()
+    for atom, expression in eliminate(equations, fractional).items():
+        combine(updated, updated.pop(atom, 0), expression)
+    return updated if integral(updated) else row
+
+
+def post(row, writes):
+    """Express a linear form in entry values and unresolved post-variables."""
+    if writes is None:
+        return row
+    result = {}
+    for key, n in row.items():
+        x = writes.get(key[1], key)
+        if x is None:
+            result["next", key[1]] = n
+        else:
+            expand(x, n, result)
+    return result
+
+
+def bounds(invariants, writes):
+    """Inclusive constraints a.x + b <= 0, retaining the tightest b.
+    A Nat-valued difference in the input is partial. As for equations,
+    the prover still checks definedness against the original AST."""
+    limits = {}
+    for op, x, y in invariants:
+        if op not in ("le", "lt"):
+            continue
+        row = {}
+        expand(x, 1, row)
+        expand(y, -1, row)
+        if any(key != UNIT and key[0] != "scalar" for key in row):
+            continue
+        row = post(row, writes)
+        constant = row.pop(UNIT, 0) + (op == "lt")
+        key = frozenset(row.items())
+        limits[key] = max(limits.get(key, constant), constant)
+    return limits
+
+
+def paired(limits, keys):
+    """d*q <= F and F <= d*q+k, with 0 <= k < d, determine q
+    whenever F mentions no other target. Look up the opposite plane
+    directly rather than comparing all pairs of constraints."""
+    for plane, offset in limits.items():
+        # Hash order must never influence generated arithmetic or bytecode.
+        row = dict(sorted(plane))
+        unknown = keys.intersection(row)
+        if len(unknown) != 1:
+            continue
+        q, = unknown
+        d = row[q]
+        if not 1 <= d <= MAX:
+            continue
+        opposite = limits.get(frozenset((k, -n) for k, n in plane))
+        if opposite is None or not 0 <= -offset - opposite < d:
+            continue
+        if offset:
+            row[UNIT] = offset
+        if d == 1:
+            yield row
+        else:
+            numerator = render({k: -n for k, n in row.items() if k != q})
+            yield {q: 1, ("div", numerator, ("lit", d)): -1}
+
+
+def complete(rows, targets, invariants, writes=None):
+    """Add pivots from narrow intervals. After eliminating the other goals,
+    d*q = F - r with lo <= r < lo + d implies q = (F-lo)/d over Nat.
+    The original row recovers r and any other dependent outputs. No new
+    premise is passed to the checker. F must contain only known inputs."""
+    keys = set(targets)
+    if len(eliminate(rows, targets)) == len(targets):
+        return rows
+    limits = bounds(invariants, writes)
+    rows += list(paired(limits, keys))
+    for r in targets:
+        upper = limits.get(frozenset([(r, 1)]))
+        if upper is None:
+            continue
+        lo = max(0, limits.get(frozenset([(r, -1)]), 0))
+        hi = -upper
+        for q, eq in eliminate(rows, [k for k in targets if k != r]).items():
+            factor = eq.get(r)
+            if not factor or factor.numerator != -1 or keys.intersection(eq) != {r}:
+                continue
+            d = factor.denominator
+            if not (1 < d <= MAX and lo <= hi < lo + d):
+                continue
+            numerator = {k: n * d for k, n in eq.items() if k != r}
+            combine(numerator, -lo, {UNIT: 1})
+            if not integral(numerator):
+                continue
+            term = ("div", render(numerator), ("lit", d))
+            rows = rows + [{q: 1, term: -1}]
+            break
+    return rows
+
+
+def absolute(writes, invariants, guards):
+    """Resolve an underdetermined delta system using bounds on the final
+    fields. Keep post-state variables distinct from all entry reads."""
+    goals = [("next", k) for k, v in writes.items() if v is None]
+    rows = [post(eq, writes) for eq in equations(invariants)]
+    rows = complete(rows, goals, invariants, writes)
+    reduced = eliminate(rows, goals)
+    missing = [k[1] for k in goals if k not in reduced]
+    if missing:
+        raise ValueError("no independent affine equation for " + ", ".join(missing))
+    return {k[1]: render(discharge(v, guards)) for k, v in reduced.items()}
+
+
+def solve(writes, invariants, guards=()):
     """Solve for the changes to all unknown fields at once. An unchanged
     scalar contributes zero. Nonlinear subterms of known changes are atoms."""
     keys = [("scalar", name) for name, x in writes.items() if x is None]
@@ -100,25 +240,26 @@ def solve(writes, invariants):
                 expand(field, -c, row)
         rows.append(row)
     reduced = eliminate(rows, goals)
-    missing = [k[1] for k in goals if k not in reduced]
-    if missing:
-        raise ValueError("no independent affine equation for " + ", ".join(missing))
+    if len(reduced) != len(goals):
+        return absolute(writes, invariants, guards)
     result = {}
     for goal in goals:
         name = goal[1]
         row = {("scalar", name): 1}
-        combine(row, 1, reduced[goal])
+        combine(row, 1, discharge(reduced[goal], guards))
         result[name] = render(row)
     return result
 
 
-def project(invariants, fixed, groups, choices):
-    """Find an integral simultaneous decoder. Leave one physical write in
+def project(invariants, fixed, groups, choices, exact=()):
+    """Find a simultaneous Nat decoder. Leave one physical write in
     each writing method so STATICCALL keeps the same outcome."""
-    rows = list(equations(invariants))
+    candidates = sorted(choices - fixed)
+    targets = [("scalar", name) for name in candidates]
+    rows = complete(list(equations(invariants)), targets, invariants)
     selected = []
     layout = {}
-    for name in sorted(choices - fixed):
+    for name in candidates:
         if any(g - layout.keys() == {name} for g in groups):
             continue
         trial = selected + [("scalar", name)]
@@ -126,7 +267,8 @@ def project(invariants, fixed, groups, choices):
         if len(reduced) != len(trial):
             continue
         try:
-            proposed = {k[1]: render(v) for k, v in reduced.items()}
+            proposed = {k[1]: ratio(v) if k[1] in exact and not integral(v) else render(v)
+                        for k, v in reduced.items()}
         except ValueError:
             # A later pivot can turn a fractional answer into an integral
             # one. Keep looking at other choices with this basis.

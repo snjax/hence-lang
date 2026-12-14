@@ -15,7 +15,7 @@ def header(raw, data, image, closed):
             return str(t[1])
         if t[0] == "scalar":
             return f"(s.current {image.slots[t[1]]})"
-        return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*"}[t[0]] + decode(t[2]) + ")"
+        return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
 
     locations = [f"({quote(k)}, .direct {i})" for k, i in image.slots.items()]
     for k, tree in image.derived.items():
@@ -166,9 +166,22 @@ def hypotheses(image, facts, proofs):
         else:
             if "flag" in pred:
                 proofs.append(f"  simp [flag] at {name}")
-            if pred.endswith(" = 0)) = 0"):
-                # ISZERO compiles both «x != 0» and «0 != x».
+            arithmetic_eq = ("flag" in pred and " = " in pred.replace(" = 0", "")
+                             and any(c in pred for c in "+-*/"))
+            if pred.endswith(" = 0)) = 0") or arithmetic_eq:
+                # EQ can put either operand first. Keep both orientations of
+                # the test and preserve arithmetic information for omega
+                # without simp rewriting x indefinitely in x = (x / d) * d.
                 proofs.append(f"  try have {name}Rev := Ne.symm {name}")
+                if arithmetic_eq:
+                    proofs.extend([
+                        "  try",
+                        f"    have {name}Pos := eq_true {name}",
+                        f"    have {name}Rev := eq_true (Eq.symm {name})",
+                        f"    have {name}Lo := Nat.le_of_eq {name}",
+                        f"    have {name}Hi := Nat.le_of_eq (Eq.symm {name})",
+                        f"    clear {name}",
+                    ])
 
 
 class Arithmetic:

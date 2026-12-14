@@ -1,0 +1,17 @@
+contract Sharing {
+  state received, net, fee: Nat
+  invariant received <= 10000
+  invariant fee * 3 == received
+  invariant net + fee == received
+
+  external distribute(count: Nat) {
+    require count <= 10000 - received
+    require count / 3 * 3 == count
+    received += count
+    net = ?
+    fee = ?
+  }
+
+  external view proceeds() = net
+  external view accrued() = fee
+}
