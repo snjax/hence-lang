@@ -17,7 +17,18 @@ def incoming : Order → Bool
 
 def headerCost : Order → Nat
   | .seed => 40
+  | .provide .. => 41
   | _ => 37
+
+def prefixCost : Order → Nat
+  | .provide .. => 25
+  | _ => 22
+
+def addressPC (o : Order) := o.lock + (match o with | .provide .. => 13 | _ => 12)
+
+def saved (o : Order) := match o with
+  | .provide .. => 0x23b872dd :: o.stack
+  | _ => o.stack
 
 def opened (o : Order) (p : Process) :=
   next p 100 ⟨o.lock+1,o.stack,[]⟩ (writeTransient p.journal p.env.owner 0 1)
@@ -26,7 +37,7 @@ private theorem firstArgs (good : o.valid) (pulling : o.incoming = true)
     (i : EVM.Input) (e : EVM.Storage.Env) (s : EVM.Storage.State)
     (input : i = Pure.input p.env) :
     EVM.Storage.Plain code i e
-      ⟨o.lock+13,p.env.owner.val::o.stack,headWords p⟩ s o.headerCost (o.first p).gasFrame s := by
+      ⟨o.addressPC+1,p.env.owner.val::o.saved,headWords p⟩ s o.headerCost (o.first p).gasFrame s := by
   subst i
   cases o with
   | remove => contradiction
@@ -50,13 +61,11 @@ private theorem secondArgs (good : o.valid) (e : EVM.Storage.Env) (s : EVM.Stora
       Prepare.selector830] using! Prepare.otherSeed (Pure.input p.env) e s p.env.sender.val p.env.owner.val
         (Token.arg (Pure.input p.env) 4)
   | provide a b packed shares =>
-    simpa only [first,second,Site.doneFrame,Site.gasFrame,Packet.memory,Packet.tail,List.append_assoc,
-      Prepare.selector1092] using! Prepare.otherProvide (Pure.input p.env) e s b a packed shares
+    simpa only [first,second,Site.doneFrame,Site.gasFrame,Packet.memory,Packet.tail,List.append_assoc] using! Prepare.otherProvide (Pure.input p.env) e s b a packed shares
         p.env.sender.val p.env.owner.val
   | remove a b packed shares lp =>
     simpa only [first,second,Site.doneFrame,Site.gasFrame,Packet.memory,Packet.tail,
-      Packet.short,send,Bool.not_false,Bool.true_and,↓reduceIte,List.append_nil,List.append_assoc,
-      Prepare.selector1334] using! Prepare.otherRemove (Pure.input p.env) e s b a packed shares lp
+      Packet.short,send,Bool.not_false,Bool.true_and,↓reduceIte,List.append_nil,List.append_assoc] using! Prepare.otherRemove (Pure.input p.env) e s b a packed shares lp
         p.env.sender.val
   | trade dx dy x y asset mode =>
     have path := Prepare.otherTrade (Pure.input p.env) e s dx dy x y asset mode p.env.sender.val p.env.owner.val
@@ -77,11 +86,11 @@ private theorem assemble (good : o.valid) (installed : image p = code) :
     let q := o.opened p
     Straight q o.priceA (next q o.priceA (o.first p).gasFrame q.journal) := by
   let q := o.opened p
-  have limit : o.stack.length ≤ 6 := by cases o <;> simp [stack]
+  have limit : o.saved.length ≤ 6 := by cases o <;> simp [saved,stack]
   by_cases pulling : o.incoming = true
-  · let r := next q 22 ⟨o.lock+12,o.stack,headWords p⟩ q.journal
-    let t := next r 2 ⟨o.lock+13,p.env.owner.val::o.stack,headWords p⟩ r.journal
-    have qr : Straight q 22 r := by
+  · let r := next q o.prefixCost ⟨o.addressPC,o.saved,headWords p⟩ q.journal
+    let t := next r 2 ⟨o.addressPC+1,p.env.owner.val::o.saved,headWords p⟩ r.journal
+    have qr : Straight q o.prefixCost r := by
       refine Straight.unchanged ?_
       rw [show image q = code from installed]
       cases o with
@@ -98,25 +107,28 @@ private theorem assemble (good : o.valid) (installed : image p = code) :
             b a packed shares
       | remove => contradiction
     have op : opcode r = 0x30 := by
-      change ((image p)[o.lock+12]?.getD 0).toNat = 0x30
+      change ((image p)[o.addressPC]?.getD 0).toNat = 0x30
       rw [installed]; cases o <;> first | rfl | contradiction
     have rt : Straight r 2 t := Straight.single (step_address op) (by decide)
-      (by change o.stack.length+1 ≤ 1024; omega)
+      (by change o.saved.length+1 ≤ 1024; omega)
     have tu : Straight t o.headerCost (next t o.headerCost (o.first p).gasFrame t.journal) := by
       apply Straight.unchanged
       rw [show image t = code from installed]
       exact firstArgs (p := p) good pulling _ _ _ rfl
-    have cost : o.priceA = 22+2+o.headerCost := by cases o <;> first | rfl | contradiction
+    have cost : o.priceA = o.prefixCost+2+o.headerCost := by cases o <;> first | rfl | contradiction
     simpa only [cost,t,r,next,Nat.sub_sub] using (qr.trans rt).trans tu
   · apply Straight.unchanged
     rw [show image (o.opened p) = code from installed]
     cases o with
     | seed | trade | provide => contradiction
     | remove a b packed shares lp =>
-      simpa only [first,Site.gasFrame,Packet.memory,Packet.tail,Packet.short,send,Bool.not_false,
-        Bool.true_and,↓reduceIte,List.append_nil,List.append_assoc,Prepare.selector1292] using!
-        Prepare.sendRemove (Pure.input p.env) (context q.journal q.env)
+      have prep := Prepare.sendRemove (Pure.input p.env) (context q.journal q.env)
           (project q.journal q.env.owner) b a packed shares lp
+      rw [Prepare.selector1299] at prep
+      have body := Prepare.bodyRemove (Pure.input p.env) (context q.journal q.env)
+          (project q.journal q.env.owner) b a packed shares lp p.env.sender.val
+      simpa only [first,Site.gasFrame,Packet.memory,Packet.tail,Packet.short,send,Bool.not_false,
+        Bool.true_and,↓reduceIte,List.append_nil,List.append_assoc] using! EVM.Storage.join prep body
 
 theorem setup (good : o.valid) (installed : image p = code)
     (cpu : p.cpu = o.ready) (rw : p.env.readOnly = false) :

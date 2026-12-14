@@ -2,7 +2,7 @@
 import FormalEVM.Liquidity.CallProof
 import FormalEVM.Proof.MemOps
 
-/- Post-CALL block shared by all eight Liquidity transfer sites. The bytecode tests
+/- Post-CALL block shared by all six Liquidity transfer sites. The bytecode tests
    status, at least one full result word and exactly canonical true. -/
 namespace FormalEVM.Liquidity
 open EVM
@@ -12,10 +12,8 @@ set_option maxHeartbeats 3800000
 inductive Position : Nat → Prop where
   | seedA : Position 813
   | seedB : Position 853
-  | provideA : Position 1075
-  | provideB : Position 1113
-  | removeA : Position 1317
-  | removeB : Position 1355
+  | pairedA : Position 1078
+  | pairedB : Position 1113
   | collect : Position 632
   | send : Position 672
 
@@ -28,7 +26,7 @@ theorem callOp (pos : Position pc) : (code[pc]?.getD 0).toNat = 0xf1 := by
 theorem sizeOp (pos : Position pc) : (code[pc+4]?.getD 0).toNat = 0x3d := by
   cases pos <;> rfl
 
-theorem status (pos : Position pc) (i : Input) (bound : xs.length ≤ 6) :
+theorem status (pos : Position pc) (i : Input) (bound : xs.length ≤ 7) :
     EVM.Path code i ⟨pc+1,ok::xs,m⟩ 6 ⟨pc+4,32::flag (ok = 0)::xs,m⟩ := by
   refine .first (g := 3) (b := ⟨pc+2,flag (ok = 0)::xs,m⟩)
     (by cases pos <;> rfl) (by simp; omega) ?_
@@ -49,7 +47,7 @@ def bad (ok len word : Nat) :=
 
 def destination (pc ok len word : Nat) := if bad ok len word = 0 then pc+16 else 58
 
-theorem response (pos : Position pc) (i : Input) (bound : xs.length ≤ 6) (size : 32 ≤ m.length) :
+theorem response (pos : Position pc) (i : Input) (bound : xs.length ≤ 7) (size : 32 ≤ m.length) :
     EVM.Path code i ⟨pc+5,len::32::flag (ok = 0)::xs,m⟩ 33
       ⟨destination pc ok len (EVM.read 32 m),xs,m⟩ := by
   let fail := flag (len < 32) ||| flag (ok = 0)

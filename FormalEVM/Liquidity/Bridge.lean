@@ -1,3 +1,4 @@
+import FormalEVM.Liquidity.Route
 import FormalEVM.Liquidity.Agreement
 import FormalEVM.Liquidity.Batch
 import FormalEVM.Liquidity.Publish
@@ -14,11 +15,12 @@ variable {k : Scopes} {t : Job} {p q : Process} {z : System} {f : Frame}
   {a b : Outcome} {s sa sb : DSL.State}
 
 theorem frame (h : (t.order p.env s).Kept p q) (loc : AtPool p.env) :
-    q.cpu = (t.operation p.env s).start s (context q.journal q.env) := by
+    (t.routed q).cpu = (t.operation p.env s).start s (context q.journal q.env) := by
+  change t.routeFrame q.cpu = _
   rw [h.cpu,h.env]
   have pool := loc.fixed
   cases t <;>
-    simp only [order,operation,Commit.Operation.start,Order.second,Order.stack,Site.doneFrame,
+    simp only [routeFrame,order,operation,Commit.Operation.start,Order.second,Order.stack,Site.doneFrame,
       Order.pull,Order.send,Packet.tail,Packet.short,V1.Packet.w2,V1.Packet.w3,pool,
       List.append_assoc,Commit.provideStart,Commit.removeStart,V1.Commit.tradeStart,
       Bool.not_true,Bool.not_false,Bool.false_and,Bool.true_and,ite_true,Bool.false_eq_true,

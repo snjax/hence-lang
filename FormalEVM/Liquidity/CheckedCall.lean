@@ -27,7 +27,7 @@ theorem aborted {p : Process} {q : Process} {cost : Nat} (seg : Straight p cost 
   · exact .inr (seg.path (Nat.le_of_not_gt low))
 
 private theorem rejectTail {p : Process} (installed : image p = code)
-    (pc : p.cpu.pc = 58) (bound : p.cpu.stack.length ≤ 6) : Abort p := by
+    (pc : p.cpu.pc = 58) (bound : p.cpu.stack.length ≤ 7) : Abort p := by
   have done := revertEmpty installed
     (show p.cpu = ⟨58,p.cpu.stack,p.cpu.memory⟩ by rw [←pc]) (by omega)
   by_cases low : p.env.gas < 5
@@ -40,7 +40,7 @@ variable {c : Site} {p : Process} {keys : Token.Scope} {s : DSL.State} {a : Outc
 
 /-- Either every enclosing checkpoint is restored or the caller reaches
     the instruction after the ABI check with a verified token transition. -/
-theorem checkedCall (pos : Position c.pc) (bound : c.rest.length ≤ 6)
+theorem checkedCall (pos : Position c.pc) (bound : c.rest.length ≤ 7)
     (installed : image p = code) (cert : c.Enabled keys s p) :
     Abort (c.atCall p) ∨ ∃ a, c.Result keys s p a ∧ a.exit.success = true ∧
       Path (c.atCall p) (c.ok (resume (c.ticket p) a)) := by

@@ -137,7 +137,11 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
             require(len(stack) > j, "SWAP underflow")
             stack[0], stack[j] = stack[j], stack[0]
         elif op in (1, 2, 3, 4, 6, 0x16, 0x17, 0x18, 0x1a, 0x1b, 0x1c):
-            push(binary(op, pop(), pop()))
+            x, y = pop(), pop()
+            if op == 3 and word_store and x.isdecimal() and y.isdecimal():
+                push(str((int(x) - int(y)) % (1 << 256)))
+            else:
+                push(binary(op, x, y))
             cost = 5 if op in (2, 4, 6) else 3
         elif op == 0x09:
             a, b, m = pop(), pop(), pop()

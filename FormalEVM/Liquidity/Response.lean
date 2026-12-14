@@ -7,7 +7,7 @@ set_option maxRecDepth 12000
 
 theorem Position.checked {pc ok} {xs : List Nat} {m : Bytes} {p : Process}
     (pos : Position pc) (installed : image p = code) (frame : p.cpu = ⟨pc+1,ok::xs,m⟩)
-    (limit : xs.length ≤ 6) (size : 32 ≤ m.length) :
+    (limit : xs.length ≤ 7) (size : 32 ≤ m.length) :
     Straight p 41 (next p 41
       ⟨Position.destination pc ok p.returnData.length (EVM.read 32 m),xs,m⟩ p.journal) := by
   let q := next p 6 ⟨pc+4,32::EVM.flag (ok = 0)::xs,m⟩ p.journal
@@ -70,7 +70,7 @@ def ok (c : Site) (q : Process) :=
 def fail (c : Site) (q : Process) := next q 41 ⟨58,c.rest,q.cpu.memory⟩ q.journal
 
 theorem Result.checked (h : c.Result keys s p a) (installed : image p = code)
-    (pos : Position c.pc) (bound : c.rest.length ≤ 6) :
+    (pos : Position c.pc) (bound : c.rest.length ≤ 7) :
     let q := resume (c.ticket p) a
     Straight q 41 (if a.exit.success then c.ok q else c.fail q) := by
   let q := resume (c.ticket p) a
@@ -95,7 +95,7 @@ theorem Result.checked (h : c.Result keys s p a) (installed : image p = code)
     exact checked
 
 theorem checkRefused (installed : image p = code) (pos : Position c.pc)
-    (bound : c.rest.length ≤ 6) :
+    (bound : c.rest.length ≤ 7) :
     Straight (c.refused p) 41 (c.fail (c.refused p)) := by
   have frame : (c.refused p).cpu = ⟨c.pc+1,0::c.rest,c.packet.memory⟩ := rfl
   have proof := pos.checked (show image (c.refused p) = code from installed) frame bound
