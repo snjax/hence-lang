@@ -16,7 +16,13 @@ theorem step_enter (h : beginCall p = .entered t) : step p = .enter t := by
       ((image p)[p.cpu.pc]?.getD 0).toNat = 0xf4 ∨
       ((image p)[p.cpu.pc]?.getD 0).toNat = 0xfa := parsed_opcode (entered h).opcode
   rcases tag with tag | tag | tag <;>
-    simp only [step,EVM.Storage.step,EVM.step,tag,EVM.Storage.extra,extra,h] <;> rfl
+    (rw [step,EVM.Storage.step,EVM.step]
+     dsimp only
+     rw [tag]
+     change extra p = .enter t
+     rw [extra]
+     dsimp only
+     rw [tag,h] <;> rfl)
 
 theorem child_gas (h : beginCall p = .entered t) : t.child.gas < p.env.gas := by
   have cost := (Calls.gas h).1
