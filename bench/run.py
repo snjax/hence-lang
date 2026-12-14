@@ -45,11 +45,11 @@ def word(n):
     return n.to_bytes(32, "big")
 
 
-def cases(selector, op):
+def cases(selector, spec):
     def encode(x, y):
         return selector + word(x) + word(y)
 
-    _, success, failure, valid, invalid = OPERATIONS[op]
+    _, success, failure, valid, invalid = spec
     canonical = encode(*valid[0])
     for x, y in valid:
         yield success, encode(x, y), 0
@@ -68,13 +68,14 @@ def cases(selector, op):
         yield "unknown", bytes([b]) * 68, 0
 
 
-def oracle(selector, data, value, op):
+def oracle(selector, data, value, spec):
     if value or len(data) < 68 or data[:4] != selector:
         return False, "0x"
     x, y = int.from_bytes(data[4:36], "big"), int.from_bytes(data[36:68], "big")
-    if op == "div" and y == 0:
+    try:
+        z = spec[0](x, y)
+    except ZeroDivisionError:
         return False, "0x"
-    z = OPERATIONS[op][0](x, y)
     return (True, "0x" + word(z).hex()) if 0 <= z <= MAX else (False, "0x")
 
 
@@ -115,7 +116,7 @@ def execute(rpc, tx, expected):
     return receipt
 
 
-def measure(rpc, creation, runtime, selector, op):
+def measure(rpc, creation, runtime, selector, spec):
     sender = rpc.call("eth_accounts")[0]
     base = {"from": sender, "gas": hex(1_000_000)}
     init = dict(base, data="0x" + creation.hex())
@@ -125,10 +126,10 @@ def measure(rpc, creation, runtime, selector, op):
         address = deploy["contractAddress"]
         assert rpc.call("eth_getCode", address, "latest") == "0x" + runtime.hex()
         calls = {}
-        for label, data, value in cases(selector, op):
+        for label, data, value in cases(selector, spec):
             tx = dict(base, to=address, data="0x" + data.hex(), value=hex(value))
-            expected = oracle(selector, data, value, op)
-            assert expected[0] == (label in {OPERATIONS[op][1], "trailing"}), label
+            expected = oracle(selector, data, value, spec)
+            assert expected[0] == (label in {spec[1], "trailing"}), label
             receipt = execute(rpc, tx, expected)
             used = int(receipt["gasUsed"], 16)
             group = calls.setdefault(label, {"gas": [], "execution": []})
@@ -143,15 +144,16 @@ def measure(rpc, creation, runtime, selector, op):
         }
 
 
-def run(creation, runtime, op="add"):
+def run(creation, runtime, op="add", *, contract=None, spec=None):
+    spec = OPERATIONS[op] if spec is None else spec
     signature = op + "(uint256,uint256)"
-    _, success, _, valid, _ = OPERATIONS[op]
+    _, success, _, valid, _ = spec
     versions = toolchain.activate()
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         selector = bytes.fromhex(rpc.keccak(signature.encode())[2:10])
         variants = {(creation, runtime): ["candidate"]}
-        for compiler, (init, deployed, selectors) in toolchain.builds(op.capitalize()):
+        for compiler, (init, deployed, selectors) in toolchain.builds(contract or op.capitalize()):
             assert selectors == {signature: selector.hex()}, (compiler, selectors)
             key = (bytes.fromhex(init), bytes.fromhex(deployed))
             variants.setdefault(key, []).append(compiler)
@@ -161,7 +163,7 @@ def run(creation, runtime, op="add"):
         results = []
         for (init, deployed), labels in variants.items():
             try:
-                row = measure(rpc, init, deployed, selector, op)
+                row = measure(rpc, init, deployed, selector, spec)
             except Exception as error:
                 raise RuntimeError(f"Measurement failed for {labels}") from error
             results.append({"settings": labels, **row})
