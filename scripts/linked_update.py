@@ -1,7 +1,7 @@
 """Specialize one checked source method in a live multi-method image.
 
-The proof covers the runtime table and get_dy, starting from PC 0. It makes
-no claim about unrelated bodies, event emission or creation.
+The proof covers the runtime table, get_dy, 14 getters, six local actions,
+A and stop_ramp_A. Other bodies and creation are out of scope.
 """
 import argparse
 from pathlib import Path
@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import checked
 import checked_update
 import verify
-from backend import bucket, checked_bucket, generate, pipeline, regions, three_pool
+from backend import bucket, checked_bucket, generate, lift, lift_kernel, pipeline, regions, three_pool
 
 FILES = ("runtime.hex", "plan.json", "Certificate.lean", "abi.json")
 
@@ -21,13 +21,80 @@ def build():
     subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Update.Gated",
                     "FormalEVM.IR.Checked.Update.Json", "FormalEVM.IR.Checked.Gates",
                     "FormalEVM.IR.Checked.Dispatch", "FormalEVM.DSL.Fixed.Json",
-                    "FormalEVM.DSL.ThreePool.Contract", "FormalEVM.Examples.ThreePoolRouter"],
+                    "FormalEVM.ThreePool.EventBindings",
+                    "FormalEVM.IR.Auto.Projection", "FormalEVM.ThreePool.KernelBindings",
+                    "FormalEVM.IR.Auto.OffsetQuery", "FormalEVM.ThreePool.Math.Ramp",
+                    "FormalEVM.IR.Checked.Update.Record"],
                    cwd=checked.ROOT, check=True)
+
+
+def pool_layout(details):
+    """The untrusted proposer reads the same names that Record.bind checks."""
+    query = """import FormalEVM.ThreePool.Bindings
+import Lean.Data.Json
+#eval IO.println (Lean.toJson FormalEVM.ThreePool.slotNames).compress
+"""
+    with TemporaryDirectory(dir=checked.WORK) as folder:
+        names = checked.loads(subprocess.check_output(
+            ["lean", "--stdin"], input=query, text=True, cwd=checked.ROOT,
+            env=verify.environment(folder)))
+    return {field:names.index(field) for field in details["fields"]}
 
 
 def propose(details, layout, **options):
     rt, plan = checked_bucket.three_pool(details, layout, **options)
     return {"runtime.hex":rt.hex()+"\n", "plan.json":checked.dumps(plan)}
+
+
+def amplification(rt, bodies):
+    """Recover and bind the shared ramp kernel at its final position."""
+    pc, live, up, reject = lift_kernel.amplification(rt)
+    amp = lift_kernel.Kernel("amplifier", pc, reject, 5, 25, "DSL.ThreePool.Math.ramp",
+                             "ThreePool.Math.runRamp", "checkTime")
+    calls = {pc: (amp.name, amp.arity)}
+    query = lift.trace(rt, bodies["A"], query=True, kernels=calls)
+    stop = lift.trace(rt, bodies["stop_ramp_A"], effects=True, kernels=calls)
+    return f"""open Auto.FrameProof
+
+theorem checkTime : ThreePool.Math.checkRamp code {pc} {live} {up} {reject} = true := by
+  verify_regions destinations using ThreePool.Math.checkRamp, ThreePool.Math.Ramp.liveCheck,
+    Checked.label, Checked.fork, Checked.finish
+
+{amp.declaration()}
+
+def ampReads : List Query.Trace := [{query}]
+def ampStops : List Auto.FrameProof.Flow := [{stop}]
+
+theorem amplification : ThreePool.ampQuery code route :=
+  ThreePool.ampQueryOf ampReads entries destinations (by verify_query_paths)
+    (by replay_queries [ThreePool.storage, ThreePool.ampWords, DSL.ThreePool.Pool.amp, amplifier])
+
+theorem freeze : ThreePool.ampAction code route :=
+  ThreePool.ampActionOf ampStops entries destinations (by verify_write_paths)
+    (by replay_events [ThreePool.storage, ThreePool.ampWords, DSL.ThreePool.Pool.amp,
+      amplifier, Kernel.eval, modulus, DSL.ThreePool.emit])"""
+
+
+def hints(rt, methods, pcs):
+    """Recover the elected local paths from a final image without assembler labels."""
+    bodies = {name:pc + (11 if n else 6)
+              for (name, (_, n, _)),pc in zip(methods.items(), pcs, strict=True)}
+    views = ("coins", "balances", *three_pool.SCALARS)
+    actions = ("revert_new_parameters", "revert_transfer_ownership", "kill_me", "unkill_me")
+    events = ("apply_new_fee", "apply_transfer_ownership")
+    reads = ",\n    ".join(lift.trace(rt, bodies[n]) for n in views)
+    writes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in actions)
+    changes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in events)
+    return f"""def reads : List Auto.WP.Trace := [
+    {reads}]
+
+def writes : List Auto.FrameProof.Flow := [
+    {writes}]
+
+def changes : List Auto.FrameProof.Flow := [
+    {changes}]
+
+{amplification(rt, bodies)}"""
 
 
 def documents(source, layout, package):
@@ -52,13 +119,16 @@ def documents(source, layout, package):
     key = f".divisor {mode}" if type(mode) is int else "."+mode
     rows = ",\n    ".join(f"⟨{tag}, {pc}⟩" for pc,(tag,_,_) in zip(pcs,methods.values()))
     imports = """import FormalEVM.IR.Checked.Update.Gated
-import FormalEVM.DSL.ThreePool.Contract
+import FormalEVM.ThreePool.EventBindings
+import FormalEVM.ThreePool.KernelBindings
+import FormalEVM.IR.Auto.Projection
+import FormalEVM.IR.Checked.Update.Record
 """
     data = f"""open EVM IR DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
 
-{regions.image(rt, 0)}
+{regions.image(rt, 0, packed=True)}
 def raw : List Nat := {list(source)}
 def plan : Checked.Update.Plan := {plan}
 def route : Bucket.Plan := {{
@@ -68,14 +138,44 @@ def route : Bucket.Plan := {{
   fallback := none }}
 """
     goal = f"""Checked.Update.Gated.Certified raw code DSL.ThreePool.abi.methods
-    plan route {target} {ret}"""
-    cert = imports + "import FormalEVM.IR.Checked.Gates\nimport FormalEVM.IR.Checked.Dispatch\nimport FormalEVM.Examples.ThreePoolRouter\nnamespace FormalEVM.Certificate\n" + data + f"""
+    plan route {target} {ret} ∧
+    Checked.Update.Record.Bound ThreePool.slotNames ThreePool.storage raw plan ∧
+    Auto.Surface.Projection ThreePool.fields ThreePool.storage ∧
+    ThreePool.readSet code route ∧ ThreePool.writeSet code route ∧
+    ThreePool.eventSet code route ∧
+    ThreePool.ampQuery code route ∧ ThreePool.ampAction code route"""
+    cert = imports + """import FormalEVM.IR.Checked.Gates
+import FormalEVM.IR.Checked.Dispatch
+import FormalEVM.IR.Auto.OffsetQuery
+import FormalEVM.ThreePool.Math.Ramp
+namespace FormalEVM.Certificate
+""" + data + f"""
 theorem destinations : EVM.jumpdests code = {generate.jumpdests(rt)} := by decide +kernel
 
 {bucket.fixed_entry(methods, pcs, "ThreePool")}
 
+{hints(rt, methods, pcs)}
+
+theorem publicReads : ThreePool.readSet code route :=
+  ThreePool.publicReadsOf reads entries destinations (by verify_read_paths) (by replay_reads)
+
+theorem localWrites : ThreePool.writeSet code route :=
+  ThreePool.localWritesOf writes entries destinations (by verify_write_paths)
+    (by replay_writes [ThreePool.storage, DSL.ThreePool.commit])
+
+theorem applyEvents : ThreePool.eventSet code route :=
+  ThreePool.applyEventsOf changes entries destinations (by verify_write_paths)
+    (by replay_events [ThreePool.storage, ThreePool.queued, DSL.ThreePool.emit])
+
+theorem sourceAndLayout : (Checked.Update.Gated.validates raw code DSL.ThreePool.abi.methods
+    plan route {target} {ret} && Checked.Update.Record.check ThreePool.slotNames raw plan) = true :=
+  by decide +kernel
+
 theorem certified : {goal} :=
-  Checked.Update.Gated.certify entries (by decide +kernel)
+  ⟨Checked.Update.Gated.certify entries (Bool.and_eq_true_iff.mp sourceAndLayout).1,
+   Checked.Update.Record.bind ThreePool.slotCount (Bool.and_eq_true_iff.mp sourceAndLayout).2,
+   (by verify_projection ThreePool.fields), publicReads, localWrites, applyEvents,
+   amplification, freeze⟩
 end FormalEVM.Certificate
 """
     expected = imports + "import FormalEVM.DSL.Fixed.Json\nnamespace FormalEVM.Request\n" + data + f"""
@@ -93,7 +193,7 @@ end FormalEVM.Request
     return cert, expected, binding
 
 
-def controls(folder, package):
+def controls(folder, package, source):
     """Check negative claims against the same request after independent replay."""
     fields = checked.loads(package["plan.json"])
     methods, _ = three_pool.catalogue()
@@ -103,18 +203,58 @@ def controls(folder, package):
     # literal follows it. These mutations should fail before the solver.
     invalid = [("code", ret + 1), (f"(code.set {pc} 0)", ret),
                (f"(code.set {pc+11} 0)", ret)]
-    validate = "Checked.Update.Gated.validates"
-    lines = ["import Expected", checked.SETTINGS, "namespace FormalEVM.Request", "open IR",
-             "example : GatedBucket.check (code.set 1 0) route = false := by decide +kernel"]
-    for code, r in invalid:
-        lines.append(f"example : {validate} raw {code} DSL.ThreePool.abi.methods "
-                     f"plan route ⟨{tag},{pc}⟩ {r} = false := by decide +kernel")
-    lines += ["end FormalEVM.Request", ""]
+    # Each inferred check must be enforced with exactly the approved
+    # comparison and threshold, including before any timestamp or SLOAD.
+    cursor = pc + 11 + len(generate.push(ret)) + 9
+    for op, _, n in checked_update.describe(source)["early"]:
+        replacement = 0x18 if op == 0 else n - 1
+        invalid.append((f"(code.set {cursor+2} {replacement})", ret))
+        cursor += 6 if op == 0 else 7
+    # A single closed proposition lets kernel reduction share the parse
+    # and ABI checks across *all* malformed byte images.
+    cases = ", ".join(f"({code}, {r})" for code, r in invalid)
+    lines = ["import Expected", "import Certificate", checked.SETTINGS, "namespace FormalEVM.Request", "open IR",
+             "example : GatedBucket.check (code.set 1 0) route = false := by decide +kernel",
+             f"example : ([{cases}] : List (EVM.Bytes × Nat)).all (fun pair => "
+             "!Checked.Update.Gated.validates raw pair.1 DSL.ThreePool.abi.methods "
+             f"plan route ⟨{tag},{pc}⟩ pair.2) = true := by decide +kernel"]
+    view, action, event = (fields["pcs"][list(methods).index(name)] + 6
+                    for name in ("fee", "revert_new_parameters", "apply_new_fee"))
+    ramp = fields["pcs"][list(methods).index("A")] + 6
+    stop = fields["pcs"][list(methods).index("stop_ramp_A")] + 6
+    routine, live, up, fail = lift_kernel.amplification(bytes.fromhex(package["runtime.hex"]))
+    # Keep distinct in-range keys. A wrong binding of names must fail even
+    # if the resulting layout would be usable by a standalone solver.
+    keys = fields["plan"]["keys"]
+    wrong = keys[1:] + keys[:1] if len(keys) > 1 else [1 if keys == [0] else 0]
+    lines += [
+        "example : Checked.Update.Record.check ThreePool.slotNames raw "
+        f"{{plan with keys := {wrong}}} = false := by decide +kernel",
+        "end FormalEVM.Request",
+        "namespace FormalEVM.Certificate",
+        "open IR DSL.ThreePool Auto.FrameProof",
+        f"example : Auto.Surface.check (code.set {view} 0) route (EVM.jumpdests code) "
+        "ThreePool.fields (ThreePool.tags.drop 24) reads = false := by rw [destinations]; verify_read_paths",
+        f"example : Auto.FrameProof.verify (code.set {action} 0) route (EVM.jumpdests code) "
+        "(pick methods ThreePool.admin) (pick ThreePool.tags ThreePool.admin) writes = false := by "
+        "rw [destinations]; verify_write_paths",
+        f"example : Auto.FrameProof.verify (code.set {event} 0) route (EVM.jumpdests code) "
+        "(pick methods ThreePool.applying) (pick ThreePool.tags ThreePool.applying) changes = false := by "
+        "rw [destinations]; verify_write_paths",
+        f"example : Auto.FrameProof.verifyWith Query.check (code.set {ramp} 0) route "
+        "(EVM.jumpdests code) (pick methods ThreePool.quoteA) (pick ThreePool.tags ThreePool.quoteA) "
+        "ampReads = false := by rw [destinations]; verify_query_paths",
+        f"example : Auto.FrameProof.verify (code.set {stop} 0) route (EVM.jumpdests code) "
+        "(pick methods ThreePool.freezeA) (pick ThreePool.tags ThreePool.freezeA) ampStops = false := by "
+        "rw [destinations]; verify_write_paths",
+        f"example : ThreePool.Math.checkRamp (code.set {routine} 0) {routine} {live} {up} {fail} "
+        "= false := by decide +kernel",
+        "end FormalEVM.Certificate", ""]
     test = folder / "Controls.lean"
     test.write_text("\n".join(lines))
     subprocess.run(["lean", "--trust=0", test], check=True, cwd=checked.ROOT,
                    env=verify.environment(folder))
-    print("Kernel rejected four changes to the transient guard, method entry and return.")
+    print(f"Kernel rejected {8 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
 
 
 def check(source, layout, package, *, negative=False):
@@ -125,14 +265,14 @@ def check(source, layout, package, *, negative=False):
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         package["abi.json"] = verify.replay(package, Path(tmp), expected, binding)
         if negative:
-            controls(Path(tmp), package)
+            controls(Path(tmp), package, source)
     return package
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("--layout", type=Path, required=True)
+    parser.add_argument("--layout", type=Path, help="optional independent assertion of field keys")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out", type=Path)
     mode.add_argument("--verify", type=Path)
@@ -140,18 +280,24 @@ def main():
     parser.add_argument("--controls", action="store_true")
     args = parser.parse_args()
     source = args.source.read_bytes()
-    layout = checked.loads(args.layout.read_text())
     build()
+    details = checked_update.describe(source)
+    layout = pool_layout(details)
+    if args.layout:
+        supplied = checked.loads(args.layout.read_text())
+        if not isinstance(supplied, dict) or pipeline.layout_keys(details, supplied) != pipeline.layout_keys(details, layout):
+            raise ValueError("layout differs from the named pool storage fields")
     if args.verify:
         package = {k:(args.verify/k).read_bytes().decode("utf-8") for k in FILES}
     else:
-        package = propose(checked_update.describe(source), layout, objective=args.objective)
+        package = propose(details, layout, objective=args.objective)
     package = check(source, layout, package, negative=args.controls)
     if args.out:
         args.out.mkdir(exist_ok=True, parents=True)
         for k,v in package.items():
             (args.out/k).write_text(v)
-    print("Kernel replay passed for the table and get_dy in", len(bytes.fromhex(package["runtime.hex"])), "bytes.")
+    print("Kernel replay passed for the table, get_dy, 14 reads, six actions, A and stop_ramp_A in",
+          len(bytes.fromhex(package["runtime.hex"])), "bytes.")
 
 
 if __name__ == "__main__":

@@ -83,21 +83,28 @@ initialization procedure nor swaps or a complete historical deployment.
 
 ## A source method in a 38-method runtime
 
-The separate linker embeds the same `PoolView.fem` into the three-asset
-candidate. The requested slot map is part of the input to both commands.
+The separate linker embeds `PoolView.fem` into the three-asset candidate.
+The [named storage declaration](../../../FormalEVM/ThreePool/Bindings.lean)
+defines each field and its value in physical order. The linker looks up the
+fields read by the source method in that order. An optional `--layout`
+asserts a second, independently supplied slot map. A mismatch stops the build.
 
 ```sh
-python3 scripts/linked_update.py examples/checked/update/PoolView.fem --layout examples/checked/update/PoolView.layout.json --out .work/LinkedUpdate
+lake env lean --trust=0 scripts/TestUpdateFilters.lean
+python3 scripts/linked_update.py examples/checked/update/PoolView.fem --out .work/LinkedUpdate
 python3 scripts/linked_update.py examples/checked/update/PoolView.fem --layout examples/checked/update/PoolView.layout.json --verify .work/LinkedUpdate --controls
 python3 bench/gated_update.py .work/LinkedUpdate --check
+python3 bench/three_pool_runtime.py --view .work/LinkedUpdate --check
 ```
 
 The linker inserts the generated method before resolving jump labels.
 The verifier rebuilds the Lean statement from source bytes, runtime bytes,
 the approved field keys and an untrusted plan. It checks the resulting ABI,
 proof dependencies and replay with `leanchecker`. The optional `--controls`
-checks reject four alterations to the transient guard, method entry and
-return. The statement
+for PoolView include thirteen changes targeting the gate, quote entry and return,
+the inferred checks, a permutation of valid slot keys, read and write paths,
+the ramp routine and both callers.
+Each check proves rejection by the corresponding validator. The statement
 `IR.Checked.Update.Gated.Certified` covers the transient lock, the routing
 table and the value and length guards for all 38 selectors. For `get_dy`
 it also covers execution from PC 0 through the ABI response for every gas
@@ -105,9 +112,39 @@ budget with the installed runtime at a non-precompile address and stored
 values in the word range. Unknown selectors are handled by
 `IR.FixedEntry.Checked.unknown` on an open gate.
 
-The 37 other method bodies, event semantics and creation procedure are
-outside this certificate. Rechecking a changed image can succeed if only
-unconstrained bytes changed. The [measurement table](../../../bench/results/gated_update.tsv)
+### Checks before reading storage
+
+The linker can reject some calldata before touching storage. The
+[filter](../../../FormalEVM/IR/Checked/Update/Filter.lean) inspects strict
+operands in all stages. It preserves known inputs and constant lower bounds
+between iterations and treats solver results as unknown. Repeated checks
+are emitted once. It leaves the full calculation and its checks in place.
+
+For PoolView it infers `i != j` and `dx < 2^197`. Every selected multiplier
+is at least 10^18. A larger input necessarily overflows a checked product
+even at this minimum rate. The bit bound is conservative. Smaller amounts
+can still overflow. `Gated.Certified.early` proves that a rejection implies
+the source would return no result for any storage values and timestamp.
+The exact path proof checks both the comparison and the branch destination.
+
+### Scope
+
+The certificate covers 23 method bodies in this image. The verifier lifts
+the selected paths from the final runtime, including the shared time-dependent
+calculation, and checks their exact offsets against the ABI table.
+
+| Scope | Methods | Conditions and claims |
+|---|---|---|
+| Checked source | `get_dy` | `Record.Bound` proves the field selection, evaluation of successful quotes and absence of writes. |
+| Storage projections | `coins`, `balances` and 12 scalar getters | `Projection.represents` relates the getter slots to the same stored record for ABI-representable values. |
+| Local writes | `revert_new_parameters`, `revert_transfer_ownership`, `kill_me`, `unkill_me` | The stored record must match the DSL state. Successful writes preserve slots outside the record. |
+| Applying changes | `apply_new_fee`, `apply_transfer_ownership` | The two queued fees must fit words and the queued owner must fit an address. Both event encodings are checked. |
+| Amplification | `A`, `stop_ramp_A` | Both methods use the same certified routine. The two amplification values and two timestamps in storage must fit words. |
+
+These claims use an installed runtime at a non-precompile address. Each
+action relies on the declared storage representation. The 15 other bodies
+and creation procedure are outside this certificate. Rechecking a changed
+image can succeed if only unconstrained bytes changed. The [measurement table](../../../bench/results/gated_update.tsv)
 pins the default generated image. Its Anvil test deploys with eight constructor
 arguments, probes `A`, `fee` and `balances`, and exercises the lock using a
 delegate frame with a transient flag set. It repeats the same synthetic
@@ -115,3 +152,14 @@ reserve and ramp cases as above. The comparison against
 `DSL.ThreePool.Math` is limited to the tested inputs. The benchmark checks
 a supplied package against the default proposal and runs the gas model.
 Use the separate `--verify` step for kernel replay.
+
+The [historical comparison](../../../bench/results/history/three-pool-linked-update.json)
+uses the same installed runtime with real deployments of three coins, a
+liquidity token and the pool. It exercises 34 transactions against the
+historical reference. The `pool` measurement keeps the reference tokens
+and isolates the change to the pool, while `linked` also replaces the tokens.
+The comparison checks returns, logs, normalized internal calls, storage and
+additional probes. The harness strips 63 successful identity precompile
+copies in the reference trace. All transactions, including refusals, retain
+their actual gas charges. This test reads only `runtime.hex` from the package
+and pins its SHA-256. Use the replay command above to check the proof.
