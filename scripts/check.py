@@ -79,6 +79,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Liquidity.checkedAdd", "Market.Liquidity.checkedRemove", "Market.Liquidity.collect",
     "Market.Liquidity.payout", "Market.Liquidity.send", "Market.Liquidity.Resized.preserves",
     "Market.Direct.quoted", "Market.Direct.Arm.clean_iff", "Market.Direct.Reaches.guarded",
+    "Market.Quote.agreement", "Market.Quote.body", "Market.Quote.finishCall", "Market.Quote.returnBound",
     "Market.Quote.startPath", "Market.Quote.beginFrame", "Market.Quote.priceReturn", "Market.Quote.priceBound",
     "Market.Query.checked", "Market.Query.preserved", "Market.Query.blocked", "Market.Peer.Mode.checked",
     "Market.Peer.Quote.checked", "Market.Request.balance", "Market.Request.token", "Market.Request.find",
