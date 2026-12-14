@@ -121,6 +121,8 @@ def _prefixes(graph, optimize, extra):
         graph.dag(collect=collect)
         for preload in _preloads(graph):
             graph.dag(collect=collect, preload=preload)
+    if not found and optimize:
+        graph.dag(collect=collect, compact=True)
     return found
 
 
