@@ -25,6 +25,15 @@ def getters():
     return fixed.load_getters("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.fields")
 
 
+@lru_cache(maxsize=1)
+def updates():
+    if __package__:
+        from . import fixed_updates
+    else:
+        import fixed_updates
+    return fixed_updates.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.updates")
+
+
 def __getattr__(name):
     # Keep the old public mapping available without running Lake at import time.
     if name == "SCALARS":
@@ -109,6 +118,10 @@ def generate_body(image, methods, events):
     emit(f"{OWNER} {call('amp','stopAmp')} DUP1 10 SSTORE DUP1 11 SSTORE 0 STORE")
     emit("TIMESTAMP DUP1 12 SSTORE DUP1 13 SSTORE 32 STORE")
     event("StopRampA", 2)
+
+    def update(name):
+        updates().emit(name, arm, emit, reject=BAD, done=END)
+
     for fee, slot, target in ((True, 14, "new_fee"), (False, 15, "transfer_ownership")):
         arm("commit_" + target, "" if fee else f"{I} 160 SHR {BAD}")
         emit(f"{OWNER} {slot} SLOAD {BAD} {3*DAY} TIMESTAMP ADD! DUP1 {slot} SSTORE")
@@ -119,20 +132,10 @@ def generate_body(image, methods, events):
         else:
             emit(f"{I} DUP1 18 SSTORE SWAP1")
             event("CommitNewAdmin", 0, "", "")
-        arm("apply_" + target)
-        emit(f"{OWNER} TIMESTAMP {slot} SLOAD DUP1 ISZERO {BAD} GT {BAD} 0 {slot} SSTORE")
-        if fee:
-            emit("16 SLOAD DUP1 6 SSTORE 0 STORE 17 SLOAD DUP1 7 SSTORE 32 STORE")
-            event("NewFee", 2)
-        else:
-            emit("18 SLOAD DUP1 8 SSTORE")
-            event("NewAdmin", 0, "")
-        arm("revert_" + ("new_parameters" if fee else target))
-        emit(f"{OWNER} 0 {slot} SSTORE {END}")
-    arm("kill_me")
-    emit(f"{OWNER} 20 SLOAD TIMESTAMP LT ISZERO {BAD} 1 19 SSTORE {END}")
-    arm("unkill_me")
-    emit(f"{OWNER} 0 19 SSTORE {END}")
+        update("apply_" + target)
+        update("revert_" + ("new_parameters" if fee else target))
+    update("kill_me")
+    update("unkill_me")
 
     # External calls use bytes [0,128). For a read, accept exactly one word.
     # Coin writes can return no data. LP writes must explicitly return true.
@@ -402,9 +405,9 @@ end FormalEVM.ThreePool
     # The order is the DSL interface order. The independent binding to each
     # storage field and the required coverage live in ThreePool/Reads.lean.
     hints = lift.module(ns, runtime_code, [labels[n+".body"] for n in getters().names])
-    local = ("revert_new_parameters", "revert_transfer_ownership", "kill_me", "unkill_me")
+    local = [name for name, row in updates().rows.items() if not row["logs"]]
     writes = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in local])
-    changes = ("apply_new_fee", "apply_transfer_ownership")
+    changes = [name for name, row in updates().rows.items() if row["logs"]]
     events = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in changes], name="changes")
     scheduled = ("commit_new_fee", "commit_transfer_ownership")
     proposals = lift.guarded_module(ns, runtime_code, [labels[n+".body"] for n in scheduled],

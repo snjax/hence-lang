@@ -10,8 +10,6 @@ open EVM IR IR.Auto DSL.ThreePool
 set_option maxHeartbeats 3600000
 set_option maxRecDepth 64000
 
-def admin : List Nat := [15,18,22,23]
-
 open FrameProof in
 theorem names : (pick methods admin).map (·.header.name) =
     ["revert_new_parameters","revert_transfer_ownership","kill_me","unkill_me"] := by

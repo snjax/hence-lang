@@ -9,8 +9,6 @@ set_option maxRecDepth 64000
 /-- Exactly the queued words that the actions may expose in their ABI logs. -/
 def queued (a : Pool) := a.futureFee < 2^256 ∧ a.futureAdminFee < 2^256 ∧ a.futureOwner < 2^160
 
-def applying : List Nat := [14,17]
-
 theorem applyingNames : (pick methods applying).map (·.header.name) =
     ["apply_new_fee","apply_transfer_ownership"] := by decide +kernel
 

@@ -1,26 +1,13 @@
 import FormalEVM.IR.Auto.FieldRead
 import FormalEVM.IR.Auto.NamedStorage
-import Lean.Elab.SyntheticMVars
-import Lean.Meta.AppBuilder
+import FormalEVM.IR.Auto.Inference
 
 /-! Derive public getters from the actual Fixed endpoints and the encoder.
 The layout names are documentation; method names need not match them.
 This is a producer only. Surface.link still checks endpoint equality, and
 verify_projection compares every exposed word on a symbolic state. -/
 namespace FormalEVM.IR.Auto.Surface
-open DSL.Fixed Lean Meta Elab
-
-private def elements (xs : Expr) : MetaM (Array Expr) := do
-  let mut xs := xs
-  let mut result := #[]
-  repeat
-    xs ← whnf xs
-    if xs.isAppOfArity ``List.nil 1 then return result
-    unless xs.isAppOfArity ``List.cons 3 do
-      throwError "expected a fixed list of getters or storage words, got {xs}"
-    result := result.push xs.appFn!.appArg!
-    xs := xs.appArg!
-  return result
+open DSL.Fixed Lean Meta Elab Inference
 
 private structure Getter where
   name : Expr

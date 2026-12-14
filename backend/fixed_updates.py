@@ -1,0 +1,121 @@
+"""Compile local Fixed transitions from their inferred symbolic storage deltas.
+
+The plan is an untrusted hint. The bytecode lifter and FrameProof replay
+consume the original endpoint and the linked image independently.
+"""
+if __package__:
+    from . import fixed
+else:
+    import fixed
+
+DRIVER = fixed.ROOT / "scripts/FixedUpdates.lean"
+EXPORT = "FormalEVM.IR.Auto.Update.exportPlans"
+
+
+def load(module, declaration):
+    rows = fixed._evaluate(module, declaration, DRIVER, EXPORT,
+                           "FormalEVM.IR.Auto.InferUpdates", "FormalEVM.EVM.Keccak")
+    return Updates(rows)
+
+
+def _source(x):
+    kind, n = x
+    if kind == "arg":
+        return f"{4 + 32*n} LOAD"
+    if kind == "slot":
+        return f"{n} SLOAD"
+    if kind == "lit":
+        return str(n)
+    return {"caller": "CALLER", "time": "TIMESTAMP"}[kind]
+
+
+def _checks(types, reject):
+    checks = []
+    for i, kind in enumerate(types):
+        if kind == "uint256":
+            continue
+        if kind != "address" or 4 + i*32 >= 256:
+            raise ValueError("unsupported ABI width guard")
+        checks.append(f"{4 + i*32} LOAD 160 SHR {reject}")
+    return " ".join(checks)
+
+
+def _requirements(tests, reject):
+    i = 0
+    while i < len(tests):
+        op, a, b = tests[i]
+        i += 1
+        # Fuse 0 < x && x <= limit. The source is read once and the two
+        # failure edges are still independently checked by the lifter.
+        if (op == "lt" and a == ["lit", 0] and i < len(tests)
+                and tests[i][:2] == ["le", b]):
+            yield f"{_source(tests[i][2])} {_source(b)} DUP1 ISZERO {reject} GT {reject}"
+            i += 1
+        elif op == "lt" and a == ["lit", 0]:
+            yield f"{_source(b)} ISZERO {reject}"
+        else:
+            compare = {"eq": "XOR", "lt": "LT ISZERO", "le": "GT"}[op]
+            yield f"{_source(b)} {_source(a)} {compare} {reject}"
+
+
+def _effects(writes, logs):
+    """Preserve simultaneous assignment and log arguments in the pre-state."""
+    if len(logs) > 1:
+        raise ValueError("expected at most one log")
+    args = logs[0]["args"] if logs else ()
+    data = [v for indexed, v in args if not indexed]
+    topics = [v for indexed, v in reversed(args) if indexed]
+    slots = {k for k, _ in writes}
+    if len(slots) != len(writes):
+        raise ValueError("duplicate update target")
+    reads = data + topics + [v for _, v in writes]
+    if any(kind == "slot" and n in slots for kind, n in reads):
+        # Snapshots, including cycles like (a,b) := (b,a). No scratch slot.
+        if len(reads) > 1023:
+            raise ValueError("update snapshot exceeds stack capacity")
+        for x in topics + data[::-1] + [v for _, v in reversed(writes)]:
+            yield _source(x)
+        for k, _ in writes:
+            yield f"{k} SSTORE"
+        for i in range(len(data)):
+            yield f"{i*32} STORE"
+    else:
+        # No overwritten source. Delay writes that share a value with the
+        # event and keep that value on the stack instead of loading twice.
+        pending = []
+        for k, v in writes:
+            if v in data or v in topics:
+                pending.append((k, v))
+            else:
+                yield f"{_source(v)} {k} SSTORE"
+        for i, v in enumerate(data + topics):
+            yield _source(v)
+            for k, x in pending:
+                if x == v:
+                    yield f"DUP1 {k} SSTORE"
+            pending = [(k, x) for k, x in pending if x != v]
+            if i < len(data):
+                yield f"{i*32} STORE"
+    if logs:
+        yield f"{logs[0]['tag']} {len(data)*32} 0 LOG{1+len(topics)}"
+
+
+class Updates:
+    def __init__(self, rows):
+        self.rows = {r["name"]: r for r in rows}
+        if len(self.rows) != len(rows):
+            raise ValueError("ambiguous update labels")
+
+    @property
+    def names(self):
+        return tuple(self.rows)
+
+    def emit(self, name, arm, emit, *, reject, done):
+        """arm inserts the ABI gate, supplied width checks, then TSTORE."""
+        row = self.rows[name]
+        arm(name, _checks(row["types"], reject))
+        for part in _requirements(row["tests"], reject):
+            emit(part)
+        for part in _effects(row["writes"], row["logs"]):
+            emit(part)
+        emit(done)

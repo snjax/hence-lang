@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.InferReads
+import FormalEVM.IR.Auto.InferUpdates
 import FormalEVM.DSL.ThreePool.Contract
 
 /-! The logical layout and derived getter plan precede code generation.
@@ -27,6 +28,11 @@ def slot (name : String) := slotNames.idxOf name
 
 /-- Infer public projections from the Fixed views in declaration order. -/
 def fields : List (Surface.FieldRead Pool) := infer_reads (methods.drop 24) using storage
+
+/-- Static actions, including the snapshot fields that feed an event. -/
+def admin : List Nat := [15,18,22,23]
+def applying : List Nat := [14,17]
+def updates := infer_updates methods selecting (admin ++ applying) using storage
 
 theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 
