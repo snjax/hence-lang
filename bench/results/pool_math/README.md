@@ -31,10 +31,15 @@
 
 ### Повторить из корня проекта
 
+Замеры линейной версии закреплены за сборщиком и сертификатом из `a9729c5`. Стенд запускается в текущей ревизии, сборщик в отдельном рабочем дереве.
+
 ```sh
+git worktree add --detach ../formal-evm-linear a9729c5
+(cd ../formal-evm-linear && python3 scripts/library.py examples/libraries/PoolMath.fem)
 python3 bench/toolchain.py
-python3 scripts/library.py examples/libraries/PoolMath.fem
-python3 bench/pool_math.py .work/PoolMath --check bench/results/pool_math/linear
+python3 bench/pool_math.py ../formal-evm-linear/.work/PoolMath \
+  --source ../formal-evm-linear/examples/libraries/PoolMath.fem \
+  --check bench/results/pool_math/linear
 ```
 
 Для нового пакета замените `--check bench/results/pool_math/linear` на `--write .work/math-measured`. Путь к другому экземпляру исходника можно передать параметром `--source`.
