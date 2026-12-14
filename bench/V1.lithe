@@ -1,0 +1,135 @@
+import "std/uint";
+import "std/evm";
+
+interface Asset is {
+  function transferFrom(owner : address; to : address; value : uint) : bool;
+  function transfer(to : address; value : uint) : bool;
+}
+
+event Seed of record { indexed lp : address; a : uint; b : uint; }
+event Swap of record { indexed sender : address; indexed input : address; dx : uint; dy : uint; }
+
+storage is record {
+  reserves : uint;
+  genesis : uint;
+  provider : address;
+}
+
+transient storage guard is record { locked : bool; }
+
+deploy() is {}
+
+pure function tokenA() : address is 0x000000000000000000000000000000000000001e
+pure function tokenB() : address is 0x0000000000000000000000000000000000000028
+pure function low(const value : uint) : uint is (value << 128) >> 128
+pure function pack(const a : uint; const b : uint) : uint is a | (b << 128)
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+view function unlocked() raises forwarded is {
+  check(not transient.guard.locked);
+}
+
+external view function reservesA() : uint raises forwarded is {
+  unlocked();
+} with low(storage.reserves)
+
+external view function reservesB() : uint raises forwarded is {
+  unlocked();
+} with storage.reserves >> 128
+
+external view function totalShares() : uint raises forwarded is {
+  unlocked();
+} with low(storage.genesis)
+
+external view function balanceOf(const lp : address) : uint raises forwarded is {
+  unlocked();
+} with if lp = storage.provider then low(storage.genesis) else 0
+
+external function seed(const a : uint; const b : uint) raises forwarded is {
+  unlocked();
+  const lp : address := Evm.sender();
+  check(storage.genesis = 0 and a > 0 and b > 0 and lp <> Evm.self());
+  transient.guard.locked := true;
+  const first : Asset := Asset(tokenA());
+  const second : Asset := Asset(tokenB());
+  defer first.transferFrom(lp, Evm.self(), a) then {
+  | Ok(paid : bool) -> {
+      check(paid);
+      defer second.transferFrom(lp, Evm.self(), b) then {
+      | Ok(sent : bool) -> {
+          check(sent);
+          storage.genesis := pack(a, b);
+          storage.reserves := pack(a, b);
+          storage.provider := lp;
+          emit Seed { lp = lp; a = a; b = b; };
+          transient.guard.locked := false;
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+}
+
+pure function exactIn(const x : uint; const y : uint; const dx : uint; const minimum : uint)
+  : uint raises forwarded is {
+  check(minimum > 0);
+  const capped : uint := if dx >> 161 = 0 then dx else 1 << 161;
+  const net : uint := Uint.wrappingMul(997, capped);
+  const dy : uint := Uint.wrappingMul(net, y) / Uint.wrappingAdd(Uint.wrappingMul(1000, x), net);
+  check(dy >= minimum);
+} with dy
+
+pure function exactOut(const x : uint; const y : uint; const dy : uint; const maximum : uint)
+  : uint raises forwarded is {
+  check(dy > 0 and dy < y);
+  const top : uint := Uint.wrappingMul(Uint.wrappingMul(1000, x), dy);
+  const bottom : uint := Uint.wrappingMul(997, Uint.wrappingSub(y, dy));
+  const dx : uint := Uint.wrappingAdd(top / bottom, 1);
+  check(dx <= maximum);
+} with dx
+
+function trade(const input : address; const output : address; const n : uint; const limit : uint;
+    const buy : bool) : uint raises forwarded is {
+  unlocked();
+  const sender : address := Evm.sender();
+  const a : uint := low(storage.reserves);
+  const b : uint := storage.reserves >> 128;
+  const x : uint := if input = tokenA() then a else b;
+  const y : uint := if input = tokenA() then b else a;
+  check(x > 0 and sender <> Evm.self());
+  const dx : uint := if buy then exactOut(x, y, n, limit) else n;
+  const dy : uint := if buy then n else exactIn(x, y, n, limit);
+  const first : Asset := Asset(input);
+  const second : Asset := Asset(output);
+  transient.guard.locked := true;
+  defer first.transferFrom(sender, Evm.self(), dx) then {
+  | Ok(paid : bool) -> {
+      check(paid);
+      defer second.transfer(sender, dy) then {
+      | Ok(sent : bool) -> {
+          check(sent);
+          emit Swap { sender = sender; input = input; dx = dx; dy = dy; };
+          const xx : uint := Uint.wrappingAdd(x, dx);
+          const yy : uint := Uint.wrappingSub(y, dy);
+          storage.reserves := if input = tokenA() then pack(xx, yy) else pack(yy, xx);
+          transient.guard.locked := false;
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+} with if buy then dx else dy
+
+external function swapA(const n : uint; const limit : uint) : uint raises forwarded is
+  trade(tokenA(), tokenB(), n, limit, false)
+external function swapB(const n : uint; const limit : uint) : uint raises forwarded is
+  trade(tokenB(), tokenA(), n, limit, false)
+external function buyB(const n : uint; const limit : uint) : uint raises forwarded is
+  trade(tokenA(), tokenB(), n, limit, true)
+external function buyA(const n : uint; const limit : uint) : uint raises forwarded is
+  trade(tokenB(), tokenA(), n, limit, true)
