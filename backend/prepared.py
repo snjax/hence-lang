@@ -123,6 +123,10 @@ def _prefixes(graph, optimize, extra):
             graph.dag(collect=collect, preload=preload)
     if not found and optimize:
         graph.dag(collect=collect, compact=True)
+    if not found and optimize:
+        # Start from the last expression when early results stay live across
+        # the loop. Releasing inputs first keeps them reachable by DUP16.
+        graph.dag(collect=collect, compact="release")
     return found
 
 

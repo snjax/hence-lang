@@ -11,6 +11,7 @@ CLI = ROOT / "scripts/fem.py"
 SAMPLES = {
     "checked": ROOT / "examples/checked/Square.fem",
     "solver": ROOT / "examples/checked/solvers/Root.fem",
+    "update": ROOT / "examples/checked/update/Clock.fem",
     "pipeline": ROOT / "examples/checked/pipeline/Distance.fem",
     "prepared": ROOT / "examples/checked/prepared/Reserve.fem",
     "inventory": ROOT / "examples/inventory/Inventory.fem",
@@ -51,7 +52,20 @@ def exercise(root, engine, source, *, explain_only=False):
     run(work, "explain", src, *options, contains=f"Profile  {engine} ")
     if explain_only:
         return
+    if engine == "update":
+        layout = work / "slots.json"
+        layout.write_bytes(source.with_suffix(".layout.json").read_bytes())
+        options = ["--engine", "update", "--layout", layout.name]
     report = run(work, "build", src, out, *options, contains="Verified  ")
+    if engine == "update":
+        if "Stages  1" not in report:
+            raise AssertionError(report)
+        # The package cannot supply its own storage map. It must match the
+        # independently selected layout or the declaration-order default.
+        run(work, "verify", src, out, success=False, contains="declared state layout")
+        layout.write_text('{"last": 257, "total": 0}')
+        run(work, "verify", src, out, *options, success=False, contains="declared state layout")
+        layout.write_bytes(source.with_suffix(".layout.json").read_bytes())
     if engine == "solver":
         if "Iteration limit  64" not in report or "successful call frame" in report:
             raise AssertionError(report)

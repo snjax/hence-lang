@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = {
     "checked": "checked arithmetic expression",
+    "update": "checked view or update on named state fields",
     "pipeline": "checked expressions with multiple bounded iterations",
     "prepared": "checked expressions followed by bounded iteration",
     "solver": "checked arithmetic with bounded iteration",
@@ -21,7 +22,7 @@ ENGINES = {
 def discover(source: Path):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
-    run(ROOT, "build", "FormalEVM.DSL.Source.Pipeline", "FormalEVM.DSL.Inventory.Source",
+    run(ROOT, "build", "FormalEVM.DSL.Source.CheckedUpdate", "FormalEVM.DSL.Inventory.Source",
         "FormalEVM.DSL.Ledger.Core")
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
     if "error" in info:
@@ -31,15 +32,19 @@ def discover(source: Path):
                          f"  Solver  {info['solver']}\n"
                          f"  Prepared  {info['prepared']}\n"
                          f"  Pipeline  {info['pipeline']}\n"
+                         f"  Update  {info['update']}\n"
                          f"  Inventory  {info['inventory']}\n"
                          "For a deployment manifest, pass --engine bundle.")
     return info
 
 
-def checked_package(source, folder, verify, *, engine):
+def checked_package(source, folder, verify, *, engine, layout=None):
     import checked
     solver = engine == "solver"
-    if engine == "pipeline":
+    if engine == "update":
+        import checked_update
+        checked_update.build()
+    elif engine == "pipeline":
         import pipeline
         pipeline.build()
     elif engine == "prepared":
@@ -52,20 +57,25 @@ def checked_package(source, folder, verify, *, engine):
         if {p.name for p in folder.iterdir()} != set(checked.FILES):
             raise ValueError("unexpected checked package contents")
         package = {name: (folder / name).read_bytes().decode() for name in checked.FILES}
+    elif engine == "update":
+        package = checked_update.propose(checked_update.describe(raw), layout)
     elif engine == "pipeline":
         package = pipeline.propose(pipeline.describe(raw))
     elif engine == "prepared":
         package = prepared.propose(prepared.describe(raw))
     else:
         package = checked.propose(raw, checked.describe(raw, solver=solver))
-    result = checked.check(raw, package, solver=solver, prepared=engine == "prepared",
-                           pipeline=engine == "pipeline")
+    if engine == "update":
+        result = checked_update.check(raw, package, layout)
+    else:
+        result = checked.check(raw, package, solver=solver, prepared=engine == "prepared",
+                               pipeline=engine == "pipeline")
     if not verify:
         folder.mkdir()
         for name, contents in result.items():
             (folder / name).write_text(contents)
     meter = checked.loads(result["meter.json"])
-    if engine == "pipeline":
+    if engine in ("pipeline", "update"):
         print(f"Gas  deployment {meter['deployment']}\nStages  {meter['stages']}")
     elif solver or engine == "prepared":
         print(f"Gas  deployment {meter['deployment']}")
@@ -74,13 +84,15 @@ def checked_package(source, folder, verify, *, engine):
         print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
 
 
-def process(engine, source, folder, verify, *, smt=None, layout_from=None):
+def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None):
+    if layout is not None and engine != "update":
+        raise ValueError("--layout requires a checked state method (update)")
     if layout_from and engine != "auto":
         raise ValueError("--layout-from requires a scalar contract (auto)")
     if smt and engine != "auto":
         raise ValueError("--smt requires a scalar contract (auto)")
-    if engine in ("checked", "solver", "prepared", "pipeline"):
-        checked_package(source, folder, verify, engine=engine)
+    if engine in ("checked", "solver", "prepared", "pipeline", "update"):
+        checked_package(source, folder, verify, engine=engine, layout=layout)
     elif engine == "ledger":
         if verify:
             from verify_ledger import verify as replay
@@ -133,25 +145,35 @@ def perform(args, source):
               f"Contract  {info['name']}\n"
               f"Methods  {', '.join(info['methods'])}", flush=True)
         if args.command == "explain":
-            if engine == "pipeline":
+            if engine == "update":
+                print(f"Fields  {', '.join(info['fields'])}")
+                print(f"Writes  {', '.join(info['writes']) or 'none'}")
+                print(f"Block timestamp  {info['timed']}")
+            if engine in ("pipeline", "update"):
                 print(f"Stages  {info['stages']}")
             if engine in ("solver", "prepared"):
                 print(f"Iteration limit  {info['limit']}\nAbsolute tolerance  {info['epsilon']}")
             return
 
+    layout = None
+    if args.layout:
+        import checked
+        layout = checked.loads(args.layout.read_text())
+        if not isinstance(layout, dict):
+            raise ValueError("--layout expects a JSON object")
     folder = args.package.absolute()
     if args.command == "verify":
         if (folder.is_symlink() or not folder.is_dir() or
                 any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
             raise ValueError("expected a package directory of regular files")
-        process(engine, source, folder, True)
+        process(engine, source, folder, True, layout=layout)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
         folder.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
-            process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from)
+            process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from, layout=layout)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -161,6 +183,7 @@ def main():
   python3 scripts/fem.py explain examples/checked/Square.fem
   python3 scripts/fem.py build examples/checked/Square.fem .work/Square
   python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
+  python3 scripts/fem.py build examples/checked/update/Pair.fem .work/Pair --engine update
   python3 scripts/fem.py build plan.json .work/Release --engine bundle
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
@@ -171,6 +194,7 @@ def main():
         cmd.add_argument("source", type=Path, help=".fem source or explicit bundle manifest")
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
+            cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
         if name == "build":
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
