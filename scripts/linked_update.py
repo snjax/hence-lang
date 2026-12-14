@@ -1,6 +1,6 @@
 """Specialize one checked source method in a live multi-method image.
 
-The proof covers the runtime table, get_dy, 14 getters, six local actions,
+The proof covers the runtime table, get_dy, 14 getters, eight local actions,
 A and stop_ramp_A. Other bodies and creation are out of scope.
 """
 import argparse
@@ -21,7 +21,7 @@ def build():
     subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Update.Gated",
                     "FormalEVM.IR.Checked.Update.Json", "FormalEVM.IR.Checked.Gates",
                     "FormalEVM.IR.Checked.Dispatch", "FormalEVM.DSL.Fixed.Json",
-                    "FormalEVM.ThreePool.EventBindings",
+                    "FormalEVM.ThreePool.EventBindings", "FormalEVM.ThreePool.ProposalBindings",
                     "FormalEVM.IR.Auto.Projection", "FormalEVM.ThreePool.KernelBindings",
                     "FormalEVM.IR.Auto.OffsetQuery", "FormalEVM.ThreePool.Math.Ramp",
                     "FormalEVM.IR.Checked.Update.Record"],
@@ -82,9 +82,11 @@ def hints(rt, methods, pcs):
     views = ("coins", "balances", *three_pool.SCALARS)
     actions = ("revert_new_parameters", "revert_transfer_ownership", "kill_me", "unkill_me")
     events = ("apply_new_fee", "apply_transfer_ownership")
+    scheduled = ("commit_new_fee", "commit_transfer_ownership")
     reads = ",\n    ".join(lift.trace(rt, bodies[n]) for n in views)
     writes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in actions)
     changes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in events)
+    proposals = ",\n    ".join(lift.guarded(rt, bodies[n]) for n in scheduled)
     return f"""def reads : List Auto.WP.Trace := [
     {reads}]
 
@@ -93,6 +95,9 @@ def writes : List Auto.FrameProof.Flow := [
 
 def changes : List Auto.FrameProof.Flow := [
     {changes}]
+
+def proposals : List Auto.FrameProof.WidthGuard.Trace := [
+    {proposals}]
 
 {amplification(rt, bodies)}"""
 
@@ -120,6 +125,7 @@ def documents(source, layout, package):
     rows = ",\n    ".join(f"⟨{tag}, {pc}⟩" for pc,(tag,_,_) in zip(pcs,methods.values()))
     imports = """import FormalEVM.IR.Checked.Update.Gated
 import FormalEVM.ThreePool.EventBindings
+import FormalEVM.ThreePool.ProposalBindings
 import FormalEVM.ThreePool.KernelBindings
 import FormalEVM.IR.Auto.Projection
 import FormalEVM.IR.Checked.Update.Record
@@ -142,7 +148,7 @@ def route : Bucket.Plan := {{
     Checked.Update.Record.Bound ThreePool.slotNames ThreePool.storage raw plan ∧
     Auto.Surface.Projection ThreePool.fields ThreePool.storage ∧
     ThreePool.readSet code route ∧ ThreePool.writeSet code route ∧
-    ThreePool.eventSet code route ∧
+    ThreePool.eventSet code route ∧ ThreePool.proposalSet code route ∧
     ThreePool.ampQuery code route ∧ ThreePool.ampAction code route"""
     cert = imports + """import FormalEVM.IR.Checked.Gates
 import FormalEVM.IR.Checked.Dispatch
@@ -167,6 +173,10 @@ theorem applyEvents : ThreePool.eventSet code route :=
   ThreePool.applyEventsOf changes entries destinations (by verify_write_paths)
     (by replay_events [ThreePool.storage, ThreePool.queued, DSL.ThreePool.emit])
 
+theorem proposalEvents : ThreePool.proposalSet code route :=
+  ThreePool.proposalEventsOf proposals entries destinations (by verify_guard_paths)
+    (by replay_guarded [ThreePool.storage, DSL.ThreePool.emit])
+
 theorem sourceAndLayout : (Checked.Update.Gated.validates raw code DSL.ThreePool.abi.methods
     plan route {target} {ret} && Checked.Update.Record.check ThreePool.slotNames raw plan) = true :=
   by decide +kernel
@@ -174,7 +184,7 @@ theorem sourceAndLayout : (Checked.Update.Gated.validates raw code DSL.ThreePool
 theorem certified : {goal} :=
   ⟨Checked.Update.Gated.certify entries (Bool.and_eq_true_iff.mp sourceAndLayout).1,
    Checked.Update.Record.bind ThreePool.slotCount (Bool.and_eq_true_iff.mp sourceAndLayout).2,
-   (by verify_projection ThreePool.fields), publicReads, localWrites, applyEvents,
+   (by verify_projection ThreePool.fields), publicReads, localWrites, applyEvents, proposalEvents,
    amplification, freeze⟩
 end FormalEVM.Certificate
 """
@@ -220,6 +230,8 @@ def controls(folder, package, source):
              f"plan route ⟨{tag},{pc}⟩ pair.2) = true := by decide +kernel"]
     view, action, event = (fields["pcs"][list(methods).index(name)] + 6
                     for name in ("fee", "revert_new_parameters", "apply_new_fee"))
+    # Change PUSH1 160 in the address width test to PUSH1 159.
+    width = fields["pcs"][list(methods).index("commit_transfer_ownership")] + 11 + 4
     ramp = fields["pcs"][list(methods).index("A")] + 6
     stop = fields["pcs"][list(methods).index("stop_ramp_A")] + 6
     routine, live, up, fail = lift_kernel.amplification(bytes.fromhex(package["runtime.hex"]))
@@ -241,6 +253,9 @@ def controls(folder, package, source):
         f"example : Auto.FrameProof.verify (code.set {event} 0) route (EVM.jumpdests code) "
         "(pick methods ThreePool.applying) (pick ThreePool.tags ThreePool.applying) changes = false := by "
         "rw [destinations]; verify_write_paths",
+        f"example : Auto.FrameProof.verifyWith WidthGuard.check (code.set {width} 159) route "
+        "(EVM.jumpdests code) (pick methods ThreePool.scheduled) (pick ThreePool.tags ThreePool.scheduled) "
+        "proposals = false := by rw [destinations]; verify_guard_paths",
         f"example : Auto.FrameProof.verifyWith Query.check (code.set {ramp} 0) route "
         "(EVM.jumpdests code) (pick methods ThreePool.quoteA) (pick ThreePool.tags ThreePool.quoteA) "
         "ampReads = false := by rw [destinations]; verify_query_paths",
@@ -254,7 +269,7 @@ def controls(folder, package, source):
     test.write_text("\n".join(lines))
     subprocess.run(["lean", "--trust=0", test], check=True, cwd=checked.ROOT,
                    env=verify.environment(folder))
-    print(f"Kernel rejected {8 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
+    print(f"Kernel rejected {9 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
 
 
 def check(source, layout, package, *, negative=False):
@@ -296,7 +311,7 @@ def main():
         args.out.mkdir(exist_ok=True, parents=True)
         for k,v in package.items():
             (args.out/k).write_text(v)
-    print("Kernel replay passed for the table, get_dy, 14 reads, six actions, A and stop_ramp_A in",
+    print("Kernel replay passed for the table, get_dy, 14 reads, eight actions, A and stop_ramp_A in",
           len(bytes.fromhex(package["runtime.hex"])), "bytes.")
 
 
