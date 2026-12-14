@@ -117,6 +117,6 @@ theorem result {p : Process} {m data : Bytes} {ok : Bool}
     (atPc : p.cpu = ⟨55,[if ok then 1 else 0],EVM.put m 0 (data.take 32)⟩)
     (buffer : p.returnData = data) :
     eval j p = some (finish j p.journal p.env.gas ok data p.observations) :=
-  resultSized (w := pair) (ok := ok) (m := m) loaded atPc buffer
+  resultSized (w := pairWidths) (ok := ok) (m := m) loaded atPc buffer
 
 end FormalEVM.Proof.OracleClient

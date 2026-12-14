@@ -29,9 +29,9 @@ def sized (widths : Widths) (guarded : Bool) (sig : Nat) (a : Address) : Bytes :
     [0x3d,0x60,31,0x10,0x16,0x60,67,0x57,0x5b,0x5f,0x5f,0xfd,0x5b,0x60,32,0x5f,0xf3]
     else [0x60,62,0x57,0x5b,0x5f,0x5f,0xfd,0x5b,0x60,32,0x5f,0xf3])
 
-def pair : Widths := ⟨68,68⟩
+def pairWidths : Widths := ⟨68,68⟩
 
-abbrev handler := sized pair
+abbrev handler := sized pairWidths
 abbrev runtime := handler false
 abbrev guardedRuntime := handler true
 
@@ -157,9 +157,9 @@ theorem probePath (bound : sig < 2^32) (accepted : allowed w sig (Pure.input f))
 theorem prepareHandler (bound : sig < 2^32) (accepted : accepts sig (Pure.input f))
     (installed : j.ledger.code f.codeAt = handler guarded sig a) :
     Straight (start j f) 89 (prepared j f a) := by
-  have prefixPath := probePath (w := pair) (guarded := guarded) (a := a)
+  have prefixPath := probePath (w := pairWidths) (guarded := guarded) (a := a)
     (f := f) (j := j) bound accepted installed
-  let t := probe pair j f a
+  let t := probe pairWidths j f a
   have op : opcode t = 0x5a := by rw [opcode,show image t = handler guarded sig a from installed]; rfl
   have endPath := prefixPath.straight.trans (Straight.single (step_gas op) (by decide)
       (show 6 ≤ 1024 by decide))
@@ -200,8 +200,8 @@ private theorem refused {p : Process} {g : Nat} {m : Bytes}
 theorem invalid (bound : sig < 2^32) (bad : ¬accepts sig (Pure.input f))
     (installed : j.ledger.code f.codeAt = runtime sig a) :
     eval j (start j f) = some (refuse j f.gas 51 []) := by
-  have h := gate (w := pair) (guarded := false) (a := a) (Pure.input f) bound
-  rw [ite_eq_right (show ¬allowed pair sig (Pure.input f) from bad)] at h
+  have h := gate (w := pairWidths) (guarded := false) (a := a) (Pure.input f) bound
+  rw [ite_eq_right (show ¬allowed pairWidths sig (Pure.input f) from bad)] at h
   exact refused (p := start j f) (a := a) (sig := sig) installed (h.trans (deny _ _))
 
 theorem sizedInvalid (bound : sig < 2^32) (bad : ¬ allowed w sig (Pure.input f))
@@ -229,7 +229,7 @@ theorem sizedInvalid (bound : sig < 2^32) (bad : ¬ allowed w sig (Pure.input f)
 theorem guardedInvalid (bound : sig < 2^32) (bad : ¬ accepts sig (Pure.input f))
     (installed : j.ledger.code f.codeAt = guardedRuntime sig a) :
     eval j (start j f) = some (refuse j f.gas 51 []) :=
-  sizedInvalid (w := pair) bound bad installed
+  sizedInvalid (w := pairWidths) bound bad installed
 
 def finish (entry post : State) (gas : Nat) (ok : Bool) (data : Bytes) (seen : List Observation) :
     Outcome :=
