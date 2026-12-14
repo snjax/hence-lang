@@ -177,7 +177,7 @@ def main(linked, gas):
         if linked:
             trial(base / 'bad', 'Fee with quotient replacing remainder',
                   b'contract Bad { external pure net(x: Nat) = x * 997 / 1000 }',
-                  fault=wrong_carry, reject=True)
+                  fault=wrong_carry, reject=True, reason="counterexample")
             # Change the rate and use that same quote for two more effects.
             booking = (GUARDED.replace(b'997', b'975')
                        .replace(b'contract Guarded {',

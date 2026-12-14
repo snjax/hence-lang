@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import auto
 from auto_ast import initial_plan
 from auto_proof import generate
+from auto_probe import Counterexample
 from inventory_boot import creation
 from verify_auto import ROOT, WORK, checked_image, literal, parse
 from verify_fixed import ALLOWED
@@ -32,7 +33,15 @@ def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could no
     if creation_fault:
         init = creation_fault(init)
     proof = folder / "AutoProof.lean"
-    proof.write_text("\n".join(generate(raw, data, image, init)) + "\n")
+    try:
+        proof.write_text("\n".join(generate(raw, data, image, init)) + "\n")
+    except Counterexample as ex:
+        if not reject or reason != "counterexample":
+            raise
+        print(f"{name}   {len(image.runtime)} bytes   {ex}", flush=True)
+        return image
+    if reason == "counterexample":
+        raise AssertionError(f"{name} expected a concrete discrepancy before symbolic search")
     result = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
                             cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if reject:

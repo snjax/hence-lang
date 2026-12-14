@@ -3,6 +3,7 @@ from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, formula, initial, paths, preconditions, rules
 import auto_parameter
 import auto_pack
+import auto_probe
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
 from auto_trust import Tactics
@@ -266,7 +267,7 @@ def guard_cases(guards, slots):
     return cases[::-1]
 
 
-def execution(j, m, image, proofs, contract, error_tags, tactics):
+def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None):
     closed = tactics.closed
     facts = []
     pc = image.starts[j]
@@ -310,6 +311,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics):
     def scoped(leaf):
         hints = Hints(contract, leaf, image.slots, argument)
         hints.tactics = tactics
+        hints.returned = None
         return hints
 
     def segment(node, facts, pc, stack, st, path):
@@ -333,6 +335,8 @@ def execution(j, m, image, proofs, contract, error_tags, tactics):
         decls = {d["name"]: d for d in contract["events"]}
         hints.events = [decls[e.name] for op, e, _ in rules(node["body"]) if op == "emit"]
         yield from walk(j, node, image, proofs, hints, facts, pc, stack, st, path, reasons)
+        if source and hints.returned is not None:
+            auto_probe.check(source, contract, j, image.runtime, hints.returned)
 
     yield from segment(tree, facts, pc, stack, "s", "start")
 
@@ -769,6 +773,8 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     if hints.tactics.solver:
         store += f" | {hints.tactics.solver}"
     proofs.append(pad + store)
+    if kind == "view" and hints.quotients:
+        hints.returned = hints.lookup(value)
     if kind == "write":
         hints.decoded(image)
     biases = set(coefficients(m, additive=True))
@@ -928,7 +934,8 @@ def generate(raw, data, image, init=None, *, trust=None):
     yield from header(raw, data, image, closed)
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         proofs = []
-        parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", []), tactics))
+        parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", []),
+                               tactics, source=raw))
         body = [part.emit(proofs) if isinstance(part, Arithmetic) else part for part in parts]
         yield from proofs
         yield from body

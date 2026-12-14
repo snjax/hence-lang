@@ -113,7 +113,7 @@ def main(linked, gas):
                 audit(folder, raw, data, create=True)
         if linked:
             trial(base / 'bad', 'Carry calculated from a quotient', WAD,
-                  fault=wrong_carry, reject=True)
+                  fault=wrong_carry, reject=True, reason="counterexample")
 
 
 if __name__ == "__main__":
