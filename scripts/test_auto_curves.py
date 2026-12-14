@@ -19,6 +19,10 @@ def reject_ambiguous():
                  raw.replace(b"x * y < target + x", b"x * y < target + y"),
                  raw.replace(b"x * y", b"y * y")]:
         fail(edit, "no independent")
+    # A stale or different right side cannot justify the divisor's identity.
+    pair = sample("curves/TwoWay")
+    for edit in (b"x", b"x + amount + 1"):
+        fail(pair.replace(b"width = x + amount", b"width = " + edit), "no independent")
     rate = sample("curves/Rate")
     fail(rate.replace(b"rate + 1", b"rate + 2"), "no independent")
 
@@ -34,6 +38,24 @@ def source(name):
 
 
 def scenarios(name):
+    if name == "TwoWay":
+        x, y, k, width = 1_000_000, 5_000_000, TARGET, 1_000_000
+        for side, amount in [("X", 0), ("X", 1), ("Y", 7), ("X", 99), ("Y", 0),
+                             ("Y", 2**256-1), ("X", 2**256-1), ("Y", CAP // 2),
+                             ("X", CAP - 1), ("X", 1), ("Y", 1)]:
+            a, b = (x, y) if side == "X" else (y, x)
+            ok = amount <= CAP - a
+            if ok:
+                k, width = x * y, a + amount
+                # Equivalently subtract floor(amount*b/(a+amount)) from b.
+                new = b - amount * b // width
+                x, y = (width, new) if side == "X" else (new, width)
+                assert k <= x * y < k + width
+            state = {"x": x, "y": y, "k": k, "width": width}
+            yield "sell" + side, [amount], "success" if ok else "revert", None, state
+            yield "reserveX", [], "success", x, state
+            yield "reserveY", [], "success", y, state
+        return
     if name in ("Rate", "Offset"):
         budget, units = 0, 1
         for amount, count in [(0, 0), (5, 1), (3, 2), (9, 1), (2**256-1, 1), (0, 2**256-1),
@@ -79,7 +101,7 @@ def main(linked, gas, history):
     reject_ambiguous()
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
-        for name in ("ProductBand", "Boundary", "Rate", "Offset"):
+        for name in ("TwoWay", "ProductBand", "Boundary", "Rate", "Offset"):
             raw = source(name)
             parsed = parse(raw)
             folder = base / name
@@ -96,7 +118,7 @@ def main(linked, gas, history):
             if history:
                 from property_proof import prove
                 from test_property import rejected
-                if name == "ProductBand":
+                if name in ("ProductBand", "TwoWay"):
                     prove(raw, b"x * y", package=folder if linked else None)
                 elif name == "Boundary":
                     rejected(lambda: prove(raw, b"x * y"), "omega could not prove")

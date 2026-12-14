@@ -224,7 +224,7 @@ def expression(poly, writes):
 
 
 def quotient_rows(writes, invariants, goals):
-    constraints = list(auto_quadratic.constraints(invariants))
+    constraints = list(auto_quadratic.constraints(invariants, writes))
     for key in goals:
         for upper, coefficient in auto_quadratic.bands(constraints, key[1]):
             n = expression(upper, writes)
@@ -246,7 +246,7 @@ def absolute(writes, invariants, guards):
         reduced = eliminate(rows, goals)
     missing = [k[1] for k in goals if k not in reduced]
     if missing:
-        raise ValueError("no independent affine equation for " + ", ".join(missing))
+        raise ValueError("no independent affine equation or matching quotient bounds for " + ", ".join(missing))
     return {k[1]: render(discharge(v, guards)) for k, v in reduced.items()}
 
 

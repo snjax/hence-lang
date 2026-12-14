@@ -43,7 +43,12 @@ def polynomial(t):
     return row
 
 
-def constraints(invariants):
+def constraints(invariants, writes):
+    """Coalesce known fields with identical right sides, per method path.
+    Never merge two unknowns, even if they are constrained by the same rows."""
+    known = {}
+    representatives = {k: known.setdefault(rhs, k)
+                       for k, rhs in writes.items() if rhs is not None}
     for op, x, y in invariants:
         if op not in ("lt", "le"):
             continue
@@ -52,7 +57,11 @@ def constraints(invariants):
             add(row, -1, rhs)
             if op == "lt":
                 add(row, 1, {(): 1})
-            yield row
+            normalized = {}
+            for factors, k in row.items():
+                names = tuple(sorted(representatives.get(t, t) for t in factors))
+                add(normalized, k, {names: 1})
+            yield normalized
 
 
 def bands(rows, goal):
