@@ -113,14 +113,16 @@ def emit_quote(image, *, reject="reject", d="getD", y="solveY"):
     """, reject))
 
 
-def binding(namespace, labels, *, reject="reject", d="getD", y="solveY"):
+def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=False):
     """Bind both checkers to the final byte array under namespace.code."""
     if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
         raise ValueError("expected a FormalEVM module namespace")
     pc, start, out, bad = (labels[k] for k in (d, d+".init", y, reject))
     if any(type(n) is not int or not 0 <= n < 24576 for n in (pc, start, out, bad)):
         raise ValueError("invalid solver location")
-    return f"""import FormalEVM.ThreePool.Math
+    check = "verify_regions destinations" + (" from regionStart" if window else "") + " using"
+    return f"""import FormalEVM.IR.Checked.Cursor
+import FormalEVM.ThreePool.Math
 import {namespace}.Code
 
 namespace {namespace}
@@ -128,8 +130,10 @@ open FormalEVM.ThreePool.Math
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 
-theorem checkInv : checkD code {pc} {start} {bad} = true := by decide +kernel
-theorem checkOut : checkY code {out} {bad} = true := by decide +kernel
+theorem checkInv : checkD code {pc} {start} {bad} = true := by
+  {check} checkD, initD, loop, advance
+theorem checkOut : checkY code {out} {bad} = true := by
+  {check} checkY, loop, advance
 
 end {namespace}
 """
