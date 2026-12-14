@@ -87,6 +87,9 @@ def certificate(raw, plan, creation, runtime):
         if "kept" in plan:
             module, theorem = "Project", "Complement.compact"
             rep = f"Complement.rep scheme {name(plan['kept'])}"
+        elif "derived" in plan:
+            module, theorem = "Derived", "Derived.compact"
+            rep = f"Derived.rep scheme ⟨{name(plan['derived'])}, slot⟩"
     else:
         raise ValueError("Unsupported router")
     return f"""import FormalEVM.Proof.Inventory.{module}
@@ -129,13 +132,18 @@ def check_plan(package, parsed):
     names = {m["name"] for m in parsed["methods"]}
     if sorted(plan["order"]) != sorted(names) or set(plan["offsets"]) != names:
         raise ValueError("Incomplete order or offset table")
-    if "kept" in plan:
+    if "derived" in plan:
+        if ("kept" in plan or plan["router"] != "sized" or
+                plan["derived"] not in parsed["slots"] or
+                set(plan["layout"]) != set(parsed["slots"]) - {plan["derived"]}):
+            raise ValueError("Invalid derived field or layout")
+    elif "kept" in plan:
         if (plan["router"] != "sized" or len(parsed["slots"]) != 2 or
                 plan["kept"] not in parsed["slots"] or obj(plan["layout"]) != obj({plan["kept"]: 0})):
             raise ValueError("Invalid complementary storage plan")
     elif set(plan["layout"]) != set(parsed["slots"]):
         raise ValueError("Incomplete storage layout")
-    if set(plan) - {"kept"} != set(parsed) | {"order", "offsets", "layout", "fail", "router"}:
+    if set(plan) - {"kept", "derived"} != set(parsed) | {"order", "offsets", "layout", "fail", "router"}:
         raise ValueError("Unexpected hints")
     return plan
 
