@@ -686,6 +686,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_graph.py")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")
