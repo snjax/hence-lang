@@ -1,4 +1,4 @@
-"""Untrusted Quota V1/V2 assembler and straight-line proof generator."""
+"""Untrusted Quota V1/V2/V3 assembler and straight-line proof generator."""
 import argparse
 from pathlib import Path
 import sys
@@ -11,7 +11,7 @@ OPS.update(SWAP3=0x92, DELEGATECALL=0xf4, CALLDATACOPY=0x37)
 from segments import boundaries, render
 
 
-def runtime(second=False):
+def runtime(second=False, reports=False):
     asm = Image()
     blocks = []
 
@@ -34,6 +34,9 @@ def runtime(second=False):
     else:
         block("routeRead", "", "0 LOAD 224 SHR DUP1 269060821 EQ @readEntry JUMPI")
     block("routeSpend", "sig", "DUP1 1212101035 EQ @spendEntry JUMPI")
+    if reports:
+        block("routeRebase", "sig", "DUP1 2937324844 EQ @rebaseEntry JUMPI")
+        block("routeReport", "sig", "DUP1 3260853814 EQ @reportEntry JUMPI")
     asm.emit("reject: DEST 0 0 REVERT")
 
     if not second:
@@ -76,6 +79,23 @@ def runtime(second=False):
     block("spendFits", "spent k quota", "DUP1 SWAP3 SUB 4 LOAD GT @reject JUMPI")
     block("spendWrite", "k spent", "SWAP1 4 LOAD ADD SWAP1")
     store()
+
+    if reports:
+        # Upgrade once. In V2 slot 1 is the admin address, hence bit 160 is free.
+        # The caller check also rejects every repeat because CALLER is a 160-bit value.
+        block("rebaseEntry", "sig", "DEST POP 1")
+        load()
+        block("rebaseCheck", "who", "CALLER XOR @reject JUMPI")
+        block("rebaseMark", "", "CALLER 1 160 SHL ADD 1")
+        store()
+        block("reportEntry", "sig", "DEST POP 36 SIZE LT 4 LOAD 160 SHR OR @reject JUMPI")
+        block("reportAdmin", "", "1")
+        load()
+        block("reportCheck", "who", "160 SHR ISZERO @reject JUMPI")
+        block("reportKey", "", "4 LOAD DUP1 ADD 3 ADD")
+        load()
+        block("reportValue", "spent", "1000 MUL 0 STORE 32 0")
+        asm.emit("RETURN")
 
     code = asm.link()
     pcs = asm.labels
@@ -144,6 +164,7 @@ def outputs():
     yield from profile("quota", "", runtime())
     yield from profile("quota2", "Second", runtime(second=True))
     yield from profile("proxy", "Proxy", forwarder())
+    yield from profile("quota3", "Third", runtime(second=True, reports=True))
 
 
 if __name__ == "__main__":
