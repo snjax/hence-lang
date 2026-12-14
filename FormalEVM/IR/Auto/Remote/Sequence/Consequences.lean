@@ -17,18 +17,40 @@ theorem Handles.missing (ok : Handles init f Q j obs prog none) :
   | deep _ _ _ ih | answered _ _ _ _ _ ih => exact ih h
   | _ => contradiction
 
+/-- An explanation belongs to the stated program, possibly after replies.
+    The Handles derivation additionally ties those replies to the executed children. -/
+inductive Explanation (msg : String) : DSL.Fixed.Flow (Result σ) → Prop where
+  | here : Explanation msg (.reason msg)
+  | after {req : Request} {resume : Reply → DSL.Fixed.Flow (Result σ)} {reply : Reply} (i : Explanation msg (resume reply)) :
+      Explanation msg (.call req resume)
+
 /-- A failed invocation restores the complete journal, including changes from
     all earlier calls, warm accesses and the transient guard. -/
 theorem Handles.rollback (ok : Handles init f Q j obs prog (some a))
     (failure : a.exit.success = false) :
-    a.pending = init ∧ (a.exit = .reverted [] ∨ (a.exit = .exception ∧ a.gasLeft = 0)) := by
+    a.pending = init ∧ (a.exit = .reverted [] ∨ (a.exit = .exception ∧ a.gasLeft = 0) ∨
+      ∃ msg, Explanation msg prog ∧ a.exit = .reverted (reasonData msg)) := by
   generalize h : some a = out at ok
   induction ok with
-  | exhausted => cases h; exact ⟨rfl,.inr ⟨rfl,rfl⟩⟩
+  | exhausted => cases h; exact ⟨rfl,.inr (.inl ⟨rfl,rfl⟩)⟩
   | denied => cases h; exact ⟨rfl,.inl rfl⟩
+  | explained => cases h; exact ⟨rfl,.inr (.inr ⟨_,.here,rfl⟩)⟩
   | returned => cases h; contradiction
   | unsupported => contradiction
-  | deep _ _ _ ih | answered _ _ _ _ _ ih => exact ih h
+  | deep _ _ _ ih | answered _ _ _ _ _ ih =>
+    obtain ⟨pending,exit⟩ := ih h
+    refine ⟨pending,Or.imp_right (Or.imp_right ?_) exit⟩
+    rintro ⟨msg,reach,data⟩
+    exact ⟨msg,.after reach,data⟩
+
+/-- Programs with no error strings retain the empty-revert guarantee. -/
+theorem Handles.rollback_empty (ok : Handles init f Q j obs prog (some a))
+    (failure : a.exit.success = false) (silent : ∀ msg, ¬ Explanation msg prog) :
+    a.pending = init ∧ (a.exit = .reverted [] ∨ (a.exit = .exception ∧ a.gasLeft = 0)) := by
+  obtain ⟨pending,h | h | ⟨m,reachable,_⟩⟩ := ok.rollback failure
+  · exact ⟨pending,.inl h⟩
+  · exact ⟨pending,.inr h⟩
+  · exact False.elim (silent m reachable)
 
 /-- On success the log stream is exactly the one left by the last
     mutable call (or the input stream if there was none). The owner's
@@ -42,7 +64,7 @@ theorem Handles.result (ok : Handles init f Q j obs prog (some a))
       a.pending.ledger.state.logs = anchor.ledger.state.logs ∧ Q res t [] := by
   generalize h : some a = out at ok
   induction ok with
-  | exhausted | denied => cases h; contradiction
+  | exhausted | denied | explained => cases h; contradiction
   | returned depth state continuity post =>
     cases h
     refine ⟨_,_,_,rfl,depth,state,?_,?_,post⟩

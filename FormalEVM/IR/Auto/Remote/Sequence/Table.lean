@@ -43,6 +43,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .shl tail, pc => test c pc [.op 27] && fast c labels tail (pc+1)
   | .move mode d ret tail, pc => Token.check mode c labels pc d ret && fast c labels tail ret
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
+  | .reason, pc => test c pc [.op 253]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
 
 theorem fast_eq (c : Bytes) (labels : List Nat) (tr : Trace) (pc : Nat) :
