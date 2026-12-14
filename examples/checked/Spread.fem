@@ -1,0 +1,3 @@
+contract Spread {
+  external checked squaredSpread(high: Nat, low: Nat) = (high - low) * (high - low)
+}

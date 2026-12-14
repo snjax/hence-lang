@@ -1,0 +1,3 @@
+contract Ratio {
+  external checked weighted(x: Nat, y: Nat, scale: Nat) = (x * y) / (x + y) * scale
+}
