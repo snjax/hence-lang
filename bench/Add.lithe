@@ -1,0 +1,9 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function add(const x : uint; const y : uint) : uint raises forwarded is {
+  const z : uint := Uint.wrappingAdd(x, y);
+  if z < x then { const reason : bytes := 0x; forward reason; }
+} with z

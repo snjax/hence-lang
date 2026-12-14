@@ -69,7 +69,7 @@ structure Frame where
   stopped : Option Failure := none
   deriving Repr, DecidableEq
 
-private def Frame.fail (f : Frame) (why : Failure := .empty) : Frame :=
+def Frame.fail (f : Frame) (why : Failure := .empty) : Frame :=
   { f with stopped := some why }
 
 /-- Expressions read only the entry snapshot of the phase. -/
