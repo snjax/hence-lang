@@ -40,7 +40,7 @@ def start (e : Exact) := 2747 + offset e
 def Kind.order (k : Kind) (i : EVM.Input) : Order :=
   ⟨k.market,k.exact,word i 4,word i 36,word i 68,word i 100,
     if k.transfer then some (word i 132) else none,
-    word i (if k.transfer then 164 else 132)⟩
+    (if k.transfer then word i 164 else word i 132)⟩
 
 def Kind.size (k : Kind) := if k.transfer then 196 else 164
 
@@ -53,8 +53,12 @@ def Kind.Ready (k : Kind) (d : Snapshot) : Prop :=
   k.Clean d.input ∧ (k.order d.input).active (ambient d) = true
 
 def Kind.hit (k : Kind) (d : Snapshot) : EVM.Frame :=
-  let r := k.order d.input
-  ⟨k.lock,[r.address,r.recipient.getD d.caller],[]⟩
+  ⟨k.lock,if k.transfer then [word d.input 164,word d.input 132]
+    else [word d.input 132,d.caller],[]⟩
+
+theorem Kind.hit_room (k : Kind) (d : Snapshot) : (k.hit d).stack.length ≤ 1022 := by
+  unfold hit
+  split <;> simp
 
 theorem plain {d : Snapshot} {a b : EVM.Frame} {g : Nat}
     (h : ∀ (e : EVM.Storage.Env) s, e.caller = d.caller → EVM.Storage.Plain code d.input e a s g b s) :
