@@ -59,6 +59,18 @@ def search(layout, tests, writes, answer):
     """Return interleaved instruction bytes and guard markers, or fall back."""
     if len(writes) > 3 or len(tests) > 4:
         return None
+    split = _search(layout, tests, writes, answer, False)
+    if not any(not a[1] and not b[1] for a, b in zip(tests, tests[1:])):
+        return split[2] if split else None
+    # Compute a split baseline independently. Adding choices to the bounded
+    # search may exhaust its budget or change which candidate it finds first.
+    # Compare successful paths by actual emitted cost including branches.
+    fused = _search(layout, tests, writes, answer, True)
+    feasible = [r for r in (split, fused) if r is not None]
+    return min(feasible, key=lambda r: r[:2])[2] if feasible else None
+
+
+def _search(layout, tests, writes, answer, allow_join):
     slots = dict(layout)
     done = len(tests)
     # Stages start with linear guards. At done + mask, bit k records
@@ -121,6 +133,17 @@ def search(layout, tests, writes, answer):
             return costs[x] + (0 if len(x) == 2 else need(x[1]) + need(x[2]))
         return sum(need(x) for stage in todo[i] for x in stage)
 
+    # Two empty failures can share JUMPI. Keep the earlier flag live if
+    # doing so is cheaper than a second branch. A later test may not demand
+    # an additional cold read on the first test's rejection path.
+    join = [allow_join and i+1 < done and not tests[i][1] and not tests[i+1][1]
+            and not any(t[0] == "scalar" and t not in parts[i] for t in parts[i+1])
+            for i in range(done)]
+    jump, merge = score(b"\x60\x01\x57", 13), score(b"\x17", 3)
+    branches = [0] * (len(stages)+1)
+    for i in reversed(range(done)):
+        branches[i] = jump + (merge + branches[i+2] if join[i] else branches[i+1])
+
     queue, best, serial = [], {}, count()
 
     def offer(fee, i, stack, path, penalty):
@@ -128,7 +151,8 @@ def search(layout, tests, writes, answer):
         if (fee, penalty) >= best.get(key, (10**9, 0)):
             return
         best[key] = fee, penalty
-        heappush(queue, (fee + estimate(i, stack), penalty, next(serial), fee, i, stack, path))
+        rest = jump + merge + branches[i+1] if ("guard", i-1) in stack else branches[i]
+        heappush(queue, (fee + rest + estimate(i, stack), penalty, next(serial), fee, i, stack, path))
 
     offer(0, 0, (), (), 0)
     for _ in range(BUDGET):
@@ -140,7 +164,9 @@ def search(layout, tests, writes, answer):
         if i >= done:
             end = endings[i].get(s[:len(stages[i])])
             if end is not None:
-                return path + (end,)
+                # Charged operations differ across candidates. Every guard's
+                # comparison, store (including key) and return is common.
+                return paid, penalty, path + (end,)
             if s:
                 for j, op in stores[i].get(s[0], ()):
                     offer(paid, j, s[1:], path + (op,), penalty)
@@ -149,9 +175,16 @@ def search(layout, tests, writes, answer):
             if s[:2] == (a, b) or s[:2] == (b, a):
                 cond = FAIL[k][s[:2] != (a, b)]
                 warm = slots[s[2][1]] if len(s) >= 3 and s[2][0] == "scalar" else None
-                offer(paid, i+1, s[2:], path + (cond, (debit, warm)),
-                      penalty + (debit and warm is None))
-        if len(s) < LIMIT:
+                pending = ("guard", i-1)
+                if pending in s:
+                    if s[2] == pending:
+                        offer(paid+jump+merge, i+1, s[3:], path + (cond, b"\x17", (False, None)), penalty)
+                else:
+                    offer(paid+jump, i+1, s[2:], path + (cond, (debit, warm)),
+                          penalty + (debit and warm is None))
+                    if join[i]:
+                        offer(paid, i+1, (("guard", i),) + s[2:], path + (cond,), penalty+1)
+        if len(s) < LIMIT + int(("guard", i-1) in s):
             for x, op in loads[i]:
                 if x not in s or (x == ("lit", 0) and s.count(x) < remaining[i][x]):
                     offer(paid + costs[x], i, (x,) + s, path + (op,), penalty)
