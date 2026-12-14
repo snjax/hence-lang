@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Remote.Link
 import FormalEVM.IR.Auto.OffsetFlow
+import FormalEVM.IR.Auto.Remote.Offset
 
 /-! The view flag in a hint is independently matched to the ABI header.
     Byte comparisons use memoized 64-byte pages of the exact linked image. -/
@@ -48,7 +49,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
-  | .invoke d ret tail, pc => readCheck c labels pc d ret && fast c labels tail ret
+  | .invoke d ret tail, pc => readCall c labels pc d ret && fast c labels tail ret
   | .kernel k ret tail, pc => k.check c labels pc ret && fast c labels tail ret
   | .calc binOp reject tail, pc => arithmetic c labels pc reject binOp &&
       fast c labels tail (Arithmetic.nextPC pc reject binOp)
@@ -61,7 +62,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
 theorem fast_eq (c : Bytes) (labels : List Nat) (tr : Trace) (pc : Nat) :
     tr.check c labels pc = fast c labels tr pc := by
   induction tr generalizing pc <;>
-    simp only [Trace.check, fast, test_eq, emitOp_eq, arithmetic_eq, *]
+    simp only [Trace.check, fast, test_eq, emitOp_eq, arithmetic_eq, readCall_eq, *]
 
 def cached (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Hint) :=
   p.methods.any fun m =>

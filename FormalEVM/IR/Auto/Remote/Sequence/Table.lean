@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Remote.Sequence.Link
 import FormalEVM.IR.Auto.OffsetFlow
+import FormalEVM.IR.Auto.Remote.Offset
 
 /-! The endpoint must have a non-view header and acquire the guard.
     Byte comparisons use memoized 64-byte pages of the exact linked image. -/
@@ -37,13 +38,13 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
-  | .invoke d ret tail, pc => readCheck c labels pc d ret && fast c labels tail ret
+  | .invoke d ret tail, pc => readCall c labels pc d ret && fast c labels tail ret
   | .kernel k ret tail, pc => k.check c labels pc ret && fast c labels tail ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
       fast c labels tail (Arithmetic.nextPC pc reject binOp)
   | .mul tail, pc => test c pc [.op 2] && fast c labels tail (pc+1)
   | .shl tail, pc => test c pc [.op 27] && fast c labels tail (pc+1)
-  | .move mode d ret tail, pc => Token.check mode c labels pc d ret && fast c labels tail ret
+  | .move mode d ret tail, pc => tokenCall mode c labels pc d ret && fast c labels tail ret
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
   | .reason, pc => test c pc [.op 253]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
@@ -51,7 +52,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
 theorem fast_eq (c : Bytes) (labels : List Nat) (tr : Trace) (pc : Nat) :
     tr.check c labels pc = fast c labels tr pc := by
   induction tr generalizing pc <;>
-    simp only [Trace.check, fast, test_eq, emitOp_eq, *]
+    simp only [Trace.check, fast, test_eq, emitOp_eq, readCall_eq, tokenCall_eq, *]
 
 def cached (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Trace) :=
   p.methods.any fun m =>
