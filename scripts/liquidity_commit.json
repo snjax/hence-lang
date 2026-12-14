@@ -1,0 +1,29 @@
+{
+  "runtime": "../backend/liquidity.runtime.hex",
+  "namespace": "FormalEVM.Liquidity.Commit",
+  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["tradeData",688,731,"dx dy x y asset mode",["1","sender","dy","dx"]],
+    ["changeReserves",732,745,"dx dy x y asset mode",["*"]],
+    ["rev",745,746,"a b asset mode",["*"]],
+    ["pack",746,752,"b a asset mode",["*"]],
+    ["tradeUnlock",753,756,"asset mode",["*"]],
+    ["choose",757,766,"mode",["*"]],
+    ["seedData",869,888,"",["1","sender","256","amount"]],
+    ["seedSupply",889,892,"v",["*"]],
+    ["seedKey",893,897,"v",["*"]],
+    ["seedTopics",898,935,"",["*"]],
+    ["seedUnlock",936,938,"",["*"]],
+    ["provideData",1129,1148,"b a packed total",["1","sender","256","b"]],
+    ["provideSupply",1149,1155,"total",["*"]],
+    ["provideKey",1156,1161,"",["*"]],
+    ["provideLP",1162,1167,"lp slot",["*"]],
+    ["provideTopics",1168,1205,"",["*"]],
+    ["provideUnlock",1206,1208,"",["*"]],
+    ["removeData",1371,1391,"b a packed total lp",["1","sender","b"]],
+    ["removeSupply",1392,1399,"total lp",["*"]],
+    ["removeLP",1400,1409,"lp",["*"]],
+    ["removeTopics",1410,1447,"",["*"]],
+    ["removeUnlock",1448,1450,"",["*"]]
+  ]
+}
