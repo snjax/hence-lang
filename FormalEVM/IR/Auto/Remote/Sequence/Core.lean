@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Remote.Local
+import FormalEVM.IR.Auto.Eventful
 import FormalEVM.IR.Auto.Remote.TokenFold
 
 /-! A mixed trace has two state parameters. The rollback snapshot is fixed
@@ -66,10 +67,10 @@ inductive Handles (entry : State) (f : World.Frame) (Q : Postcondition σ) :
       Handles entry f Q j obs .fail (some ⟨entry,.reverted [],gas,obs⟩)
   | explained {j obs gas message} :
       Handles entry f Q j obs (.reason message) (some ⟨entry,.reverted (reasonData message),gas,obs⟩)
-  | returned {j obs res t k gas}
+  | returned {j obs} {res : Result σ} {t k gas}
       (depth : k.depth = j.depth)
       (state : k.ledger = (patch j f.owner t).ledger)
-      (continuity : t.logs = j.ledger.state.logs)
+      (continuity : t.logs = j.ledger.state.logs ++ res.logs.map (Eventful.encodeLog f.owner.val))
       (ok : Q res t []) :
       Handles entry f Q j obs (.done res) (some ⟨k,.returned [],gas,obs⟩)
   | deep {j obs req resume out p target kind}

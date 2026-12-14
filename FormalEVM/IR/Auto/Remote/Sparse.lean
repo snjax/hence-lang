@@ -78,7 +78,7 @@ theorem put_inside {ws : List Nat} {k : Nat} (inside : k ≤ ws.length) (v : Nat
 @[simp] theorem get_cons_next (w k : Nat) (ws : List Nat) :
     get (w::ws) (k+1) = get ws k := by simp [get]
 
-private theorem zeros (k : Nat) : payload (List.replicate k 0) = List.replicate (32*k) 0 := by
+theorem zeros (k : Nat) : payload (List.replicate k 0) = List.replicate (32*k) 0 := by
   induction k with
   | zero => rfl
   | succ k ih =>

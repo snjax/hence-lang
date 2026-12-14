@@ -12,9 +12,14 @@ variable {σ : Type} {j : State} {f : World.Frame} {c : EVM.Bytes}
   {labels : List Nat} {tr : Trace}  {Q : Postcondition σ}
   {prog : DSL.Fixed.Flow (Result σ)} {h : Header}
 
+/-- An event must be a valid fixed-width ABI event and its arguments must
+    fit their declared types. Identity and order come from the DSL result. -/
+def wellFormed (l : DSL.Fixed.Log) :=
+  l.event.valid && accepts (l.event.inputs.flatMap (·.1.layout)) l.values
+
 def Agrees (encode : σ → List Nat) (h : Header) (s : Storage.State) : Postcondition σ :=
   fun res t raw => accepts (h.outputs.flatMap Field.layout) res.values = true ∧
-    raw = payload res.values ∧ res.logs = [] ∧
+    raw = payload res.values ∧ res.logs.all wellFormed = true ∧
     t.current = overlay (encode res.state) s.current
 
 def Implements (pre : σ → Storage.State → Prop) (encode : σ → List Nat)
