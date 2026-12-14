@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Remote.Path
+import FormalEVM.IR.Auto.Remote.Sparse
 import FormalEVM.IR.Auto.Remote.Call
 import FormalEVM.IR.Auto.Remote.Local
 import FormalEVM.IR.Auto.Remote.Terminal
@@ -16,9 +17,14 @@ inductive Trace where
   | branch (d : Nat) (no yes : Trace)
   | self (tail : Trace)
   | word (k : Nat) (tail : Trace)
+  | mstore (tail : Trace)
+  | mload (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
+  -- Raw EVM arithmetic for offsets. Unlike .calc, neither operation can branch.
+  | mul (tail : Trace)
+  | shl (tail : Trace)
   | reply | done | revert
   deriving Repr
 
@@ -28,10 +34,14 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
       no.check c labels (pc+1) && yes.check c labels d
   | .self tail, pc => Region.sees c pc [.op 48] && tail.check c labels (pc+1)
   | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
+  | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
+  | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
   | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
       tail.check c labels (Arithmetic.nextPC pc reject binOp)
+  | .mul tail, pc => Region.sees c pc [.op 2] && tail.check c labels (pc+1)
+  | .shl tail, pc => Region.sees c pc [.op 27] && tail.check c labels (pc+1)
   | .reply, pc => Region.sees c pc [.op 243]
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -46,6 +56,13 @@ variable {σ : Type}
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     (held : Bool) (Q : Postcondition σ) :
     Trace → List Nat → Storage.State → List Nat → DSL.Fixed.Flow (Result σ) → Prop
+  | .mul tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time held Q ((x*y)%modulus::xs) t ws prog
+    else False
+  | .shl tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then
+      tail.eval data i e time held Q ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws prog
+    else False
   | .op inst tail, xs, t, ws, prog =>
     safeOp held inst ∧ inst.eval data i e time
       (fun ys u zs => tail.eval data i e time held Q ys u zs prog) xs t ws
@@ -57,15 +74,25 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .self tail, xs, t, ws, prog =>
     if xs.length < 1024 then tail.eval data i e time held Q (e.self::xs) t ws prog else False
   | .word k tail, off::v::xs, t, ws, prog =>
-    if off = 32*k ∧ k ≤ ws.length ∧ xs.length ≤ 1024 then
-      tail.eval data i e time held Q xs t (putWord ws k v) prog
+    if off = 32*k ∧ xs.length ≤ 1024 then
+      tail.eval data i e time held Q xs t (Sparse.put ws k v) prog
+    else False
+  | .mstore tail, off::v::xs, t, ws, prog =>
+    if off % 32 = 0 ∧ xs.length ≤ 1024 then
+      tail.eval data i e time held Q xs t (Sparse.put ws (off/32) v) prog
+    else False
+  | .mload tail, off::xs, t, ws, prog =>
+    if off % 32 = 0 ∧ xs.length < 1024 then
+      tail.eval data i e time held Q (Sparse.get ws (off/32) % modulus :: xs)
+        t (Sparse.extend ws (off/32)) prog
     else False
   | .invoke _ ret tail, xs, t, ws, .call req resume =>
     let rest := xs.drop 6
-    readOK req ∧ xs = operands req ret rest ∧ ws = encoded req ∧ rest.length ≤ 1017 ∧
+    let scratch := ws.drop (req.args.length+1)
+    readOK req ∧ xs = operands req ret rest ∧ ws = encoded req ++ scratch ∧ rest.length ≤ 1017 ∧
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm,
-      tail.eval data i e time held Q (n::rest) {t with warm} (n::req.args) (resume (.returned [n]))
+      tail.eval data i e time held Q (n::rest) {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
   | .kernel k ret tail, xs, t, ws, prog =>
     k.eval ret xs (prog = .fail) (fun ys => tail.eval data i e time held Q ys t ws prog)
   | .calc binOp _ tail, x::y::xs, t, ws, prog =>
@@ -93,6 +120,20 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
   subst c labels
   unfold Models at proof
   induction tr generalizing pc xs t ws prog with
+  | mul tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih proof ok.2).pureOp (g:=5) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1]
+  | shl tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih proof ok.2).pureOp (g:=3) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1]
   | op step tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
@@ -139,15 +180,29 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     split at proof <;> try contradiction
     next h =>
-      obtain ⟨rfl,bound,room⟩ := h
-      exact (ih proof ok.2).mstore ok.1 bound room
+      obtain ⟨rfl,room⟩ := h
+      exact Through.storeWord (transport:=pending j f held Q prog) (ih proof ok.2) ok.1 room
+  | mstore tail ih =>
+    rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      exact Through.storeAligned (transport:=pending j f held Q prog) (ih proof ok.2) ok.1 h.1 h.2
+  | mload tail ih =>
+    rcases xs with _|⟨off,xs⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      exact Through.loadAligned (transport:=pending j f held Q prog) (ih proof ok.2) ok.1 h.1 h.2
   | invoke d ret tail ih =>
     cases prog <;> try contradiction
     obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
     obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact At.invoke ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
+    exact At.invokeScratch ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
   | done =>
     cases prog <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok

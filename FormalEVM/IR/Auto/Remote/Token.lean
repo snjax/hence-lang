@@ -91,12 +91,8 @@ theorem Site.bound (site : Site p req mode pc d ret xs scratch) : req.target < 2
   exact ok.2
 
 theorem window (req : Request) (scratch : List Nat) :
-    ((payload (words req scratch)).drop 28).take (calldata req).length = calldata req := by
-  change ((payload (methodID req.method.canonical :: (req.args ++ scratch))).drop 28).take _ = _
-  rw [packed]
-  have all : payload (req.args ++ scratch) = payload req.args ++ payload scratch := by simp [payload]
-  rw [all,←List.append_assoc]
-  exact List.take_left
+    ((payload (words req scratch)).drop 28).take (calldata req).length = calldata req :=
+  readWindow req scratch
 
 theorem Site.message (site : Site p req mode pc d ret xs scratch) :
     AbiCall.Site p ⟨req.target,site.bound⟩ (calldata req) (mode.rest req.target ret xs) 28 := by
