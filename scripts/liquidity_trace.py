@@ -142,8 +142,8 @@ def main():
         (args.output / "receipts.json").write_text(json.dumps(rows, indent=2) + "\n")
     except (ValueError, OSError, subprocess.CalledProcessError) as err:
         parser.error(str(err))
-    print(f"Replayed {MODULE}. Checked {len(rows)} calls and {sum(len(r['children']) for r in rows)} "
-          f"children. Wrote proof and interpreter receipts to {args.output}")
+    print(f"Replayed {MODULE}. Checked {len(rows)} calls and {sum(len(r['children']) for r in rows)} children.")
+    print(f"Wrote proof and interpreter receipts to {args.output}")
 
 
 if __name__ == "__main__":
