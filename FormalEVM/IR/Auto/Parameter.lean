@@ -26,13 +26,12 @@ structure Parameterized (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
 namespace Parameterized
 variable {raw d entry layout k bits init rt}
 
-theorem installed (v : Parameterized raw d entry layout k bits init rt)
-    {data sender addr value gas access code s paid} (caller : sender < 2^160)
+theorem created (v : Parameterized raw d entry layout k bits init rt)
+    {data sender addr value gas access code s paid}
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let x := EVM.read 32 data
     value = 0 ∧ data.length = 32 ∧ x < 2^bits ∧ code = rt ∧
-      DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender [x] [] {result := .success 0} (state layout s)
-      ∧ Good d layout s ∧ Runtime d layout code := by
+      s = (Deployment.initial addr access).store {} k x := by
   rw [v.creation] at ok
   simp only [Parameter.receipt, Deployment.install, Deployment.reject] at ok
   split at ok
@@ -46,10 +45,20 @@ theorem installed (v : Parameterized raw d entry layout k bits init rt)
       split at ok
       · cases ok
       cases ok
-      have h := v.initializes sender addr access _ caller bound
-      exact ⟨valid.1,valid.2,bound,rfl,h.1,h.2,v.runtime⟩
+      exact ⟨valid.1,valid.2,bound,rfl,rfl⟩
     · split at ok <;> first | cases ok | split at ok <;> cases ok
   · split at ok <;> first | cases ok | split at ok <;> cases ok
+
+theorem installed (v : Parameterized raw d entry layout k bits init rt)
+    {data sender addr value gas access code s paid} (caller : sender < 2^160)
+    (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
+    let x := EVM.read 32 data
+    value = 0 ∧ data.length = 32 ∧ x < 2^bits ∧ code = rt ∧
+      DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender [x] [] {result := .success 0} (state layout s)
+      ∧ Good d layout s ∧ Runtime d layout code := by
+  obtain ⟨rfl,size,bound,rfl,rfl⟩ := v.created ok
+  have h := v.initializes sender addr access _ caller bound
+  exact ⟨rfl,size,bound,rfl,h.1,h.2,v.runtime⟩
 
 /-- A canonical argument cannot be rejected at a sufficient budget. -/
 theorem progress (v : Parameterized raw d entry layout k bits init rt)

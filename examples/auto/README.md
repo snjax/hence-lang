@@ -133,3 +133,18 @@ python3 scripts/fem.py verify examples/auto/Guardian.fem .work/Guardian
 python3 scripts/test_auto_parameter.py
 python3 bench/auto_parameter.py .work/Initial .work/Guardian
 ```
+
+## Обновление контракта с параметрами
+
+В [GuardianV2](GuardianV2.fem) появляется поле `previous` для адреса предыдущего владельца. Между последним вызовом старой версии и первым вызовом новой значение `admin` сохраняется, а `previous` читается как ноль. Конструктор второй версии при такой замене не запускается.
+
+```sh
+python3 scripts/fem.py build examples/auto/GuardianV2.fem .work/GuardianV2 --layout-from .work/Guardian
+python3 scripts/fem.py upgrade examples/auto/Guardian.fem .work/Guardian \
+  examples/auto/GuardianV2.fem .work/GuardianV2 --out .work/GuardianUpgrade.lean
+python3 scripts/test_auto_parameter_upgrade.py
+```
+
+[Сертификат совместимости](../../FormalEVM/IR/Auto/Version.lean) связывает обе версии с их исходниками и байткодом. Для любых допустимых начальных аргументов, после любой истории вызовов старой версии, он проверяет сохранение значений и типов всех старых полей, нулевую инициализацию остальных и выполнение новых инвариантов. Проверяются и переходы между версиями с разными конструкторами. Модель предполагает замену кода между вызовами с сохранением хранилища по тому же адресу. Авторизация замены, механизм прокси и эквивалентность разных интерфейсов в этот сертификат не входят.
+
+[История вызовов](../../FormalEVM/IR/Auto/Transactions.lean) допускает границы транзакций до и после обновления. На границе сохраняется постоянное хранилище. Для каждого вычисляемого поля компилятор доказывает, что его значение не зависит от прогрева слотов, журнала и других частей контекста, которые могут измениться на такой границе.
