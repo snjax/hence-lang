@@ -20,7 +20,7 @@ def reject_ambiguous():
                  raw.replace(b"x * y", b"y * y")]:
         fail(edit, "no independent")
     # A stale or different right side cannot justify the divisor's identity.
-    pair = sample("curves/TwoWay")
+    pair = sample("curves/StoredBand")
     for edit in (b"x", b"x + amount + 1"):
         fail(pair.replace(b"width = x + amount", b"width = " + edit), "no independent")
     rate = sample("curves/Rate")
