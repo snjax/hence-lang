@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from auto_ast import expr, rules, unconditional
-from auto_bounds import polynomial
+from auto_bounds import PRODUCTS, polynomial
 from auto_spec import model, quote, seq, term
 import auto_trust
 from auto_trust import Tactics
@@ -206,6 +206,9 @@ def branch(j, method, fields, tactics, known, branches):
         yield rewrite
     if constrained:
         yield f"    try simp only [Nat.mul_comm, Nat.add_comm] at {eqs} ⊢"
+        # Avoid distributing large sums unless the intact products failed.
+        yield "    all_goals try omega"
+        yield f"    all_goals try simp only [{PRODUCTS}] at {eqs} ⊢"
     if quotients:
         atoms = {f"field{i}": f"ctx.read {key(name)}" for i, name in enumerate(fields)}
         for i in range(len(method["inputs"])):
