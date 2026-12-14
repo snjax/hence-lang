@@ -94,3 +94,22 @@ python3 scripts/fem.py verify examples/auto/Owner.fem .work/Owner
 python3 scripts/test_auto_creator.py
 python3 bench/auto_creator.py .work/Owner
 ```
+
+## Аргумент конструктора
+
+[Initial](Initial.fem) получает количество в `constructor(amount: Nat)`. [Guardian](Guardian.fem) получает владельца в `constructor(initial: address)`. Первым владельцем может стать адрес, отличный от отправителя. Оба примера разрешают ноль. Нулевой адрес в Guardian лишает обычных пользователей возможности вызвать `nominate`.
+
+В этом профиле конструктор записывает один входной параметр в одно объявленное поле. Он идёт после объявлений и перед первым методом. Остальные поля получают нули. Инварианты должны выполняться при любом допустимом значении параметра. Параметр `Nat` имеет ABI `uint256`.
+
+Файл `creation.hex` содержит код создания до аргумента. При отправке транзакции к нему нужно добавить ровно одно слово ABI, указанное в `abi.json`. Например, Python-выражение `creation_hex.strip() + amount.to_bytes(32, "big").hex()` даёт поле данных для Initial. В Guardian поле адреса занимает младшие 20 байтов. Контракт отклонит оплату, неверную длину и ненулевые старшие 12 байтов адреса.
+
+[Parameterized](../../FormalEVM/IR/Auto/Parameter.lean) связывает один образ с произвольными данными в конце. Для каждого корректного аргумента Lean выводит достаточный бюджет газа и состояние после создания. Тест Anvil сверяет затраты вплоть до единицы газа, в том числе при прогретом слоте.
+
+```sh
+python3 scripts/fem.py build examples/auto/Initial.fem .work/Initial
+python3 scripts/fem.py build examples/auto/Guardian.fem .work/Guardian
+python3 scripts/fem.py verify examples/auto/Initial.fem .work/Initial
+python3 scripts/fem.py verify examples/auto/Guardian.fem .work/Guardian
+python3 scripts/test_auto_parameter.py
+python3 bench/auto_parameter.py .work/Initial .work/Guardian
+```

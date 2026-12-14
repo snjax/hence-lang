@@ -21,6 +21,8 @@ class Artifact:
     def read(cls, source, package):
         raw = source.read_bytes()
         parsed = checker.parse(raw)
+        if "constructor" in parsed:
+            raise ValueError("parameterized constructors are not supported by this upgrade checker")
         init, runtime, proof, _ = checker.evidence(package, raw, parsed)
         slots = checker.checked_image(package, parsed).slots
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), slots)

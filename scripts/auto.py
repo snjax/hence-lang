@@ -5,12 +5,15 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+import auto_parameter
 from auto_ast import initial_plan
 from inventory_boot import creation
 import verify_auto as checker
 
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None):
+    if "constructor" in parsed:
+        pinned = auto_parameter.reserve(parsed, pinned)
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
@@ -18,8 +21,11 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None):
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
-    boot = initial_plan(parsed["ast"]["contract"], image.slots)
-    init = creation(boot, image.slots, image.runtime, reject=image.reject)
+    if "constructor" in parsed:
+        init = auto_parameter.creation(parsed, image)
+    else:
+        boot = initial_plan(parsed["ast"]["contract"], image.slots)
+        init = creation(boot, image.slots, image.runtime, reject=image.reject)
     (folder / "source.fem").write_bytes(raw)
     (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))
     (folder / "plan.json").write_bytes(checker.obj(plan))
