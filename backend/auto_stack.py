@@ -44,6 +44,8 @@ def leaf(x, slots):
         return push(v), (2 if v == 0 else 3)
     if k == "arg":
         return push(4 + 32*v) + b"\x35", 6
+    if k == "sender":
+        return b"\x33", 2
     # The extra cold charge occurs once per distinct field for every plan.
     i = slots[v]
     return push(i) + b"\x54", (102 if i == 0 else 103)
@@ -57,7 +59,7 @@ def score(data, gas):
 @lru_cache(maxsize=64)
 def search(layout, tests, writes, answer):
     """Return interleaved instruction bytes and guard markers, or fall back."""
-    if len(writes) > 3 or len(tests) > 4:
+    if len(writes) > 3 or len(tests) > 4 or len(answer) > LIMIT:
         return None
     split = _search(layout, tests, writes, answer, False)
     if not any(not a[1] and not b[1] for a, b in zip(tests, tests[1:])):
@@ -80,7 +82,7 @@ def _search(layout, tests, writes, answer, allow_join):
     stages = [x[1:] for x, _ in tests] + [
         tuple(x for _, x in todo) + answer for todo in pending]
     parts = [Counter(v for x in stage for v in nodes(x)) for stage in stages]
-    allowed = {"scalar", "arg", "lit", *ARITH}
+    allowed = {"scalar", "arg", "lit", "sender", *ARITH}
     if (sum(map(len, parts[:done+1])) > 32 or any(x[0] not in FAIL for x, _ in tests)
             or any(x[0] not in allowed or (x[0] == "scalar" and x[1] not in slots)
                    for group in parts for x in group)):
@@ -90,13 +92,12 @@ def _search(layout, tests, writes, answer, allow_join):
     # if no remaining expression, including the return, needs the old word.
     # The proof replays each later SLOAD on the actual intermediate state.
     endings, stores = {}, {}
-    result = bytes.fromhex("5f52595ff3") if answer else b"\x00"
     def store(key):
         return push(slots[key]) + b"\x55"
     for mask, todo in enumerate(pending):
         i = done + mask
         endings[i] = {tuple(x for _, x in order) + answer:
-                      b"".join(store(k) for k, _ in order) + result
+                      b"".join(store(k) for k, _ in order)
                       for order in permutations(todo)}
         stores[i] = {}
         for n, (key, x) in enumerate(writes):
@@ -186,7 +187,7 @@ def _search(layout, tests, writes, answer, allow_join):
                         offer(paid, i+1, (("guard", i),) + s[2:], path + (cond,), penalty+1)
         if len(s) < LIMIT + int(("guard", i-1) in s):
             for x, op in loads[i]:
-                if x not in s or (x == ("lit", 0) and s.count(x) < remaining[i][x]):
+                if x not in s or (costs[x] < 5 and s.count(x) < remaining[i][x]):
                     offer(paid + costs[x], i, (x,) + s, path + (op,), penalty)
             for n, x in enumerate(s):
                 if s.index(x) == n and s.count(x) < min(3, remaining[i][x]):
@@ -205,10 +206,20 @@ def _search(layout, tests, writes, answer, allow_join):
     return None
 
 
-def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads):
+def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=()):
+    """Leave the entire suffix in consumption order, with logs above the return.
+
+    A field expression depends on entry storage even when its event is
+    declared after a write. Its leaves stay in parts[j] until the suffix,
+    preventing both a late reread of a changed slot and an early store to it.
+    """
     tests = tuple((x, x in implicit) for x in checks + implicit)
+    # CALLER is supported for event fields. The generic path handles other
+    # uses (including guards with typed addresses) and large payloads.
+    if any(("sender", None) in nodes(x) for x in (*checks, *implicit, *writes.values(), *answers)):
+        return None
     seq = search(tuple(slots.items()), tests, tuple((k, fold(v, checks)) for k, v in writes.items()),
-                 tuple(fold(v, checks) for v in answers))
+                 tuple(fold(v, checks) for v in (*fields, *answers)))
     if seq is None:
         return None
     code = bytearray()

@@ -524,7 +524,11 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     for _ in entries:
         yield indent + "apply Preserves.log"
     if entries:
-        for _ in range(before_logs.count(".store ")):
+        # Peel interleaved SLOADs before the stores they follow. Reads
+        # before the first store are definitionally covered by refl.
+        for tail in reversed(before_logs.split(".store ")[1:]):
+            for _ in range(tail.count(".touch ")):
+                yield indent + "apply Preserves.touch"
             yield indent + "apply Preserves.store"
             yield indent + "· decide +kernel"
         yield indent + "exact Preserves.refl"

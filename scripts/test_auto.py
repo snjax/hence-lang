@@ -16,7 +16,7 @@ def sample(name):
     return (ROOT / f"examples/auto/{name}.fem").read_bytes()
 
 
-def trial(folder, name, raw, *, fault=None, reject=False, smt=None):
+def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could not prove", smt=None):
     data = parse(raw)
     folder.mkdir()
     auto.prepare(folder, raw, data, smt=smt)
@@ -33,8 +33,8 @@ def trial(folder, name, raw, *, fault=None, reject=False, smt=None):
     result = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
                             cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if reject:
-        if result.returncode != 1 or "omega could not prove" not in result.stdout:
-            raise AssertionError(f"{name} should fail on an arithmetic obligation\n{result.stdout}")
+        if result.returncode != 1 or reason not in result.stdout:
+            raise AssertionError(f"{name} expected Lean error {reason!r}\n{result.stdout}")
     else:
         report = result.stdout.strip()
         assert not result.returncode, report
