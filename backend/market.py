@@ -220,7 +220,19 @@ def runtime():
     prefix = bucket.prefix(targets, labels["receive"], mode, gate=True)
     if len(prefix) != len(stub) or len(data) > 24576:
         raise ValueError("invalid layout")
-    return prefix + data[len(prefix):], labels, mode
+    runtime = prefix + data[len(prefix):]
+    destinations = set()
+    pc = 0
+    while pc < len(runtime):
+        op = runtime[pc]
+        if op == 0x5b:
+            destinations.add(pc)
+        pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+    used = {op[1:] for op in image.source if op.startswith("@")} | set(rows) | {"receive"}
+    for label in sorted(used):
+        if labels[label] not in destinations:
+            raise ValueError("invalid jump to " + label)
+    return runtime, labels, mode
 
 
 

@@ -61,7 +61,8 @@ def base(emit, rows, *, indirect=False):
         emit("0 MLOAD SELFBALANCE" if "EthToToken" in name else "SELFBALANCE 0 MLOAD")
         emit("@priceInput JUMP" if "Input" in name else "@priceOutput JUMP")
     emit("reserve: DEST 4 LOAD DUP1 ISZERO @reject JUMPI")
-    emit("query: 0x70a08231 224 SHL 0 STORE identity: ADDRESS account: 4 STORE")
+    emit("query: DEST" if indirect else "query:")
+    emit("0x70a08231 224 SHL 0 STORE identity: ADDRESS account: 4 STORE")
     emit("32 0 36 0 0 reserveToken: SLOAD getGas: GAS queryCall: STATICCALL")
     emit("answered: ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI priced: SWAP1 JUMP")
 
