@@ -12,27 +12,6 @@ variable {c : Bytes} {i : Input} {pc total x paid : Nat} {other : Bool}
 def readFee (s : Storage.State) (paid total : Nat) (other : Bool) :=
   paid + 2 + Storage.sloadCost (s.warm 0) + projectFee total other + 13
 
-private theorem sendWord {v : Nat}
-    (ok : sees c pc [.op 0x5f,.op 0x52,.lit 1 32,.op 0x5f,.op 0xf3] = true) :
-    Path c i ⟨pc,[v,x],[]⟩ 13 ⟨pc+5,[0,32,x],write 32 v⟩ ∧
-    step c i ⟨pc+5,[0,32,x],write 32 v⟩ = .halt 0 false (write 32 v) := by
-  simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨a,b,⟨d,f⟩,j,z,_⟩ := ok
-  constructor
-  · refine Path.first (g := 2) (b := ⟨pc+1,[0,v,x],[]⟩) ?_ (by simp) ?_
-    · simp only [step,a]
-    refine Path.first (g := 6) (b := ⟨pc+2,[x],write 32 v⟩) ?_ (by simp) ?_
-    · simp only [step,b]
-      change Action.next 6 ⟨pc+2,[x],put [] 0 (write 32 v)⟩ = _
-      have nonempty : write 32 v ≠ [] := by intro h; have len := congrArg List.length h; simp at len
-      simp [put,slice,nonempty]
-    refine Path.first (Steps.push1 d f) (by simp) ?_
-    refine Path.first (g := 2) ?_ (by simp) (.refl _)
-    simp only [step,j]
-  · simp only [step,z]
-    simp [expand,slice,List.take_of_length_le]
-    <;> rfl
-
 theorem readRun (ok : readCode c pc total other = true)
     (le : s.current 0 ≤ total) (fits : total < modulus)
     (p : Path c i {} paid ⟨pc,[x],[]⟩) (gas : Nat) :

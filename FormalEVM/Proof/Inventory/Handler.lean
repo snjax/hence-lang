@@ -9,35 +9,40 @@ set_option maxRecDepth 8000
 variable {d : Scheme} {slot : String → Nat} {c : Bytes} {i : Input} {name x y : String}
     {pc paid fail : Nat}
 
-theorem fromView (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
-    (run : ∀ e s gas, Storage.run c i e gas s = viewed s (slot x) paid gas) :
+theorem fromViewWith (fmt : Encoding) (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
+    (run : ∀ e s gas, Storage.run c i e gas s = fmt.viewed s (slot x) paid gas) :
     Handles d (direct d slot) c i ⟨name,.read x⟩ := by
   intro e s st good model
   change Models d slot s st at model
-  let cost := paid + 3 + Storage.sloadCost (s.warm (slot x)) + 13
+  let cost := paid + fmt.fee (slot x) + Storage.sloadCost (s.warm (slot x)) + 13
   refine ⟨readOutcome (get st x),st,s.touch (slot x),⟨cost,cost⟩,fun _ _ =>
     DSL.Inventory.read ok h good.1 model.2.1, model,⟨rfl,fun _ _ => rfl⟩,rfl,
     Nat.le_refl _,.inl ⟨_,rfl⟩,?_⟩
   intro gas
-  rw [run,viewed,model.2.2 x (ok.supported _ h)]
+  rw [run,Encoding.viewed,model.2.2 x (ok.supported _ h)]
   rfl
+
+theorem fromView (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
+    (run : ∀ e s gas, Storage.run c i e gas s = viewed s (slot x) paid gas) :
+    Handles d (direct d slot) c i ⟨name,.read x⟩ :=
+  fromViewWith Encoding.standard ok h run
 
 theorem readPath (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
     (path : Path c i {} paid ⟨pc,[sig i],[]⟩) (bytes : viewCode c pc (slot x) = true) :
     Handles d (direct d slot) c i ⟨name,.read x⟩ :=
   fromView ok h fun _ _ => view bytes (Storage.Path.ofPure path)
 
-private theorem enough (s : Storage.State) (e : Storage.Env) (base a b n : Nat) :
-    (budget s e base a b n).spent ≤ (budget s e base a b n).need := by
-  dsimp only [budget]
+private theorem enough (fmt : Encoding) (s : Storage.State) (e : Storage.Env) (base a b n : Nat) :
+    (fmt.budget s e base a b n).spent ≤ (fmt.budget s e base a b n).need := by
+  dsimp only [Encoding.budget]
   exact Nat.le_trans (Nat.add_le_add_left (Nat.le_max_right _ _) _) (Nat.le_max_right _ _)
 
-theorem fromMove (ok : d.Valid) (l : Layout d slot)
+theorem fromMoveWith (fmt : Encoding) (ok : d.Valid) (l : Layout d slot)
     (h : (⟨name,.move x y⟩ : Entry) ∈ d.methods)
     (run : ∀ (e : Storage.Env) (s : Storage.State),
       s.current (slot x) < modulus → slot x ≠ slot y →
       (amount i ≤ s.current (slot x) → s.current (slot y) + amount i < modulus) →
-      ∀ gas, Storage.run c i e gas s = result s e paid (slot x) (slot y) (amount i) gas) :
+      ∀ gas, Storage.run c i e gas s = fmt.result s e paid (slot x) (slot y) (amount i) gas) :
     Handles d (direct d slot) c i ⟨name,.move x y⟩ := by
   intro e s st good model
   change Models d slot s st at model
@@ -57,25 +62,34 @@ theorem fromMove (ok : d.Valid) (l : Layout d slot)
     · have sound := preserve ok l model hx hy sep le e
       simp only [moveOutcome,le,mode,Bool.false_eq_true,↓reduceIte,after] at relation
       refine ⟨{result := .success 0},DSL.Inventory.put st x y (amount i),
-        moved s e (slot x) (slot y) (amount i),budget s e paid (slot x) (slot y) (amount i),
+        moved s e (slot x) (slot y) (amount i),fmt.budget s e paid (slot x) (slot y) (amount i),
         relation,sound.1,sound.2,rfl,enough ..,.inl ⟨_,rfl⟩,?_⟩
       intro gas
       rw [exec]
-      simp only [result,accept,mode,Bool.false_eq_true,↓reduceIte]
+      simp only [Encoding.result,accept,mode,Bool.false_eq_true,↓reduceIte]
       rfl
     · simp only [moveOutcome,le,mode,↓reduceIte,after] at relation
       refine ⟨{result := .failure .staticViolation},st,s,⟨0,0⟩,relation,model,
         ⟨rfl,fun _ _ => rfl⟩,rfl,Nat.le_refl _,.inr ⟨.inr ⟨mode,rfl⟩,rfl,rfl⟩,?_⟩
       intro gas
-      simp only [exec,result,accept,mode,↓reduceIte,settle,Nat.not_lt_zero]
+      simp only [exec,Encoding.result,accept,mode,↓reduceIte,settle,Nat.not_lt_zero]
   · have no : ¬amount i ≤ s.current (slot x) := by rwa [same]
-    let fee := inquiry s paid (slot x) + 5
+    let fee := fmt.inquiry s paid (slot x) + 5
     simp only [moveOutcome,le,↓reduceIte,after] at relation
     refine ⟨{result := .failure .empty},st,s,⟨fee,fee⟩,relation,model,
       ⟨rfl,fun _ _ => rfl⟩,rfl,Nat.le_refl _,.inr ⟨.inl rfl,rfl,rfl⟩,?_⟩
     intro gas
-    rw [exec,result,ite_eq_right no]
+    rw [exec,Encoding.result,ite_eq_right no]
     rfl
+
+theorem fromMove (ok : d.Valid) (l : Layout d slot)
+    (h : (⟨name,.move x y⟩ : Entry) ∈ d.methods)
+    (run : ∀ (e : Storage.Env) (s : Storage.State),
+      s.current (slot x) < modulus → slot x ≠ slot y →
+      (amount i ≤ s.current (slot x) → s.current (slot y) + amount i < modulus) →
+      ∀ gas, Storage.run c i e gas s = result s e paid (slot x) (slot y) (amount i) gas) :
+    Handles d (direct d slot) c i ⟨name,.move x y⟩ :=
+  fromMoveWith Encoding.standard ok l h run
 
 theorem movePath (ok : d.Valid) (l : Layout d slot)
     (h : (⟨name,.move x y⟩ : Entry) ∈ d.methods) (path : Path c i {} paid ⟨pc,[sig i],[]⟩)
