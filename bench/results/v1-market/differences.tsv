@@ -1,0 +1,9 @@
+phase	method	case	profile	result	logs	children	gas
+decoder	receive	one-byte	market	revert	-	0	21231
+decoder	receive	one-byte	v1	ok	Transfer,TokenPurchase	2	43797
+decoder	receive	three-bytes	market	revert	-	0	21263
+decoder	receive	three-bytes	v1	ok	Transfer,TokenPurchase	2	43829
+decoder	receive	unknown	market	revert	-	0	21245
+decoder	receive	unknown	v1	ok	Transfer,TokenPurchase	2	43845
+decoder	balanceOf	missing-word	market	revert	-	0	21278
+decoder	balanceOf	missing-word	v1	1	-	0	24316
