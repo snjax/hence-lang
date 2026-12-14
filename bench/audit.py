@@ -51,7 +51,7 @@ def check_binary(name, report, init, runtime, folder):
     else:
         contract, method = name.capitalize(), name
         proof = (LEAN / "Certificates" / (contract + ".lean")).read_text()
-        prices = fields((LEAN / "Proof/Deployment.lean").read_text(),
+        prices = fields((LEAN / "Proof/DemoPrices.lean").read_text(),
                         rf"^theorem {name} : Price Examples\.{contract} {contract}\.init {contract}\.rt (\d+) (\d+) :=")
     for kind, code in (("init", init), ("rt", runtime)):
         literal = fields(proof, rf"^def {kind} : Bytes := (\[[0-9, ]+\])$")
