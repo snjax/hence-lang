@@ -6,24 +6,33 @@ def search(rows):
     if len(rows) != 4:
         return None
     choices = []
-    for k in range(1, 256):
-        slots = {((k*m.selector) & 48) // 16: m for m in rows}
+    mixes = [("shift", n, 3) for n in range(1, 27)]
+    mixes += [("multiplier", n, 5) for n in range(1, 256)]
+    for mode, k, gas in mixes:
+        def bucket(m):
+            mixed = m.selector >> k if mode == "shift" else k*m.selector
+            return (mixed & 48) // 16
+
+        slots = {bucket(m): m for m in rows}
         if len(slots) != 4:
             continue
-        if any(len(slots[n].fragment) + slots[n].plain > 5 for n in range(3)):
-            continue
-        last = slots[3]
-        size = 76 + 8 + len(last.fragment) + last.plain + 17
-        if size <= 255:
-            choices.append((size, -last.fee, k, [slots[n] for n in range(4)]))
+        for reverse in (False, True):
+            order = [slots[3-n if reverse else n] for n in range(4)]
+            if any(len(m.fragment) + m.plain > 5 for m in order[:3]):
+                continue
+            last = order[3]
+            size = 76 + 8 + len(last.fragment) + last.plain + 17
+            if size <= 255:
+                choices.append((size, gas, -last.fee, k, reverse, mode, order))
     return min(choices) if choices else None
 
 
 def layout(choice):
-    size, _, k, slots = choice
+    size, gas, _, k, reverse, mode, slots = choice
     tail = size-17
     rt = bytearray.fromhex("6044361034176004356024355f3560e01c8060")
-    rt.extend([k, 2, 0x60, 48, 0x16, 0x60, 28, 1, 0x56])
+    rt.extend([k, 0x1c if mode == "shift" else 2, 0x60, 48, 0x16, 0x60,
+               76 if reverse else 28, 3 if reverse else 1, 0x56])
     refusal = []
     for n, m in enumerate(slots):
         m.offset = 28 + 16*n
@@ -35,13 +44,15 @@ def layout(choice):
             rt.append(0x5f)
         if n < 3:
             rt.extend([0x60, tail, 0x56])
-        m.success = 67 + 10 + m.fee + 2*m.plain + 11*(n < 3) + 38
+        m.success = 62 + gas + 10 + m.fee + 2*m.plain + 11*(n < 3) + 38
         refusal.append(m.success - 7)
         m.failure = 0 if m.plain else refusal[-1]
     assert len(rt) == tail
     rt.extend([0x5b, 0x90, 0x92, 0x17, 0x17, 0x60, tail+13, 0x57,
                0x5f, 0x52, 0x59, 0x5f, 0xf3, 0x5b, 0x5f, 0x5f, 0xfd])
-    return bytes(rt), {"multiplier":k, "mask":48, "refusal":refusal}
+    if reverse:
+        refusal.reverse()
+    return bytes(rt), {mode:k, "mask":48, "refusal":refusal}
 
 
 
@@ -84,9 +95,9 @@ def finish(pc):
 STACK = "read 4 i.data,y i,x i,env i"
 
 
-def body(m, j, k, tail):
+def body(m, j, k, tail, reverse, fee):
     pc = m.offset
-    tag = pc-28
+    tag = 76-pc if reverse else pc-28
     start, end = pc+8, pc+8+len(m.fragment)
     mismatch = f"row{j}.id ^^^ read 4 i.data"
     suffix = mismatch + ",env i"
@@ -100,7 +111,7 @@ def body(m, j, k, tail):
   rfl
 
 theorem body{j} (i : Input) (h : tag {k} (read 4 i.data) = {tag}) :
-    Runs rt i ⟨{pc},[{STACK}],[]⟩ 67 (invoice rows refusal refusal i) := by
+    Runs rt i ⟨{pc},[{STACK}],[]⟩ {fee} (invoice rows refusal refusal i) := by
   {tick(pc+1, STACK, 1)}
   refine Runs.next (push{j} i [{STACK}]) (by simp) ?_
   {tick(pc+7, mismatch+",y i,x i,env i")}
@@ -124,13 +135,18 @@ theorem body{j} (i : Input) (h : tag {k} (read 4 i.data) = {tag}) :
 """
 
 
-def dispatch(rows, route, tail):
-    k = route['multiplier']
+def dispatch(rows, route, tail, reverse):
+    shift = 'shift' in route
+    n = route['shift' if shift else 'multiplier']
+    k = f"(.shr {n})" if shift else f"(.mul {n})"
+    mix = f"read 4 i.data >>> {n}" if shift else f"({n} * read 4 i.data)%modulus"
+    dest = f"76+modulus-tag {k}" if reverse else f"28+tag {k}"
+    fee = 65 if shift else 67
     cases, functions = [], []
-    for j, m in sorted(enumerate(rows), key=lambda item: item[1].offset):
+    for j, m in sorted(enumerate(rows), key=lambda item: item[1].offset, reverse=reverse):
         cases.append(f"""  · rw [h]
     refine Runs.next (g := 8) (t := ⟨{m.offset},[{STACK}],[]⟩) rfl (by simp) (body{j} i h)""")
-        functions.append(body(m,j,k,tail))
+        functions.append(body(m,j,k,tail,reverse,fee))
     return f"""def refusal := cost {k} {' '.join(map(str,route['refusal']))}
 
 theorem complete : ∀ other ∈ rows, slot {k} rows (tag {k} other.id) = some other := by
@@ -156,12 +172,12 @@ theorem current (i : Input) : Runs rt i {{}} 0 (invoice rows refusal refusal i) 
   {tick(17,"read 32 i.data >>> 224,y i,x i,env i")}
   rw [selector]
   {tick(18, 'read 4 i.data,'+STACK)}
-  {tick(20, f'{k},read 4 i.data,'+STACK)}
-  {tick(21, f'({k} * read 4 i.data)%modulus,'+STACK,5)}
-  {tick(23, f'48,({k} * read 4 i.data)%modulus,'+STACK)}
+  {tick(20, f'{n},read 4 i.data,'+STACK)}
+  {tick(21, mix+','+STACK,3 if shift else 5)}
+  {tick(23, f'48,{mix},'+STACK)}
   {tick(24, f'tag {k} (read 4 i.data),'+STACK)}
-  {tick(26, f'28,tag {k} (read 4 i.data),'+STACK)}
-  {tick(27, f'(28+tag {k} (read 4 i.data))%modulus,'+STACK)}
+  {tick(26, f'{76 if reverse else 28},tag {k} (read 4 i.data),'+STACK)}
+  {tick(27, f'({dest} (read 4 i.data))%modulus,'+STACK)}
   rcases slots {k} (read 4 i.data) with h|h|h|h
 {chr(10).join(cases)}
 """

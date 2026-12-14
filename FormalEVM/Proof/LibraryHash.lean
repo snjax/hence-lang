@@ -17,24 +17,33 @@ theorem InRange.checkedSubInputs {x y l h r s a b : Nat} {e f : DSL.Expr}
   · simp [Correct,DSL.Expr.output,DSL.Expr.eval,u.meaning,v.meaning,ok,flag,Nat.lt_of_not_ge ok]
 
 namespace LibraryABI
-def tag (k id : Nat) := 48 &&& (k*id % modulus)
+inductive Index where
+  | mul (n : Nat)
+  | shr (n : Nat)
 
-theorem slots (k id : Nat) :
+def Index.mix (index : Index) (id : Nat) : Nat :=
+  match index with
+  | .mul n => n*id % modulus
+  | .shr n => id >>> n
+
+def tag (k : Index) (id : Nat) := 48 &&& k.mix id
+
+theorem slots (k : Index) (id : Nat) :
     tag k id = 0 ∨ tag k id = 16 ∨ tag k id = 32 ∨ tag k id = 48 := by
   unfold tag
-  have le : 48 &&& (k*id % modulus) ≤ 48 := Nat.and_le_left
-  have eq : (48 &&& (k*id % modulus)) % 16 = 0 := by
+  have le : 48 &&& (k.mix id) ≤ 48 := Nat.and_le_left
+  have eq : (48 &&& (k.mix id)) % 16 = 0 := by
     rw [show 16 = 2^4 from rfl,Nat.and_mod_two_pow,show 48 % 2^4 = 0 from rfl,Nat.zero_and]
   omega
 
-def cost (k a b c d : Nat) (i : Input) :=
+def cost (k : Index) (a b c d : Nat) (i : Input) :=
   match tag k (read 4 i.data) with
   | 0 => a
   | 16 => b
   | 32 => c
   | _ => d
 
-def slot (k : Nat) (rs : List Row) (t : Nat) : Option Row :=
+def slot (k : Index) (rs : List Row) (t : Nat) : Option Row :=
   rs.find? (fun r => tag k r.id == t)
 
 def env (i : Input) := i.value ||| flag (i.data.length < 68)
@@ -43,7 +52,7 @@ def rejectFlag (i : Input) (id bad : Nat) := (env i ||| bad) ||| (id ^^^ read 4 
 
 /-- Only a full selector match may return. The hash is allowed to collide
     with an arbitrary number of selectors outside the declared interface. -/
-theorem fused {k : Nat} {rs : List Row} {r : Row} {i : Input} {p : Input → Nat}
+theorem fused {k : Index} {rs : List Row} {r : Row} {i : Input} {p : Input → Nat}
     {bad v : Nat}
     (complete : ∀ other ∈ rs, slot k rs (tag k other.id) = some other)
     (selected : slot k rs (tag k (read 4 i.data)) = some r)

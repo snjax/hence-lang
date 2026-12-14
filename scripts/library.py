@@ -213,7 +213,7 @@ def render(name, source, rows, rt, init, reject, meter):
   rfl
 """)
     if "routing" in meter:
-        runtime = library_hash.dispatch(rows, meter["routing"], len(rt)-17)
+        runtime = library_hash.dispatch(rows, meter["routing"], len(rt)-17, rt[26] == 3)
         refusal = "refusal refusal"
     else:
         runtime = dispatch(rows, reject, meter['unknown'])
@@ -302,8 +302,13 @@ def obligation(source, files):
         route = meter["routing"]
         if nat(route["mask"]) != 48 or len(route["refusal"]) != 4:
             raise ValueError("Unknown routing policy")
-        args = [route["multiplier"], *route["refusal"]]
-        cost = "(Proof.LibraryABI.cost " + " ".join(str(nat(n)) for n in args) + ")"
+        if set(route) == {"shift","mask","refusal"}:
+            index = f"(.shr {nat(route['shift'])})"
+        elif set(route) == {"multiplier","mask","refusal"}:
+            index = f"(.mul {nat(route['multiplier'])})"
+        else:
+            raise ValueError("Unknown selector index")
+        cost = f"(Proof.LibraryABI.cost {index} " + " ".join(str(nat(n)) for n in route['refusal']) + ")"
         policy = cost + " " + cost
     else:
         policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
