@@ -45,6 +45,7 @@ def metrics(name, row):
 
 def measurements():
     arithmetic, formulas, pools = load("arithmetic"), load("formula"), load("variants")
+    pools["liquidity"] = load("liquidity.gas")
     original = load("token.original")
     assert set(arithmetic) == set(OPERATIONS) and set(formulas) == set(FORMULAS) and set(pools) == set(STATEFUL)
     check_report(original)
@@ -68,7 +69,7 @@ def tables(data, artifacts=None):
     assert data["sources"] == sources(), "benchmark source changed"
     reports, original = data["reports"], data["experiment"]
     assert set(reports) == set(PROFILES)
-    for pool in ("v1", "stable"):
+    for pool in ("v1", "stable", "liquidity"):
         assert reports[pool]["token_sha256"] == reports["token"]["results"][0]["runtime_sha256"]
     check_bytes(original, ROOT / "experiment/token/creation.hex", ROOT / "experiment/dispatch/erc20.runtime.hex")
     versions = [["tool", "version", "binary_sha256"]]
@@ -85,7 +86,7 @@ def tables(data, artifacts=None):
         images.append([name, rows[0]["creation_sha256"], rows[0]["runtime_sha256"]])
         actual = dict(metrics(name, rows[0]))
         others = {label: dict(metrics(name, r)) for r in rows[1:] for label in r["settings"]}
-        if name not in BINARY:
+        if name not in BINARY and name != "liquidity":
             assert rows[1]["settings"] == ["experimental"]
         previous = others.pop("experimental", None)
         legacy = dict(metrics(name, original)) if name == "token" else None
