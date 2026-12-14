@@ -27,10 +27,10 @@ def Chain.check (c : Bytes) (reject : Nat) : Chain → Nat → Bool
 successful execution needs the continuation. A fault must match the DSL. -/
 def Chain.eval (result : Option Nat) : Chain → List Nat → Nat → Prop
   | .go n dest ops tail, xs, budget =>
-    xs.length = n ∧ n ≤ 18 ∧ 25 ≤ budget ∧
+    xs.length = n ∧ n ≤ 21 ∧ 25 ≤ budget ∧
     (Ops.run ops xs = none → result = none) ∧
     ∀ ys, Ops.run ops xs = some ys → Words ys →
-      ∃ zs, ys = dest::zs ∧ zs.length ≤ 18 ∧ tail.eval result zs budget
+      ∃ zs, ys = dest::zs ∧ zs.length ≤ 21 ∧ tail.eval result zs budget
   | .call k back tail, xs, budget =>
     let args := xs.take k.arity
     let ctx := xs.drop (k.arity+1)
@@ -39,7 +39,7 @@ def Chain.eval (result : Option Nat) : Chain → List Nat → Nat → Prop
     (k.apply args = none → result = none) ∧
     ∀ v, k.apply args = some v → v < modulus → tail.eval result (v::ctx) budget
   | .exit n ops, xs, budget =>
-    xs.length = n ∧ n ≤ 18 ∧ 25 ≤ budget ∧ Ops.run ops xs = (do let y ← result; return [y])
+    xs.length = n ∧ n ≤ 21 ∧ 25 ≤ budget ∧ Ops.run ops xs = (do let y ← result; return [y])
 
 variable {c : Bytes} {i : Input} {m : Bytes} {s xs : List Nat}
     {pc dest reject budget ret : Nat} {result : Option Nat} {tr : Chain}

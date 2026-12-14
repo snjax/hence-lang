@@ -115,7 +115,7 @@ theorem Runs.thenRun {out : Option (List Nat)} {stop paid endPC : Nat}
 
 set_option maxHeartbeats 700000 in
 theorem Op.path (op : Op) (valid : reject ∈ jumpdests c)
-    (wide : tail.length + 24 ≤ 1024) (room : xs.length ≤ 18) (w : Words xs)
+    (wide : tail.length + 24 ≤ 1024) (room : xs.length ≤ 21) (w : Words xs)
     (check : op.check c reject pc xs.length = true) :
     Runs c i m tail reject pc xs (op.next reject pc) (op.fee reject) (op.exec xs) := by
   cases op with
@@ -195,7 +195,7 @@ namespace Ops
 
 def check (c : Bytes) (reject : Nat) : Nat → Nat → List Op → Bool
   | _, _, [] => true
-  | pc,n,op::ops => decide (n ≤ 18) && op.check c reject pc n &&
+  | pc,n,op::ops => decide (n ≤ 21) && op.check c reject pc n &&
       check c reject (op.next reject pc) (op.depth n) ops
 
 def stop (reject : Nat) : Nat → List Op → Nat

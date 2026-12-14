@@ -41,7 +41,7 @@ theorem next_add (reject base : Nat) (op : Op) :
 
 def scan (reject depth : Nat) (c : Bytes) : List Op → Bool
   | [] => true
-  | op::ops => decide (depth ≤ 18) && op.check c reject 0 depth &&
+  | op::ops => decide (depth ≤ 21) && op.check c reject 0 depth &&
       scan reject (op.depth depth) (c.drop (op.next reject 0)) ops
 
 def check (c : Bytes) (reject pc depth : Nat) (ops : List Op) :=
