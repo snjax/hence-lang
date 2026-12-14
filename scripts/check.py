@@ -738,6 +738,7 @@ def checks(args):
             run(sys.executable, "bench/quota.py", "--offline")
             run(sys.executable, "bench/flash_compare.py", "--offline")
             run(sys.executable, "bench/token_proxy_compare.py", "--offline")
+            run(sys.executable, "bench/auto_affine.py", "--offline")
             mutation(tmp)
             if bundle:
                 market = WORK / "Market"
@@ -769,6 +770,10 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_auto.py", "--full")
                 run(sys.executable, "-B", "scripts/test_auto_routing.py")
                 run(sys.executable, "-B", "scripts/test_auto_denials.py")
+                run(sys.executable, "-B", "scripts/test_affine_ranges.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_curves.py", "--linked", "--history")
+                run(sys.executable, "-B", "scripts/test_auto_local.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_library_forward.py", "--linear")
 
 
 if __name__ == "__main__":
