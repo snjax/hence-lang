@@ -18,6 +18,10 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.checkedHistory", "Token.mismatch_collision",
     "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
     "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",
+    "V1.certified", "V1.Creation.bootstrap", "V1.Job.allGas", "V1.Job.sufficient",
+    "V1.Order.live", "V1.Order.Paid.children", "V1.Job.afterCalls",
+    "Upgrade.Creation.deployment", "Upgrade.History.installed", "Upgrade.Installed.step",
+    "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
     "V1.unambiguous", "V1.deployment", "V1.representation",
     "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
     "V1.Quote.buy_iff", "V1.Site.executed", "V1.Custody.call",
@@ -61,6 +65,10 @@ def audit(tmp):
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
         pool = literal(ROOT / f"backend/v1.{kind}.hex")
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
+        stable = literal(ROOT / f"backend/stable.{kind}.hex")
+        lines.append(f"example : Stable.{name} = {stable} := by decide +kernel")
+    v1 = literal(ROOT / "backend/v1.runtime.hex")
+    lines.append(f"example : V1.Implements {v1} := V1.certified")
     runtime = literal(ROOT / "backend/token.runtime.hex")
     lines.append(f"example : Token.Implements {runtime} := Token.certified")
     for name in ROOTS:
@@ -146,6 +154,8 @@ def main():
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/v1.py")
+    run(sys.executable, "backend/stable.py")
+    run(sys.executable, "FormalEVM/Upgrade/build.py", "--check")
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")

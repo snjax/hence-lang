@@ -38,6 +38,11 @@ import FormalEVM.World.Execution
 import FormalEVM.Token.History
 import FormalEVM.Token.Scope
 import FormalEVM.World.ExecutionStorage
+import FormalEVM.V1.Certified
+import FormalEVM.Token.MoveBound
+import FormalEVM.Upgrade.History
+import FormalEVM.Stable.Arithmetic
+import FormalEVM.Stable.Code
 import FormalEVM.V1.Code
 import FormalEVM.V1.Guard
 import FormalEVM.V1.Model
