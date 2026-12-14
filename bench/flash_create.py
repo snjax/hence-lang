@@ -71,9 +71,9 @@ def main():
     parser.add_argument("--bundle", type=Path, help="require exact output from scripts/land_flash.py")
     parser.add_argument("--boundaries", action="store_true", help="also run eight boundary scenarios")
     args = parser.parse_args()
-    case = profile.allowance.inputs(args.scenario)
+    case, source = profile.request(args.scenario)
     package = profile.Profile()
-    files = profile.artifacts(package, case)
+    files = profile.artifacts(package, case, source)
     if args.bundle:
         profile.verify_outputs(args.bundle, files)
     toolchain.activate()

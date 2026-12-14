@@ -1,0 +1,29 @@
+open World World.Execution
+
+/-- Even a nested, later rolled-back call cannot observe the lender's
+    intermediate state. Only an authorized repayment may pass the lock. -/
+structure CallbackFrame (j : State) (f : Frame) (r : Outcome) : Prop where
+  lender : LenderGuard j f r
+  reads : f.codeAt = @POOL@ → phaseWord j f ≠ 0 →
+    (f.readOnly = true ∨ Decodes .fees (Pure.input f) ∨
+      Decodes .loan (Pure.input f) ∨ phaseWord j f ≠ f.sender.val) →
+    r.pending = j ∧ r.exit.success = false ∧ Calls.data r.exit = [] ∧ r.observed = []
+
+/-- The lender property has no borrower-code assumption. With the deployed
+    client, each successful onFlash must also have the lender's authority. -/
+structure WindowSpec (runtime client : EVM.Bytes) : Prop where
+  site : World.Examples.Flash.sites.filter (fun i => i.policy != .closed) =
+    [World.Examples.Flash.onFlash]
+  blocked : ∀ {j : State} {calls rs last}, j.ledger.code @POOL@ = runtime →
+    series calls j = some (rs,last) → WatchedSeries CallbackFrame calls j rs last
+  authorized : ∀ {j : State} {calls rs last}, j.ledger.code @POOL@ = runtime →
+    j.ledger.code @CLIENT@ = client → series calls j = some (rs,last) →
+    WatchedSeries (GuardedAt @CLIENT@) calls j rs last
+
+theorem guarded : WindowSpec Flash.code Client.code := by
+  refine ⟨World.Examples.Flash.declared.2.1,?_,fun pool client ran => guardedSeries pool client ran⟩
+  intro j calls rs last pool ran
+  apply watchSeries (images := j.ledger.code) _ rfl ran
+  intro s f r same executed
+  have gate := lenderGuard (by rw [same,pool]) executed
+  exact ⟨gate,fun target locked denied => (gate.hidden target locked denied).failed⟩
