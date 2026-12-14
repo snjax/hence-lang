@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Remote.Sequence.Read
 import FormalEVM.IR.Auto.Remote.Sequence.Move
+import FormalEVM.IR.Auto.Remote.Sequence.Reason
 import FormalEVM.IR.Auto.Remote.Trace
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
@@ -24,7 +25,7 @@ inductive Trace where
   | mul (tail : Trace)
   | shl (tail : Trace)
   | move (mode : AbiCall.Ack) (d ret : Nat) (tail : Trace)
-  | done | revert
+  | done | revert | reason
   deriving Repr
 
 def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
@@ -43,6 +44,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .shl tail, pc => Region.sees c pc [.op 27] && tail.check c labels (pc+1)
   | .move mode d ret tail, pc => Token.check mode c labels pc d ret && tail.check c labels ret
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
+  | .reason, pc => Region.sees c pc [.op 253]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
 
 variable {σ : Type}
@@ -102,6 +104,8 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     Arithmetic.eval binOp x y xs (prog = .fail) (fun ys => tail.eval data i e time logs Q ys t ws prog)
   | .done, xs, t, _, .done res =>
     if xs.length ≤ 1022 then t.logs = logs ∧ Q res t [] else False
+  | .reason, off::len::_, _, ws, .reason msg =>
+    off + len ≤ 32*ws.length ∧ EVM.slice (payload ws) off len = reasonData msg
   | .revert, xs, _, _, prog => xs.length ≤ 1022 ∧ prog = .fail
   | _, _, _, _, _ => False
 
@@ -239,6 +243,12 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
       rw [←img] at ok
       exact Through.done ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room
         (fun _ _ _ hd eq => Handles.returned hd eq proof.1 proof.2)
+  | reason =>
+    rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
+    cases prog <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    exact explain (by rw [img];exact ok) proof.1 proof.2
   | revert =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
