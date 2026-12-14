@@ -1,0 +1,11 @@
+abi	mode	selected	bytes	matched_count	matched_sum	mean	matched_max	unknown_max	empty
+Exchange	linear	0	388	34	13464	396.00	759	777	777
+Exchange	low	0	531	34	2692	79.18	129	159	59
+Exchange	high	0	543	34	2538	74.65	129	159	115
+Exchange	mod30	0	524	34	2826	83.12	131	161	61
+Exchange	mod31	1	563	34	2496	73.41	109	139	117
+ThreePool	linear	0	426	38	16720	440.00	847	847	847
+ThreePool	low	1	595	38	2834	74.58	129	140	96
+ThreePool	high	0	595	38	2856	75.16	129	140	74
+ThreePool	mod30	0	603	38	2888	76.00	109	120	76
+ThreePool	mod31	0	587	38	3020	79.47	153	164	98
