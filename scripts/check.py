@@ -37,7 +37,10 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.virtual", "ThreePool.virtualPaths", "IR.Auto.FrameProof.Remote.Sequence.Handles.events",
-    "IR.Auto.FrameProof.Remote.askStep", "IR.Auto.FrameProof.arithmeticDiv", "IR.Auto.FrameProof.arithmeticSub",
+    "IR.Auto.Offset.calculation_eq", "IR.Auto.Offset.routine_eq", "IR.Auto.Offset.readCall_eq",
+    "IR.Auto.Offset.tokenCall_eq", "IR.Auto.FrameProof.Remote.viaWord",
+    "IR.Auto.FrameProof.Remote.Sequence.viaWord", "IR.Auto.FrameProof.Remote.indexCases",
+    "IR.Auto.FrameProof.Remote.deniedIndex", "IR.Auto.FrameProof.Remote.askStep", "IR.Auto.FrameProof.arithmeticDiv", "IR.Auto.FrameProof.arithmeticSub",
     "ThreePool.sequences", "IR.Auto.FrameProof.Remote.Sequence.Handles.result",
     "IR.Auto.FrameProof.Remote.Sequence.Handles.rollback", "IR.Auto.FrameProof.Remote.Sequence.Handles.missing",
     "IR.Auto.FrameProof.Remote.Through.path", "IR.Auto.FrameProof.Arithmetic.paths",
@@ -744,6 +747,7 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/engine_suite.py")
                 run(sys.executable, "-B", "scripts/test_auto.py", "--full")
                 run(sys.executable, "-B", "scripts/test_auto_routing.py")
+                run(sys.executable, "-B", "scripts/test_auto_denials.py")
 
 
 if __name__ == "__main__":
