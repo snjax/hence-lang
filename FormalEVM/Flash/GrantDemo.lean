@@ -7,24 +7,27 @@ open DSL.Examples.Token (bal unlimited)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 650000
 
+variable [ClientSite] [g : Funder]
+
 def script := [poolTx,clientTx,ask 31,ask 10,ask 19,ask 1]
 
 structure Accounts (z : System) (pool cash left paid : Nat) : Prop where
   lender : z.token (bal 256) = pool
-  client : z.token (bal 20) = cash
+  client : z.token (bal borrowerId) = cash
   allowance : z.token Client.permit = left
   fees : View.fees z.lender = paid
 
 structure Final (j : State) : Prop where
   lender : readToken j (.balance 256) = 102
-  client : readToken j (.balance 20) = 3
-  allowance : readToken j (.allowance 20 256) = 0
+  client : readToken j (.balance borrowerId) = 3
+  allowance : readToken j (.allowance borrowerId 256) = 0
   fees : Client.funds j = 2
   idle : j.ledger.state.transient 256 0 = 0
 
 private theorem initialBook : Accounts prepared 100 5 31 0 :=
   ⟨balances.1,balances.2.1,balances.2.2.1,balances.2.2.2⟩
 
+omit [Funder] in
 private theorem update {z t : System} {n pool cash left paid : Nat}
     (h : Accounts z pool cash left paid) (step : Totals z t n 1) (finite : left ≠ unlimited) :
     Accounts t (pool+1) (cash-1) (left-(n+1)) (paid+1) := by
@@ -40,6 +43,7 @@ private theorem finalBook {j : State} {z : System} (h : Linked keys j z)
     Eq.trans (h.asset.rep _ h.keys.move.source) a.client,
     Eq.trans (h.asset.rep _ h.keys.allowance) a.allowance,h.rep.trans a.fees,h.idle⟩
 
+omit [ClientSite] [Funder] in
 private theorem cons {i : Invocation} {rest : List Invocation} {j l : State} {a : Outcome}
     {rs : List Outcome} (first : run (i.enter j) i.frame = some a)
     (tail : series rest a.pending = some (rs,l)) :
@@ -60,24 +64,29 @@ structure Scenario (r : Grant.Installed) (p c a b d e : Outcome) (z t : System) 
   finalState : Final e.pending
   linked : Linked keys e.pending t
 
-theorem scenario : ∃ r p c a b d e z t, Scenario r p c a b d e z t := by
-  obtain ⟨r,p,c,init⟩ := setup
-  obtain ⟨a,first,pre⟩ := refuse (n := 31) init.linked (by unfold Wire;decide +kernel)
+theorem scenarioFrom {r : Grant.Installed} (cert : Grant.Certificate lender asset payer r) :
+    ∃ p c a b d e z t, Scenario r p c a b d e z t := by
+  obtain ⟨p,c,init⟩ := setupFrom cert
+  obtain ⟨a,first,pre⟩ := refuse (n := 31) init.linked (wire (by decide))
     (by rw [initialBook.allowance];decide)
-  obtain ⟨b,z,second⟩ := play (n := 10) pre (by unfold Wire;decide +kernel)
+  obtain ⟨b,z,second⟩ := play (n := 10) pre (wire (by decide))
     ⟨by decide,by rw [initialBook.lender];decide,by rw [initialBook.client];decide,
       by rw [initialBook.allowance];decide⟩ (by rw [initialBook.fees];decide)
   have one : Accounts z 101 4 20 1 := update initialBook second.delta (by decide)
-  obtain ⟨d,t,third⟩ := play (n := 19) second.post (by unfold Wire;decide +kernel)
+  obtain ⟨d,t,third⟩ := play (n := 19) second.post (wire (by decide))
     ⟨by decide,by rw [one.lender];decide,by rw [one.client];decide,
       by rw [one.allowance];decide⟩ (by rw [one.fees];decide)
   have two : Accounts t 102 3 0 2 := update one third.delta (by decide)
-  obtain ⟨e,fourth,post⟩ := refuse (n := 1) third.post (by unfold Wire;decide +kernel)
+  obtain ⟨e,fourth,post⟩ := refuse (n := 1) third.post (wire (by decide))
     (by rw [two.allowance];decide)
-  refine ⟨r,p,c,a,b,d,e,z,t,init,first,second,third,fourth,?_,
+  refine ⟨p,c,a,b,d,e,z,t,init,first,second,third,fourth,?_,
     (second.delta.trans third.delta).physical init.linked post,finalBook post two,post⟩
   exact cons init.pool.run (cons init.borrower.run (cons first.run
     (cons second.run (cons third.run (cons fourth.run rfl)))))
+
+theorem scenario : ∃ r p c a b d e z t, Scenario r p c a b d e z t := by
+  obtain ⟨r,cert⟩ := Grant.bootstrap funded payer g.cold
+  exact ⟨r,scenarioFrom cert⟩
 
 /-- Any later sequence targeting this same pair starts from the final
     physical state. A zero remaining allowance prevents future billing. -/
