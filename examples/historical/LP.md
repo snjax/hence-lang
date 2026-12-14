@@ -120,3 +120,22 @@ lake env lean --trust=0 --run tests/ExchangeActions.lean
 lake env leanchecker -v FormalEVM.DSL.Exchange.Full FormalEVM.DSL.Exchange.Extended \
   FormalEVM.DSL.Service.Isolation
 ```
+
+## Matching the ABI to calldata
+
+`IR.ServiceRoute.args_iff` equates the strict byte decoder with indexed
+EVM reads, the ABI length condition and the method's argument checks.
+`Exchange.Service.decodes` additionally checks zero value for the closed
+16-method table. `Exchange.Service.Full.preserves` transfers these named
+calls to the larger program. `Full.same` matches all 34 canonical signatures
+up to reordering. `Full.enter` and `Full.receive` reach the corresponding
+PCs in `Examples.ExchangeRouter`, which implements dispatch only. A matching
+selector with malformed arguments can still reach an arm. `Full.invalid`
+separates these inputs from misses, and the actual arm must reject them.
+
+```sh
+lake build FormalEVM.Exchange.Service
+lake env lean --trust=0 --run tests/ServiceRoute.lean
+lake env leanchecker -v FormalEVM.IR.ServiceWords FormalEVM.IR.ServiceSelector \
+  FormalEVM.IR.ServiceBucket FormalEVM.IR.ServiceRoute FormalEVM.Exchange.Service
+```
