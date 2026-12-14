@@ -72,6 +72,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryABI.Certified.installed", "Proof.LibraryABI.Runs.segment",
     "Proof.LibraryABI.fused", "Proof.LibraryABI.slots",
     "Proof.LibraryCall.checked", "Proof.LibraryCall.short", "Proof.LibraryClient.execute",
+    "Proof.LibraryClient.pair", "Proof.LibraryClient.Paired.agree",
     "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
     "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
     "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",
