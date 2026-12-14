@@ -21,7 +21,7 @@ theorem fundLive (profile : Profile k j f)
     (child : V1.Child s "transfer" [borrowerId,n] t)
     (room : j.depth + 1 ≤ 1024) (funded : 45000 ≤ f.gas) :
     ∃ p, Funded k s j f borrowerSite n p ∧ Request k s t j f n p ∧
-      p.journal.depth = j.depth ∧ f.gas ≤ p.env.gas + 42604 := by
+      p.journal.depth = j.depth ∧ f.gas ≤ p.env.gas + 42626 := by
   have pool : f.owner.val = 256 := congrArg Fin.val profile.lender
   have move := profile.keys.move
   have layout : Token.Move.Layout k 256 borrowerId :=
@@ -31,11 +31,11 @@ theorem fundLive (profile : Profile k j f)
   have lock := (enter installed ok).path (by change 335 ≤ f.gas; omega)
   have one := (firstExact (p := beginBody j f .loan) installed rfl amount).resolve_left (by
     rintro ⟨_,low|bad⟩
-    · change f.gas - 102 - 133 - 100 < 88 at low; omega
+    · change f.gas - 102 - 133 - 100 < 89 at low; omega
     · exact nz bad)
   have path₁ : Path (start j f) ((cash n).atCall (primed j f)) := lock.trans one.2
-  have primedGas : (primed j f).env.gas = f.gas - 423 := by
-    change f.gas - 102 - 133 - 100 - 88 = _
+  have primedGas : (primed j f).env.gas = f.gas - 424 := by
+    change f.gas - 102 - 133 - 100 - 89 = _
     omega
   obtain ⟨x,info,used⟩ := queryLive (c := cash n) (p := primed j f) installed
     (asset.move rfl rfl) rfl (wireCash _ _) rfl room (by omega)
@@ -45,19 +45,19 @@ theorem fundLive (profile : Profile k j f)
   have qFrame := primedFrame.after (cash n) x
   have path₂ := path₁.trans info.checked.2.2
   have qCode := info.checked.program installed
-  have qCPU : q.cpu = ⟨210,[],(cash n).output (s (bal 256))⟩ :=
+  have qCPU : q.cpu = ⟨211,[],(cash n).output (s (bal 256))⟩ :=
     returnedCPU rfl info.amount
   have two := (offerExact (n := n) (a := borrowerSite) qCode qCPU (qFrame.arg addr)
     (qFrame.arg amount) asset.bound).resolve_left (by
       rintro ⟨_,low|big⟩
-      · change q.env.gas < 126 at low; omega
+      · change q.env.gas < 147 at low; omega
       · exact Nat.not_lt_of_le limit big)
   have path₃ := path₂.trans two.2
   let c := send borrowerSite n (owed s n)
   let u := lending j f n x
-  have uFrame : FrameOf u f := qFrame.move 126
+  have uFrame : FrameOf u f := qFrame.move 147
   have depth : u.journal.depth = j.depth := rfl
-  have gas : u.env.gas = q.env.gas - 126 := rfl
+  have gas : u.env.gas = q.env.gas - 147 := rfl
   obtain ⟨y,events,sent,spent⟩ := sendLive (p := u) (due := owed s n) (a := borrowerSite)
     qCode info.asset (uFrame.address pool) uFrame.mutable word layout child
     (by omega) (by omega)
@@ -66,7 +66,7 @@ theorem fundLive (profile : Profile k j f)
   have outFrame := uFrame.after c y
   have path₄ : Path (start j f) out := path₃.trans sent.checked.2.2
   have outCode := sent.checked.program qCode
-  have outCPU : out.cpu = ⟨285,[],c.output 1⟩ :=
+  have outCPU : out.cpu = ⟨294,[],c.output 1⟩ :=
     returnedCPU (c := c) (p := u) (x := y) rfl (sent.checked.2.1.2.2 rfl)
   have path₅ := (expose (a := borrowerSite) (n := n) (due := owed s n) outCode outFrame.mutable outCPU
     (outFrame.arg addr) (outFrame.arg amount) sent.nonzero word).path (by change 180 ≤ out.env.gas; omega)

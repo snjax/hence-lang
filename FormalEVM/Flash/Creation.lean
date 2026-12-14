@@ -73,7 +73,7 @@ def model (asset : Request) : System := ⟨DSL.empty,deployed asset.creator.val�
 structure Ready (lender asset client : Request) : Prop where
   nz : asset.creator.val ≠ 0
   check : Token.separated (cells asset.creator.val) = true
-  pool : 157073 + accessFee lender.access ≤ lender.gas
+  pool : 151683 + accessFee lender.access ≤ lender.gas
   token : asset.assetPrice ≤ asset.gas
   borrower : 79641 + accessFee client.access ≤ client.gas
 

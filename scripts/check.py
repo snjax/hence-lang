@@ -100,6 +100,10 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.V1.total", "DSL.Examples.V1.deploy_iff", "DSL.Examples.V1.seed_iff", "DSL.Examples.V1.swap_iff",
     "DSL.Examples.V1.buy_iff", "DSL.Examples.V1.swap_success_iff", "DSL.Examples.V1.buy_success_iff", "World.Examples.Quota.migrate", "World.Examples.Quota.switchStorage",
     "Liquidity.HistoryWorld.preserves", "Liquidity.HistoryWorld.certifiedHistory", "Liquidity.HistoryWorld.surplus",
+    "Liquidity.Creation.rate", "Liquidity.Creation.live_iff", "Liquidity.Creation.growth",
+    "Liquidity.Creation.boundary", "Liquidity.Creation.donations", "Liquidity.Creation.attribution",
+    "DSL.Examples.Liquidity.Activity.report", "DSL.Examples.Liquidity.Activity.continuous_iff",
+    "DSL.Examples.Liquidity.Activity.attribution", "DSL.Examples.Liquidity.Activity.columns",
     "Liquidity.Creation.checkedLifetime", "Liquidity.Creation.preflight_sound",
     "Liquidity.Creation.independent", "Liquidity.Creation.explained",
     "Liquidity.certified", "Liquidity.Job.allGas", "Liquidity.Job.sufficient", "Liquidity.Job.afterCalls",
@@ -194,7 +198,7 @@ def audit(tmp):
     boot = literal(ROOT / "backend/flash.creation.hex")
     borrower_boot = literal(ROOT / "backend/flash_client.creation.hex")
     lines.append(f"example : Flash.Implements {boot} {lender} {borrower_boot} {client} := Flash.implements")
-    for ns, spec, file, fees in [("Flash", "Flash", "flash", "60952 157073"),
+    for ns, spec, file, fees in [("Flash", "Flash", "flash", "60562 151683"),
                                 ("Flash.Client", "FlashClient", "flash_client", "55186 79641")]:
         init = literal(ROOT / f"backend/{file}.creation.hex")
         rt = literal(ROOT / f"backend/{file}.runtime.hex")

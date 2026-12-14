@@ -1,0 +1,38 @@
+import "std/evm";
+import "std/uint";
+
+storage is record {
+  route : uint;
+  admin : address;
+  reporting : bool;
+  grants : map(address, uint);
+  spent : map(address, uint);
+}
+
+deploy() is {
+  storage.route := 1;
+  storage.admin := Evm.sender();
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+external function consume(const amount : uint) raises forwarded is {
+  const who : address := Evm.sender();
+  const spent : uint := storage.spent[who];
+  check(amount <= Uint.wrappingSub(storage.grants[who], spent));
+  storage.spent[who] := Uint.wrappingAdd(spent, amount);
+}
+
+external view function available(const who : address) : uint is
+  Uint.wrappingSub(storage.grants[who], storage.spent[who])
+
+external function rebase() raises forwarded is {
+  check(Evm.sender() = storage.admin and not storage.reporting);
+  storage.reporting := true;
+}
+
+external view function spentMilli(const who : address) : uint raises forwarded is {
+  check(storage.reporting);
+} with Uint.wrappingMul(storage.spent[who], 1000)

@@ -24,7 +24,7 @@ theorem revertOne {m : Bytes} (installed : image p = code)
 
 theorem firstExact (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
     (amount : arg (Pure.input p.env) 36 = n) :
-    (V1.Abort p ∧ (p.env.gas < 88 ∨ n = 0)) ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 88 p.journal)) := by
+    (V1.Abort p ∧ (p.env.gas < 89 ∨ n = 0)) ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 89 p.journal)) := by
   let q := next p 11 ⟨165,[],[]⟩ p.journal
   let r := next q 26 ⟨if n = 0 then 72 else 174,[n],[]⟩ q.journal
   have jump : Straight p 11 q := Straight.unchanged (by
@@ -42,25 +42,25 @@ theorem firstExact (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
   by_cases nz : n = 0
   · exact .inl ⟨((revertOne (p := r) (x := n) (m := []) installed (by
       simp [r,next,nz])).prev path),.inr nz⟩
-  let t := next r 49 (cash n).gasFrame p.journal
-  have packet : Straight r 49 t := Straight.unchanged (by
+  let t := next r 50 (cash n).gasFrame p.journal
+  have packet : Straight r 50 t := Straight.unchanged (by
     rw [show image r = code from installed,
       show r.cpu = ⟨174,[n],[]⟩ by simp [r,next,nz]]
     have h := Block.cash (Pure.input p.env) (context p.journal p.env)
       (project p.journal p.env.owner) n
-    rw [show EVM.read 4 (code.drop 178) = 0x70a08231 by decide +kernel] at h
+    rw [show EVM.read 4 (code.drop 179) = 0x70a08231 by decide +kernel] at h
     exact h)
   have gas := (cash n).gas t installed rfl
-  have all : Straight p 88 ((cash n).atCall (move p 88 p.journal)) := by
+  have all : Straight p 89 ((cash n).atCall (move p 89 p.journal)) := by
     simpa only [q,r,t,next,Outbound.atCall,move,Nat.sub_sub] using
       (((jump.trans positive).trans packet).trans gas)
-  by_cases low : p.env.gas < 88
+  by_cases low : p.env.gas < 89
   · exact .inl ⟨.exception (all.low low),.inl low⟩
   exact .inr ⟨nz,all.path (Nat.le_of_not_gt low)⟩
 
 theorem first (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
     (amount : arg (Pure.input p.env) 36 = n) :
-    V1.Abort p ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 88 p.journal)) := by
+    V1.Abort p ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 89 p.journal)) := by
   exact (firstExact installed cpu amount).imp_left And.left
 
 theorem dueFits (limit : b ≤ supply) (ok : n ≤ b) : b + fee n < EVM.modulus := by
@@ -68,21 +68,24 @@ theorem dueFits (limit : b ≤ supply) (ok : n ≤ b) : b + fee n < EVM.modulus 
   unfold supply at limit
   omega
 
-theorem offerExact (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).output b⟩)
+theorem offerExact (installed : image p = code) (cpu : p.cpu = ⟨211,[],(cash n).output b⟩)
     (addr : arg (Pure.input p.env) 4 = a.val) (amount : arg (Pure.input p.env) 36 = n)
     (limit : b ≤ supply) :
-    (V1.Abort p ∧ (p.env.gas < 126 ∨ n > b)) ∨ n ≤ b ∧
-      Path p ((send a n (b+fee n)).atCall (move p 126 p.journal)) := by
-  let q := next p 27 ⟨if n > b then 72 else 219,[],(cash n).output b⟩ p.journal
+    (V1.Abort p ∧ (p.env.gas < 147 ∨ n > b)) ∨ n ≤ b ∧
+      Path p ((send a n (b+fee n)).atCall (move p 147 p.journal)) := by
+  let q := next p 48 ⟨if n > b then 72 else 228,[],(cash n).output b⟩ p.journal
   have word : b < EVM.modulus := Nat.lt_of_le_of_lt limit (by decide)
-  have test : Straight p 27 q := Straight.unchanged (by
+  have test : Straight p 48 q := Straight.unchanged (by
     rw [cpu,installed]
     have h := Block.enough (Pure.input p.env) (context p.journal p.env)
       (project p.journal p.env.owner) b n word
     unfold arg at amount
     rw [amount] at h
-    exact h)
-  by_cases low : p.env.gas < 27
+    have route := Block.cashRoute (Pure.input p.env) (context p.journal p.env)
+      (project p.journal p.env.owner) b n
+    simp [EVM.words] at route
+    exact EVM.Storage.join route h)
+  by_cases low : p.env.gas < 48
   · exact .inl ⟨.exception (test.low low),.inl (by omega)⟩
   have path := test.path (Nat.le_of_not_gt low)
   by_cases big : n > b
@@ -93,39 +96,39 @@ theorem offerExact (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n
   let r := next q 97 c.gasFrame p.journal
   have packet : Straight q 97 r := Straight.unchanged (by
     rw [show image q = code from installed,
-      show q.cpu = ⟨219,[],(cash n).output b⟩ by simp [q,next,big]]
+      show q.cpu = ⟨228,[],(cash n).output b⟩ by simp [q,next,big]]
     have h := Block.offer (Pure.input p.env) (context p.journal p.env)
       (project p.journal p.env.owner) b n word
     unfold arg at addr amount
     have fw := feeWord (Nat.lt_of_le_of_lt ok word)
     have dw := dueFits limit ok
     unfold fee at fw dw
-    rw [addr,amount,show EVM.read 4 (code.drop 240) = 0xa9059cbb by decide +kernel,
+    rw [addr,amount,show EVM.read 4 (code.drop 249) = 0xa9059cbb by decide +kernel,
       Nat.mod_eq_of_lt fw,Nat.mod_eq_of_lt dw] at h
     exact h)
   have gas := c.gas r installed rfl
-  have all : Straight p 126 (c.atCall (move p 126 p.journal)) := by
+  have all : Straight p 147 (c.atCall (move p 147 p.journal)) := by
     simpa only [q,r,next,Outbound.atCall,move,Nat.sub_sub] using
       ((test.trans packet).trans gas)
-  by_cases low : p.env.gas < 126
+  by_cases low : p.env.gas < 147
   · exact .inl ⟨.exception (all.low low),.inl low⟩
   exact .inr ⟨ok,all.path (Nat.le_of_not_gt low)⟩
 
-theorem offer (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).output b⟩)
+theorem offer (installed : image p = code) (cpu : p.cpu = ⟨211,[],(cash n).output b⟩)
     (addr : arg (Pure.input p.env) 4 = a.val) (amount : arg (Pure.input p.env) 36 = n)
     (limit : b ≤ supply) :
     V1.Abort p ∨ n ≤ b ∧
-      Path p ((send a n (b+fee n)).atCall (move p 126 p.journal)) := by
+      Path p ((send a n (b+fee n)).atCall (move p 147 p.journal)) := by
   exact (offerExact (a := a) installed cpu addr amount limit).imp_left And.left
 
 variable {k : Token.Scope} {s : DSL.State} {j : State} {f : Frame}
 
 def primed (j : State) (f : Frame) : Process :=
-  move (beginBody j f .loan) 88 (writeTransient j f.owner 0 closed)
+  move (beginBody j f .loan) 89 (writeTransient j f.owner 0 closed)
 
 def lending (j : State) (f : Frame) (n : Nat) (x : Outcome) : Process :=
   let p := (cash n).after (primed j f) x
-  move p 126 p.journal
+  move p 147 p.journal
 
 def owed (s : DSL.State) (n : Nat) := s (bal 256) + fee n
 
@@ -208,14 +211,14 @@ theorem fund (installed : j.ledger.code f.codeAt = code)
   have qFrame := primedFrame.after (cash n) x
   have path₂ := path₁.trans info.checked.2.2
   have qCode := info.checked.program installed
-  have qCPU : q.cpu = ⟨210,[],(cash n).output (s (bal 256))⟩ :=
+  have qCPU : q.cpu = ⟨211,[],(cash n).output (s (bal 256))⟩ :=
     returnedCPU rfl info.amount
   rcases offer (n := n) (a := a) qCode qCPU (qFrame.arg addr) (qFrame.arg amount) asset.bound with stop|⟨limit,two⟩
   · exact .inl (stop.prev path₂)
   have path₃ := path₂.trans two
   let c := send a n (owed s n)
   let u := lending j f n x
-  have uFrame : FrameOf u f := qFrame.move 126
+  have uFrame : FrameOf u f := qFrame.move 147
   rcases disburse (p := u) (due := owed s n) qCode info.asset (uFrame.address pool)
       uFrame.mutable word layout with
     stop|⟨y,t,events,sent⟩
@@ -224,7 +227,7 @@ theorem fund (installed : j.ledger.code f.codeAt = code)
   have outFrame := uFrame.after c y
   have path₄ : Path (start j f) out := path₃.trans sent.checked.2.2
   have outCode := sent.checked.program qCode
-  have outCPU : out.cpu = ⟨285,[],c.output 1⟩ :=
+  have outCPU : out.cpu = ⟨294,[],c.output 1⟩ :=
     returnedCPU (c := c) (p := u) (x := y) rfl (sent.checked.2.1.2.2 rfl)
   rcases V1.aborted (expose (a := a) (n := n) (due := owed s n) outCode outFrame.mutable outCPU
       (outFrame.arg addr) (outFrame.arg amount)

@@ -20,10 +20,10 @@ def runtime():
         emit(f"32 0 {size} 28 0 {address} GAS {name}.call: CALL")
         emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
 
-    def balance(name):
+    def balance():
         emit("0x70a08231 0 STORE 256 32 STORE")
-        emit(f"32 0 36 28 30 GAS {name}.call: STATICCALL")
-        emit(f"ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI {name}.ok:")
+        emit("32 0 36 28 30 GAS balance.call: STATICCALL")
+        emit("ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI balance.ok:")
 
     # Phase word: zero for idle, 2^160 for all calls closed, any nonzero
     # address during onFlash. Each write also rejects static execution.
@@ -44,8 +44,11 @@ def runtime():
 
     # Memory[96] holds principal, [128] fee, [160] required final balance.
     emit("fund: DEST 36 LOAD DUP1 ISZERO @reject JUMPI")
-    emit("96 STORE")
-    balance("cash")
+    emit("96 STORE balance: DEST")
+    balance()
+    # The first query has touched exactly four words. The second has six.
+    # CALL / STATICCALL write only word 0, preserving the size distinction.
+    emit("128 MSIZE GT @solvent JUMPI")
     emit("0 MLOAD 36 LOAD GT @reject JUMPI")
     # amount <= cash <= token supply, so the required balance fits.
     emit("1000 36 LOAD DIV 1 ADD DUP1 128 STORE 0 MLOAD ADD 160 STORE")
@@ -57,13 +60,14 @@ def runtime():
     emit(f"{ON_FLASH} 0 STORE 36 LOAD 32 STORE 128 MLOAD 64 STORE")
     boolean("hook", 68, "4 LOAD")
     emit("1 160 SHL 0 close: TSTORE")
-    balance("received")
-    emit("160 MLOAD 0 MLOAD LT @short JUMPI")
+    emit("@balance JUMP")
+    emit("solvent: DEST 160 MLOAD 0 MLOAD LT @short JUMPI")
     emit("0 SLOAD DUP1 128 MLOAD ADD DUP1 SWAP2 GT @reject JUMPI")
     emit("0 SSTORE")
     emit(f"4 LOAD {SETTLED} 64 96 LOG2")
     emit("0 0 release: TSTORE 32 128 RETURN")
-    emit(f"short: DEST 0 MLOAD 32 STORE {UNDERPAID} 0 STORE 160 MLOAD 64 STORE 68 28 REVERT")
+    # Reuse the already present required balance in the error payload.
+    emit(f"short: DEST 0 MLOAD 128 STORE {UNDERPAID} 96 STORE 68 124 REVERT")
     OPS.setdefault("STATICCALL", 0xfa)
     return code.link(), code.labels
 

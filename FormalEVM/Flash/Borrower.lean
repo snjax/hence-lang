@@ -93,7 +93,7 @@ theorem invoke (sent : Funded k s j f a n p) (word : n < EVM.modulus)
   obtain ⟨slot,u,valid⟩ := frame ok
   let q := c.after op r
   have installed := installedAfter (p := op) ok (kept ok.1)
-  have cpu : q.cpu = ⟨342,[],c.output 1⟩ :=
+  have cpu : q.cpu = ⟨351,[],c.output 1⟩ :=
     returnedCPU (c := c) (p := op) (x := r) rfl (ok.2.2 rfl)
   have prefixPath := sent.path.trans path
   rcases V1.aborted (closeGate (a := a) (n := n) (due := owed s n)
@@ -112,7 +112,7 @@ structure Reconciled (k : Token.Scope) (s : DSL.State) (j : State) (f : Frame)
     q = (received n (owed s n)).after (recheck s a n p r) y
   path : Path (start j f) q
   installed : image q = code
-  cpu : q.cpu = ⟨382,[],(received n (owed s n)).output (u (bal 256))⟩
+  cpu : q.cpu = ⟨211,[],(received n (owed s n)).output (u (bal 256))⟩
   owner : q.env.owner = f.owner
   writable : q.env.readOnly = false
   borrower : arg (Pure.input q.env) 4 = a.val

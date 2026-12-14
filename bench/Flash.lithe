@@ -1,0 +1,88 @@
+import "std/uint";
+import "std/evm";
+import "std/address";
+
+interface Asset is {
+  view function balanceOf(owner : address) : uint;
+  function transferFrom(owner : address; to : address; value : uint) : bool;
+  function transfer(to : address; value : uint) : bool;
+}
+
+interface Borrower is {
+  function onFlash(principal : uint; fee : uint) : bool;
+}
+
+event Settled of record { indexed receiver : address; principal : uint; fee : uint; }
+error Underpaid of record { received : uint; required : uint; }
+
+storage is record { fees : uint; }
+transient storage guard is record { phase : uint; }
+deploy() is {}
+
+pure function token() : address is 0x000000000000000000000000000000000000001e
+pure function pool() : address is 0x0000000000000000000000000000000000000100
+pure function closed() : uint is 1 << 160
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+external view function feesPaid() : uint raises forwarded is {
+  check(transient.guard.phase = 0);
+} with storage.fees
+
+external function repay(const n : uint) : bool raises forwarded is {
+  const who : address := Evm.sender();
+  check(who <> Address.zero and transient.guard.phase = uint(uint160(who)));
+  transient.guard.phase := closed();
+  const asset : Asset := Asset(token());
+  defer asset.transferFrom(who, pool(), n) then {
+  | Ok(paid : bool) -> {
+      check(paid);
+      transient.guard.phase := uint(uint160(who));
+    }
+  | Error(_) -> { check(false); }
+  };
+} with true
+
+external function loan(const receiver : address; const principal : uint) : uint
+  raises forwarded | Underpaid is {
+  check(transient.guard.phase = 0);
+  transient.guard.phase := closed();
+  check(principal > 0);
+  const asset : Asset := Asset(token());
+  const client : Borrower := Borrower(receiver);
+  const fee : uint := Uint.wrappingAdd(1, principal / 1000);
+  case query asset.balanceOf(pool()) of {
+  | Ok(cash) -> {
+      check(principal <= cash);
+      const required : uint := Uint.wrappingAdd(cash, fee);
+      defer asset.transfer(receiver, principal) then {
+      | Ok(sent : bool) -> {
+          check(sent and receiver <> Address.zero);
+          transient.guard.phase := uint(uint160(receiver));
+          defer client.onFlash(principal, fee) then {
+          | Ok(accepted : bool) -> {
+              check(accepted);
+              transient.guard.phase := closed();
+              case query asset.balanceOf(pool()) of {
+              | Ok(received) -> {
+                  assert(received >= required, Underpaid { received = received; required = required; });
+                  const sum : uint := Uint.wrappingAdd(storage.fees, fee);
+                  check(sum >= fee);
+                  storage.fees := sum;
+                  emit Settled { receiver = receiver; principal = principal; fee = fee; };
+                  transient.guard.phase := 0;
+                }
+              | Error(_) -> { check(false); }
+              };
+            }
+          | Error(_) -> { check(false); }
+          };
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+} with fee

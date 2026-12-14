@@ -101,110 +101,88 @@ theorem collectAnswer (i : Input) (e : Storage.Env) (s : Storage.State) (size fa
   exact Storage.Path.refl _ _
 
 theorem sendStatus (i : Input) (e : Storage.Env) (s : Storage.State) (ok : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨270,[ok],m⟩ s 6
-      ⟨273,[32,flag (ok = 0)],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨271,[flag (ok = 0)],m⟩) (t := s)
+    Storage.Plain code i e ⟨279,[ok],m⟩ s 6
+      ⟨282,[32,flag (ok = 0)],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨280,[flag (ok = 0)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨273,[32,flag (ok = 0)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨282,[32,flag (ok = 0)],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem sendAnswer (i : Input) (e : Storage.Env) (s : Storage.State) (size failed : Nat) (m : Bytes) (allocated : 32 ≤ m.length) :
-    Storage.Plain code i e ⟨274,[size,32,failed],m⟩ s 33
-      ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 285 else 72,[],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨275,[flag (size < 32),failed],m⟩) (t := s)
+    Storage.Plain code i e ⟨283,[size,32,failed],m⟩ s 33
+      ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 294 else 72,[],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨284,[flag (size < 32),failed],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨276,[(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨285,[(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨277,[0,(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨286,[0,(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨278,[(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨287,[(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
     (Storage.step_next (loadPaid rfl (by omega) rfl)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨280,[1,(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨289,[1,(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨281,[(1 ^^^ (read 32 (m.drop 0))),(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨290,[(1 ^^^ (read 32 (m.drop 0))),(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨282,[((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨291,[((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨284,[72,((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨293,[72,((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 285 else 72,[],m⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 294 else 72,[],m⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem hookStatus (i : Input) (e : Storage.Env) (s : Storage.State) (ok : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨327,[ok],m⟩ s 6
-      ⟨330,[32,flag (ok = 0)],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨328,[flag (ok = 0)],m⟩) (t := s)
+    Storage.Plain code i e ⟨336,[ok],m⟩ s 6
+      ⟨339,[32,flag (ok = 0)],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨337,[flag (ok = 0)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨330,[32,flag (ok = 0)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨339,[32,flag (ok = 0)],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem hookAnswer (i : Input) (e : Storage.Env) (s : Storage.State) (size failed : Nat) (m : Bytes) (allocated : 32 ≤ m.length) :
-    Storage.Plain code i e ⟨331,[size,32,failed],m⟩ s 33
-      ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 342 else 72,[],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨332,[flag (size < 32),failed],m⟩) (t := s)
+    Storage.Plain code i e ⟨340,[size,32,failed],m⟩ s 33
+      ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 351 else 72,[],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨341,[flag (size < 32),failed],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨333,[(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨342,[(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨334,[0,(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨343,[0,(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨335,[(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨344,[(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
     (Storage.step_next (loadPaid rfl (by omega) rfl)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨337,[1,(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨346,[1,(read 32 (m.drop 0)),(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨338,[(1 ^^^ (read 32 (m.drop 0))),(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨347,[(1 ^^^ (read 32 (m.drop 0))),(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨339,[((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨348,[((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨341,[72,((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨350,[72,((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 342 else 72,[],m⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if ((1 ^^^ (read 32 (m.drop 0))) ||| (flag (size < 32) ||| failed)) = 0 then 351 else 72,[],m⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem cashStatus (i : Input) (e : Storage.Env) (s : Storage.State) (ok : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨201,[ok],m⟩ s 6
-      ⟨204,[32,flag (ok = 0)],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨202,[flag (ok = 0)],m⟩) (t := s)
+    Storage.Plain code i e ⟨202,[ok],m⟩ s 6
+      ⟨205,[32,flag (ok = 0)],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨203,[flag (ok = 0)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨204,[32,flag (ok = 0)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨205,[32,flag (ok = 0)],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem cashAnswer (i : Input) (e : Storage.Env) (s : Storage.State) (size failed : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨205,[size,32,failed],m⟩ s 19
-      ⟨if (flag (size < 32) ||| failed) = 0 then 210 else 72,[],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨206,[flag (size < 32),failed],m⟩) (t := s)
+    Storage.Plain code i e ⟨206,[size,32,failed],m⟩ s 19
+      ⟨if (flag (size < 32) ||| failed) = 0 then 211 else 72,[],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨207,[flag (size < 32),failed],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨207,[(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨208,[(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨209,[72,(flag (size < 32) ||| failed)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨210,[72,(flag (size < 32) ||| failed)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (flag (size < 32) ||| failed) = 0 then 210 else 72,[],m⟩) (t := s)
-    (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem receivedStatus (i : Input) (e : Storage.Env) (s : Storage.State) (ok : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨373,[ok],m⟩ s 6
-      ⟨376,[32,flag (ok = 0)],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨374,[flag (ok = 0)],m⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨376,[32,flag (ok = 0)],m⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem receivedAnswer (i : Input) (e : Storage.Env) (s : Storage.State) (size failed : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨377,[size,32,failed],m⟩ s 19
-      ⟨if (flag (size < 32) ||| failed) = 0 then 382 else 72,[],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨378,[flag (size < 32),failed],m⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨379,[(flag (size < 32) ||| failed)],m⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨381,[72,(flag (size < 32) ||| failed)],m⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (flag (size < 32) ||| failed) = 0 then 382 else 72,[],m⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (flag (size < 32) ||| failed) = 0 then 211 else 72,[],m⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
