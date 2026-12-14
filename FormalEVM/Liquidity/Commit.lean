@@ -46,7 +46,7 @@ theorem provideExec (installed : image p = code) (w : p.env.readOnly = false)
   have path := provide (Pure.input p.env) (context p.journal p.env)
     (project p.journal p.env.owner) w p.env.sender.isLt left right total units
   rw [←cpu] at path
-  exact release (extra := 0) (last := ⟨1209,[],provideMem (arg (Pure.input p.env) 4) a b⟩)
+  exact release (extra := 0) (last := ⟨1216,[],provideMem (arg (Pure.input p.env) 4) a b⟩)
     (output := []) installed w path rfl (by decide) (fun _ _ _ => .refl _ _) (fun _ => rfl) entry
 
 def removeReceipt (p : Process) (x y s a b lp : Nat) (entry : State) :=
@@ -65,7 +65,7 @@ theorem removeExec (installed : image p = code) (w : p.env.readOnly = false)
   have path := remove (Pure.input p.env) (context p.journal p.env)
     (project p.journal p.env.owner) w p.env.sender.isLt hx hy left right total units hs hlp
   rw [←cpu] at path
-  exact release (extra := 0) (last := ⟨1451,[],removeMem (arg (Pure.input p.env) 4) a b⟩)
+  exact release (extra := 0) (last := ⟨1401,[],removeMem (arg (Pure.input p.env) 4) a b⟩)
     (output := []) installed w path rfl (by decide) (fun _ _ _ => .refl _ _) (fun _ => rfl) entry
 
 end FormalEVM.Liquidity.Commit

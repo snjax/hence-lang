@@ -12,8 +12,8 @@ def provideTopic : Nat := keccak "Provided(address,uint256,uint256,uint256)".toU
 def removeTopic : Nat := keccak "Removed(address,uint256,uint256,uint256)".toUTF8.toList
 
 theorem seedBinding : read 32 (code.drop 900) = seedTopic := by decide +kernel
-theorem provideBinding : read 32 (code.drop 1170) = provideTopic := by decide +kernel
-theorem removeBinding : read 32 (code.drop 1412) = removeTopic := by decide +kernel
+theorem provideBinding : read 32 (code.drop 1177) = provideTopic := by decide +kernel
+theorem removeBinding : read 32 (code.drop 1362) = removeTopic := by decide +kernel
 attribute [local irreducible] seedTopic provideTopic removeTopic
 
 def provideLog (self caller t a b : Nat) : Storage.Log :=
@@ -41,28 +41,28 @@ theorem logSeed (w : e.static = false) (a b : Nat) :
   rfl
 
 theorem logProvide (w : e.static = false) (t a b : Nat) :
-    Storage.Plain code i e ⟨1168,[],provideMem t a b⟩ s (10 + 1893 + 4)
-      ⟨1208,[0,0],provideMem t a b⟩ (appendLog s (provideLog e.self e.caller t a b)) := by
+    Storage.Plain code i e ⟨1175,[],provideMem t a b⟩ s (10 + 1893 + 4)
+      ⟨1215,[0,0],provideMem t a b⟩ (appendLog s (provideLog e.self e.caller t a b)) := by
   let m := provideMem t a b
   have len : m.length = 128 := by simp [m,provideMem,removeMem]
   have topics := provideTopics i e s m
   rw [provideBinding] at topics
-  refine Storage.join (Storage.join topics (Storage.one (g := 1893) (b := ⟨1206,[],m⟩)
+  refine Storage.join (Storage.join topics (Storage.one (g := 1893) (b := ⟨1213,[],m⟩)
     (t := appendLog s (provideLog e.self e.caller t a b)) ?_ (by simp))) (provideUnlock i e _ m)
-  change Storage.extra 0xa2 e ⟨1205,[0,96,provideTopic,e.caller],m⟩ s = _
+  change Storage.extra 0xa2 e ⟨1212,[0,96,provideTopic,e.caller],m⟩ s = _
   simp only [Storage.extra,w,expand,Storage.extend,len]
   rfl
 
 theorem logRemove (w : e.static = false) (t a b : Nat) :
-    Storage.Plain code i e ⟨1410,[],removeMem t a b⟩ s (10 + 1893 + 4)
-      ⟨1450,[0,0],removeMem t a b⟩ (appendLog s (removeLog e.self e.caller t a b)) := by
+    Storage.Plain code i e ⟨1360,[],removeMem t a b⟩ s (10 + 1893 + 4)
+      ⟨1400,[0,0],removeMem t a b⟩ (appendLog s (removeLog e.self e.caller t a b)) := by
   let m := removeMem t a b
   have len : m.length = 96 := by simp [m,removeMem]
   have topics := removeTopics i e s m
   rw [removeBinding] at topics
-  refine Storage.join (Storage.join topics (Storage.one (g := 1893) (b := ⟨1448,[],m⟩)
+  refine Storage.join (Storage.join topics (Storage.one (g := 1893) (b := ⟨1398,[],m⟩)
     (t := appendLog s (removeLog e.self e.caller t a b)) ?_ (by simp))) (removeUnlock i e _ m)
-  change Storage.extra 0xa2 e ⟨1447,[0,96,removeTopic,e.caller],m⟩ s = _
+  change Storage.extra 0xa2 e ⟨1397,[0,96,removeTopic,e.caller],m⟩ s = _
   simp only [Storage.extra,w,expand,Storage.extend,len]
   rfl
 
