@@ -1,3 +1,6 @@
+import FormalEVM.DSL.ThreePool.Composition
+import FormalEVM.Registry.Certified
+import FormalEVM.ThreePool.Math.World
 import FormalEVM.DSL.CurveLP.Boot
 import FormalEVM.DSL.CurveLP.Ledger
 import FormalEVM.DSL.CurveLP.Views
