@@ -31,6 +31,28 @@ theorem arithmeticStep (op : DSL.Checked.Bin) (x y : Nat) (xs : List Nat)
     Arithmetic.eval op x y xs bad k ↔
     verifyBin x y xs.length (op.eval x y) bad (fun z => k (z::xs)) := Iff.rfl
 
+/-- Reduce the successor first, so shared tails are replayed only once
+    when the guard is determined by a specialized argument. -/
+theorem branchStep {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
+    {time : Nat} {held : Bool} {Q : Postcondition σ} {no yes : Trace} {d k x : Nat}
+    {ws xs : List Nat} {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)} :
+    Trace.eval data i e time held Q (.branch d no yes) (k::x::xs) t ws prog =
+      if k = d ∧ xs.length ≤ 1024 then
+        Trace.eval data i e time held Q (if x = 0 then no else yes) xs t ws prog
+      else False := by
+  by_cases h : x = 0 <;> simp [Trace.eval,h]
+
+/- For concrete memory indices, recursive expansion avoids computing the
+   length of successive sparse overlays under a conditional rewrite. -/
+theorem extend_nil_zero : Sparse.extend [] 0 = [0] := rfl
+theorem extend_nil_next (k : Nat) : Sparse.extend [] (k+1) = 0::Sparse.extend [] k := by
+  simp [Sparse.extend,List.replicate_succ]
+theorem extend_cons_zero (w : Nat) (ws : List Nat) : Sparse.extend (w::ws) 0 = w::ws := by
+  simp [Sparse.extend]
+theorem extend_cons_next (w k : Nat) (ws : List Nat) :
+    Sparse.extend (w::ws) (k+1) = w::Sparse.extend ws k := by
+  simp [Sparse.extend]
+
 macro "linearize_remote" p:ident "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 120000}) [admitted,
     fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
