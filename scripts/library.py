@@ -7,6 +7,7 @@ import re
 
 import formula
 import inline
+import library_fast
 import library_hash
 from library_path import fail, indent, success, tick
 import prove
@@ -189,7 +190,7 @@ def dispatch(rows, reject, unknown):
 """
 
 
-def render(name, source, rows, rt, init, reject, meter):
+def render(name, source, rows, rt, init, reject, meter, *, fast=False):
     declarations, entries, functions = [], [], []
     for j, m in enumerate(rows):
         declarations.append(f"""def row{j} : Row :=
@@ -215,12 +216,14 @@ def render(name, source, rows, rt, init, reject, meter):
   rfl
 """)
     if "routing" in meter:
-        runtime = library_hash.dispatch(rows, meter["routing"], len(rt)-17, rt[26] == 3)
+        emitter, suffix = (library_fast, 15) if fast else (library_hash, 17)
+        runtime = emitter.dispatch(rows, meter["routing"], len(rt)-suffix, rt[26] == 3)
         refusal = "refusal refusal"
     else:
         runtime = dispatch(rows, reject, meter['unknown'])
         refusal = f"(fun _ => {meter['invalid']}) (fun _ => {meter['unknown']})"
-    return f"""import FormalEVM.Proof.LibraryHash
+    module = "LibraryFast" if fast else "LibraryHash"
+    return f"""import FormalEVM.Proof.{module}
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
 import FormalEVM.Proof.Average
@@ -263,13 +266,14 @@ end FormalEVM.Certificates.{name}
 """
 
 
-def package(body, folder, *, compact=True):
+def package(body, folder, *, compact=True, fast=True):
     name = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", body, re.M)[1]
     source = formula.unit(body)
     rows = plan(name, source, folder, compact=compact)
     choice = library_hash.search(rows) if compact else None
+    fast = bool(choice and fast and library_fast.applies(choice))
     if choice:
-        rt, route = library_hash.layout(choice)
+        rt, route = (library_fast if fast else library_hash).layout(choice)
         init, reject = initcode(rt), None
         policy = {"routing":route}
     else:
@@ -280,7 +284,7 @@ def package(body, folder, *, compact=True):
              **policy, "methods":{
                  m.key:{"successFrame":m.success, "revertFrame":m.failure, "selector":m.selector,
                         "plain":m.plain, "inlineGas":m.fee, "inlinePeak":m.peak} for m in rows}}
-    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter),
+    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter,fast=fast),
             "creation.hex":init.hex()+"\n", "runtime.hex":rt.hex()+"\n",
             "meter.json":json.dumps(meter, sort_keys=True, indent=2)+"\n",
             **{f"inline-{m.key}.hex":m.fragment.hex()+"\n" for m in rows}}
@@ -357,8 +361,8 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
-def checked(source, folder, *, compact=True):
-    files = package(source, folder, compact=compact)
+def checked(source, folder, *, compact=True, fast=True):
+    files = package(source, folder, compact=compact, fast=fast)
     files["abi.json"] = verify.replay(files, folder, *obligation(source, files))
     meter = json.loads(files["meter.json"])
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
@@ -412,5 +416,7 @@ def controls(source, files, folder):
 
 if __name__ == "__main__":
     modules = ("FormalEVM.Proof.LibraryHash",)
-    formula.cli(__doc__, checked, *modules, controls=controls, standard=(lambda s, f: checked(s,f,compact=False), *modules))
+    formula.cli(__doc__, checked, "FormalEVM.Proof.LibraryFast", controls=controls,
+                standard=(lambda s, f: checked(s,f,compact=False), *modules),
+                shift=(lambda s, f: checked(s,f,fast=False), *modules))
 
