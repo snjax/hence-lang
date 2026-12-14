@@ -166,10 +166,14 @@ def hypotheses(image, facts, proofs):
         if name is None:
             proofs.append("  " + pred)
         else:
-            if "flag" in pred:
+            modular = "%" in pred.replace("%modulus", "")
+            if modular:
+                proofs.append(f"  try simp [flag, ne_eq, exactMod] at {name}")
+            elif "flag" in pred:
                 proofs.append(f"  simp [flag] at {name}")
             arithmetic_eq = ("flag" in pred and " = " in pred.replace(" = 0", "")
                              and any(c in pred for c in "+-*/"))
+            arithmetic_eq |= modular
             if pred.endswith(" = 0)) = 0") or arithmetic_eq:
                 # EQ can put either operand first. Keep both orientations of
                 # the test and preserve arithmetic information for omega
@@ -318,7 +322,14 @@ def execution(j, m, image, proofs, contract, error_tags, tactics):
     yield from segment(tree, facts, pc, stack, "s", "start")
 
 
-def starts_pair(code, pc):
+def opcodes(code, pc=0):
+    while pc < len(code):
+        op = code[pc]
+        yield op
+        pc += op-0x5e if 0x60 <= op <= 0x7f else 1
+
+
+def starts_pair(code, pc, *, modulo=False):
     """A candidate first flag followed by another comparison and OR.
 
     Skip PUSH payloads. This is a proof hint only. The Lean script checks all
@@ -327,14 +338,29 @@ def starts_pair(code, pc):
     if code[pc:pc+1] == b"\x15":
         return False
     second = False
-    while pc < len(code):
-        op = code[pc]
+    depth = 0
+    for op in opcodes(code, pc):
         if op in (0x00, 0x52, 0x55, 0x57):
             return False
         if op == 0x17:
-            return second
-        second |= op in (0x10, 0x11, 0x14, 0x15)
-        pc += (1 + op-0x5f) if 0x60 <= op <= 0x7f else 1
+            return second and (not modulo or depth == 1)
+        if modulo:
+            # A standalone MOD is a zero test only if it reaches the
+            # lower input of OR intact. An arithmetic use instead consumes
+            # the result before any subsequent condition.
+            if 0x5f <= op <= 0x8f:
+                depth += 1
+            elif 0x90 <= op <= 0x9f:
+                index = op - 0x8f
+                if depth in (0, index):
+                    depth = index - depth
+            elif op in (1, 2, 3, 4, 6, 0x10, 0x11, 0x14):
+                if depth < 2:
+                    return False
+                depth -= 1
+            elif op not in (0x35, 0x54, 0x15) or depth == 0:
+                return False
+        second |= op in (0x06, 0x10, 0x11, 0x14, 0x15)
     return False
 
 
@@ -409,6 +435,15 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  have {hyp} := {path}.store (by rfl) writable (by simp)"
             st = f"({st}.store e {slot} {value})"
             hints.stored[slot] = value
+            cost = None
+        elif op == 6:
+            # Recover MOD from the executed stack alone. The EVM zero case
+            # differs from Nat.mod and is outside the literal rewrite.
+            x, y = stack[:2]
+            if not y.isdigit() or int(y) == 0:
+                raise ValueError("MOD expects a positive literal divisor")
+            stack[:2] = [f"({x}%{y})"]
+            yield f"  have {hyp} := tickMod {path} (by rfl) (by decide) (by simp)"
             cost = None
         elif op in (1, 2, 3, 4, 0x10, 0x11, 0x14):
             x, y = stack[:2]
@@ -560,7 +595,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
         if (pending is None and failure is None and joined is None
-                and op in (0x10, 0x11, 0x14, 0x15) and starts_pair(code, pc)):
+                and op in (6, 0x10, 0x11, 0x14, 0x15) and starts_pair(code, pc, modulo=op == 6)):
             # If guard one fails we still execute guard two. Its intermediate
             # arithmetic may wrap, so replay raw words until OR forces REVERT.
             # Only use guard one's bound on the complementary path.

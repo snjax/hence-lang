@@ -13,6 +13,23 @@ theorem tick (p : Reached c i e s cap f t) (g next : Nat) (ys : List Nat)
     Reached c i e s (cap+(g+0)) ⟨next,ys,[]⟩ t :=
   p.fixed (Storage.Path.ofPure (.cons h limit (.refl _)))
 
+/-- Certify MOD once on an abstract stack to avoid reducing the open
+    remainder through subsequent conditionals during kernel conversion. -/
+theorem tickMod (p : Reached c i e s cap ⟨pc,x::k::xs,[]⟩ t)
+    (op : (c[pc]?.getD 0).toNat = 0x06) (nonzero : k ≠ 0) (room : xs.length ≤ 1023) :
+    Reached c i e s (cap+(5+0)) ⟨pc+1,(x%k)::xs,[]⟩ t := by
+  apply tick p
+  · unfold step
+    dsimp only
+    rw [op]
+    simp [nonzero]
+  · simp; omega
+
+theorem exactMod (x d : Nat) : x % d = 0 ↔ (x/d)*d = x := by
+  have h := Nat.mod_add_div x d
+  rw [Nat.mul_comm]
+  omega
+
 /-- Keep a coefficient abstract while executing the symbolic DSL. Reducing
     `Nat.mul` on a known right argument can otherwise unroll a large natural
     in the kernel. The equality exposes the exact same value after evaluation. -/

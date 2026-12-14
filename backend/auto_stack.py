@@ -15,15 +15,31 @@ from backend.generate import push
 BUDGET = 32768
 LIMIT = 5
 MAX_OUTPUTS = 8
-ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5)}
+ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5), "mod": (6, 5)}
 # Condition for throwing, with arguments in either stack order.
 FAIL = {"le": (b"\x11", b"\x10"), "ne": (b"\x14", b"\x14"),
         "lt": (b"\x10\x15", b"\x11\x15"), "eq": (b"\x14\x15", b"\x14\x15"),
-        "nonzero": (b"\x15",)}
+        "nonzero": (b"\x15",), "zero": (b"",)}
+
+
+def remainder(x, product):
+    """x - floor(x/d)*d. MOD with a zero divisor would return zero,
+    whereas Nat subtraction in the unfused expression can return x."""
+    if product[0] != "mul":
+        return None
+    _, a, b = product
+    for quotient, d in ((a, b), (b, a)):
+        if d[0] == "lit" and 0 < d[1] < 2**256 and quotient == ("div", x, d):
+            return "mod", x, d
+    return None
 
 
 def condition(x):
     """Unsigned and Nat positivity both reject exactly zero."""
+    if x[0] in ("eq", "ne"):
+        rem = remainder(x[1], x[2]) or remainder(x[2], x[1])
+        if rem:
+            return ("zero" if x[0] == "eq" else "nonzero"), rem
     if x[0] in ("lt", "ne") and x[1] == ("lit", 0):
         return "nonzero", x[2]
     if x[0] == "ne" and x[2] == ("lit", 0):
@@ -236,12 +252,13 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     def physical(term):
         # Layout expressions refer only to physical slots. Expose their
         # shared leaves to both load reuse and the old-value liveness check.
-        if not derived:
-            return term
-        if term[0] == "scalar":
-            return derived.get(term[1], term)
+        if derived and term[0] == "scalar":
+            term = derived.get(term[1], term)
         if len(term) == 3:
-            return term[0], physical(term[1]), physical(term[2])
+            a, b = physical(term[1]), physical(term[2])
+            if term[0] == "sub":
+                return remainder(a, b) or ("sub", a, b)
+            return term[0], a, b
         return term
 
     tests = tuple((condition(physical(x)), x in implicit) for x in checks + implicit)
