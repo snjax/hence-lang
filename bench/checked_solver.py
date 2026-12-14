@@ -9,7 +9,12 @@ RESULT = toolchain.ROOT / "bench/results/solvers.tsv"
 
 # A closed arithmetic orbit exercises the explicit cap. The other examples
 # cover one-step and multistep convergence, first and later arithmetic faults.
+TOLERANCE = {"Exact": 0, "Band": 513}
 CASES = {
+    "Exact": (255, lambda v: v//2, [(0,), (1,), (4,), (MAX,), (1 << 253,)]),
+    "Band": (4, lambda x, n: fit(n-x), [
+        (0, 513), (513, 513), (514, 514), (0, 514), (0, MAX), (MAX, MAX),
+        (MAX, 1), (514, 1024)]),
     "Cycle": (3, lambda x, n: fit(n-x), [
         (2, 10), (2, 5), (MAX, MAX), (MAX, 0), (0, 0)]),
     "Root": (64, lambda v, n: fit(v + n//v)//2, [
@@ -34,7 +39,7 @@ def result(name, arguments):
             w = update(v, *fixed)
         except ArithmeticError:
             return i, "fault", None
-        if abs(w-v) <= 1:
+        if abs(w-v) <= TOLERANCE.get(name, 1):
             return i, "close", w
         v = w
     return limit, "cap", v
