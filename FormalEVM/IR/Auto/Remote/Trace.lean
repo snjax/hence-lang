@@ -22,6 +22,9 @@ inductive Trace where
   | invoke (d ret : Nat) (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
+  -- Raw EVM arithmetic for offsets. Unlike .calc, neither operation can branch.
+  | mul (tail : Trace)
+  | shl (tail : Trace)
   | reply | done | revert
   deriving Repr
 
@@ -37,6 +40,8 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
       tail.check c labels (Arithmetic.nextPC pc reject binOp)
+  | .mul tail, pc => Region.sees c pc [.op 2] && tail.check c labels (pc+1)
+  | .shl tail, pc => Region.sees c pc [.op 27] && tail.check c labels (pc+1)
   | .reply, pc => Region.sees c pc [.op 243]
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -51,6 +56,13 @@ variable {σ : Type}
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     (held : Bool) (Q : Postcondition σ) :
     Trace → List Nat → Storage.State → List Nat → DSL.Fixed.Flow (Result σ) → Prop
+  | .mul tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time held Q ((x*y)%modulus::xs) t ws prog
+    else False
+  | .shl tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then
+      tail.eval data i e time held Q ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws prog
+    else False
   | .op inst tail, xs, t, ws, prog =>
     safeOp held inst ∧ inst.eval data i e time
       (fun ys u zs => tail.eval data i e time held Q ys u zs prog) xs t ws
@@ -108,6 +120,20 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
   subst c labels
   unfold Models at proof
   induction tr generalizing pc xs t ws prog with
+  | mul tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih proof ok.2).pureOp (g:=5) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1]
+  | shl tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih proof ok.2).pureOp (g:=3) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1]
   | op step tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
