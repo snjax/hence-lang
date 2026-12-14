@@ -378,9 +378,10 @@ def discharge(j, kind, indent, hints, slots):
         yield indent + "  first"
         yield indent + "  | apply namedEquations"
         yield indent + "  | omega"
-        yield indent + "  |"
-        for line in hints.polynomial(slots):
-            yield indent + "    " + line
+        if hints.quotients or hints.products:
+            yield indent + "  |"
+            for line in hints.polynomial(slots):
+                yield indent + "    " + line
         yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
         yield indent + "all_goals omega"
 
