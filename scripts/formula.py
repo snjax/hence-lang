@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import prove
+import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -87,16 +88,11 @@ end FormalEVM.Certificates.{name}
 #print axioms {root}
 #print axioms FormalEVM.Certificates.{name}.deployment
 """
-    certificate = folder / "Certificate.lean"
-    certificate.write_text(proof)
-    report = lean(certificate)
-    axioms = re.findall(rf"^'FormalEVM\.Certificates\.{name}\.(?:certified|deployment)' depends on axioms: \[([^\]]*)\]$", report, re.M)
-    allowed = {"propext", "Classical.choice", "Quot.sound"}
-    if len(axioms) != 2 or any(set(a.split(", ")) - allowed for a in axioms):
-        raise SystemExit("Failed axiom check\n" + report)
+    package = {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n"}
+    verify.check(body, package, folder)
     print(f"{name}.{key} {sig}  init {len(init)} B  runtime {len(runtime)} B  "
           f"deploy {price}  {values['MODE']}  {root}")
-    return {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n"}
+    return package
 
 
 def main():

@@ -14,6 +14,7 @@ import FormalEVM.V1.Scope
 import FormalEVM.V1.History
 import FormalEVM.Stable.History
 import FormalEVM.Token.VaultCalls
+import FormalEVM.Token.Profile
 import FormalEVM.DSL.Examples.EndpointChecks
 import FormalEVM.IR.Formula
 import FormalEVM.Proof.Range
