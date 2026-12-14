@@ -1,10 +1,11 @@
-import FormalEVM.DSL.PoolSource
+import FormalEVM.DSL.Standard
+import FormalEVM.DSL.Source.Methods
 
 /- Parse a lender, an ABI-only callback, and a particular certified client.
    The two contracts are built independently of the Lean declarations checked
    against them. The deployment plan belongs to the same byte string. -/
 namespace FormalEVM.DSL.FlashSource
-open PoolSource
+open Source
 
 structure Plan where
   creator : Nat
@@ -77,27 +78,27 @@ private def interaction (targets : Targets) (env : Bindings) (target method : St
     (ty : Ty) (ts : Tokens) : Except String (Interaction × List Window × Tokens) := do
   let some (api,dep) := targets.lookup target | throw ("not an endpoint " ++ target)
   let some sig := api.select? method ty | throw ("unknown method or result " ++ method)
-  let (args,rest) ← arguments (value env) ts
+  let (args,rest) ← arguments (value {} env) ts
   unless sig.inputs == args.map (·.kind.wire) do throw ("invalid arguments to " ++ method)
   let i : Interaction := ⟨(← resolve env target).expr,sig,args.map (·.expr),dep,.closed⟩
   if dep != .abi then return (i,[],rest)
   let "callback" :: "[" :: allowed :: "]" :: "during" :: phase ::
       "views" :: "blocked" :: rest := rest
     | throw "borrower calls require callback [method] during phase views blocked"
-  fresh [] allowed
-  fresh [] phase
+  fresh {} [] allowed
+  fresh {} [] phase
   return ({i with policy := .callback [allowed] phase},[⟨allowed,phase,true⟩],rest)
 
 private def body (targets : Targets) (arity : Nat) :
     Nat → Bindings → Nat → Tokens → Except String (Block × List Window)
   | 0, _, _, _ => .error "method exceeds 64 statements"
   | _+1, env, calls, "return" :: ts => do
-    let (v,"}" :: rest) ← value env ts | throw "expected } after return"
+    let (v,"}" :: rest) ← value {} env ts | throw "expected } after return"
     return (⟨[],some v,calls,rest⟩,[])
   | n+1, env, calls, ts => do
     let (rs,env,calls,windows,rest) ← match ts with
       | "let" :: x :: ":" :: "Nat" :: "=" :: "call" :: t :: "." :: fn :: more => do
-        fresh env x
+        fresh {} env x
         let (i,ws,rest) ← interaction targets env t fn .uint more
         let inner : Bindings := (x,⟨.nat,.response calls,false⟩) :: env
         pure ([Rule.mk [] (.call i)],inner,calls+1,ws,rest)
@@ -105,15 +106,15 @@ private def body (targets : Targets) (arity : Nat) :
         let (i,ws,rest) ← interaction targets env t fn .bool more
         pure ([⟨[],.call i⟩,⟨[],.require (.response calls) none⟩],env,calls+1,ws,rest)
       | "require" :: more => do
-        let (test,rest) ← condition env more
+        let (test,rest) ← condition {} env more
         let (reason,rest) ← match rest with
           | "else" :: name :: args => do
-            let (vs,rest) ← arguments (value env) args
+            let (vs,rest) ← arguments (value {} env) args
             pure (some (Notice.mk name (vs.map (·.kind.wire)) (vs.map (·.expr))),rest)
           | _ => pure (none,rest)
         pure ([⟨[],.require test reason⟩],env,calls,[],rest)
       | _ => do
-        let (rs,env,calls,rest) ← simple arity env calls ts
+        let (rs,env,calls,rest) ← simple {} arity env calls ts
         pure (rs,env,calls,[],rest)
     let (b,ws) ← body targets arity n env calls rest
     return ({b with rules := rs ++ b.rules}, windows ++ ws)
@@ -131,9 +132,9 @@ private def methods (base : Bindings) (targets : Targets) (hook : Option Interfa
     let (view,name :: ts) := (match ts with
       | "view" :: more => (true,more)
       | _ => (false,ts)) | throw "expected method name"
-    fresh base name
+    fresh {} base name
     let (ps,ts) ← arguments param ts
-    let env ← parameters base ps false
+    let env ← parameters {} base ps false
     let mut endpoints := targets
     for p in ps do
       if p.kind == .address then
@@ -141,7 +142,7 @@ private def methods (base : Bindings) (targets : Targets) (hook : Option Interfa
         endpoints := (p.name,abi,.abi) :: endpoints
     let (b,ws) ← match view,ts with
       | true,"=" :: more => do
-        let (v,rest) ← value env more
+        let (v,rest) ← value {} env more
         pure (Block.mk [] (some v) 0 rest,[])
       | false,"{" :: more => body endpoints ps.length 64 env 0 more
       | _,_ => throw "expected external method body"
@@ -170,10 +171,10 @@ def parse (raw links : List Nat) : Except String Project := do
       "asset" :: ":" :: "Asset" :: "}" :: ts := ts
     | throw "expected Flash, its token and borrower dependencies and links"
   let addr : Bindings := [("lender",⟨.address,.addr pool,false⟩)]
-  let (xs,as,env,ts) ← state 16 (("asset",⟨.asset,.addr asset,false⟩) :: addr) ts
+  let (xs,as,env,ts) ← state {} 16 (("asset",⟨.entity "Asset",.addr asset,false⟩) :: addr) ts
   let (es,"error" :: err :: "(" :: "Nat" :: "," :: "Nat" :: ")" :: ts) ← events 16 ts
     | throw "expected settlement error with two amounts"
-  let targets : Targets := [("asset",Examples.TokenABI,.certified "Token")]
+  let targets : Targets := [("asset",Standard.TokenABI,.certified "Token")]
   let (ms,windows,ts) ← methods env targets (some callback) 16 ts
   let lender : Contract :=
     { name := "Flash", scalars := xs, addresses := as, methods := ms,

@@ -1,0 +1,141 @@
+import FormalEVM.DSL.Source.Methods
+
+/- Link values are supplied separately from declarations. The contract chooses
+   which imported ABI and which level of evidence each endpoint requires.
+   The linker must justify any claim of certification. -/
+namespace FormalEVM.DSL.Source
+
+structure Imports where
+  interfaces : List (String × Interface) := []
+  links : List (String × Nat) := []
+  deriving Repr, DecidableEq
+
+def Imports.lookup (i : Imports) (name : String) : Except String Interface := do
+  let some api := i.interfaces.lookup name | throw ("unknown ABI " ++ name)
+  unless api.valid do throw ("invalid ABI " ++ name)
+  return api
+
+structure Declarations where
+  spec : Contract
+  types : Catalog := {}
+  env : Bindings := []
+  linked : Bool := false
+  constructorSeen : Bool := false
+
+private def endpoint (i : Imports) (types : Catalog) (name api : String)
+    (ts : Tokens) : Except String (Catalog × Tokens) := do
+  let imported ← i.lookup api
+  let (dep,ts) ← match ts with
+    | "assumed" :: label :: more => do
+      fresh {} [] label
+      pure (Dependency.assumed label,more)
+    | "certified" :: label :: more => do
+      fresh {} [] label
+      pure (Dependency.certified label,more)
+    | _ => pure (Dependency.abi,ts)
+  return ({types with endpoints := (name,imported,dep) :: types.endpoints}, ts)
+
+private def fields (types : Catalog) (env : Bindings) : Nat → Tokens →
+    Except String (List String × Tokens)
+  | 0,_ => .error "too many fields"
+  | _+1,"}" :: ts => .ok ([],ts)
+  | n+1,x :: ":" :: "Nat" :: ts => do
+    fresh types env x
+    let (xs,rest) ← fields types env n ts
+    return (x :: xs,rest)
+  | _,_ => .error "expected a field of type Nat or }"
+
+private def links (i : Imports) (types : Catalog) : Nat → Bindings → Tokens →
+    Except String (Bindings × Tokens)
+  | 0,env,"}" :: ts => .ok (env,ts)
+  | n+1,env,x :: ":" :: t :: ts => do
+    fresh types env x
+    let some a := i.links.lookup x | throw ("missing address for " ++ x)
+    unless a < 2^160 do throw ("address out of range for " ++ x)
+    let k ← kind types t
+    unless k.wire == .address do throw "links must have address or entity type"
+    links i types n ((x,⟨k,.addr a,false⟩) :: env) ts
+  | _,_,_ => .error "link declarations and supplied addresses must match exactly"
+
+private def errorTy : Tokens → Except String (Ty × Tokens)
+  | "address" :: ts => .ok (.address,ts)
+  | "Nat" :: ts => .ok (.uint,ts)
+  | "bool" :: ts => .ok (.bool,ts)
+  | _ => .error "expected error argument type"
+
+/-- A constant is computed in a pure context without call or state variables.
+    Reject undefined operations, even in unused constants. -/
+private def constant (d : Declarations) (name : String) (ts : Tokens) :
+    Except String (Bindings × Tokens) := do
+  fresh d.types d.env name
+  let (v,rest) ← value d.types d.env ts
+  let e ← v.nat
+  unless e.typeOf {contract := d.spec,mutability := .pure} == some .uint do
+    throw ("non-constant expression for " ++ name)
+  let some n := e.eval {} | throw ("undefined constant " ++ name)
+  return ((name,⟨.nat,.lit n,false⟩) :: d.env,rest)
+
+/-- Parse declarations in source order. An entity registers its own field
+    names and a relation specifies its two domains. Neither is inferred from
+    the first use. Omitted writes inherit the zero initial state. -/
+def declarations (i : Imports) : Nat → Declarations → Tokens →
+    Except String (Declarations × Tokens)
+  | 0,_,_ => .error "too many declarations"
+  | n+1,d,ts => do
+    let c := d.spec
+    let types := d.types
+    match ts with
+    | "state" :: _ =>
+      let (xs,as,env,ts) ← state types (n+1) d.env ts
+      let spec := {c with scalars := c.scalars ++ xs,addresses := c.addresses ++ as}
+      declarations i n {d with spec,env} ts
+    | "const" :: name :: "=" :: ts =>
+      let (env,rest) ← constant d name ts
+      declarations i n {d with env} rest
+    | "entity" :: name :: "(" :: "owner" :: ":" :: "address" :: ")" :: ts =>
+      fresh types d.env name
+      let (types,"{" :: ts) ← (match ts with
+        | "using" :: api :: more => endpoint i types name api more
+        | _ => pure (types,ts)) | throw "expected entity fields"
+      let (fs,rest) ← fields types d.env 65 ts
+      if fs.isEmpty then throw "entity must have at least one field"
+      let types := {types with entities := (name,fs) :: types.entities}
+      declarations i n {d with types,spec := {c with fields := c.fields ++ fs}} rest
+    | "endpoint" :: name :: "using" :: api :: ts =>
+      fresh types d.env name
+      let (types,rest) ← endpoint i types name api ts
+      let types := {types with entities := (name,[]) :: types.entities}
+      declarations i n {d with types} rest
+    | "links" :: ts =>
+      if d.linked then throw "duplicate links"
+      let (distinct,"{" :: ts) := (match ts with
+        | "distinct" :: more => (true,more)
+        | _ => (false,ts)) | throw "expected link declarations"
+      if distinct && !decide (i.links.map Prod.snd).Nodup then throw "link addresses must differ"
+      let (env,rest) ← links i types i.links.length d.env ts
+      declarations i n {d with env,linked := true} rest
+    | "relation" :: name :: "(" :: a :: "," :: b :: ")" :: ":" :: "Nat" :: ts =>
+      fresh types d.env name
+      unless [a,b].all (fun x => (types.entities.lookup x).any (!·.isEmpty)) do
+        throw "expected two declared entities as relation domains"
+      let types := {types with relations := (name,a,b) :: types.relations}
+      declarations i n {d with types,spec := {c with relations := c.relations ++ [name]}} ts
+    | "invariant" :: more =>
+      let (inv,rest) ← invariant types d.env more
+      declarations i n {d with spec := {c with invariants := c.invariants ++ [inv]}} rest
+    | "event" :: _ =>
+      let (es,rest) ← events (n+1) ts
+      declarations i n {d with spec := {c with events := c.events ++ es}} rest
+    | "error" :: name :: more =>
+      fresh {} [] name
+      let (args,rest) ← arguments errorTy more
+      declarations i n {d with spec := {c with errors := c.errors ++ [⟨name,args⟩]}} rest
+    | "constructor" :: "(" :: ")" :: "{" :: ts =>
+      if d.constructorSeen then throw "duplicate constructor"
+      let b ← block types d.env 0 64 d.env [] 0 ts
+      if b.result.isSome then throw "constructor cannot return a value"
+      let creation := if c.transient then guardCalls b.rules else b.rules
+      declarations i n {d with constructorSeen := true,spec := {c with creation}} b.rest
+    | _ => return (d,ts)
+
+end FormalEVM.DSL.Source

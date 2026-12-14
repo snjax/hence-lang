@@ -1,101 +1,20 @@
-import FormalEVM.DSL.PoolSource.Blocks
+import FormalEVM.DSL.Source.Methods
+import FormalEVM.DSL.Standard
 
 /- A closed parser for two- and three-asset pool contracts. No application macros or
    Lean commands are elaborated from the user's file. The deploy block is
    separately interpreted by PoolPlan, which proves the link addresses. -/
 namespace FormalEVM.DSL.PoolSource
 
-private def component : Tokens → Except String ((Ty × Bool) × Tokens)
-  | "indexed" :: "address" :: ts => .ok ((.address,true),ts)
-  | "address" :: ts => .ok ((.address,false),ts)
-  | "indexed" :: "Nat" :: ts => .ok ((.uint,true),ts)
-  | "Nat" :: ts => .ok ((.uint,false),ts)
-  | _ => .error "expected event argument type"
+open Source
 
-def events : Nat → Tokens → Except String (List Event × Tokens)
-  | 0, _ => .error "too many events"
-  | n+1, "event" :: name :: ts => do
-    fresh [] name
-    let (args,more) ← arguments component ts
-    let (es,rest) ← events n more
-    return (⟨name,args.map Prod.fst,args.map Prod.snd⟩ :: es,rest)
-  | _, ts => .ok ([],ts)
+def deployment (raw : List Nat) : List Nat := raw.takeWhile (· != 125) ++ [125]
 
-private def invariant (env : Bindings) : Tokens → Except String (Invariant × Tokens)
-  | "sum" :: "(" :: "Provider" :: "." :: "units" :: ")" :: "=" :: ts => do
-    let (rhs,rest) ← value env ts
-    return (.sum "units" (← rhs.nat),rest)
-  | ts => do
-    let (p,rest) ← condition env ts
-    return (.holds p,rest)
-
-private def invariants (env : Bindings) : Nat → Tokens → Except String (List Invariant × Tokens)
-  | 0, _ => .error "too many invariants"
-  | n+1, "invariant" :: ts => do
-    let (inv,more) ← invariant env ts
-    let (is,rest) ← invariants env n more
-    return (inv :: is,rest)
-  | _, ts => .ok ([],ts)
-
-def state : Nat → Bindings → Tokens → Except String (List String × List String × Bindings × Tokens)
-  | 0, _, _ => .error "too many state declarations"
-  | n+1, env, "state" :: name :: ts => do
-    fresh env name
-    if let ":" :: "address" :: more := ts then
-      let (xs,addrs,env,rest) ← state n ((name,⟨.address,.scalar name,true⟩) :: env) more
-      return (xs,name :: addrs,env,rest)
-    let more ← match ts with
-      | "," :: rest => pure ("state" :: rest)
-      | ":" :: "Nat" :: rest => pure rest
-      | _ => throw "expected state variable of type Nat"
-    let (xs,addrs,env,rest) ← state n ((name,⟨.nat,.scalar name,true⟩) :: env) more
-    return (name :: xs,addrs,env,rest)
-  | _, env, ts => .ok ([],[],env,ts)
-
-private def body (arity : Nat) (base env : Bindings) (defs : List Transition) (view : Bool)
-    (ts : Tokens) : Except String Block := do
-  match view,ts with
-  | true, "=" :: more =>
-    let (v,rest) ← value env more
-    return ⟨[],some v,0,rest⟩
-  | false, "{" :: more => block base arity 64 env defs 0 more
-  | false, "=" :: fn :: more =>
-    let i ← instantiate base env defs fn more
-    let b ← block base arity 64 i.bindings i.earlier 0 i.body
-    return {b with rest := i.rest}
-  | _,_ => throw "expected an external method body"
-
-private def method (base : Bindings) (defs : List Transition) (ts : Tokens) :
-    Except String (Method × Tokens) := do
-  let (view,name :: ts) := (match ts with
-    | "view" :: more => (true,more)
-    | _ => (false,ts))
-    | throw "expected an external method name"
-  fresh base name
-  let (ps,more) ← arguments parameter ts
-  let env ← parameters base ps false
-  let b ← body ps.length base env defs view more
-  let (ty,result) := match b.result with
-    | some v => (v.kind.wire,v.expr)
-    | none => (Ty.unit,Expr.lit 0)
-  let sig : Signature := ⟨name,ps.map (·.kind.wire),ty,if view then .view else .nonpayable⟩
-  return (⟨sig,guardCalls b.rules,result⟩,b.rest)
-
-def methods (base : Bindings) : Nat → List Transition → Tokens → Except String (List Method)
-  | 0, _, _ => .error "too many methods"
-  | _, _, ["}"] => .ok []
-  | n+1, defs, "transition" :: name :: ts => do
-    fresh base name
-    if defs.any (·.name == name) then throw "duplicate transition"
-    let (ps,"{" :: more) ← arguments parameter ts | throw "expected transition body"
-    let env ← parameters base ps true
-    let b ← block base ps.length 64 env defs 0 more
-    let tr : Transition := ⟨name,ps,more.take (more.length - b.rest.length)⟩
-    methods base n (tr :: defs) b.rest
-  | n+1, defs, "external" :: ts => do
-    let (m,rest) ← method base defs ts
-    return m :: (← methods base n defs rest)
-  | _, _, _ => .error "expected a transition, external method or end of contract"
+def tokens (raw : List Nat) : Except String Tokens := do
+  unless raw.length ≤ 6144 do throw "pool project exceeds 6144 bytes"
+  let prefixBytes := deployment raw
+  unless prefixBytes.length ≤ 1024 do throw "deploy block exceeds 1024 bytes"
+  tokenize (raw.drop prefixBytes.length)
 
 private def schema (addresses : List Nat) (ts : Tokens) :
     Except String (List String × Bindings × Tokens) := do
@@ -107,18 +26,18 @@ private def schema (addresses : List Nat) (ts : Tokens) :
       "assetA" :: ":" :: "Asset" :: "assetB" :: ":" :: "Asset" :: "}" ::
       "entity" :: "Provider" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
       "{" :: "units" :: ":" :: "Nat" :: "}" :: rest =>
-    return (["units"],[("pool",⟨.address,.addr pool,false⟩),("assetA",⟨.asset,.addr a,false⟩),
-            ("assetB",⟨.asset,.addr b,false⟩)],rest)
+    return (["units"],[("pool",⟨.address,.addr pool,false⟩),("assetA",⟨.entity "Asset",.addr a,false⟩),
+            ("assetB",⟨.entity "Asset",.addr b,false⟩)],rest)
   | [pool,a,b,c], "const" :: scale :: "=" :: more =>
     let (factor, "entity" :: "Coin" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
         "using" :: "TokenABI" :: "certified" :: "Token" :: "{" :: "reserve" :: ":" :: "Nat" ::
         "accrued" :: ":" :: "Nat" :: "}" :: "links" :: "distinct" :: "{" ::
         "pool" :: ":" :: "address" :: "coinA" :: ":" :: "Coin" :: "coinB" :: ":" :: "Coin" ::
-        "coinC" :: ":" :: "Coin" :: "}" :: rest) ← value [] more
+        "coinC" :: ":" :: "Coin" :: "}" :: rest) ← value {} [] more
       | throw "expected a Coin schema and three certified links"
-    let bindings : Bindings := [("pool",⟨.address,.addr pool,false⟩),("coinA",⟨.coin,.addr a,false⟩),
-      ("coinB",⟨.coin,.addr b,false⟩),("coinC",⟨.coin,.addr c,false⟩)]
-    fresh bindings scale
+    let bindings : Bindings := [("pool",⟨.address,.addr pool,false⟩),("coinA",⟨.entity "Coin",.addr a,false⟩),
+      ("coinB",⟨.entity "Coin",.addr b,false⟩),("coinC",⟨.entity "Coin",.addr c,false⟩)]
+    fresh {} bindings scale
     unless factor.kind == .nat do throw "expected Nat scale"
     return (["reserve","accrued"],(scale,factor) :: bindings,rest)
   | _,_ => throw "expected a certified token schema with matching link count"
@@ -128,7 +47,7 @@ private def schema (addresses : List Nat) (ts : Tokens) :
 def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option Nat) := do
   let "contract" :: name :: "{" :: "guard" :: "transient" :: ts ← tokens raw
     | throw "expected a pool contract with guard transient"
-  fresh [] name
+  fresh {} [] name
   let (rate,ts) ← match name,ts with
     | "V1","const" :: "netPermille" :: "=" :: rawRate :: rest
     | "Liquidity","const" :: "netPermille" :: "=" :: rawRate :: rest => do
@@ -142,10 +61,15 @@ def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option
   let base := match rate with
     | some n => ("netPermille",⟨.nat,.lit n,false⟩) :: base
     | none => base
-  let (xs,addrs,env,ts) ← state 16 base ts
-  let (is,ts) ← invariants env 16 ts
+  let types : Catalog := if addresses.length == 3 then
+    {entities := [("Asset",[]),("Provider",fields)],
+     endpoints := [("Asset",Standard.TokenABI,.certified "Token")]}
+  else
+    {entities := [("Coin",fields)],endpoints := [("Coin",Standard.TokenABI,.certified "Token")]}
+  let (xs,addrs,env,ts) ← state types 16 base ts
+  let (is,ts) ← invariants types env 16 ts
   let (es,ts) ← events 16 ts
-  let ms ← methods env 32 [] ts
+  let ms ← plainMethods types true env 32 ts
   let c : Contract :=
     {name,scalars := xs,addresses := addrs,fields,invariants := is,
      events := es,methods := ms,transient := true}
