@@ -7,8 +7,18 @@ namespace FormalEVM.DSL.Examples.V1
 def Valid (s : State) : Prop :=
   V1.invariant s ∧ (s = empty ∨ 0 < s (.scalar "shares"))
 
+/-- An overapproximation for induction. Changes are tied to both the accepted
+    plan (including child addresses and replies) and its exact state update. -/
+inductive Movement : State → Plan → State → Prop
+  | unchanged {s : State} {p : Plan} : Movement s p s
+  | seed {lp a b : Nat} : lp < 2^160 → lp ≠ 256 → a < 2^256 → b < 2^256 → 0 < a → 0 < b →
+      Movement empty (seedPlan lp a b) (seeded lp a b)
+  | trade {s : State} {sender dx dy result : Nat} (d : Direction) :
+      0 < s d.input → dy < s d.output → Fair (s d.input) (s d.output) dx dy →
+      Movement s (settledPlan d sender dx dy result) (d.update s dx dy)
+
 def Solved (s : State) (p : Plan) : Prop :=
-  ∃ after, Valid after ∧ ∀ next, p.realizes V1 s next ↔ next = after
+  ∃ after, Valid after ∧ Movement s p after ∧ ∀ next, p.realizes V1 s next ↔ next = after
 
 variable {s : State} {p : Plan} {sender n : Nat}
   {rs : List Reply} {static : Bool} {args : List Nat} {name : String}
@@ -16,7 +26,7 @@ variable {s : State} {p : Plan} {sender n : Nat}
 theorem Valid.initial : Valid empty := ⟨valid_empty,Or.inl rfl⟩
 
 theorem Solved.unchanged (pre : Valid s) (noWrites : p.updates = []) : Solved s p := by
-  refine ⟨s,pre,fun next => ?_⟩
+  refine ⟨s,pre,.unchanged,fun next => ?_⟩
   unfold Plan.realizes
   cases p.result <;> simp [noWrites,Equations.nil_iff,eq_comm]
   rintro rfl
@@ -24,10 +34,11 @@ theorem Solved.unchanged (pre : Valid s) (noWrites : p.updates = []) : Solved s 
 
 theorem Solved.settled {dx dy result : Nat} (d : Direction) (pre : Valid s)
     (hx : 0 < s d.input)
-    (fair : Fair (s d.input) (s d.output) dx dy) (fits : dy ≤ s d.output) :
+    (fair : Fair (s d.input) (s d.output) dx dy) (bound : dy < s d.output) :
     Solved s (settledPlan d sender dx dy result) := by
+  have fits := Nat.le_of_lt bound
   refine ⟨d.update s dx dy,⟨d.preserves pre.1 fair fits,Or.inr ?_⟩,
-    fun _ => settled_iff pre.1 fair fits⟩
+    .trade d hx bound fair, fun _ => settled_iff pre.1 fair fits⟩
   rcases pre.2 with rfl | active
   · simp [empty] at hx
   · cases d <;> simp [Direction.update,Direction.input,Direction.output,credit,replace,active]
@@ -56,7 +67,7 @@ theorem Solved.swap (d : Direction) (pre : Valid s) (user : sender < 2^160)
     · omega
   have settled := execute_in d user other wire limit positive hx hy fit enough
   cases Option.some.inj (settled.symm.trans exec)
-  exact Solved.settled d pre hx (input_fair hx _ dx) (Nat.le_of_lt (input_bound hx hy dx))
+  exact Solved.settled d pre hx (input_fair hx _ dx) (input_bound hx hy dx)
 
 theorem Solved.buy (d : Direction) (pre : Valid s) (user : sender < 2^160)
     (exec : d.buyMethod.execute {args,sender,read := s,static} rs = some p)
@@ -67,7 +78,7 @@ theorem Solved.buy (d : Direction) (pre : Valid s) (user : sender < 2^160)
   obtain ⟨wire,limit,hx,positive,hy,enough,other,rfl,rfl⟩ := buy_required d exec returned user
   have settled := execute_out d user other wire limit positive hx hy enough
   cases Option.some.inj (settled.symm.trans exec)
-  exact Solved.settled d pre hx (output_fair hy _) (Nat.le_of_lt hy)
+  exact Solved.settled d pre hx (output_fair hy _) hy
 
 private theorem pull_def (h) : TokenABI.select "transferFrom" .bool h = pull := rfl
 
@@ -87,7 +98,8 @@ theorem Solved.seed (pre : Valid s) (user : sender < 2^160)
   subst s
   have seededExec := execute_seed user other ha hb (Nat.pos_of_ne_zero pa) (Nat.pos_of_ne_zero pb)
   cases Option.some.inj (seededExec.symm.trans exec)
-  refine ⟨seeded sender a b,⟨seeded_valid _ _ _, Or.inr ?_⟩,fun next => ?_⟩
+  refine ⟨seeded sender a b,⟨seeded_valid _ _ _, Or.inr ?_⟩,
+    .seed user other ha hb (Nat.pos_of_ne_zero pa) (Nat.pos_of_ne_zero pb),fun next => ?_⟩
   · simpa [seeded,replace] using Nat.pos_of_ne_zero pa
   · constructor
     · intro realizes
@@ -123,7 +135,7 @@ theorem solve (pre : Valid s) (user : sender < 2^160)
     Solved s p := by
   cases result : p.result with
   | failure why =>
-    exact ⟨s,pre,fun _ => by simp [Plan.realizes,result,eq_comm]⟩
+    exact ⟨s,pre,.unchanged,fun _ => by simp [Plan.realizes,result,eq_comm]⟩
   | success n =>
     cases found : V1.method name with
     | none =>
@@ -165,10 +177,19 @@ theorem total (pre : Valid s) (user : sender < 2^160)
     rw [attempt] at exec
     contradiction
   | some plan =>
-    obtain ⟨after,post,exactPlan⟩ := solve pre user attempt
+    obtain ⟨after,post,_,exactPlan⟩ := solve pre user attempt
     refine ⟨after,post,fun out next => ?_⟩
     rw [Contract.admits_iff_attempt V1.checked wire pre.1]
     simp [attempt,exactPlan]
+
+theorem movement {out : Outcome} {next : State} (pre : Valid s)
+    (step : V1.admits name {args,sender,read := s,static} rs out next) :
+    ∃ plan, out = plan.toOutcome ∧ Movement s plan next := by
+  obtain ⟨plan,attempt,rfl,post⟩ :=
+    (Contract.admits_iff_attempt step.1 step.2.1 step.2.2.1).mp step
+  have user : sender < 2^160 := by simpa [Ty.fits] using step.2.1
+  obtain ⟨after,_,move,unique⟩ := solve pre user attempt
+  exact ⟨plan,rfl,by rw [(unique next).mp post]; exact move⟩
 
 inductive Reachable : State → Prop
   | create {creator : Nat} {out : Outcome} {s : State} :
