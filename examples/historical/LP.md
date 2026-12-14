@@ -133,9 +133,15 @@ PCs in `Examples.ExchangeRouter`, which implements dispatch only. A matching
 selector with malformed arguments can still reach an arm. `Full.invalid`
 separates these inputs from misses, and the actual arm must reject them.
 
+`IR.ServiceRoute.agrees` connects the outbound ABI encoder to the receiving
+program. It requires the typed endpoint to be registered by the recipient.
+`Exchange.Service.Full.peer` instantiates this with the three exchange-to-exchange
+calls. `Full.native` covers the separate empty-calldata path for ETH payments.
+
 ```sh
-lake build FormalEVM.Exchange.Service
+lake build FormalEVM.Exchange.Peer
 lake env lean --trust=0 --run tests/ServiceRoute.lean
 lake env leanchecker -v FormalEVM.IR.ServiceWords FormalEVM.IR.ServiceSelector \
-  FormalEVM.IR.ServiceBucket FormalEVM.IR.ServiceRoute FormalEVM.Exchange.Service
+  FormalEVM.IR.ServiceBucket FormalEVM.IR.ServiceRoute FormalEVM.Exchange.Service \
+  FormalEVM.IR.ServiceCall FormalEVM.Exchange.Peer
 ```
