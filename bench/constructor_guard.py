@@ -1,4 +1,5 @@
 """Check fixed-ABI builders on Cancun, including the exact price of every refusal."""
+import argparse
 import sys
 
 from run import MAX, chain, check_gas_schedule, toolchain, word
@@ -125,7 +126,39 @@ def check(rpc):
     print(f"Checked {count} constructor receipts including exact gas, deadlines and argument guards")
 
 
+def check_pool(rpc):
+    from backend import three_pool
+    rt = three_pool.runtime()[0]
+    init = three_pool.creation(rt)
+    # The deployed value of A initializes both sides of the ramp.
+    fields = [(slot, "arg", i) for i, slots in enumerate(
+        ((8,), (0,), (1,), (2,), (9,), (10, 11), (6,), (7,))) for slot in slots]
+    guard = (1, 2, 3)
+    deadline = (20, 5184000)
+    types = ["address"]*5 + ["uint"]*3
+    args = [0, 10, 20, 2**160-1, 0, MAX, 0, MAX]
+    suffix = b"".join(map(word, args))
+
+    def case(data, **kw):
+        return deploy(rpc, init, rt, types, fields, guard, deadline, data, **kw)
+
+    addr, gas = case(suffix)
+    for k in (3, 4, 5, *range(12, 20)):
+        assert int(rpc.call("eth_getStorageAt", addr, hex(k), "latest"), 16) == 0
+    case(suffix, short=True)
+    case(suffix, value=1)
+    case(suffix[:-1])
+    case(suffix+b"x")
+    for bad, positions in [(0, guard), (2**160, range(5))]:
+        for pos in positions:
+            case(suffix[:32*pos]+word(bad)+suffix[32*(pos+1):])
+    print(f"ThreePool checked 13 receipts, 21 slots, {gas} gas at the boundary values")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pool", action="store_true", help="include the ThreePool constructor")
+    args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Enable Python assertions")
     invalid_plans()
@@ -133,3 +166,5 @@ if __name__ == "__main__":
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         check(rpc)
+        if args.pool:
+            check_pool(rpc)

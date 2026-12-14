@@ -2,9 +2,9 @@
 import csv
 
 if __package__:
-    from . import bucket, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 def catalogue():
@@ -55,23 +55,10 @@ def call(name, site, *args):
 
 def creation(code):
     """Append eight ABI words to this init program before deploying."""
-    image = generate.Image()
-    emit = image.emit
-    generate.OPS.setdefault("CODESIZE", 0x38)
-    emit(f"256 {len(code)} @runtime ADD ADD CODESIZE XOR VALUE OR @invalid JUMPI")
-    emit(f"256 {len(code)} @runtime ADD 0 CODECOPY")
-    for i, slot in enumerate((8, 0, 1, 2, 9, 10, 6, 7)):
-        emit(f"{32*i} MLOAD")
-        if i < 5:
-            emit("DUP1 160 SHR @invalid JUMPI")
-        if 1 <= i <= 3:
-            emit("DUP1 ISZERO @invalid JUMPI")
-        if i == 5:
-            emit("DUP1 11 SSTORE")
-        emit(f"{slot} SSTORE")
-    emit(three_math.checked(f"{60*DAY} TIMESTAMP ADD! 20 SSTORE", "invalid"))
-    emit(f"{len(code)} DUP1 @runtime 0 CODECOPY 0 RETURN invalid: DEST 0 0 REVERT runtime:")
-    return image.link() + code
+    fields = [(8, "arg", 0), (0, "arg", 1), (1, "arg", 2), (2, "arg", 3),
+              (9, "arg", 4), (10, "arg", 5), (11, "arg", 5), (6, "arg", 6), (7, "arg", 7)]
+    return constructor.creation(code, ["address"]*5 + ["uint"]*3, fields,
+                                nonzero=(1, 2, 3), deadline=(20, 60*DAY))
 
 
 def generate_body(image, methods, events):
