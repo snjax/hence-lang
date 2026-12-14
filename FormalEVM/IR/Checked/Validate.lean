@@ -9,26 +9,28 @@ namespace FormalEVM.IR.Checked
 open DSL.Checked (Expr)
 open EVM
 
-def accepts (e : Expr) : List Step → List Expr → Bool
-  | [], s => decide (s = [e])
+def acceptsTo (e : Expr) (keep : List Expr) : List Step → List Expr → Bool
+  | [], s => decide (s = e::keep)
   | o :: rest, s => match o.symbol e s with
     | none => false
-    | some next => accepts e rest next
+    | some next => acceptsTo e keep rest next
+
+def accepts (e : Expr) := acceptsTo e []
 
 def inputs (arity : Nat) := (List.range arity).map Expr.arg
 
-theorem reflects {e : Expr} {a : List Nat} {plan : List Step} {s : List Expr}
-    (ok : accepts e plan s = true) (known : Known a s) :
-    Ops.run (plan.map Step.op) (vals a s) = (do let n ← e.eval a; return [n]) := by
+theorem reflectsTo {e : Expr} {keep : List Expr} {a : List Nat} {plan : List Step} {s : List Expr}
+    (ok : acceptsTo e keep plan s = true) (known : Known a s) :
+    Ops.run (plan.map Step.op) (vals a s) = (do let n ← e.eval a; return n :: vals a keep) := by
   induction plan generalizing s with
   | nil =>
-    simp [accepts] at ok
+    simp [acceptsTo] at ok
     subst s
     have h := known e (by simp)
-    change some [(e.eval a).getD 0] = _
+    change some ((e.eval a).getD 0 :: vals a keep) = _
     cases he : e.eval a <;> first | contradiction | rfl
   | cons o os ih =>
-    rw [accepts] at ok
+    rw [acceptsTo] at ok
     cases step : o.symbol e s with
     | none => simp [step] at ok
     | some t =>
@@ -38,6 +40,11 @@ theorem reflects {e : Expr} {a : List Nat} {plan : List Step} {s : List Expr}
       · rw [go]
         exact ih ok h
       · rw [stop,bad]; rfl
+
+theorem reflects {e : Expr} {a : List Nat} {plan : List Step} {s : List Expr}
+    (ok : accepts e plan s = true) (known : Known a s) :
+    Ops.run (plan.map Step.op) (vals a s) = (do let n ← e.eval a; return [n]) :=
+  reflectsTo (keep:=[]) ok known
 
 theorem initial (a : List Nat) : Known a (inputs a.length) ∧ vals a (inputs a.length) = a := by
   constructor

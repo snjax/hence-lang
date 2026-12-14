@@ -25,9 +25,22 @@ theorem branch (p : Reached c i e s cap ⟨pc,k::x::xs,[]⟩ t)
   rw [ite_eq_right h] at q
   exact .inr ⟨h,q⟩
 
-theorem answer (p : Reached c i e s cap ⟨pc,[x],[]⟩ t) (op : wordReturn c pc = true) :
-    Finished c i e s (cap+13) false (write 32 x) t :=
-  p.reply (fee := 6) (tail := []) op rfl rfl (by simp [put, slice]) .refl
+/-- Cached values below the return word need no POPs at a terminal. -/
+theorem answer (p : Reached c i e s cap ⟨pc,x::xs,[]⟩ t) (op : wordReturn c pc = true)
+    (room : xs.length ≤ 1022) : Finished c i e s (cap+13) false (write 32 x) t := by
+  simp only [wordReturn,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at op
+  obtain ⟨a,b,⟨d,v⟩,f,g,_⟩ := op
+  have h := tick p 2 (pc+1) (0::x::xs) (by simp only [step,a]) (by simp; omega)
+  have w : Storage.Plain c i e ⟨pc+1,0::x::xs,[]⟩ t 6 ⟨pc+2,xs,write 32 x⟩ t := by
+    exact Storage.one (Storage.mstore b rfl rfl (by simp [put,slice])) (by simp; omega)
+  have tail : Path c i ⟨pc+2,xs,write 32 x⟩ 5 ⟨pc+5,0::32::xs,write 32 x⟩ := by
+    refine Path.first (Proof.Steps.push1 d v) (by simp;omega) ?_
+    refine .cons (g := 2) ?_ (by simp;omega) (.refl _)
+    simp only [step,f]
+  refine ((h.fixed w).fixed (Storage.Path.ofPure tail)).halt (Storage.step_halt ?_) (by omega)
+  simp only [step,g]
+  change Action.halt (expand (write 32 x) 0 32) false (write 32 x) = _
+  simp [expand,memCost,words]
 
 theorem uintArg (i : Input) (n : Nat) : read 32 (i.data.drop n) < 2^256 :=
   read_lt 32 _

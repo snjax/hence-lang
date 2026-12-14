@@ -1,0 +1,3 @@
+contract Root {
+  external checked refine(v: Nat, n: Nat) = iterate(v, 64, (v + n / v) / 2)
+}

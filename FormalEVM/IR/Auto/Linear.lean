@@ -1,0 +1,103 @@
+import FormalEVM.IR.Auto.Steps
+
+namespace FormalEVM.IR.Auto
+open EVM Region StaticABI
+
+/-- Short tables share the handler certificate with the bucket dispatcher.
+    Selectors ending in zero always have an explicit length test. -/
+def gateOK (c : Bytes) (m : Bucket.Method) (n bad : Nat) :=
+  if m.tag % 256 = 0 then
+    Region.gate c m.pc n bad && decide ((c[m.pc+11]?.getD 0).toNat = 0x50)
+  else Bucket.gate c m.pc n bad
+
+def bodyPC (m : Bucket.Method) (n : Nat) :=
+  if m.tag % 256 = 0 then m.pc+12 else Bucket.body m.pc n
+
+structure Linear (α : Type) (d : DSL.Contract) (c : Bytes) where
+  rows : List α
+  entry : α → Bucket.Method
+  method : α → DSL.Method
+  fail : Nat
+  header : Region.header c = true
+  checked : Region.dispatch (fun k => (entry k).tag) (fun k => (entry k).pc) c fail 5 rows = true
+  bounded : rows.length ≤ 8
+  reject : Region.reject c fail = true
+  gates : ∀ k, gateOK c (entry k) (size (method k)) fail = true
+  unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
+  selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
+  valid : d.valid = true
+  methods : d.methods = rows.map method
+  names : ∀ k, d.method (method k).name = some (method k)
+  uints : ∀ k ty, ty ∈ (method k).inputs → ty = .uint
+
+private theorem guarded {c : Bytes} {i : Input} {n bad : Nat} {m : Bucket.Method}
+    (ok : gateOK c m n bad = true) (reject : Region.reject c bad = true)
+    (hit : sig i = m.tag) : ∃ g ≤ 29, Path c i ⟨m.pc,[sig i],[]⟩ g
+      ⟨if allowed n i then bodyPC m n else bad,if allowed n i then [] else
+        (if m.tag % 256 = 0 then [sig i] else []),[]⟩ := by
+  by_cases z : m.tag % 256 = 0
+  · simp only [gateOK,bodyPC,z,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at ok ⊢
+    have h := Region.guard (x := sig i) (i := i) ok.1 reject
+    by_cases a : allowed n i
+    · simp only [a,↓reduceIte] at h ⊢
+      refine ⟨29,by decide,h.trans (extra := 2) ?_⟩
+      refine .cons (g := 2) ?_ (by simp) (.refl _)
+      simp only [step,ok.2]
+    · exact ⟨27,by decide,by simpa [a] using h⟩
+  · simp only [gateOK,bodyPC,z,↓reduceIte,ite_self] at ok ⊢
+    exact ⟨_,by unfold Bucket.gateCost; split <;> decide,
+      Bucket.guarded ok reject (Compact.fullSelector (hit ▸ z))⟩
+
+private theorem fee {α : Type} (tag : α → Nat) (x : Nat) (ms : List α) :
+    charge tag x ms ≤ 22 * ms.length := by
+  induction ms with
+  | nil => simp [charge]
+  | cons m ms ih => rw [charge,List.length_cons]; split <;> omega
+
+theorem Linear.runtime {α d c l} (r : Linear α d c)
+    (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k)))) :
+    Runtime d l c := by
+  intro i e s env good
+  let tag := fun k => (r.entry k).tag
+  have bound : 11 + charge tag (sig i) r.rows ≤ 187 := by
+    have := fee tag (sig i) r.rows
+    have := r.bounded
+    omega
+  have p := Region.start (i := i) tag (fun k => (r.entry k).pc) r.rows r.header r.checked
+  cases chosen : lookup tag (sig i) r.rows with
+  | none =>
+    rw [chosen] at p
+    have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure p) bound
+    refine .inl ⟨?_,q.abort r.reject (by simp) (by decide)⟩
+    intro m mem h
+    rw [r.methods] at mem
+    obtain ⟨k,hk,rfl⟩ := List.mem_map.mp mem
+    have eq : sig i = tag k := h.1.trans (r.selectors k)
+    simp only [lookup,List.find?_eq_none] at chosen
+    simpa [eq] using chosen k hk
+  | some k =>
+    rw [chosen] at p
+    have eq : sig i = (r.entry k).tag :=
+      of_decide_eq_true (List.find?_some (p := fun u => decide (sig i = tag u)) chosen)
+    obtain ⟨g,cap,gate⟩ := guarded (r.gates k) r.reject eq
+    have q : Reached c i e s 235 _ s := Reached.start (Storage.Path.ofPure (p.trans gate)) (by omega)
+    have only : ∀ m ∈ d.methods, Decodes m i → r.method k = m := by
+      intro m mem h
+      rw [r.methods] at mem
+      obtain ⟨j,_,rfl⟩ := List.mem_map.mp mem
+      rw [r.unique k j (eq.symm.trans (h.1.trans (r.selectors j)))]
+    by_cases ok : allowed (size (r.method k)) i
+    · simp only [ok,↓reduceIte] at q
+      have dec : Decodes (r.method k) i :=
+        ⟨eq.trans (r.selectors k).symm, ok, uintOnly _ (r.uints k) i⟩
+      obtain ⟨t,result,h⟩ := handlers k i e s env good dec q
+      refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
+      rw [r.methods]
+      exact List.mem_map_of_mem (List.mem_of_find?_eq_some chosen)
+    · simp only [ok,↓reduceIte] at q
+      refine .inl ⟨?_,q.abort r.reject (by split <;> simp) (by decide)⟩
+      intro m mem h
+      cases only m mem h
+      exact ok h.2.1
+
+end FormalEVM.IR.Auto

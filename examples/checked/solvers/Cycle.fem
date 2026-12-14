@@ -1,0 +1,3 @@
+contract Cycle {
+  external checked alternate(x: Nat, ceiling: Nat) = iterate(x, 3, ceiling - x)
+}

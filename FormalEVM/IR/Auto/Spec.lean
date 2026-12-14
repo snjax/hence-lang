@@ -74,11 +74,13 @@ structure Table (α : Type) (d : DSL.Contract) (c : Bytes) extends StaticABI.Tab
 
 variable {α : Type} (table : Table α d c)
 
-def Arm (l : Layout) (k : α) :=
+def Handler (d : DSL.Contract) (c : Bytes) (l : Layout) (m : DSL.Method) (pc : Nat) :=
   ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
-    StaticABI.Decodes (table.method k) i →
-    Reached c i e s 235 ⟨table.pc k,[],[]⟩ s →
-    ∃ t r, Refines d l c (table.method k) i e s t r
+    StaticABI.Decodes m i →
+    Reached c i e s 235 ⟨pc,[],[]⟩ s →
+    ∃ t r, Refines d l c m i e s t r
+
+abbrev Arm (l : Layout) (k : α) := Handler d c l (table.method k) (table.pc k)
 
 theorem Table.runtime (bodies : ∀ k, Arm table l k)
     (types : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) k,

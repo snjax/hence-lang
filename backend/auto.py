@@ -59,7 +59,7 @@ def proven(check, guards):
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
 
-def schedule(m, slots, denied, invariants):
+def schedule(m, slots, denied, invariants, reject):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
         raise ValueError("expected at most seven Nat arguments and an optional Nat return")
@@ -124,16 +124,35 @@ def schedule(m, slots, denied, invariants):
             compute(test)
             emit("ISZERO")
             stack.pop(0)
-        emit(denied if static_sensitive else 48, "JUMPI")
+        emit(denied if static_sensitive else reject, "JUMPI")
 
-    for test in dict.fromkeys(checks):
-        guard(test)
     implicit = [t for t in dict.fromkeys(costs) if not proven(t, checks)]
-    for test in implicit:
-        guard(test, True)
-    if m["output"] != "unit":
-        compute(expr(m["result"]))
-    for x in reversed(writes.values()):
+    checks = list(dict.fromkeys(checks))
+    answers = [] if m["output"] == "unit" else [expr(m["result"])]
+    outputs = answers + list(reversed(writes.values()))
+
+    def leaves(x):
+        if x[0] in ("scalar", "arg"):
+            yield x
+        elif len(x) == 3:
+            yield from leaves(x[2])
+            yield from leaves(x[1])
+
+    # Cache repeated loads on the stack only when their first consumer is
+    # reached. An earlier rejection must not pay for any later cold read.
+    uses = Counter(k for x in checks + implicit + list(dict.fromkeys(outputs)) for k in leaves(x))
+
+    def cache(roots):
+        for root in roots:
+            for k in leaves(root):
+                if uses[k] >= (2 if k[0] == "scalar" else 3) and k not in stack and len(stack) < 10:
+                    compute(k)
+
+    for test in checks + implicit:
+        cache([test])
+        guard(test, test in implicit)
+    cache(outputs)
+    for x in outputs:
         compute(x)
     for name in writes:
         emit(slots[name], "SSTORE")
@@ -144,14 +163,27 @@ def schedule(m, slots, denied, invariants):
     return bytes(code)
 
 
-def compile_ast(data):
+def prefix(tags, entries, mode):
+    if mode == "linear":
+        return bytes.fromhex("5f3560e01c") + b"".join(
+            bucket.branch(t, p) for t, p in zip(tags, entries)) + bucket.refusal(None)
+    return bucket.prefix(dict(zip(tags, entries)), None, mode)
+
+
+def compile_ast(data, *, router=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
     slots = {k: i for i, k in enumerate(spec["scalars"])}
-    mode = bucket.choose(tags, False)
-    code = bytearray(bucket.prefix(dict.fromkeys(tags, 0), None, mode))
+    # Compare the average price of 11 + 22*k for a chain with a bucket hit.
+    # A trailing zero requires a length check before accepting the selector.
+    linear = len(tags) <= 3 or any(t % 256 == 0 for t in tags)
+    mode = router or ("linear" if linear else bucket.choose(tags, False))
+    if mode == "linear" and len(tags) > 8:
+        raise ValueError("short dispatcher supports up to eight selectors")
+    code = bytearray(prefix(tags, [0]*len(tags), mode))
+    reject = len(code) - 4 if mode == "linear" else 48
     length = len(code)
     denied = len(code)
     if any(op == "debit" and not proven(("le", x, ("scalar", name)),
@@ -161,13 +193,17 @@ def compile_ast(data):
         code.extend(bytes.fromhex("5b5f5f555b5f5ffd"))
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
     entries, starts = [], []
-    for m in spec["methods"]:
+    for tag, m in zip(tags, spec["methods"]):
         entries.append(len(code))
-        code.extend(bytes.fromhex("5b5034"))
-        if m["inputs"]:
-            code.extend(bytes((0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x17)))
-        code.extend(bytes.fromhex("603057"))
+        if tag % 256 == 0:
+            code.extend(bytes((0x5b, 0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x34,
+                               0x17, 0x61, 0, reject, 0x57, 0x50)))
+        else:
+            code.extend(bytes.fromhex("5b5034"))
+            if m["inputs"]:
+                code.extend(bytes((0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x17)))
+            code.extend(bytes((0x60, reject, 0x57)))
         starts.append(len(code))
-        code.extend(schedule(m, slots, denied, invariants))
-    code[:length] = bucket.prefix(dict(zip(tags, entries)), None, mode)
+        code.extend(schedule(m, slots, denied, invariants, reject))
+    code[:length] = prefix(tags, entries, mode)
     return Image(bytes(code), slots, mode, entries, starts)

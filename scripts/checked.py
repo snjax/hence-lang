@@ -15,7 +15,7 @@ import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend.checked import Block, compile_ast
+from backend.checked import Block, compile_ast, compile_loop
 from backend.generate import Image
 
 WORK = ROOT / ".work"
@@ -23,18 +23,22 @@ FILES = ("creation.hex", "runtime.hex", "abi.json", "meter.json", "Certificate.l
 FEES = ("creationIntrinsic", "creationFrame", "deployment", "selector", "successFrame")
 
 
+def fees(solver):
+    return FEES[:-1] + ("limit",) if solver else FEES
+
+
 def build():
     WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Contract", "FormalEVM.DSL.Json"],
+    subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Solver", "FormalEVM.DSL.Json"],
                    cwd=ROOT, check=True)
 
 
-def describe(source):
+def describe(source, *, solver=False):
     with TemporaryDirectory(dir=WORK) as folder:
         f = Path(folder) / "source.fem"
         f.write_bytes(source)
         return json.loads(subprocess.check_output(
-            ["lean", "--run", "scripts/CheckedSource.lean", f], cwd=ROOT,
+            ["lean", "--run", "scripts/CheckedSource.lean", f] + (["solver"] if solver else []), cwd=ROOT,
             env=verify.environment(folder)))
 
 
@@ -125,15 +129,17 @@ SETTINGS = """set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000"""
 
 
-def documents(source, package):
+def documents(source, package, *, solver=False):
+    module = "Solver" if solver else "Contract"
+    profile = "Checked.Solver" if solver else "Checked"
     init, rt = [bytes.fromhex(package[f"{p}.hex"]) for p in ("creation", "runtime")]
     meter = loads(package["meter.json"])
-    if (not isinstance(meter, dict) or set(meter) != set(FEES)
+    if (not isinstance(meter, dict) or set(meter) != set(fees(solver))
             or not all(type(n) is int and n >= 0 for n in meter.values())):
         raise ValueError("expected checked selector and prices")
-    numbers = " ".join(str(meter[k]) for k in FEES)
+    numbers = " ".join(str(meter[k]) for k in fees(solver))
     plan = hint(package["plan.json"])
-    cert = f"""import FormalEVM.IR.Checked.Contract
+    cert = f"""import FormalEVM.IR.Checked.{module}
 
 namespace FormalEVM.Certificate
 open EVM Proof
@@ -146,18 +152,18 @@ def plan : List IR.Checked.Step := {plan}
 
 {loader(len(rt))}
 
-theorem certified : IR.Checked.Certified source init rt {numbers} plan :=
-  IR.Checked.certify creation (by decide +kernel) (by decide +kernel)
+theorem certified : IR.{profile}.Certified source init rt {numbers} plan :=
+  IR.{profile}.certify creation (by decide +kernel) (by decide +kernel)
 
 end FormalEVM.Certificate
 """
-    expected = f"""import FormalEVM.IR.Checked.Contract
+    expected = f"""import FormalEVM.IR.Checked.{module}
 import FormalEVM.DSL.Json
 namespace FormalEVM.Request
 {SETTINGS}
 def raw : List Nat := {list(source)}
-def Delivery : Prop := IR.Checked.Certified raw {list(init)} {list(rt)} {numbers} {plan}
-#eval match DSL.Checked.parse raw with
+def Delivery : Prop := IR.{profile}.Certified raw {list(init)} {list(rt)} {numbers} {plan}
+#eval match DSL.{profile}.parse raw with
   | .error e => throw (IO.userError e)
   | .ok s => IO.println ("ABI " ++ (DSL.abiJson s.abi).compress)
 end FormalEVM.Request
@@ -173,19 +179,24 @@ end FormalEVM.Request
 
 
 def propose(source, details, *, optimize=True, budget=12000):
-    block = compile_ast(details["arity"], details["ast"], optimize=optimize, budget=budget)
+    solver = "limit" in details
+    if solver:
+        block = compile_loop(details["arity"], details["ast"], details["limit"],
+                             optimize=optimize, budget=budget)
+    else:
+        block = compile_ast(details["arity"], details["ast"], optimize=optimize, budget=budget)
     tag = details["selector"]
     rt = runtime(tag, block)
     init = initcode(rt)
     base, boot, total = prove.prices(rt, init)
-    frame = 49 + 4 + 6*block.arity + block.score()[0] + 14
-    meter = dict(zip(FEES, (base, boot, total, tag, frame)))
+    last = details["limit"] if solver else 49 + 4 + 6*block.arity + block.score()[0] + 14
+    meter = dict(zip(fees(solver), (base, boot, total, tag, last)))
     return {"creation.hex": init.hex()+"\n", "runtime.hex": rt.hex()+"\n",
             "meter.json": dumps(meter), "plan.json": dumps(block.steps)}
 
 
-def check(source, package):
-    cert, expected, binding = documents(source, package)
+def check(source, package, *, solver=False):
+    cert, expected, binding = documents(source, package, solver=solver)
     if package.get("Certificate.lean", cert) != cert:
         raise ValueError("certificate differs from the reconstructed statement or proof")
     package = dict(package, **{"Certificate.lean": cert})
@@ -194,20 +205,27 @@ def check(source, package):
     return package
 
 
-def controls(source, package):
+def controls(source, package, *, solver=False):
     """Check byte-level substitutions in the kernel, independent of text comparison."""
     rt = bytes.fromhex(package["runtime.hex"])
     meter = loads(package["meter.json"])
     plan = hint(package["plan.json"])
-    tag, frame = meter["selector"], meter["successFrame"]
+    tag, frame = meter["selector"], meter[fees(solver)[-1]]
     tests = []
-    for pc in (0, 6, 25, 33, len(rt)-1):
+    offsets = [0, 6, 25, 33, len(rt)-1]
+    if solver:
+        arity = (int.from_bytes(rt[14:16], "big")-4)//32
+        # Limit, countdown SUB, loop JUMPI. Use the actual standalone layout.
+        offsets += [37+4*arity+2, len(rt)-arity-12, len(rt)-arity-4]
+    for pc in offsets:
         bad = bytearray(rt)
         bad[pc] ^= 1
         tests.append((source, bad, tag, frame, plan))
     tests += [(source+b"!", rt, tag, frame, plan), (source, rt, tag+1, frame, plan),
               (source, rt, tag, frame+1, plan), (source, rt, tag, frame, "[.pop]")]
-    lines = ["import FormalEVM.IR.Checked.Contract", SETTINGS, "open FormalEVM.IR.Checked"]
+    module = "Solver" if solver else "Contract"
+    profile = "Checked.Solver" if solver else "Checked"
+    lines = [f"import FormalEVM.IR.Checked.{module}", SETTINGS, f"open FormalEVM.IR.{profile}"]
     for raw, code, t, f, p in tests:
         lines.append(f"example : validates {list(raw)} {list(code)} {t} {f} {p} = false := by decide +kernel")
     with TemporaryDirectory(dir=WORK) as tmp:
@@ -223,6 +241,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out", type=Path)
     mode.add_argument("--verify", type=Path)
+    parser.add_argument("--solver", action="store_true", help="compile or verify a capped iterate(...) body")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--budget", type=int, default=12000)
     parser.add_argument("--controls", action="store_true")
@@ -232,10 +251,11 @@ def main():
     if args.verify:
         package = {k:(args.verify/k).read_bytes().decode("utf-8") for k in FILES}
     else:
-        package = propose(source, describe(source), optimize=not args.baseline, budget=args.budget)
-    package = check(source, package)
+        package = propose(source, describe(source, solver=args.solver),
+                          optimize=not args.baseline, budget=args.budget)
+    package = check(source, package, solver=args.solver)
     if args.controls:
-        controls(source, package)
+        controls(source, package, solver=args.solver)
     if args.out:
         args.out.mkdir(exist_ok=True, parents=True)
         for title, data in package.items():
