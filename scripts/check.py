@@ -260,6 +260,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.OracleClient.Refines.isolated", "Proof.OracleClient.Refines.returned",
     "Proof.OracleClient.bind", "Proof.OracleClient.Implements.history", "Proof.OracleClient.Bound.program",
     "Proof.OracleClient.linked", "Proof.OracleClient.execute", "Proof.OracleClient.result", "Proof.OracleClient.remote_frame",
+    "Proof.LibraryRouter.Linked.package", "Proof.LibraryRouter.Linked.unexposed",
     "Proof.LibraryCall.checked", "Proof.LibraryCall.short", "Proof.LibraryClient.execute",
     "Proof.LibraryClient.pair", "Proof.LibraryClient.Paired.agree",
     "Proof.LibraryClient.Ready.history", "Proof.LibraryClient.report_unchanged",
