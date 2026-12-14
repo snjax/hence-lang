@@ -47,8 +47,8 @@
     "total": 2632674
   },
   "pool": {
-    "runtime": 10277,
-    "deployment": 2498090,
+    "runtime": 10246,
+    "deployment": 2491373,
     "tokens": [
       758571,
       758595,
@@ -79,7 +79,7 @@
       "kill": 47854,
       "disabled_revert": 24103,
       "unkill": 23829,
-      "ramp_up": 77706,
+      "ramp_up": 77696,
       "read_ramp": 29891,
       "stop_ramp": 45167,
       "queue_fee": 92032,
@@ -91,12 +91,12 @@
       "queue_owner_again": 49883,
       "apply_owner": 29988
     },
-    "total": 2273213,
-    "runtimeSha256": "26954b0a92015cfbf581d67502155468671abae2cfc287d68b28b1ea8f3dd89d"
+    "total": 2273203,
+    "runtimeSha256": "93a14e3d98c7a6e1d6c28649f87de4e644f411627452a4da15410c0f8c8d0956"
   },
   "linked": {
-    "runtime": 10277,
-    "deployment": 2498090,
+    "runtime": 10246,
+    "deployment": 2491373,
     "tokens": [
       427058,
       427034,
@@ -127,7 +127,7 @@
       "kill": 47854,
       "disabled_revert": 24103,
       "unkill": 23829,
-      "ramp_up": 77706,
+      "ramp_up": 77696,
       "read_ramp": 29891,
       "stop_ramp": 45167,
       "queue_fee": 92032,
@@ -139,7 +139,7 @@
       "queue_owner_again": 49883,
       "apply_owner": 29988
     },
-    "total": 2256312,
-    "runtimeSha256": "26954b0a92015cfbf581d67502155468671abae2cfc287d68b28b1ea8f3dd89d"
+    "total": 2256302,
+    "runtimeSha256": "93a14e3d98c7a6e1d6c28649f87de4e644f411627452a4da15410c0f8c8d0956"
   }
 }
