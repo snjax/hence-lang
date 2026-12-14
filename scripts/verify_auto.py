@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from auto_ast import Image
+from auto_ast import Image, body_offset
 from auto_proof import generate
 from package_replay import replay
 from verify_fixed import ROOT, run, unique
@@ -39,14 +39,14 @@ def checked_image(package, parsed):
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
         raise ValueError("expected one distinct slot per scalar")
-    if mode not in ("high", "low") and not (type(mode) is int and 1 <= mode <= 32):
+    if mode not in ("high", "low", "linear") and not (type(mode) is int and 1 <= mode <= 32):
         raise ValueError("invalid index function")
     rt = literal(package, "runtime.hex", 24576)
     methods = spec["methods"]
     if (not isinstance(entries, list) or len(entries) != len(methods) or not entries
             or any(type(pc) is not int or not 0 <= pc < len(rt) for pc in entries)):
         raise ValueError("invalid entry points")
-    starts = [pc + (11 if m["inputs"] else 6) for pc, m in zip(entries, methods)]
+    starts = [pc + body_offset(mode, tag, m) for pc, tag, m in zip(entries, parsed["selectors"], methods)]
     return Image(rt, {k: slots[k] for k in spec["scalars"]}, mode, entries, starts)
 
 

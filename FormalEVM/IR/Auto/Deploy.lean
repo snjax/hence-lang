@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Linear
 import FormalEVM.IR.Auto.Steps
 import FormalEVM.Proof.Inventory.Boot
 

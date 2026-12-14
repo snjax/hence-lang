@@ -56,3 +56,13 @@ class Image:
     mode: object
     entries: list
     starts: list
+
+    @property
+    def reject(self):
+        return 5 + 11*len(self.entries) if self.mode == "linear" else 48
+
+
+def body_offset(mode, tag, method):
+    if mode == "linear" and tag % 256 == 0:
+        return 12
+    return 11 if method["inputs"] else 6

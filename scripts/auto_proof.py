@@ -87,7 +87,19 @@ def entry : KeyId → Bucket.Method
 {entries}
 def selected : KeyId → Method
 {methods}
-def dispatch : Auto.Table KeyId spec code where
+"""
+    if image.mode == "linear":
+        yield f"""def dispatch : Linear KeyId spec code where
+  rows := rows
+  entry := entry
+  method := selected
+  fail := {image.reject}
+  header := by decide +kernel
+  unique := by intro k j; cases k <;> cases j <;> decide +kernel
+  uints := by intro k; cases k <;> decide +kernel
+  selectors := by intro k; cases k <;> decide +kernel"""
+    else:
+        yield f"""def dispatch : Auto.Table KeyId spec code where
   rows := rows
   entry := entry
   method := selected
@@ -96,16 +108,16 @@ def dispatch : Auto.Table KeyId spec code where
   contents := rfl
   injective := by intro a b; cases a <;> cases b <;> decide +kernel
   selectors := by intro k; cases k <;> decide +kernel
-  checked := by decide +kernel
+  closed := rfl"""
+    yield f"""  checked := by decide +kernel
   bounded := by decide +kernel
-  closed := rfl
   reject := by decide +kernel
   gates := by intro k; cases k <;> decide +kernel
   valid := by decide +kernel
   methods := rfl
   names := by intro k; cases k <;> decide +kernel
 
-theorem jump : 48 ∈ jumpdests code := by decide +kernel"""
+theorem jump : {image.reject} ∈ jumpdests code := by decide +kernel"""
 
 
 def argument(n):
@@ -118,7 +130,7 @@ def execution(j, m, image, proofs):
     pc = image.starts[j]
     stack, st, path, static = [], "s", "start", False
     inputs = seq(argument(a) for a in range(len(m["inputs"])))
-    yield f"""theorem arm{j} : Arm dispatch layout .k{j} := by
+    yield f"""theorem arm{j} : Handler spec code layout m{j} {pc} := by
   intro i e s env good accepted start
   change Reached code i e s 235 ⟨{pc},[],[]⟩ s at start
   change ∃ t r, Refines spec layout code m{j} i e s t r
@@ -155,7 +167,7 @@ def execution(j, m, image, proofs):
             if not static:
                 yield "  by_cases hs : e.static = true"
                 yield f"  · have failed := {path}.staticWrite (by rfl) hs"
-                yield from finish(j, m, proofs, facts, "static", "s", None, "    ")
+                yield from finish(j, m, image, proofs, facts, "static", "s", None, "    ")
                 yield "  have writable : e.static = false := by simpa using hs"
                 static = True
             yield f"  have {hyp} := {path}.store (by rfl) writable (by simp)"
@@ -185,35 +197,35 @@ def execution(j, m, image, proofs):
         elif op == 0x57:
             dest, condition = stack[:2]
             del stack[:2]
-            destination = "jump" if dest == "48" else "(by decide +kernel)"
+            destination = "jump" if dest == str(image.reject) else "(by decide +kernel)"
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
             facts.append((f"g{pc}", condition + " ≠ 0"))
-            if dest == "48":
+            if dest == str(image.reject):
                 yield "    have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
             else:
                 k = int(dest)
-                yield f"""    have d0 := tick q 1 {k+1} [] (by rfl) (by simp)
-    have d1 := tick d0 2 {k+2} [0] (by rfl) (by simp)
-    have d2 := tick d1 2 {k+3} [0,0] (by rfl) (by simp)
+                yield f"""    have d0 := tick q 1 {k+1} {seq(stack)} (by rfl) (by simp)
+    have d1 := tick d0 2 {k+2} {seq(['0']+stack)} (by rfl) (by simp)
+    have d2 := tick d1 2 {k+3} {seq(['0','0']+stack)} (by rfl) (by simp)
     by_cases hs : e.static = true
     · have failed := d2.staticWrite (by rfl) hs"""
-                yield from finish(j, m, proofs, facts, "static", "s", None, "      ")
+                yield from finish(j, m, image, proofs, facts, "static", "s", None, "      ")
                 yield """    have writable : e.static = false := by simpa using hs
     have d3 := d2.store (by rfl) writable (by simp)
     have failed := d3.abort (by decide +kernel) (by simp) (Nat.le_refl _)"""
-            yield from finish(j, m, proofs, facts, "empty", "s", None, "    ", dest != "48")
+            yield from finish(j, m, image, proofs, facts, "empty", "s", None, "    ", dest != str(image.reject))
             facts[-1] = (f"g{pc}", condition + " = 0")
             yield f"  have passed{pc} := g{pc}"
             yield f"  simp [flag] at passed{pc}"
             cost = None
         elif op == 0:
             yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
-            yield from finish(j, m, proofs, facts, "write", st, "0", "  ")
+            yield from finish(j, m, image, proofs, facts, "write", st, "0", "  ")
             return
         elif op == 0x52:
-            yield f"  have paid := answer {previous} (by decide +kernel)"
-            yield from finish(j, m, proofs, facts, "write" if static else "view", st, stack[1], "  ")
+            yield f"  have paid := answer {previous} (by decide +kernel) (by simp)"
+            yield from finish(j, m, image, proofs, facts, "write" if static else "view", st, stack[1], "  ")
             return
         else:
             raise ValueError(f"unsupported instruction {op} at {pc}")
@@ -221,7 +233,7 @@ def execution(j, m, image, proofs):
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
 
-def finish(j, m, proofs, facts, kind, st, value, indent, guarded=False):
+def finish(j, m, image, proofs, facts, kind, st, value, indent, guarded=False):
     error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
     result = error.get(kind, f".success {value}")
     receipt = {"static": "⟨hs,rfl,failed⟩", "empty": "⟨rfl,_,failed⟩",
@@ -256,6 +268,8 @@ def finish(j, m, proofs, facts, kind, st, value, indent, guarded=False):
     proofs.append("  have inv := good.2")
     proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
     proofs.append(f"  have word : modulus = {2**256} := rfl")
+    for slot in image.slots.values():
+        proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
     for name, _ in facts:
         proofs.append(f"  simp [flag] at {name}")
     proofs.append("  constructor")
@@ -294,7 +308,8 @@ theorem runtime : Runtime spec layout code := by
     cases k"""
     for j in range(len(image.entries)):
         yield f"    · exact arm{j}"
-    yield """  · intro i e s k bad
+    if image.mode != "linear":
+        yield """  · intro i e s k bad
     exact absurd (uintOnly _ (by cases k <;> decide +kernel) i) bad
 
 """
@@ -330,4 +345,3 @@ theorem verified : Verified source spec layout assignments creation code := by
 
 #print axioms verified"""
     yield "end FormalEVM.Generated"
-
