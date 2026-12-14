@@ -68,8 +68,59 @@ def exercise(work, *, anvil=False):
     print("Verified a certified subset, rejected hidden methods and mismatched installations.")
 
 
+def linear(work, *, anvil=False):
+    """Exercise the non-hash dispatcher and previous certificate format."""
+    import library
+
+    peer, client = work / "limits.fem", work / "public.fem"
+    peer.write_text("""contract Limits {
+  external pure move(p: Nat, t: Nat) = p - t
+  external pure increase(p: Nat, t: Nat) = p + t
+  external pure scale(x: Nat, rate: Nat) = x * rate
+}
+""")
+    client.write_text("""contract Public {
+  external view increase(a: Nat, b: Nat) via Limits certified
+  external view scale(a: Nat, b: Nat) via Limits certified
+  external view move(a: Nat, b: Nat) via Limits certified
+}
+""")
+    out, pin = work / "linear", work / "previous"
+    options = ["--at", FIRST, "--peer", peer.name]
+    run(work, "build", client, out, *options, contains="Kernel replay completed")
+    if "theorem checkHead" not in (out / "Certificate.lean").read_text():
+        raise AssertionError("the linear dispatcher should check its head with abstract rows")
+    if anvil:
+        subprocess.run([sys.executable, ROOT / "bench/library_forward.py", out],
+                       cwd=work, check=True)
+
+    # Construct the exact previous proof text. Every executable artifact,
+    # including the inline fragments, must be byte-identical across versions.
+    subprocess.run([sys.executable, ROOT / "scripts/library.py", peer, "--output", pin],
+                   cwd=work, check=True)
+    old = library.package(peer.read_text(), work, branch=True, legacy=True)
+    for k, v in old.items():
+        if k == "Certificate.lean":
+            if (pin / k).read_text() == v:
+                raise AssertionError("previous and current proof renderings should differ")
+            (pin / k).write_text(v)
+        elif (out / ("peer-" + k)).read_text() != v or (pin / k).read_text() != v:
+            raise AssertionError(f"linear layout changed in {k}")
+    subprocess.run([sys.executable, ROOT / "scripts/library.py", peer, "--output", pin, "--check"],
+                   cwd=work, check=True)
+    options += ["--peer-package", pin.name]
+    run(work, "verify", client, out, *options, contains="Peer package matched")
+    (pin / "Certificate.lean").write_text(old["Certificate.lean"] + "\n")
+    run(work, "verify", client, out, *options, success=False, contains="no reconstructed strict proof")
+    print("Verified all three linear rows and the exact previous peer rendering.")
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--anvil", action="store_true", help="run the deployed images with the pinned tools")
+    cli.add_argument("--linear", action="store_true", help="include a three-row peer and old proof format")
+    args = cli.parse_args()
     with TemporaryDirectory() as tmp:
-        exercise(Path(tmp), anvil=cli.parse_args().anvil)
+        exercise(Path(tmp), anvil=args.anvil)
+        if args.linear:
+            linear(Path(tmp), anvil=args.anvil)

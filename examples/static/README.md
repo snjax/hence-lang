@@ -131,7 +131,11 @@ strict library build, including every public and inlined method, even
 methods hidden by the client. The verifier rebuilds the selected library
 layout and proof from the approved source and compares the bytes,
 prices, selectors, inlined fragments, certificates and ABIs. Use the
-same compiler revision for this replay. Arbitrary third-party library
+same compiler revision for this replay. One earlier certificate format
+for linear dispatch is also supported. The linker and `library.py --check`
+regenerate the old certificate and compare it byte for byte, then replay
+the current proof for the same source and executable files. Neither
+command executes proof text supplied by the peer. Arbitrary third-party library
 builds and extra trust policies are outside this profile. Without
 `--peer-package`, the verifier binds the embedded peer to `--peer` using
 the layout recorded in `meter.json`.
@@ -157,6 +161,9 @@ negative controls. After `python3 bench/toolchain.py`, add `--anvil` to
 check both deployments and the nested call traces. This covers warm and
 cold gas costs, one gas below the successful budget, both
 hidden selectors and one peer arithmetic rejection.
+Add `--linear` to also compile a three-method library, check every method
+in a different order, replay the previous certificate format and reject
+an altered version.
 
 ## Cancun conformance run
 

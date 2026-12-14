@@ -150,12 +150,25 @@ def arm(m, j):
     (fun k => rfl) (by simp) (body{j} i) ?_"""
 
 
-def dispatch(rows, reject, unknown):
+def dispatch(rows, reject, unknown, *, legacy=False):
     gate = "i.value ||| flag (i.data.length < 68)"
     cases = "\n  ".join(arm(m,j) for j,m in enumerate(rows))
-    return f"""theorem current (i : Input) :
+    current = f"""theorem current (i : Input) :
     Runs rt i {{}} 0 (invoice rows (fun _ => 31) (fun _ => {unknown}) i) := by
-  {tick(2,"68")}
+"""
+    # The invalid-input proof needs no information about any method. Keeping
+    # the rows abstract here avoids kernel reduction of every formula and
+    # its parser while proving the frame's nonpayable/short-calldata check.
+    # The legacy rendering is used only to recognize previously pinned peers.
+    check = current if legacy else f"""theorem checkHead (i : Input) (rs : List Row)
+    (proceed : Runs rt i ⟨9,[],[]⟩ 26 (due rs {unknown} i)) :
+    Runs rt i {{}} 0 (invoice rs (fun _ => 31) (fun _ => {unknown}) i) := by
+"""
+    resume = "" if legacy else f"""  exact proceed
+
+{current}  refine checkHead i rows ?_
+"""
+    return f"""{check}  {tick(2,"68")}
   {tick(3,"i.data.length,68",2)}
   {tick(4,"flag (i.data.length < 68)")}
   {tick(5,"i.value,flag (i.data.length < 68)",2)}
@@ -173,7 +186,7 @@ def dispatch(rows, reject, unknown):
   rw [ite_eq_left valid] at edge
   rw [invoice_allowed valid]
   refine Runs.next edge (by simp) ?_
-  {tick(11, '36')}
+{resume}  {tick(11, '36')}
   {tick(12, 'y i')}
   {tick(14, '4,y i')}
   {tick(15, 'x i,y i')}
@@ -190,7 +203,7 @@ def dispatch(rows, reject, unknown):
 """
 
 
-def render(name, source, rows, rt, init, reject, meter, *, fast=False, relative=False):
+def render(name, source, rows, rt, init, reject, meter, *, fast=False, relative=False, legacy=False):
     declarations, entries, functions = [], [], []
     for j, m in enumerate(rows):
         declarations.append(f"""def row{j} : Row :=
@@ -224,7 +237,7 @@ def render(name, source, rows, rt, init, reject, meter, *, fast=False, relative=
         runtime = emitter.dispatch(rows, meter["routing"], len(rt)-suffix, rt[26] == 3)
         refusal = "refusal refusal"
     else:
-        runtime = dispatch(rows, reject, meter['unknown'])
+        runtime = dispatch(rows, reject, meter['unknown'], legacy=legacy)
         refusal = f"(fun _ => {meter['invalid']}) (fun _ => {meter['unknown']})"
     module = "LibraryBranch" if branch else "LibraryFast" if fast else "LibraryHash"
     return f"""import FormalEVM.Proof.{module}
@@ -270,7 +283,7 @@ end FormalEVM.Certificates.{name}
 """
 
 
-def package(body, folder, *, compact=True, fast=True, branch=False, relative=False):
+def package(body, folder, *, compact=True, fast=True, branch=False, relative=False, legacy=False):
     name = binary_source.name(body)
     source = binary_source.unit(body)
     rows = plan(name, body, folder, compact=compact)
@@ -294,13 +307,23 @@ def package(body, folder, *, compact=True, fast=True, branch=False, relative=Fal
              **policy, "methods":{
                  m.key:{"successFrame":m.success, "revertFrame":m.failure, "selector":m.selector,
                         "plain":m.plain, "inlineGas":m.fee, "inlinePeak":m.peak} for m in rows}}
-    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter,fast=fast,relative=relative),
+    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter,fast=fast,relative=relative,
+                                      legacy=legacy),
             "creation.hex":init.hex()+"\n", "runtime.hex":rt.hex()+"\n",
             "meter.json":json.dumps(meter, sort_keys=True, indent=2)+"\n",
             **{f"inline-{m.key}.hex":m.fragment.hex()+"\n" for m in rows}}
 
 
 obligation = verify.library_obligation
+
+
+def previous_certificate(source, folder, files, *, compact=True):
+    """Recognize only the former linear renderer over identical artifacts."""
+    if "routing" in json.loads(files["meter.json"]):
+        return None
+    old = package(source, folder, compact=compact, legacy=True)
+    text = old.pop("Certificate.lean")
+    return text if all(files.get(k) == v for k,v in old.items()) else None
 
 
 def checked(source, folder, *, compact=True, fast=True, branch=False, relative=False):
@@ -365,6 +388,7 @@ if __name__ == "__main__":
     modules = ("FormalEVM.Proof.LibraryHash",)
     conditional = (lambda s, f: checked(s, f, branch=True), "FormalEVM.Proof.LibraryBranch")
     formula.cli(__doc__, *conditional, controls=controls, branch=conditional,
+                previous_certificate=previous_certificate,
                 relative=(lambda s, f: checked(s, f, relative=True), "FormalEVM.Proof.LibraryBranch"),
                 fast=(checked, "FormalEVM.Proof.LibraryFast"),
                 standard=(lambda s, f: checked(s,f,compact=False), *modules),

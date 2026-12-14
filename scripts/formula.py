@@ -106,7 +106,7 @@ end FormalEVM.Certificates.{name}
 
 
 def cli(description, compile_source, *modules, standard=None, controls=None, shift=None,
-        branch=None, fast=None, relative=None):
+        branch=None, fast=None, relative=None, previous_certificate=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path)
@@ -153,7 +153,14 @@ def cli(description, compile_source, *modules, standard=None, controls=None, shi
             out.mkdir(parents=True, exist_ok=True)
         for file, data in package.items():
             if args.check:
-                if (out / file).read_text() != data:
+                actual = (out / file).read_bytes().decode()
+                if actual == data:
+                    continue
+                if (file == "Certificate.lean" and previous_certificate and
+                        actual == previous_certificate(source, Path(tmp), package,
+                                                       compact=not (standard and args.standard))):
+                    print("Matched the previous certificate format. Replayed the current proof.")
+                else:
                     raise SystemExit(f"Stale artifact {out / file}")
             else:
                 (out / file).write_text(data)
