@@ -101,6 +101,27 @@ def export_inventory(source, target, evidence, label, example):
     return info
 
 
+def export_engines(source, target, evidence):
+    import runpy
+    suite = runpy.run_path(str(source / 'scripts/engine_suite.py'))
+    images = {}
+    for label, (engine, src) in suite["EXAMPLES"].items():
+        proof, theorem = suite["PROOFS"][engine]
+        data = export_checked(source, target, evidence, label, suite["files"](engine))
+        raw = (source / src).read_bytes()
+        if data.get("source.fem", raw) != raw:
+            raise ValueError(f"source changed for {label}")
+        info = {"source": src, "source_sha256": sha(raw), "engine": engine,
+                "abi": label + "/abi.json", "plan": label + "/plan.json",
+                "proof": label + "/" + proof, "theorem": theorem}
+        for kind in ("creation", "runtime"):
+            file = kind + ".hex"
+            code = bytes.fromhex(data[file].decode().strip().removeprefix("0x"))
+            info[kind] = {"bytes": len(code), "sha256": sha(code), "file": label + "/" + file}
+        images[label] = info
+    return images
+
+
 def export_allowance(source, target, evidence):
     label = "FlashAllowance"
     files = {"creation.hex", "runtime.hex", "scenario.json", "Certificate.lean"}
@@ -357,6 +378,8 @@ def export(source, target, revision, evidence, *, linked=False):
         for label in ("InventorySingle", "InventoryPair", "InventoryWarehouse"):
             example = "Warehouse" if label == "InventoryWarehouse" else "Inventory"
             images[label] = export_inventory(source, target, evidence, label, example)
+    if (source / "scripts/engine_suite.py").is_file():
+        images.update(export_engines(source, target, evidence))
     if (source / "scripts/allowance.py").is_file():
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():

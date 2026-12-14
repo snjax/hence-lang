@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from auto_ast import Image, body_offset, formula
 from auto_proof import generate
-from package_replay import replay
+from verify import replay
 from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, obj
 
@@ -53,6 +53,35 @@ def checked_image(package, parsed):
                  starts, {k: formula(v, slots) for k, v in derived.items()})
 
 
+def certify(raw, init, runtime, abi, proof):
+    # The request is elaborated first. The proof producer never supplies
+    # any part of this statement or the ABI emitted by the Lean parser.
+    expected = f"""import FormalEVM.IR.Auto.Deploy
+import FormalEVM.DSL.Source.Json
+namespace FormalEVM.Request
+set_option maxRecDepth 32000
+def raw : List Nat := {list(raw)}
+def Delivery : Prop :=
+  ∃ d l xs, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)}
+#eval match DSL.Source.parse raw with
+  | .error _ => throw (IO.userError "invalid DSL")
+  | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
+end FormalEVM.Request
+"""
+    binding = """import Expected
+import Certificate
+namespace FormalEVM.Request
+set_option maxRecDepth 32000
+set_option maxHeartbeats 8000000
+theorem delivered : Delivery :=
+  ⟨Generated.spec, Generated.layout, Generated.assignments, Generated.verified⟩
+#print axioms delivered
+end FormalEVM.Request
+"""
+    with TemporaryDirectory(dir=WORK) as tmp:
+        replay({"Certificate.lean": proof.decode(), "abi.json": abi}, Path(tmp), expected, binding)
+
+
 def audit(package, raw, parsed, *, create=False):
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
                        != {*FILES, "manifest.json"} or
@@ -76,7 +105,7 @@ def audit(package, raw, parsed, *, create=False):
         raise ValueError("stale manifest")
     name = parsed["ast"]["contract"]["name"]
     print(f"Checking {name}, {len(init)} creation and {len(image.runtime)} runtime bytes", flush=True)
-    replay(proof, "AutoProof", "FormalEVM.Generated.verified")
+    certify(raw, init, image.runtime, (package / "abi.json").read_bytes(), proof)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

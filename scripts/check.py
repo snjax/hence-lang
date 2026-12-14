@@ -18,6 +18,9 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
+    "IR.Checked.Loop.execute", "IR.Checked.Solver.certify", "Proof.Ledger.runtime",
+    "Proof.Ledger.Package.installed",
     "DSL.Examples.Stable.Priced.separated", "DSL.Examples.Stable.Journal.noRoundTrip",
     "DSL.Examples.Stable.Journal.lossA", "DSL.Examples.Stable.Journal.accounting",
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
@@ -679,6 +682,8 @@ def checks(args):
                 bundle.result()
                 trace.result()
                 cells.result()
+                run(sys.executable, "-B", "scripts/engine_suite.py")
+                run(sys.executable, "-B", "scripts/test_auto.py", "--full")
 
 
 if __name__ == "__main__":
