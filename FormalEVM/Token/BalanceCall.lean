@@ -167,4 +167,97 @@ theorem BalanceRead.succeeds (h : BalanceRead p token value cost need post)
     have := h.priced
     omega
 
+/-- Minimum gas at GAS which both pays for the two opcodes and leaves
+    at least the child's threshold after EIP-150 rounding. -/
+def balanceBudget (p : Process) (token : Address) (need : Nat) :=
+  Balance.fee p token + need + (need - 1) / 63
+
+theorem balanceBudget_iff (p : Process) (token : Address) (need : Nat) :
+    balanceBudget p token need ≤ p.env.gas ↔
+    Balance.fee p token ≤ p.env.gas ∧ need ≤ grant p token := by
+  have := Balance.fee_pos p token
+  unfold balanceBudget grant Calls.forwarded
+  omega
+
+theorem BalanceRead.exhausted (h : BalanceRead p token value cost need post)
+    (low : grant p token < need) (rest : List Nat) :
+    let q := finish p token rest (reply p token value cost need post (grant p token))
+    q.cpu.stack = 0::rest ∧ q.returnData = [] ∧
+    q.env.gas = p.env.gas - (Balance.fee p token + grant p token) ∧
+    q.journal = p.journal.touch token := by
+  dsimp only
+  rw [reply,ite_eq_left low]
+  refine ⟨rfl,rfl,?_,Balance.rollback rfl⟩
+  exact Balance.exactGas (h.short low) rest
+
+def balancePrice (p : Process) (token : Address) : Nat :=
+  173 + EVM.Storage.sloadCost (p.journal.warmSlot token (balanceSlot p.env.owner.val))
+
+/-- Specialization to the canonical token, including the physical SLOAD
+    and the warm set of the suspended caller. -/
+theorem literalBalanceOf (installed : p.journal.ledger.code token = code)
+    (native : Calls.precompile token = false)
+    (valid : DSL.Examples.Token.Reachable s)
+    (matchCell : (Cell.balance p.env.owner.val).Matches (project p.journal token) s) :
+    ReadsBalance DSL.Examples.Token p s ∧
+      BalanceRead p token (balance p s) (balancePrice p token) (balancePrice p token)
+        ((project p.journal token).touch (balanceSlot p.env.owner.val)) := by
+  have fit : balance p s < 2^256 :=
+    Nat.lt_of_le_of_lt ((DSL.Examples.Token.invariant_iff.mp valid.valid.1).bound _) (by decide)
+  have ok := balanceDecoded p token
+  let i := Pure.input (child p token)
+  have owner : arg i 4 = p.env.owner.val := by unfold arg; exact Balance.account _
+  let e := context (Balance.entry p token) (child p token)
+  have mem : (project p.journal token).current (balanceSlot (arg i 4)) =
+      s (DSL.Examples.Token.bal (arg i 4)) := by rw [owner]; exact matchCell
+  obtain ⟨spec,body⟩ := balanceOfCertified (i := i) ok e _ s valid p.env.owner.isLt mem
+  rw [arguments,owner] at spec
+  refine ⟨spec,realizes_read native fit (Nat.le_refl _) ?_⟩
+  intro gas
+  rw [installed]
+  specialize body gas
+  rw [owner] at body
+  exact body
+
+/-- Once GAS and the account access have been paid, an exact continuation
+    exists, with success determined solely by depth and the forwarding cap.
+    Rejected and failed children roll back the journal except for token access. -/
+theorem BalanceRead.resolve (h : BalanceRead p token value cost need post)
+    (site : Site p token rest) (paid : Balance.fee p token ≤ p.env.gas) :
+    ∃ q : Process, (∀ j, eval j p = eval j q) ∧ q.cpu.pc = p.cpu.pc + 2 ∧
+      q.journal.ledger = p.journal.ledger ∧
+      if p.journal.depth + 1 ≤ 1024 ∧ balanceBudget p token need ≤ p.env.gas then
+        q.cpu.stack = 1::rest ∧ q.returnData = EVM.write 32 value ∧
+        EVM.read 32 q.cpu.memory = value ∧ q.env.gas = p.env.gas - (Balance.fee p token + cost)
+      else
+        q.cpu.stack = 0::rest ∧ q.returnData = [] ∧ q.journal = p.journal.touch token ∧
+        q.env.gas = p.env.gas -
+          (Balance.fee p token + if p.journal.depth + 1 > 1024 then 0 else grant p token) := by
+  by_cases depth : p.journal.depth + 1 > 1024
+  · refine ⟨_,site.refusal paid depth,rfl,rfl,?_⟩
+    rw [ite_eq_right (by omega),ite_eq_left depth]
+    exact ⟨rfl,rfl,declined_journal _ _ _,declined_gas _ _ _⟩
+  refine ⟨_,site.received paid (Nat.le_of_not_lt depth) h.call,rfl,Balance.ledger h.call rest,?_⟩
+  simp only [balanceBudget_iff]
+  split
+  · next ok =>
+      have good := h.succeeds ok.2.2 rest
+      exact ⟨good.1,good.2.1,good.2.2.1,good.2.2.2.1⟩
+  · next bad =>
+      have failed := h.exhausted (by omega) rest
+      exact ⟨failed.1,failed.2.1,failed.2.2.2,failed.2.2.1⟩
+
+/-- Minimum gas (left before GAS) and actual charge on a successful call
+    of the literal token. Account and storage slot warmth are independent. -/
+theorem literalBudgets (p : Process) (token : Address) :
+    let warm := p.journal.warmSlot token (balanceSlot p.env.owner.val)
+    (balanceBudget p token (balancePrice p token),Balance.fee p token + balancePrice p token) =
+      if p.journal.warm token then
+        if warm then (379,375) else (2411,2375)
+      else
+        if warm then (2879,2875) else (4911,4875) := by
+  dsimp only [balanceBudget,balancePrice,Balance.fee]
+  cases p.journal.warm token <;>
+    cases p.journal.warmSlot token (balanceSlot p.env.owner.val) <;> decide
+
 end FormalEVM.Token.Fixed
