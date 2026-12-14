@@ -64,12 +64,16 @@ private theorem readAll (bs : Bytes) : slice bs 0 bs.length = bs := by
 
 private theorem stopCost {s : State} {a b : UInt256} {t : List UInt256}
     (stack : s.machineState.stack = a::b::t)
-    (off : a.toNat = 0) (eq : s.machineState.activeWords.toNat = words b.toNat) :
+    (off : a.toNat = 0) (eq : words b.toNat ≤ s.machineState.activeWords.toNat) :
     memoryExpansionCost s .RETURN = 0 ∧ memoryExpansionCost s .REVERT = 0 := by
   have M : Ethereum.MachineState.M s.machineState.activeWords.toNat a.toNat b.toNat =
       s.machineState.activeWords.toNat := by
-    rw [off,eq]
-    cases b.toNat <;> simp [Ethereum.MachineState.M,words]
+    rw [off]
+    cases h : b.toNat with
+    | zero => rfl
+    | succ n =>
+      rw [h] at eq
+      simpa [Ethereum.MachineState.M,words] using eq
   constructor
   all_goals
     unfold memoryExpansionCost
@@ -77,6 +81,37 @@ private theorem stopCost {s : State} {a b : UInt256} {t : List UInt256}
     change Ethereum.EVM.Cₘ (.ofNat (Ethereum.MachineState.M _ a.toNat b.toNat)) - _ = _
     rw [M,show UInt256.ofNat s.machineState.activeWords.toNat = s.machineState.activeWords from by
       rw [Word.eq_nat,UInt256.toNat_ofNat_of_lt (Word.fits _)],Nat.sub_self]
+
+theorem terminal {s : State} {fuel : Nat} (r : Bool)
+    (hit : code[pc]? = some (if r then 0xfd else 0xf3))
+    (ready : Ready code i ⟨pc,0::n::st,m⟩ s)
+    (len : n ≤ m.length) (height : st.length ≤ 1024) :
+    Matches s (.done r (slice m 0 n) (gas s)) (reference s (fuel+1)) := by
+  obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
+  obtain ⟨a,u,ha,off,u⟩ := map_cons stack
+  obtain ⟨b,t,hb,val,rest⟩ := map_cons u
+  rw [hb] at ha
+  have cost := stopCost ha off (by
+    rw [val,ready.active]
+    change words n ≤ words m.length
+    unfold words
+    omega)
+  have short : ¬ (a::b::t).length - 2 + 0 > 1024 := by
+    rw [← rest, List.length_map] at height
+    simp only [List.length_cons]; omega
+  have out : (s.machineState.memory.readWithPadding a.toNat b.toNat).data.toList = slice m 0 n := by
+    rw [padded,mem,off,val]
+  have op : (image s)[(frame s).pc]? = some (if r then 0xfd else 0xf3) := by
+    rw [ready.installed,ready.projected]; exact hit
+  unfold reference
+  rw [Ethereum.EVM.X]
+  cases r
+  · rw [Ethereum.EVM.step_return s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),ha]
+    simp only [cost.1,ite_eq_right short, Nat.not_lt_zero,↓reduceIte, bind,Except.bind]
+    exact ⟨_,_,rfl,out,rfl,rfl,rfl,rfl⟩
+  · rw [Ethereum.EVM.step_revert s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),ha]
+    simp only [cost.2,ite_eq_right short, Nat.not_lt_zero,↓reduceIte, bind,Except.bind]
+    exact ⟨_,_,rfl,out,rfl⟩
 
 theorem halt (r : Bool) (hit : code[pc]? = some (if r then 0xfd else 0xf3))
     (len : m.length = n) (height : st.length ≤ 1024) :
@@ -92,30 +127,12 @@ theorem halt (r : Bool) (hit : code[pc]? = some (if r then 0xfd else 0xf3))
   · omega
   · omega
   · omega
-  obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
-  obtain ⟨a,u,ha,off,u⟩ := map_cons stack
-  obtain ⟨b,t,hb,val,rest⟩ := map_cons u
-  rw [hb] at ha
-  have cost := stopCost ha off (by rw [val,←len]; exact ready.active)
-  have short : ¬ (a::b::t).length - 2 + 0 > 1024 := by
-    rw [← rest, List.length_map] at height
-    simp only [List.length_cons]; omega
-  have out : (s.machineState.memory.readWithPadding a.toNat b.toNat).data.toList = m := by
-    rw [padded,mem,off,val,←len,readAll]
-  have op : (image s)[(frame s).pc]? = some (if r then 0xfd else 0xf3) := by
-    rw [ready.installed,ready.projected]; exact hit
   rw [drive,edge]
   dsimp only
   rw [ite_eq_right (Nat.not_lt_zero _),Nat.sub_zero]
-  unfold reference
-  rw [Ethereum.EVM.X]
-  cases r
-  · rw [Ethereum.EVM.step_return s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),ha]
-    simp only [cost.1,ite_eq_right short, Nat.not_lt_zero,↓reduceIte, bind,Except.bind]
-    exact ⟨_,_,rfl,out,rfl,rfl,rfl,rfl⟩
-  · rw [Ethereum.EVM.step_revert s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),ha]
-    simp only [cost.2,ite_eq_right short, Nat.not_lt_zero,↓reduceIte, bind,Except.bind]
-    exact ⟨_,_,rfl,out,rfl⟩
+  have proof := terminal (fuel:=fuel) r hit ready len.ge height
+  rw [← len,readAll] at proof
+  exact proof
 
 
 theorem size (hit : code[pc]? = some 0x59)
