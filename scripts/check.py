@@ -60,6 +60,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Flash.Repay.packet", "Flash.Repay.collect", "Flash.Site.inspect", "Flash.revertEmpty",
     "Flash.Repay.checked", "Flash.Outbound.begin", "Flash.Block.solvent", "Flash.Block.underpaid",
     "Flash.Loan.expose", "Flash.Loan.exposed", "Flash.Loan.closeGate", "Flash.Loan.sealedAgain",
+    "Flash.Loan.checked", "World.Execution.metered",
     "Flash.Loan.execute", "Flash.Loan.query", "Flash.Loan.disburse",
     "Proof.Inline.move", "Proof.Inline.tick", "Flash.Loan.fund",
     "Flash.Loan.specification", "Flash.Loan.commit", "Flash.Loan.overflow",
