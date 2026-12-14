@@ -8,6 +8,10 @@ namespace FormalEVM.DSL.Source
 structure Imports where
   interfaces : List (String × Interface) := []
   links : List (String × Nat) := []
+  /-- The base is a closed standalone declaration supplied as exact source bytes. -/
+  base : Option (List Nat) := none
+  /-- The host must install the four read-only frame values before admission. -/
+  ambient : Bool := false
   deriving Repr, DecidableEq
 
 def Imports.lookup (i : Imports) (name : String) : Except String Interface := do
@@ -75,6 +79,23 @@ private def constant (d : Declarations) (name : String) (ts : Tokens) :
   let some n := e.eval {} | throw ("undefined constant " ++ name)
   return ((name,⟨.nat,.lit n,false⟩) :: d.env,rest)
 
+/-- Both directions matter. For distinct literal branches an iff for
+    each value excludes every third value, even for an unchecked state. -/
+def choice (lhs p : Expr) (a b : Nat) : List Invariant :=
+  if a = b then [.holds (.eq lhs (.lit a))]
+  else [.holds (.eq (.eq lhs (.lit a)) p),.holds (.ne (.eq lhs (.lit b)) p)]
+
+private def conditional (d : Declarations) (target : String) (ts : Tokens) :
+    Except String (List Invariant × Tokens) := do
+  let lhs ← resolve d.env target
+  unless lhs.writable do throw "expected a state variable"
+  let (p,"then" :: ts) ← condition d.types d.env ts | throw "expected then"
+  let (x,"else" :: ts) ← atom d.types d.env ts | throw "expected else"
+  let (y,rest) ← atom d.types d.env ts
+  unless lhs.kind == x.kind && x.kind == y.kind do throw "invariant branches have incompatible types"
+  let (.lit a,.lit b) := (x.expr,y.expr) | throw "expected two word literals"
+  return (choice lhs.expr p a b,rest)
+
 /-- Parse declarations in source order. An entity registers its own field
     names and a relation specifies its two domains. Neither is inferred from
     the first use. Omitted writes inherit the zero initial state. -/
@@ -120,6 +141,9 @@ def declarations (i : Imports) : Nat → Declarations → Tokens →
         throw "expected two declared entities as relation domains"
       let types := {types with relations := (name,a,b) :: types.relations}
       declarations i n {d with types,spec := {c with relations := c.relations ++ [name]}} ts
+    | "invariant" :: target :: "==" :: "if" :: more =>
+      let (inv,rest) ← conditional d target more
+      declarations i n {d with spec := {c with invariants := c.invariants ++ inv}} rest
     | "invariant" :: more =>
       let (inv,rest) ← invariant types d.env more
       declarations i n {d with spec := {c with invariants := c.invariants ++ [inv]}} rest
