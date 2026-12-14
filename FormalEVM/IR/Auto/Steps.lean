@@ -46,4 +46,79 @@ theorem uintOnly (m : DSL.Method) (h : ∀ ty ∈ m.inputs, ty = .uint) (i : Inp
   rw [h _ first]
   exact decide_eq_true (uintArg _ _)
 
+-- Simplify branch conditions before expanding the next DSL frame.
+theorem ltYes {x y : Nat} (h : x < y) : (x < y) = True := eq_true h
+theorem ltNo {x y : Nat} (h : y ≤ x) : (x < y) = False := eq_false (Nat.not_lt.mpr h)
+theorem leYes {x y : Nat} (h : x ≤ y) : (x ≤ y) = True := eq_true h
+theorem leNo {x y : Nat} (h : y < x) : (x ≤ y) = False := eq_false (Nat.not_le.mpr h)
+
+theorem touchValid (h : t.Valid) : (t.touch k).Valid := h
+
+def Meets (m : DSL.Method) (ctx : DSL.Context) (d : DSL.Contract)
+    (a b : DSL.State) (r : DSL.Result) :=
+  match m.execute ctx [] with
+  | none => False
+  | some plan => plan.result = r ∧ plan.trace = [] ∧ plan.realizes d a b
+
+theorem complete {d l m r} (good : Good d l s) (settled : Settles c i e s m r t)
+    (valid : t.Valid)
+    (refinePlan : Meets m (context l s e m i) d (state l s) (state l t) r) :
+    Refines d l c m i e s t r := by
+  unfold Meets at refinePlan
+  unfold Refines
+  split
+  · rename_i h
+    rw [h] at refinePlan
+    contradiction
+  next p h =>
+    rw [h] at refinePlan
+    obtain ⟨a,b,ok⟩ := refinePlan
+    refine ⟨a,b,ok,⟨valid,?_⟩,settled⟩
+    unfold DSL.Plan.realizes at ok
+    split at ok
+    · exact ok ▸ good.2
+    · exact ok.2
+
+theorem combine {d l m r args} (good : Good d l s)
+    (settled : Settles c i e s m r t) (inputs : StaticABI.args m i = args)
+    (result : t.Valid ∧ Meets m
+      {args, sender := e.caller, read := state l s, static := e.static}
+      d (state l s) (state l t) r) :
+    ∃ t' r', Refines d l c m i e s t' r' := by
+  cases inputs
+  exact ⟨t,r,complete good settled result.1 result.2⟩
+
+theorem absentState {l : Layout} (k : DSL.Key)
+    (absent : ∀ x ∈ l.map Prod.fst, k ≠ DSL.Key.scalar x) : state l t k = 0 := by
+  cases k with
+  | scalar x =>
+    have no : x ∉ l.map Prod.fst := fun h => absent _ h rfl
+    clear absent
+    induction l with
+    | nil => rfl
+    | cons p ps ih =>
+      obtain ⟨n,v⟩ := p
+      simp only [List.map_cons, List.mem_cons, not_or] at no
+      have h : (x == n) = false := by simpa using (show x ≠ n from no.1)
+      simpa [state,List.lookup,h] using ih no.2
+  | _ => rfl
+theorem namedEquations {l : Layout} {writes : List DSL.Update} {a : DSL.State}
+    (declared : ∀ w ∈ writes, ∃ x ∈ l.map Prod.fst, w.target = .scalar x)
+    (outside : ∀ k, (∀ x ∈ l.map Prod.fst, k ≠ DSL.Key.scalar x) → a k = 0)
+    (inside : ∀ x ∈ l.map Prod.fst,
+      (DSL.equation (.scalar x) writes).holds (a (.scalar x)) (state l t (.scalar x))) :
+    DSL.Equations writes a (state l t) := by
+  intro k
+  by_cases has : ∃ x ∈ l.map Prod.fst, k = DSL.Key.scalar x
+  · obtain ⟨x,h,rfl⟩ := has
+    exact inside x h
+  have absent : ∀ x ∈ l.map Prod.fst, k ≠ DSL.Key.scalar x := fun x hx e => has ⟨x,hx,e⟩
+  have none : ∀ u ∈ writes, u.target ≠ k := by
+    intro w h eq
+    obtain ⟨x,mem,a⟩ := declared w h
+    exact absent x mem (eq.symm.trans a)
+  rw [DSL.equation_untouched none,outside k absent]
+  simp only [DSL.Equation.holds,Nat.zero_le,true_and,Nat.add_zero]
+  exact absentState _ absent
+
 end FormalEVM.IR.Auto

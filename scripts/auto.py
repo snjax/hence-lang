@@ -1,0 +1,50 @@
+"""Compile a scalar transition system, synthesize Lean proofs and publish after kernel replay."""
+import argparse
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+from auto_ast import initial
+from inventory_boot import creation
+import verify_auto as checker
+
+
+def prepare(folder, raw, parsed):
+    sys.path.insert(0, str(checker.ROOT))
+    try:
+        from backend.auto import compile_ast
+        image = compile_ast(parsed)
+    finally:
+        sys.path.pop(0)
+    plan = dict(slots=image.slots, entries=image.entries, mode=image.mode)
+    boot = dict(slots=list(image.slots), initial=initial(parsed["ast"]["contract"]))
+    init = creation(boot, image.slots, image.runtime)
+    (folder / "source.fem").write_bytes(raw)
+    (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))
+    (folder / "plan.json").write_bytes(checker.obj(plan))
+    (folder / "runtime.hex").write_bytes(f"0x{image.runtime.hex()}\n".encode())
+    (folder / "creation.hex").write_bytes(f"0x{init.hex()}\n".encode())
+
+
+def build(source: Path, out: Path):
+    out = Path(out)
+    if out.exists() or out.is_symlink():
+        raise FileExistsError(out)
+    raw = Path(source).read_bytes()
+    parsed = checker.parse(raw)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out.parent) as tmp:
+        package = Path(tmp) / "auto"
+        package.mkdir()
+        prepare(package, raw, parsed)
+        checker.audit(package, raw, parsed, create=True)
+        package.rename(out)
+    return out
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    build(args.source, args.out)

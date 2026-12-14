@@ -2,13 +2,11 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
-import re
-import shutil
 from tempfile import TemporaryDirectory
 
-from verify_fixed import ALLOWED, ROOT, run, unique
+from package_replay import replay
+from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, name, nat, obj, pairs, seq
 
 FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "LedgerBundle.lean")
@@ -85,35 +83,6 @@ def checked_plan(package, parsed):
     return plan
 
 
-def replay(required):
-    # The candidate folder is never on the import path. Compile an independent
-    # statement in a new project whose sole dependency is the reviewed engine.
-    with TemporaryDirectory(dir=WORK) as tmp:
-        path = Path(tmp)
-        shutil.copyfile(ROOT / "lean-toolchain", path / "lean-toolchain")
-        (path / "lakefile.toml").write_text(f"""name = "ledger"
-defaultTargets = ["LedgerBundle"]
-
-[[lean_lib]]
-name = "LedgerBundle"
-
-[[require]]
-name = "formal-evm"
-path = {json.dumps(os.path.relpath(ROOT, path))}
-""")
-        main = path / "LedgerBundle.lean"
-        main.write_bytes(required)
-        run(path, "build")
-        report = run(path, "env", "lean", "--trust=0", str(main))
-        roots = re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", report, re.M)
-        if (len(roots) != 1 or roots[0][0] != "LedgerBundle.delivered" or
-                set(roots[0][1].split(", ")) - ALLOWED or "warning:" in report):
-            raise ValueError("unexpected axiom report\n" + report)
-        log = run(path, "env", "leanchecker", "-v", "LedgerBundle")
-        if re.findall(r"^replaying (\S+)$", log, re.M) != ["LedgerBundle"]:
-            raise ValueError("incomplete kernel replay\n" + log)
-
-
 def audit(package, raw, parsed, *, create=False):
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
                        != {*FILES, "manifest.json"} or
@@ -134,7 +103,7 @@ def audit(package, raw, parsed, *, create=False):
     if not create and (package / "manifest.json").read_bytes() != manifest:
         raise ValueError("stale ledger manifest")
     print(f"Checking {plan['name']}, {len(init)} creation and {len(rt)} runtime bytes", flush=True)
-    replay(required)
+    replay(required, "LedgerBundle", "LedgerBundle.delivered")
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {plan['name']} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

@@ -1,0 +1,15 @@
+contract Allocation {
+  state free, reserved, fees: Nat
+  constructor() { free = 10000 }
+  invariant free + reserved + fees == 10000
+
+  external allocate(amount: Nat, fee: Nat) {
+    require amount <= free
+    require fee <= free - amount
+    free -= amount + fee
+    reserved += amount
+    fees = ?
+  }
+
+  external view available() = free
+}
