@@ -63,6 +63,23 @@ def distribution(expr, pc):
             + push2(pc["log"]))
 
 
+def operand(spec):
+    op, *payload = spec
+    if op == "sender":
+        return b"\x33"
+    if op == "arg":
+        return push(4 + 32 * payload[0]) + b"\x35"
+    if op in {"lit", "addr"}:
+        return push(payload[0])
+    raise ValueError("unknown ledger operand")
+
+
+def guard(spec, reject):
+    cmp, left, right = spec
+    deny = {"eq": b"\x14\x15", "ne": b"\x14", "lt": b"\x10\x15", "le": b"\x11"}
+    return operand(right) + operand(left) + deny[cmp] + push(reject) + b"\x57"
+
+
 def assemble(parsed):
     core, pc = kernel()
     destinations = {"send": "transfer", "spend": "transferFrom", "total": "totalSupply",
@@ -78,7 +95,10 @@ def assemble(parsed):
         offsets[m["name"]] = offset
         cases += b"\x80\x63" + m["selector"].to_bytes(4, "big") + b"\x14" + push2(offset) + b"\x57"
         tail += b"\x5b\x60" + bytes([m["length"]]) + bytes.fromhex("36 10 34 17")
-        tail += push2(pc["reject"]) + b"\x57\x50"
+        tail += push2(pc["reject"]) + b"\x57"
+        for condition in m.get("conditions", []):
+            tail += guard(condition, pc["reject"])
+        tail += b"\x50"
         if m["op"] == "word":
             tail += push(m["literal"]) + push2(pc["reply"])
         elif m["op"] in {"formula", "split"}:
