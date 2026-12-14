@@ -1,0 +1,329 @@
+{
+  "anvil": "1.4.4+05794498",
+  "hardfork": "Cancun",
+  "Redemption": {
+    "source_sha256": "00ab6800a1b0bad9ad053ed9df23a7d5c0dd961ef6def7bb1f41ec0032662783",
+    "initial": {
+      "remaining": 10000
+    },
+    "cases": {
+      "initial": {
+        "input": "0x48a0d754",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+        "static": "return",
+        "state": {
+          "remaining": 10000
+        }
+      },
+      "first": {
+        "input": "0xc349026300000000000000000000000000000000000000000000000000000000000004b00000000000000000000000000000000000000000000000000000000000000514",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "remaining": 8800
+        }
+      },
+      "again": {
+        "input": "0xc3490263000000000000000000000000000000000000000000000000000000000000015e000000000000000000000000000000000000000000000000000000000000015eff",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "remaining": 8450
+        }
+      },
+      "zero": {
+        "input": "0xc349026300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "remaining": 8450
+        }
+      },
+      "limit": {
+        "input": "0xc349026300000000000000000000000000000000000000000000000000000000000000560000000000000000000000000000000000000000000000000000000000000055",
+        "value": 0,
+        "status": false,
+        "output": "0x93c6fe660000000000000000000000000000000000000000000000000000000000000056",
+        "static": "revert",
+        "state": {
+          "remaining": 8450
+        }
+      },
+      "storage": {
+        "input": "0xc349026300000000000000000000000000000000000000000000000000000000000021030000000000000000000000000000000000000000000000000000000000002103",
+        "value": 0,
+        "status": false,
+        "output": "0x93c6fe660000000000000000000000000000000000000000000000000000000000002103",
+        "static": "revert",
+        "state": {
+          "remaining": 8450
+        }
+      },
+      "both": {
+        "input": "0xc3490263ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x93c6fe66ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "static": "revert",
+        "state": {
+          "remaining": 8450
+        }
+      },
+      "reserve": {
+        "input": "0x24428221000000000000000000000000000000000000000000000000000000000000007b0000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "remaining": 8327
+        }
+      },
+      "closed": {
+        "input": "0x2442822100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x1cdde67b",
+        "static": "revert",
+        "state": {
+          "remaining": 8327
+        }
+      },
+      "priority": {
+        "input": "0x24428221ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x93c6fe66ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "static": "revert",
+        "state": {
+          "remaining": 8327
+        }
+      },
+      "redeem": {
+        "input": "0xdb006a7500000000000000000000000000000000000000000000000000000000000000c8",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000001fbf",
+        "static": "staticViolation",
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "empty": {
+        "input": "0xdb006a750000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "excess": {
+        "input": "0xdb006a75ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "short": {
+        "input": "0xc3490263ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "value": {
+        "input": "0xc3490263000000000000000000000000000000000000000000000000000000000000007b000000000000000000000000000000000000000000000000000000000000007a",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "unknown": {
+        "input": "0xffffffff00000000000000000000000000000000000000000000000000000000000000580000000000000000000000000000000000000000000000000000000000000032",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "noSelector": {
+        "input": "0x",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "remaining": 8127
+        }
+      },
+      "all": {
+        "input": "0xc34902630000000000000000000000000000000000000000000000000000000000001fbfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "remaining": 0
+        }
+      },
+      "depleted": {
+        "input": "0xc349026300000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002",
+        "value": 0,
+        "status": false,
+        "output": "0x93c6fe660000000000000000000000000000000000000000000000000000000000000001",
+        "static": "revert",
+        "state": {
+          "remaining": 0
+        }
+      },
+      "final": {
+        "input": "0x48a0d754",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "static": "return",
+        "state": {
+          "remaining": 0
+        }
+      }
+    },
+    "measurements": {
+      "before": {
+        "init_bytes": 281,
+        "runtime_bytes": 262,
+        "init_sha256": "7ec57320b2db41337b9ffee13d07027e75cb6b72b1dab1d7d84649eff983df91",
+        "runtime_sha256": "5e0478764cddab25c9caeeb946099bbd4c910ab1926aa35f626938c21b1399be",
+        "deploy_value": 57354,
+        "deploy": 131924,
+        "gas": {
+          "initial": 23259,
+          "first": 26520,
+          "again": 26536,
+          "zero": 23672,
+          "limit": 23620,
+          "storage": 23619,
+          "both": 23955,
+          "reserve": 26493,
+          "closed": 23594,
+          "priority": 23955,
+          "redeem": 26343,
+          "empty": 23416,
+          "excess": 23800,
+          "short": 21797,
+          "value": 21441,
+          "unknown": 21389,
+          "noSelector": 21045,
+          "all": 22080,
+          "depleted": 23595,
+          "final": 23259
+        }
+      },
+      "after": {
+        "init_bytes": 283,
+        "runtime_bytes": 264,
+        "init_sha256": "ce09334eab2fde8d4cca2beb89d1735750df82a944f8ec2498f8cdf0c88e55ab",
+        "runtime_sha256": "ad66ebb41cdc4cd6441cb6377a66d15b0138b3e38a70164e53902fa978884b01",
+        "deploy_value": 57386,
+        "deploy": 132356,
+        "gas": {
+          "initial": 23259,
+          "first": 26520,
+          "again": 26536,
+          "zero": 23672,
+          "limit": 21499,
+          "storage": 23647,
+          "both": 21859,
+          "reserve": 26493,
+          "closed": 23594,
+          "priority": 23958,
+          "redeem": 26343,
+          "empty": 23416,
+          "excess": 23800,
+          "short": 21797,
+          "value": 21441,
+          "unknown": 21389,
+          "noSelector": 21045,
+          "all": 22080,
+          "depleted": 23623,
+          "final": 23259
+        }
+      }
+    }
+  },
+  "Authority": {
+    "source_sha256": "096a69cc775b36632cb7e6f0dd0cd3475e2c5405f27b92be3fbf49502f308e7d",
+    "measurements": {
+      "before": {
+        "init_bytes": 254,
+        "runtime_bytes": 241,
+        "init_sha256": "465f1b726871b02322d31fd0c4059457470c8359ea703129c47eb0aba95c91ba",
+        "runtime_sha256": "09ecd541e060db74068d805571c950fda96261f24150142bd16d5318464be71f",
+        "deploy": 105311,
+        "gas": {
+          "unclaimed": 23845,
+          "claim": 45035,
+          "claimed": 23236,
+          "denied": 23892,
+          "zero": 23681,
+          "cancel": 23885,
+          "truncated": 21656,
+          "owner_address": 21709,
+          "stranger_address": 21709,
+          "owner_bit": 21722,
+          "stranger_bit": 21722,
+          "owner_word": 22094,
+          "stranger_word": 22094,
+          "handover": 28657,
+          "former": 23892,
+          "last": 28625
+        }
+      },
+      "after": {
+        "init_bytes": 245,
+        "runtime_bytes": 232,
+        "init_sha256": "72c23c23c6217ff4464065f3f9a09364b48a225814b7713f44b4e884ebc051cf",
+        "runtime_sha256": "f388ee9d8e4d655f7155493a83315fefbd45199eaf21dd5a54a38bfb3b65c8c8",
+        "deploy": 103367,
+        "gas": {
+          "unclaimed": 23843,
+          "claim": 45025,
+          "claimed": 23228,
+          "denied": 23890,
+          "zero": 23671,
+          "cancel": 23877,
+          "truncated": 21656,
+          "owner_address": 21709,
+          "stranger_address": 21709,
+          "owner_bit": 21722,
+          "stranger_bit": 21722,
+          "owner_word": 22094,
+          "stranger_word": 22094,
+          "handover": 28647,
+          "former": 23890,
+          "last": 28615
+        }
+      }
+    }
+  }
+}
