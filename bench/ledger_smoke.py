@@ -1,4 +1,4 @@
-"""Run Credits or Panel and their non-standard ABI against an ephemeral Cancun Anvil."""
+"""Exercise a ledger bundle and its declared ABI against an ephemeral Cancun Anvil."""
 import argparse
 import json
 from pathlib import Path
@@ -12,7 +12,10 @@ def smoke(folder):
     init = (folder / "creation.hex").read_text().strip()
     rt = (folder / "runtime.hex").read_text().strip()
     plan = json.loads((folder / "plan.json").read_bytes())
-    assert plan["name"] in {"Credits", "Panel"} and plan["grant"] == 1_000_000
+    if plan["name"] == "LiquidityToken":
+        assert plan["grant"] is None
+    else:
+        assert plan["name"] in {"Credits", "Panel"} and plan["grant"] == 1_000_000
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         alice, bob, carol, helper = rpc.call("eth_accounts")[:4]
@@ -53,6 +56,27 @@ def smoke(folder):
             pair = args[:2] if name == "transferFrom" else [int(sender, 16), args[0]]
             assert log["address"] == addr and log["topics"] == [topic, *map(raw, pair)]
             assert log["data"] == raw(args[-1])
+
+        if plan["name"] == "LiquidityToken":
+            read("name", expected=int.from_bytes(b"Uniswap V1".ljust(32, b"\0"), "big"))
+            read("symbol", expected=int.from_bytes(b"UNI-V1".ljust(32, b"\0"), "big"))
+            read("decimals", expected=18)
+            read("totalSupply", expected=0)
+            read("balanceOf", a, expected=0)
+            change(alice, "transfer", [a, 0], "Transfer")
+            change(alice, "transfer", [b, 1], None, funded=False)
+            change(alice, "approve", [b, 23], "Approval")
+            read("allowance", a, b, expected=23)
+            change(bob, "transferFrom", [a, 0, 0], "Transfer")
+            change(bob, "transferFrom", [a, c, 1], None, funded=False)
+            read("allowance", a, b, expected=23)
+            for sender, method, args in [(alice, "pay(address,uint256)", [b, 0]),
+                                         (bob, "transferFrom", [a, b]),
+                                         (alice, "transfer", [2**160, 0]),
+                                         (alice, "allowance", [a, 2**160])]:
+                assert rpc.query(call(sender, method, *args)) == (False, "0x")
+            print("LiquidityToken passed zero issuance, all nine methods, logs and rollback")
+            return
 
         read("name", expected=int.from_bytes(b"Studio Credits".ljust(32, b"\0"), "big"))
         read("symbol", expected=int.from_bytes(b"CREDIT".ljust(32, b"\0"), "big"))
