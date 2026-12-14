@@ -18,7 +18,17 @@ MAX_OUTPUTS = 8
 ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5)}
 # Condition for throwing, with arguments in either stack order.
 FAIL = {"le": (b"\x11", b"\x10"), "ne": (b"\x14", b"\x14"),
-        "lt": (b"\x10\x15", b"\x11\x15"), "eq": (b"\x14\x15", b"\x14\x15")}
+        "lt": (b"\x10\x15", b"\x11\x15"), "eq": (b"\x14\x15", b"\x14\x15"),
+        "nonzero": (b"\x15",)}
+
+
+def condition(x):
+    """Unsigned and Nat positivity both reject exactly zero."""
+    if x[0] in ("lt", "ne") and x[1] == ("lit", 0):
+        return "nonzero", x[2]
+    if x[0] == "ne" and x[2] == ("lit", 0):
+        return "nonzero", x[1]
+    return x
 
 
 def fold(x, guards):
@@ -177,20 +187,21 @@ def _search(layout, tests, writes, answer, typed, allow_join):
             if s:
                 for j, op in stores[i].get(s[0], ()):
                     offer(paid, j, s[1:], path + (op,), penalty)
-        elif len(s) >= 2:
-            (k, a, b), debit = tests[i]
-            if s[:2] == (a, b) or s[:2] == (b, a):
-                cond = FAIL[k][s[:2] != (a, b)]
-                warm = slots[s[2][1]] if len(s) >= 3 and s[2][0] == "scalar" else None
+        elif s:
+            predicate, debit = tests[i]
+            args = predicate[1:]
+            before, live = s[:len(args)], s[len(args):]
+            if before == args or before == args[::-1]:
+                cond = FAIL[predicate[0]][before != args]
                 pending = ("guard", i-1)
                 if pending in s:
-                    if s[2] == pending:
-                        offer(paid+jump+merge, i+1, s[3:], path + (cond, b"\x17", (i, s[3:])), penalty)
+                    if live[0] == pending:
+                        offer(paid+jump+merge, i+1, live[1:], path + (cond, b"\x17", (i, live[1:])), penalty)
                 else:
-                    offer(paid+jump, i+1, s[2:], path + (cond, (i, s[2:])),
-                          penalty + (debit and warm is None))
+                    warm = live and live[0][0] == "scalar"
+                    offer(paid+jump, i+1, live, path + (cond, (i, live)), penalty + (debit and not warm))
                     if join[i]:
-                        offer(paid, i+1, (("guard", i),) + s[2:], path + (cond,), penalty+1)
+                        offer(paid, i+1, (("guard", i),) + live, path + (cond,), penalty+1)
         if len(s) < (width if i >= done else LIMIT + int(("guard", i-1) in s)):
             for x, op in loads[i]:
                 if x not in s or (costs[x] < 5 and s.count(x) < remaining[i][x]):
@@ -220,7 +231,7 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     declared after a write. Its leaves stay in parts[j] until the suffix,
     preventing both a late reread of a changed slot and an early store to it.
     """
-    tests = tuple((x, x in implicit) for x in checks + implicit)
+    tests = tuple((condition(x), x in implicit) for x in checks + implicit)
     # CALLER is supported for event fields. The generic path handles other
     # uses (including guards with typed addresses) and large payloads.
     if any(("sender", None) in nodes(x) for x in (*checks, *implicit, *writes.values(), *answers)):

@@ -32,6 +32,9 @@ contract Changes {
 }
 """
 
+UNARY = PAIRS.replace(b"require 0 < x\n    require x <= 23\n    require 0 < y",
+                      b"require x != 0\n    require 0 != y\n    require x <= 23")
+
 
 def mutate_depth(image):
     # Preserve stack height and valid instruction boundaries. A different
@@ -56,3 +59,7 @@ if __name__ == "__main__":
         assert bytes.fromhex("5f55600254") in image.runtime
         image = trial(base / "pairs", "Independent pairs of comparisons", PAIRS)
         assert image.runtime[image.starts[0]:].count(bytes([0x17,0x60,image.reject,0x57])) == 2
+        assert image.runtime[image.starts[0]:].count(b"\x80\x15") == 2
+        image = trial(base / "unary", "Two nonzero checks feeding OR", UNARY)
+        body = image.runtime[image.starts[0]:]
+        assert body.count(b"\x15") == 2 and b"\x15\x17" in body
