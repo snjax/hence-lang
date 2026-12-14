@@ -7,7 +7,7 @@ import exchange
 import lp
 import price
 import proportion
-from generate import Image, TRANSFER
+from generate import Image, TRANSFER, lean_module
 
 ROOT = lp.ROOT
 TOKEN_PURCHASE = "0xcd60aa75dea3072fbc07ae6d7d856b5dc5f4eee88854f5b4abf7b680ef8bc50f"
@@ -132,7 +132,7 @@ def direct(emit, method):
     send(emit, "refundExcess", "DUP5 VALUE SUB CALLER")
     emit("noRefund: DEST DUP1 4 LOAD")
     emit("payToken: DEST @tokenPaid DUP5 DUP3 @payout JUMP")
-    emit(f"tokenPaid: DEST SWAP1 CALLER {TOKEN_PURCHASE} 0 0 LOG4 @done JUMP")
+    emit(f"tokenPaid: DEST SWAP1 CALLER {TOKEN_PURCHASE} 0 0 LOG4 SIZE @done JUMPI {RELEASE} STOP")
 
     emit("tokenInput: DEST 68 LOAD TIMESTAMP GT 4 LOAD ISZERO OR 36 LOAD ISZERO OR")
     emit(f"{FAIL} acquireTI: {ACQUIRE}")
@@ -223,7 +223,65 @@ def runtime():
     return prefix + data[len(prefix):], labels, mode
 
 
+
+def table(labels, mode):
+    items = ",\n    ".join(f"⟨0x{tag:08x}, {labels[name]}⟩" for name, (tag, _) in entries().items())
+    pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
+    return f"""import FormalEVM.Market.Code
+import FormalEVM.IR.GatedService
+import FormalEVM.Exchange.Service
+
+namespace FormalEVM.Market
+open EVM IR
+set_option maxRecDepth 80000
+set_option maxHeartbeats 80000000
+
+def plan : Bucket.Plan := {{
+  mode := {pick}
+  methods := [
+    {items}]
+  fallback := some {labels["receive"]} }}
+
+theorem checked : GatedBucket.check code plan = true := by decide +kernel
+theorem wired : ServiceRoute.Covers DSL.Exchange.Full.program plan :=
+  Exchange.Service.Full.linked
+
+theorem installed : World.Execution.Gate.Installed code reject :=
+  GatedBucket.installed checked
+
+theorem bounded : Bucket.bounded plan 3 = true := by decide +kernel
+
+end FormalEVM.Market
+"""
+
+
+def artifacts():
+    rt, labels, mode = runtime()
+    init = lp.creation({"slots": [], "initial": []}, {}, rt)
+    yield "backend/market.runtime.hex", rt.hex() + "\n"
+    yield "backend/market.creation.hex", init.hex() + "\n"
+    yield "backend/market.json", json.dumps(labels, indent=2) + "\n"
+    yield "FormalEVM/Market/Code.lean", lean_module("Market", rt, init, labels["reject"]).replace(
+        "maxRecDepth 12000", "maxRecDepth 64000").replace("maxHeartbeats 3000000", "maxHeartbeats 16000000")
+    yield "FormalEVM/Market/Table.lean", table(labels, mode)
+    yield "FormalEVM/Market/Prices.lean", price.binding("FormalEVM.Market", labels, reply="priceExit")
+    yield "FormalEVM/Market/Proportion.lean", proportion.binding("FormalEVM.Market", labels)
+    yield "FormalEVM/Market/Binding.lean", lp.binding("FormalEVM.Market", labels)
+    yield "FormalEVM/Market/Segments.lean", lp.render(
+        "FormalEVM.Market.Paths", exchange.sections(labels), code=rt,
+        imports=["FormalEVM.Market.Code", "FormalEVM.Proof.Blocks"])
+
+
 if __name__ == "__main__":
-    rt, positions, mode = runtime()
-    print(len(rt), "bytes,", len(entries()), "methods plus receive, bucket", mode)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    for name, data in artifacts():
+        target = ROOT / name
+        if args.check:
+            if target.read_text() != data:
+                raise SystemExit("Stale file " + name)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(data)
 
