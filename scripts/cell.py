@@ -169,7 +169,8 @@ end FormalEVM.Certificates.{name}
 
 def checked(body, folder, *, compact=True):
     name = verify_cell.contract(body)
-    source = formula.unit(body)
+    source = ("namespace FormalEVM.Examples\nopen scoped FormalEVM.DSL.Syntax\n\n"
+              + body.strip() + "\n\nend FormalEVM.Examples\n")
     plan = outputs(folder / "Plan.lean", producer(name, source),
                    "KEYED SLOT VIEW UPDATE READSIG WRITESIG GUARDED MODE PROOF BODY RANGE")
     if any(not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", plan[key]) for key in ("SLOT", "VIEW", "UPDATE")):

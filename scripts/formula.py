@@ -1,6 +1,6 @@
 """Compile one two-input expression and recheck the exact artifact in Lean.
 
-The source is trusted Lean DSL, as for other Lean files in this repository.
+The pure .fem input is parsed as a byte sequence in the Lean kernel.
 Build candidates remain in a temporary directory until verification succeeds.
 """
 import argparse
@@ -10,6 +10,7 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
+import binary_source
 import prove
 import verify
 import inline
@@ -18,18 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 
 
-def unit(body):
-    return ("namespace FormalEVM.Examples\nopen scoped FormalEVM.DSL.Syntax\n\n"
-            + body.strip() + "\n\nend FormalEVM.Examples\n")
-
-
 BYTES = """def bytes (bs : EVM.Bytes) : String :=
   String.join (bs.map fun b => (if b.toNat < 16 then "0" else "") ++
     String.ofList (Nat.toDigits 16 b.toNat))"""
 
 
 def producer(name, source):
-    return f"""import FormalEVM.DSL.Syntax
+    return f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
 {source}
 open FormalEVM
@@ -61,11 +57,8 @@ def lean(*args):
 
 
 def checked(body, folder):
-    match = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", body, re.M)
-    if not match:
-        raise SystemExit("Expected contract Name { ... }")
-    name = match[1]
-    source = unit(body)
+    name = binary_source.name(body)
+    source = binary_source.unit(body)
     proposal = folder / "Proposal.lean"
     proposal.write_text(producer(name, source))
     values = dict(re.findall(r"^(METHOD|SIG|MODE|PROOF|CODE|INIT|BODY) (.+)$",
@@ -127,10 +120,10 @@ def cli(description, compile_source, *modules, standard=None, controls=None, shi
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
+                    "FormalEVM.DSL.BinarySource", "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
                     "FormalEVM.Proof.Relocate", "FormalEVM.Proof.Substitution", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        source = args.source.read_text()
+        source = args.source.read_bytes().decode("utf-8")
         package = compile_source(source, Path(tmp))
         if controls and args.controls:
             controls(source, package, Path(tmp))
