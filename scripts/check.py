@@ -41,6 +41,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
+    "IR.Auto.Batch.Timed.Exact.preserved", "IR.Auto.Batch.Timed.Certified.lifetime",
+    "ThreePool.certified", "ThreePool.lifetime",
     "ThreePool.Ready.transition", "ThreePool.Ready.closed", "ThreePool.Ready.history",
     "IR.Auto.Coverage.sourceHistory", "ThreePool.Words.maintained",
     "ThreePool.constructorVerified", "ThreePool.constructorBytes", "ThreePool.projection", "ThreePool.represents_iff",
@@ -700,6 +702,7 @@ def checks(args):
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestLifetime.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
