@@ -16,7 +16,8 @@ def images():
     program = f"""import {module}
 open FormalEVM
 #eval IO.println (toString ([Flash.init, Flash.code, Token.init, Token.code,
-  Flash.Grant.init, Flash.Client.code].map (List.map UInt8.toNat)))
+  Flash.Grant.init, Flash.Client.code, EVM.write 20 Flash.Anvil.sender.val,
+  EVM.write 20 (Flash.Anvil.third Flash.Anvil.sender).val].map (List.map UInt8.toNat)))
 """
     raw = subprocess.check_output(["lake", "env", "lean", "--stdin"], input=program,
                                   text=True, cwd=toolchain.ROOT)
@@ -105,8 +106,12 @@ def replay(rpc, raw, create):
         c.ids[sig.split("(")[0]] = rpc.keccak(sig.encode())[:10]
     for sig in ["Approval(address,address,uint256)", "Settled(address,uint256,uint256)"]:
         c.events[sig.split("(")[0]] = rpc.keccak(sig.encode())
+    assert c.owner == "0x" + raw[6].hex()
     fixed_sites(c, *raw[:4])
-    addr = create(c, *raw[4:])
+    assert rpc.call("eth_getTransactionCount", c.owner, "latest") == "0x2"
+    addr = create(c, *raw[4:6])
+    if create is actual:
+        assert addr == "0x" + raw[7].hex()
     c.views([(A, "allowance", [addr, POOL], 31)])
     for target, n in [(POOL, 100), (addr, 5)]:
         receipt, _ = c.call(A, "transfer", target, n, reply=words(1))
