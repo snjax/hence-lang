@@ -1,3 +1,6 @@
+import FormalEVM.Proof.Inventory.Derived
+import FormalEVM.LP.Layout
+import FormalEVM.LP.Segments
 import FormalEVM.Proof.Inventory.Sized
 import FormalEVM.DSL.Inventory
 import FormalEVM.Proof.Inventory.Json

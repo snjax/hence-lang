@@ -23,6 +23,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
     "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
     "Flash.Anvil.scenario", "Flash.Anvil.Replay.final", "Flash.Anvil.history", "Flash.Anvil.future",
+    "Proof.Inventory.Derived.compact", "LP.Represents.move", "LP.Represents.approve", "LP.creditFits",
     "Proof.Inventory.sized", "Proof.Inventory.Complement.compact", "Proof.Inventory.Split.classify",
     "Proof.Inventory.standard", "Proof.Inventory.certify", "Proof.Inventory.history",
     "Proof.Inventory.Complement.handler", "Proof.Inventory.Complement.installed",
@@ -462,6 +463,7 @@ def checks(args):
     run("lake", "env", "lean", "--run", "scripts/Emit.lean")
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
+    run(sys.executable, "backend/lp.py", "--check")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")
