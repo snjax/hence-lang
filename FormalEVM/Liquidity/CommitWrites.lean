@@ -67,10 +67,10 @@ def provided (x y s a b t : Nat) :=
   let after := (z.touch k).store e k (st.current k + t)
   appendLog after (provideLog e.self e.caller t a b)
 
-def provideStart (x y s a b : Nat) := EVM.Frame.mk 1129 [b,a,packedReserves x y,s]
+def provideStart (x y s a b : Nat) := EVM.Frame.mk 1136 [b,a,packedReserves x y,s]
   (write 32 1 ++ write 32 e.caller ++ write 32 256 ++ write 32 b)
 
-def provideEnd (a b : Nat) := EVM.Frame.mk 1208 [0,0] (provideMem (arg i 4) a b)
+def provideEnd (a b : Nat) := EVM.Frame.mk 1215 [0,0] (provideMem (arg i 4) a b)
 
 variable {x y s a b lp : Nat}
 
@@ -93,8 +93,8 @@ theorem provide (w : e.static = false) (addr : e.caller < 2^160)
   have two := (one.trans supply).trans (Storage.writeStep rfl w (by simp))
   have slot := provideKey i e z m
   rw [key e.caller addr] at slot
-  have load : Storage.Plain code i e ⟨1161,[k,k],m⟩ z (Storage.sloadCost (z.warm k))
-      ⟨1162,[z.current k,k],m⟩ (z.touch k) := Storage.loadStep rfl (by simp)
+  have load : Storage.Plain code i e ⟨1168,[k,k],m⟩ z (Storage.sloadCost (z.warm k))
+      ⟨1169,[z.current k,k],m⟩ (z.touch k) := Storage.loadStep rfl (by simp)
   have atKey : z.current k = st.current k := by simp [z,u,Storage.State.store,k,slotOf]
   have lp := provideLP i e (z.touch k) (z.current k) k m
   rw [atKey,Nat.add_comm _ (st.current k),Nat.mod_eq_of_lt units] at lp
@@ -115,10 +115,10 @@ def removed (x y s a b lp t : Nat) :=
   let after := ((st.store e 0 v).store e 1 (s-t)).store e (slotOf e.caller) (lp-t)
   appendLog after (removeLog e.self e.caller t a b)
 
-def removeStart (x y s a b lp : Nat) := EVM.Frame.mk 1371 [b,a,packedReserves x y,s,lp]
+def removeStart (x y s a b lp : Nat) := EVM.Frame.mk 1321 [b,a,packedReserves x y,s,lp]
   (write 32 1 ++ write 32 e.caller ++ write 32 b)
 
-def removeEnd (a b : Nat) := EVM.Frame.mk 1450 [0,0] (removeMem (arg i 4) a b)
+def removeEnd (a b : Nat) := EVM.Frame.mk 1400 [0,0] (removeMem (arg i 4) a b)
 
 theorem remove (w : e.static = false) (addr : e.caller < 2^160)
     (hx : x < 2^128) (hy : y < 2^128) (left : a ≤ x) (right : b ≤ y)
