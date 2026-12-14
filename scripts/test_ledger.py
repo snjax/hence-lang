@@ -22,6 +22,9 @@ def parser_tests(folder):
         return head + lines + b"\n}\n"
 
     panel = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
+    split = (ROOT / "examples/ledgers/Split.fem").read_bytes()
+    def change(rate):
+        return split.replace(b"amount * 37 / 10000", rate)
     rewards = (ROOT / "examples/ledgers/Rewards.fem").read_bytes()
     def query(formula):
         return add(b"external view net(a: Provider, b: Provider) = " + formula)
@@ -44,8 +47,21 @@ def parser_tests(folder):
         query(b"a.units + b.units - (a.units - a.units / 2)"),
         query(b"3 * a.units + b.units - a.units / 2 * 2"),
         query(b"a.units * b.units + a.units - a.units * b.units"),
+        split,
+        change(b"amount - amount / 7"),
+        change(b"amount / 9 * 7 / 10"),
+        change(b"amount * 0 / 1"),
+        change(b"amount"),
     ]
     no = [
+        change(b"amount / 0"),
+        change(b"amount * 11 / 10"),
+        change(b"amount * 10 / 10").replace(b"1000000", str(2**255).encode()),
+        split.replace(b"amount - fee", b"amount"),
+        split.replace(b"collector.units += fee", b"collector.units += amount"),
+        split.replace(b"sender, collector, fee", b"sender, to, fee"),
+        split.replace(b"require amount <= sender.units", b""),
+        split.replace(b"sender.units -= amount", b"sender.units -= fee"),
         query(b"a.units - b.units"),
         query(b"b.units + a.units * 3 - (2 * a.units + 2 * a.units)"),
         query(b"3 * a.units + b.units - (2 * b.units + a.units)"),
@@ -98,7 +114,7 @@ def parser_tests(folder):
         assert init.endswith(rt) and rt[plan["fail"]:plan["fail"]+4] == bytes.fromhex("5b5f5ffd")
         assert all(rt[plan["offsets"][m["name"]]] == 0x5b for m in p["methods"])
     print(f"Ledger accepted {len(yes)} forms and rejected {len(no)} unsupported sources")
-    return data[0], data[8]
+    return data[0], data[8], data[len(yes)-5]
 
 
 def rejection_tests(folder, parsed):
@@ -144,7 +160,7 @@ def reject_image(raw, plan, bad, label):
     print(f"Lean rejected the modified {label} with a matching new creation image")
 
 
-def proof_test(parsed, panel):
+def proof_test(parsed, panel, split):
     plan, rt = ledger.assemble(parsed)
     pc = plan["offsets"]["pay"] + 14
     bad = rt[:pc] + bytes([rt[pc] ^ 1]) + rt[pc+1:]
@@ -157,6 +173,13 @@ def proof_test(parsed, panel):
     raw = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
     reject_image(raw, plan, bad, "weighted arithmetic")
 
+    plan, rt = ledger.assemble(split)
+    # Preserve stack, ABI, logs and all jump destinations, but change the commission.
+    pc = rt.index(bytes.fromhex("61 27 10 60 25"), plan["offsets"]["distribute"]) + 4
+    bad = rt[:pc] + b"\x26" + rt[pc+1:]
+    raw = (ROOT / "examples/ledgers/Split.fem").read_bytes()
+    reject_image(raw, plan, bad, "distribution rate")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -165,7 +188,7 @@ if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.Proof.Ledger.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
-        parsed, panel = parser_tests(Path(tmp))
+        parsed, panel, split = parser_tests(Path(tmp))
         rejection_tests(Path(tmp), parsed)
     if args.proof:
-        proof_test(parsed, panel)
+        proof_test(parsed, panel, split)

@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Ledger.Term
+import FormalEVM.DSL.Ledger.Portion
 import FormalEVM.DSL.Source
 
 /- Recognize ordinary typed method bodies independently of their names, order,
@@ -6,6 +7,7 @@ import FormalEVM.DSL.Source
 namespace FormalEVM.DSL.Ledger
 
 inductive Op
+  | split (portion : Portion)
   | formula (pair : Bool) (term : Term)
   | total | balance | allowance | send | approve | spend | word (n : Nat)
   deriving Repr, DecidableEq
@@ -16,6 +18,7 @@ structure Entry where
   deriving Repr, DecidableEq
 
 def Op.prototype : Op → Method
+  | .split f => f.method
   | .formula pair term => LP.read "" (inputs pair) term.expr
   | .total => LP.read "totalSupply" [] (.scalar "shares")
   | .balance => LP.read "balanceOf" [.address] (.field "units" (.arg 0))
@@ -28,6 +31,7 @@ def Op.prototype : Op → Method
 def Entry.method (m : Entry) := {m.op.prototype with name := m.name}
 
 def Op.fits (grant : Nat) : Op → Bool
+  | .split f => f.safe grant
   | .formula pair term => term.safe grant pair
   | .word n => decide (n < 2^256)
   | _ => true
@@ -67,6 +71,11 @@ def identify (m : Method) : Except String Entry := do
     | some e, [.address] => choices ++ [Op.formula false e]
     | some e, [.address,.address] => choices ++ [Op.formula true e]
     | _, _ => choices
+  let choices := match m.body[2]? with
+    | some ⟨_,.check e⟩ => match Portion.read e with
+      | some f => choices ++ [Op.split f]
+      | _ => choices
+    | _ => choices
   let some op := choices.find? (fun x => (Entry.mk m.name x).method == m)
     | throw ("unsupported ledger equations or ABI in " ++ m.name)
   return ⟨m.name,op⟩
@@ -92,8 +101,12 @@ def parse (raw : List Nat) : Except String Scheme := do
 
 /-- Only computations that rely on the issuance interval require it.
     Historical LP methods remain valid at any represented total. -/
+def Op.indexed : Op → Bool
+  | .split _ | .formula .. => true
+  | _ => false
+
 def Scheme.Fixed (d : Scheme) (s : State) : Prop :=
-  ∀ m ∈ d.rows, ∀ p t, m.op = .formula p t → LP.supply s = d.grant.getD 0
+  ∀ m ∈ d.rows, m.op.indexed = true → LP.supply s = d.grant.getD 0
 
 /-- Packages certify the full parser result, independently of recognition. -/
 structure Translation (raw : List Nat) (d : Scheme) : Prop where

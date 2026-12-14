@@ -15,7 +15,7 @@ def smoke(folder):
     if plan["name"] == "LiquidityToken":
         assert plan["grant"] is None
     else:
-        assert plan["name"] in {"Credits", "Panel", "Rewards"} and plan["grant"] == 1_000_000
+        assert plan["name"] in {"Credits", "Panel", "Rewards", "Split", "Rest"} and plan["grant"] == 1_000_000
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         alice, bob, carol, helper = rpc.call("eth_accounts")[:4]
@@ -56,6 +56,40 @@ def smoke(folder):
             pair = args[:2] if name == "transferFrom" else [int(sender, 16), args[0]]
             assert log["address"] == addr and log["topics"] == [topic, *map(raw, pair)]
             assert log["data"] == raw(args[-1])
+
+        if plan["name"] in {"Split", "Rest"}:
+            balances = {a: 1_000_000, b: 0, c: 0, 0: 0}
+            gas = {"deploy": int(receipt["gasUsed"], 16)}
+            topic = rpc.keccak(b"Transfer(address,address,uint256)")
+            for label, dst, collector, n in [
+                ("distinct", b, c, 13789), ("to=self", a, b, 13789),
+                ("collector=self", b, a, 13789), ("to=collector", c, c, 13789),
+                ("all=self", a, a, balances[a] // 2), ("rounding", 0, c, 1),
+                ("zero", b, c, 0), ("underfunded", a, a, MAX),
+                ("dirty1", 1 << 160, c, 0), ("dirty2", b, 1 << 160, 0),
+            ]:
+                tx = call(alice, "distribute", dst, collector, n)
+                ok = n <= balances[a] and dst in balances and collector in balances
+                assert rpc.query(tx) == ((True, raw(1)) if ok else (False, "0x"))
+                static(rpc, tx, helper, {"group": "write", "ok": ok, "output": "0x"})
+                rc = rpc.send(tx)
+                assert rc["status"] == hex(int(ok))
+                gas[label] = int(rc["gasUsed"], 16)
+                if ok:
+                    cut = n * 37 // 10000 if plan["name"] == "Split" else n - n // 7
+                    balances[a] -= n
+                    assert len(rc["logs"]) == 2
+                    for log, (dest, size) in zip(rc["logs"], [(dst, n-cut), (collector, cut)]):
+                        balances[dest] += size
+                        assert log["address"] == addr and log["topics"] == [topic, raw(a), raw(dest)]
+                        assert log["data"] == raw(size)
+                else:
+                    assert not rc["logs"]
+                for key, amount in balances.items():
+                    read("balanceOf", key, expected=amount)
+                read("totalSupply", expected=sum(balances.values()))
+            print(plan["name"], "gas including transaction", gas)
+            return
 
         if plan["name"] == "Rewards":
             change(alice, "pay", [a, 1_000_000], "Transfer")

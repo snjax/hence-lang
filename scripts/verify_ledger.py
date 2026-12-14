@@ -47,10 +47,25 @@ def term(expr):
             raise ValueError("unsupported ledger expression")
 
 
+def portion(expr):
+    match expr:
+        case ["amount"]:
+            return ".amount"
+        case ["rest", x]:
+            return f"(.rest {portion(x)})"
+        case ["fraction", x, k, d]:
+            scale = "none" if k is None else f"(some {nat(k)})"
+            return f"(.fraction {portion(x)} {scale} {nat(d)})"
+        case _:
+            raise ValueError("unsupported portion expression")
+
+
 def entry(m):
     op = m["op"]
     if op == "word":
         op = "word " + nat(m["literal"])
+    elif op == "split":
+        op = f"split {portion(m['expr'])}"
     elif op == "formula":
         op = f"formula {flag(m['pair'])} {term(m['expr'])}"
     elif op not in {"total", "balance", "allowance", "send", "spend", "approve"}:

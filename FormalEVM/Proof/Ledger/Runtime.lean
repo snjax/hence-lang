@@ -16,6 +16,7 @@ variable {i : Input} {e : Storage.Env} {st : Storage.State} {s : DSL.State}
 def Executed (c : Bytes) (live : LP.Scope) (e : Storage.Env) (i : Input) (op : Op)
     (st : Storage.State) (s : DSL.State) (result : DSL.Outcome × DSL.State) :=
   match op with
+  | .split f => Split.Realization c live e i f st s result
   | .formula _ f =>
     let t := Eval.reads i st f
     let n := f.value s (arg i 4) (arg i 36)
@@ -25,7 +26,7 @@ def Executed (c : Bytes) (live : LP.Scope) (e : Storage.Env) (i : Input) (op : O
   | _ => LP.Realization c live e i (action op) st s result
 
 theorem realize {pc g : Nat} (op : Op) (fits : op.fits g = true)
-    (issue : ∀ p t, op = .formula p t → DSL.LP.supply s = g)
+    (issue : op.indexed = true → DSL.LP.supply s = g)
     (body : IR.Ledger.bind (image client) pc g op = true)
     (entry : Reached (image client) i e st 512 ⟨finish client pc op,stack i op,[]⟩ st)
     (who : e.caller < 2^160) (clean : op.Clean (arg i 4) (arg i 36))
@@ -35,10 +36,15 @@ theorem realize {pc g : Nat} (op : Op) (fits : op.fits g = true)
       (op.effect s e.caller (arg i 4) (arg i 36) (arg i 68) e.static) := by
   let f := fragment client
   cases op with
+  | split t =>
+    simp only [IR.Ledger.bind,Bool.and_eq_true] at body
+    change _ ∧ _ at clean
+    exact Split.realize body.2 f.rejectValid f.emitValid fits (issue rfl)
+      who clean.1 clean.2 v rep entry
   | formula pair term =>
     simp only [IR.Ledger.bind,Bool.and_eq_true,decide_eq_true_eq] at body
     obtain ⟨⟨⟨_,check⟩,edge⟩,peak,budget⟩ := body
-    have same := issue pair term rfl
+    have same := issue rfl
     have computed := Eval.path (pc := pc + Operands.size pair) (f := term)
       (pair := pair) (tail := []) v same clean fits check (by simpa using peak) rep entry
     have atReply := computed.fixed (Storage.Path.ofPure (follow edge (by simp)))

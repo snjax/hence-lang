@@ -94,7 +94,7 @@ private theorem load (rep : LP.Represents live u s) {second : Bool}
   rw [rep.funds _ clean] at result
   exact result
 
-private theorem number (ok : literal c pc n = true)
+theorem number (ok : literal c pc n = true)
     (room : tail.length+1 ≤ 1024)
     (entry : Reached c i e st cap ⟨pc,tail,[]⟩ u) :
     Reached c i e st (cap+3) ⟨advance pc n,n::tail,[]⟩ u :=
