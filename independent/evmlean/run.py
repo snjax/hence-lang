@@ -24,7 +24,7 @@ LOCAL.append("FormalEVM/Stable/Code")
 BRIDGE = ["Word", "Frame", "Step", "Block", "Stable", "Encoding", "Pure", "Inputs",
           "Branches", "Output", "Copy", "Table", "Transport"]
 CALL = ["Static", "StaticStep", "StaticMemory", "StaticWorld", "ClientSpan", "ClientGate",
-        "ClientMemory", "ClientPrefix", "ClientSuffix", "Client"]
+        "ClientMemory", "ClientPrefix", "ClientSuffix", "Client", "ClientFrame"]
 TOKEN = ["Slots", "Effects", "StorageStep", "Stateful", "Control", "Memories", "MemoryStep",
          "Terminal", "Logs", "HashStep", "Lanes", "Columns", "Rotation", "Round", "Permute",
          "Absorb", "Digest", "Hash", "Scan"]
@@ -112,13 +112,16 @@ def link(name, spec):
         kind, args, proof = "Multiple", " " + m.group(1), f" {cert}.creation"
     imports, composition = "", ""
     if kind == "Multiple":
-        imports = "import Client\n"
+        imports = "import ClientFrame\n"
         composition = f"""
 theorem staticcall : Static.Coupled {cert}.certified :=
   Static.coupled {cert}.certified linked.call
 
 theorem client : Client.Certified {cert}.certified :=
   Client.certified {cert}.certified linked.call
+
+theorem frameReceipt : Client.Public {cert}.certified :=
+  Client.publicFrames {cert}.certified linked.call
 """
     return kind, f"""{imports}import {kind}
 import DSL{name}
@@ -200,7 +203,8 @@ def verify(path, paths, dirs, packages, token=False):
                     if bridge not in generated:
                         build(bridge, (HERE / (bridge + ".lean")).read_text())
                         generated.append(bridge)
-                roots.update({f"Pure.{name}.staticcall", f"Pure.{name}.client"})
+                roots.update({f"Pure.{name}.staticcall", f"Pure.{name}.client",
+                              f"Pure.{name}.frameReceipt"})
             build("DSL" + name, spec)
             build("Linked" + name, linked)
             generated.extend(["DSL" + name, "Linked" + name])
