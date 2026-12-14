@@ -26,6 +26,10 @@ inductive Answer where
   | send (success : Bool) (data : List UInt8)
   deriving Repr, DecidableEq
 
+def Answer.reply : Answer → Option Reply
+  | .abi v => some v
+  | .send .. => none
+
 inductive Effect where
   | log (name : String) (args : List Nat)
   | call (request : Invocation) (answer : Answer)
@@ -164,9 +168,7 @@ def Program.execute (p : Program) (target : Target) (a : Ambient) (c : Context)
   | .named name =>
     if let some m := p.base.contract.method name then
       if a.value != 0 then return ← reject rs
-      let replies ← rs.mapM fun r => match r with
-        | .abi v => some v
-        | .send .. => none
+      let replies ← rs.mapM Answer.reply
       let plan ← m.execute entry replies
       return ⟨liftOutcome m.output plan.toOutcome,plan.updates⟩
     let some method := p.method name | reject rs
