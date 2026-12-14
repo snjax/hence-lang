@@ -171,6 +171,8 @@ def main():
         "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
     run(sys.executable, "scripts/segments.py", "--spec", "scripts/stable_views.json",
         "--output", "FormalEVM/Stable/ViewPaths.lean", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "scripts/stable_entry.json",
+        "--output", "FormalEVM/Stable/SeedPaths.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:
