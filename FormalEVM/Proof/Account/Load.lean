@@ -13,7 +13,7 @@ private theorem positive (s : Storage.State) (k : Nat) : 0 < load s k := by
   split <;> decide
 
 theorem loadUpdate (r w : Nat) (b : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain (image r w b) i e ⟨57,[x i],[]⟩ s (2 + load s e.caller)
+    Storage.Plain (front r w ++ b) i e ⟨57,[x i],[]⟩ s (2 + load s e.caller)
       ⟨59,[s.current e.caller,x i],[]⟩ (s.touch e.caller) := by
   refine Storage.first (g := 2) (b := ⟨58,[e.caller,x i],[]⟩) (t := s) rfl (by simp) ?_
   rw [Nat.add_sub_cancel_left]

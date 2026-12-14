@@ -54,7 +54,7 @@ def main : IO Unit := do
 
 def linker(layout, read, update, fragment):
     root, flag, _ = verify_cell.profile(layout)
-    module = "Paths" if root == "Proof.Account.Deferred" else "Code"
+    module = {"Proof.Account.Deferred": "Paths", "Proof.Account.Early": "Backend"}.get(root, "Code")
     return f"""import FormalEVM.IR
 import FormalEVM.{root}.{module}
 open FormalEVM
@@ -91,6 +91,8 @@ def certificate(name, source, plan, local, rt, init, meter):
     extra = ""
     if account and root.endswith(".Deferred"):
         specialization = f" (mixed :={flag})"
+        extra = "rfl "
+    elif account and root.endswith(".Early"):
         extra = "rfl "
     elif account:
         extra = "precision "
@@ -192,8 +194,10 @@ def checked(body, folder, *, compact=True):
     if keyed:
         layout = "account-" + mode
     hint = ("InRange.finish " if plain else "") + plan["PROOF"]
-    fragment, fee, peak, local = inline.render(
-        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=short, deferred=deferred, optimize=True)
+    fragment, fee, peak, local, early = inline.plan(
+        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=short, deferred=deferred, optimize=True, keyed=keyed)
+    if early:
+        layout = "account-early"
     code = outputs(folder / "Link.lean", linker(layout, read, update, fragment), "CODE INIT")
     rt, init = (bytes.fromhex(code[key]) for key in ("CODE", "INIT"))
     base, boot, paid = prove.prices(rt, init)
@@ -213,7 +217,7 @@ if __name__ == "__main__":
 
     formula.cli(__doc__, checked, "FormalEVM.DSL.CellSource", "FormalEVM.Proof.Cell.Certified",
                 "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
-                "FormalEVM.Proof.Account.Deferred.Backend", controls=reject,
+                "FormalEVM.Proof.Account.Early.Backend", controls=reject,
                 standard=(lambda body, folder: checked(body, folder, compact=False), "FormalEVM.DSL.CellSource",
                           "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
-                          "FormalEVM.Proof.Account.Deferred.Backend"))
+                          "FormalEVM.Proof.Account.Early.Backend"))

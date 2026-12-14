@@ -11,7 +11,7 @@ def suffix (mixed : Bool) (dest : UInt8) :=
   if mixed then Cell.Deferred.gate dest ++ save dest else save dest
 
 def runtime (mixed : Bool) (r w : Nat) (fragment : Bytes) : Bytes :=
-  image r w (fragment ++ suffix mixed 49)
+  front r w ++ (fragment ++ suffix mixed 49)
 
 variable (pre : Bytes) (dest : UInt8) (i : Input) (stk : List Nat)
 

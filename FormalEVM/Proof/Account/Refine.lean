@@ -80,12 +80,14 @@ theorem observedDelayed (e : Storage.Env) (y : Nat) (expr : DSL.Expr)
     let o := DSL.Cell.outcome (z (.field slot e.caller)) y e.static expr false
     o.trace = [] ∧ Observes slot e.caller s o (DSL.Account.after z slot e.caller y e.static expr false) gas
       (22113+prices.updateCost+fee) (delayed prices.updateCost s e fee gas
-        (expr.eval {args := [z (.field slot e.caller),y]})) := by
+        (expr.eval {args := [z (.field slot e.caller),y]}) prices.domain) := by
   have := load_le s e.caller
   dsimp only
   unfold DSL.Account.after DSL.Cell.outcome delayed
   cases hv : expr.eval {args := [z (.field slot e.caller),y]} with
   | none =>
+    have upper : ((prices.domain.map Fin.val).getD (prices.updateCost - 13 + load s e.caller + fee)) ≤
+        22113 + prices.updateCost + fee := by cases prices.domain <;> simp <;> omega
     simp only [refused]
     refine ⟨trivial,?_⟩
     split

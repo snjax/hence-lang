@@ -28,6 +28,8 @@ structure Prices where
   miss : Nat → Input → Nat
   short : Nat
   late : Bool
+  /-- Optional price of a domain failure discharged before SLOAD. -/
+  domain : Option (Fin 20001)
 
 /-- Exact charges in the frame. Loading the sender’s slot warms it before SSTORE.
     An undefined value or a value outside the ABI range rejects before SSTORE. -/
@@ -52,16 +54,16 @@ def pending (s : Storage.State) (e : Storage.Env) (pre n gas : Nat) (overflow : 
   else (.done false (write 32 n) (gas - (pre + cost + tail)),s.store e e.caller n)
 
 def delayed (price : Nat) (s : Storage.State) (e : Storage.Env) (fee gas : Nat)
-    (value : Option Nat) : Storage.Outcome :=
+    (value : Option Nat) (domain : Option (Fin 20001) := none) : Storage.Outcome :=
   let cost := price - 13 + load s e.caller + fee
   match value with
-  | none => refused s cost gas
+  | none => refused s ((domain.map Fin.val).getD cost) gas
   | some n => pending s e cost (n % modulus) gas (decide (modulus ≤ n))
 
 def answer (prices : Prices) (s : Storage.State) (e : Storage.Env) (fee gas : Nat)
     (expr : DSL.Expr) (i : Input) : Storage.Outcome :=
   if prices.late then
-    delayed prices.updateCost s e fee gas (expr.eval {args := [s.current e.caller,read 32 (i.data.drop 4)]})
+    delayed prices.updateCost s e fee gas (expr.eval {args := [s.current e.caller,read 32 (i.data.drop 4)]}) prices.domain
   else updateResult prices.updateCost s e fee gas (evaluate expr s e i)
 
 /-- Total over calldata and gas. No machine layout occurs in the classifier. -/

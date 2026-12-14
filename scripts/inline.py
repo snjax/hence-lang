@@ -5,6 +5,10 @@ from functools import lru_cache
 from heapq import heappush, heappop
 
 
+def charge(op):
+    return {2: 5, 4: 5, 6: 5, 0x50: 2, 0x5f: 2}.get(op, 3)
+
+
 def schedule(graph, goal, gas, size, peak):
     """Bounded A* over symbolic stack states. Only reconstruct DAG nodes
     already present in the source plan. No equivalence of expressions or
@@ -91,6 +95,12 @@ def binary(op, x, y):
 
 
 def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=False, compact_sub=False):
+    return plan(name, body, plain, hint, tight=tight, deferred=deferred, optimize=optimize,
+                compact_sub=compact_sub)[:4]
+
+
+def plan(name, body, plain, hint, *, tight=False, deferred=None, optimize=False,
+         compact_sub=False, keyed=False):
     ops = list(decode(body))
     code, lines, stack = bytearray(), [], ["a", "b"]
     paid, peak = 0, 2
@@ -101,7 +111,7 @@ def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=Fals
         op = data[0]
         start = len(code)
         code.extend(data)
-        fee = {2: 5, 4: 5, 6: 5, 0x50: 2, 0x5f: 2}.get(op, 3)
+        fee = charge(op)
         args = ()
         if 0x5f <= op <= 0x7f:
             stack.insert(0, str(int.from_bytes(data[1:], "big")))
@@ -173,10 +183,22 @@ def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=Fals
             emit(b"\x50")
         if not single and scratch % 2:
             emit(b"\x90")
+    early = False
     if optimize:
         improved = schedule(graph, stack, paid, len(code), peak)
+        goal = stack
+        # A per-account input check can precede the first SLOAD when *all*
+        # undefined inputs are characterized by the same ISZERO. The Lean
+        # obligation below repeats this assertion for arbitrary slot/input.
+        if keyed and deferred and stack[0] == "(flag (b = 0))":
+            old = improved if improved is not None else code
+            cost = sum(charge(op[0]) for op in decode(old))
+            # 17 gas before SLOAD replaces the 13 gas invalid-bit gate.
+            # Permit at most one extra byte over the original runtime.
+            short = schedule(graph, stack[1:], cost - 4, len(old) - 3, peak)
+            if short is not None:
+                early, improved, goal = True, short, stack[1:]
         if improved is not None:
-            goal = stack
             code, lines, stack, paid, peak = bytearray(), [], ["a", "b"], 0, 2
             for instr in decode(improved):
                 emit(instr)
@@ -192,6 +214,8 @@ def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=Fals
         extra = "by simp, "
         tail = ("\n    simp only [flags, ite_true]" if deferred else
                 "\n    simp only [flags, Bool.false_eq_true, ite_false]")
+        if early:
+            spec, extra, tail = "Proof.Account.Early.InlineInput", "", ""
     return bytes(code), paid, peak, f"""
 namespace FormalEVM.Certificates.{name}
 open EVM Proof{open_more}
@@ -212,4 +236,4 @@ theorem inlined : {spec} method fragment {paid} {peak} where
     exact .refl _
 
 end FormalEVM.Certificates.{name}
-"""
+""", early

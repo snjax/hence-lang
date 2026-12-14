@@ -27,7 +27,7 @@ theorem checked (p : Storage.Plain (pre ++ finish false) i e {} s cost
   exact written q gas
 
 def prices (plain : Bool) : Prices :=
-  ⟨106,if plain then 70 else 83,fun _ _ => 99,68,false⟩
+  ⟨106,if plain then 70 else 83,fun _ _ => 99,68,false,none⟩
 
 variable {r w fee peak : Nat} {plain : Bool} {m : DSL.Method} {b : Bytes}
 
@@ -61,7 +61,8 @@ theorem updated (p : Path (runtime plain r w b) i {} 63 ⟨57,[x i],[]⟩)
     next no =>
       have branch := checkResult pre i bad result (image ▸ dest)
       rw [ite_eq_right no,← image] at branch
-      have denied := abort (Storage.join body (Storage.Path.ofPure branch)) (by simp) gas
+      have denied := abort (r := r) (w := w) (b := [0x33,0x54] ++ (b ++ finish false))
+        (Storage.join body (Storage.Path.ofPure branch)) (by simp) gas
       rw [show 65 + load s e.caller + fee + 13 + 5 = 83 + load s e.caller + fee by omega] at denied
       exact denied
   · change InlinePlain m b fee peak at inline

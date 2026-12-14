@@ -20,6 +20,8 @@ def profile(layout):
     if layout in ("account-plain", "account-checked"):
         flag = " true" if layout == "account-plain" else " false"
         return "Proof.Account", flag, "Proof.InlineResult" + flag
+    if layout == "account-early":
+        return "Proof.Account.Early", "", "Proof.Account.Early.InlineInput"
     if layout in ("account-mixed", "account-deferred"):
         flag = " true" if layout == "account-mixed" else " false"
         return "Proof.Account.Deferred", flag, "Proof.Cell.Deferred.InlineLast" + flag
@@ -43,7 +45,7 @@ def obligation(source, init, runtime, fragment, meter, *, namespace="Request", p
             type(meter[k]) is int and meter[k] >= 0 for k in fields):
         raise SystemExit("Expected exact selectors, prices and stack bound")
     root, flag, inline = profile(meter["layout"])
-    schedule = f"({root}.prices{flag})" if flag else "Proof.Cell.standard"
+    schedule = f"({root}.prices{flag})" if flag or root.startswith("Proof.Account") else "Proof.Cell.standard"
     name = contract(source)
     read, update = meter["readSelector"], meter["updateSelector"]
     model, module, wire = interface(root)

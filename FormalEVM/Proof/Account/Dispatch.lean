@@ -27,7 +27,7 @@ theorem miss_iff (r : Nat) (i : Input) :
 private theorem encoded {s : Nat} (h : s < 2^32) : read 4 (write 4 s) = s :=
   (read_write 4 s).trans (Nat.mod_eq_of_lt h)
 
-private theorem branch {code : Bytes} {i : Input} {pc target cond : Nat} {stk : List Nat}
+theorem branch {code : Bytes} {i : Input} {pc target cond : Nat} {stk : List Nat}
     (op : (code[pc]?.getD 0).toNat = 0x57)
     (dst : target ∈ jumpdests code) :
     step code i ⟨pc,target::cond::stk,[]⟩ =
