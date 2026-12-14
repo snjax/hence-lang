@@ -10,7 +10,7 @@ from toolchain import HERE, ROOT
 WORK = ROOT / ".work"
 LEAN = ROOT / "FormalEVM"
 BINARY = {**OPERATIONS, **FORMULAS}
-STATEFUL = {"token": "Token", "v1": "V1", "stable": "Stable"}
+STATEFUL = {"token": "Token", "v1": "V1", "stable": "Stable", "liquidity": "Liquidity"}
 
 
 def fields(text, pattern):
@@ -92,7 +92,7 @@ def check_release(name, report, artifacts=None):
 
 
 def sources():
-    contracts = [*(op.capitalize() for op in OPERATIONS), *FORMULAS, "FixedToken", "V1", "Stable"]
+    contracts = [*(op.capitalize() for op in OPERATIONS), *FORMULAS, "FixedToken", "V1", "Stable", "Liquidity"]
     paths = [HERE / f"{name}.{suffix}" for name in contracts for suffix in ("sol", "lithe")]
     paths.append(HERE / "V1Registry.sol")
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
