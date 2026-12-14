@@ -369,6 +369,9 @@ def audit(tmp):
     lines.append(upgrade.audit())
     lines.append("example : IR.Auto.Surface.Views ThreePool.code ThreePool.plan ThreePool.fields "
                  "(DSL.ThreePool.methods.drop 24) := ThreePool.publicReads")
+    lines.append("example : (IR.Auto.FrameProof.pick DSL.ThreePool.methods [15,18,22,23]).length = 4 ∧ "
+                 "∀ d ∈ IR.Auto.FrameProof.pick DSL.ThreePool.methods [15,18,22,23], "
+                 "IR.Auto.FrameProof.Linked ThreePool.code ThreePool.plan ThreePool.storage d := ThreePool.localWrites")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
         lines.append(f"set_option maxHeartbeats 16000000 in set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
