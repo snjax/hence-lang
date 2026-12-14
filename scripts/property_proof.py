@@ -84,6 +84,8 @@ def obligation(j, method, fields):
   · intro guards h"""
     for fact in facts:
         yield "    " + fact
+    if facts:
+        yield "    try dsimp at " + " ".join(f"pre{i}" for i in range(len(facts)))
     for i, name in enumerate(fields):
         yield f"    have eq{i} := h {key(name)}"
     eqs = " ".join("eq" + str(i) for i in range(len(fields)))
