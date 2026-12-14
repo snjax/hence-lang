@@ -23,7 +23,7 @@ theorem live (h : Ready k s z (start j f)) (layout : Layout k)
   unfold reserve at funded ⊢
   have word : n < EVM.modulus := principal ▸ EVM.read_lt 32 _
   have fits : b < EVM.modulus := premium ▸ EVM.read_lt 32 _
-  have entry := (beginRead h sender).path (by change 94 ≤ f.gas; omega)
+  have entry := (beginRead h.program sender).path (by change 94 ≤ f.gas; omega)
   have initial : Ready k s z (startProbe j f) := (h.advance _ _).advance _ _
   obtain ⟨p,probeDone,left⟩ := probeLive initial (by change j.depth+1 ≤ 1024; omega)
     (by change 3000 ≤ f.gas - 57 - 37; omega)
@@ -34,7 +34,7 @@ theorem live (h : Ready k s z (start j f)) (layout : Layout k)
     unfold arg
     rw [show (Pure.input p.env).data = _ from probeDone.payload]
     exact principal
-  have a := (first probeDone.ready probeDone.cpu amount).path (by omega)
+  have a := (first probeDone.ready.program probeDone.cpu amount).path (by omega)
   let one := Route.principal n
   have ready₁ : Ready k s z (prepare one p) := probeDone.ready.advance _ _
   obtain ⟨q,paid₁,left₁,depth⟩ := payLive (c := one) ready₁ layout rfl word space firstPay

@@ -64,10 +64,12 @@ private theorem model (rep : Matches j f z) (out : DSL.Outcome) (t : DSL.State) 
   simp [m,DSL.Examples.Flash,DSL.Contract.method,DSL.Method.outputValue,DSL.Expr.output,
     DSL.Expr.eval,DSL.Outcome.ofValue,DSL.Ty.fits,fits,fees]
 
-theorem checked (native : Calls.precompile f.codeAt = false)
-    (installed : j.ledger.code f.codeAt = code) (rep : Matches j f z)
-    (ok : Allowed (phaseWord j f) f .fees) : Spec j f z := by
-  refine ⟨model rep,?_,?_⟩
+theorem runExact (native : Calls.precompile f.codeAt = false)
+    (installed : j.ledger.code f.codeAt = code)
+    (rep : (project j f.owner).current 0 = fees z)
+    (ok : Allowed (phaseWord j f) f .fees) :
+    run j f = some (receipt j f z) ∧ (receipt j f z).pending.ledger = j.ledger := by
+  constructor
   · let p := beginBody j f .fees
     let st := project j f.owner
     let b : EVM.Frame := ⟨71,[0,32],EVM.write 32 (fees z)⟩
@@ -76,7 +78,7 @@ theorem checked (native : Calls.precompile f.codeAt = false)
       apply Straight.storage
       rw [show image p = code from installed]
       have h := path (Pure.input f) (context j f) st
-      rw [show st.current 0 = fees z from rep.1] at h
+      rw [show st.current 0 = fees z from rep] at h
       exact h
     have steps := (enter installed ok).trans tail
     unfold receipt
@@ -96,5 +98,10 @@ theorem checked (native : Calls.precompile f.codeAt = false)
     split
     · rfl
     exact congrArg (·.ledger) (patch_project j f.owner)
+
+theorem checked (native : Calls.precompile f.codeAt = false)
+    (installed : j.ledger.code f.codeAt = code) (rep : Matches j f z)
+    (ok : Allowed (phaseWord j f) f .fees) : Spec j f z := by
+  exact ⟨model rep,runExact native installed rep.1 ok⟩
 
 end FormalEVM.Flash.View

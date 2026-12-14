@@ -26,10 +26,10 @@ theorem gate (j : State) (f : Frame) :
 def authenticated (j : State) (f : Frame) : Process :=
   next (start j f) 57 ⟨27,[],[]⟩ j
 
-theorem auth (h : Ready k s z (start j f)) (sender : Authorized f) :
+theorem auth (h : image (start j f) = code) (sender : Authorized f) :
     Straight (start j f) 57 (authenticated j f) := by
   apply Straight.unchanged
-  rw [h.program]
+  rw [h]
   have op := gate j f
   rw [ite_eq_left sender] at op
   exact op
@@ -65,17 +65,17 @@ theorem callGas (installed : image p = code)
   have paid := c.gas q installed rfl
   simpa only [q,next,prepare,Nat.sub_sub] using path.trans paid
 
-theorem beginRead (h : Ready k s z (start j f)) (sender : Authorized f) :
+theorem beginRead (h : image (start j f) = code) (sender : Authorized f) :
     Straight (start j f) 94 (probe.atCall (prepare probe (authenticated j f))) := by
-  refine (auth h sender).trans (callGas (c := probe) h.program ?_)
+  refine (auth h sender).trans (callGas (c := probe) h ?_)
   have op := Block.probe (Pure.input f) (context j f) (project j f.owner)
   rw [show EVM.read 4 (code.drop 28) = Flash.id .fees by decide +kernel] at op
   exact op
 
-theorem first (h : Ready k s z p) (cpu : p.cpu = ⟨52,[],probe.memory⟩)
+theorem first (h : image p = code) (cpu : p.cpu = ⟨52,[],probe.memory⟩)
     (amount : arg (Pure.input p.env) 4 = n) :
     Straight p 37 ((Route.principal n).atCall (prepare (.principal n) p)) := by
-  apply callGas h.program
+  apply callGas h
   rw [cpu]
   have op := Block.principal (Pure.input p.env) (context p.journal p.env)
     (project p.journal p.env.owner) probe.selector probe.amount
