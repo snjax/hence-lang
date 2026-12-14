@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import checked
-from backend import generate, three_math, three_pool
+from backend import generate, lift_kernel, three_math, three_pool
 
 
 EXAMPLES = checked.ROOT / "examples/checked/solvers"
@@ -27,14 +27,25 @@ def compile_updates(paths, *, optimize=True):
 def certificate(code, labels, updates):
     # Use a separate namespace. Nothing here imports the default runtime.
     source = three_math.binding(SCOPE, labels, updates=updates, window=True, runtime=code)
-    return source + f"""
+    inv, out = lift_kernel.solvers(code, updates=True)
+    assert (inv.pc, inv.start, out.pc, inv.reject) == tuple(
+        labels[k] for k in ("getD", "getD.init", "solveY", "reject"))
+    return "import FormalEVM.ThreePool.Math.Kernel\n" + source + f"""
 namespace {SCOPE}
+open IR.Auto.FrameProof
+
+{inv.declaration()}
+
+{out.declaration()}
+
 theorem deny : World.Execution.Gate.Deny code {labels["reject"]} := by
   constructor <;> decide +kernel
 end {SCOPE}
 
 #print axioms {SCOPE}.compiled
 #print axioms {SCOPE}.deny
+#print axioms {SCOPE}.invariantD
+#print axioms {SCOPE}.solveY
 """
 
 
@@ -69,7 +80,8 @@ end {SCOPE}
 
 def replay(text):
     root = checked.ROOT
-    subprocess.run(["lake", "build", "FormalEVM.ThreePool.Math.Auto"], cwd=root, check=True)
+    subprocess.run(["lake", "build", "FormalEVM.ThreePool.Math.Auto",
+                    "FormalEVM.ThreePool.Math.Kernel"], cwd=root, check=True)
     with TemporaryDirectory(dir=checked.WORK) as folder:
         src = Path(folder) / "Relinked.lean"
         src.write_text(text)
@@ -82,7 +94,7 @@ def replay(text):
             return p.stdout
 
         lean = run("lean", "--trust=0", f"--root={folder}", "-o", src.with_suffix(".olean"), src)
-        for thm in ("compiled", "deny"):
+        for thm in ("compiled", "deny", "invariantD", "solveY"):
             name = re.escape(f"{SCOPE}.{thm}")
             found = re.findall(fr"^'{name}' depends on axioms: \[([^\]]*)\]$", lean, re.M)
             if f"'{SCOPE}.{thm}' does not depend on any axioms" in lean.splitlines():
