@@ -19,7 +19,7 @@ theorem limitEther (min : Nat) :
 
 theorem timeEther :
     Reaches d ⟨2207,[to],[]⟩ ⟨2219,[arg d 4,to],[]⟩
-      (decide (d.time ≤ arg d 36)) 31 := by
+      (decide (d.time ≤ arg d 36)) 31 25 := by
   have h : Reaches d ⟨2207,[to],[]⟩ ⟨2216,[to],[]⟩
       (decide (d.time ≤ arg d 36)) 25 := by
     apply Reaches.guarded (by simp)
@@ -29,14 +29,14 @@ theorem timeEther :
   have k : ReadPath code d ⟨2216,[to],[]⟩ 6 ⟨2219,[arg d 4,to],[]⟩ := by
     walk push1 4,arg
     exact .refl _
-  simpa only [Bool.and_true] using! h.thenDo rfl (.arrived k)
+  exact h.extend k
 
 section
 attribute [local irreducible] arg Reaches
 
 theorem ethInput :
     Reaches d ⟨2207,[to],[]⟩ ⟨2228,[arg d 4,to],[]⟩
-      (decide (d.time ≤ arg d 36 ∧ 0 < arg d 4 ∧ 0 < d.input.value)) 59 := by
+      (decide (d.time ≤ arg d 36 ∧ 0 < arg d 4 ∧ 0 < d.input.value)) 59 (if decide (d.time ≤ arg d 36) then 59 else 25) := by
   rw [Bool.decide_and]
   have h := limitEther d to (arg d 4)
   have p := (timeEther d to).thenDo (z:=⟨2228,[arg d 4,to],[]⟩) rfl h

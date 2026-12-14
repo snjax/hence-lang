@@ -16,15 +16,29 @@ def recipientOK (d : Snapshot) (side : Direction) (to : Bool) :=
     decide (r < 2^160 ∧ r ≠ d.owner ∧ r ≠ 0)
   else true
 
+def arriveAbort (d : Snapshot) (side : Direction) (e : Exact) (to : Bool) :=
+  if gate d side e to then
+    gateFee side + if to then (if decide (arg d (argAt side) < 2^160) then 58 else 28) else 13
+  else gateFee side
+
+def frontAbort (d : Snapshot) (side : Direction) (e : Exact) (to : Bool) (checks : Nat) :=
+  if gate d side e to && recipientOK d side to then
+    gateFee side + (if to then 69 else 13) + checks
+  else arriveAbort d side e to
+
 theorem arrive (d : Snapshot) (sig : Nat) (side : Direction) (e : Exact) (to : Bool) :
     Reaches d ⟨(arm side e to).pc,[sig],[]⟩ ⟨target side e,[delivered d side to],[]⟩
-      (gate d side e to && recipientOK d side to) (gateFee side + if to then 69 else 13) := by
-  refine (enter d sig side e to).thenDo rfl ?_
+      (gate d side e to && recipientOK d side to) (gateFee side + if to then 69 else 13)
+      (arriveAbort d side e to) := by
   cases to
-  · exact .arrived (swap d side e)
+  · have move := (enter d sig side e false).thenDo rfl (.arrived (swap d side e))
+    simp only [recipientOK,delivered,arriveAbort,Bool.false_eq_true,↓reduceIte]
+    exact move
   · have path := (canonical d side e).thenDo rfl (destination d side e (arg d (argAt side)))
-    simpa only [recipientOK,delivered,ite_true,Bool.and_true,Bool.decide_and] using!
-      path.thenDo rfl (.arrived (pass d side e (arg d (argAt side))))
+    have final := path.extend (pass d side e (arg d (argAt side)))
+    have move := (enter d sig side e true).thenDo rfl final
+    simp only [recipientOK,delivered,arriveAbort,ite_true,Bool.decide_and]
+    exact move
 
 theorem choice (d : Snapshot) (side : Direction) :
     recipientOK d side true = true ↔
@@ -42,8 +56,16 @@ def checkFee : Arm → Nat
   | .token .output to => 29 + (if to then 69 else 13) + 37
   | .receive => 47
 
-theorem Reaches.replace {d : Snapshot} {a b : Frame} {ok ok' : Bool} {g : Nat}
-    (h : Reaches d a b ok g) (eq : ok = ok') : Reaches d a b ok' g := eq ▸ h
+def abortFee (d : Snapshot) : Arm → Nat
+  | .receive => 47
+  | .ether .input to => Named.frontAbort d .ethToToken .input to
+      (if decide (d.time ≤ arg d 36) then 59 else 25)
+  | .ether .output to => Named.frontAbort d .ethToToken .output to 45
+  | .token .input to => Named.frontAbort d .tokenToEth .input to 49
+  | .token .output to => Named.frontAbort d .tokenToEth .output to 37
+
+theorem Reaches.replace {d : Snapshot} {a b : Frame} {ok ok' : Bool} {g fee : Nat}
+    (h : Reaches d a b ok g fee) (eq : ok = ok') : Reaches d a b ok' g fee := eq ▸ h
 
 theorem recipient_some (d : Snapshot) (n : Nat) :
     recipient (env d) (some n) = true ↔ n ≠ d.owner ∧ n ≠ 0 := by
@@ -96,7 +118,7 @@ private theorem stackT (d : Snapshot) (e : Exact) (to : Bool) :
   cases e <;> exact congrArg (fun r => [r]) (choiceD to (arg d 100) d.caller)
 
 theorem inspected (k : Arm) (d : Snapshot) (sig : Nat) :
-    Reaches d ⟨k.pc,[sig],[]⟩ ⟨k.acquire,k.stack d,[]⟩ (k.accepted d) (checkFee k) := by
+    Reaches d ⟨k.pc,[sig],[]⟩ ⟨k.acquire,k.stack d,[]⟩ (k.accepted d) (checkFee k) (abortFee d k) := by
   cases k <;> (try cases ‹Exact›)
   case receive =>
     simpa only [Arm.accepted,Arm.width,Arm.clean,Arm.order,Order.active,env,
