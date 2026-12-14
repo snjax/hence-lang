@@ -36,6 +36,44 @@ class Projects(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "maxPool"):
                     project.theorem(limited, images)
 
+    def test_full_sources(self):
+        for name in PRICES:
+            with self.subTest(profile=name), TemporaryDirectory(dir=lp.WORK) as directory:
+                source = (EXAMPLES / ("Full" + name + ".fem")).read_bytes()
+                plan = project.resolve(source)
+                self.assertTrue(plan.full)
+                self.assertEqual(plan.addresses, self.plans[name].addresses)
+                images = project.compile_images(plan)
+                self.assertEqual(images, self.images[name])
+                folder = Path(directory)
+                project.write(folder, plan, images)
+                top = (folder / (plan.module + ".lean")).read_text()
+                self.assertEqual((folder / "project.fem").read_bytes(), source)
+                self.assertIn(f"projectSource : List Nat := {lp.literal(source)}", top)
+                self.assertIn("PoolPlan.accepts (DSL.PoolSource.deployment projectSource)", top)
+                self.assertIn(f"DSL.PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
+                              f"DSL.Examples.{name}", top)
+                self.assertNotIn("guard transient", top)
+                # Reformatting is permitted for new packages. A submitted
+                # package still has to bind the exact original bytes.
+                with self.assertRaisesRegex(ValueError, "exact project source"):
+                    project.prove(replace(plan, source=source + b"\n"), folder, check=True)
+
+    def test_changed_contract(self):
+        plan = self.plans["Explicit"]
+        text = (EXAMPLES / "FullV1.fem").read_bytes().partition(b"contract V1")[2]
+        source = plan.source + b"contract V1" + text
+        with self.assertRaisesRegex(ValueError, "swapA, swapB"):
+            project.resolve(source.replace(b"997 * dx", b"998 * dx"))
+        with TemporaryDirectory(dir=lp.WORK) as directory:
+            marker = Path(directory) / "ran"
+            payload = f'\n#eval IO.FS.writeFile "{marker}" "ran"'.encode()
+            with self.assertRaisesRegex(ValueError, "unexpected character"):
+                project.resolve(source + payload)
+            self.assertFalse(marker.exists())
+        with self.assertRaisesRegex(ValueError, "6144"):
+            project.resolve(source + b" " * 6144)
+
     def test_explicit(self):
         plan, images = self.plans["Explicit"], self.images["Explicit"]
         self.assertEqual(plan.addresses, (256, 30, 40))
