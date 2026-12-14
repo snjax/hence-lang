@@ -29,7 +29,7 @@ def discover(source: Path, *, candidate=False, engine=None):
         support = SUPPORT
     run(ROOT, "build", "FormalEVM.DSL.Source.CheckedUpdate", "FormalEVM.DSL.Inventory.Source",
         "FormalEVM.DSL.Ledger.Core", "FormalEVM.IR.Auto.Export", "FormalEVM.DSL.LibraryForward",
-        "FormalEVM.DSL.ViewReport", *support)
+        "FormalEVM.Proof.ViewRouter.Report", *support)
     opts = ["--candidate"] if candidate else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source), *opts))
     if "error" in info:

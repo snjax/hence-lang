@@ -3,7 +3,7 @@ import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
 import FormalEVM.IR.Auto.Export
 import FormalEVM.DSL.LibraryForward
-import FormalEVM.DSL.ViewReport
+import FormalEVM.Proof.ViewRouter.Report
 import Lean.Data.Json
 
 /- Select the most specific recognized source language. Discovery is advisory.

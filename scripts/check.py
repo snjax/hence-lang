@@ -255,6 +255,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryABI.Branch.key_eq", "Proof.LibraryABI.Branch.firstBill",
     "Proof.LibraryABI.Branch.miss", "Proof.LibraryABI.Branch.checkedBill", "Proof.LibraryABI.Branch.add",
     "DSL.Forward.admits", "EVM.writeRead", "Proof.calldata_words",
+    "Proof.ViewRouter.certify", "Proof.ViewRouter.Delivery.dispatch",
+    "Proof.ViewRouter.Delivery.method", "Proof.ViewRouter.Delivery.conditional",
     "Proof.OracleClient.checked", "Proof.OracleClient.certify", "Proof.OracleClient.unique",
     "Proof.OracleClient.dispatchFor", "Proof.OracleClient.promise", "Proof.OracleClient.exit",
     "Proof.OracleClient.Refines.isolated", "Proof.OracleClient.Refines.returned",

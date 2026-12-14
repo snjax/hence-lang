@@ -9,7 +9,7 @@ import static_forward
 import verify
 
 MODULE = "FormalEVM.Proof.ViewRouter.Package"
-REPORT = "FormalEVM.DSL.ViewReport"
+REPORT = "FormalEVM.Proof.ViewRouter.Report"
 
 
 def show(rows):
