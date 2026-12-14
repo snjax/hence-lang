@@ -25,9 +25,11 @@ private def scan : List Nat → List Char → Tokens → Except String Tokens
     let c := Char.ofNat b
     if c.isAlphanum || c == '_' then return ← scan bs (c :: word) ts
     let rest := push word ts
-    unless ['{','}','(',')',':',',','=','?','+','-','*','/','.','^','>','<'].contains c do
+    unless ['[',']','{','}','(',')',':',',','=','?','+','-','*','/','.','^','>','<'].contains c do
       throw "unexpected character in pool contract"
     scan bs [] (String.singleton c :: rest)
+
+def tokenize (raw : List Nat) : Except String Tokens := scan raw [] []
 
 /-- The deploy block has only scalar settings. The existing PoolPlan parser
     independently validates its syntax, creator, addresses and gas bounds. -/
@@ -37,7 +39,7 @@ def tokens (raw : List Nat) : Except String Tokens := do
   unless raw.length ≤ 6144 do throw "pool project exceeds 6144 bytes"
   let prefixBytes := deployment raw
   unless prefixBytes.length ≤ 1024 do throw "deploy block exceeds 1024 bytes"
-  scan (raw.drop prefixBytes.length) [] []
+  tokenize (raw.drop prefixBytes.length)
 
 inductive Kind where
   | nat | account | asset | coin | address | bool

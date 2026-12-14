@@ -1,0 +1,55 @@
+deploy Flash {
+  creator = 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+  nonce = 0
+  allowance = 5005
+  pool = 4000
+  borrower = 7
+  amounts = [0, 4001, 3000, 1999, 1998, 1, 2]
+}
+
+interface BorrowerABI {
+  onFlash(uint256, uint256): bool
+}
+
+contract Flash {
+  endpoint Asset using TokenABI certified Token
+  endpoint Borrower using BorrowerABI
+  links distinct { lender: address asset: Asset }
+
+  state fees: Nat
+  event Settled(indexed address, Nat, Nat)
+  error Underpaid(Nat, Nat)
+
+  external view feesPaid() = fees
+
+  external repay(amount: Nat) {
+    require call asset.transferFrom(msg.sender, lender, amount)
+    return true
+  }
+
+  external loan(borrower: Borrower, amount: Nat) {
+    require amount > 0
+    let fee = 1 + amount / 1000
+    let cash: Nat = call asset.balanceOf(lender)
+    require amount <= cash
+    require call asset.transfer(borrower, amount)
+    require call borrower.onFlash(amount, fee)
+      callback [repay] during flash views blocked
+    let received: Nat = call asset.balanceOf(lender)
+    require received >= cash + fee else Underpaid(received, cash + fee)
+    fees += fee
+    emit Settled(borrower, amount, fee)
+    return fee
+  }
+}
+
+contract FlashClient {
+  links { lender: certified Flash }
+
+  external onFlash(amount: Nat, premium: Nat) {
+    require msg.sender == lender
+    require call lender.repay(amount)
+    require call lender.repay(premium)
+    return true
+  }
+}

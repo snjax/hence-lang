@@ -110,7 +110,7 @@ private def write (env : Bindings) (ts : Tokens) : Except String (Clause × Toke
     | _ => throw "expected =, += or -="
   return (.write place.expr change,rest)
 
-private def simple (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
+def simple (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Except String (List Rule × Bindings × Nat × Tokens) := do
   match ts with
   | "require" :: "call" :: target :: "." :: method :: more =>
