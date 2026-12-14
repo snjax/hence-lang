@@ -1,0 +1,17 @@
+{
+  "runtime": "../backend/v1.runtime.hex",
+  "namespace": "FormalEVM.V1.View",
+  "imports": ["FormalEVM.V1.Code","FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["lp",87,89,"who",[]],
+    ["compare",90,94,"owner who",[]],
+    ["zero",94,98,"",[]],
+    ["supply",108,111,"",[]],
+    ["issued",112,123,"packed",[]],
+    ["second",134,135,"",[]],
+    ["high",136,142,"packed",[]],
+    ["first",152,153,"",[]],
+    ["low",154,160,"packed",[]],
+    ["respond",160,166,"v",[]]
+  ]
+}
