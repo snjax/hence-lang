@@ -1,3 +1,4 @@
+import FormalEVM.DSL.CurveLP.Source
 import FormalEVM.DSL.Exchange.Full
 import FormalEVM.DSL.Service.Json
 import FormalEVM.DSL.Exchange.Source
@@ -11,12 +12,21 @@ import FormalEVM.EVM.Keccak
 
 open FormalEVM.DSL FormalEVM.EVM Lean
 
+def boundedJson (p : Bounded.Program) : Json :=
+  let ctor := p.constructor.abi
+  let args := ctor.inputs.map fun t => Json.mkObj [("name",""),("type",toJson t.abi)]
+  let creation := Json.mkObj [("type","constructor"),("inputs",toJson args),
+    ("stateMutability","nonpayable")]
+  match abiJson p.abi with
+  | .arr entries => .arr (entries.push creation)
+  | _ => .null
+
 /-- Export ABI from the actual contract declarations. Hash canonical ABI strings
     and binary artifacts using the same Keccak definition as the certificates. -/
 def main (args : List String) : IO Unit := do
   let contracts := [Examples.V1, Examples.Liquidity, Examples.Stable, Examples.Token]
   let abi := Json.mkObj ((contracts.map fun c => (c.name, abiJson c.abi)) ++
-    [("LP",LP.program.abiJson),("ExchangeSpec",Exchange.program.abiJson),
+    [("CurveLP",boundedJson CurveLP.program),("LP",LP.program.abiJson),("ExchangeSpec",Exchange.program.abiJson),
      ("Market",Exchange.Full.program.abiJson)])
   let mut digests := #[]
   for arg in args do

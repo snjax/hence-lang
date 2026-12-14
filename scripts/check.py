@@ -130,6 +130,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Exchange.priceInputChecked", "Exchange.priceOutputChecked", "IR.StaticABI.Table.malformed",
     "DSL.Exchange.Full.translated", "DSL.Exchange.Full.valid", "DSL.Exchange.Full.inherited",
     "DSL.Exchange.Full.quote_iff", "DSL.Exchange.Full.abi_shape", "World.Execution.Balance.metered",
+    "DSL.CurveLP.translated", "DSL.CurveLP.valid", "DSL.CurveLP.boot_valid", "DSL.Bounded.Field.holds.unique",
     "LP.lifetime", "LP.history", "LP.runtime", "LP.creation", "LP.deploy", "LP.admits_iff", "DSL.LP.translated",
     "DSL.LP.view_output", "DSL.Contract.admits_included", "DSL.LP.Valid.mint", "DSL.LP.Valid.burn",
     "Proof.Inventory.Constant.compact",
@@ -344,7 +345,7 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
-    for ns, source in (("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
+    for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
         lines.append(f"set_option maxHeartbeats 16000000 in set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
     for op, (selector, init_cost, yes, no) in OPS.items():

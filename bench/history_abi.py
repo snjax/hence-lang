@@ -15,6 +15,7 @@ ERC20 = EXP / "erc20"
 PROJECTION = "uniswap_lp"
 PAIRS = {"erc20": ("Token",), **PROFILES,
          "uniswap": (*PROFILES["uniswap"], "LP", "ExchangeSpec", "Market"),
+         "curve_lp": (*PROFILES["curve_lp"], "CurveLP"),
          PROJECTION: ("Token", "LP", "ExchangeSpec", "Market")}
 # Analogy only. The historical event labels do not indicate ABI compatibility.
 LOGS = {
