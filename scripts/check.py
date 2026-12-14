@@ -54,6 +54,21 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.malformed", "Token.Metadata.certified", "Token.balanceOfCertified", "Token.allowanceCertified",
     "DSL.Examples.V1.total", "DSL.Examples.V1.deploy_iff", "DSL.Examples.V1.seed_iff", "DSL.Examples.V1.swap_iff",
     "DSL.Examples.V1.buy_iff", "DSL.Examples.V1.swap_success_iff", "DSL.Examples.V1.buy_success_iff", "World.Examples.Quota.migrate", "World.Examples.Quota.switchStorage",
+    "Liquidity.deployment", "Liquidity.complete", "Liquidity.unambiguous", "Liquidity.enter",
+    "Liquidity.rejected", "Liquidity.locked", "Liquidity.separate", "Liquidity.Represents.moved",
+    "Liquidity.Represents.issue", "Liquidity.View.reads", "Flash.Client.Ready.returned",
+    "DSL.Examples.Liquidity.Rates.claims", "DSL.Examples.Liquidity.shares_bound",
+    "Liquidity.LP.correct", "Liquidity.LP.progress", "Liquidity.Seed.prepare", "Liquidity.Seed.rejected",
+    "Liquidity.History.preserves", "Liquidity.noninterference", "Liquidity.holder_protected",
+    "Liquidity.Site.checkedCall", "Liquidity.Order.settlement", "Liquidity.Order.liveBound",
+    "Liquidity.Order.Paid.children", "Liquidity.Order.Paid.unchanged", "Liquidity.Custody.call",
+    "Liquidity.Commit.seedExec", "Liquidity.Commit.provideExec", "Liquidity.Commit.removeExec",
+    "Liquidity.Commit.tradeExec", "Liquidity.Commit.seedLive", "Liquidity.Commit.provideLive",
+    "Liquidity.Commit.removeLive", "Liquidity.Commit.tradeLive",
+    "Liquidity.View.certified", "Liquidity.Quote.price", "Liquidity.Quote.rejected",
+    "Flash.Client.certified", "DSL.Examples.Liquidity.Epoch.preserves",
+    "Flash.Client.verified", "Flash.Client.checked", "Flash.Client.Returned.delta", "Flash.Client.net",
+    "DSL.Examples.Liquidity.total", "DSL.Examples.Liquidity.success_iff", "DSL.Examples.Liquidity.step_properties",
     "Flash.complete", "Flash.binding", "Flash.unique", "Flash.active_iff",
     "Flash.enter", "Flash.rejected", "Flash.lockedBeforeEffects", "Flash.duringFlash",
     "Flash.noRead", "Flash.noDirectRepay", "Flash.denyAll",
@@ -98,6 +113,10 @@ def audit(tmp):
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
         flash = literal(ROOT / f"backend/flash.{kind}.hex")
         lines.append(f"example : Flash.{name} = {flash} := by decide +kernel")
+        client = literal(ROOT / f"backend/flash_client.{kind}.hex")
+        lines.append(f"example : Flash.Client.{name} = {client} := by decide +kernel")
+        lp = literal(ROOT / f"backend/liquidity.{kind}.hex")
+        lines.append(f"example : Liquidity.{name} = {lp} := by decide +kernel")
         pool = literal(ROOT / f"backend/v1.{kind}.hex")
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
         stable = literal(ROOT / f"backend/stable.{kind}.hex")
@@ -213,14 +232,20 @@ def main():
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/v1.py")
+    run(sys.executable, "backend/liquidity.py")
+    run(sys.executable, "backend/flash_client.py")
     run(sys.executable, "backend/stable.py")
     run(sys.executable, "backend/flash.py")
     run(sys.executable, "scripts/test_fixed.py")
     upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
+    run(sys.executable, "scripts/pool.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
     segments = {
+        "scripts/liquidity_seed": "Liquidity/SeedPaths", "scripts/liquidity_commit": "Liquidity/CommitPaths",
+        "scripts/liquidity_transfer": "Liquidity/TransferPaths",
+        "scripts/liquidity_views": "Liquidity/ViewPaths", "scripts/flash_client": "Flash/ClientPaths",
         "scripts/flash_entry": "Flash/EntryPaths",
         "scripts/flash_calls": "Flash/CallPaths",
         "scripts/flash_loan": "Flash/LoanPaths",
