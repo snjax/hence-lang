@@ -10,10 +10,12 @@ def Valid (s : State) : Prop :=
 /-- An overapproximation for induction. Changes are tied to both the accepted
     plan (including child addresses and replies) and its exact state update. -/
 inductive Movement : State → Plan → State → Prop
-  | unchanged {s : State} {p : Plan} : Movement s p s
+  | unchanged {s : State} {p : Plan} :
+      (p.trace = [] ∨ ∃ why, p.result = .failure why) → Movement s p s
   | seed {lp a b : Nat} : lp < 2^160 → lp ≠ 256 → a < 2^256 → b < 2^256 → 0 < a → 0 < b →
       Movement empty (seedPlan lp a b) (seeded lp a b)
   | trade {s : State} {sender dx dy result : Nat} (d : Direction) :
+      sender < 2^160 → sender ≠ 256 → dx < 2^256 → dy < 2^256 →
       0 < s d.input → dy < s d.output → Fair (s d.input) (s d.output) dx dy →
       Movement s (settledPlan d sender dx dy result) (d.update s dx dy)
 
@@ -25,20 +27,22 @@ variable {s : State} {p : Plan} {sender n : Nat}
 
 theorem Valid.initial : Valid empty := ⟨valid_empty,Or.inl rfl⟩
 
-theorem Solved.unchanged (pre : Valid s) (noWrites : p.updates = []) : Solved s p := by
-  refine ⟨s,pre,.unchanged,fun next => ?_⟩
+theorem Solved.unchanged (pre : Valid s) (noWrites : p.updates = [])
+    (noEffects : p.trace = []) : Solved s p := by
+  refine ⟨s,pre,.unchanged (.inl noEffects),fun next => ?_⟩
   unfold Plan.realizes
   cases p.result <;> simp [noWrites,Equations.nil_iff,eq_comm]
   rintro rfl
   exact pre.1
 
 theorem Solved.settled {dx dy result : Nat} (d : Direction) (pre : Valid s)
-    (hx : 0 < s d.input)
+    (user : sender < 2^160) (other : sender ≠ 256)
+    (wire : dx < 2^256) (fit : dy < 2^256) (hx : 0 < s d.input)
     (fair : Fair (s d.input) (s d.output) dx dy) (bound : dy < s d.output) :
     Solved s (settledPlan d sender dx dy result) := by
   have fits := Nat.le_of_lt bound
   refine ⟨d.update s dx dy,⟨d.preserves pre.1 fair fits,Or.inr ?_⟩,
-    .trade d hx bound fair, fun _ => settled_iff pre.1 fair fits⟩
+    .trade d user other wire fit hx bound fair, fun _ => settled_iff pre.1 fair fits⟩
   rcases pre.2 with rfl | active
   · simp [empty] at hx
   · cases d <;> simp [Direction.update,Direction.input,Direction.output,credit,replace,active]
@@ -67,7 +71,7 @@ theorem Solved.swap (d : Direction) (pre : Valid s) (user : sender < 2^160)
     · omega
   have settled := execute_in d user other wire limit positive hx hy fit enough
   cases Option.some.inj (settled.symm.trans exec)
-  exact Solved.settled d pre hx (input_fair hx _ dx) (input_bound hx hy dx)
+  exact Solved.settled d pre user other wire fit hx (input_fair hx _ dx) (input_bound hx hy dx)
 
 theorem Solved.buy (d : Direction) (pre : Valid s) (user : sender < 2^160)
     (exec : d.buyMethod.execute {args,sender,read := s,static} rs = some p)
@@ -78,7 +82,8 @@ theorem Solved.buy (d : Direction) (pre : Valid s) (user : sender < 2^160)
   obtain ⟨wire,limit,hx,positive,hy,enough,other,rfl,rfl⟩ := buy_required d exec returned user
   have settled := execute_out d user other wire limit positive hx hy enough
   cases Option.some.inj (settled.symm.trans exec)
-  exact Solved.settled d pre hx (output_fair hy _) hy
+  exact Solved.settled d pre user other (Nat.lt_of_le_of_lt enough limit) wire hx
+    (output_fair hy _) hy
 
 private theorem pull_def (h) : TokenABI.select "transferFrom" .bool h = pull := rfl
 
@@ -135,7 +140,7 @@ theorem solve (pre : Valid s) (user : sender < 2^160)
     Solved s p := by
   cases result : p.result with
   | failure why =>
-    exact ⟨s,pre,.unchanged,fun _ => by simp [Plan.realizes,result,eq_comm]⟩
+    exact ⟨s,pre,.unchanged (.inr ⟨why,result⟩),fun _ => by simp [Plan.realizes,result,eq_comm]⟩
   | success n =>
     cases found : V1.method name with
     | none =>
@@ -150,7 +155,7 @@ theorem solve (pre : Valid s) (user : sender < 2^160)
         subst rs
         rw [Method.execute_pure body accepted] at attempt
         cases attempt
-        exact Solved.unchanged pre rfl
+        exact Solved.unchanged pre rfl (by unfold Outcome.ofValue; split <;> rfl)
       · exact Solved.seed pre user attempt result
       · exact Solved.swap .aToB pre user attempt result
       · exact Solved.swap .bToA pre user attempt result
