@@ -72,7 +72,7 @@ def keys (asset : Request) := Token.tracked (cells a asset.creator.val)
 structure Budget (a : Address) (lender asset : Request) : Prop where
   nz : asset.creator.val ≠ 0
   check : Token.separated (cells a asset.creator.val) = true
-  pool : 157073 + accessFee lender.access ≤ lender.gas
+  pool : 151683 + accessFee lender.access ≤ lender.gas
   token : asset.assetPrice ≤ asset.gas
 
 def opened (asset : Request) : System := ⟨DSL.empty,granted a (model asset).token⟩

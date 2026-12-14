@@ -46,346 +46,383 @@ theorem principal (i : Input) (e : Storage.Env) (s : Storage.State) :
   exact Storage.Path.refl _ _
 
 theorem cash (i : Input) (e : Storage.Env) (s : Storage.State) (n : Nat) :
-    Storage.Plain code i e ⟨174,[n],scratch []⟩ s 49
-      ⟨199,[30,28,36,0,32],scratch [(read 4 (code.drop 178)),256,0,n]⟩ s := by
+    Storage.Plain code i e ⟨174,[n],scratch []⟩ s 50
+      ⟨200,[30,28,36,0,32],scratch [(read 4 (code.drop 179)),256,0,n]⟩ s := by
   refine Storage.first (g := 3) (b := ⟨176,[96,n],scratch []⟩) (t := s)
     rfl (by simp) ?_
   refine Storage.first (g := 15) (b := ⟨177,[],scratch [0,0,0,n]⟩) (t := s)
     (Storage.mstore (n := 0) rfl (by simp) (by decide) (scratch_write _ 3 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨182,[(read 4 (code.drop 178))],scratch [0,0,0,n]⟩) (t := s)
+  refine Storage.first (g := 1) (b := ⟨178,[],scratch [0,0,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨183,[0,(read 4 (code.drop 178))],scratch [0,0,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨183,[(read 4 (code.drop 179))],scratch [0,0,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨184,[],scratch [(read 4 (code.drop 178)),0,0,n]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨184,[0,(read 4 (code.drop 179))],scratch [0,0,0,n]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨185,[],scratch [(read 4 (code.drop 179)),0,0,n]⟩) (t := s)
     (Storage.mstore (n := 128) rfl (by simp) (by decide) (scratch_write _ 0 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨187,[256],scratch [(read 4 (code.drop 178)),0,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨188,[256],scratch [(read 4 (code.drop 179)),0,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨189,[32,256],scratch [(read 4 (code.drop 178)),0,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨190,[32,256],scratch [(read 4 (code.drop 179)),0,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨190,[],scratch [(read 4 (code.drop 178)),256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨191,[],scratch [(read 4 (code.drop 179)),256,0,n]⟩) (t := s)
     (Storage.mstore (n := 128) rfl (by simp) (by decide) (scratch_write _ 1 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨192,[32],scratch [(read 4 (code.drop 178)),256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨193,[32],scratch [(read 4 (code.drop 179)),256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨193,[0,32],scratch [(read 4 (code.drop 178)),256,0,n]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨194,[0,32],scratch [(read 4 (code.drop 179)),256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨195,[36,0,32],scratch [(read 4 (code.drop 178)),256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨196,[36,0,32],scratch [(read 4 (code.drop 179)),256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨197,[28,36,0,32],scratch [(read 4 (code.drop 178)),256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨198,[28,36,0,32],scratch [(read 4 (code.drop 179)),256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨199,[30,28,36,0,32],scratch [(read 4 (code.drop 178)),256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨200,[30,28,36,0,32],scratch [(read 4 (code.drop 179)),256,0,n]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem enough (i : Input) (e : Storage.Env) (s : Storage.State) (b n : Nat) (word212 : b < modulus) :
-    Storage.Plain code i e ⟨210,[],scratch [b,256,0,n]⟩ s 27
-      ⟨if (read 32 (i.data.drop 36)) > b then 72 else 219,[],scratch [b,256,0,n]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨211,[0],scratch [b,256,0,n]⟩) (t := s)
+theorem cashRoute (i : Input) (e : Storage.Env) (s : Storage.State) (b n : Nat) :
+    Storage.Plain code i e ⟨211,[],scratch [b,256,0,n]⟩ s 21
+      ⟨if (32 * words (scratch [b,256,0,n] : Bytes).length) > 128 then 361 else 219,[],scratch [b,256,0,n]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨213,[128],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨212,[b],scratch [b,256,0,n]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word212))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨214,[36,b],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨214,[(32 * words (scratch [b,256,0,n] : Bytes).length),128],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨215,[(read 32 (i.data.drop 36)),b],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨215,[flag ((32 * words (scratch [b,256,0,n] : Bytes).length) > 128)],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨216,[flag ((read 32 (i.data.drop 36)) > b)],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨218,[361,flag ((32 * words (scratch [b,256,0,n] : Bytes).length) > 128)],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨218,[72,flag ((read 32 (i.data.drop 36)) > b)],scratch [b,256,0,n]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 36)) > b then 72 else 219,[],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (32 * words (scratch [b,256,0,n] : Bytes).length) > 128 then 361 else 219,[],scratch [b,256,0,n]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem offer (i : Input) (e : Storage.Env) (s : Storage.State) (b n : Nat) (word235 : b < modulus) :
-    Storage.Plain code i e ⟨219,[],scratch [b,256,0,n]⟩ s 97
-      ⟨268,[30,0,28,68,0,32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨222,[1000],scratch [b,256,0,n]⟩) (t := s)
+theorem enough (i : Input) (e : Storage.Env) (s : Storage.State) (b n : Nat) (word221 : b < modulus) :
+    Storage.Plain code i e ⟨219,[],scratch [b,256,0,n]⟩ s 27
+      ⟨if (read 32 (i.data.drop 36)) > b then 72 else 228,[],scratch [b,256,0,n]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨220,[0],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨224,[36,1000],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨221,[b],scratch [b,256,0,n]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word221))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨223,[36,b],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨225,[(read 32 (i.data.drop 36)),1000],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨224,[(read 32 (i.data.drop 36)),b],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 5) (b := ⟨226,[((read 32 (i.data.drop 36)) / 1000)],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨225,[flag ((read 32 (i.data.drop 36)) > b)],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨228,[1,((read 32 (i.data.drop 36)) / 1000)],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨227,[72,flag ((read 32 (i.data.drop 36)) > b)],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨229,[((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 36)) > b then 72 else 228,[],scratch [b,256,0,n]⟩) (t := s)
+    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem offer (i : Input) (e : Storage.Env) (s : Storage.State) (b n : Nat) (word244 : b < modulus) :
+    Storage.Plain code i e ⟨228,[],scratch [b,256,0,n]⟩ s 97
+      ⟨277,[30,0,28,68,0,32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨231,[1000],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨230,[((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨233,[36,1000],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨232,[128,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨234,[(read 32 (i.data.drop 36)),1000],scratch [b,256,0,n]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨233,[((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 5) (b := ⟨235,[((read 32 (i.data.drop 36)) / 1000)],scratch [b,256,0,n]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨237,[1,((read 32 (i.data.drop 36)) / 1000)],scratch [b,256,0,n]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨238,[((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨239,[((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨241,[128,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨242,[((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 128) rfl (by simp) (by decide) (scratch_write _ 4 _)) (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨234,[0,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨243,[0,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨235,[b,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word235))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨236,[((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨244,[b,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word244))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨245,[((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨238,[160,((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨247,[160,((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨239,[],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 6) (b := ⟨248,[],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 160) rfl (by simp) (by decide) (scratch_write _ 5 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨244,[(read 4 (code.drop 240))],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨253,[(read 4 (code.drop 249))],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨245,[0,(read 4 (code.drop 240))],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨254,[0,(read 4 (code.drop 249))],scratch [b,256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨246,[],scratch [(read 4 (code.drop 240)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨255,[],scratch [(read 4 (code.drop 249)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 0 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨248,[4],scratch [(read 4 (code.drop 240)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨257,[4],scratch [(read 4 (code.drop 249)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨249,[(read 32 (i.data.drop 4))],scratch [(read 4 (code.drop 240)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨258,[(read 32 (i.data.drop 4))],scratch [(read 4 (code.drop 249)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨251,[32,(read 32 (i.data.drop 4))],scratch [(read 4 (code.drop 240)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨260,[32,(read 32 (i.data.drop 4))],scratch [(read 4 (code.drop 249)),256,0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨252,[],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨261,[],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 1 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨254,[36],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨263,[36],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨255,[(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨264,[(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨257,[64,(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨266,[64,(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),0,n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨258,[],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨267,[],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 2 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨260,[32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨269,[32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨261,[0,32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨270,[0,32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨263,[68,0,32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨272,[68,0,32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨265,[28,68,0,32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨274,[28,68,0,32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨266,[0,28,68,0,32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨275,[0,28,68,0,32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨268,[30,0,28,68,0,32],scratch [(read 4 (code.drop 240)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨277,[30,0,28,68,0,32],scratch [(read 4 (code.drop 249)),(read 32 (i.data.drop 4)),(read 32 (i.data.drop 36)),n,((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus),((b + ((1 + ((read 32 (i.data.drop 36)) / 1000)) % modulus)) % modulus)]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem borrower (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨285,[],m⟩ s 25
-      ⟨if (read 32 (i.data.drop 4)) = 0 then 72 else 293,[(read 32 (i.data.drop 4))],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨287,[4],m⟩) (t := s)
+    Storage.Plain code i e ⟨294,[],m⟩ s 25
+      ⟨if (read 32 (i.data.drop 4)) = 0 then 72 else 302,[(read 32 (i.data.drop 4))],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨296,[4],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨288,[(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨297,[(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨289,[(read 32 (i.data.drop 4)),(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨298,[(read 32 (i.data.drop 4)),(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨290,[flag ((read 32 (i.data.drop 4)) = 0),(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨299,[flag ((read 32 (i.data.drop 4)) = 0),(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨292,[72,flag ((read 32 (i.data.drop 4)) = 0),(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨301,[72,flag ((read 32 (i.data.drop 4)) = 0),(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) = 0 then 72 else 293,[(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) = 0 then 72 else 302,[(read 32 (i.data.drop 4))],m⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem allowed (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨293,[a],m⟩ s 2
-      ⟨294,[0,a],m⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨294,[0,a],m⟩) (t := s)
+    Storage.Plain code i e ⟨302,[a],m⟩ s 2
+      ⟨303,[0,a],m⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨303,[0,a],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem hook (i : Input) (e : Storage.Env) (s : Storage.State) (a n fee due : Nat) (word311 : fee < modulus) :
-    Storage.Plain code i e ⟨295,[],scratch [1,a,n,n,fee,due]⟩ s 51
-      ⟨325,[(read 32 (i.data.drop 4)),0,28,68,0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨300,[(read 4 (code.drop 296))],scratch [1,a,n,n,fee,due]⟩) (t := s)
+theorem hook (i : Input) (e : Storage.Env) (s : Storage.State) (a n fee due : Nat) (word320 : fee < modulus) :
+    Storage.Plain code i e ⟨304,[],scratch [1,a,n,n,fee,due]⟩ s 51
+      ⟨334,[(read 32 (i.data.drop 4)),0,28,68,0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨309,[(read 4 (code.drop 305))],scratch [1,a,n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨301,[0,(read 4 (code.drop 296))],scratch [1,a,n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨310,[0,(read 4 (code.drop 305))],scratch [1,a,n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨302,[],scratch [(read 4 (code.drop 296)),a,n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨311,[],scratch [(read 4 (code.drop 305)),a,n,n,fee,due]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 0 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨304,[36],scratch [(read 4 (code.drop 296)),a,n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨313,[36],scratch [(read 4 (code.drop 305)),a,n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨305,[(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 296)),a,n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨314,[(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 305)),a,n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨307,[32,(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 296)),a,n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨316,[32,(read 32 (i.data.drop 36))],scratch [(read 4 (code.drop 305)),a,n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨308,[],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨317,[],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 1 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨310,[128],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨319,[128],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨311,[fee],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word311))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨313,[64,fee],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨320,[fee],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word320))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨322,[64,fee],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),n,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨314,[],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨323,[],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 2 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨316,[32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨325,[32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨317,[0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨326,[0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨319,[68,0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨328,[68,0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨321,[28,68,0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨330,[28,68,0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨322,[0,28,68,0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨331,[0,28,68,0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨324,[4,0,28,68,0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨333,[4,0,28,68,0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨325,[(read 32 (i.data.drop 4)),0,28,68,0,32],scratch [(read 4 (code.drop 296)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨334,[(read 32 (i.data.drop 4)),0,28,68,0,32],scratch [(read 4 (code.drop 305)),(read 32 (i.data.drop 36)),fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem shut (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨342,[],m⟩ s 11
-      ⟨348,[0,(if 160 < 256 then (1 <<< 160) % modulus else 0)],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨344,[1],m⟩) (t := s)
+    Storage.Plain code i e ⟨351,[],m⟩ s 11
+      ⟨357,[0,(if 160 < 256 then (1 <<< 160) % modulus else 0)],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨353,[1],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨346,[160,1],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨355,[160,1],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨347,[(if 160 < 256 then (1 <<< 160) % modulus else 0)],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨356,[(if 160 < 256 then (1 <<< 160) % modulus else 0)],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨348,[0,(if 160 < 256 then (1 <<< 160) % modulus else 0)],m⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨357,[0,(if 160 < 256 then (1 <<< 160) % modulus else 0)],m⟩) (t := s)
     rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem again (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
+    Storage.Plain code i e ⟨358,[],m⟩ s 11
+      ⟨177,[],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨360,[177],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 8) (b := ⟨177,[],m⟩) (t := s)
+    (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem received (i : Input) (e : Storage.Env) (s : Storage.State) (n fee due : Nat) :
-    Storage.Plain code i e ⟨349,[],scratch [1,n,fee,n,fee,due]⟩ s 31
-      ⟨371,[30,28,36,0,32],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨354,[(read 4 (code.drop 350))],scratch [1,n,fee,n,fee,due]⟩) (t := s)
+    Storage.Plain code i e ⟨177,[],scratch [1,n,fee,n,fee,due]⟩ s 32
+      ⟨200,[30,28,36,0,32],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨178,[],scratch [1,n,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨355,[0,(read 4 (code.drop 350))],scratch [1,n,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨183,[(read 4 (code.drop 179))],scratch [1,n,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨356,[],scratch [(read 4 (code.drop 350)),n,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨184,[0,(read 4 (code.drop 179))],scratch [1,n,fee,n,fee,due]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨185,[],scratch [(read 4 (code.drop 179)),n,fee,n,fee,due]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 0 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨359,[256],scratch [(read 4 (code.drop 350)),n,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨188,[256],scratch [(read 4 (code.drop 179)),n,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨361,[32,256],scratch [(read 4 (code.drop 350)),n,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨190,[32,256],scratch [(read 4 (code.drop 179)),n,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨362,[],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨191,[],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩) (t := s)
     (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 1 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨364,[32],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨193,[32],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨365,[0,32],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨194,[0,32],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨367,[36,0,32],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨196,[36,0,32],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨369,[28,36,0,32],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨198,[28,36,0,32],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨371,[30,28,36,0,32],scratch [(read 4 (code.drop 350)),256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨200,[30,28,36,0,32],scratch [(read 4 (code.drop 179)),256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem solvent (i : Input) (e : Storage.Env) (s : Storage.State) (b fee n due : Nat) (word385 : due < modulus) (word387 : b < modulus) :
-    Storage.Plain code i e ⟨382,[],scratch [b,256,fee,n,fee,due]⟩ s 27
-      ⟨if b < due then 456 else 392,[],scratch [b,256,fee,n,fee,due]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨384,[160],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+theorem paidRoute (i : Input) (e : Storage.Env) (s : Storage.State) (b fee n due : Nat) :
+    Storage.Plain code i e ⟨211,[],scratch [b,256,fee,n,fee,due]⟩ s 21
+      ⟨if (32 * words (scratch [b,256,fee,n,fee,due] : Bytes).length) > 128 then 361 else 219,[],scratch [b,256,fee,n,fee,due]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨213,[128],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨385,[due],scratch [b,256,fee,n,fee,due]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word385))) (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨386,[0,due],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨214,[(32 * words (scratch [b,256,fee,n,fee,due] : Bytes).length),128],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨387,[b,due],scratch [b,256,fee,n,fee,due]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word387))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨388,[flag (b < due)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨215,[flag ((32 * words (scratch [b,256,fee,n,fee,due] : Bytes).length) > 128)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨391,[456,flag (b < due)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨218,[361,flag ((32 * words (scratch [b,256,fee,n,fee,due] : Bytes).length) > 128)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if b < due then 456 else 392,[],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (32 * words (scratch [b,256,fee,n,fee,due] : Bytes).length) > 128 then 361 else 219,[],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem solvent (i : Input) (e : Storage.Env) (s : Storage.State) (b fee n due : Nat) (word365 : due < modulus) (word367 : b < modulus) :
+    Storage.Plain code i e ⟨361,[],scratch [b,256,fee,n,fee,due]⟩ s 28
+      ⟨if b < due then 436 else 372,[],scratch [b,256,fee,n,fee,due]⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨362,[],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨364,[160],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨365,[due],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word365))) (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨366,[0,due],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨367,[b,due],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word367))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨368,[flag (b < due)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨371,[436,flag (b < due)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if b < due then 436 else 372,[],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem key (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨392,[],m⟩ s 2
-      ⟨393,[0],m⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨393,[0],m⟩) (t := s)
+    Storage.Plain code i e ⟨372,[],m⟩ s 2
+      ⟨373,[0],m⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨373,[0],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem fees (i : Input) (e : Storage.Env) (s : Storage.State) (v b fee n due : Nat) (word398 : fee < modulus) :
-    Storage.Plain code i e ⟨394,[v],scratch [b,256,fee,n,fee,due]⟩ s 34
-      ⟨if v > ((fee + v) % modulus) then 72 else 405,[((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨395,[v,v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+theorem fees (i : Input) (e : Storage.Env) (s : Storage.State) (v b fee n due : Nat) (word378 : fee < modulus) :
+    Storage.Plain code i e ⟨374,[v],scratch [b,256,fee,n,fee,due]⟩ s 34
+      ⟨if v > ((fee + v) % modulus) then 72 else 385,[((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨375,[v,v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨397,[128,v,v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨377,[128,v,v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨398,[fee,v,v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word398))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨399,[((fee + v) % modulus),v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨378,[fee,v,v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word378))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨379,[((fee + v) % modulus),v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨400,[((fee + v) % modulus),((fee + v) % modulus),v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨380,[((fee + v) % modulus),((fee + v) % modulus),v],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨401,[v,((fee + v) % modulus),((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨381,[v,((fee + v) % modulus),((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨402,[flag (v > ((fee + v) % modulus)),((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨382,[flag (v > ((fee + v) % modulus)),((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨404,[72,flag (v > ((fee + v) % modulus)),((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨384,[72,flag (v > ((fee + v) % modulus)),((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if v > ((fee + v) % modulus) then 72 else 405,[((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if v > ((fee + v) % modulus) then 72 else 385,[((fee + v) % modulus)],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem save (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) (m : Bytes) :
-    Storage.Plain code i e ⟨405,[v],m⟩ s 2
-      ⟨406,[0,v],m⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨406,[0,v],m⟩) (t := s)
+    Storage.Plain code i e ⟨385,[v],m⟩ s 2
+      ⟨386,[0,v],m⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨386,[0,v],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem settled (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨407,[],m⟩ s 15
-      ⟨447,[96,64,(read 32 (code.drop 411)),(read 32 (i.data.drop 4))],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨409,[4],m⟩) (t := s)
+    Storage.Plain code i e ⟨387,[],m⟩ s 15
+      ⟨427,[96,64,(read 32 (code.drop 391)),(read 32 (i.data.drop 4))],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨389,[4],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨410,[(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨390,[(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨443,[(read 32 (code.drop 411)),(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨423,[(read 32 (code.drop 391)),(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨445,[64,(read 32 (code.drop 411)),(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨425,[64,(read 32 (code.drop 391)),(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨447,[96,64,(read 32 (code.drop 411)),(read 32 (i.data.drop 4))],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨427,[96,64,(read 32 (code.drop 391)),(read 32 (i.data.drop 4))],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem unlock (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨448,[],m⟩ s 4
-      ⟨450,[0,0],m⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨449,[0],m⟩) (t := s)
+    Storage.Plain code i e ⟨428,[],m⟩ s 4
+      ⟨430,[0,0],m⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨429,[0],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨450,[0,0],m⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨430,[0,0],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem done (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :
-    Storage.Plain code i e ⟨451,[],m⟩ s 6
-      ⟨455,[128,32],m⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨453,[32],m⟩) (t := s)
+    Storage.Plain code i e ⟨431,[],m⟩ s 6
+      ⟨435,[128,32],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨433,[32],m⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨455,[128,32],m⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨435,[128,32],m⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem underpaid (i : Input) (e : Storage.Env) (s : Storage.State) (b fee n due : Nat) (word459 : b < modulus) (word472 : due < modulus) :
-    Storage.Plain code i e ⟨456,[],scratch [b,256,fee,n,fee,due]⟩ s 38
-      ⟨479,[28,68],scratch [(read 4 (code.drop 463)),b,due,n,fee,due]⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨457,[],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+theorem underpaid (i : Input) (e : Storage.Env) (s : Storage.State) (b fee n due : Nat) (word439 : b < modulus) :
+    Storage.Plain code i e ⟨436,[],scratch [b,256,fee,n,fee,due]⟩ s 27
+      ⟨454,[124,68],scratch [b,256,fee,(read 4 (code.drop 443)),b,due]⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨437,[],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨458,[0],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨438,[0],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨459,[b],scratch [b,256,fee,n,fee,due]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word459))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨461,[32,b],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨439,[b],scratch [b,256,fee,n,fee,due]⟩) (t := s)
+    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word439))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨441,[128,b],scratch [b,256,fee,n,fee,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨462,[],scratch [b,b,fee,n,fee,due]⟩) (t := s)
-    (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 1 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨467,[(read 4 (code.drop 463))],scratch [b,b,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨442,[],scratch [b,256,fee,n,b,due]⟩) (t := s)
+    (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 4 _)) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨447,[(read 4 (code.drop 443))],scratch [b,256,fee,n,b,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨468,[0,(read 4 (code.drop 463))],scratch [b,b,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨449,[96,(read 4 (code.drop 443))],scratch [b,256,fee,n,b,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨469,[],scratch [(read 4 (code.drop 463)),b,fee,n,fee,due]⟩) (t := s)
-    (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 0 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨471,[160],scratch [(read 4 (code.drop 463)),b,fee,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨450,[],scratch [b,256,fee,(read 4 (code.drop 443)),b,due]⟩) (t := s)
+    (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 3 _)) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨452,[68],scratch [b,256,fee,(read 4 (code.drop 443)),b,due]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨472,[due],scratch [(read 4 (code.drop 463)),b,fee,n,fee,due]⟩) (t := s)
-    (Storage.step_next (loadPaid rfl (by simp) (scratch_read rfl (by decide) word472))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨474,[64,due],scratch [(read 4 (code.drop 463)),b,fee,n,fee,due]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨475,[],scratch [(read 4 (code.drop 463)),b,due,n,fee,due]⟩) (t := s)
-    (Storage.mstore (n := 192) rfl (by simp) (by decide) (scratch_write _ 2 _)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨477,[68],scratch [(read 4 (code.drop 463)),b,due,n,fee,due]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨479,[28,68],scratch [(read 4 (code.drop 463)),b,due,n,fee,due]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨454,[124,68],scratch [b,256,fee,(read 4 (code.drop 443)),b,due]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 

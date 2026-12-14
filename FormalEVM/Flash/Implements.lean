@@ -105,7 +105,7 @@ end
     use an explicit external contract on the callback. At 20 the proof
     instead executes both sides of the callback with no such premise. -/
 structure Implements (creation runtime borrowerInit borrowerCode : EVM.Bytes) : Prop where
-  deploy : Proof.Deployment.Price DSL.Examples.Flash creation runtime 60952 157073
+  deploy : Proof.Deployment.Price DSL.Examples.Flash creation runtime 60562 151683
   deployBorrower : Proof.Deployment.Price DSL.Examples.FlashClient borrowerInit borrowerCode
     55186 79641
   methods : DSL.Examples.Flash.abi.functions = [.fees,.repay,.loan].map signature

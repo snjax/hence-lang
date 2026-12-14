@@ -14,10 +14,10 @@ inductive Site where
 namespace Site
 
 def pc : Site → Nat
-  | .cash => 200
-  | .send => 269
-  | .hook => 326
-  | .received => 372
+  | .cash => 201
+  | .send => 278
+  | .hook => 335
+  | .received => 201
   | .collect => 142
 
 def boolean : Site → Bool
@@ -43,7 +43,7 @@ private theorem status (s : Site) (i : EVM.Input) (e : EVM.Storage.Env) (j : EVM
   | cash => exact Block.cashStatus i e j ok m
   | send => exact Block.sendStatus i e j ok m
   | hook => exact Block.hookStatus i e j ok m
-  | received => exact Block.receivedStatus i e j ok m
+  | received => exact Block.cashStatus i e j ok m
   | collect => exact Block.collectStatus i e j ok m
 
 private theorem answer (s : Site) (i : EVM.Input) (e : EVM.Storage.Env) (j : EVM.Storage.State)
@@ -69,7 +69,7 @@ private theorem answer (s : Site) (i : EVM.Input) (e : EVM.Storage.Env) (j : EVM
       using! Block.hookAnswer i e j len (EVM.flag (ok = 0)) m size
   | received =>
     simpa only [Valid,boolean,Bool.false_eq_true,false_implies,and_true,short]
-      using! Block.receivedAnswer i e j len (EVM.flag (ok = 0)) m
+      using! Block.cashAnswer i e j len (EVM.flag (ok = 0)) m
   | collect =>
     simpa only [Valid,boolean,true_implies,full]
       using! Block.collectAnswer i e j len (EVM.flag (ok = 0)) m size

@@ -29,13 +29,13 @@ def openTx (f : Frame) : Invocation :=
 variable [ClientSite] [g : Funder]
 
 abbrev payer := g.issuer
-def lender : Creation.Request := {creator := payer,gas := 157073}
+def lender : Creation.Request := {creator := payer,gas := 151683}
 def asset : Creation.Request := {creator := payer,gas := 231713}
 
 theorem separate : Token.separated (Creation.cells payer.val) = true := g.check
 
 theorem funded : Grant.Funded lender asset :=
-  ⟨g.nz,separate,by change 157073 + EVM.Deployment.accessFee [] ≤ 157073;decide,g.cost⟩
+  ⟨g.nz,separate,by change 151683 + EVM.Deployment.accessFee [] ≤ 151683;decide,g.cost⟩
 
 def keys := Creation.scope payer.val
 def initial := Grant.book asset
