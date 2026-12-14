@@ -78,4 +78,63 @@ theorem trade_logs {caller result : Nat} (self : Nat) (d : Direction)
       [swapLog self caller d.inAsset dx dy] :=
   .swap (by decide +kernel) user (by cases d <;> decide) wire fit
 
+/-- Three slot equalities suffice for every path. The matching event selects
+    the precise write set. Warmth, refund and child log prefixes may change. -/
+def Written (st post : Storage.State) (next : DSL.State) : List (String × List Nat) → Prop
+  | [] => post.current 0 = st.current 0 ∧ post.current 1 = st.current 1 ∧
+          post.current 2 = st.current 2
+  | [("Seed",[caller,a,b])] =>
+      post.current 0 = packedReserves a b ∧ post.current 1 = packedReserves a b ∧
+      post.current 2 = caller
+  | [("Swap",[_,_,_,_])] =>
+      post.current 0 = packedReserves (next (.scalar "reserveA")) (next (.scalar "reserveB")) ∧
+      post.current 1 = st.current 1 ∧ post.current 2 = st.current 2
+  | _ => False
+
+def poolEvents (self : Nat) : List (String × List Nat) → List Storage.Log
+  | [("Seed",[caller,a,b])] => [seedLog self caller a b]
+  | [("Swap",[caller,token,dx,dy])] => [swapLog self caller token dx dy]
+  | _ => []
+
+theorem StorageRep.stable (h : StorageRep st s) (slot0 : post.current 0 = st.current 0)
+    (slot1 : post.current 1 = st.current 1) (slot2 : post.current 2 = st.current 2) :
+    StorageRep post s :=
+  ⟨slot0.trans h.reserves,slot1.trans h.issued,by rw [slot2]; exact h.units,
+    h.a,h.b,h.shares,h.initialB,slot2.symm ▸ h.owner⟩
+
+theorem StorageRep.restore {plan : Plan} (self : Nat) (prior : StorageRep st s)
+    (move : Movement s plan next) (h : Custody next a b)
+    (slots : Written st post next plan.toOutcome.logs) :
+    StorageRep post next ∧
+      PoolLogs self plan.toOutcome.logs (poolEvents self plan.toOutcome.logs) := by
+  cases move with
+  | unchanged passive =>
+    have noLogs : plan.toOutcome.logs = [] := by
+      rcases passive with nil | ⟨why,bad⟩
+      · cases res : plan.result <;> simp [Outcome.logs,nil,res]
+      · simp [Outcome.logs,bad]
+    rw [noLogs] at slots ⊢
+    exact ⟨prior.stable slots.1 slots.2.1 slots.2.2,.none⟩
+  | seed user _ wire fit _ _ =>
+    exact ⟨.seed h user slots.1 slots.2.1 slots.2.2,seed_logs self user wire fit⟩
+  | @trade s caller dx dy result d user _ wire fit _ _ _ =>
+    refine ⟨.trade d prior h ?_ slots.2.1 slots.2.2,trade_logs self d user wire fit⟩
+    rw [← d.reserveIn s dx dy,← d.reserveOut s dx dy]
+    cases d <;> exact slots.1
+
+/-- Compositional postcondition for any decoded call. The environment
+    supplies admitted token transitions (or parent rollback) and the actual
+    slot values. This theorem discharges both representation obligations. -/
+theorem StorageRep.call {sender : Nat} {name : String} {args : List Nat} {static : Bool}
+    {out : DSL.Outcome} {rs : List Reply} (self : Nat) (prior : StorageRep st s)
+    (custody : Custody s a b)
+    (step : DSL.Examples.V1.admits name {args,sender,read := s,static} rs out next)
+    (commit : Committed out a b a' b')
+    (slots : Written st post next out.logs) :
+    Custody next a' b' ∧ StorageRep post next ∧
+      PoolLogs self out.logs (poolEvents self out.logs) := by
+  have h := (custody.call step commit).1
+  obtain ⟨plan,rfl,move⟩ := movement custody.pool.valid step
+  exact ⟨h,prior.restore self move h slots⟩
+
 end FormalEVM.V1
