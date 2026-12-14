@@ -1,7 +1,7 @@
 """Specialize one checked source method in a live multi-method image.
 
 The proof covers the runtime table, get_dy, 14 getters, eight local actions,
-A and stop_ramp_A. Other bodies and creation are out of scope.
+A, ramp_A and stop_ramp_A. Other bodies and creation are out of scope.
 """
 import argparse
 from pathlib import Path
@@ -23,7 +23,7 @@ def build():
                     "FormalEVM.IR.Checked.Dispatch", "FormalEVM.DSL.Fixed.Json",
                     "FormalEVM.ThreePool.EventBindings", "FormalEVM.ThreePool.ProposalBindings",
                     "FormalEVM.IR.Auto.Projection", "FormalEVM.ThreePool.KernelBindings",
-                    "FormalEVM.IR.Auto.OffsetFlow",
+                    "FormalEVM.IR.Auto.OffsetFlow", "FormalEVM.IR.Auto.Calculations",
                     "FormalEVM.IR.Auto.OffsetQuery", "FormalEVM.ThreePool.Math.Ramp",
                     "FormalEVM.IR.Checked.Update.Record"],
                    cwd=checked.ROOT, check=True)
@@ -55,6 +55,7 @@ def amplification(rt, bodies):
     calls = {pc: (amp.name, amp.arity)}
     query = lift.trace(rt, bodies["A"], query=True, kernels=calls)
     stop = lift.trace(rt, bodies["stop_ramp_A"], effects=True, kernels=calls)
+    change = lift.trace(rt, bodies["ramp_A"], effects=True, kernels=calls, arithmetic=True)
     return f"""open Auto.FrameProof
 
 theorem checkTime : ThreePool.Math.checkRamp code {pc} {live} {up} {reject} = true := by
@@ -65,10 +66,16 @@ theorem checkTime : ThreePool.Math.checkRamp code {pc} {live} {up} {reject} = tr
 
 def ampReads : List Query.Trace := [{query}]
 def ampStops : List Auto.FrameProof.Flow := [{stop}]
+def ampChanges : List Auto.FrameProof.Flow := [{change}]
 
 theorem amplification : ThreePool.ampQuery code route :=
   ThreePool.ampQueryOf ampReads entries destinations (by verify_query_paths)
     (by replay_queries [ThreePool.storage, ThreePool.ampWords, DSL.ThreePool.Pool.amp, amplifier])
+
+theorem reschedule : ThreePool.ampChange code route :=
+  ThreePool.ampChangeOf ampChanges entries destinations (by verify_write_paths)
+    (by replay_calculations [ThreePool.storage, ThreePool.ampWords, DSL.ThreePool.Pool.amp,
+      amplifier, Kernel.eval, DSL.ThreePool.emit])
 
 theorem freeze : ThreePool.ampAction code route :=
   ThreePool.ampActionOf ampStops entries destinations (by verify_write_paths)
@@ -150,10 +157,11 @@ def route : Bucket.Plan := {{
     Auto.Surface.Projection ThreePool.fields ThreePool.storage ∧
     ThreePool.readSet code route ∧ ThreePool.writeSet code route ∧
     ThreePool.eventSet code route ∧ ThreePool.proposalSet code route ∧
-    ThreePool.ampQuery code route ∧ ThreePool.ampAction code route"""
+    ThreePool.ampQuery code route ∧ ThreePool.ampAction code route ∧ ThreePool.ampChange code route"""
     cert = imports + """import FormalEVM.IR.Checked.Gates
 import FormalEVM.IR.Checked.Dispatch
 import FormalEVM.IR.Auto.OffsetFlow
+import FormalEVM.IR.Auto.Calculations
 import FormalEVM.IR.Auto.OffsetQuery
 import FormalEVM.ThreePool.Math.Ramp
 namespace FormalEVM.Certificate
@@ -187,7 +195,7 @@ theorem certified : {goal} :=
   ⟨Checked.Update.Gated.certify entries (Bool.and_eq_true_iff.mp sourceAndLayout).1,
    Checked.Update.Record.bind ThreePool.slotCount (Bool.and_eq_true_iff.mp sourceAndLayout).2,
    (by verify_projection ThreePool.fields), publicReads, localWrites, applyEvents, proposalEvents,
-   amplification, freeze⟩
+   amplification, freeze, reschedule⟩
 end FormalEVM.Certificate
 """
     expected = imports + "import FormalEVM.DSL.Fixed.Json\nnamespace FormalEVM.Request\n" + data + f"""
@@ -236,7 +244,12 @@ def controls(folder, package, source):
     width = fields["pcs"][list(methods).index("commit_transfer_ownership")] + 11 + 4
     ramp = fields["pcs"][list(methods).index("A")] + 6
     stop = fields["pcs"][list(methods).index("stop_ramp_A")] + 6
-    routine, live, up, fail = lift_kernel.amplification(bytes.fromhex(package["runtime.hex"]))
+    rt = bytes.fromhex(package["runtime.hex"])
+    routine, live, up, fail = lift_kernel.amplification(rt)
+    # Change the checked product in ramp_A to an addition.
+    product = dict(lift.ARITHMETIC)["mul"]
+    start = fields["pcs"][list(methods).index("ramp_A")] + 11
+    mul = rt.index(product, start) + product.index(0x02)
     # Keep distinct in-range keys. A wrong binding of names must fail even
     # if the resulting layout would be usable by a standalone solver.
     keys = fields["plan"]["keys"]
@@ -264,6 +277,9 @@ def controls(folder, package, source):
         f"example : Auto.FrameProof.verify (code.set {stop} 0) route (EVM.jumpdests code) "
         "(pick methods ThreePool.freezeA) (pick ThreePool.tags ThreePool.freezeA) ampStops = false := by "
         "rw [destinations]; verify_write_paths",
+        f"example : Auto.FrameProof.verify (code.set {mul} 1) route (EVM.jumpdests code) "
+        "(pick methods ThreePool.changeA) (pick ThreePool.tags ThreePool.changeA) ampChanges = false := by "
+        "rw [destinations]; verify_write_paths",
         f"example : ThreePool.Math.checkRamp (code.set {routine} 0) {routine} {live} {up} {fail} "
         "= false := by decide +kernel",
         "end FormalEVM.Certificate", ""]
@@ -271,7 +287,7 @@ def controls(folder, package, source):
     test.write_text("\n".join(lines))
     subprocess.run(["lean", "--trust=0", test], check=True, cwd=checked.ROOT,
                    env=verify.environment(folder))
-    print(f"Kernel rejected {9 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
+    print(f"Kernel rejected {10 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
 
 
 def check(source, layout, package, *, negative=False):
@@ -313,7 +329,8 @@ def main():
         args.out.mkdir(exist_ok=True, parents=True)
         for k,v in package.items():
             (args.out/k).write_text(v)
-    print("Kernel replay passed for the table, get_dy, 14 reads, eight actions, A and stop_ramp_A in",
+    print("Kernel replay passed for the table, get_dy, 14 reads, eight actions, A, ramp_A,"
+          " stop_ramp_A in",
           len(bytes.fromhex(package["runtime.hex"])), "bytes.")
 
 
