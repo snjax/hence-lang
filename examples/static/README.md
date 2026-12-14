@@ -31,7 +31,7 @@ verify the package against the approved sources again without invoking the
 optimizer.
 
 ```sh
-at=0x0000000000000000000000000000000000000200
+at=0x5fbdb2315678afecb367f032d93f642f64180aa3
 python3 scripts/fem.py explain examples/static/Weighted.fem
 python3 scripts/fem.py build examples/static/Supply.fem .work/Supply --at "$at"
 python3 scripts/fem.py build examples/static/Estimated.fem .work/Estimated --at "$at"
@@ -59,3 +59,23 @@ proved for all gas budgets and arbitrary calldata even in this case.
 observed nested frame for all completed executions. Installation premises
 describe the current ledger. The commands generate and verify packages
 locally and do not deploy them.
+
+## Cancun conformance run
+
+The address in the example commands is the first CREATE address on the
+pinned private Anvil. After checking those packages, run
+
+```sh
+python3 bench/toolchain.py
+python3 bench/static_forward.py .work/Supply .work/Estimated .work/Weighted
+```
+
+The script creates both contracts on the local node, restoring an empty
+snapshot before each pair. It measures deployment, cold and warm calls
+and compares the nested call data, gas and return bytes to the client
+rules. It includes every truncated input length and success with trailing
+bytes. For certified mode the peer is the verified creation image.
+The other modes use small test peers with response lengths of 0, 1, 31,
+32, 33 and 64 bytes, a revert and an operation prohibited in static mode.
+These peers exercise the unconditional ABI checks. Their answers need
+not satisfy the conditional arithmetic promise in the assumed example.
