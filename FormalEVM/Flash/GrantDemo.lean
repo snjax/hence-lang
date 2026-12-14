@@ -37,11 +37,26 @@ private theorem update {z t : System} {n pool cash left paid : Nat}
   rw [h.allowance] at available
   exact ⟨by rw [step.lender,h.lender],by omega,by omega,by rw [step.tally,h.fees]⟩
 
-private theorem finalBook {j : State} {z : System} (h : Linked keys j z)
-    (a : Accounts z 102 3 0 2) : Final j :=
+/-- Token slots and the lender's persistent fee and transient lock slots
+    at a receipt boundary, including the two reverted calls. -/
+structure Snapshot (j : State) (pool cash left paid : Nat) : Prop where
+  lender : readToken j (.balance 256) = pool
+  client : readToken j (.balance borrowerId) = cash
+  allowance : readToken j (.allowance borrowerId 256) = left
+  fees : Client.funds j = paid
+  idle : j.ledger.state.transient 256 0 = 0
+
+private theorem observe {j : State} {z : System} {pool cash left paid : Nat}
+    (h : Linked keys j z) (a : Accounts z pool cash left paid) :
+    Snapshot j pool cash left paid :=
   ⟨Eq.trans (h.asset.rep _ h.asset.tracked) a.lender,
     Eq.trans (h.asset.rep _ h.keys.move.source) a.client,
     Eq.trans (h.asset.rep _ h.keys.allowance) a.allowance,h.rep.trans a.fees,h.idle⟩
+
+private theorem finalBook {j : State} {z : System} (h : Linked keys j z)
+    (a : Accounts z 102 3 0 2) : Final j :=
+  let snap := observe h a
+  ⟨snap.lender,snap.client,snap.allowance,snap.fees,snap.idle⟩
 
 omit [ClientSite] [Funder] in
 private theorem cons {i : Invocation} {rest : List Invocation} {j l : State} {a : Outcome}
@@ -87,6 +102,17 @@ theorem scenarioFrom {r : Grant.Installed} (cert : Grant.Certificate lender asse
 theorem scenario : ∃ r p c a b d e z t, Scenario r p c a b d e z t := by
   obtain ⟨r,cert⟩ := Grant.bootstrap funded payer g.cold
   exact ⟨r,scenarioFrom cert⟩
+
+theorem Scenario.snapshots {r p c a b d e z t} (h : Scenario r p c a b d e z t) :
+    Snapshot c.pending 100 5 31 0 ∧ Snapshot a.pending 100 5 31 0 ∧
+    Snapshot b.pending 101 4 20 1 ∧ Snapshot d.pending 102 3 0 2 ∧ Snapshot e.pending 102 3 0 2 := by
+  have opening : Linked keys a.pending prepared := by
+    rw [h.first.rollback]
+    exact h.activation.linked.opening {warm := fun a => a == payer || a == (256 : Address)}
+  have one : Accounts z 101 4 20 1 := update initialBook h.second.delta (by decide)
+  have two : Accounts t 102 3 0 2 := update one h.third.delta (by decide)
+  exact ⟨observe h.activation.linked initialBook,observe opening initialBook,
+    observe h.second.post one,observe h.third.post two,observe h.linked two⟩
 
 /-- Any later sequence targeting this same pair starts from the final
     physical state. A zero remaining allowance prevents future billing. -/
