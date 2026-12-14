@@ -1,5 +1,6 @@
 """Verify a pure method or library against a separate byte-exact .fem source."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -184,6 +185,14 @@ def check(source, package, folder, *, make_obligation=obligation):
     return replay(package, folder, expected, binding)
 
 
+def _check_modules(env, *modules):
+    check = subprocess.run(["leanchecker", "-v", *modules], cwd=ROOT, env=env,
+                           capture_output=True, text=True)
+    seen = re.findall(r"^replaying (\S+)$", check.stdout, re.M)
+    if check.returncode or sorted(seen) != sorted(modules):
+        raise SystemExit("Replay failed\n" + check.stdout + check.stderr)
+
+
 def replay(package, folder, expected, binding, *, trust_audit=None):
     env = environment(folder)
     if trust_audit is not None:
@@ -191,35 +200,47 @@ def replay(package, folder, expected, binding, *, trust_audit=None):
     (folder / "Certificate.lean").write_text(package["Certificate.lean"])
     (folder / "Expected.lean").write_text(expected)
     (folder / "Request.lean").write_text(binding)
-    modules = ["Expected", "Certificate", "Request"]
-    for module in modules:
+
+    def elaborate(module):
         proc = subprocess.run(["lean", "--trust=0", f"--root={folder}", "-o",
                                folder / f"{module}.olean", folder / f"{module}.lean"],
                               env=env, cwd=ROOT, capture_output=True, text=True)
         if proc.returncode:
             raise SystemExit(proc.stdout + proc.stderr)
-        if module == "Certificate":
-            certificate = proc.stdout
-        if module == "Expected":
-            emitted = re.findall(r"^ABI (.*)$", proc.stdout, re.M)
+        return proc.stdout
+
+    expected_report = elaborate("Expected")
+    certificate = elaborate("Certificate")
+    inputs = ("Expected", "Certificate")
+
+    def objects():
+        return {p: p.read_bytes() for m in inputs for p in folder.glob(f"{m}.olean*")}
+
+    # Overlap the expensive certificate replay with the delivery proof.
+    # All dependencies are already elaborated. The kernel still rechecks
+    # every module and both checker processes must report exact coverage.
+    before = objects()
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        replay_inputs = worker.submit(_check_modules, env, *inputs)
+        request_report = elaborate("Request")
+        _check_modules(env, "Request")
+        replay_inputs.result()
+    if any(folder / f"{m}.olean" not in before for m in inputs) or before != objects():
+        raise SystemExit("Replay input changed during verification")
+    emitted = re.findall(r"^ABI (.*)$", expected_report, re.M)
     match = re.findall(r"^'FormalEVM.Request.delivered' depends on axioms: \[([^\]]*)\]$",
-                       proc.stdout, re.M)
+                       request_report, re.M)
     if len(match) != 1:
         raise SystemExit("Missing or ambiguous axiom report in delivery proof")
     used = {name.strip() for name in match[0].split(",")}
     if trust_audit is not None:
-        trust_audit.collect(used, certificate, proc.stdout)
+        trust_audit.collect(used, certificate, request_report)
     elif used - ALLOWED:
-        raise SystemExit("Unexpected axioms in delivery proof\n" + proc.stdout)
+        raise SystemExit("Unexpected axioms in delivery proof\n" + request_report)
     if len(emitted) != 1:
         raise SystemExit("Missing or ambiguous ABI")
     abi = json.loads(emitted[0])
     compare_abi(package, abi)
-    replay = subprocess.run(["leanchecker", "-v", *modules], cwd=ROOT,
-                            env=env, capture_output=True, text=True)
-    seen = re.findall(r"^replaying (\S+)$", replay.stdout, re.M)
-    if replay.returncode or sorted(seen) != sorted(modules):
-        raise SystemExit("Replay failed\n" + replay.stdout + replay.stderr)
     return json.dumps(abi, indent=2, sort_keys=True) + "\n"
 
 
