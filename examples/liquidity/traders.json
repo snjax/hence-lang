@@ -4,6 +4,8 @@
     {"sender": 301, "target": "A", "method": "approve", "args": [256, 100000], "expect": 1},
     {"sender": 301, "target": "B", "method": "approve", "args": [256, 100000], "expect": 1},
     {"sender": 301, "target": "pool", "method": "seed", "args": [1000, 2000], "expect": "empty", "children": ["A", "B"]},
+    {"sender": 301, "target": "pool", "method": "provide", "args": [100, 100, 200], "expect": "empty", "children": ["A", "B"]},
+    {"sender": 301, "target": "pool", "method": "remove", "args": [100, 100, 200], "expect": "empty", "children": ["A", "B"]},
     {"sender": 301, "target": "A", "method": "transfer", "args": [302, 40], "expect": 1},
     {"sender": 301, "target": "B", "method": "transfer", "args": [303, 60], "expect": 1},
     {"sender": 302, "target": "A", "method": "approve", "args": [256, 30], "expect": 1},

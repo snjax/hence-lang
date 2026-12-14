@@ -12,7 +12,7 @@ class Trace(unittest.TestCase):
 
     def test_generate(self):
         text = trace.source(self.example)
-        self.assertEqual(text.count("    packet "), 17)
+        self.assertEqual(text.count("    packet "), 19)
         self.assertIn("packet 302 256 (header .swapA).selector [30, 1]", text)
         self.assertIn("packet 303 40 (Token.header .approve).selector [256, 50]", text)
         self.assertIn("theorem ready : preflight request request request calls = true := by decide +kernel", text)
@@ -34,11 +34,11 @@ class Trace(unittest.TestCase):
             json.loads('{"gas":1,"gas":2}', object_pairs_hook=trace.unique)
 
     def test_payload(self):
-        _, payload = trace.encode(self.example["calls"][7])
+        _, payload = trace.encode(self.example["calls"][9])
         self.assertEqual(payload, bytes.fromhex("95fbc11e") + (30).to_bytes(32, "big") + (1).to_bytes(32, "big"))
 
     def test_receipts(self):
-        call = self.example["calls"][7]
+        call = self.example["calls"][9]
         row = {"sender": 302, "target": 256, "gas": 300000, "static": False,
                "input": list(trace.encode(call)[1]), "exit": "returned",
                "data": [0] * 31 + [58],
