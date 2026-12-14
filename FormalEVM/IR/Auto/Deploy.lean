@@ -7,7 +7,7 @@ open EVM Proof.Inventory.Boot
 
 def slot (l : Layout) (x : String) :=
   match l.lookup x with
-  | some (.direct k) => k
+  | some (.direct k) | some (.low k _) => k
   | _ => 0
 
 structure Verified (raw : List Nat) (d : DSL.Contract) (l : Layout) (xs : Genesis)

@@ -6,6 +6,9 @@ open EVM
 
 inductive Location where
   | direct (index : Nat)
+  /-- A physical word owned by the low field. The upper field is derived
+      from the same word, so there is one write authority per pair. -/
+  | low (index radix : Nat)
   | derived (read : Storage.State → Nat)
 
 abbrev Layout := List (String × Location)
@@ -15,7 +18,7 @@ is a decoder and grants no write authority. -/
 def occupied (layout : Layout) : List Nat :=
   layout.filterMap fun (_,location) =>
     match location with
-    | .direct k => some k
+    | .direct k | .low k _ => some k
     | .derived _ => none
 
 def Preserves (l : Layout) (s t : Storage.State) : Prop :=
@@ -37,6 +40,7 @@ def state (layout : Layout) (s : Storage.State) : DSL.State
   | .scalar field => match layout.lookup field with
     | none => 0
     | some (.direct k) => s.current k
+    | some (.low k radix) => s.current k % radix
     | some (.derived f) => f s
   | _ => 0
 

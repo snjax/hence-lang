@@ -7,7 +7,7 @@ open EVM
     logs and refunds. Arbitrary functions in a layout need this proof. -/
 def Durable : Layout → Prop
   | [] => True
-  | (_, .direct _) :: rest => Durable rest
+  | (_, .direct _) :: rest | (_, .low _ _) :: rest => Durable rest
   | (_, .derived f) :: rest =>
       (∀ a b : Storage.State, a.current = b.current → f a = f b) ∧ Durable rest
 
@@ -25,7 +25,7 @@ theorem Durable.same (ok : Durable l) (reset : s.current = t.current) :
       by_cases eq : x = y
       · subst y
         cases h with
-        | direct n => simp [state,List.lookup,reset]
+        | direct n | low n _ => simp [state,List.lookup,reset]
         | derived f =>
           have stable := (show (∀ a b : Storage.State, a.current = b.current → f a = f b) ∧
             Durable rest from ok).1
