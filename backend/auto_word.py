@@ -19,6 +19,10 @@ def constants(t):
     x, y = constants(x), constants(y)
     if op == "div" and y == ("lit", 1):
         return x
+    if (op == "sub" and x[0] == "add" and x[2][0] == y[0] == "lit"
+            and x[2][1] >= y[1]):
+        # x*y + d - 1 and x*y + (d-1) have identical definedness for d>0.
+        return "add", x[1], ("lit", x[2][1] - y[1])
     if x[0] == y[0] == "lit":
         a, b = x[1], y[1]
         if op == "sub" and b <= a:
@@ -148,23 +152,35 @@ def rate(t, bounds, premises):
 def limbs(t, bounds):
     """Expand both factors when neither can safely multiply the residue.
 
-    For x = q*d+r and y = p*d+s,
-    floor(x*y/d) = q*y + (p*r + floor(r*s/d)).
-    The parenthesized term is floor(r*y/d), hence no larger than y.
+    For x = q*d+r, y = p*d+s and 0 <= b < d,
+    floor((x*y+b)/d) = q*y + (p*r + floor((r*s+b)/d)).
+    The parenthesized term is floor((r*y+b)/d), hence no larger than y.
     """
-    if t[0] != "div" or t[1][0] != "mul":
+    if t[0] != "div":
         return
     _, body, d = t
+    bias = None
+    if body[0] == "add":
+        _, body, bias = body
+        if bias[0] == "mul":
+            body, bias = bias, body
+        if d[0] != "lit" or bias[0] != "lit" or bias[1] >= d[1]:
+            return
+    if body[0] != "mul":
+        return
     _, x, y = body
     if not 2 <= upper(d, bounds) <= 2**128:
         return
-    if upper(body, bounds) <= MAX or max(upper(x, bounds), upper(y, bounds)) > MAX:
+    if upper(t[1], bounds) <= MAX or max(upper(x, bounds), upper(y, bounds)) > MAX:
         return
     if x[0] == "lit" or y[0] == "lit":
         return
     q, r = ("div", x, d), ("mod", x, d)
     p, s = ("div", y, d), ("mod", y, d)
-    return ("mul", q, y), ("add", ("mul", p, r), ("div", ("mul", r, s), d))
+    residue = "mul", r, s
+    if bias:
+        residue = "add", bias, residue
+    return ("mul", q, y), ("add", ("mul", p, r), ("div", residue, d))
 
 
 def checks(result, premises):

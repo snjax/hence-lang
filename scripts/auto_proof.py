@@ -771,7 +771,9 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(pad + store)
     if kind == "write":
         hints.decoded(image)
-    proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), sorted(set(coefficients(m)))))
+    biases = set(coefficients(m, additive=True))
+    factors = sorted(set(coefficients(m)) | biases)
+    proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), factors, sorted(biases)))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
     for _ in entries:
@@ -789,23 +791,42 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         yield indent + f"repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try {closed}"
 
 
-def coefficients(node):
-    """Large right-hand literal factors in a reified expression or method."""
+def fixed_terms(node):
+    """Literal leaves of a closed arithmetic term, or None if it reads input."""
+    if not isinstance(node, dict):
+        return
+    if "lit" in node:
+        return [node["lit"]["n"]]
+    for op in ("add", "sub", "mul", "div"):
+        if op in node:
+            a, b = (fixed_terms(node[op][key]) for key in ("x", "y"))
+            if a is not None and b is not None:
+                return a + b
+
+
+def coefficients(node, *, additive=False):
+    """Large right-hand factors and additive biases in the source AST."""
     if isinstance(node, list):
         for item in node:
-            yield from coefficients(item)
+            yield from coefficients(item, additive=additive)
     elif isinstance(node, dict):
-        if "mul" in node and "lit" in node["mul"]["y"]:
+        if not additive and "mul" in node and "lit" in node["mul"]["y"]:
             n = node["mul"]["y"]["lit"]["n"]
             if wide_coefficient(n):
                 yield n
+        if additive and "add" in node and "mul" in node["add"]["x"]:
+            # Nat.add can unfold a huge right operand during symbolic
+            # evaluation, even if that operand is written as (scale - 1).
+            for n in fixed_terms(node["add"]["y"]) or ():
+                if wide_coefficient(n):
+                    yield n
         for item in node.values():
-            yield from coefficients(item)
+            yield from coefficients(item, additive=additive)
 
 
-def discharge(j, kind, indent, hints, slots, factors):
+def discharge(j, kind, indent, hints, slots, factors, biases):
     if factors:
-        # Keep large multipliers opaque while checking Method.execute. Using
+        # Keep large constants opaque while checking Method.execute. Using
         # an equality rather than a fresh assumption binds the exact literal.
         yield indent + f"unfold m{j}"
         yield indent + "rw [" + ", ".join(f"← coefficient_eq {n}" for n in factors) + "]"
@@ -819,6 +840,10 @@ def discharge(j, kind, indent, hints, slots, factors):
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     if factors:
+        # Keep the right operand symbolic in sums until it has been
+        # commuted. Apply one orientation per pass to avoid rewrite cycles.
+        for n in biases:
+            yield indent + f"all_goals try simp only [fun a => Nat.add_comm a (coefficient {n}).1]"
         yield indent + "all_goals try simp only [coefficient_eq]"
         if hints.local:
             yield indent + "all_goals try simp [-Nat.add_eq_zero_iff, *]"
