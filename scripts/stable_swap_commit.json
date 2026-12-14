@@ -1,0 +1,13 @@
+{
+  "runtime": "../backend/stable.runtime.hex",
+  "namespace": "FormalEVM.Stable.SwapCommit",
+  "imports": ["FormalEVM.Stable.Code","FormalEVM.Proof.Memory","FormalEVM.Stable.ScratchStore"],
+  "fragments": [
+    ["reserveIn",1206,1224,"",["scratch","1","sender","paid","dx","input","output","px","py","unitOut","paid","u","charge","*tail"]],
+    ["reserveOut",1225,1254,"",["scratch","1","sender","paid","dx","input","output","px","py","unitOut","paid","u","charge","*tail"]],
+    ["eventData",1255,1275,"",["scratch","1","sender","paid","dx","input","output","px","py","unitOut","paid","u","charge","*tail"]],
+    ["topics",1275,1313,"input output",["*"]],
+    ["unlock",1314,1316,"",["*"]],
+    ["sendResult",1317,1321,"",["*"]]
+  ]
+}
