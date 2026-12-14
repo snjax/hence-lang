@@ -1,4 +1,5 @@
 """Untrusted interval and quotient hints. Every suggested bound is proved at its use."""
+import auto_pack
 from auto_ast import expr, rules
 
 MAX = 2**256 - 1
@@ -67,6 +68,7 @@ class Hints:
     """Track the provenance of actual stack operands, without using the code generator."""
     def __init__(self, contract, method, slots, argument):
         self.env = limits(contract, method)
+        self.packed = False
         self.inferred = any(op == "unknown" for op, _, _ in rules(method["body"]))
         self.constrained = any(op == "constrain" for op, _, _ in rules(method["body"]))
         self.terms = {f"(s.current {i})": ("scalar", k) for k, i in slots.items()}
@@ -119,12 +121,12 @@ class Hints:
         """DIV can disappear from a write when its output is derived. Rebuild
         the two operands from actual SSTOREs and the independent layout, so
         the ordinary floor/ceiling proof works even without an executed DIV."""
+        self.packed = bool(image.packing)
         def value(t):
             if t[0] == "lit":
                 return str(t[1])
             if t[0] == "scalar":
-                slot = str(image.slots[t[1]])
-                return self.stored.get(slot, f"(s.current {slot})")
+                return auto_pack.decoded(image, t[1], self.stored)
             if t[0] == "add":
                 return f"({value(t[1])}+{value(t[2])})"
             raise ValueError("unsupported dynamic quotient operand")

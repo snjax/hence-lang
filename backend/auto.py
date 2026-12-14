@@ -8,7 +8,7 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 from collections import Counter
 from dataclasses import dataclass
 from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
-from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards
+from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes
 from backend.generate import OPS, push
 
 
@@ -255,8 +255,8 @@ def expressions(slots, derived, entry=()):
             emit("CALLER")
         elif k == "arg":
             emit(4 + 32*x[1], "LOAD")
-        elif k == "scalar":
-            if x[1] in derived:
+        elif k in ("scalar", "word"):
+            if k == "scalar" and x[1] in derived:
                 compute(derived[x[1]])
                 stack[0] = x
                 return
@@ -264,7 +264,7 @@ def expressions(slots, derived, entry=()):
         else:
             compute(x[2])
             compute(x[1])
-            emit({"add":"ADD", "sub":"SUB", "mul":"MUL", "div":"DIV",
+            emit({"mod":"MOD", "add":"ADD", "sub":"SUB", "mul":"MUL", "div":"DIV",
                   "le":"GT", "lt":"LT", "eq":"EQ", "ne":"EQ"}[k])
             if k in ("le", "ne"):
                 emit("ISZERO")
@@ -327,7 +327,7 @@ def decision(tree, inputs, slots, derived, fast_guards, entry):
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True, early_exits=False, entry=()):
+             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=()):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
@@ -341,10 +341,12 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             if len(mask) != len(name.args) or sum(mask) > 3:
                 raise ValueError("invalid event fields")
             emissions.append((mask, tag, name.args))
-    if any(x is None and name not in derived for name, x in writes.items()):
+    lanes = {field for p in packing for field in (p.low, p.high)}
+    if any(x is None and (name not in derived or name in lanes) for name, x in writes.items()):
         writes.update(infer(rules(m["body"]), writes, invariants, checks))
-    for name in derived:
+    for name in derived.keys() - lanes:
         writes.pop(name, None)
+    auto_lanes.merge(writes, packing)
     code, stack, emit, compute = expressions(slots, derived, entry)
 
     # Implicit debit checks occur after the static-write check in the DSL.
@@ -543,7 +545,7 @@ def prefix(tags, entries, mode):
     return bucket.prefix(dict(zip(tags, entries)), None, mode, sized_arms=True)
 
 
-def allocate(spec, invariants, compact, pinned):
+def allocate(spec, invariants, compact, pinned, *, pack=False, fixed=()):
     """Keep physical slots by field name. This proposes a layout, not an upgrade proof."""
     names = spec["scalars"] + spec["addresses"]
     if not isinstance(pinned, dict) or not set(pinned) <= set(names):
@@ -551,22 +553,28 @@ def allocate(spec, invariants, compact, pinned):
     if (any(type(k) is not int or not 0 <= k < 256 for k in pinned.values())
             or len(set(pinned.values())) != len(pinned)):
         raise ValueError("invalid fixed slots")
-    derived = project(spec, invariants, pinned) if compact else {}
+    held = set(pinned).union(p.high for p in fixed)
+    derived = project(spec, invariants, held) if compact else {}
+    packing = ()
+    if pack or fixed:
+        fields = [k for k in spec["scalars"] if k not in derived]
+        packing = auto_lanes.choose(fields, invariants, fixed)
+    omitted = {p.high for p in packing}
     free = iter(i for i in range(256) if i not in pinned.values())
     slots = {}
     for name in names:
         if name in pinned:
             slots[name] = pinned[name]
-        elif name not in derived:
+        elif name not in derived and name not in omitted:
             i = next(free, None)
             if i is None:
                 raise ValueError("no free scalar slots")
             slots[name] = i
-    return slots, derived
+    return slots, derived, packing
 
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
-                weights=None, early_exits=False):
+                weights=None, early_exits=False, pack=False, fixed=()):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -579,7 +587,13 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
-    slots, derived = allocate(spec, invariants, compact, {} if pinned is None else pinned)
+    if pack and pinned is not None:
+        raise ValueError("automatic packing is not available with a pinned layout")
+    if (pack or fixed) and "constructor" in data:
+        raise ValueError("packing requires literal initializers")
+    slots, logical, packing = allocate(spec, invariants, compact, {} if pinned is None else pinned,
+                                       pack=pack, fixed=fixed)
+    derived = auto_lanes.decoders(logical, packing)
     skip = None
     if smt is not None:
         skip = auto_guards.redundant(smt, invariants)
@@ -595,7 +609,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         m, needed = tree
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
-                     fast_guards=fast_guards, early_exits=early_exits, entry=entry)
+                     fast_guards=fast_guards, early_exits=early_exits, entry=entry, packing=packing)
         return m, needed, entry
 
     def leaf(m):
@@ -635,7 +649,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             failures = []
             block = schedule(method, slots, denied, invariants, reject, derived, needed,
                              failures=failures, events=events, fast_guards=fast_guards,
-                             early_exits=early_exits, entry=entry)
+                             early_exits=early_exits, entry=entry, packing=packing)
             if narrow and failures:
                 block, failures = narrow_guards(block, failures)
             edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)
@@ -652,7 +666,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         if (not any(handlers) and tail["output"] == "unit" and code.endswith(b"\x55\x00")
                 and not any("emit" in r["clause"] for r in tail["body"])):
             code = code[:-1]
-        return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors,
+        return link_errors(Image(code, slots, mode, entries, starts, logical, packing), handlers, errors,
                            fast_guards=fast_guards)
 
     if router in ("compact", "fused", "local", "grouped") or (router is None and len(tags) <= 3):

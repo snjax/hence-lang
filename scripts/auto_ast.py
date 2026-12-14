@@ -163,10 +163,13 @@ def initial(d):
     return list(values.items())
 
 
-def initial_plan(contract, slots):
+def initial_plan(contract, slots, packing=()):
     # Constructor expressions cannot reference other stores. Group the
     # dynamic writes so the literal suffix can use the inventory checker.
     pairs = initial(contract)
+    if packing:
+        from auto_pack import physical
+        pairs = physical(pairs, packing)
     return dict(slots=list(slots), callers=[k for k, n in pairs if n is None],
                 initial=[(k, n) for k, n in pairs if n is not None])
 
@@ -179,6 +182,7 @@ class Image:
     entries: list
     starts: list
     derived: dict = field(default_factory=dict)
+    packing: tuple = ()
 
     @property
     def terminal(self):

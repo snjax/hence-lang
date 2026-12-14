@@ -252,8 +252,10 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     def physical(term):
         # Layout expressions refer only to physical slots. Expose their
         # shared leaves to both load reuse and the old-value liveness check.
-        if derived and term[0] == "scalar":
-            term = derived.get(term[1], term)
+        if derived and term[0] == "scalar" and term[1] in derived:
+            return physical(derived[term[1]])
+        if term[0] == "word":
+            return "scalar", term[1]
         if len(term) == 3:
             a, b = physical(term[1]), physical(term[2])
             if term[0] == "sub":
@@ -286,7 +288,10 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
             if i in typed:
                 # Error encoders see the stack at the taken JUMPI. Use the
                 # same relocation mechanism as the simple scheduler.
-                edges.append((len(code)+1, list(live), typed[i]))
+                # An old packed word is not its low logical field.
+                material = [("word", x[1]) if x[0] == "scalar" and derived and x[1] in derived
+                            else x for x in live]
+                edges.append((len(code)+1, material, typed[i]))
                 code.extend(push(256))
             else:
                 code.extend(push(denied if debit else reject))

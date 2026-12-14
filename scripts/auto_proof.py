@@ -2,6 +2,7 @@
 from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, formula, initial, paths, preconditions, rules
 import auto_parameter
+import auto_pack
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
 from auto_trust import Tactics
@@ -14,12 +15,17 @@ def header(raw, data, image, closed):
         if t[0] == "lit":
             return str(t[1])
         if t[0] == "scalar":
-            return f"(s.current {image.slots[t[1]]})"
+            return auto_pack.decoded(image, t[1])
         return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
 
-    locations = [f"({quote(k)}, .direct {i})" for k, i in image.slots.items()]
+    fields = set(image.slots) | {p.high for p in image.packing}
+    lows = {p.low: p.radix for p in image.packing}
+    locations = [f"({quote(k)}, .low {i} {lows[k]})" if k in lows else f"({quote(k)}, .direct {i})"
+                 for k, i in image.slots.items()]
+    for p in image.packing:
+        locations.append(f"({quote(p.high)}, .derived (fun s => {auto_pack.decoded(image, p.high)}))")
     for k, tree in image.derived.items():
-        rhs = decode(formula(tree, image.slots))
+        rhs = decode(formula(tree, fields))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
     if image.mode not in ("linear", "compact", "fused", "local", "grouped"):
@@ -761,6 +767,13 @@ def discharge(j, kind, indent, hints, slots, factors):
 
         def solve():
             if not floors and (hints.quotients or hints.products):
+                if any(str(k).startswith("Decoded") for k in hints.quotients) and hints.packed:
+                    # simp may eliminate a multiple of the radix from the
+                    # low numerator. Match the floor in the resulting goal.
+                    yield indent + "  | exact Nat.mul_div_le _ _"
+                    yield indent + "  | exact Nat.div_mul_le_self _ _"
+                    yield indent + "  | exact Nat.lt_mul_div_succ _ (by omega)"
+                    yield indent + "  | (rw [Nat.mul_comm]; exact Nat.lt_mul_div_succ _ (by omega))"
                 yield indent + "  | omega"
                 yield indent + "  |"
                 for line in hints.polynomial(slots):
@@ -834,7 +847,8 @@ theorem runtime : Runtime spec layout code := by
         yield from auto_parameter.certificate(data, image, init, closed=closed)
     elif init is not None:
         pairs = initial(data["ast"]["contract"])
-        fixed = seq(f"({quote(k)}, {v})" for k, v in pairs if v is not None)
+        physical = auto_pack.physical(pairs, image.packing)
+        fixed = seq(f"({quote(k)}, {v})" for k, v in physical if v is not None)
         callers = seq(quote(k) for k, v in pairs if v is None)
         updates = seq(f".assign (.scalar {quote(k)}) {v if v is not None else 'sender'}" for k, v in pairs)
         yield f"""def creation : Bytes := {seq(init)}

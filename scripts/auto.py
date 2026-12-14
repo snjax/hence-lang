@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+import auto_pack
 import auto_parameter
 from auto_ast import initial_plan
 from inventory_boot import creation
@@ -12,21 +13,26 @@ import verify_auto as checker
 
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
-            weights=None, early_exits=False):
+            weights=None, early_exits=False, pack=False):
+    fixed = ()
+    if isinstance(pinned, auto_pack.Locked):
+        pinned, fixed = pinned.slots, pinned.packing
     if "constructor" in parsed:
         pinned = auto_parameter.reserve(parsed, pinned)
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
         image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
-                            weights=weights, early_exits=early_exits)
+                            weights=weights, early_exits=early_exits, pack=pack, fixed=fixed)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
+    if image.packing:
+        plan["packing"] = [vars(p) for p in image.packing]
     if "constructor" in parsed:
         init = auto_parameter.creation(parsed, image)
     else:
-        boot = initial_plan(parsed["ast"]["contract"], image.slots)
+        boot = initial_plan(parsed["ast"]["contract"], image.slots, image.packing)
         init = creation(boot, image.slots, image.runtime, reject=image.reject)
     (folder / "source.fem").write_bytes(raw)
     (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))
@@ -41,7 +47,8 @@ def previous(package):
     plan = json.loads((package / "plan.json").read_bytes(), object_pairs_hook=checker.unique)
     if not isinstance(plan, dict) or not isinstance(plan.get("slots"), dict):
         raise ValueError("expected a scalar layout in plan.json")
-    return plan["slots"]
+    pairs = auto_pack.read(plan)
+    return auto_pack.Locked(plan["slots"], pairs) if pairs else plan["slots"]
 
 
 def frontend(raw, candidate=None):
@@ -55,7 +62,7 @@ def frontend(raw, candidate=None):
 
 
 def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True,
-          trust=None, candidate=None):
+          trust=None, candidate=None, pack=False):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -65,7 +72,7 @@ def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_g
     with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
-        prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards)
+        prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards, pack=pack)
         checker.audit(package, raw, parsed, create=True, trust=trust)
         package.rename(out)
     return out
@@ -77,5 +84,6 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--smt", choices=("z3", "cvc5"))
     parser.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"))
+    parser.add_argument("--pack", action="store_true")
     args = parser.parse_args()
-    build(args.source, args.out, smt=args.smt, router=args.router)
+    build(args.source, args.out, smt=args.smt, router=args.router, pack=args.pack)

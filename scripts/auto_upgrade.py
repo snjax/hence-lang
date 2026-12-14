@@ -19,6 +19,7 @@ class Artifact:
     proof: str
     slots: dict
     batch: bool = False
+    packing: tuple = ()
 
     @property
     def parameterized(self):
@@ -37,8 +38,9 @@ class Artifact:
         raw = source.read_bytes()
         parsed = checker.parse(raw)
         init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
-        slots = checker.checked_image(package, parsed).slots
-        return cls(raw, parsed["abi"], init, runtime, proof.decode(), slots, auto_parameter.batch(parsed))
+        image = checker.checked_image(package, parsed)
+        return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
+                   auto_parameter.batch(parsed), image.packing)
 
 
 def interface(a, b):
@@ -47,6 +49,9 @@ def interface(a, b):
 
 
 def assemble(a, b, *, trust=None):
+    if (set(a.packing) != set(b.packing)
+            or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
+        raise ValueError("incompatible packed layout, a migration is required")
     tactics = Tactics(trust)
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.

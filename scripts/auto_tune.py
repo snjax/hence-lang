@@ -55,9 +55,15 @@ def measure(rpc, users, profile, creation, image):
         raise ValueError("deployment did not install the exact runtime")
 
     def state():
-        return dict(balance=int(rpc.call("eth_getBalance", address, "latest"), 16),
-                    fields={k: int(rpc.call("eth_getStorageAt", address, f"0x{v:064x}", "latest"), 16)
-                            for k, v in image.slots.items()})
+        fields = {k: int(rpc.call("eth_getStorageAt", address, f"0x{v:064x}", "latest"), 16)
+                  for k, v in image.slots.items()}
+        state = dict(balance=int(rpc.call("eth_getBalance", address, "latest"), 16), fields=fields)
+        if image.packing:
+            state["words"] = fields.copy()
+            for p in image.packing:
+                high, fields[p.low] = divmod(fields[p.low], p.radix)
+                fields[p.high] = high + p.bias
+        return state
 
     observed = dict(address=address, initial=state(), logs=init["logs"], calls={})
     totals = dict(deploy=gas * profile["deployWeight"], success=0, revert=0)
@@ -107,7 +113,7 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def select(tmp, raw, parsed, workload):
+def select(tmp, raw, parsed, workload, *, pack=False):
     with sandbox() as (rpc, isolated, node):
         users = rpc.call("eth_accounts")[:10]
         profile = auto_workload.decode(workload, parsed, users, raw)
@@ -117,7 +123,7 @@ def select(tmp, raw, parsed, workload):
             path = tmp / label
             path.mkdir()
             try:
-                auto.prepare(path, raw, parsed, **options)
+                auto.prepare(path, raw, parsed, pack=pack, **options)
             except ValueError as exc:
                 if label == "default":
                     raise
@@ -133,8 +139,8 @@ def select(tmp, raw, parsed, workload):
             with isolated(rpc):
                 observed, price = measure(rpc, users, profile, creation, image)
             if reference is None:
-                reference, layout = observed, (image.slots, image.derived)
-            if observed != reference or layout != (image.slots, image.derived):
+                reference, layout = observed, (image.slots, image.derived, image.packing)
+            if observed != reference or layout != (image.slots, image.derived, image.packing):
                 raise ValueError(f"{label} differs from default outcomes, logs, storage or layout")
             results[label] = dict(price, router=image.mode, runtimeBytes=len(image.runtime),
                                   initBytes=len(creation), creationSHA256=digest(bare),
@@ -164,7 +170,7 @@ def explain(report):
     print(f"Weighted total    {base['total']} -> {best['total']} gas, saving {base['total']-best['total']}", flush=True)
 
 
-def run(source: Path, folder: Path, workload: Path, *, verify, trust=None, candidate=None):
+def run(source: Path, folder: Path, workload: Path, *, verify, trust=None, candidate=None, pack=False):
     raw, profile = source.read_bytes(), workload.read_bytes()
     record = folder.with_name(folder.name+".gas.json")
     if verify:
@@ -177,7 +183,9 @@ def run(source: Path, folder: Path, workload: Path, *, verify, trust=None, candi
         folder.parent.mkdir(parents=True, exist_ok=True)
     parsed = checker.parse(raw) if verify else auto.frontend(raw, candidate)
     with TemporaryDirectory(dir=folder.parent) as work:
-        winner, report = select(Path(work), raw, parsed, profile)
+        if verify:
+            pack = bool(checker.checked_image(folder, parsed).packing)
+        winner, report = select(Path(work), raw, parsed, profile, pack=pack)
         explain(report)
         data = checker.obj(report)
         if verify:

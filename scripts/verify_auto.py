@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 import auto_parameter
 import auto_trust
+import auto_pack
 from auto_ast import Image, body_offset, formula
 from auto_proof import generate
 from verify_fixed import ROOT, run, unique
@@ -37,7 +38,7 @@ def parse(raw):
 def checked_image(package, parsed):
     raw = (package / "plan.json").read_bytes()
     plan = json.loads(raw, object_pairs_hook=unique)
-    if (not isinstance(plan, dict) or set(plan) != {"slots", "mode", "entries", "derived"}
+    if (not isinstance(plan, dict) or set(plan) - {"packing"} != {"slots", "mode", "entries", "derived"}
             or raw != obj(plan)):
         raise ValueError("invalid plan")
     if (package / "abi.json").read_bytes() != obj(parsed["abi"]):
@@ -46,8 +47,14 @@ def checked_image(package, parsed):
     slots, entries, mode = plan["slots"], plan["entries"], plan["mode"]
     derived = plan["derived"]
     names = spec["scalars"] + spec["addresses"]
-    if (not isinstance(slots, dict) or not isinstance(derived, dict)
-            or set(slots).intersection(derived) or set(slots) | set(derived) != set(names)
+    if not isinstance(slots, dict) or not isinstance(derived, dict):
+        raise ValueError("invalid layout")
+    packing = auto_pack.read(plan)
+    if packing and ("constructor" in parsed or any(
+            k not in spec["scalars"] for p in packing for k in (p.low, p.high))):
+        raise ValueError("packing requires scalar fields with literal initialization")
+    fields = set(slots) | {p.high for p in packing}
+    if (fields.intersection(derived) or fields | set(derived) != set(names)
             or not set(spec["addresses"]) <= set(slots)
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
@@ -65,7 +72,7 @@ def checked_image(package, parsed):
     starts = [pc + body_offset(mode, tag, m, last=j == terminal)
               for j, (pc, tag, m) in enumerate(zip(entries, parsed["selectors"], methods))]
     return Image(rt, {k: slots[k] for k in names if k in slots}, mode, entries,
-                 starts, {k: formula(v, slots) for k, v in derived.items()})
+                 starts, {k: formula(v, fields) for k, v in derived.items()}, packing)
 
 
 def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None):

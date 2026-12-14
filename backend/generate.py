@@ -13,7 +13,7 @@ TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 APPROVAL = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
 OPS = {
     "MULMOD": 0x09, "LOG4": 0xa4,
-    "STOP": 0x00, "MUL": 0x02, "DIV": 0x04, "GT": 0x11, "AND": 0x16, "ADDRESS": 0x30,
+    "STOP": 0x00, "MUL": 0x02, "DIV": 0x04, "MOD": 0x06, "GT": 0x11, "AND": 0x16, "ADDRESS": 0x30,
     "RETURNDATASIZE": 0x3d, "MLOAD": 0x51, "GAS": 0x5a, "TLOAD": 0x5c, "TSTORE": 0x5d,
     "LOG2": 0xa2, "CALL": 0xf1, "STATICCALL": 0xfa, "SELFBALANCE": 0x47, "TIMESTAMP": 0x42,
     "ADD": 0x01, "SUB": 0x03, "LT": 0x10, "EQ": 0x14, "ISZERO": 0x15,

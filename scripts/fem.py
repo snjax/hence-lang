@@ -102,7 +102,10 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
-            at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None, views=None):
+            at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None, views=None,
+            pack=False):
+    if pack and (engine != "auto" or layout_from is not None):
+        raise ValueError("--pack requires auto without a pinned layout")
     if trust and engine != "auto":
         raise ValueError("--trust requires a scalar contract (auto)")
     if router is not None and engine != "auto":
@@ -152,7 +155,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
         else:
             from auto import build, previous
             build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust,
-                  candidate=candidate)
+                  candidate=candidate, pack=pack)
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -229,7 +232,7 @@ def perform(args, source):
             raise ValueError("--workload requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
         auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust,
-                      candidate=candidate)
+                      candidate=candidate, pack=getattr(args, "pack", False))
     elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer,
                 peer_package=peer_package, trust=args.trust, views=views)
@@ -242,7 +245,7 @@ def perform(args, source):
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
                     layout=layout, at=args.at, peer=args.peer, peer_package=peer_package,
                     router=args.router, trust=args.trust,
-                    candidate=candidate, views=views)
+                    candidate=candidate, views=views, pack=args.pack)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -273,6 +276,7 @@ def main():
             cmd.add_argument("--peer-package", type=Path,
                              help="pin the exact strict checked or library package for --peer in certified mode")
         if name == "build":
+            cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
                              help="choose a small-contract dispatcher in auto")
