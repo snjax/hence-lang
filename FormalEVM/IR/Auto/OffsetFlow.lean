@@ -33,6 +33,8 @@ def flow (c : Bytes) (labels : List Nat) : FrameProof.Flow → Nat → Bool
   | .clock tail, pc => test c pc [.op 66] && flow c labels tail (pc+1)
   | .pre op tail, pc => emitOp c labels pc op && flow c labels tail (op.after pc)
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && flow c labels tail ret
+  | .calc op reject tail, pc => Arithmetic.check c labels pc reject op &&
+      flow c labels tail (Arithmetic.nextPC pc reject op)
   | .emit ops, pc => emit c labels ops pc
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
