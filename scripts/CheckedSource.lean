@@ -11,6 +11,8 @@ private def ast : Expr → Lean.Json
   | .arg i => .arr #["arg", Lean.toJson i]
   | .lit n => .arr #["lit", Lean.toJson n]
   | .bin op x y => .arr #[Lean.toJson (operation op), ast x, ast y]
+  | .test .eq x y => .arr #["eq", ast x, ast y]
+  | .test .lt x y => .arr #["lt", ast x, ast y]
 
 private def output (s : Source) (extra : List (String × Lean.Json) := []) : IO Unit :=
   IO.println (Lean.Json.mkObj ([

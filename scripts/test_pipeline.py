@@ -15,6 +15,10 @@ def cases():
     yield "let v = iterate(x, 1, x, 0) return v"
     yield "let v = iterate(x, 1, x) let w = iterate(v, 4, v + x + y) return w + y"
     yield "let v = iterate(x, 1, x) let w = iterate(v, 4, v + x * y) return w + y"
+    yield ("require x != y let z = pick(x, y, 0, x) let v = iterate(z, 2, z + x) "
+           "require v != 5 return v")
+    yield ("let v = iterate(y, 1, y) let a = pick(x, v, v, 3) "
+           "let b = pick(x, 0, 0, v) return a + b")
     yield ("let m = x * 255 let n = m let v = iterate(x, 2, x + m + n, 15) "
            "let w = iterate(v, 4, v + x + m) let z = iterate(w, 3, w - y) return z / m + v")
 
@@ -44,12 +48,25 @@ def test (raw : List Nat) (c : EVM.Bytes) (pc fail : Nat) (p : Pipeline.Plan) : 
         other = tests[(i + 1) % len(tests)]
         yield f"example : test {list(other)} {args} = false := by decide +kernel"
 
-    for body in ("let v = iterate(x, 1, x) return y", "let v = iterate(x, 1, v) return v",
+    for body in ("let v = iterate(x, 1, x) return y",
+                 "let v = iterate(x, 1, x) let a = pick(v, 1, 2) return a",
+                 "let v = iterate(x, 1, x) let a = pick(v, 1, 2, 3, 4) return a",
+                 "require x ! = y let v = iterate(x, 1, x) return v",
+                 "require x = y let v = iterate(x, 1, x) return v", "let v = iterate(x, 1, v) return v",
                  "let v = iterate(x, 1, x) let x = v return x",
                  "let v = iterate(y, 1, y) let w = iterate(v, 0, v) return w",
                  "let v = iterate(x, 1, x) let w = iterate(v, 1, v) return w + z"):
         raw = source(body)
         yield f"example : (DSL.Source.Pipeline.parse {list(raw)}).toOption.isNone = true := by decide +kernel"
+
+
+    selection = source("require x != y let v = iterate(y, 2, y) "
+                       "let a = pick(x, v, y + 1, y + 2) require a != 4 return a")
+    yield f"def selection := (DSL.Source.Pipeline.parse {list(selection)}).toOption"
+    for x, y, result in [(0,3,3), (1,1,None), (1,3,None), (1,0,1), (2,1,3), (3,1,None),
+                         (0,(1<<256)-1,None), ((1<<256)-1,0,None)]:
+        rendered = "none" if result is None else f"some {result}"
+        yield f"example : (selection.bind (·.eval [{x},{y}])) = {rendered} := by decide +kernel"
 
 
 def main():

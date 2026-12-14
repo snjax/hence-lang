@@ -31,9 +31,11 @@ def substitute (env : Bindings) : Checked.Expr → Except String Checked.Expr
   | .lit n => pure (.lit n)
   | .bin op x y => do
     return .bin op (← substitute env x) (← substitute env y)
+  | .test op x y => do
+    return .test op (← substitute env x) (← substitute env y)
 
 def size : Checked.Expr → Nat
-  | .bin _ x y => size x + size y + 1
+  | .bin _ x y | .test _ x y => size x + size y + 1
   | _ => 1
 
 def name (s : String) : Bool :=
