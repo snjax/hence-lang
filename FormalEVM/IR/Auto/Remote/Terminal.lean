@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Remote.Core
+import FormalEVM.IR.Auto.Remote.Local
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote
 open EVM World World.Execution DSL.Fixed
@@ -39,11 +39,13 @@ private theorem clear {k : State}
   change (patch (writeTransient (writeTransient j f.owner 0 1) f.owner 0 0) f.owner t).ledger = _
   rw [Gate.restored free]
 
-theorem At.done (ready : Ready j f true)
+theorem Through.done {transport : Transport} (ready : Ready j f true)
     (release : Gate.Release (j.ledger.code f.codeAt) pc)
     (op : ((j.ledger.code f.codeAt)[pc+3]?.getD 0).toNat = 0)
-    (width : xs.length ≤ 1022) (value : Q res t []) :
-    At j f true Q pc xs ws t (.done res) := by
+    (width : xs.length ≤ 1022) (finish : ∀ obs post gas, post.depth = j.depth →
+       post.ledger = (patch j f.owner t).ledger →
+       transport.post obs (some ⟨post,.returned [],gas,obs⟩)) :
+    Through j f true transport pc xs ws t := by
   intro p h _
   have ok : Gate.Release (image p) p.cpu.pc := by rw [h.code,h.cpu];exact release
   have path := ok.path_rw (p:=p) (by rw [h.cpu];exact width) (by rw [h.env];exact ready.writable rfl)
@@ -57,8 +59,16 @@ theorem At.done (ready : Ready j f true)
     rw [halt (halt_pure stop (Nat.zero_le _))]
     have ledger := clear h.ledger ready.free
     rw (occs := .pos [1]) [←h.owner] at ledger
-    exact .returned h.depth ledger value
+    exact finish _ _ _ h.depth ledger
   · rw [path.low (Nat.lt_of_not_le paid)]
-    exact .exhausted
+    exact transport.low _
+
+theorem At.done (ready : Ready j f true)
+    (release : Gate.Release (j.ledger.code f.codeAt) pc)
+    (op : ((j.ledger.code f.codeAt)[pc+3]?.getD 0).toNat = 0)
+    (width : xs.length ≤ 1022) (value : Q res t []) :
+    At j f true Q pc xs ws t (.done res) := by
+  let k : Transport := ⟨j, fun obs out => Handles j f true Q obs (.done res) out,fun _ => .exhausted⟩
+  exact Through.done (transport:=k) ready release op width (fun _ _ _ hd eq => .returned hd eq value)
 
 end FormalEVM.IR.Auto.FrameProof.Remote
