@@ -65,6 +65,13 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Liquidity.Commit.seedExec", "Liquidity.Commit.provideExec", "Liquidity.Commit.removeExec",
     "Liquidity.Commit.tradeExec", "Liquidity.Commit.seedLive", "Liquidity.Commit.provideLive",
     "Liquidity.Commit.removeLive", "Liquidity.Commit.tradeLive",
+    "Liquidity.Commit.Operation.resolve", "Liquidity.Commit.Operation.execute", "Liquidity.Commit.Operation.events",
+    "Liquidity.Job.trade_matches", "Liquidity.Job.Matches.specification", "Liquidity.Creation.bootstrap",
+    "Liquidity.Creation.created_iff", "Liquidity.Linked.visitA", "Liquidity.Linked.visitB",
+    "Liquidity.Custody.available_iff", "Liquidity.Custody.fullExit", "Liquidity.Custody.redeem",
+    "Liquidity.Job.enabled", "Liquidity.Job.agrees", "Liquidity.Job.specification",
+    "Liquidity.Job.paid.effects", "Liquidity.Job.available", "Liquidity.Job.children.custody",
+    "Liquidity.Commit.Operation.Receipt.linked", "Liquidity.Commit.Operation.Receipt.unchanged",
     "Liquidity.View.certified", "Liquidity.Quote.price", "Liquidity.Quote.rejected",
     "Flash.Client.certified", "DSL.Examples.Liquidity.Epoch.preserves",
     "Flash.Client.verified", "Flash.Client.checked", "Flash.Client.Returned.delta", "Flash.Client.net",
@@ -244,6 +251,7 @@ def main():
     run(sys.executable, "scripts/segments.py", "--check")
     segments = {
         "scripts/liquidity_seed": "Liquidity/SeedPaths", "scripts/liquidity_commit": "Liquidity/CommitPaths",
+        "scripts/liquidity_change": "Liquidity/ChangePaths",
         "scripts/liquidity_transfer": "Liquidity/TransferPaths",
         "scripts/liquidity_views": "Liquidity/ViewPaths", "scripts/flash_client": "Flash/ClientPaths",
         "scripts/flash_entry": "Flash/EntryPaths",
