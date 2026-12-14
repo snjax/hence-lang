@@ -3,7 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import check
+import liquidity_trace
 import release
 import verify_release as verifier
 
@@ -19,6 +22,10 @@ class Bundle(unittest.TestCase):
             "FormalEVM.lean": "import FormalEVM.Token\n",
             "FormalEVM/Token.lean": "namespace Token\nend Token\n",
             "scripts/check.py": "print('check')\n",
+            "examples/liquidity/traders.json": '{"calls":[{"expect":58}]}\n',
+            "artifacts/LiquidityTrace/LiquidityTrace.lean": "import FormalEVM.Liquidity.HistoryWorld\n",
+            "artifacts/LiquidityTrace/LiquidityReceipts.lean": "import LiquidityTrace\n",
+            "artifacts/LiquidityTrace/receipts.json": '[{"data":"0x3a"}]\n',
             "artifacts/Token.abi.json": '[{"name":"transfer"}]\n',
             "artifacts/token.runtime.hex": "0x6001\n",
             "artifacts/token.creation.hex": "0x6002\n",
@@ -62,7 +69,7 @@ class Bundle(unittest.TestCase):
             self.check()
 
     def test_source_and_script_substitution(self):
-        for name in ("FormalEVM.lean", "scripts/check.py"):
+        for name in ("FormalEVM.lean", "scripts/check.py", "examples/liquidity/traders.json"):
             with self.subTest(name=name):
                 self.write(name, "")
                 self.rehash()
@@ -75,6 +82,9 @@ class Bundle(unittest.TestCase):
             "Token.abi.json": '[{"name":"approve"}]\n',
             "token.creation.hex": "0x6003\n",
             "token.runtime.hex": "0x6003\n",
+            "LiquidityTrace/LiquidityTrace.lean": "import Lean\n",
+            "LiquidityTrace/LiquidityReceipts.lean": "import Lean\n",
+            "LiquidityTrace/receipts.json": '[{"data":"0x3b"}]\n',
             "Weighted/Certificate.lean": "import Lean\n",
             "manifest.json": json.dumps({"commit": self.revision, "checks": []}),
         }
@@ -86,6 +96,50 @@ class Bundle(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"Rebuilt release: changed {path}"):
                     self.check()
                 self.write(path, self.files[path])
+
+    def test_trace_export(self):
+        self.write("scripts/LiquidityReceipts.lean.in", "")
+        files = {Path(name).name: data for name, data in self.files.items()
+                 if name.startswith("artifacts/LiquidityTrace/")}
+        for name, data in files.items():
+            self.write(".work/LiquidityTrace/" + name, data)
+        evidence = [liquidity_trace.evidence(files)]
+        for name in [None, *files]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                if name is None:
+                    info = release.export_trace(self.root, Path(tmp), evidence)
+                    self.assertEqual(info["theorem"], "FormalEVM.Liquidity.Trace.receipts")
+                    self.assertEqual((Path(tmp) / info["receiptProof"]).read_text(), files["LiquidityReceipts.lean"])
+                else:
+                    key = ".work/LiquidityTrace/" + name
+                    self.write(key, files[name] + " ")
+                    with self.assertRaisesRegex(ValueError, "changed Liquidity"):
+                        release.export_trace(self.root, Path(tmp), evidence)
+                    self.write(key, files[name])
+
+    def test_example_templates(self):
+        self.write("examples/Price.fem", "")
+        self.write("examples/tokens/Token.fem", "")
+        for category in ("cells", "deferred"):
+            for suffix in ("fem", "lean.in"):
+                self.write(f"examples/{category}/{category.title()}.{suffix}", "")
+        self.assertEqual({p.stem for p in release.example_sources(self.root)}, {"Price", "Cells", "Deferred"})
+        self.write("examples/Deferred.fem", "")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            release.example_sources(self.root)
+
+    def test_replay_copy(self):
+        for name in ("build/Token.olean", "replay/Token.olean", "build/Token.olean.private",
+                     "replay/Token.olean.server"):
+            with (self.subTest(name=name), tempfile.TemporaryDirectory() as tmp,
+                  patch.object(check, "ROOT", Path(tmp)), patch.object(check, "LIB", Path(tmp) / "build")):
+                check.LIB.mkdir()
+                (check.LIB / "Token.olean").write_bytes(b"original")
+                marks = check.freeze(Path(tmp) / "replay", [Path(tmp) / "Token.lean"])
+                check.unchanged(marks)
+                (Path(tmp) / name).write_bytes(b"modified")
+                with self.assertRaisesRegex(SystemExit, "Module changed"):
+                    check.unchanged(marks)
 
     def test_missing(self):
         (self.root / "artifacts/token.creation.hex").unlink()

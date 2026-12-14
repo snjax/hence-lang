@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -25,6 +26,39 @@ def capture(root, *argv):
     return subprocess.check_output(argv, cwd=root, text=True).strip()
 
 
+def export_trace(source, target, evidence):
+    # Bind all three delivered files to the checked strings, even if the
+    # working directory has been edited between replay and export.
+    if not (source / "scripts/LiquidityReceipts.lean.in").is_file():
+        # --revision can select a local commit predating the exact proof.
+        shutil.copytree(source / ".work/LiquidityTrace", target / "LiquidityTrace")
+        return {"source": "examples/liquidity/traders.json", "proof": "LiquidityTrace/LiquidityTrace.lean",
+                "results": "LiquidityTrace/receipts.json"}
+    files = {"proof": "LiquidityTrace.lean", "receiptProof": "LiquidityReceipts.lean",
+             "results": "receipts.json"}
+    dest = target / "LiquidityTrace"
+    dest.mkdir()
+    digests = {}
+    for name in files.values():
+        data = (source / ".work/LiquidityTrace" / name).read_bytes()
+        digests[name] = sha(data)
+        (dest / name).write_bytes(data)
+    if "Replayed LiquidityReceipts. SHA256 " + json.dumps(digests, sort_keys=True) not in evidence:
+        raise ValueError("Missing replay or changed Liquidity receipts")
+    return {"source": "examples/liquidity/traders.json", "theorem": "FormalEVM.Liquidity.Trace.receipts",
+            **{key: "LiquidityTrace/" + name for key, name in files.items()}}
+
+
+def example_sources(source):
+    examples = source / "examples"
+    # Each stateful example ships a matching template for Consequences.lean.
+    cells = [p for p in examples.glob("*/*.fem") if p.with_suffix(".lean.in").is_file()]
+    paths = sorted([*examples.glob("*.fem"), *cells])
+    if len({p.stem for p in paths}) != len(paths):
+        raise ValueError("Release examples have duplicate names")
+    return paths
+
+
 def export(source, target, revision, evidence):
     """Output only the images consumed by the proof run. No working-tree inputs."""
     target.mkdir()
@@ -39,7 +73,7 @@ def export(source, target, revision, evidence):
         name = path.name.split(".")[0]
         entries[name] = (path, path.with_name(name + ".runtime.hex"))
     images = {}
-    shutil.copytree(source / ".work/LiquidityTrace", target / "LiquidityTrace")
+    trace = export_trace(source, target, evidence)
     name = "FixedStableB"
     dest = target / name
     shutil.copytree(source / ".work" / name, dest)
@@ -54,15 +88,14 @@ def export(source, target, revision, evidence):
             raise ValueError(f"Incorrect {name} {label}")
         info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}/{label}.hex"}
     images[name] = info
-    for path in sorted(path for category in ("", "cells", "smoothing")
-                       for path in (source / "examples" / category).glob("*.fem")):
+    for path in example_sources(source):
         folder = source / ".work" / path.stem
         dest = target / path.stem
         dest.mkdir()
         for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json", "meter.json"):
             shutil.copyfile(folder / filename, dest / filename)
         info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": path.relative_to(source).as_posix()}
-        if path.parent.name in ("cells", "smoothing"):
+        if path.parent != source / "examples":
             proof = "Consequences.lean"
             shutil.copyfile(folder / proof, dest / proof)
             info["properties"] = f"{path.stem}/{proof}"
@@ -94,8 +127,7 @@ def export(source, target, revision, evidence):
     dump(target / "manifest.json", {
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
         "scope": "Cancun subset. See README.md for assumptions and coverage by artifact.",
-        "traces": {"LiquidityTrace": {"source": "examples/liquidity/traders.json",
-                   "proof": "LiquidityTrace/LiquidityTrace.lean", "results": "LiquidityTrace/receipts.json"}},
+        "traces": {"LiquidityTrace": trace},
         "images": images, "checks": evidence,
     })
 
@@ -124,6 +156,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit to compile, ignoring local edits")
     args = parser.parse_args()
+    # Only the extracted revision and its pinned toolchain supply modules.
+    for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
+        os.environ.pop(key, None)
     revision = capture(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.revision+"^{commit}")
     epoch = capture(ROOT, "git", "show", "-s", "--format=%ct", revision)
     name = "formal-evm-" + revision[:12]

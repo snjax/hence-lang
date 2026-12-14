@@ -1,5 +1,6 @@
 """Prove and execute a Liquidity history from deployment, then check its observed receipts."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -192,6 +193,11 @@ def prove(doc, folder, *, receipts=False):
     return text, rows
 
 
+def evidence(files):
+    digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
+    return f"Replayed {RECEIPTS}. SHA256 " + json.dumps(digests, sort_keys=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
@@ -207,16 +213,17 @@ def main():
             text, rows = prove(doc, Path(tmp), receipts=args.receipts)
             if args.receipts:
                 proof = (Path(tmp) / f"{RECEIPTS}.lean").read_text()
-        args.output.mkdir(parents=True, exist_ok=True)
-        (args.output / f"{MODULE}.lean").write_text(text)
+        files = {f"{MODULE}.lean": text, "receipts.json": json.dumps(rows, indent=2) + "\n"}
         if args.receipts:
-            (args.output / f"{RECEIPTS}.lean").write_text(proof)
-        (args.output / "receipts.json").write_text(json.dumps(rows, indent=2) + "\n")
+            files[f"{RECEIPTS}.lean"] = proof
+        args.output.mkdir(parents=True, exist_ok=True)
+        for name, contents in files.items():
+            (args.output / name).write_bytes(contents.encode())
     except (ValueError, OSError, subprocess.CalledProcessError) as err:
         parser.error(str(err))
     print(f"Replayed {MODULE}. Checked {len(rows)} calls and {sum(len(r['children']) for r in rows)} children.")
     if args.receipts:
-        print(f"Replayed {RECEIPTS}. Proved exact receipts and requested expectations.")
+        print(evidence(files))
     print(f"Wrote proof and interpreter receipts to {args.output}")
 
 
