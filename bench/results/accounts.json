@@ -1,0 +1,2330 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "fork": "cancun",
+  "selectors": {
+    "read(address)": "a087a87e",
+    "update(uint256)": "82ab890a"
+  },
+  "accounts": ["0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc", "0x90f79bf6eb2c4f870365e785982e1f101e93b906", "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65"],
+  "sources": {
+    "SampleAccount": {
+      "direct.sol": "9fd757ab91d844ffa89fd04e846afb595a999a7b9553bf68978d3342771923f3",
+      "mapping.sol": "09b6ae0d4e5d0d589677170cfc7fe4d60772165beb8c4906cd7ec97cc09a5f2f",
+      "mapping.lithe": "0817de6c91bb7e19e9e9f23eef1a41d0c68613865a62fe0ad2ac3c6ad3859bba",
+      "contract.fem": "28a5ee322e64677f4a408c1ae1a7581557026574e8f56d0900ab1553c39e0bf4",
+      "inline.hex": "b1290b349d67fa5122c25b78d0114178bf99ff9d2f5197793476e3a448518934",
+      "meter.json": "35cf012b739709950e161d829d44679cd8d496ac7472090023411609ed776934",
+      "abi.json": "6ecc6072575675fccccb47ce215c74a0f6c0b39a5cd457a69133aadaa9bd70c1"
+    },
+    "CheckedAccount": {
+      "direct.sol": "92061ff3d6aaab6d613f9fe74147f1e006803684a8eb6354e7acd800b8914ca5",
+      "mapping.sol": "a24c88d18b84120328aeb6175fc712f831f9575c7df62b2e6b91f6f704d159ef",
+      "mapping.lithe": "dc8724ad29948014262150a904eeb1fca537954aa435e3f63990fcd39db7dba2",
+      "contract.fem": "9c3cbe2f947c39b76d04061ace0769d899ae51cf17534c2872ba565c7933f6c6",
+      "inline.hex": "f2b513e15b5f2712637bfe15185e7bf5d98b25c4fbdba50d81d8cb2072f7828c",
+      "meter.json": "c345371c083417c30c3759931448ee012a459a592854f0703ac018057f7af8b2",
+      "abi.json": "6ecc6072575675fccccb47ce215c74a0f6c0b39a5cd457a69133aadaa9bd70c1"
+    },
+    "SumAccount": {
+      "direct.sol": "06e2d0269bad04e5e88d05687e73335a7bef19b74c58936dc2d6866e36d7df80",
+      "mapping.sol": "9be5fc46bfbaac181a99a5d98fb9ceb9c8cffc42a4a1a48583020bf791205765",
+      "mapping.lithe": "2de7d8ee692398663057b4355d290185e182ced0287538a67196c2c891df3833",
+      "contract.fem": "e6f6f81607ddcd501662af68392da1fa53129c33692955312eb2471b2e1fc59f",
+      "inline.hex": "f2b513e15b5f2712637bfe15185e7bf5d98b25c4fbdba50d81d8cb2072f7828c",
+      "meter.json": "47f4e64ab2a66f69fd50775de7fcaae3b1cf3be57b5f116e8108877f861bffb0",
+      "abi.json": "6ecc6072575675fccccb47ce215c74a0f6c0b39a5cd457a69133aadaa9bd70c1"
+    },
+    "MixedAccount": {
+      "direct.sol": "bc4d0bda387eec71d4c0ecda0411f1b84c0bdbc43232ee6d3017520d47b09905",
+      "mapping.sol": "e385a46121514cad9571b89287daf0765a5f7f830c0b319656f982234faa07b9",
+      "mapping.lithe": "391341cc6dd633882342c3f65734c8538b367c84c406164bfb1a5db68bd77525",
+      "contract.fem": "583bbf94f60ebb4fea64f3b0330977d82a87904f9d54ab771cf400b4122d6458",
+      "inline.hex": "262e848dee9fcd59cdaf0cd7233eeab4a4127e07cd2c0ea73e296a709580b5ed",
+      "meter.json": "a2e6d20975c5e8e88eefe57efa2d4acd9b262e9c1d10cafdb99662a9f923364f",
+      "abi.json": "6ecc6072575675fccccb47ce215c74a0f6c0b39a5cd457a69133aadaa9bd70c1"
+    }
+  },
+  "results": {
+    "SampleAccount": {
+      "cases": {
+        "read": ["initial0", "initial1", "initial2", "peer0", "peer1", "peer2", "peer3", "peer4", "peer5", "peer6", "peer7", "peer8", "peer9", "peer10", "peer11", "peer12", "peer13", "tails"],
+        "write": ["update0", "update1", "update2", "update3", "update4", "update5", "update6", "update7", "update8", "update9", "update10", "update11", "update12", "update13", "tailUpdate"],
+        "revert": ["dirty", "maxWord", "unknown", "readValue", "readShort0", "readShort1", "readShort2", "readShort3", "readShort4", "readShort5", "readShort6", "readShort7", "readShort8", "readShort9", "readShort10", "readShort11", "readShort12", "readShort13", "readShort14", "readShort15", "readShort16", "readShort17", "readShort18", "readShort19", "readShort20", "readShort21", "readShort22", "readShort23", "readShort24", "readShort25", "readShort26", "readShort27", "readShort28", "readShort29", "readShort30", "readShort31", "readShort32", "readShort33", "readShort34", "readShort35", "updateValue", "updateShort0", "updateShort1", "updateShort2", "updateShort3", "updateShort4", "updateShort5", "updateShort6", "updateShort7", "updateShort8", "updateShort9", "updateShort10", "updateShort11", "updateShort12", "updateShort13", "updateShort14", "updateShort15", "updateShort16", "updateShort17", "updateShort18", "updateShort19", "updateShort20", "updateShort21", "updateShort22", "updateShort23", "updateShort24", "updateShort25", "updateShort26", "updateShort27", "updateShort28", "updateShort29", "updateShort30", "updateShort31", "updateShort32", "updateShort33", "updateShort34", "updateShort35"]
+      },
+      "rows": [
+        {
+          "settings": ["candidate"],
+          "admission": {
+            "cold.read": {
+              "minimum": 2206,
+              "charge": 2206,
+              "refund": 0,
+              "result": ["return", 3],
+              "oneLess": "out of gas"
+            },
+            "warm.read": {
+              "minimum": 206,
+              "charge": 206,
+              "refund": 0,
+              "result": ["return", 3],
+              "oneLess": "out of gas"
+            },
+            "cold.create": {
+              "minimum": 22207,
+              "charge": 22207,
+              "refund": 0,
+              "result": ["return", 1],
+              "oneLess": "out of gas"
+            },
+            "warm.create": {
+              "minimum": 20207,
+              "charge": 20207,
+              "refund": 0,
+              "result": ["return", 1],
+              "oneLess": "out of gas"
+            },
+            "cold.replace": {
+              "minimum": 5107,
+              "charge": 5107,
+              "refund": 0,
+              "result": ["return", 4],
+              "oneLess": "out of gas"
+            },
+            "warm.replace": {
+              "minimum": 3107,
+              "charge": 3107,
+              "refund": 0,
+              "result": ["return", 4],
+              "oneLess": "out of gas"
+            },
+            "cold.noop": {
+              "minimum": 4495,
+              "charge": 2307,
+              "refund": 0,
+              "result": ["return", 3],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "warm.noop": {
+              "minimum": 2495,
+              "charge": 307,
+              "refund": 0,
+              "result": ["return", 3],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "cold.maximum": {
+              "minimum": 5107,
+              "charge": 5107,
+              "refund": 0,
+              "result": ["return", 86844066927987146567678238756515930889952488499230423029593188005934847229951],
+              "oneLess": "out of gas"
+            },
+            "warm.maximum": {
+              "minimum": 3107,
+              "charge": 3107,
+              "refund": 0,
+              "result": ["return", 86844066927987146567678238756515930889952488499230423029593188005934847229951],
+              "oneLess": "out of gas"
+            },
+            "cold.clear": {
+              "minimum": 5107,
+              "charge": 5107,
+              "refund": 4800,
+              "result": ["return", 0],
+              "oneLess": "out of gas"
+            },
+            "warm.clear": {
+              "minimum": 3107,
+              "charge": 3107,
+              "refund": 4800,
+              "result": ["return", 0],
+              "oneLess": "out of gas"
+            }
+          },
+          "creation_bytes": 94,
+          "runtime_bytes": 77,
+          "deploy": 69959,
+          "creation_sha256": "5849cb2e8f9fc8c8776915329d45669d40d2081e0468209280cdcbe3d3f89e04",
+          "runtime_sha256": "849a06bb017034108e4f3a9d1cc539cb38adfd9d89df46aa58dfbe100c277dd1",
+          "deploy_with_value": 54530,
+          "calls": {
+            "read": [23398, 23638, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23626, 23638, 23638, 23670],
+            "write": [43783, 43411, 26683, 23511, 26311, 21499, 23499, 43411, 43783, 43783, 26311, 26311, 26299, 26311, 26327],
+            "revert": [21543, 21675, 21243, 21531, 21099, 21115, 21131, 21147, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21227, 21243, 21259, 21275, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21272, 21099, 21115, 21131, 21147, 21132, 21136, 21140, 21144, 21148, 21152, 21156, 21160, 21164, 21168, 21172, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256]
+          },
+          "totals": {
+            "read": 425240,
+            "write": 471233,
+            "revert": 1635936
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2206,
+            "0.mutable": 2206,
+            "1.static": 100000,
+            "1.mutable": 22207,
+            "2.static": 100000,
+            "2.mutable": 5107,
+            "3.static": 100000,
+            "3.mutable": 5107,
+            "4.static": 100000,
+            "4.mutable": 5107,
+            "5.static": 2206,
+            "5.mutable": 2206
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/1", "direct/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 204,
+          "runtime_bytes": 180,
+          "deploy": 92371,
+          "creation_sha256": "c1ad403706cec6a7cb2b07aaa199a7c5133797171e43ffcb9984540f458282ea",
+          "runtime_sha256": "3a3b92d8808f2cd83dea0b11e1368c3e57c2f76dcd4f5e5cf98260c50c003e96",
+          "deploy_with_value": 56320,
+          "calls": {
+            "read": [23548, 23788, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23776, 23788, 23788, 23820],
+            "write": [43892, 43520, 26792, 23620, 26420, 21608, 23608, 43520, 43892, 43892, 26420, 26420, 26408, 26420, 26436],
+            "revert": [21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 427940,
+            "write": 472868,
+            "revert": 1639504
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2356,
+            "0.mutable": 2356,
+            "1.static": 100000,
+            "1.mutable": 22316,
+            "2.static": 100000,
+            "2.mutable": 5216,
+            "3.static": 100000,
+            "3.mutable": 5216,
+            "4.static": 100000,
+            "4.mutable": 5216,
+            "5.static": 2356,
+            "5.mutable": 2356
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/1", "direct/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 336,
+          "runtime_bytes": 308,
+          "deploy": 119867,
+          "creation_sha256": "cfe412c0c090022180ed4ae37bbffb0cb0afb9114e261085cebf9a400a7e491c",
+          "runtime_sha256": "cf67c38de3ffa3116a2b39c4f560584dec526e6363156a1ca98aadaf87a63586",
+          "deploy_with_value": 58201,
+          "calls": {
+            "read": [23669, 23909, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23897, 23909, 23909, 23941],
+            "write": [44046, 43674, 26946, 23774, 26574, 21762, 23762, 43674, 44046, 44046, 26574, 26574, 26562, 26574, 26590],
+            "revert": [21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430118,
+            "write": 475178,
+            "revert": 1641293
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2477,
+            "0.mutable": 2477,
+            "1.static": 100000,
+            "1.mutable": 22470,
+            "2.static": 100000,
+            "2.mutable": 5370,
+            "3.static": 100000,
+            "3.mutable": 5370,
+            "4.static": 100000,
+            "4.mutable": 5370,
+            "5.static": 2477,
+            "5.mutable": 2477
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/1", "direct/solar/size/1", "direct/solar/size/200", "direct/solar/size/10000", "direct/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 96,
+          "runtime_bytes": 79,
+          "deploy": 70391,
+          "creation_sha256": "6564b4da046a2db9273950c05c26de6c626b735525d1bea3c8a4815869da7d75",
+          "runtime_sha256": "4335a9038a1ce4bab176e794a37517fbd0e45440486d937acb7e19e15021747f",
+          "deploy_with_value": 54562,
+          "calls": {
+            "read": [23418, 23658, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23646, 23658, 23658, 23690],
+            "write": [43798, 43426, 26698, 23526, 26326, 21514, 23514, 43426, 43798, 43798, 26326, 26326, 26314, 26326, 26342],
+            "revert": [21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425600,
+            "write": 471458,
+            "revert": 1631938
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2226,
+            "0.mutable": 2226,
+            "1.static": 100000,
+            "1.mutable": 22222,
+            "2.static": 100000,
+            "2.mutable": 5122,
+            "3.static": 100000,
+            "3.mutable": 5122,
+            "4.static": 100000,
+            "4.mutable": 5122,
+            "5.static": 2226,
+            "5.mutable": 2226
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/200", "direct/solar/gas/10000", "direct/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 98,
+          "runtime_bytes": 81,
+          "deploy": 70825,
+          "creation_sha256": "8b9b45db56fdf234eec0b7f5beb8d1c3d974afe1521214ce2e71fce6bfe073d5",
+          "runtime_sha256": "3968dbb17978d0a90b9b0fc5faa7983d8244c7e0ba2da50f46059829f583963c",
+          "deploy_with_value": 54596,
+          "calls": {
+            "read": [23417, 23657, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23645, 23657, 23657, 23689],
+            "write": [43786, 43414, 26686, 23514, 26314, 21502, 23502, 43414, 43786, 43786, 26314, 26314, 26302, 26314, 26330],
+            "revert": [21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425582,
+            "write": 471278,
+            "revert": 1631938
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2225,
+            "0.mutable": 2225,
+            "1.static": 100000,
+            "1.mutable": 22210,
+            "2.static": 100000,
+            "2.mutable": 5110,
+            "3.static": 100000,
+            "3.mutable": 5110,
+            "4.static": 100000,
+            "4.mutable": 5110,
+            "5.static": 2225,
+            "5.mutable": 2225
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/10000", "direct/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 347,
+          "runtime_bytes": 321,
+          "deploy": 121949,
+          "creation_sha256": "3dfd99038b951af076f5381c69fe36ea5e961d913a1fa049d60e1c64627820ad",
+          "runtime_sha256": "630dc1b28058c2c967b81335bc453ff5968c62221fad3616d68d1136d9b2298a",
+          "deploy_with_value": 57668,
+          "calls": {
+            "read": [23524, 23764, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23752, 23764, 23764, 23796],
+            "write": [43883, 43511, 26783, 23611, 26411, 21599, 23599, 43511, 43883, 43883, 26411, 26411, 26399, 26411, 26427],
+            "revert": [21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 427508,
+            "write": 472733,
+            "revert": 1639276
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2332,
+            "0.mutable": 2332,
+            "1.static": 100000,
+            "1.mutable": 22307,
+            "2.static": 100000,
+            "2.mutable": 5207,
+            "3.static": 100000,
+            "3.mutable": 5207,
+            "4.static": 100000,
+            "4.mutable": 5207,
+            "5.static": 2332,
+            "5.mutable": 2332
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/10000", "direct/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 438,
+          "runtime_bytes": 410,
+          "deploy": 140927,
+          "creation_sha256": "8086c492d67e5b1cb4748b4dd0be9ef6a11683d2eb0df299b50ef124129f5c7a",
+          "runtime_sha256": "7b71a715721b33901a2553fae89de7ff9578f25e50f69693af55df9186522f6b",
+          "deploy_with_value": 58843,
+          "calls": {
+            "read": [23639, 23879, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23867, 23879, 23879, 23911],
+            "write": [44034, 43662, 26934, 23762, 26562, 21750, 23750, 43662, 44034, 44034, 26562, 26562, 26550, 26562, 26578],
+            "revert": [21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429578,
+            "write": 474998,
+            "revert": 1641269
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2447,
+            "0.mutable": 2447,
+            "1.static": 100000,
+            "1.mutable": 22458,
+            "2.static": 100000,
+            "2.mutable": 5358,
+            "3.static": 100000,
+            "3.mutable": 5358,
+            "4.static": 100000,
+            "4.mutable": 5358,
+            "5.static": 2447,
+            "5.mutable": 2447
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/1", "mapping/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 183,
+          "runtime_bytes": 159,
+          "deploy": 87827,
+          "creation_sha256": "4713005068e5bc6074a761d2dc4687a008c023e94c89e0ef63fc64dec114142a",
+          "runtime_sha256": "606339ec64cd16fbd9fdba30013f471aacbc15ef54dd27472b06a03ec216b63a",
+          "deploy_with_value": 55982,
+          "calls": {
+            "read": [23574, 23814, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23802, 23814, 23814, 23846],
+            "write": [43934, 43562, 26834, 23662, 26462, 21650, 23650, 43562, 43934, 43934, 26462, 26462, 26450, 26462, 26478],
+            "revert": [21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 428408,
+            "write": 473498,
+            "revert": 1639504
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2382,
+            "0.mutable": 2382,
+            "1.static": 100000,
+            "1.mutable": 22358,
+            "2.static": 100000,
+            "2.mutable": 5258,
+            "3.static": 100000,
+            "3.mutable": 5258,
+            "4.static": 100000,
+            "4.mutable": 5258,
+            "5.static": 2382,
+            "5.mutable": 2382
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/1", "mapping/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 244,
+          "runtime_bytes": 218,
+          "deploy": 100611,
+          "creation_sha256": "897ba8b8cd3b979925b0ed3de93c3a15ca5160a6ccac1c339b2326bdb2f0bc28",
+          "runtime_sha256": "4c57da4e363d9a0429a10cbaa1abdccbfd5bd79c225a4e85880e68a192d89818",
+          "deploy_with_value": 56963,
+          "calls": {
+            "read": [23682, 23922, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23910, 23922, 23922, 23954],
+            "write": [44027, 43655, 26927, 23755, 26555, 21743, 23743, 43655, 44027, 44027, 26555, 26555, 26543, 26555, 26571],
+            "revert": [21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430352,
+            "write": 474893,
+            "revert": 1641293
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2490,
+            "0.mutable": 2490,
+            "1.static": 100000,
+            "1.mutable": 22451,
+            "2.static": 100000,
+            "2.mutable": 5351,
+            "3.static": 100000,
+            "3.mutable": 5351,
+            "4.static": 100000,
+            "4.mutable": 5351,
+            "5.static": 2490,
+            "5.mutable": 2490
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/1", "mapping/solar/size/1", "mapping/solar/size/200", "mapping/solar/size/10000", "mapping/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 118,
+          "runtime_bytes": 101,
+          "deploy": 75151,
+          "creation_sha256": "4a5ec8cb9df34843adc55273c7dc26307f13acda2855006b978f1a89ac00d1d8",
+          "runtime_sha256": "7dae10d5c079f6d29f367b1d62b0a9ff970b9188f172be765cd348359138fd29",
+          "deploy_with_value": 54916,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43868, 43496, 26768, 23596, 26396, 21584, 23584, 43496, 43868, 43868, 26396, 26396, 26384, 26396, 26412],
+            "revert": [21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 472508,
+            "revert": 1631938
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22292,
+            "2.static": 100000,
+            "2.mutable": 5192,
+            "3.static": 100000,
+            "3.mutable": 5192,
+            "4.static": 100000,
+            "4.mutable": 5192,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/200", "mapping/solar/gas/10000", "mapping/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 120,
+          "runtime_bytes": 103,
+          "deploy": 75583,
+          "creation_sha256": "ce4dbf23fad0b90ce5d6a1b8f15f0521a96612e0c93b749ae864d41693a43f26",
+          "runtime_sha256": "d7c96e2805058bf665564acdd351b09f5270f82067cc95dae951fee1d83a7049",
+          "deploy_with_value": 54948,
+          "calls": {
+            "read": [23480, 23720, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23708, 23720, 23720, 23752],
+            "write": [43856, 43484, 26756, 23584, 26384, 21572, 23572, 43484, 43856, 43856, 26384, 26384, 26372, 26384, 26400],
+            "revert": [21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426716,
+            "write": 472328,
+            "revert": 1631938
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2288,
+            "0.mutable": 2288,
+            "1.static": 100000,
+            "1.mutable": 22280,
+            "2.static": 100000,
+            "2.mutable": 5180,
+            "3.static": 100000,
+            "3.mutable": 5180,
+            "4.static": 100000,
+            "4.mutable": 5180,
+            "5.static": 2288,
+            "5.mutable": 2288
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/10000", "mapping/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 256,
+          "runtime_bytes": 231,
+          "deploy": 103405,
+          "creation_sha256": "3749cb3ba8d7fa13a4e76944c72b988a946bf969bbb0930befa8d03ceb28b01a",
+          "runtime_sha256": "7637c7eeca3407a5e7533d8cf1c3e6284066183dba6809baf0531b1ec5500fec",
+          "deploy_with_value": 57142,
+          "calls": {
+            "read": [23556, 23796, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23784, 23796, 23796, 23828],
+            "write": [43931, 43559, 26831, 23659, 26459, 21647, 23647, 43559, 43931, 43931, 26459, 26459, 26447, 26459, 26475],
+            "revert": [21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 428084,
+            "write": 473453,
+            "revert": 1639276
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2364,
+            "0.mutable": 2364,
+            "1.static": 100000,
+            "1.mutable": 22355,
+            "2.static": 100000,
+            "2.mutable": 5255,
+            "3.static": 100000,
+            "3.mutable": 5255,
+            "4.static": 100000,
+            "4.mutable": 5255,
+            "5.static": 2364,
+            "5.mutable": 2364
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/10000", "mapping/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 271,
+          "runtime_bytes": 244,
+          "deploy": 106239,
+          "creation_sha256": "9f2a09bf8579f360123de436fb4bde510b0b8e7607fb4da5f43549f85e35eac2",
+          "runtime_sha256": "e4751933a34c513086cbe69b8375509b7cd952d50f8b4b16d637974964207ebf",
+          "deploy_with_value": 57385,
+          "calls": {
+            "read": [23658, 23898, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23886, 23898, 23898, 23930],
+            "write": [44027, 43655, 26927, 23755, 26555, 21743, 23743, 43655, 44027, 44027, 26555, 26555, 26543, 26555, 26571],
+            "revert": [21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429920,
+            "write": 474893,
+            "revert": 1641269
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2466,
+            "0.mutable": 2466,
+            "1.static": 100000,
+            "1.mutable": 22451,
+            "2.static": 100000,
+            "2.mutable": 5351,
+            "3.static": 100000,
+            "3.mutable": 5351,
+            "4.static": 100000,
+            "4.mutable": 5351,
+            "5.static": 2466,
+            "5.mutable": 2466
+          }
+        },
+        {
+          "settings": ["mapping/lithe/prague"],
+          "admission": {},
+          "creation_bytes": 134,
+          "runtime_bytes": 112,
+          "deploy": 77662,
+          "creation_sha256": "81c913e22afa6e2bde707eb860219ed960916bbf9e647fa0f255cdda39216295",
+          "runtime_sha256": "59c2d088156de145f2ac1d80ee6be3aef32b09510a6c5d34518f88307130de8d",
+          "deploy_with_value": 55174,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43866, 43494, 26766, 23594, 26394, 21582, 23582, 43494, 43866, 43866, 26394, 26394, 26382, 26394, 26410],
+            "revert": [21556, 21688, 21219, 21463, 21075, 21091, 21107, 21123, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21240, 21256, 21272, 21288, 21304, 21320, 21336, 21352, 21368, 21384, 21400, 21416, 21432, 21448, 21464, 21480, 21496, 21512, 21528, 21235, 21075, 21091, 21107, 21123, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 472478,
+            "revert": 1636281
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22290,
+            "2.static": 100000,
+            "2.mutable": 5190,
+            "3.static": 100000,
+            "3.mutable": 5190,
+            "4.static": 100000,
+            "4.mutable": 5190,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        }
+      ]
+    },
+    "CheckedAccount": {
+      "cases": {
+        "read": ["initial0", "initial1", "initial2", "peer0", "peer1", "peer2", "peer3", "peer4", "peer5", "peer6", "peer7", "peer8", "peer9", "peer10", "peer11", "peer12", "peer13", "tails"],
+        "write": ["update0", "update1", "update3", "update5", "update6", "update7", "update9", "update10", "update11", "update12", "update13", "tailUpdate"],
+        "revert": ["update2", "update4", "update8", "dirty", "maxWord", "unknown", "readValue", "readShort0", "readShort1", "readShort2", "readShort3", "readShort4", "readShort5", "readShort6", "readShort7", "readShort8", "readShort9", "readShort10", "readShort11", "readShort12", "readShort13", "readShort14", "readShort15", "readShort16", "readShort17", "readShort18", "readShort19", "readShort20", "readShort21", "readShort22", "readShort23", "readShort24", "readShort25", "readShort26", "readShort27", "readShort28", "readShort29", "readShort30", "readShort31", "readShort32", "readShort33", "readShort34", "readShort35", "updateValue", "updateShort0", "updateShort1", "updateShort2", "updateShort3", "updateShort4", "updateShort5", "updateShort6", "updateShort7", "updateShort8", "updateShort9", "updateShort10", "updateShort11", "updateShort12", "updateShort13", "updateShort14", "updateShort15", "updateShort16", "updateShort17", "updateShort18", "updateShort19", "updateShort20", "updateShort21", "updateShort22", "updateShort23", "updateShort24", "updateShort25", "updateShort26", "updateShort27", "updateShort28", "updateShort29", "updateShort30", "updateShort31", "updateShort32", "updateShort33", "updateShort34", "updateShort35"]
+      },
+      "rows": [
+        {
+          "settings": ["candidate"],
+          "admission": {
+            "cold.read": {
+              "minimum": 2206,
+              "charge": 2206,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "warm.read": {
+              "minimum": 206,
+              "charge": 206,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "cold.create": {
+              "minimum": 22211,
+              "charge": 22211,
+              "refund": 0,
+              "result": ["return", 2],
+              "oneLess": "out of gas"
+            },
+            "warm.create": {
+              "minimum": 20211,
+              "charge": 20211,
+              "refund": 0,
+              "result": ["return", 2],
+              "oneLess": "out of gas"
+            },
+            "cold.replace": {
+              "minimum": 5111,
+              "charge": 5111,
+              "refund": 0,
+              "result": ["return", 10],
+              "oneLess": "out of gas"
+            },
+            "warm.replace": {
+              "minimum": 3111,
+              "charge": 3111,
+              "refund": 0,
+              "result": ["return", 10],
+              "oneLess": "out of gas"
+            },
+            "cold.noop": {
+              "minimum": 4499,
+              "charge": 2311,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "warm.noop": {
+              "minimum": 2499,
+              "charge": 311,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "cold.maximum": {
+              "minimum": 2198,
+              "charge": 2198,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            },
+            "warm.maximum": {
+              "minimum": 198,
+              "charge": 198,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            }
+          },
+          "creation_bytes": 93,
+          "runtime_bytes": 76,
+          "deploy": 69743,
+          "creation_sha256": "90ee0c05127f259191313e8a470f2f561f6352879831fb91e4f949272872cd87",
+          "runtime_sha256": "68c40b35eb0b87aaa831e45759b0b55368fc7d5be886c19b723e634e9c832773",
+          "deploy_with_value": 54514,
+          "calls": {
+            "read": [23398, 23638, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23626, 23638, 23638, 23670],
+            "write": [43787, 43415, 43415, 23503, 23503, 26315, 43787, 26315, 26315, 23503, 26315, 26331],
+            "revert": [23774, 23402, 23774, 21543, 21675, 21243, 21531, 21099, 21115, 21131, 21147, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21227, 21243, 21259, 21275, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21272, 21099, 21115, 21131, 21147, 21132, 21136, 21140, 21144, 21148, 21152, 21156, 21160, 21164, 21168, 21172, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256]
+          },
+          "totals": {
+            "read": 425240,
+            "write": 376504,
+            "revert": 1706886
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2206,
+            "0.mutable": 2206,
+            "1.static": 100000,
+            "1.mutable": 22211,
+            "2.static": 2198,
+            "2.mutable": 2198,
+            "3.static": 2198,
+            "3.mutable": 2198,
+            "4.static": 100000,
+            "4.mutable": 2311,
+            "5.static": 2206,
+            "5.mutable": 2206
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/1", "direct/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 202,
+          "runtime_bytes": 178,
+          "deploy": 91939,
+          "creation_sha256": "498fa6421e0405b7efcff4a4f6e80ab3fec948ad9119df723ed5a0f2fb307674",
+          "runtime_sha256": "129d8ebaa8e4ce5deded722eedec5a8050cd8c9720f14a8a7c6a58901587cd88",
+          "deploy_with_value": 56288,
+          "calls": {
+            "read": [23548, 23788, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23776, 23788, 23788, 23820],
+            "write": [43893, 43521, 43521, 23609, 23609, 26421, 43893, 26421, 26421, 23609, 26421, 26437],
+            "revert": [23876, 23504, 23876, 21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 427940,
+            "write": 377776,
+            "revert": 1710760
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2356,
+            "0.mutable": 2356,
+            "1.static": 100000,
+            "1.mutable": 22317,
+            "2.static": 2300,
+            "2.mutable": 2300,
+            "3.static": 2300,
+            "3.mutable": 2300,
+            "4.static": 100000,
+            "4.mutable": 2417,
+            "5.static": 2356,
+            "5.mutable": 2356
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/1", "direct/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 341,
+          "runtime_bytes": 313,
+          "deploy": 120935,
+          "creation_sha256": "91fbcf4f4c3359531d852aa5e7c0357e4c2be9ffbb46a65b1174fd124f29eda7",
+          "runtime_sha256": "1b6acf443cdf4c34cbf9bb1d35b72e7b9bc4b6427bfd4fcdcfe2f15ab902b2f8",
+          "deploy_with_value": 58269,
+          "calls": {
+            "read": [23669, 23909, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23897, 23909, 23909, 23941],
+            "write": [44054, 43682, 43682, 23770, 23770, 26582, 44054, 26582, 26582, 23770, 26582, 26598],
+            "revert": [23954, 23582, 23954, 21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430118,
+            "write": 379708,
+            "revert": 1712783
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2477,
+            "0.mutable": 2477,
+            "1.static": 100000,
+            "1.mutable": 22478,
+            "2.static": 2378,
+            "2.mutable": 2378,
+            "3.static": 2378,
+            "3.mutable": 2378,
+            "4.static": 100000,
+            "4.mutable": 2578,
+            "5.static": 2477,
+            "5.mutable": 2477
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/1", "direct/solar/size/1", "direct/solar/size/200", "direct/solar/size/10000", "direct/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 95,
+          "runtime_bytes": 78,
+          "deploy": 70175,
+          "creation_sha256": "1a47b80d8ce1078b5be46269b03434ba6ba41652b317c0a7319b6a0a4796168e",
+          "runtime_sha256": "83a58c0494c237c1ccca268688538f82d4942a7ab46c5cd2f02c80ecce40d306",
+          "deploy_with_value": 54546,
+          "calls": {
+            "read": [23418, 23658, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23646, 23658, 23658, 23690],
+            "write": [43802, 43430, 43430, 23518, 23518, 26330, 43802, 26330, 26330, 23518, 26330, 26346],
+            "revert": [23777, 23405, 23777, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425600,
+            "write": 376684,
+            "revert": 1702897
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2226,
+            "0.mutable": 2226,
+            "1.static": 100000,
+            "1.mutable": 22226,
+            "2.static": 2201,
+            "2.mutable": 2201,
+            "3.static": 2201,
+            "3.mutable": 2201,
+            "4.static": 100000,
+            "4.mutable": 2326,
+            "5.static": 2226,
+            "5.mutable": 2226
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/200", "direct/solar/gas/10000", "direct/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 97,
+          "runtime_bytes": 80,
+          "deploy": 70609,
+          "creation_sha256": "45970865b19141b668c754436bd84b852ae6814de73eac34845999974cc822ad",
+          "runtime_sha256": "0834953ab071e4da3cbda21b9c6beb1432295252a90192b74557a8d83aa0a419",
+          "deploy_with_value": 54580,
+          "calls": {
+            "read": [23417, 23657, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23645, 23657, 23657, 23689],
+            "write": [43790, 43418, 43418, 23506, 23506, 26318, 43790, 26318, 26318, 23506, 26318, 26334],
+            "revert": [23777, 23405, 23777, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425582,
+            "write": 376540,
+            "revert": 1702897
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2225,
+            "0.mutable": 2225,
+            "1.static": 100000,
+            "1.mutable": 22214,
+            "2.static": 2201,
+            "2.mutable": 2201,
+            "3.static": 2201,
+            "3.mutable": 2201,
+            "4.static": 100000,
+            "4.mutable": 2314,
+            "5.static": 2225,
+            "5.mutable": 2225
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/10000", "direct/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 346,
+          "runtime_bytes": 320,
+          "deploy": 121715,
+          "creation_sha256": "469a4b710aae90f0e4be16c489f1aa8e8aa46443df31c1cc9a139e79425d1948",
+          "runtime_sha256": "75403a5dbed359369f2ade6d74dcc4de8c215501dd64faebbeb06fe75a0c3d36",
+          "deploy_with_value": 57640,
+          "calls": {
+            "read": [23524, 23764, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23752, 23764, 23764, 23796],
+            "write": [43884, 43512, 43512, 23600, 23600, 26412, 43884, 26412, 26412, 23600, 26412, 26428],
+            "revert": [23867, 23495, 23867, 21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 427508,
+            "write": 377668,
+            "revert": 1710505
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2332,
+            "0.mutable": 2332,
+            "1.static": 100000,
+            "1.mutable": 22308,
+            "2.static": 2291,
+            "2.mutable": 2291,
+            "3.static": 2291,
+            "3.mutable": 2291,
+            "4.static": 100000,
+            "4.mutable": 2408,
+            "5.static": 2332,
+            "5.mutable": 2332
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/10000", "direct/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 443,
+          "runtime_bytes": 415,
+          "deploy": 141995,
+          "creation_sha256": "72621642e2b39ebb81830b6a7083c83a962d46a0b91e5b3f48ecac35d87fd8b4",
+          "runtime_sha256": "e200c8c553588cd8705262e93c3be1349ee3ac208570d11d8d374b1798e9e6c5",
+          "deploy_with_value": 58911,
+          "calls": {
+            "read": [23639, 23879, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23867, 23879, 23879, 23911],
+            "write": [44042, 43670, 43670, 23758, 23758, 26570, 44042, 26570, 26570, 23758, 26570, 26586],
+            "revert": [23948, 23576, 23948, 21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429578,
+            "write": 379564,
+            "revert": 1712741
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2447,
+            "0.mutable": 2447,
+            "1.static": 100000,
+            "1.mutable": 22466,
+            "2.static": 2372,
+            "2.mutable": 2372,
+            "3.static": 2372,
+            "3.mutable": 2372,
+            "4.static": 100000,
+            "4.mutable": 2566,
+            "5.static": 2447,
+            "5.mutable": 2447
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/1", "mapping/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 188,
+          "runtime_bytes": 164,
+          "deploy": 88913,
+          "creation_sha256": "e6c6f8d7bdbea45e4cb014eaa303c07de9302dc863bed2d0ffcaceb8f280fb30",
+          "runtime_sha256": "e76cb7ff9dace2aba6a201ac13d21152d288be4cafeee2a1e27abec45267cc4b",
+          "deploy_with_value": 56062,
+          "calls": {
+            "read": [23574, 23814, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23802, 23814, 23814, 23846],
+            "write": [43983, 43611, 43611, 23699, 23699, 26511, 43983, 26511, 26511, 23699, 26511, 26527],
+            "revert": [23906, 23534, 23906, 21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 428408,
+            "write": 378856,
+            "revert": 1710850
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2382,
+            "0.mutable": 2382,
+            "1.static": 100000,
+            "1.mutable": 22407,
+            "2.static": 2330,
+            "2.mutable": 2330,
+            "3.static": 2330,
+            "3.mutable": 2330,
+            "4.static": 100000,
+            "4.mutable": 2507,
+            "5.static": 2382,
+            "5.mutable": 2382
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/1", "mapping/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 267,
+          "runtime_bytes": 240,
+          "deploy": 105375,
+          "creation_sha256": "be9bb18fb39ad8fb6bc04e90306a028ce572b0a1299d9b13f8ac66db9ffcfed5",
+          "runtime_sha256": "f577f793055958caf15f4a04eb74e3149a70b6f82c0a13d903b715d85f403884",
+          "deploy_with_value": 57321,
+          "calls": {
+            "read": [23682, 23922, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23910, 23922, 23922, 23954],
+            "write": [44118, 43746, 43746, 23834, 23834, 26646, 44118, 26646, 26646, 23834, 26646, 26662],
+            "revert": [23978, 23606, 23978, 21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430352,
+            "write": 380476,
+            "revert": 1712855
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2490,
+            "0.mutable": 2490,
+            "1.static": 100000,
+            "1.mutable": 22542,
+            "2.static": 2402,
+            "2.mutable": 2402,
+            "3.static": 2402,
+            "3.mutable": 2402,
+            "4.static": 100000,
+            "4.mutable": 2642,
+            "5.static": 2490,
+            "5.mutable": 2490
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/1", "mapping/solar/size/1", "mapping/solar/size/200", "mapping/solar/size/10000", "mapping/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 116,
+          "runtime_bytes": 99,
+          "deploy": 74719,
+          "creation_sha256": "603fa6878163f14f4e0fe3351eb3e50d44d72055e8b5b60435745f66b3c2b857",
+          "runtime_sha256": "045b3401de490f72db31fef01d94e9808c303f10108c30873af5c400ec6de151",
+          "deploy_with_value": 54884,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43869, 43497, 43497, 23585, 23585, 26397, 43869, 26397, 26397, 23585, 26397, 26413],
+            "revert": [23846, 23474, 23846, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 377488,
+            "revert": 1703104
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22293,
+            "2.static": 2270,
+            "2.mutable": 2270,
+            "3.static": 2270,
+            "3.mutable": 2270,
+            "4.static": 100000,
+            "4.mutable": 2393,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/200", "mapping/solar/gas/10000", "mapping/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 118,
+          "runtime_bytes": 101,
+          "deploy": 75151,
+          "creation_sha256": "31e8d1005bdda5991d12fdd2d2dae27ce2e92bc3e8b2c3eebce074d7d8466a50",
+          "runtime_sha256": "83a366e479867a1ec8d9b2df8da643c61a9384a7b65989e4dc32d41da291bad2",
+          "deploy_with_value": 54916,
+          "calls": {
+            "read": [23480, 23720, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23708, 23720, 23720, 23752],
+            "write": [43857, 43485, 43485, 23573, 23573, 26385, 43857, 26385, 26385, 23573, 26385, 26401],
+            "revert": [23846, 23474, 23846, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426716,
+            "write": 377344,
+            "revert": 1703104
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2288,
+            "0.mutable": 2288,
+            "1.static": 100000,
+            "1.mutable": 22281,
+            "2.static": 2270,
+            "2.mutable": 2270,
+            "3.static": 2270,
+            "3.mutable": 2270,
+            "4.static": 100000,
+            "4.mutable": 2381,
+            "5.static": 2288,
+            "5.mutable": 2288
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/10000", "mapping/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 261,
+          "runtime_bytes": 236,
+          "deploy": 104487,
+          "creation_sha256": "8f5e7b4773754a43070aedfcf712b180417620d9c683132ff3af2f84afcc1199",
+          "runtime_sha256": "519c58870bcaa7e0e617e82186c1a598bb34ace7a85a2fe5bc6605c14fcfb54d",
+          "deploy_with_value": 57224,
+          "calls": {
+            "read": [23556, 23796, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23784, 23796, 23796, 23828],
+            "write": [43980, 43608, 43608, 23696, 23696, 26508, 43980, 26508, 26508, 23696, 26508, 26524],
+            "revert": [23903, 23531, 23903, 21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 428084,
+            "write": 378820,
+            "revert": 1710613
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2364,
+            "0.mutable": 2364,
+            "1.static": 100000,
+            "1.mutable": 22404,
+            "2.static": 2327,
+            "2.mutable": 2327,
+            "3.static": 2327,
+            "3.mutable": 2327,
+            "4.static": 100000,
+            "4.mutable": 2504,
+            "5.static": 2364,
+            "5.mutable": 2364
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/10000", "mapping/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 309,
+          "runtime_bytes": 281,
+          "deploy": 114087,
+          "creation_sha256": "1aa03ff461f54e055ec9c1b474327174d26110db81bdcd99388b89646e2debb3",
+          "runtime_sha256": "ead4b46cbe45a0a4c8e458e7d96523ba0d93e9a2a66ab004f758a5504baa20bd",
+          "deploy_with_value": 57827,
+          "calls": {
+            "read": [23658, 23898, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23886, 23898, 23898, 23930],
+            "write": [44118, 43746, 43746, 23834, 23834, 26646, 44118, 26646, 26646, 23834, 26646, 26662],
+            "revert": [23978, 23606, 23978, 21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429920,
+            "write": 380476,
+            "revert": 1712831
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2466,
+            "0.mutable": 2466,
+            "1.static": 100000,
+            "1.mutable": 22542,
+            "2.static": 2402,
+            "2.mutable": 2402,
+            "3.static": 2402,
+            "3.mutable": 2402,
+            "4.static": 100000,
+            "4.mutable": 2642,
+            "5.static": 2466,
+            "5.mutable": 2466
+          }
+        },
+        {
+          "settings": ["mapping/lithe/prague"],
+          "admission": {},
+          "creation_bytes": 137,
+          "runtime_bytes": 115,
+          "deploy": 78298,
+          "creation_sha256": "2acd3793e8a251722d03c58281472ebe786f268be4b532a16a51e7dcd0fff63e",
+          "runtime_sha256": "83b7603ae23bc131a207b744a36222f23e3ac50f4f13a4e77ef7f1aa9be8e59f",
+          "deploy_with_value": 55210,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43867, 43495, 43495, 23583, 23583, 26395, 43867, 26395, 26395, 23583, 26395, 26411],
+            "revert": [23857, 23485, 23857, 21556, 21688, 21219, 21463, 21075, 21091, 21107, 21123, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21240, 21256, 21272, 21288, 21304, 21320, 21336, 21352, 21368, 21384, 21400, 21416, 21432, 21448, 21464, 21480, 21496, 21512, 21528, 21235, 21075, 21091, 21107, 21123, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 377464,
+            "revert": 1707480
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22291,
+            "2.static": 2281,
+            "2.mutable": 2281,
+            "3.static": 2281,
+            "3.mutable": 2281,
+            "4.static": 100000,
+            "4.mutable": 2391,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        }
+      ]
+    },
+    "SumAccount": {
+      "cases": {
+        "read": ["initial0", "initial1", "initial2", "peer0", "peer1", "peer2", "peer3", "peer4", "peer5", "peer6", "peer7", "peer8", "peer9", "peer10", "peer11", "peer12", "peer13", "tails"],
+        "write": ["update0", "update1", "update3", "update5", "update6", "update7", "update9", "update10", "update11", "update12", "update13", "tailUpdate"],
+        "revert": ["update2", "update4", "update8", "dirty", "maxWord", "unknown", "readValue", "readShort0", "readShort1", "readShort2", "readShort3", "readShort4", "readShort5", "readShort6", "readShort7", "readShort8", "readShort9", "readShort10", "readShort11", "readShort12", "readShort13", "readShort14", "readShort15", "readShort16", "readShort17", "readShort18", "readShort19", "readShort20", "readShort21", "readShort22", "readShort23", "readShort24", "readShort25", "readShort26", "readShort27", "readShort28", "readShort29", "readShort30", "readShort31", "readShort32", "readShort33", "readShort34", "readShort35", "updateValue", "updateShort0", "updateShort1", "updateShort2", "updateShort3", "updateShort4", "updateShort5", "updateShort6", "updateShort7", "updateShort8", "updateShort9", "updateShort10", "updateShort11", "updateShort12", "updateShort13", "updateShort14", "updateShort15", "updateShort16", "updateShort17", "updateShort18", "updateShort19", "updateShort20", "updateShort21", "updateShort22", "updateShort23", "updateShort24", "updateShort25", "updateShort26", "updateShort27", "updateShort28", "updateShort29", "updateShort30", "updateShort31", "updateShort32", "updateShort33", "updateShort34", "updateShort35"]
+      },
+      "rows": [
+        {
+          "settings": ["candidate"],
+          "admission": {
+            "cold.read": {
+              "minimum": 2206,
+              "charge": 2206,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "warm.read": {
+              "minimum": 206,
+              "charge": 206,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "cold.create": {
+              "minimum": 22211,
+              "charge": 22211,
+              "refund": 0,
+              "result": ["return", 2],
+              "oneLess": "out of gas"
+            },
+            "warm.create": {
+              "minimum": 20211,
+              "charge": 20211,
+              "refund": 0,
+              "result": ["return", 2],
+              "oneLess": "out of gas"
+            },
+            "cold.replace": {
+              "minimum": 5111,
+              "charge": 5111,
+              "refund": 0,
+              "result": ["return", 10],
+              "oneLess": "out of gas"
+            },
+            "warm.replace": {
+              "minimum": 3111,
+              "charge": 3111,
+              "refund": 0,
+              "result": ["return", 10],
+              "oneLess": "out of gas"
+            },
+            "cold.noop": {
+              "minimum": 4486,
+              "charge": 2311,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "warm.noop": {
+              "minimum": 2486,
+              "charge": 311,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "cold.maximum": {
+              "minimum": 5103,
+              "charge": 5103,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            },
+            "warm.maximum": {
+              "minimum": 3103,
+              "charge": 3103,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            }
+          },
+          "creation_bytes": 93,
+          "runtime_bytes": 76,
+          "deploy": 69743,
+          "creation_sha256": "b8c93c6c31e2e29e0155bf87948f7aa174bbbfda4c7c999bb3ab2aa7bb20931a",
+          "runtime_sha256": "a74a7f937d4c428883ea0cc59ec499a9dd588de844f39c176a81938905ff1086",
+          "deploy_with_value": 54514,
+          "calls": {
+            "read": [23398, 23638, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23626, 23638, 23638, 23670],
+            "write": [43787, 43415, 43415, 23503, 23503, 26315, 43787, 26315, 26315, 23503, 26315, 26331],
+            "revert": [26679, 26307, 26679, 21543, 21675, 21243, 21531, 21099, 21115, 21131, 21147, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21227, 21243, 21259, 21275, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21272, 21099, 21115, 21131, 21147, 21132, 21136, 21140, 21144, 21148, 21152, 21156, 21160, 21164, 21168, 21172, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256]
+          },
+          "totals": {
+            "read": 425240,
+            "write": 376504,
+            "revert": 1715601
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2206,
+            "0.mutable": 2206,
+            "1.static": 100000,
+            "1.mutable": 22211,
+            "2.static": 100000,
+            "2.mutable": 5103,
+            "3.static": 100000,
+            "3.mutable": 5103,
+            "4.static": 100000,
+            "4.mutable": 2311,
+            "5.static": 2206,
+            "5.mutable": 2206
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/1", "direct/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 202,
+          "runtime_bytes": 178,
+          "deploy": 91939,
+          "creation_sha256": "53f7ce79bfbf7258a53f5e6e57e2a27cb3fa5c4ff680e622657967182f5169df",
+          "runtime_sha256": "be6d2a45fc6f9fecf4a2977e82318722036944a9f5a68daa88057fc91f67a653",
+          "deploy_with_value": 56288,
+          "calls": {
+            "read": [23548, 23788, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23776, 23788, 23788, 23820],
+            "write": [43893, 43521, 43521, 23609, 23609, 26421, 43893, 26421, 26421, 23609, 26421, 26437],
+            "revert": [26781, 26409, 26781, 21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 427940,
+            "write": 377776,
+            "revert": 1719475
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2356,
+            "0.mutable": 2356,
+            "1.static": 100000,
+            "1.mutable": 22317,
+            "2.static": 100000,
+            "2.mutable": 5205,
+            "3.static": 100000,
+            "3.mutable": 5205,
+            "4.static": 100000,
+            "4.mutable": 2417,
+            "5.static": 2356,
+            "5.mutable": 2356
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/1", "direct/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 341,
+          "runtime_bytes": 313,
+          "deploy": 120935,
+          "creation_sha256": "65c4835bbffac28f0d301edb70d4fdbaab5f306421e41dbe8f8f7a042c24268e",
+          "runtime_sha256": "a8bf6a7a143f35d7dfd5c334010b29b50877dcde0489f01e5196cb588316a7bf",
+          "deploy_with_value": 58269,
+          "calls": {
+            "read": [23669, 23909, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23897, 23909, 23909, 23941],
+            "write": [44054, 43682, 43682, 23770, 23770, 26582, 44054, 26582, 26582, 23770, 26582, 26598],
+            "revert": [26893, 26521, 26893, 21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430118,
+            "write": 379708,
+            "revert": 1721600
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2477,
+            "0.mutable": 2477,
+            "1.static": 100000,
+            "1.mutable": 22478,
+            "2.static": 100000,
+            "2.mutable": 5317,
+            "3.static": 100000,
+            "3.mutable": 5317,
+            "4.static": 100000,
+            "4.mutable": 2578,
+            "5.static": 2477,
+            "5.mutable": 2477
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/1", "direct/solar/size/1", "direct/solar/size/200", "direct/solar/size/10000", "direct/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 95,
+          "runtime_bytes": 78,
+          "deploy": 70175,
+          "creation_sha256": "3a711f64cfd181ca814d56e111f590f77311fc63e58b60ce55684f64a23f10aa",
+          "runtime_sha256": "f869e7c126e2801d883fb09a19892498fcb08733f81d7d392e12b62d3b6d2a27",
+          "deploy_with_value": 54546,
+          "calls": {
+            "read": [23418, 23658, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23646, 23658, 23658, 23690],
+            "write": [43802, 43430, 43430, 23518, 23518, 26330, 43802, 26330, 26330, 23518, 26330, 26346],
+            "revert": [26682, 26310, 26682, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425600,
+            "write": 376684,
+            "revert": 1711612
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2226,
+            "0.mutable": 2226,
+            "1.static": 100000,
+            "1.mutable": 22226,
+            "2.static": 100000,
+            "2.mutable": 5106,
+            "3.static": 100000,
+            "3.mutable": 5106,
+            "4.static": 100000,
+            "4.mutable": 2326,
+            "5.static": 2226,
+            "5.mutable": 2226
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/200", "direct/solar/gas/10000", "direct/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 97,
+          "runtime_bytes": 80,
+          "deploy": 70609,
+          "creation_sha256": "44528f1055ae96dc178b1c41252525d4b51847fd9984be1016e83c676ad49d8b",
+          "runtime_sha256": "b41dd5e2863ea0844874093e551eaa554ea48d8e5489a5de1d1475cf45e547ff",
+          "deploy_with_value": 54580,
+          "calls": {
+            "read": [23417, 23657, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23645, 23657, 23657, 23689],
+            "write": [43790, 43418, 43418, 23506, 23506, 26318, 43790, 26318, 26318, 23506, 26318, 26334],
+            "revert": [26682, 26310, 26682, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425582,
+            "write": 376540,
+            "revert": 1711612
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2225,
+            "0.mutable": 2225,
+            "1.static": 100000,
+            "1.mutable": 22214,
+            "2.static": 100000,
+            "2.mutable": 5106,
+            "3.static": 100000,
+            "3.mutable": 5106,
+            "4.static": 100000,
+            "4.mutable": 2314,
+            "5.static": 2225,
+            "5.mutable": 2225
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/10000", "direct/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 346,
+          "runtime_bytes": 320,
+          "deploy": 121715,
+          "creation_sha256": "c078f8c9dfdf0182f4a3cd090aefb5a322ea5333929b0628888287619df262c3",
+          "runtime_sha256": "bbefb6ed3fad7eaa5e7cf085563076802e4c70b0844db9ae87d7230fff746340",
+          "deploy_with_value": 57640,
+          "calls": {
+            "read": [23524, 23764, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23752, 23764, 23764, 23796],
+            "write": [43884, 43512, 43512, 23600, 23600, 26412, 43884, 26412, 26412, 23600, 26412, 26428],
+            "revert": [26772, 26400, 26772, 21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 427508,
+            "write": 377668,
+            "revert": 1719220
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2332,
+            "0.mutable": 2332,
+            "1.static": 100000,
+            "1.mutable": 22308,
+            "2.static": 100000,
+            "2.mutable": 5196,
+            "3.static": 100000,
+            "3.mutable": 5196,
+            "4.static": 100000,
+            "4.mutable": 2408,
+            "5.static": 2332,
+            "5.mutable": 2332
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/10000", "direct/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 443,
+          "runtime_bytes": 415,
+          "deploy": 141995,
+          "creation_sha256": "fad9a1fbaca8e010e82af6dbbf86a9b2fead75d7729786029d87fdef782240ab",
+          "runtime_sha256": "6d63bab91426ce59b0b77e1e22ccb645a21a68ff9ae0bc8be526957c3c97db92",
+          "deploy_with_value": 58911,
+          "calls": {
+            "read": [23639, 23879, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23867, 23879, 23879, 23911],
+            "write": [44042, 43670, 43670, 23758, 23758, 26570, 44042, 26570, 26570, 23758, 26570, 26586],
+            "revert": [26881, 26509, 26881, 21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429578,
+            "write": 379564,
+            "revert": 1721540
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2447,
+            "0.mutable": 2447,
+            "1.static": 100000,
+            "1.mutable": 22466,
+            "2.static": 100000,
+            "2.mutable": 5305,
+            "3.static": 100000,
+            "3.mutable": 5305,
+            "4.static": 100000,
+            "4.mutable": 2566,
+            "5.static": 2447,
+            "5.mutable": 2447
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/1", "mapping/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 185,
+          "runtime_bytes": 161,
+          "deploy": 88265,
+          "creation_sha256": "4f7d7eba32e5659d7d511575321e6e9bfceb30fab2401ca0db2951071f5769a4",
+          "runtime_sha256": "5962c0588e7a40599f96ceef647f10ad03097a070e05ef9d1456643cd0cee220",
+          "deploy_with_value": 56014,
+          "calls": {
+            "read": [23574, 23814, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23802, 23814, 23814, 23846],
+            "write": [43944, 43572, 43572, 23660, 23660, 26472, 43944, 26472, 26472, 23660, 26472, 26488],
+            "revert": [26832, 26460, 26832, 21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 428408,
+            "write": 378388,
+            "revert": 1719628
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2382,
+            "0.mutable": 2382,
+            "1.static": 100000,
+            "1.mutable": 22368,
+            "2.static": 100000,
+            "2.mutable": 5256,
+            "3.static": 100000,
+            "3.mutable": 5256,
+            "4.static": 100000,
+            "4.mutable": 2468,
+            "5.static": 2382,
+            "5.mutable": 2382
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/1", "mapping/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 254,
+          "runtime_bytes": 227,
+          "deploy": 102565,
+          "creation_sha256": "560e2f6ce5f78c32c271022510d69a28e06d904e977061c95b358fab5f524ad4",
+          "runtime_sha256": "afecdd6b9491b69d79b060d3c53fe0f63e9d6fa965d05d0880f42c5d801c5d6f",
+          "deploy_with_value": 57111,
+          "calls": {
+            "read": [23682, 23922, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23910, 23922, 23922, 23954],
+            "write": [44048, 43676, 43676, 23764, 23764, 26576, 44048, 26576, 26576, 23764, 26576, 26592],
+            "revert": [26887, 26515, 26887, 21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430352,
+            "write": 379636,
+            "revert": 1721582
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2490,
+            "0.mutable": 2490,
+            "1.static": 100000,
+            "1.mutable": 22472,
+            "2.static": 100000,
+            "2.mutable": 5311,
+            "3.static": 100000,
+            "3.mutable": 5311,
+            "4.static": 100000,
+            "4.mutable": 2572,
+            "5.static": 2490,
+            "5.mutable": 2490
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/1", "mapping/solar/size/1", "mapping/solar/size/200", "mapping/solar/size/10000", "mapping/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 115,
+          "runtime_bytes": 98,
+          "deploy": 74503,
+          "creation_sha256": "ee1b9595cf0ec45b3a60be0ee73c1ed651f8ffb4ea4c0fabd116f6b652b44745",
+          "runtime_sha256": "3ab3f20d123c0ca23e058c23a385f85b676441282d70daef839ebaf0590a82e4",
+          "deploy_with_value": 54868,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43866, 43494, 43494, 23582, 23582, 26394, 43866, 26394, 26394, 23582, 26394, 26410],
+            "revert": [26749, 26377, 26749, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 377452,
+            "revert": 1711813
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22290,
+            "2.static": 100000,
+            "2.mutable": 5173,
+            "3.static": 100000,
+            "3.mutable": 5173,
+            "4.static": 100000,
+            "4.mutable": 2390,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/200", "mapping/solar/gas/10000", "mapping/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 117,
+          "runtime_bytes": 100,
+          "deploy": 74935,
+          "creation_sha256": "9cf154752e9a4a02b29f3d645007b8ad21a3d5b3aab2ed6dd5a5114fda8f2d3f",
+          "runtime_sha256": "be155f590c668d91acf29175da0748ee432e7c0ec61d2a74e3d8ae7da092c4ad",
+          "deploy_with_value": 54900,
+          "calls": {
+            "read": [23480, 23720, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23708, 23720, 23720, 23752],
+            "write": [43854, 43482, 43482, 23570, 23570, 26382, 43854, 26382, 26382, 23570, 26382, 26398],
+            "revert": [26749, 26377, 26749, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426716,
+            "write": 377308,
+            "revert": 1711813
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2288,
+            "0.mutable": 2288,
+            "1.static": 100000,
+            "1.mutable": 22278,
+            "2.static": 100000,
+            "2.mutable": 5173,
+            "3.static": 100000,
+            "3.mutable": 5173,
+            "4.static": 100000,
+            "4.mutable": 2378,
+            "5.static": 2288,
+            "5.mutable": 2288
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/10000", "mapping/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 258,
+          "runtime_bytes": 233,
+          "deploy": 103839,
+          "creation_sha256": "07f503675a5dfa782144a2da55b2a93d4c3ead92a92112995c929fe339f5b89e",
+          "runtime_sha256": "0f6cf6c067b821f1ce240b5654ed1dba50fbfd22a71cc4329d97683366a3f1a5",
+          "deploy_with_value": 57176,
+          "calls": {
+            "read": [23556, 23796, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23784, 23796, 23796, 23828],
+            "write": [43941, 43569, 43569, 23657, 23657, 26469, 43941, 26469, 26469, 23657, 26469, 26485],
+            "revert": [26829, 26457, 26829, 21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 428084,
+            "write": 378352,
+            "revert": 1719391
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2364,
+            "0.mutable": 2364,
+            "1.static": 100000,
+            "1.mutable": 22365,
+            "2.static": 100000,
+            "2.mutable": 5253,
+            "3.static": 100000,
+            "3.mutable": 5253,
+            "4.static": 100000,
+            "4.mutable": 2465,
+            "5.static": 2364,
+            "5.mutable": 2364
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/10000", "mapping/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 280,
+          "runtime_bytes": 253,
+          "deploy": 108183,
+          "creation_sha256": "c15ca64013d7a9a4c76063a856da50251cb8759bfc8c6466171e6a1fd3d23388",
+          "runtime_sha256": "b1f35b0c03cec0d636b537040abc06affba69119c018e6f5bfa66074339bca92",
+          "deploy_with_value": 57529,
+          "calls": {
+            "read": [23658, 23898, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23886, 23898, 23898, 23930],
+            "write": [44048, 43676, 43676, 23764, 23764, 26576, 44048, 26576, 26576, 23764, 26576, 26592],
+            "revert": [26887, 26515, 26887, 21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429920,
+            "write": 379636,
+            "revert": 1721558
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2466,
+            "0.mutable": 2466,
+            "1.static": 100000,
+            "1.mutable": 22472,
+            "2.static": 100000,
+            "2.mutable": 5311,
+            "3.static": 100000,
+            "3.mutable": 5311,
+            "4.static": 100000,
+            "4.mutable": 2572,
+            "5.static": 2466,
+            "5.mutable": 2466
+          }
+        },
+        {
+          "settings": ["mapping/lithe/prague"],
+          "admission": {},
+          "creation_bytes": 137,
+          "runtime_bytes": 115,
+          "deploy": 78298,
+          "creation_sha256": "508a4e47a23ac35d409c8658e4803ed7fe27c921d58dd2bd154ada5dff26cc07",
+          "runtime_sha256": "bfeee52e59aa80e7bf995e439bdd4b6497e583183b6cc8689a3bc7090065edef",
+          "deploy_with_value": 55210,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43867, 43495, 43495, 23583, 23583, 26395, 43867, 26395, 26395, 23583, 26395, 26411],
+            "revert": [26763, 26391, 26763, 21556, 21688, 21219, 21463, 21075, 21091, 21107, 21123, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21240, 21256, 21272, 21288, 21304, 21320, 21336, 21352, 21368, 21384, 21400, 21416, 21432, 21448, 21464, 21480, 21496, 21512, 21528, 21235, 21075, 21091, 21107, 21123, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 377464,
+            "revert": 1716198
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22291,
+            "2.static": 100000,
+            "2.mutable": 5187,
+            "3.static": 100000,
+            "3.mutable": 5187,
+            "4.static": 100000,
+            "4.mutable": 2391,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        }
+      ]
+    },
+    "MixedAccount": {
+      "cases": {
+        "read": ["initial0", "initial1", "initial2", "peer0", "peer1", "peer2", "peer3", "peer4", "peer5", "peer6", "peer7", "peer8", "peer9", "peer10", "peer11", "peer12", "peer13", "tails"],
+        "write": ["update0", "update1", "update3", "update7", "update8", "update9", "update10", "update11", "update13", "tailUpdate"],
+        "revert": ["update2", "update4", "update5", "update6", "update12", "dirty", "maxWord", "unknown", "readValue", "readShort0", "readShort1", "readShort2", "readShort3", "readShort4", "readShort5", "readShort6", "readShort7", "readShort8", "readShort9", "readShort10", "readShort11", "readShort12", "readShort13", "readShort14", "readShort15", "readShort16", "readShort17", "readShort18", "readShort19", "readShort20", "readShort21", "readShort22", "readShort23", "readShort24", "readShort25", "readShort26", "readShort27", "readShort28", "readShort29", "readShort30", "readShort31", "readShort32", "readShort33", "readShort34", "readShort35", "updateValue", "updateShort0", "updateShort1", "updateShort2", "updateShort3", "updateShort4", "updateShort5", "updateShort6", "updateShort7", "updateShort8", "updateShort9", "updateShort10", "updateShort11", "updateShort12", "updateShort13", "updateShort14", "updateShort15", "updateShort16", "updateShort17", "updateShort18", "updateShort19", "updateShort20", "updateShort21", "updateShort22", "updateShort23", "updateShort24", "updateShort25", "updateShort26", "updateShort27", "updateShort28", "updateShort29", "updateShort30", "updateShort31", "updateShort32", "updateShort33", "updateShort34", "updateShort35"]
+      },
+      "rows": [
+        {
+          "settings": ["candidate"],
+          "admission": {
+            "cold.read": {
+              "minimum": 2206,
+              "charge": 2206,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "warm.read": {
+              "minimum": 206,
+              "charge": 206,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "cold.create": {
+              "minimum": 22244,
+              "charge": 22244,
+              "refund": 0,
+              "result": ["return", 2],
+              "oneLess": "out of gas"
+            },
+            "warm.create": {
+              "minimum": 20244,
+              "charge": 20244,
+              "refund": 0,
+              "result": ["return", 2],
+              "oneLess": "out of gas"
+            },
+            "cold.replace": {
+              "minimum": 5144,
+              "charge": 5144,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "warm.replace": {
+              "minimum": 3144,
+              "charge": 3144,
+              "refund": 0,
+              "result": ["return", 7],
+              "oneLess": "out of gas"
+            },
+            "cold.noop": {
+              "minimum": 4519,
+              "charge": 2344,
+              "refund": 0,
+              "result": ["return", 3],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "warm.noop": {
+              "minimum": 2519,
+              "charge": 344,
+              "refund": 0,
+              "result": ["return", 3],
+              "oneLess": "out of gas: not enough gas for reentrancy sentry"
+            },
+            "cold.maximum": {
+              "minimum": 5136,
+              "charge": 5136,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            },
+            "warm.maximum": {
+              "minimum": 3136,
+              "charge": 3136,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            },
+            "cold.divideZero": {
+              "minimum": 2218,
+              "charge": 2218,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            },
+            "warm.divideZero": {
+              "minimum": 218,
+              "charge": 218,
+              "refund": 0,
+              "result": [
+                "revert",
+                null
+              ],
+              "oneLess": "out of gas"
+            }
+          },
+          "creation_bytes": 102,
+          "runtime_bytes": 85,
+          "deploy": 71689,
+          "creation_sha256": "e92a1b77066cf980266d99d94c443706a1b7ce9768453c2038aee68899e6bf3d",
+          "runtime_sha256": "fa047b20ebfe4d60e43735261512cfb17ff766439bd76424adbb6f66cc14dce1",
+          "deploy_with_value": 54660,
+          "calls": {
+            "read": [23398, 23638, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23626, 23638, 23638, 23670],
+            "write": [43820, 43448, 43448, 26348, 26720, 43820, 26348, 26348, 26348, 26364],
+            "revert": [26712, 26340, 23410, 23410, 23410, 21543, 21675, 21243, 21531, 21099, 21115, 21131, 21147, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21227, 21243, 21259, 21275, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21272, 21099, 21115, 21131, 21147, 21132, 21136, 21140, 21144, 21148, 21152, 21156, 21160, 21164, 21168, 21172, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256]
+          },
+          "totals": {
+            "read": 425240,
+            "write": 333012,
+            "revert": 1759218
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2206,
+            "0.mutable": 2206,
+            "1.static": 100000,
+            "1.mutable": 22244,
+            "2.static": 100000,
+            "2.mutable": 5136,
+            "3.static": 100000,
+            "3.mutable": 5136,
+            "4.static": 2218,
+            "4.mutable": 2218,
+            "5.static": 2206,
+            "5.mutable": 2206
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/1", "direct/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 210,
+          "runtime_bytes": 186,
+          "deploy": 93667,
+          "creation_sha256": "a48eba07f47931e7c85e05609967c3744e5abb5ad9241c17c2a4b9660f36a8f5",
+          "runtime_sha256": "85638470d849c810338bf6d68387d06c84681885e42e5e51b1f7a0a4febe1c49",
+          "deploy_with_value": 56416,
+          "calls": {
+            "read": [23548, 23788, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23788, 23788, 23776, 23788, 23788, 23776, 23788, 23788, 23820],
+            "write": [43923, 43551, 43551, 26451, 26823, 43923, 26451, 26451, 26451, 26467],
+            "revert": [26811, 26439, 21351, 21351, 21351, 21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 427940,
+            "write": 334042,
+            "revert": 1756807
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2356,
+            "0.mutable": 2356,
+            "1.static": 100000,
+            "1.mutable": 22347,
+            "2.static": 100000,
+            "2.mutable": 5235,
+            "3.static": 100000,
+            "3.mutable": 5235,
+            "4.static": 159,
+            "4.mutable": 159,
+            "5.static": 2356,
+            "5.mutable": 2356
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/1", "direct/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 395,
+          "runtime_bytes": 367,
+          "deploy": 132615,
+          "creation_sha256": "88f3856e39833d8c5bf7245ccc55293007729defa348db15850536a4253ea66f",
+          "runtime_sha256": "a3369ecb23a144b01353981791d4a4e961de9e5619901e0410e835305bd488bf",
+          "deploy_with_value": 59137,
+          "calls": {
+            "read": [23669, 23909, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23909, 23909, 23897, 23909, 23909, 23897, 23909, 23909, 23941],
+            "write": [44139, 43767, 43767, 26667, 27039, 44139, 26667, 26667, 26667, 26683],
+            "revert": [26978, 26606, 21407, 21407, 21407, 21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430118,
+            "write": 336202,
+            "revert": 1759098
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2477,
+            "0.mutable": 2477,
+            "1.static": 100000,
+            "1.mutable": 22563,
+            "2.static": 100000,
+            "2.mutable": 5402,
+            "3.static": 100000,
+            "3.mutable": 5402,
+            "4.static": 215,
+            "4.mutable": 215,
+            "5.static": 2477,
+            "5.mutable": 2477
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/1", "direct/solar/size/1", "direct/solar/size/200", "direct/solar/size/10000", "direct/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 105,
+          "runtime_bytes": 88,
+          "deploy": 72337,
+          "creation_sha256": "92ea12deadb511f1701100fbd089c14373f57220d8db5c6d93717bcf76508ea3",
+          "runtime_sha256": "206bff261af97d7fafc4b61eb2f77d56dbf08e504c4f478991467ab97437ca5b",
+          "deploy_with_value": 54708,
+          "calls": {
+            "read": [23418, 23658, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23658, 23658, 23646, 23658, 23658, 23646, 23658, 23658, 23690],
+            "write": [43835, 43463, 43463, 26363, 26735, 43835, 26363, 26363, 26363, 26379],
+            "revert": [26715, 26343, 21279, 21279, 21279, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425600,
+            "write": 333162,
+            "revert": 1748833
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2226,
+            "0.mutable": 2226,
+            "1.static": 100000,
+            "1.mutable": 22259,
+            "2.static": 100000,
+            "2.mutable": 5139,
+            "3.static": 100000,
+            "3.mutable": 5139,
+            "4.static": 87,
+            "4.mutable": 87,
+            "5.static": 2226,
+            "5.mutable": 2226
+          }
+        },
+        {
+          "settings": ["direct/solar/gas/200", "direct/solar/gas/10000", "direct/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 107,
+          "runtime_bytes": 90,
+          "deploy": 72769,
+          "creation_sha256": "c3423ef987fa291d3356ae76900eec2506e03a7cd5e34151a23763d2377da8d3",
+          "runtime_sha256": "af8148b28d64cf56c67764047265c7d2faf4887a3f2b9d84aec0bbdcd1484f48",
+          "deploy_with_value": 54740,
+          "calls": {
+            "read": [23417, 23657, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23657, 23657, 23645, 23657, 23657, 23645, 23657, 23657, 23689],
+            "write": [43823, 43451, 43451, 26351, 26723, 43823, 26351, 26351, 26351, 26367],
+            "revert": [26715, 26343, 21279, 21279, 21279, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 425582,
+            "write": 333042,
+            "revert": 1748833
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2225,
+            "0.mutable": 2225,
+            "1.static": 100000,
+            "1.mutable": 22247,
+            "2.static": 100000,
+            "2.mutable": 5139,
+            "3.static": 100000,
+            "3.mutable": 5139,
+            "4.static": 87,
+            "4.mutable": 87,
+            "5.static": 2225,
+            "5.mutable": 2225
+          }
+        },
+        {
+          "settings": ["direct/solc/viaIR/10000", "direct/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 355,
+          "runtime_bytes": 329,
+          "deploy": 123655,
+          "creation_sha256": "48dcfbca88baaf8f1530f6b980edfcd6b2d905af031bc595a057c40b733c1fcc",
+          "runtime_sha256": "fa6109eecb9b59d28cdbc3955bbc68b35ecc3f99a350e567f0477520e24a2776",
+          "deploy_with_value": 57774,
+          "calls": {
+            "read": [23524, 23764, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23764, 23764, 23752, 23764, 23764, 23752, 23764, 23764, 23796],
+            "write": [43914, 43542, 43542, 26442, 26814, 43914, 26442, 26442, 26442, 26458],
+            "revert": [26802, 26430, 21348, 21348, 21348, 21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 427508,
+            "write": 333952,
+            "revert": 1756552
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2332,
+            "0.mutable": 2332,
+            "1.static": 100000,
+            "1.mutable": 22338,
+            "2.static": 100000,
+            "2.mutable": 5226,
+            "3.static": 100000,
+            "3.mutable": 5226,
+            "4.static": 156,
+            "4.mutable": 156,
+            "5.static": 2332,
+            "5.mutable": 2332
+          }
+        },
+        {
+          "settings": ["direct/solc/legacy/10000", "direct/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 522,
+          "runtime_bytes": 494,
+          "deploy": 158723,
+          "creation_sha256": "a9a483a78a8df164ef08b28f1b7c8f5cfbfb31f66e8f85188512b62ce27351a4",
+          "runtime_sha256": "e1ec27c8643c0d220edaeb05ae38acf89bd5c44497365b53f02aee8bd0084f1d",
+          "deploy_with_value": 59821,
+          "calls": {
+            "read": [23639, 23879, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23879, 23879, 23867, 23879, 23879, 23867, 23879, 23879, 23911],
+            "write": [44127, 43755, 43755, 26655, 27027, 44127, 26655, 26655, 26655, 26671],
+            "revert": [26966, 26594, 21407, 21407, 21407, 21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429578,
+            "write": 336082,
+            "revert": 1759050
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2447,
+            "0.mutable": 2447,
+            "1.static": 100000,
+            "1.mutable": 22551,
+            "2.static": 100000,
+            "2.mutable": 5390,
+            "3.static": 100000,
+            "3.mutable": 5390,
+            "4.static": 215,
+            "4.mutable": 215,
+            "5.static": 2447,
+            "5.mutable": 2447
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/1", "mapping/solc/viaIR/200"],
+          "admission": {},
+          "creation_bytes": 193,
+          "runtime_bytes": 169,
+          "deploy": 89995,
+          "creation_sha256": "efe2d08e2bfb8dfa83e18d2727f14c5ad7c2c583d72f21d88f49dc71599ff892",
+          "runtime_sha256": "55e8111dc98b6acbc44a9248f49697d61087191b0525689e38b48ab5c13b51bc",
+          "deploy_with_value": 56144,
+          "calls": {
+            "read": [23574, 23814, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23814, 23814, 23802, 23814, 23814, 23802, 23814, 23814, 23846],
+            "write": [43974, 43602, 43602, 26502, 26874, 43974, 26502, 26502, 26502, 26518],
+            "revert": [26862, 26490, 21351, 21351, 21351, 21648, 21780, 21249, 21554, 21047, 21063, 21079, 21095, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21280, 21296, 21312, 21328, 21344, 21360, 21376, 21392, 21408, 21424, 21440, 21456, 21472, 21488, 21504, 21520, 21536, 21552, 21568, 21305, 21047, 21063, 21079, 21095, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21295, 21299, 21303, 21307, 21311, 21315, 21319]
+          },
+          "totals": {
+            "read": 428408,
+            "write": 334552,
+            "revert": 1756909
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2382,
+            "0.mutable": 2382,
+            "1.static": 100000,
+            "1.mutable": 22398,
+            "2.static": 100000,
+            "2.mutable": 5286,
+            "3.static": 100000,
+            "3.mutable": 5286,
+            "4.static": 159,
+            "4.mutable": 159,
+            "5.static": 2382,
+            "5.mutable": 2382
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/1", "mapping/solc/legacy/200"],
+          "admission": {},
+          "creation_bytes": 340,
+          "runtime_bytes": 312,
+          "deploy": 120767,
+          "creation_sha256": "67ef042d64d4491aec664f79ecc0b9e03ebe4337fbe184c5be0b3d26051462a1",
+          "runtime_sha256": "06053111a5e74cf5bd700fc1c68ed5611890ea0a3f44e66d5d6c5514c6af391e",
+          "deploy_with_value": 58301,
+          "calls": {
+            "read": [23682, 23922, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23922, 23922, 23910, 23922, 23922, 23910, 23922, 23922, 23954],
+            "write": [44211, 43839, 43839, 26739, 27111, 44211, 26739, 26739, 26739, 26755],
+            "revert": [27050, 26678, 21407, 21407, 21407, 21670, 21802, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 430352,
+            "write": 336922,
+            "revert": 1759242
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2490,
+            "0.mutable": 2490,
+            "1.static": 100000,
+            "1.mutable": 22635,
+            "2.static": 100000,
+            "2.mutable": 5474,
+            "3.static": 100000,
+            "3.mutable": 5474,
+            "4.static": 215,
+            "4.mutable": 215,
+            "5.static": 2490,
+            "5.mutable": 2490
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/1", "mapping/solar/size/1", "mapping/solar/size/200", "mapping/solar/size/10000", "mapping/solar/size/1000000"],
+          "admission": {},
+          "creation_bytes": 126,
+          "runtime_bytes": 109,
+          "deploy": 76879,
+          "creation_sha256": "a77ec5eedcebfe4e3ae7e5b4091aba54242b99cd4555de96c66d9f9eb3fe8abf",
+          "runtime_sha256": "17c90322d2203f11c5bb4af0fd4f646fa852a179bba9e21b2310d6044b447b93",
+          "deploy_with_value": 55044,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43902, 43530, 43530, 26430, 26802, 43902, 26430, 26430, 26430, 26446],
+            "revert": [26785, 26413, 21279, 21279, 21279, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 333832,
+            "revert": 1748973
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22326,
+            "2.static": 100000,
+            "2.mutable": 5209,
+            "3.static": 100000,
+            "3.mutable": 5209,
+            "4.static": 87,
+            "4.mutable": 87,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        },
+        {
+          "settings": ["mapping/solar/gas/200", "mapping/solar/gas/10000", "mapping/solar/gas/1000000"],
+          "admission": {},
+          "creation_bytes": 128,
+          "runtime_bytes": 111,
+          "deploy": 77311,
+          "creation_sha256": "0f8eb1d9a4f70d6bf14349c051feb3bc6b07bf0604babfd954bbc5e1e620c9a6",
+          "runtime_sha256": "71a5801010a244d368afa0263c81b4eeb2e952ea6ab3adff56c9915ca7306466",
+          "deploy_with_value": 55076,
+          "calls": {
+            "read": [23480, 23720, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23720, 23720, 23708, 23720, 23720, 23708, 23720, 23720, 23752],
+            "write": [43890, 43518, 43518, 26418, 26790, 43890, 26418, 26418, 26418, 26434],
+            "revert": [26785, 26413, 21279, 21279, 21279, 21555, 21687, 21230, 21463, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21159, 21175, 21191, 21207, 21223, 21239, 21255, 21271, 21287, 21303, 21319, 21335, 21351, 21367, 21383, 21399, 21415, 21431, 21447, 21235, 21031, 21047, 21063, 21079, 21095, 21099, 21103, 21107, 21111, 21115, 21119, 21123, 21127, 21131, 21135, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219]
+          },
+          "totals": {
+            "read": 426716,
+            "write": 333712,
+            "revert": 1748973
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2288,
+            "0.mutable": 2288,
+            "1.static": 100000,
+            "1.mutable": 22314,
+            "2.static": 100000,
+            "2.mutable": 5209,
+            "3.static": 100000,
+            "3.mutable": 5209,
+            "4.static": 87,
+            "4.mutable": 87,
+            "5.static": 2288,
+            "5.mutable": 2288
+          }
+        },
+        {
+          "settings": ["mapping/solc/viaIR/10000", "mapping/solc/viaIR/1000000"],
+          "admission": {},
+          "creation_bytes": 266,
+          "runtime_bytes": 241,
+          "deploy": 105567,
+          "creation_sha256": "4cd7c659483cefe4c5680741039406eb6feb0e554ab6769718a38e68776f4e57",
+          "runtime_sha256": "75e1a3ee4513ba0a83f111c1435aca4ae0bc865dff44c481543fe7efd9de2128",
+          "deploy_with_value": 57304,
+          "calls": {
+            "read": [23556, 23796, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23796, 23796, 23784, 23796, 23796, 23784, 23796, 23796, 23828],
+            "write": [43971, 43599, 43599, 26499, 26871, 43971, 26499, 26499, 26499, 26515],
+            "revert": [26859, 26487, 21348, 21348, 21348, 21630, 21762, 21249, 21554, 21047, 21063, 21079, 21095, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21277, 21293, 21309, 21325, 21341, 21357, 21373, 21389, 21405, 21421, 21437, 21453, 21469, 21485, 21501, 21517, 21533, 21549, 21565, 21305, 21047, 21063, 21079, 21095, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256, 21260, 21264, 21268, 21272, 21276, 21280, 21284, 21288, 21292, 21296, 21300, 21304, 21308, 21312, 21316]
+          },
+          "totals": {
+            "read": 428084,
+            "write": 334522,
+            "revert": 1756666
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2364,
+            "0.mutable": 2364,
+            "1.static": 100000,
+            "1.mutable": 22395,
+            "2.static": 100000,
+            "2.mutable": 5283,
+            "3.static": 100000,
+            "3.mutable": 5283,
+            "4.static": 156,
+            "4.mutable": 156,
+            "5.static": 2364,
+            "5.mutable": 2364
+          }
+        },
+        {
+          "settings": ["mapping/solc/legacy/10000", "mapping/solc/legacy/1000000"],
+          "admission": {},
+          "creation_bytes": 391,
+          "runtime_bytes": 363,
+          "deploy": 131475,
+          "creation_sha256": "f13b378008653c5b5f143a12de9e82c1be4c5b1e6cc8ed5feec4029a2ffcf365",
+          "runtime_sha256": "2c62123d46fde07f2807f95a604c348f342bdfe376948dbf3d7d3872f4841367",
+          "deploy_with_value": 58797,
+          "calls": {
+            "read": [23658, 23898, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23898, 23898, 23886, 23898, 23898, 23886, 23898, 23898, 23930],
+            "write": [44211, 43839, 43839, 26739, 27111, 44211, 26739, 26739, 26739, 26755],
+            "revert": [27050, 26678, 21407, 21407, 21407, 21658, 21790, 21267, 21475, 21068, 21084, 21100, 21116, 21243, 21247, 21251, 21255, 21259, 21263, 21267, 21271, 21275, 21279, 21283, 21287, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21531, 21547, 21563, 21579, 21595, 21247, 21068, 21084, 21100, 21116, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265, 21269, 21273, 21277, 21281, 21285, 21289, 21293, 21297, 21301, 21305, 21309, 21313, 21317, 21321, 21325, 21329, 21333, 21337, 21341, 21345]
+          },
+          "totals": {
+            "read": 429920,
+            "write": 336922,
+            "revert": 1759218
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2466,
+            "0.mutable": 2466,
+            "1.static": 100000,
+            "1.mutable": 22635,
+            "2.static": 100000,
+            "2.mutable": 5474,
+            "3.static": 100000,
+            "3.mutable": 5474,
+            "4.static": 215,
+            "4.mutable": 215,
+            "5.static": 2466,
+            "5.mutable": 2466
+          }
+        },
+        {
+          "settings": ["mapping/lithe/prague"],
+          "admission": {},
+          "creation_bytes": 170,
+          "runtime_bytes": 148,
+          "deploy": 85434,
+          "creation_sha256": "1079a0f8c51e0c3fca8aafad24120df8ae128c9864e406737e6225dee40b2132",
+          "runtime_sha256": "524f9e095742e94f3673d1848d89f0fa4639a699a3ac6e85f407310a80219256",
+          "deploy_with_value": 55740,
+          "calls": {
+            "read": [23481, 23721, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23721, 23721, 23709, 23721, 23721, 23709, 23721, 23721, 23753],
+            "write": [43917, 43545, 43545, 26445, 26817, 43917, 26445, 26445, 26445, 26461],
+            "revert": [26813, 26441, 21290, 21290, 21290, 21556, 21688, 21219, 21463, 21075, 21091, 21107, 21123, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21240, 21256, 21272, 21288, 21304, 21320, 21336, 21352, 21368, 21384, 21400, 21416, 21432, 21448, 21464, 21480, 21496, 21512, 21528, 21235, 21075, 21091, 21107, 21123, 21139, 21143, 21147, 21151, 21155, 21159, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21215, 21219, 21223, 21227, 21231, 21235, 21239, 21243, 21247, 21251, 21255, 21259, 21263]
+          },
+          "totals": {
+            "read": 426734,
+            "write": 333982,
+            "revert": 1753405
+          },
+          "forwarded_frame_gas": {
+            "0.static": 2289,
+            "0.mutable": 2289,
+            "1.static": 100000,
+            "1.mutable": 22341,
+            "2.static": 100000,
+            "2.mutable": 5237,
+            "3.static": 100000,
+            "3.mutable": 5237,
+            "4.static": 98,
+            "4.mutable": 98,
+            "5.static": 2289,
+            "5.mutable": 2289
+          }
+        }
+      ]
+    }
+  }
+}
