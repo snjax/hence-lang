@@ -52,16 +52,17 @@ theorem Handles.rollback_empty (ok : Handles init f Q j obs prog (some a))
   · exact ⟨pending,.inr h⟩
   · exact False.elim (silent m reachable)
 
-/-- On success the log stream is exactly the one left by the last
-    mutable call (or the input stream if there was none). The owner's
+/-- The entire stream left by the last mutable call (or the original
+    stream) is followed by exactly the local events, in DSL order. The owner's
     persistent projection implements the DSL and its guard is free. -/
 theorem Handles.result (ok : Handles init f Q j obs prog (some a))
     (success : a.exit.success = true)
     (free : j.ledger.state.transient f.owner 0 = 0) :
-    ∃ anchor res t, a.exit = .returned [] ∧ a.pending.depth = j.depth ∧
+    ∃ (anchor : State) (res : Result σ) (t : Storage.State), a.exit = .returned [] ∧ a.pending.depth = j.depth ∧
       a.pending.ledger = (patch anchor f.owner t).ledger ∧
       a.pending.ledger.state.transient f.owner 0 = 0 ∧
-      a.pending.ledger.state.logs = anchor.ledger.state.logs ∧ Q res t [] := by
+      a.pending.ledger.state.logs = anchor.ledger.state.logs ++
+        res.logs.map (Eventful.encodeLog f.owner.val) ∧ Q res t [] := by
   generalize h : some a = out at ok
   induction ok with
   | exhausted | denied | explained => cases h; contradiction
