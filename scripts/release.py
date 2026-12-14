@@ -118,8 +118,33 @@ def export_engines(source, target, evidence):
             file = kind + ".hex"
             code = bytes.fromhex(data[file].decode().strip().removeprefix("0x"))
             info[kind] = {"bytes": len(code), "sha256": sha(code), "file": label + "/" + file}
+        if engine == "auto":
+            params = [e["inputs"] for e in json.loads(data["abi.json"]) if e["type"] == "constructor"]
+            if params:
+                kinds = [arg["type"] for arg in params[0]]
+                if len(params) != 1 or any(t not in ("address", "uint256") for t in kinds):
+                    raise ValueError(f"unexpected constructor for {label}")
+                info["creation"]["append"] = {"encoding": "ABI", "types": kinds, "bytes": 32*len(kinds)}
         images[label] = info
     return images
+
+
+def export_engine_upgrades(source, target, evidence):
+    import runpy
+    suite = runpy.run_path(str(source / "scripts/engine_suite.py"))
+    migrations = {}
+    for label, (first, second) in suite.get("MIGRATIONS", {}).items():
+        pair = {name: sha((target / name / "manifest.json").read_bytes()) for name in (first, second)}
+        data = export_checked(source, target, evidence, label, {"Upgrade.lean", "pair.json"})
+        if data["pair.json"] != (json.dumps(pair, sort_keys=True) + "\n").encode():
+            raise ValueError(f"{label} does not bind the exported packages")
+        migrations[label] = {
+            "before": first, "after": second, "proof": label + "/Upgrade.lean",
+            "inputs": label + "/pair.json", "theorem": "FormalEVM.AutoUpgrade.verified",
+            "history": "FormalEVM.IR.Auto.Compatible.migrateVersion",
+            "scope": "Storage compatibility at call boundaries. No authorization or proxy mechanism.",
+        }
+    return migrations
 
 
 def export_allowance(source, target, evidence):
@@ -378,14 +403,18 @@ def export(source, target, revision, evidence, *, linked=False):
         for label in ("InventorySingle", "InventoryPair", "InventoryWarehouse"):
             example = "Warehouse" if label == "InventoryWarehouse" else "Inventory"
             images[label] = export_inventory(source, target, evidence, label, example)
+    migrations = {}
     if (source / "scripts/engine_suite.py").is_file():
         images.update(export_engines(source, target, evidence))
+        migrations.update(export_engine_upgrades(source, target, evidence))
     if (source / "scripts/allowance.py").is_file():
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():
-        additions["migrations"] = {"SumUpgrade": export_upgrade(source, target, evidence)}
+        migrations["SumUpgrade"] = export_upgrade(source, target, evidence)
     if (source / "scripts/account_proxy.py").is_file():
-        additions["migrations"]["SumProxy"] = export_proxy(source, target, evidence)
+        migrations["SumProxy"] = export_proxy(source, target, evidence)
+    if migrations:
+        additions["migrations"] = migrations
     dump(target / "manifest.json", {
         **additions,
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
