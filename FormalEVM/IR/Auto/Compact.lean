@@ -252,7 +252,6 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   valid : d.valid = true
   methods : d.methods = rows.map method
   names : ∀ k, d.method (method k).name = some (method k)
-  uints : ∀ k ty, ty ∈ (method k).inputs → ty = .uint
 
 private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : r.pay = false → i.value = 0) :
     ∃ g ≤ 26, Path c i {} g ⟨if r.pay then 5 else if r.mask then 8 else 9,[sig i],[]⟩ := by
@@ -269,7 +268,7 @@ private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : 
     exact ⟨21,by decide,p⟩
 
 private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (no : r.pay = false)
-    (paid : i.value ≠ 0) (e : Storage.Env) (s : Storage.State) : Finished c i e s 300 true [] s := by
+    (paid : i.value ≠ 0) (e : Storage.Env) (s : Storage.State) : Finished c i e s 500 true [] s := by
   have h := r.header
   have ok := r.checked
   simp only [no,Bool.false_eq_true,↓reduceIte] at h ok
@@ -287,7 +286,9 @@ private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (no :
 
 theorem Compact.runtime {α d c l} (r : Compact α d c)
     (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
-      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay)) :
+      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay))
+    (types : ∀ k, if r.consume k then RejectsDirty c (r.method k) (r.entry k).pc false
+      else RejectsDirty c (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay) true) :
     Runtime d l c := by
   intro i e s env good
   by_cases free : r.pay = false → i.value = 0
@@ -322,8 +323,17 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
         rw [r.unique k j (eq.symm.trans (h.1.trans (r.selectors j)))]
       by_cases ok : allowed (size (r.method k)) i
       · simp only [ok,↓reduceIte] at q
+        by_cases typed : (r.method k).toSignature.accepts (StaticABI.args (r.method k) i) = true
+        case neg =>
+          refine .inl ⟨?_,?_⟩
+          · intro m mem h
+            cases only m mem h
+            exact typed h.2.2
+          · have handle := types k
+            split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>
+              exact handle i e s typed q
         have dec : Decodes (r.method k) i :=
-          ⟨eq.trans (r.selectors k).symm,ok,uintOnly _ (r.uints k) i⟩
+          ⟨eq.trans (r.selectors k).symm,ok,typed⟩
         have run : ∃ t result, Refines d l c (r.method k) i e s t result := by
           have handle := handlers k
           split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>

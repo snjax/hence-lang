@@ -7,6 +7,8 @@ private def component : Tokens → Except String ((Ty × Bool) × Tokens)
   | "address" :: ts => .ok ((.address,false),ts)
   | "indexed" :: "Nat" :: ts => .ok ((.uint,true),ts)
   | "Nat" :: ts => .ok ((.uint,false),ts)
+  | "indexed" :: "bool" :: ts => .ok ((.bool,true),ts)
+  | "bool" :: ts => .ok ((.bool,false),ts)
   | _ => .error "expected event argument type"
 
 def events : Nat → Tokens → Except String (List Event × Tokens)
