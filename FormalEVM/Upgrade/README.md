@@ -71,7 +71,11 @@ implementation image and a bound on return data. The [gas transformer](Proxy/Acc
 lifts the implementation's own threshold to the complete delegated call.
 The reporting profile proves those obligations without re-proving proxy opcodes.
 Both verified implementations require an empty revert or a result of at most
-32 bytes for this forwarding sequence.
+32 bytes for this forwarding sequence. [gasParity](Third/Parity.lean) proves
+that on either original spending or view selector, replacing `quota2`
+with `quota3` gives the identical implementation receipt, including gas,
+for the same input and initial storage. The extra 86 runtime bytes are
+paid at deployment. The comparison excludes other selectors.
 
 ## Proof boundaries
 

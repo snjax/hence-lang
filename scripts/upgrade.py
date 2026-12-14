@@ -37,6 +37,7 @@ ROOTS = [
     "Upgrade.Third.Ready.applied", "Upgrade.Third.Ready.rollback", "Upgrade.Third.Ready.unchanged",
     "Upgrade.Third.ReportRep.agree", "Upgrade.Third.Ready.migrated", "Upgrade.Third.Ready.progress",
     "Upgrade.Third.After.held", "Upgrade.Third.After.rights", "Upgrade.Third.After.reports",
+    "Upgrade.Third.gasParity",
 ]
 
 
