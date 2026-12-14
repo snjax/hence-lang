@@ -1,0 +1,12 @@
+import "std/uint";
+
+storage is record { total : uint; }
+deploy() is {}
+
+external view function read() : uint is storage.total
+
+external function update(const y : uint) : uint is {
+  const x : uint := storage.total;
+  const n : uint := Uint.wrappingAdd(x & y, (x ^ y) >> 1);
+  storage.total := n;
+} with n

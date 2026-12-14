@@ -1,0 +1,25 @@
+contract	case	minimum_frame_gas	frame_charge	refund	one_less
+Sample	cold.read	2161	2161	0	out of gas
+Sample	cold.noop	4507	2319	0	out of gas: not enough gas for reentrancy sentry
+Sample	cold.create	22219	22219	0	out of gas
+Sample	cold.replace	5119	5119	0	out of gas
+Sample	cold.reduce	5119	5119	4800	out of gas
+Sample	cold.maximum	5119	5119	0	out of gas
+Sample	warm.read	161	161	0	out of gas
+Sample	warm.noop	2507	319	0	out of gas: not enough gas for reentrancy sentry
+Sample	warm.create	20219	20219	0	out of gas
+Sample	warm.replace	3119	3119	0	out of gas
+Sample	warm.reduce	3119	3119	4800	out of gas
+Sample	warm.maximum	3119	3119	0	out of gas
+CheckedSum	cold.read	2161	2161	0	out of gas
+CheckedSum	cold.noop	4511	2323	0	out of gas: not enough gas for reentrancy sentry
+CheckedSum	cold.create	22223	22223	0	out of gas
+CheckedSum	cold.replace	5123	5123	0	out of gas
+CheckedSum	cold.reduce	4511	2323	0	out of gas: not enough gas for reentrancy sentry
+CheckedSum	cold.maximum	4511	2323	0	out of gas: not enough gas for reentrancy sentry
+CheckedSum	warm.read	161	161	0	out of gas
+CheckedSum	warm.noop	2511	323	0	out of gas: not enough gas for reentrancy sentry
+CheckedSum	warm.create	20223	20223	0	out of gas
+CheckedSum	warm.replace	3123	3123	0	out of gas
+CheckedSum	warm.reduce	2511	323	0	out of gas: not enough gas for reentrancy sentry
+CheckedSum	warm.maximum	2511	323	0	out of gas: not enough gas for reentrancy sentry

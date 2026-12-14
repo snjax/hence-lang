@@ -1,0 +1,15 @@
+contract	metric	n	wins	ties	candidate	solc	solar	lithe
+Sample	creation_bytes	1	1	0	87	140	88	97
+Sample	runtime_bytes	1	1	0	70	116	71	75
+Sample	deploy	1	1	0	68447	78531	68663	69662
+Sample	deploy_with_value	1	1	0	54418	55292	54434	54580
+Sample	read	3	3	0	69691	69931	69700	69766
+Sample	write	16	16	0	441584	442992	441952	441648
+Sample	revert	39	33	0	826405	828824	827059	826377
+CheckedSum	creation_bytes	1	1	0	86	139	87	100
+CheckedSum	runtime_bytes	1	1	0	69	115	70	78
+CheckedSum	deploy	1	1	0	68231	78315	68447	70298
+CheckedSum	deploy_with_value	1	1	0	54402	55276	54418	54616
+CheckedSum	read	3	3	0	69691	69931	69700	69766
+CheckedSum	write	10	10	0	286626	287506	286856	286636
+CheckedSum	revert	45	39	0	968749	971618	969541	968733
