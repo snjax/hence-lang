@@ -96,14 +96,16 @@ private theorem difference {x y n : Nat} (fitY : y < modulus)
   · rw [Nat.mod_eq_of_lt (by omega)]
     omega
 
-private theorem output (x y n : Nat) (fitY : y < modulus) (pos : 0 < n) :
+private theorem output (x y n : Nat) (fitY : y < modulus) (pos : 0 < n ∨ 0 < x) :
     let q := evaluate .output x y n
     price .output x y n = if q.bad = 0 then .success (result .output q.a q.b) else .failure .empty := by
   have eq : x*(1000*n%modulus)%modulus = x*n*1000%modulus := by
     rw [Nat.mul_mod_mod,Nat.mul_comm 1000,Nat.mul_assoc]
   have reverse : (x*n*1000%modulus)/x/1000 = n ↔ 0 < x ∧ x*n*1000 < modulus := by
-    rw [Nat.div_div_eq_div_mul,Nat.mul_comm x n,Nat.mul_assoc,reverseProduct pos]
-    simp
+    by_cases hn : 0 < n
+    · rw [Nat.div_div_eq_div_mul,Nat.mul_comm x n,Nat.mul_assoc,reverseProduct hn]
+      simp
+    · simp [Nat.eq_zero_of_not_pos hn,pos.resolve_left hn]
   simp only [evaluate,price,result,eq,Nat.or_eq_zero_iff,Proof.xor_zero,reverse]
   simp only [eq_comm (a := 997), reverseProduct (by decide : 0 < 997)]
   by_cases fit : 0 < x ∧ x*n*1000 < modulus
@@ -124,11 +126,19 @@ private theorem output (x y n : Nat) (fitY : y < modulus) (pos : 0 < n) :
     · rw [ite_eq_right (fun p => tail ⟨p.2.1,p.2.2.2⟩),ite_eq_right (fun p => tail p.1)]
   · rw [ite_eq_right (fun p => fit ⟨p.1,p.2.2.1⟩),ite_eq_right (fun p => fit p.2)]
 
-theorem correct (e : Exact) (x y n : Nat) (fitY : y < modulus) (pos : 0 < n) :
+/-- An ABI peer may quote zero for an exact-output trade. The division
+    check on the numerator then needs a positive input reserve. -/
+theorem correctPeer (e : Exact) (x y n : Nat) (fitY : y < modulus)
+    (pos : 0 < n ∨ e = .output ∧ 0 < x) :
     let q := evaluate e x y n
     price e x y n = if q.bad = 0 then .success (result e q.a q.b) else .failure .empty := by
   cases e with
-  | input => exact input x y n pos
-  | output => exact output x y n fitY pos
+  | input => exact input x y n (by simpa using pos)
+  | output => exact output x y n fitY (by simpa using pos)
+
+theorem correct (e : Exact) (x y n : Nat) (fitY : y < modulus) (pos : 0 < n) :
+    let q := evaluate e x y n
+    price e x y n = if q.bad = 0 then .success (result e q.a q.b) else .failure .empty := by
+  exact correctPeer e x y n fitY (.inl pos)
 
 end FormalEVM.Exchange.Price
