@@ -1,10 +1,12 @@
 """Fast template checks and an optional kernel test against a built FixedToken package."""
 import argparse
+import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import subprocess
+from tempfile import TemporaryDirectory
 
 import fixed
+import verify_fixed
 
 SAMPLE = (fixed.ROOT / "examples/tokens/StableB.fem").read_text()
 
@@ -62,8 +64,9 @@ def negative(folder):
                 source = SAMPLE.replace("10^24", "10^23")
             if case == "decimals":
                 source = SAMPLE.replace("= 6", "= 7")
-            text = ("import FixedStableB.Bridge\nimport FormalEVM.DSL.Json\n" +
-                    fixed.delivery(temp, source, "StableB"))
+            text = ("import FixedStableB.Bridge\n" + verify_fixed.expected(source, "StableB")
+                    + verify_fixed.binding("StableB", fixed.hexcode(temp, "creation"),
+                                           fixed.hexcode(temp, "runtime")))
             path = temp / "Binding.lean"
             path.write_text(text)
             proc = subprocess.run(["lake", "env", "lean", "--trust=0", str(path)],
@@ -73,7 +76,15 @@ def negative(folder):
             else:
                 assert (proc.returncode != 0 and "type mismatch" in proc.stdout.lower()
                         and "StableB.conforms" in proc.stdout), proc.stdout + proc.stderr
-    print("Verified binding and rejected mutated creation, runtime, supply and decimals")
+        abi = json.loads((folder / "abi.json").read_text())
+        event = next(i for i in abi if i["type"] == "event")
+        event["inputs"][0]["indexed"] = 1
+        (temp / "abi.json").write_text(json.dumps(abi))
+        proc = subprocess.run(["python3", fixed.ROOT / "scripts/verify_fixed.py",
+                               fixed.ROOT / "examples/tokens/StableB.fem", temp],
+                              text=True, capture_output=True)
+        assert proc.returncode != 0 and "ABI differs" in proc.stderr, proc.stdout + proc.stderr
+    print("Verified binding and rejected mutated creation, runtime, supply, decimals and ABI")
 
 
 if __name__ == "__main__":
