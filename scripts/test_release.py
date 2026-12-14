@@ -207,6 +207,16 @@ class Bundle(unittest.TestCase):
                 release.export_library(self.root, self.root / "artifacts", evidence)
             self.write(key,text)
 
+        relative = ["Replayed PoolMath --relative. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n, text in files.items():
+            self.write(".work/RelativeMath/" + n, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, wrong in (("PoolMath", relative), ("RelativeMath", evidence)):
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, f"Unexpected {label} proof"):
+                    release.export_library(self.root, Path(tmp), wrong, label)
+            image = release.export_library(self.root, Path(tmp), relative, "RelativeMath")
+            self.assertEqual(image["runtime"]["file"], "RelativeMath/runtime.hex")
+
     def test_proxy_export(self):
         names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade", "Placement", "Plan")
         files = {n + ".lean": f"-- {n}\n" for n in names}

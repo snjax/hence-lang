@@ -50,7 +50,7 @@ def export_trace(source, target, evidence):
             **{key: "LiquidityTrace/" + name for key, name in files.items()}}
 
 
-def export_checked(source, target, evidence, label, files):
+def export_checked(source, target, evidence, label, files, *, proof_name=None):
     src = source / ".work" / label
     if src.is_symlink() or {p.name for p in src.iterdir()} != files:
         raise ValueError(f"Incomplete {label} proof")
@@ -58,7 +58,7 @@ def export_checked(source, target, evidence, label, files):
         raise ValueError(f"Invalid {label} file")
     data = {name: (src / name).read_bytes() for name in files}
     digests = {name: sha(raw) for name, raw in data.items()}
-    if f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True) not in evidence:
+    if f"Replayed {proof_name or label}. SHA256 " + json.dumps(digests, sort_keys=True) not in evidence:
         raise ValueError(f"Unexpected {label} proof")
     dest = target / label
     dest.mkdir()
@@ -133,7 +133,8 @@ def export_library(source, target, evidence, label="PoolMath"):
     methods = ("average", "difference", "total", "ratio")
     files = {"abi.json", "meter.json", "Certificate.lean", "creation.hex", "runtime.hex",
              *(f"inline-{key}.hex" for key in methods)}
-    data = export_checked(source, target, evidence, label, files)
+    proof = {"PoolMath": "PoolMath", "RelativeMath": "PoolMath --relative"}[label]
+    data = export_checked(source, target, evidence, label, files, proof_name=proof)
 
     def image(path):
         raw = bytes.fromhex(data[path].decode())

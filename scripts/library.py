@@ -310,7 +310,7 @@ def checked(source, folder, *, compact=True, fast=True, branch=False, relative=F
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
           f"{len(bytes.fromhex(files['runtime.hex']))} B, deployment {meter['deployment']}")
     digests = {key:hashlib.sha256(value.encode()).hexdigest() for key,value in files.items()}
-    label = binary_source.name(source)
+    label = binary_source.name(source) + (" --relative" if relative else "")
     print(f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True))
     return files
 
