@@ -122,6 +122,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.Fixed.Proxy.Step.changes", "Token.Fixed.Proxy.Ready.audit",
     "Token.Fixed.Proxy.launchAll", "Token.Fixed.Proxy.launchExact",
     "Token.Fixed.Proxy.Checked.lifetime",
+    "Token.Fixed.Proxy.Lifetime.checked", "Token.Fixed.Proxy.Lifetime.collision",
     "Token.Fixed.Migration.states", "Token.Fixed.Migration.common", "Token.Fixed.Stored.activate",
     "Token.Fixed.Stored.dispatch", "Token.Fixed.Response.persist",
     "Vault.Asset.outside", "Token.External.Ready.direct",

@@ -13,7 +13,8 @@ from verify_fixed import ALLOWED, ROOT, run, unique
 
 SITES = ("first", "second", "proxy")
 IMAGES = tuple(f"{s}.{k}.hex" for s in SITES for k in ("creation", "runtime"))
-ROOTS = {"FormalEVM.ProxyDelivery.delivered", "FormalEVM.Token.Fixed.Proxy.Step.activation",
+ROOTS = {"FormalEVM.Token.Fixed.Proxy.Lifetime.checked", "FormalEVM.Token.Fixed.Proxy.Lifetime.collision",
+         "FormalEVM.ProxyDelivery.delivered", "FormalEVM.Token.Fixed.Proxy.Step.activation",
          "FormalEVM.Token.Fixed.Proxy.Step.changes", "FormalEVM.Token.Fixed.Proxy.separate"}
 
 
@@ -67,7 +68,7 @@ def expected(package, sources, sender, nonce, admin):
     if any(type(g) is not int or not 0 < g < 2**64 for g in gas):
         raise ValueError("Wrong deployment fee")
     ai, ar, bi, br, pi, pr = [literal(package, k) for k in IMAGES]
-    return f"""import FormalEVM.Token.ProxyCertificate
+    return f"""import FormalEVM.Token.ProxyScope
 import FormalEVM.DSL.Json
 
 namespace FormalEVM.ProxyDelivery

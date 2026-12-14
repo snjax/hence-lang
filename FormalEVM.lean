@@ -244,7 +244,7 @@ import FormalEVM.Token.Scope
 import FormalEVM.Token.Reserved
 import FormalEVM.Token.Migration
 import FormalEVM.Token.Boot
-import FormalEVM.Token.ProxyCertificate
+import FormalEVM.Token.ProxyScope
 import FormalEVM.DSL.TokenSource.Migration
 import FormalEVM.World.ExecutionStorage
 import FormalEVM.V1.Certified
