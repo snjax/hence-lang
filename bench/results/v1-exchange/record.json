@@ -1,0 +1,191 @@
+{
+  "anvil": "1.4.4+05794498",
+  "hardfork": "Cancun",
+  "images": {
+    "exchange": {
+      "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "creation": {
+        "bytes": 1058,
+        "sha256": "e7b660702b731e37cff0f728704bfa7951833bea44f2c7acf8c3bbdc662bf009"
+      },
+      "deployGas": 277827,
+      "runtime": {
+        "bytes": 1039,
+        "sha256": "d6215d44002d0c60d508e5bdb885fa0bef0bf9b3a115f22ad770739a1c773ae4"
+      }
+    },
+    "token": {
+      "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "creation": {
+        "bytes": 806,
+        "sha256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf"
+      },
+      "deployGas": 231713,
+      "runtime": {
+        "bytes": 709,
+        "sha256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+      }
+    },
+    "v1": {
+      "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "creation": {
+        "bytes": 12468,
+        "sha256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f"
+      },
+      "deployGas": 2734471,
+      "runtime": {
+        "bytes": 12440,
+        "sha256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+      }
+    }
+  },
+  "ledger": {
+    "allowances": [
+      [
+        "alice",
+        "bob",
+        7
+      ]
+    ],
+    "balances": {
+      "alice": 999999999999999999999981,
+      "bob": 19
+    }
+  },
+  "probes": {
+    "exchange": {
+      "allowance.dirty": [
+        false,
+        "0x"
+      ],
+      "allowance.short": [
+        false,
+        "0x"
+      ],
+      "approve.dirty": [
+        false,
+        "0x"
+      ],
+      "approve.short": [
+        false,
+        "0x"
+      ],
+      "balanceOf.dirty": [
+        false,
+        "0x"
+      ],
+      "balanceOf.short": [
+        false,
+        "0x"
+      ],
+      "setup.dirty": [
+        false,
+        "0x"
+      ],
+      "setup.short": [
+        false,
+        "0x"
+      ],
+      "transfer.dirty": [
+        false,
+        "0x"
+      ],
+      "transfer.short": [
+        false,
+        "0x"
+      ],
+      "transferFrom.dirty": [
+        false,
+        "0x"
+      ],
+      "transferFrom.short": [
+        false,
+        "0x"
+      ]
+    },
+    "v1": {
+      "allowance.dirty": [
+        false,
+        "0x"
+      ],
+      "allowance.short": [
+        true,
+        "0x0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "approve.dirty": [
+        false,
+        "0x"
+      ],
+      "approve.short": [
+        true,
+        "0x0000000000000000000000000000000000000000000000000000000000000001"
+      ],
+      "balanceOf.dirty": [
+        false,
+        "0x"
+      ],
+      "balanceOf.short": [
+        true,
+        "0x0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "setup.dirty": [
+        false,
+        "0x"
+      ],
+      "setup.short": [
+        false,
+        "0x"
+      ],
+      "transfer.dirty": [
+        false,
+        "0x"
+      ],
+      "transfer.short": [
+        true,
+        "0x0000000000000000000000000000000000000000000000000000000000000001"
+      ],
+      "transferFrom.dirty": [
+        false,
+        "0x"
+      ],
+      "transferFrom.short": [
+        true,
+        "0x0000000000000000000000000000000000000000000000000000000000000001"
+      ]
+    }
+  },
+  "selectors": {
+    "Approval": "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+    "Transfer": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+    "allowance": "0xdd62ed3e",
+    "approve": "0x095ea7b3",
+    "balanceOf": "0x70a08231",
+    "decimals": "0x313ce567",
+    "factoryAddress": "0x966dae0e",
+    "getEthToTokenInputPrice": "0xcd7724c3",
+    "getEthToTokenOutputPrice": "0x59e94862",
+    "getTokenToEthInputPrice": "0x95b68fe7",
+    "getTokenToEthOutputPrice": "0x2640f62c",
+    "name": "0x06fdde03",
+    "setup": "0x66d38203",
+    "symbol": "0x95d89b41",
+    "tokenAddress": "0x9d76ea58",
+    "totalSupply": "0x18160ddd",
+    "transfer": "0xa9059cbb",
+    "transferFrom": "0x23b872dd"
+  },
+  "upstream": {
+    "commit_url": "https://github.com/Uniswap/v1-contracts/tree/c10c08d81d6114f694baa8bd32f555a40f6264da",
+    "sha256": {
+      "exchange.txt": "2fe3e203b0dffba65212270ed0460962bde22799999ff42c1cc1bb6dccef07f5",
+      "uniswap_exchange.json": "e8b5a58f5b24d3ddb9888454e1fa05f8d0f38f421862248f979937677b68a9e9",
+      "uniswap_exchange.vy": "0ec61e17c9d46d178c97443ee5c18d04eb7a8cac84179ad664b14da52d333a8f"
+    }
+  },
+  "users": [
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+    "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+    "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+  ]
+}
