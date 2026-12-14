@@ -129,16 +129,31 @@ SETTINGS = """set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000"""
 
 
-def documents(source, package, *, solver=False):
+def prepared_hint(text):
+    fields = loads(text)
+    if not isinstance(fields, dict) or set(fields) != {"layout", "setup", "update"}:
+        raise ValueError("expected setup, layout, and update")
+    layout = fields["layout"]
+    if not isinstance(layout, list) or not all(type(i) is int and 0 <= i < 64 for i in layout):
+        raise ValueError("expected a layout of parameter indices")
+    return "⟨" + ", ".join([str(layout), hint(dumps(fields["setup"])), hint(dumps(fields["update"]))]) + "⟩"
+
+
+def documents(source, package, *, solver=False, prepared=False):
     module = "Solver" if solver else "Contract"
     profile = "Checked.Solver" if solver else "Checked"
+    parser, plan_type = profile, "List IR.Checked.Step"
+    if prepared:
+        solver = True
+        module, profile = "Prepared.Contract", "Checked.Prepared"
+        parser, plan_type = "Source.Prepared", "IR.Checked.Prepared.Plan"
     init, rt = [bytes.fromhex(package[f"{p}.hex"]) for p in ("creation", "runtime")]
     meter = loads(package["meter.json"])
     if (not isinstance(meter, dict) or set(meter) != set(fees(solver))
             or not all(type(n) is int and n >= 0 for n in meter.values())):
         raise ValueError("expected checked selector and prices")
     numbers = " ".join(str(meter[k]) for k in fees(solver))
-    plan = hint(package["plan.json"])
+    plan = (prepared_hint if prepared else hint)(package["plan.json"])
     cert = f"""import FormalEVM.IR.Checked.{module}
 
 namespace FormalEVM.Certificate
@@ -148,7 +163,7 @@ open EVM Proof
 def source : List Nat := {list(source)}
 def rt : Bytes := {list(rt)}
 def init : Bytes := {list(init)}
-def plan : List IR.Checked.Step := {plan}
+def plan : {plan_type} := {plan}
 
 {loader(len(rt))}
 
@@ -163,7 +178,7 @@ namespace FormalEVM.Request
 {SETTINGS}
 def raw : List Nat := {list(source)}
 def Delivery : Prop := IR.{profile}.Certified raw {list(init)} {list(rt)} {numbers} {plan}
-#eval match DSL.{profile}.parse raw with
+#eval match DSL.{parser}.parse raw with
   | .error e => throw (IO.userError e)
   | .ok s => IO.println ("ABI " ++ (DSL.abiJson s.abi).compress)
 end FormalEVM.Request
@@ -195,8 +210,8 @@ def propose(source, details, *, optimize=True, budget=12000):
             "meter.json": dumps(meter), "plan.json": dumps(block.steps)}
 
 
-def check(source, package, *, solver=False):
-    cert, expected, binding = documents(source, package, solver=solver)
+def check(source, package, *, solver=False, prepared=False):
+    cert, expected, binding = documents(source, package, solver=solver, prepared=prepared)
     if package.get("Certificate.lean", cert) != cert:
         raise ValueError("certificate differs from the reconstructed statement or proof")
     package = dict(package, **{"Certificate.lean": cert})
