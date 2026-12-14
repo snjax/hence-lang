@@ -51,14 +51,14 @@ set_option maxRecDepth 6000 in
 theorem execute_in (d : Direction)
     (user : sender < 2^160) (other : sender ≠ 256)
     (wire : dx < 2^256) (limit : minimum < 2^256) (positive : 0 < minimum)
-    (hx : 0 < s d.input) (hy : 0 < s d.output) (representable : s d.output < 2^256)
+    (hx : 0 < s d.input) (hy : 0 < s d.output)
+    (fit : exactIn (s d.input) (s d.output) dx < 2^256)
     (enough : minimum ≤ exactIn (s d.input) (s d.output) dx) :
     let dy := exactIn (s d.input) (s d.output) dx
     d.swapMethod.execute (request s sender dx minimum) replies =
       some (settledPlan d sender dx dy dy) := by
   have nonzero : 1000 * s d.input ≠ 0 := by omega
   have bound := input_bound hx hy dx
-  have fit := Nat.lt_trans bound representable
   have covered := Nat.not_lt_of_ge (Nat.le_of_lt bound)
   cases d <;>
     simp [Direction.input, Direction.output, exactIn] at hx enough nonzero fit covered
@@ -106,7 +106,8 @@ theorem settled_iff {d : Direction} {result : Nat} (pre : V1.invariant s)
 theorem swap_iff (d : Direction) {out : Outcome} (pre : V1.invariant s)
     (user : sender < 2^160) (other : sender ≠ 256)
     (wire : dx < 2^256) (limit : minimum < 2^256) (positive : 0 < minimum)
-    (hx : 0 < s d.input) (hy : 0 < s d.output) (representable : s d.output < 2^256)
+    (hx : 0 < s d.input) (hy : 0 < s d.output)
+    (fit : exactIn (s d.input) (s d.output) dx < 2^256)
     (enough : minimum ≤ exactIn (s d.input) (s d.output) dx) :
     let dy := exactIn (s d.input) (s d.output) dx
     V1.admits d.swap (request s sender dx minimum) replies out next ↔
@@ -115,7 +116,7 @@ theorem swap_iff (d : Direction) {out : Outcome} (pre : V1.invariant s)
   have bound := Nat.le_of_lt (input_bound hx hy dx)
   unfold Contract.admits
   rw [d.swap_lookup]
-  simp only [V1.checked,execute_in d user other wire limit positive hx hy representable enough,
+  simp only [V1.checked,execute_in d user other wire limit positive hx hy fit enough,
     Option.some.injEq]
   simp [settled_iff pre (input_fair hx _ dx) bound,request,addr,pre]
 
