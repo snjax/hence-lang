@@ -1,0 +1,43 @@
+{
+  "toolchain": "leanprover/lean4:v4.35.0",
+  "threads": 1,
+  "command": "python3 scripts/test_fixed_normalize.py --steps 5 10 20 40 80",
+  "scope": "Fresh lean --trust=0 process including imports, elaboration and kernel checking",
+  "measurements": [
+    {
+      "steps": 5,
+      "wall_s": 0.73,
+      "user_s": 0.34,
+      "sys_s": 0.14,
+      "peak_rss_kib": 487436
+    },
+    {
+      "steps": 10,
+      "wall_s": 0.95,
+      "user_s": 0.37,
+      "sys_s": 0.16,
+      "peak_rss_kib": 487720
+    },
+    {
+      "steps": 20,
+      "wall_s": 1.24,
+      "user_s": 0.51,
+      "sys_s": 0.14,
+      "peak_rss_kib": 489272
+    },
+    {
+      "steps": 40,
+      "wall_s": 1.33,
+      "user_s": 0.68,
+      "sys_s": 0.15,
+      "peak_rss_kib": 497312
+    },
+    {
+      "steps": 80,
+      "wall_s": 2.21,
+      "user_s": 1.0,
+      "sys_s": 0.18,
+      "peak_rss_kib": 506128
+    }
+  ]
+}
