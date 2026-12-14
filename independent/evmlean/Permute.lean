@@ -38,30 +38,4 @@ theorem projectPermute (s : Nat) :
     project (FormalEVM.EVM.Keccak.permute s) = (project s).permute := by
   exact walk (List.range 24) 1 s Ethereum.Crypto.Keccak256.roundConstants.toList (by decide +kernel)
 
-set_option exponentiation.threshold 1200
-
-private theorem high (s : Nat) (h : s < 2^1088) (j : Nat) (large : 17 ≤ j) :
-    cut s j = 0 := by
-  have bound : s < 2^(64*j) :=
-    Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by omega))
-  rw [cut,Nat.shiftRight_eq_div_pow,Nat.div_eq_of_lt bound,Nat.zero_mod]
-
-theorem projectAbsorb (s : Nat) (h : s < 2^1088) :
-    project (FormalEVM.EVM.Keccak.permute s) = Lanes.zero.absorb s := by
-  rw [projectPermute]
-  unfold Lanes.absorb
-  dsimp only [Lanes.zero]
-  congr 1
-  unfold project
-  rw [high s h 17 (by decide),
-    high s h 18 (by decide),
-    high s h 19 (by decide),
-    high s h 20 (by decide),
-    high s h 21 (by decide),
-    high s h 22 (by decide),
-    high s h 23 (by decide),
-    high s h 24 (by decide)]
-  simp only [show ∀ x, Nat.xor 0 x = x from Nat.zero_xor]
-  rfl
-
 end FormalEVM.Bridge.Keccak
