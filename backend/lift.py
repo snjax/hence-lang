@@ -5,6 +5,11 @@ Lean independently decodes the indicated regions and checks stack, jumps, gas
 and both outgoing edges of each conditional. All PC guesses are expendable.
 """
 
+if __package__:
+    from . import lift_emit
+else:
+    import lift_emit
+
 RETURN_WORD = bytes.fromhex("5f5260205ff3")
 REJECT = bytes.fromhex("5b5f5ffd")
 # operation, number of inputs, number of outputs
@@ -40,6 +45,15 @@ def trace(code, start, *, fuel=256, effects=False):
         if code.startswith(REJECT, pc):
             return ".revert"
         op = code[pc]
+        if effects and 0x80 <= op <= 0x9f:
+            out = list(stack)
+            hint = lift_emit.shuffle(out, op, pc)
+            return f"(.pre ({hint}) {walk(pc + 1, tuple(out), seen)})"
+        if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
+            hint, used = lift_emit.scan(code, pc, stack, visited=visited, fuel=left + 1,
+                                        release=RELEASE, ops=OPS, effects=EFFECTS)
+            left -= used - 1
+            return hint
         if 0x60 <= op <= 0x7f:
             width = op - 0x5f
             nxt = pc + 1 + width
@@ -94,7 +108,7 @@ end {namespace}
 """
 
 
-def effects_module(namespace, code, starts):
+def effects_module(namespace, code, starts, *, name="writes"):
     paths = ",\n   ".join(trace(code, pc, effects=True) for pc in starts)
     return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
 import FormalEVM.IR.Auto.Flow
@@ -102,7 +116,7 @@ import FormalEVM.IR.Auto.Flow
 namespace {namespace}
 open IR.Auto.FrameProof
 
-def writes : List Flow :=
+def {name} : List Flow :=
   [{paths}]
 
 end {namespace}
