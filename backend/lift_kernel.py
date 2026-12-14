@@ -4,8 +4,10 @@ from dataclasses import dataclass
 
 if __package__:
     from . import lift
+    from .generate import jumpdests
 else:
     import lift
+    from generate import jumpdests
 
 
 def _name(ident):
@@ -70,3 +72,48 @@ def module(namespace, code, kernels, *, imports, queries, actions):
                                   for pc in starts)
             parts.extend((f"def {_name(name)} : List {ty} :=", f"  [{paths}]", ""))
     return "\n".join([*parts, f"end {namespace}", ""])
+
+def _branches(code, pc, targets, *blocks):
+    """Match constant JUMPI targets between *blocks*, avoiding PUSH data."""
+    found = []
+    for index, block in enumerate(blocks):
+        if not code.startswith(block, pc):
+            return None
+        pc += len(block)
+        if index + 1 == len(blocks):
+            return found
+        if pc >= len(code) or code[pc] not in (0x60, 0x61):
+            return None
+        end = pc + 1 + (code[pc] - 0x5f)
+        if end >= len(code) or code[end] != 0x57:
+            return None
+        dest = int.from_bytes(code[pc+1:end], "big")
+        if dest not in targets:
+            return None
+        found.append(dest)
+        pc = end + 1
+
+
+def amplification(code):
+    """Find one ramp entry, direction branches and revert target without a symbol table.
+
+    This is only discovery. The caller must bind checkRamp to the real final
+    bytes before runRamp can be used by any invocation.
+    """
+    targets = set(jumpdests(code))
+    found = []
+    for pc in targets:
+        entry = _branches(code, pc, targets, bytes.fromhex("5b848411"), bytes.fromhex("9093505050509056"))
+        if entry is None:
+            continue
+        (live,) = entry
+        branch = _branches(code, live, targets, bytes.fromhex("5b93829080919003809110"),
+                           bytes.fromhex("9190920391808410"), bytes.fromhex("8303"))
+        if branch is None:
+            continue
+        reject, up = branch
+        if code.startswith(lift.REJECT, reject) and code.startswith(bytes.fromhex("5b839003"), up):
+            found.append((pc, live, up, reject))
+    if len(found) != 1:
+        raise ValueError(f"expected one amplification kernel, found {len(found)}")
+    return found[0]

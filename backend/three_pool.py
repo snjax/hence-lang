@@ -388,9 +388,10 @@ def artifacts():
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     code = code[:first] + regions.image(runtime_code, anchor) + code[last:]
     ns = "FormalEVM.ThreePool"
+    ramp, live, up, reject = lift_kernel.amplification(runtime_code)
     solvers = three_math.binding(ns,labels,window=True).replace(f"import {ns}.Math",f"import {ns}.Math.Ramp\nimport {ns}.Math")
     solvers = solvers.replace(f"end {ns}",f"""theorem checkTime :
-    checkRamp code {labels['ramp']} {labels['ramp.live']} {labels['ramp.up']} reject = true := by
+    checkRamp code {ramp} {live} {up} reject = true := by
   verify_regions destinations from regionStart using
     checkRamp, Ramp.liveCheck, IR.Checked.label, IR.Checked.fork, IR.Checked.finish
 
@@ -420,7 +421,7 @@ end FormalEVM.ThreePool
     scheduled = ("commit_new_fee", "commit_transfer_ownership")
     proposals = lift.guarded_module(ns, runtime_code, [labels[n+".body"] for n in scheduled],
                                     name="proposals")
-    amp = lift_kernel.Kernel("amplifier", labels["ramp"], labels["reject"], 5, 25,
+    amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
     calls = lift_kernel.module(ns, runtime_code, [amp], imports=[f"{ns}.Solvers"],
                                queries={"ampReads": [labels["A.body"]]},
