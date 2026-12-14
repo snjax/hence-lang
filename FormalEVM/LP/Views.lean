@@ -7,7 +7,7 @@ open Token (Method arg)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 650000
 
-variable {origin : Frame} {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
+variable {origin : Frame} {c : Bytes} (r : Shared c) {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
   {x cap : Nat}
 
 theorem reply {m : Bytes} (p : ReachedFrom origin c i e st cap ⟨r.reply,[x],m⟩ t)
@@ -34,7 +34,7 @@ theorem name (ok : Decodes .name i) (v : DSL.LP.Valid s) (rep : Represents live 
   have eq : (if 176 < 256 then ((read 10 (code.drop 73)) <<< 176) % modulus else 0) =
       DSL.LP.nameWord := by decide +kernel
   rw [eq] at q
-  exact reply fragment ((beginCall ok e st).fixed q) (.inl rfl) (by decide)
+  exact reply fragment.toShared ((beginCall ok e st).fixed q) (.inl rfl) (by decide)
 
 theorem symbol (ok : Decodes .symbol i) (v : DSL.LP.Valid s) (rep : Represents live st s) :
     Realizes live e i .symbol st s (readResult s .symbol) := by
@@ -43,12 +43,12 @@ theorem symbol (ok : Decodes .symbol i) (v : DSL.LP.Valid s) (rep : Represents l
   have eq : (if 208 < 256 then ((read 6 (code.drop 103)) <<< 208) % modulus else 0) =
       DSL.LP.symbolWord := by decide +kernel
   rw [eq] at q
-  exact reply fragment ((beginCall ok e st).fixed q) (.inl rfl) (by decide)
+  exact reply fragment.toShared ((beginCall ok e st).fixed q) (.inl rfl) (by decide)
 
 theorem decimals (ok : Decodes .decimals i) (v : DSL.LP.Valid s) (rep : Represents live st s) :
     Realizes live e i .decimals st s (readResult s .decimals) := by
   refine .success ((DSL.LP.View.decimals).fits v) v rep .none ?_
-  exact reply fragment ((beginCall ok e st).fixed (Paths.readDecimals i e st)) (.inl rfl) (by decide)
+  exact reply fragment.toShared ((beginCall ok e st).fixed (Paths.readDecimals i e st)) (.inl rfl) (by decide)
 
 theorem totalSupply (entry : ReachedFrom origin c i e st 512 ⟨r.supply,[],[]⟩ st) (v : DSL.LP.Valid s) (rep : Represents live st s) :
     RealizationFrom origin c live e i .totalSupply st s (readResult s .totalSupply) := by

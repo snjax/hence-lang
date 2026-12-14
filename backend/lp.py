@@ -36,7 +36,7 @@ def runtime():
     return image.link(table), image.labels
 
 
-def ledger(emit, method):
+def ledger(emit, method, *, before_approval="", before_spend="", after_limit=""):
     """Shared storage convention and method bodies for an embedded LP ledger."""
     method("totalSupply")
     emit("1 total: SLOAD totalRead: @reply JUMP endTotal:")
@@ -52,7 +52,7 @@ def ledger(emit, method):
     emit(f"0 STORE 36 LOAD 32 STORE {key} limit: SLOAD limitRead: @reply JUMP endLimit:")
     method("approve")
     emit(f"4 LOAD {clean} spender: CALLER DUP1 0 STORE DUP2 32 STORE")
-    emit(f"36 LOAD DUP1 {key} approveWrite: SSTORE approval: 0 STORE {APPROVAL} @log JUMP endApproval:")
+    emit(f"36 LOAD DUP1 {key} {before_approval} approveWrite: SSTORE approval: 0 STORE {APPROVAL} @log JUMP endApproval:")
     method("transferFrom")
     emit("1 36 LOAD 4 LOAD DUP2 DUP2 OR 160 SHR @reject JUMPI fromPair: 68 LOAD @move JUMP endFrom:")
     method("transfer")
@@ -63,16 +63,17 @@ def ledger(emit, method):
     emit("branch: SWAP3 @spend JUMPI")
     emit(f"sent: DEST SWAP2 0 STORE SWAP1 {TRANSFER}")
     emit("log: DEST 32 0 LOG3 1 0 STORE 32 0 logHalt: RETURN")
-    emit(f"spend: DEST DUP1 0 STORE CALLER 32 STORE {key} DUP1 ceiling: SLOAD")
-    emit("allowed: DUP5 DUP2 LT @reject JUMPI deduct: DUP5 SWAP1 SUB SWAP1")
+    emit(f"spend: DEST {before_spend} DUP1 0 STORE CALLER 32 STORE {key} DUP1 ceiling: SLOAD")
+    emit(f"{after_limit} allowed: DUP5 DUP2 LT @reject JUMPI deduct: DUP5 SWAP1 SUB SWAP1")
     emit("spendWrite: SSTORE spent: @sent JUMP endSpend:")
 
 
-def binding(namespace, labels):
+def binding(namespace, labels, *, shared=False):
     """Instantiate reusable ledger proofs at the linked program counters."""
+    schema = "Shared" if shared else "Fragment"
     lines = ["import FormalEVM.LP.Fragment", f"import {namespace}.Segments", "",
              f"namespace {namespace}", "open FormalEVM", "set_option maxRecDepth 48000",
-             "set_option maxHeartbeats 4000000", "", "def fragment : LP.Fragment code where"]
+             "set_option maxHeartbeats 4000000", "", f"def fragment : LP.{schema} code where"]
     rename = {"totalSupply.body": "supply", "move": "movePC", "limit": "limitPC"}
     for key in ("reject reply totalSupply.body total owner balance pair limit spender approveWrite "
                 "fromPair receiver move funds debit debitWrite current creditWrite sent log spend "
@@ -87,7 +88,8 @@ def binding(namespace, labels):
     for field in ("getTotal sendTotal getBalance sendBalance getLimit sendLimit setLimit approved "
                   "fromArgs sendArgs getFunds enough subtract getCurrent increase delegated paid "
                   "paidFrom getCeiling permitted decrease deducted").split():
-        lines.append(f"  {field} := Paths.{field}")
+        if not shared or field not in ("setLimit", "getCeiling", "permitted", "decrease", "deducted"):
+            lines.append(f"  {field} := Paths.{field}")
     return "\n".join(lines + ["", f"end {namespace}", ""])
 
 
@@ -113,7 +115,7 @@ def artifacts():
         imports=["FormalEVM.LP.Code", "FormalEVM.Proof.Blocks"])
 
 
-def ledger_paths(labels):
+def ledger_paths(labels, *, guarded=False):
     def path(name, start, end, stack="", memory=()):
         return name, labels[start], labels[end], stack, memory
 
@@ -127,7 +129,7 @@ def ledger_paths(labels):
         path("getLimit", "pair", "limit", "a"),
         path("sendLimit", "limitRead", "endLimit", "v", ["x","y"]),
         path("checkSpender", "approve.body", "spender"),
-        path("setLimit", "spender", "approveWrite", "a"),
+        path("setLimit", "spender", "readOld" if guarded else "approveWrite", "a"),
         path("approved", "approval", "endApproval", "n a b", ["x","y"]),
         path("checkFrom", "transferFrom.body", "fromPair"),
         path("fromArgs", "fromPair", "endFrom", "a b 1"),
@@ -141,7 +143,7 @@ def ledger_paths(labels):
         path("delegated", "branch", "sent", "n a b f"),
         path("paid", "sent", "log", "a b n"),
         path("paidFrom", "sent", "log", "a b n", ["x","y"]),
-        path("getCeiling", "spend", "ceiling", "a b n"),
+        path("getCeiling", "checkLimit" if guarded else "spend", "ceiling", "a b n"),
         path("permitted", "allowed", "deduct", "v k a b n", ["x","y"]),
         path("decrease", "deduct", "spendWrite", "v k a b n", ["x","y"]),
         path("deducted", "spent", "endSpend", "a b n", ["x","y"]),
