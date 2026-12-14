@@ -1,5 +1,5 @@
 import FormalEVM.World.TransferCall
-import FormalEVM.World.ExecutionHistory
+import FormalEVM.World.LogHistory
 
 namespace FormalEVM.World.Execution.Transfer
 open Calls
@@ -158,5 +158,24 @@ theorem tail (p : Process) (e : Exit) :
   · simp only [EVM.slice,List.take_zero,List.length_nil,Nat.sub_zero,List.replicate_zero,
       List.nil_append,Nat.zero_add]
     rw [List.drop_append,List.drop_eq_nil_of_le fits,List.nil_append,List.drop_drop,Nat.add_sub_of_le fits]
+
+/-- Exactly the child's committed log suffix, empty on a failed CALL.
+    Correct event names and values need a certificate for the callee. -/
+def emitted (p : Process) (a : Outcome) : List EVM.Storage.Log :=
+  if a.exit.success then a.pending.ledger.state.logs.drop p.journal.ledger.state.logs.length else []
+
+theorem logs (ran : run (entry p token) (child p token r) = some a) (rest : List Nat) :
+    (finish p token r rest a).journal.ledger.state.logs =
+      p.journal.ledger.state.logs ++ emitted p a := by
+  cases ok : a.exit.success with
+  | false =>
+    rw [rollback ok]
+    simp [emitted,ok,Journal.touch]
+  | true =>
+    have hist : p.journal.ledger.state.logs <+: a.pending.ledger.state.logs := logs_prefix (j := entry p token) ran
+    obtain ⟨tail,eq⟩ := hist
+    rw [committed ok]
+    change a.pending.ledger.state.logs = _
+    rw [emitted,ite_eq_left ok,←eq,List.drop_append_length]
 
 end FormalEVM.World.Execution.Transfer
