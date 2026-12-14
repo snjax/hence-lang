@@ -1,0 +1,1549 @@
+{
+  "history": [
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.0",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.1",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.2",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf10",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.3",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x000000000000000000000000000000000000000000000000000000000000000000000001",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "unknown",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf10210000000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "stock.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf1021",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "stock.missing",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf102100000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "stock.truncated",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf10210000000000000000000000000000000000000000000000000000000000000000",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "stock.zero",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf10210000000000000000000000000000000000000000000000000000000000000000ff",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "stock.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf1021000000000000000000000000000000000000000000000000000000000000003d",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "stock.excess",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x83cf1021ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "stock.max",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "restock.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702a",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "restock.missing",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702a00000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "restock.truncated",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000000",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "restock.zero",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000000ff",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "restock.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "restock.excess",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0xc21a702affffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "restock.max",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "refund.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde1",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "refund.missing",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde100000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "refund.truncated",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000000",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "refund.zero",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000000ff",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "refund.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000029",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "refund.excess",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x278ecde1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "refund.max",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x4a026227",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "inbound.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x4a026227",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000003c",
+      "tag": "inbound.initial",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x4a026227ff",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000003c",
+      "tag": "inbound.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x4a026227ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000003c",
+      "tag": "inbound.wordTail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x7ea13f35",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "onHand.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x7ea13f35",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000028",
+      "tag": "onHand.initial",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x7ea13f35ff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000028",
+      "tag": "onHand.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x7ea13f35ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000028",
+      "tag": "onHand.wordTail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x6cb76408",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "returned.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x6cb76408",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "returned.initial",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x6cb76408ff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "returned.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 60,
+        "recovery": 0,
+        "shelf": 40
+      },
+      "data": "0x6cb76408ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "returned.wordTail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 40,
+        "recovery": 0,
+        "shelf": 60
+      },
+      "data": "0x83cf10210000000000000000000000000000000000000000000000000000000000000014",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "stock.part",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 40,
+        "recovery": 20,
+        "shelf": 40
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000014",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "refund.part",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 40,
+        "recovery": 14,
+        "shelf": 46
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000006",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "restock.part",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 14,
+        "shelf": 86
+      },
+      "data": "0x83cf10210000000000000000000000000000000000000000000000000000000000000028",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "stock.all",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 14,
+        "shelf": 86
+      },
+      "data": "0x83cf10210000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "stock.empty",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 100,
+        "shelf": 0
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000056",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "refund.all",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 100,
+        "shelf": 0
+      },
+      "data": "0x278ecde10000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "refund.empty",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 0,
+        "shelf": 100
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000064",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "restock.all",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 0,
+        "shelf": 100
+      },
+      "data": "0xc21a702a0000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "restock.empty",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 0,
+        "shelf": 100
+      },
+      "data": "0x4a026227",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "inbound.final",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 0,
+        "shelf": 100
+      },
+      "data": "0x7ea13f35",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "tag": "onHand.final",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 0,
+        "recovery": 0,
+        "shelf": 100
+      },
+      "data": "0x6cb76408",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "returned.final",
+      "value": 0
+    }
+  ],
+  "plan": {
+    "abi": [
+      {
+        "inputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "stock",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "restock",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "refund",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "inbound",
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "onHand",
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "returned",
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ],
+    "balances": [
+      60,
+      40,
+      0
+    ],
+    "fail": 71,
+    "initial": [
+      [
+        "dock",
+        60
+      ],
+      [
+        "shelf",
+        40
+      ]
+    ],
+    "layout": {
+      "dock": 0,
+      "recovery": 2,
+      "shelf": 1
+    },
+    "methods": [
+      {
+        "dst": "shelf",
+        "name": "stock",
+        "op": "move",
+        "selector": 2211385377,
+        "signature": "stock(uint256)",
+        "src": "dock"
+      },
+      {
+        "dst": "shelf",
+        "name": "restock",
+        "op": "move",
+        "selector": 3256512554,
+        "signature": "restock(uint256)",
+        "src": "recovery"
+      },
+      {
+        "dst": "recovery",
+        "name": "refund",
+        "op": "move",
+        "selector": 663670241,
+        "signature": "refund(uint256)",
+        "src": "shelf"
+      },
+      {
+        "name": "inbound",
+        "op": "read",
+        "selector": 1241670183,
+        "signature": "inbound()",
+        "src": "dock"
+      },
+      {
+        "name": "onHand",
+        "op": "read",
+        "selector": 2124496693,
+        "signature": "onHand()",
+        "src": "shelf"
+      },
+      {
+        "name": "returned",
+        "op": "read",
+        "selector": 1823958024,
+        "signature": "returned()",
+        "src": "recovery"
+      }
+    ],
+    "name": "Warehouse",
+    "offsets": {
+      "inbound": 189,
+      "onHand": 209,
+      "refund": 151,
+      "restock": 113,
+      "returned": 229,
+      "stock": 75
+    },
+    "order": [
+      "stock",
+      "restock",
+      "refund",
+      "inbound",
+      "onHand",
+      "returned"
+    ],
+    "router": "standard",
+    "slots": [
+      "dock",
+      "shelf",
+      "recovery"
+    ],
+    "total": 100
+  },
+  "referenceLayout": {
+    "dock": 0,
+    "recovery": 2,
+    "shelf": 1
+  },
+  "referenceSources": {
+    "Reference.lithe": "import \"std/uint\";\nstorage is record {\n  v0 : uint;\n  v1 : uint;\n  v2 : uint;\n}\ndeploy() is {\n  storage.v0 := 60;\n  storage.v1 := 40;\n}\nexternal function stock(const n : uint) raises forwarded is {\n  const x : uint := storage.v0;\n  if n > x then { const reason : bytes := 0x; forward reason; }\n  storage.v0 := Uint.wrappingSub(x, n);\n  storage.v1 := Uint.wrappingAdd(storage.v1, n);\n}\nexternal function restock(const n : uint) raises forwarded is {\n  const x : uint := storage.v2;\n  if n > x then { const reason : bytes := 0x; forward reason; }\n  storage.v2 := Uint.wrappingSub(x, n);\n  storage.v1 := Uint.wrappingAdd(storage.v1, n);\n}\nexternal function refund(const n : uint) raises forwarded is {\n  const x : uint := storage.v1;\n  if n > x then { const reason : bytes := 0x; forward reason; }\n  storage.v1 := Uint.wrappingSub(x, n);\n  storage.v2 := Uint.wrappingAdd(storage.v2, n);\n}\nexternal view function inbound() : uint is storage.v0\nexternal view function onHand() : uint is storage.v1\nexternal view function returned() : uint is storage.v2\n",
+    "Reference.sol": "// SPDX-License-Identifier: MIT\npragma solidity >=0.8.34 <0.10.0;\ncontract Reference {\n  uint256 private v0;\n  uint256 private v1;\n  uint256 private v2;\n  constructor() {\n    v0 = 60;\n    v1 = 40;\n  }\n  function stock(uint256 n) external {\n    unchecked {\n      uint256 x = v0;\n      require(n <= x);\n      v0 = x - n;\n      v1 += n;\n    }\n  }\n  function restock(uint256 n) external {\n    unchecked {\n      uint256 x = v2;\n      require(n <= x);\n      v2 = x - n;\n      v1 += n;\n    }\n  }\n  function refund(uint256 n) external {\n    unchecked {\n      uint256 x = v1;\n      require(n <= x);\n      v1 = x - n;\n      v2 += n;\n    }\n  }\n  function inbound() external view returns (uint256) {\n    unchecked { return v0; }\n  }\n  function onHand() external view returns (uint256) {\n    unchecked { return v1; }\n  }\n  function returned() external view returns (uint256) {\n    unchecked { return v2; }\n  }\n}\n"
+  },
+  "rows": [
+    {
+      "creation": "62fe2a4ba6658ccb1962d3fce7acfaa223f22dbb3cc79b5aa4d96536e0dcd839",
+      "metrics": {
+        "deploy": 151276,
+        "deploy.value": 57204,
+        "init.bytes": 276,
+        "insufficient.refund.empty": 23444,
+        "insufficient.refund.excess": 23444,
+        "insufficient.refund.max": 23816,
+        "insufficient.restock.empty": 23422,
+        "insufficient.restock.excess": 23422,
+        "insufficient.restock.max": 23794,
+        "insufficient.stock.empty": 23400,
+        "insufficient.stock.excess": 23400,
+        "insufficient.stock.max": 23772,
+        "invalid.inbound.value": 21195,
+        "invalid.onHand.value": 21217,
+        "invalid.refund.missing": 21173,
+        "invalid.refund.truncated": 21297,
+        "invalid.refund.value": 21301,
+        "invalid.restock.missing": 21151,
+        "invalid.restock.truncated": 21275,
+        "invalid.restock.value": 21279,
+        "invalid.returned.value": 21239,
+        "invalid.short.0": 21148,
+        "invalid.short.1": 21164,
+        "invalid.short.2": 21180,
+        "invalid.short.3": 21196,
+        "invalid.stock.missing": 21129,
+        "invalid.stock.truncated": 21253,
+        "invalid.stock.value": 21257,
+        "invalid.unknown": 21304,
+        "move.refund.all": 26560,
+        "move.refund.part": 48460,
+        "move.restock.all": 43638,
+        "move.restock.part": 31338,
+        "move.stock.all": 26516,
+        "move.stock.part": 31316,
+        "read.inbound.final": 23306,
+        "read.inbound.initial": 23306,
+        "read.inbound.tail": 23322,
+        "read.inbound.wordTail": 23818,
+        "read.onHand.final": 23328,
+        "read.onHand.initial": 23328,
+        "read.onHand.tail": 23344,
+        "read.onHand.wordTail": 23840,
+        "read.returned.final": 23350,
+        "read.returned.initial": 23350,
+        "read.returned.tail": 23366,
+        "read.returned.wordTail": 23862,
+        "runtime.bytes": 249,
+        "total.calls": 1216424,
+        "total.deploy+calls": 1367700,
+        "total.insufficient": 211914,
+        "total.invalid": 360758,
+        "total.move": 207828,
+        "total.read": 281520,
+        "total.zero": 154404,
+        "zero.refund.tail": 25764,
+        "zero.refund.zero": 25748,
+        "zero.restock.tail": 25742,
+        "zero.restock.zero": 25726,
+        "zero.stock.tail": 25720,
+        "zero.stock.zero": 25704
+      },
+      "runtime": "a5aee40ba354334d3278eea1a1f4b5d53c7b733cf6e0f92d0a826d15572833a5",
+      "settings": [
+        "candidate"
+      ]
+    },
+    {
+      "creation": "2d84ad623fb510a416ea1250bc7ab10c2c2411d100f438bdbc377facdd715e08",
+      "metrics": {
+        "deploy": 166552,
+        "deploy.value": 58466,
+        "init.bytes": 354,
+        "insufficient.refund.empty": 23466,
+        "insufficient.refund.excess": 23466,
+        "insufficient.refund.max": 23838,
+        "insufficient.restock.empty": 23575,
+        "insufficient.restock.excess": 23575,
+        "insufficient.restock.max": 23947,
+        "insufficient.stock.empty": 23555,
+        "insufficient.stock.excess": 23555,
+        "insufficient.stock.max": 23927,
+        "invalid.inbound.value": 21187,
+        "invalid.onHand.value": 21233,
+        "invalid.refund.missing": 21195,
+        "invalid.refund.truncated": 21319,
+        "invalid.refund.value": 21293,
+        "invalid.restock.missing": 21304,
+        "invalid.restock.truncated": 21428,
+        "invalid.restock.value": 21402,
+        "invalid.returned.value": 21211,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.stock.missing": 21285,
+        "invalid.stock.truncated": 21409,
+        "invalid.stock.value": 21383,
+        "invalid.unknown": 21349,
+        "move.refund.all": 26586,
+        "move.refund.part": 48486,
+        "move.restock.all": 43795,
+        "move.restock.part": 31495,
+        "move.stock.all": 26674,
+        "move.stock.part": 31474,
+        "read.inbound.final": 23330,
+        "read.inbound.initial": 23330,
+        "read.inbound.tail": 23346,
+        "read.inbound.wordTail": 23842,
+        "read.onHand.final": 23383,
+        "read.onHand.initial": 23383,
+        "read.onHand.tail": 23399,
+        "read.onHand.wordTail": 23895,
+        "read.returned.final": 23361,
+        "read.returned.initial": 23361,
+        "read.returned.tail": 23377,
+        "read.returned.wordTail": 23873,
+        "runtime.bytes": 319,
+        "total.calls": 1219662,
+        "total.deploy+calls": 1386214,
+        "total.insufficient": 212904,
+        "total.invalid": 361282,
+        "total.move": 208510,
+        "total.read": 281880,
+        "total.zero": 155086,
+        "zero.refund.tail": 25790,
+        "zero.refund.zero": 25774,
+        "zero.restock.tail": 25899,
+        "zero.restock.zero": 25883,
+        "zero.stock.tail": 25878,
+        "zero.stock.zero": 25862
+      },
+      "runtime": "e9d0086ca87dd42afebff3a0b87cd3a32eb438a70ca3c6f535880b3ba3a01b94",
+      "settings": [
+        "solc/viaIR/1",
+        "solc/viaIR/200"
+      ]
+    },
+    {
+      "creation": "840a964d03f4494d3f0e765994fa44b8fa79433b03779b5d35713d0ed1a4222e",
+      "metrics": {
+        "deploy": 165278,
+        "deploy.value": 58401,
+        "init.bytes": 350,
+        "insufficient.refund.empty": 23524,
+        "insufficient.refund.excess": 23524,
+        "insufficient.refund.max": 23896,
+        "insufficient.restock.empty": 23634,
+        "insufficient.restock.excess": 23634,
+        "insufficient.restock.max": 24006,
+        "insufficient.stock.empty": 23611,
+        "insufficient.stock.excess": 23611,
+        "insufficient.stock.max": 23983,
+        "invalid.inbound.value": 21107,
+        "invalid.onHand.value": 21107,
+        "invalid.refund.missing": 21221,
+        "invalid.refund.truncated": 21345,
+        "invalid.refund.value": 21235,
+        "invalid.restock.missing": 21331,
+        "invalid.restock.truncated": 21455,
+        "invalid.restock.value": 21235,
+        "invalid.returned.value": 21107,
+        "invalid.short.0": 21068,
+        "invalid.short.1": 21084,
+        "invalid.short.2": 21100,
+        "invalid.short.3": 21116,
+        "invalid.stock.missing": 21309,
+        "invalid.stock.truncated": 21433,
+        "invalid.stock.value": 21235,
+        "invalid.unknown": 21367,
+        "move.refund.all": 26660,
+        "move.refund.part": 48560,
+        "move.restock.all": 43870,
+        "move.restock.part": 31570,
+        "move.stock.all": 26746,
+        "move.stock.part": 31546,
+        "read.inbound.final": 23331,
+        "read.inbound.initial": 23331,
+        "read.inbound.tail": 23347,
+        "read.inbound.wordTail": 23843,
+        "read.onHand.final": 23387,
+        "read.onHand.initial": 23387,
+        "read.onHand.tail": 23403,
+        "read.onHand.wordTail": 23899,
+        "read.returned.final": 23365,
+        "read.returned.initial": 23365,
+        "read.returned.tail": 23381,
+        "read.returned.wordTail": 23877,
+        "runtime.bytes": 313,
+        "total.calls": 1220674,
+        "total.deploy+calls": 1385952,
+        "total.insufficient": 213423,
+        "total.invalid": 360855,
+        "total.move": 208952,
+        "total.read": 281916,
+        "total.zero": 155528,
+        "zero.refund.tail": 25864,
+        "zero.refund.zero": 25848,
+        "zero.restock.tail": 25974,
+        "zero.restock.zero": 25958,
+        "zero.stock.tail": 25950,
+        "zero.stock.zero": 25934
+      },
+      "runtime": "4570415a423f4a83dccfd8f4da095673b65e43832f1e5196326be436ccae3112",
+      "settings": [
+        "solc/legacy/1",
+        "solc/legacy/200"
+      ]
+    },
+    {
+      "creation": "0c11e20d5501203f9a5db4ce489a76fbe6e4f7edd0da52623860875a91313918",
+      "metrics": {
+        "deploy": 138520,
+        "deploy.value": 56462,
+        "init.bytes": 215,
+        "insufficient.refund.empty": 23410,
+        "insufficient.refund.excess": 23410,
+        "insufficient.refund.max": 23782,
+        "insufficient.restock.empty": 23520,
+        "insufficient.restock.excess": 23520,
+        "insufficient.restock.max": 23892,
+        "insufficient.stock.empty": 23497,
+        "insufficient.stock.excess": 23497,
+        "insufficient.stock.max": 23869,
+        "invalid.inbound.value": 21084,
+        "invalid.onHand.value": 21084,
+        "invalid.refund.missing": 21139,
+        "invalid.refund.truncated": 21263,
+        "invalid.refund.value": 21212,
+        "invalid.restock.missing": 21249,
+        "invalid.restock.truncated": 21373,
+        "invalid.restock.value": 21212,
+        "invalid.returned.value": 21084,
+        "invalid.short.0": 21163,
+        "invalid.short.1": 21179,
+        "invalid.short.2": 21195,
+        "invalid.short.3": 21211,
+        "invalid.stock.missing": 21227,
+        "invalid.stock.truncated": 21351,
+        "invalid.stock.value": 21212,
+        "invalid.unknown": 21319,
+        "move.refund.all": 26526,
+        "move.refund.part": 48426,
+        "move.restock.all": 43748,
+        "move.restock.part": 31448,
+        "move.stock.all": 26613,
+        "move.stock.part": 31413,
+        "read.inbound.final": 23251,
+        "read.inbound.initial": 23251,
+        "read.inbound.tail": 23267,
+        "read.inbound.wordTail": 23763,
+        "read.onHand.final": 23307,
+        "read.onHand.initial": 23307,
+        "read.onHand.tail": 23323,
+        "read.onHand.wordTail": 23819,
+        "read.returned.final": 23285,
+        "read.returned.initial": 23285,
+        "read.returned.tail": 23301,
+        "read.returned.wordTail": 23797,
+        "runtime.bytes": 189,
+        "total.calls": 1216834,
+        "total.deploy+calls": 1355354,
+        "total.insufficient": 212397,
+        "total.invalid": 360557,
+        "total.move": 208174,
+        "total.read": 280956,
+        "total.zero": 154750,
+        "zero.refund.tail": 25730,
+        "zero.refund.zero": 25714,
+        "zero.restock.tail": 25852,
+        "zero.restock.zero": 25836,
+        "zero.stock.tail": 25817,
+        "zero.stock.zero": 25801
+      },
+      "runtime": "b4bc8377b7ea101e9df32b12f9608347325182638f8bb6d32f535bef2507efb4",
+      "settings": [
+        "solar/gas/1",
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ]
+    },
+    {
+      "creation": "fd05915bc9c4eb78dceb9a5fb82aa95ec4e5c02e820b54cd9f1e086c350d2047",
+      "metrics": {
+        "deploy": 141108,
+        "deploy.value": 56644,
+        "init.bytes": 227,
+        "insufficient.refund.empty": 23410,
+        "insufficient.refund.excess": 23410,
+        "insufficient.refund.max": 23782,
+        "insufficient.restock.empty": 23520,
+        "insufficient.restock.excess": 23520,
+        "insufficient.restock.max": 23892,
+        "insufficient.stock.empty": 23497,
+        "insufficient.stock.excess": 23497,
+        "insufficient.stock.max": 23869,
+        "invalid.inbound.value": 21084,
+        "invalid.onHand.value": 21084,
+        "invalid.refund.missing": 21139,
+        "invalid.refund.truncated": 21263,
+        "invalid.refund.value": 21212,
+        "invalid.restock.missing": 21249,
+        "invalid.restock.truncated": 21373,
+        "invalid.restock.value": 21212,
+        "invalid.returned.value": 21084,
+        "invalid.short.0": 21163,
+        "invalid.short.1": 21179,
+        "invalid.short.2": 21195,
+        "invalid.short.3": 21211,
+        "invalid.stock.missing": 21227,
+        "invalid.stock.truncated": 21351,
+        "invalid.stock.value": 21212,
+        "invalid.unknown": 21319,
+        "move.refund.all": 26526,
+        "move.refund.part": 48426,
+        "move.restock.all": 43736,
+        "move.restock.part": 31436,
+        "move.stock.all": 26612,
+        "move.stock.part": 31412,
+        "read.inbound.final": 23250,
+        "read.inbound.initial": 23250,
+        "read.inbound.tail": 23266,
+        "read.inbound.wordTail": 23762,
+        "read.onHand.final": 23295,
+        "read.onHand.initial": 23295,
+        "read.onHand.tail": 23311,
+        "read.onHand.wordTail": 23807,
+        "read.returned.final": 23273,
+        "read.returned.initial": 23273,
+        "read.returned.tail": 23289,
+        "read.returned.wordTail": 23785,
+        "runtime.bytes": 201,
+        "total.calls": 1216682,
+        "total.deploy+calls": 1357790,
+        "total.insufficient": 212397,
+        "total.invalid": 360557,
+        "total.move": 208148,
+        "total.read": 280856,
+        "total.zero": 154724,
+        "zero.refund.tail": 25730,
+        "zero.refund.zero": 25714,
+        "zero.restock.tail": 25840,
+        "zero.restock.zero": 25824,
+        "zero.stock.tail": 25816,
+        "zero.stock.zero": 25800
+      },
+      "runtime": "e614d4ff29dfdfbf5d777781a7c486091a3d06c8ae7582d50022c08d6eacc421",
+      "settings": [
+        "solar/gas/200"
+      ]
+    },
+    {
+      "creation": "3ce362c60e09019dc5f32897afdf2f8d0f81e227f7c9b1faa3204260462e5627",
+      "metrics": {
+        "deploy": 166552,
+        "deploy.value": 58466,
+        "init.bytes": 354,
+        "insufficient.refund.empty": 23466,
+        "insufficient.refund.excess": 23466,
+        "insufficient.refund.max": 23838,
+        "insufficient.restock.empty": 23575,
+        "insufficient.restock.excess": 23575,
+        "insufficient.restock.max": 23947,
+        "insufficient.stock.empty": 23555,
+        "insufficient.stock.excess": 23555,
+        "insufficient.stock.max": 23927,
+        "invalid.inbound.value": 21187,
+        "invalid.onHand.value": 21233,
+        "invalid.refund.missing": 21195,
+        "invalid.refund.truncated": 21319,
+        "invalid.refund.value": 21293,
+        "invalid.restock.missing": 21304,
+        "invalid.restock.truncated": 21428,
+        "invalid.restock.value": 21402,
+        "invalid.returned.value": 21211,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.stock.missing": 21285,
+        "invalid.stock.truncated": 21409,
+        "invalid.stock.value": 21383,
+        "invalid.unknown": 21349,
+        "move.refund.all": 26586,
+        "move.refund.part": 48486,
+        "move.restock.all": 43795,
+        "move.restock.part": 31495,
+        "move.stock.all": 26674,
+        "move.stock.part": 31474,
+        "read.inbound.final": 23330,
+        "read.inbound.initial": 23330,
+        "read.inbound.tail": 23346,
+        "read.inbound.wordTail": 23842,
+        "read.onHand.final": 23383,
+        "read.onHand.initial": 23383,
+        "read.onHand.tail": 23399,
+        "read.onHand.wordTail": 23895,
+        "read.returned.final": 23361,
+        "read.returned.initial": 23361,
+        "read.returned.tail": 23377,
+        "read.returned.wordTail": 23873,
+        "runtime.bytes": 319,
+        "total.calls": 1219662,
+        "total.deploy+calls": 1386214,
+        "total.insufficient": 212904,
+        "total.invalid": 361282,
+        "total.move": 208510,
+        "total.read": 281880,
+        "total.zero": 155086,
+        "zero.refund.tail": 25790,
+        "zero.refund.zero": 25774,
+        "zero.restock.tail": 25899,
+        "zero.restock.zero": 25883,
+        "zero.stock.tail": 25878,
+        "zero.stock.zero": 25862
+      },
+      "runtime": "2f632ca58ff5d7dc9f9cedab1e829acd1c68477b18a32a55918d314629ea1c07",
+      "settings": [
+        "solc/viaIR/10000"
+      ]
+    },
+    {
+      "creation": "b4a940fdb98f33df0ad5ac4fe2ec2834f2b6fecb31b784eb22460a29b8256908",
+      "metrics": {
+        "deploy": 168526,
+        "deploy.value": 58643,
+        "init.bytes": 365,
+        "insufficient.refund.empty": 23547,
+        "insufficient.refund.excess": 23547,
+        "insufficient.refund.max": 23919,
+        "insufficient.restock.empty": 23590,
+        "insufficient.restock.excess": 23590,
+        "insufficient.restock.max": 23962,
+        "insufficient.stock.empty": 23567,
+        "insufficient.stock.excess": 23567,
+        "insufficient.stock.max": 23939,
+        "invalid.inbound.value": 21107,
+        "invalid.onHand.value": 21107,
+        "invalid.refund.missing": 21244,
+        "invalid.refund.truncated": 21368,
+        "invalid.refund.value": 21235,
+        "invalid.restock.missing": 21287,
+        "invalid.restock.truncated": 21411,
+        "invalid.restock.value": 21235,
+        "invalid.returned.value": 21107,
+        "invalid.short.0": 21068,
+        "invalid.short.1": 21084,
+        "invalid.short.2": 21100,
+        "invalid.short.3": 21116,
+        "invalid.stock.missing": 21265,
+        "invalid.stock.truncated": 21389,
+        "invalid.stock.value": 21235,
+        "invalid.unknown": 21324,
+        "move.refund.all": 26683,
+        "move.refund.part": 48583,
+        "move.restock.all": 43826,
+        "move.restock.part": 31526,
+        "move.stock.all": 26702,
+        "move.stock.part": 31502,
+        "read.inbound.final": 23354,
+        "read.inbound.initial": 23354,
+        "read.inbound.tail": 23370,
+        "read.inbound.wordTail": 23866,
+        "read.onHand.final": 23343,
+        "read.onHand.initial": 23343,
+        "read.onHand.tail": 23359,
+        "read.onHand.wordTail": 23855,
+        "read.returned.final": 23388,
+        "read.returned.initial": 23388,
+        "read.returned.tail": 23404,
+        "read.returned.wordTail": 23900,
+        "runtime.bytes": 328,
+        "total.calls": 1220054,
+        "total.deploy+calls": 1388580,
+        "total.insufficient": 213228,
+        "total.invalid": 360682,
+        "total.move": 208822,
+        "total.read": 281924,
+        "total.zero": 155398,
+        "zero.refund.tail": 25887,
+        "zero.refund.zero": 25871,
+        "zero.restock.tail": 25930,
+        "zero.restock.zero": 25914,
+        "zero.stock.tail": 25906,
+        "zero.stock.zero": 25890
+      },
+      "runtime": "36905abe190edb4dfb164e05872f87b931d6c7e5872659fbc797112f25bc6c9f",
+      "settings": [
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ]
+    },
+    {
+      "creation": "20abf72f8578c8e0db83dcc774a49e86c512ccad3425f6a608809558823801df",
+      "metrics": {
+        "deploy": 144132,
+        "deploy.value": 56868,
+        "init.bytes": 241,
+        "insufficient.refund.empty": 23433,
+        "insufficient.refund.excess": 23433,
+        "insufficient.refund.max": 23805,
+        "insufficient.restock.empty": 23476,
+        "insufficient.restock.excess": 23476,
+        "insufficient.restock.max": 23848,
+        "insufficient.stock.empty": 23453,
+        "insufficient.stock.excess": 23453,
+        "insufficient.stock.max": 23825,
+        "invalid.inbound.value": 21084,
+        "invalid.onHand.value": 21084,
+        "invalid.refund.missing": 21162,
+        "invalid.refund.truncated": 21286,
+        "invalid.refund.value": 21212,
+        "invalid.restock.missing": 21205,
+        "invalid.restock.truncated": 21329,
+        "invalid.restock.value": 21212,
+        "invalid.returned.value": 21084,
+        "invalid.short.0": 21119,
+        "invalid.short.1": 21135,
+        "invalid.short.2": 21151,
+        "invalid.short.3": 21167,
+        "invalid.stock.missing": 21183,
+        "invalid.stock.truncated": 21307,
+        "invalid.stock.value": 21212,
+        "invalid.unknown": 21275,
+        "move.refund.all": 26549,
+        "move.refund.part": 48449,
+        "move.restock.all": 43692,
+        "move.restock.part": 31392,
+        "move.stock.all": 26568,
+        "move.stock.part": 31368,
+        "read.inbound.final": 23273,
+        "read.inbound.initial": 23273,
+        "read.inbound.tail": 23289,
+        "read.inbound.wordTail": 23785,
+        "read.onHand.final": 23251,
+        "read.onHand.initial": 23251,
+        "read.onHand.tail": 23267,
+        "read.onHand.wordTail": 23763,
+        "read.returned.final": 23296,
+        "read.returned.initial": 23296,
+        "read.returned.tail": 23312,
+        "read.returned.wordTail": 23808,
+        "runtime.bytes": 215,
+        "total.calls": 1215885,
+        "total.deploy+calls": 1360017,
+        "total.insufficient": 212202,
+        "total.invalid": 360207,
+        "total.move": 208018,
+        "total.read": 280864,
+        "total.zero": 154594,
+        "zero.refund.tail": 25753,
+        "zero.refund.zero": 25737,
+        "zero.restock.tail": 25796,
+        "zero.restock.zero": 25780,
+        "zero.stock.tail": 25772,
+        "zero.stock.zero": 25756
+      },
+      "runtime": "0e279e8540023a1ef39c919c422a9d67b2236b39f61837a4463383f37d4a4590",
+      "settings": [
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ]
+    },
+    {
+      "creation": "a18bdec40ed50fd7e1b6241d9a51cbf99e7e941dee1251512689d037813e14ed",
+      "metrics": {
+        "deploy": 205502,
+        "deploy.value": 61380,
+        "init.bytes": 534,
+        "insufficient.refund.empty": 23463,
+        "insufficient.refund.excess": 23463,
+        "insufficient.refund.max": 23835,
+        "insufficient.restock.empty": 23572,
+        "insufficient.restock.excess": 23572,
+        "insufficient.restock.max": 23944,
+        "insufficient.stock.empty": 23552,
+        "insufficient.stock.excess": 23552,
+        "insufficient.stock.max": 23924,
+        "invalid.inbound.value": 21187,
+        "invalid.onHand.value": 21233,
+        "invalid.refund.missing": 21192,
+        "invalid.refund.truncated": 21316,
+        "invalid.refund.value": 21293,
+        "invalid.restock.missing": 21301,
+        "invalid.restock.truncated": 21425,
+        "invalid.restock.value": 21402,
+        "invalid.returned.value": 21211,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.stock.missing": 21282,
+        "invalid.stock.truncated": 21406,
+        "invalid.stock.value": 21383,
+        "invalid.unknown": 21349,
+        "move.refund.all": 26583,
+        "move.refund.part": 48483,
+        "move.restock.all": 43792,
+        "move.restock.part": 31492,
+        "move.stock.all": 26671,
+        "move.stock.part": 31471,
+        "read.inbound.final": 23327,
+        "read.inbound.initial": 23327,
+        "read.inbound.tail": 23343,
+        "read.inbound.wordTail": 23839,
+        "read.onHand.final": 23380,
+        "read.onHand.initial": 23380,
+        "read.onHand.tail": 23396,
+        "read.onHand.wordTail": 23892,
+        "read.returned.final": 23358,
+        "read.returned.initial": 23358,
+        "read.returned.tail": 23374,
+        "read.returned.wordTail": 23870,
+        "runtime.bytes": 499,
+        "total.calls": 1219545,
+        "total.deploy+calls": 1425047,
+        "total.insufficient": 212877,
+        "total.invalid": 361264,
+        "total.move": 208492,
+        "total.read": 281844,
+        "total.zero": 155068,
+        "zero.refund.tail": 25787,
+        "zero.refund.zero": 25771,
+        "zero.restock.tail": 25896,
+        "zero.restock.zero": 25880,
+        "zero.stock.tail": 25875,
+        "zero.stock.zero": 25859
+      },
+      "runtime": "04e834e3e1f6fe82cf5b9a04d8bfcbccc02062c1124a2a45d4c15c81f153ecb1",
+      "settings": [
+        "solc/viaIR/1000000"
+      ]
+    },
+    {
+      "creation": "ddab8a54d837c27aa04299092c59032bf83e6a3e1c600a8810e6a324226ea840",
+      "metrics": {
+        "deploy": 139062,
+        "deploy.value": 56550,
+        "init.bytes": 222,
+        "insufficient.refund.empty": 23467,
+        "insufficient.refund.excess": 23467,
+        "insufficient.refund.max": 23839,
+        "insufficient.restock.empty": 23445,
+        "insufficient.restock.excess": 23445,
+        "insufficient.restock.max": 23817,
+        "insufficient.stock.empty": 23422,
+        "insufficient.stock.excess": 23422,
+        "insufficient.stock.max": 23794,
+        "invalid.inbound.value": 21095,
+        "invalid.onHand.value": 21095,
+        "invalid.refund.missing": 21201,
+        "invalid.refund.truncated": 21325,
+        "invalid.refund.value": 21223,
+        "invalid.restock.missing": 21179,
+        "invalid.restock.truncated": 21303,
+        "invalid.restock.value": 21223,
+        "invalid.returned.value": 21095,
+        "invalid.short.0": 21163,
+        "invalid.short.1": 21179,
+        "invalid.short.2": 21195,
+        "invalid.short.3": 21211,
+        "invalid.stock.missing": 21156,
+        "invalid.stock.truncated": 21280,
+        "invalid.stock.value": 21223,
+        "invalid.unknown": 21319,
+        "move.refund.all": 26603,
+        "move.refund.part": 48503,
+        "move.restock.all": 43693,
+        "move.restock.part": 31393,
+        "move.stock.all": 26558,
+        "move.stock.part": 31358,
+        "read.inbound.final": 23294,
+        "read.inbound.initial": 23294,
+        "read.inbound.tail": 23310,
+        "read.inbound.wordTail": 23806,
+        "read.onHand.final": 23317,
+        "read.onHand.initial": 23317,
+        "read.onHand.tail": 23333,
+        "read.onHand.wordTail": 23829,
+        "read.returned.final": 23339,
+        "read.returned.initial": 23339,
+        "read.returned.tail": 23355,
+        "read.returned.wordTail": 23851,
+        "runtime.bytes": 191,
+        "total.calls": 1216759,
+        "total.deploy+calls": 1355821,
+        "total.insufficient": 212118,
+        "total.invalid": 360465,
+        "total.move": 208108,
+        "total.read": 281384,
+        "total.zero": 154684,
+        "zero.refund.tail": 25807,
+        "zero.refund.zero": 25791,
+        "zero.restock.tail": 25797,
+        "zero.restock.zero": 25781,
+        "zero.stock.tail": 25762,
+        "zero.stock.zero": 25746
+      },
+      "runtime": "2841901388a665ac4cb99a71a05588071c8d0d63c021bcecdec7c1b4e728e17a",
+      "settings": [
+        "lithe/prague"
+      ]
+    }
+  ],
+  "source": "307b721e6605cde73147d5f720c58e594c285452922ff6d6561029bdcedb375d",
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "unexercisedPositive": []
+}
