@@ -11,6 +11,8 @@ ROOTS = [
     "Upgrade.upgradeSuccess", "Upgrade.migrateStorage", "Upgrade.methods",
     "Upgrade.Installed.step", "Upgrade.History.installed",
     "Upgrade.Second.dispatch_iff", "Upgrade.Second.inactive", "Upgrade.Second.methods",
+    "Upgrade.Proxy.sampleRuntime", "Upgrade.Proxy.sampleCreation", "Upgrade.Proxy.Addresses.link",
+    "Upgrade.Proxy.prepare", "Upgrade.Proxy.dispatch", "Upgrade.Proxy.refusal",
 ]
 
 

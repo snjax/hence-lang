@@ -83,12 +83,19 @@ def runtime(second=False):
     return code, fragments, pcs
 
 
-def forwarder():
+def forwarder(first=0x401, second=0x402):
+    if not (10 < first < 2**160 and 10 < second < 2**160 and first != second):
+        raise ValueError("Expected two distinct implementation addresses outside the precompiles")
+    delta = (second - first) % 2**160
+    base = (first - delta) % 2**160
     asm = Image()
-    asm.emit("SIZE 0 0 CALLDATACOPY 32 0 SIZE 0 0 SLOAD 1024 ADD GAS DELEGATECALL")
-    asm.emit("ISZERO @reject JUMPI RETURNDATASIZE 0 RETURN reject: DEST 0 0 REVERT")
-    code = asm.link()
-    return code, [], asm.labels
+    asm.emit("SIZE 0 0 CALLDATACOPY 32 0 SIZE 0 0 SLOAD")
+    code = asm.link() + bytes([0x73]) + delta.to_bytes(20, "big")
+    code += bytes([OPS["MUL"], 0x73]) + base.to_bytes(20, "big")
+    asm = Image()
+    asm.emit("ADD GAS DELEGATECALL ISZERO 64 JUMPI RETURNDATASIZE 0 RETURN")
+    asm.emit("DEST 0 0 REVERT")
+    return code + asm.link(), [], {"reject": 64}
 
 
 def creation(code):
@@ -142,7 +149,13 @@ def outputs():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--link", nargs=2, type=lambda a: int(a, 0),
+                        metavar=("V1", "V2"), help="Print the linked proxy initcode")
     args = parser.parse_args()
+    if args.link:
+        code, _, _ = forwarder(*args.link)
+        print((creation(code) + code).hex())
+        raise SystemExit(0)
     for filename, content in outputs():
         path = HERE / filename
         if args.check:
