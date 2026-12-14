@@ -1,0 +1,1028 @@
+{
+  "inputs": {
+    "fork": "Cancun",
+    "sha256": {
+      "QuotaFirst.lithe": "3dc128624bca73755cca34b1871f0390b0db730fcdc7ef65ad8ab68809cdd581",
+      "QuotaFirst.sol": "9f04ba6a5b279975043d26fb27f03303e525aee39d8a144f1dc5e4cc107a324c",
+      "QuotaReporting.lithe": "f06a2cd0ce0b8407c21853f9206440bc32e90e37eba2116a0b41df8a8973cbb2",
+      "QuotaReporting.sol": "c6dddd1ba1258e2e3b8b86a0c0e447534774a261045b66fdb285c76b7f972cbf",
+      "QuotaSecond.lithe": "ed0fe1571f0ea7a16cda6f3cb2c9d837ad5766695427386cfba47e392cab1019",
+      "QuotaSecond.sol": "05bafa2ce059d32135c58624828d7008dc21a89757d3753f416aa5f079c0956f",
+      "quota.py": "55f3e04df3d4f08ed9dd3c33dfaffd3a810c1ffc3072ff42a0cdd2946b92de59",
+      "toolchain.py": "62486e3a048c8c7efa881fef02b854d06ad11619c83789c4e00082ceee09ce62"
+    },
+    "tools": {
+      "anvil": "1.4.4+05794498",
+      "lithe": "0.7.0+ce0b12f7",
+      "solar": "0.3.1+a849fe3d",
+      "solc": "0.9.0+e1c1dafd"
+    }
+  },
+  "policies": {
+    "reporting": [
+      {
+        "calls": {
+          "v1.available.configured": 30529,
+          "v1.available.initial": 30529,
+          "v1.consume.early": 26221,
+          "v1.rebase.early": 25954,
+          "v1.setLimit.cap": 50886,
+          "v1.setLimit.create": 50826,
+          "v1.setLimit.notAdmin": 28708,
+          "v1.setLimit.replace": 33726,
+          "v1.setLimit.same": 30926,
+          "v1.setLimit.tooLarge": 28780,
+          "v1.upgrade.freeze": 31058,
+          "v1.upgrade.notAdmin": 28159,
+          "v2.available.remaining": 30522,
+          "v2.consume.first": 50321,
+          "v2.consume.overflow": 30699,
+          "v2.consume.tooLarge": 30327,
+          "v2.consume.zero": 30409,
+          "v2.rebase.migrate": 30950,
+          "v2.rebase.notAdmin": 28039,
+          "v2.setLimit.frozen": 26486,
+          "v2.spentMilli.early": 28465,
+          "v2.upgrade.again": 25966,
+          "v3.available.empty": 30522,
+          "v3.available.prior": 30522,
+          "v3.consume.after": 30327,
+          "v3.consume.all": 50393,
+          "v3.consume.exhaust": 33221,
+          "v3.rebase.again": 28039,
+          "v3.setLimit.frozen": 26486,
+          "v3.spentMilli.alice": 30591,
+          "v3.spentMilli.bob": 30579,
+          "v3.spentMilli.prior": 30591
+        },
+        "candidate_minimum_gas": {
+          "v1.available.configured": 30577,
+          "v1.available.initial": 30577,
+          "v1.setLimit.cap": 51254,
+          "v1.setLimit.create": 51194,
+          "v1.setLimit.replace": 33823,
+          "v1.setLimit.same": 31081,
+          "v1.upgrade.freeze": 31121,
+          "v2.available.remaining": 30570,
+          "v2.consume.first": 50687,
+          "v2.consume.zero": 32695,
+          "v2.rebase.migrate": 31011,
+          "v3.available.empty": 30570,
+          "v3.available.prior": 30570,
+          "v3.consume.all": 50759,
+          "v3.consume.exhaust": 33316,
+          "v3.spentMilli.alice": 30640,
+          "v3.spentMilli.bob": 30628,
+          "v3.spentMilli.prior": 30640
+        },
+        "deploy": {
+          "first": 143215,
+          "proxy": 112353,
+          "second": 138707
+        },
+        "images": {
+          "first": {
+            "init_bytes": 236,
+            "init_sha256": "7bf57cb2fc32bb00a6a5570f4197e556c14ff4f385ab065ccd8d9ba61a384995",
+            "runtime_bytes": 211,
+            "runtime_sha256": "6f4aff80dbb547b9cfaa38050fa0a6bb7733c03784d75ae9621f4418db9c6f1e"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 215,
+            "init_sha256": "3c61dfa103f572c269bec97912b2957edab9b1372377c11bdf778fe659d4bbe8",
+            "runtime_bytes": 190,
+            "runtime_sha256": "4d4cc74efb8f1523fa5a17fc22b46a1734086cc8ac392b419f74f2d0ec964edb"
+          }
+        },
+        "settings": [
+          "candidate"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30637,
+          "v1.available.initial": 30637,
+          "v1.consume.early": 26281,
+          "v1.rebase.early": 25968,
+          "v1.setLimit.cap": 51064,
+          "v1.setLimit.create": 51004,
+          "v1.setLimit.notAdmin": 28746,
+          "v1.setLimit.replace": 33904,
+          "v1.setLimit.same": 31104,
+          "v1.setLimit.tooLarge": 28966,
+          "v1.upgrade.freeze": 31187,
+          "v1.upgrade.notAdmin": 28167,
+          "v2.available.remaining": 30640,
+          "v2.consume.first": 50385,
+          "v2.consume.overflow": 30758,
+          "v2.consume.tooLarge": 30386,
+          "v2.consume.zero": 30473,
+          "v2.rebase.migrate": 31038,
+          "v2.rebase.notAdmin": 28128,
+          "v2.setLimit.frozen": 26488,
+          "v2.spentMilli.early": 28602,
+          "v2.upgrade.again": 25968,
+          "v3.available.empty": 30640,
+          "v3.available.prior": 30640,
+          "v3.consume.after": 30386,
+          "v3.consume.all": 50457,
+          "v3.consume.exhaust": 33285,
+          "v3.rebase.again": 28128,
+          "v3.setLimit.frozen": 26488,
+          "v3.spentMilli.alice": 30742,
+          "v3.spentMilli.bob": 30730,
+          "v3.spentMilli.prior": 30742
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 174829,
+          "proxy": 112353,
+          "second": 159579
+        },
+        "images": {
+          "first": {
+            "init_bytes": 392,
+            "init_sha256": "3f5b875029408265a5fcb1becda4652952492a6fd70252495ff56d573512008c",
+            "runtime_bytes": 358,
+            "runtime_sha256": "96a3e213c23bb1e595adf56a5c240008484a6b89e19fe05ef1d1c61f6eb9e38c"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 321,
+            "init_sha256": "79f6b29ac39f487974500481b6cd35f2a7dfb1cb3f97c6bac2de2a3ee0524c3c",
+            "runtime_bytes": 287,
+            "runtime_sha256": "11651af013cdc031676c6f92b8e0702c3b3f5f20b55bceffba4437163dc257f0"
+          }
+        },
+        "settings": [
+          "solc/viaIR/1",
+          "solc/viaIR/200"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30744,
+          "v1.available.initial": 30744,
+          "v1.consume.early": 26330,
+          "v1.rebase.early": 25994,
+          "v1.setLimit.cap": 51134,
+          "v1.setLimit.create": 51074,
+          "v1.setLimit.notAdmin": 28823,
+          "v1.setLimit.replace": 33974,
+          "v1.setLimit.same": 31174,
+          "v1.setLimit.tooLarge": 29019,
+          "v1.upgrade.freeze": 31170,
+          "v1.upgrade.notAdmin": 28150,
+          "v2.available.remaining": 30709,
+          "v2.consume.first": 50470,
+          "v2.consume.overflow": 30813,
+          "v2.consume.tooLarge": 30441,
+          "v2.consume.zero": 30558,
+          "v2.rebase.migrate": 31030,
+          "v2.rebase.notAdmin": 28108,
+          "v2.setLimit.frozen": 26514,
+          "v2.spentMilli.early": 28637,
+          "v2.upgrade.again": 25994,
+          "v3.available.empty": 30709,
+          "v3.available.prior": 30709,
+          "v3.consume.after": 30441,
+          "v3.consume.all": 50542,
+          "v3.consume.exhaust": 33370,
+          "v3.rebase.again": 28108,
+          "v3.setLimit.frozen": 26514,
+          "v3.spentMilli.alice": 30812,
+          "v3.spentMilli.bob": 30800,
+          "v3.spentMilli.prior": 30812
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 193371,
+          "proxy": 112353,
+          "second": 171363
+        },
+        "images": {
+          "first": {
+            "init_bytes": 480,
+            "init_sha256": "1e425a3e21e6a6f89282556948bf9bfae465371795c4a17c060c3dbf55ce1843",
+            "runtime_bytes": 443,
+            "runtime_sha256": "2322970dc45cf396824f97e68155fce71db006bcbf3af9bee0c348e6b8b3f0d8"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 378,
+            "init_sha256": "d6ed1349906a918ef62e5eb673615ac96937424a9e7f1a0c39b3a240c689534d",
+            "runtime_bytes": 341,
+            "runtime_sha256": "bbdf64f901c0114fc5f8160fe9f596f67b87405f09ba7ca62560379bb1421beb"
+          }
+        },
+        "settings": [
+          "solc/legacy/1",
+          "solc/legacy/200"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30531,
+          "v1.available.initial": 30531,
+          "v1.consume.early": 26213,
+          "v1.rebase.early": 25946,
+          "v1.setLimit.cap": 50894,
+          "v1.setLimit.create": 50834,
+          "v1.setLimit.notAdmin": 28580,
+          "v1.setLimit.replace": 33734,
+          "v1.setLimit.same": 30934,
+          "v1.setLimit.tooLarge": 28794,
+          "v1.upgrade.freeze": 31088,
+          "v1.upgrade.notAdmin": 28068,
+          "v2.available.remaining": 30532,
+          "v2.consume.first": 50332,
+          "v2.consume.overflow": 30701,
+          "v2.consume.tooLarge": 30329,
+          "v2.consume.zero": 30420,
+          "v2.rebase.migrate": 30957,
+          "v2.rebase.notAdmin": 28046,
+          "v2.setLimit.frozen": 26466,
+          "v2.spentMilli.early": 28482,
+          "v2.upgrade.again": 25946,
+          "v3.available.empty": 30532,
+          "v3.available.prior": 30532,
+          "v3.consume.after": 30329,
+          "v3.consume.all": 50404,
+          "v3.consume.exhaust": 33232,
+          "v3.rebase.again": 28046,
+          "v3.setLimit.frozen": 26466,
+          "v3.spentMilli.alice": 30627,
+          "v3.spentMilli.bob": 30615,
+          "v3.spentMilli.prior": 30627
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 144091,
+          "proxy": 112353,
+          "second": 138287
+        },
+        "images": {
+          "first": {
+            "init_bytes": 240,
+            "init_sha256": "017e0d296cc122d4d7933a4443b487e067f1e83cf09d8c325fe0d1b743cf3cb7",
+            "runtime_bytes": 215,
+            "runtime_sha256": "834e6e55f35d254b2a0106ae2d014acb4a55591811131a5b7f184f260667c413"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 213,
+            "init_sha256": "1be92c955818f7eb2cc5ab1cbe8aa2319564392ed290ff77ddf566d78be5ae61",
+            "runtime_bytes": 188,
+            "runtime_sha256": "ea40301bf22f1032ee7cfd4325f96a90d8b4cb8d3a18aa8fb8816cae5cc201b3"
+          }
+        },
+        "settings": [
+          "solar/gas/1",
+          "solar/size/1",
+          "solar/size/200",
+          "solar/size/10000",
+          "solar/size/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30531,
+          "v1.available.initial": 30531,
+          "v1.consume.early": 26213,
+          "v1.rebase.early": 25946,
+          "v1.setLimit.cap": 50894,
+          "v1.setLimit.create": 50834,
+          "v1.setLimit.notAdmin": 28580,
+          "v1.setLimit.replace": 33734,
+          "v1.setLimit.same": 30934,
+          "v1.setLimit.tooLarge": 28794,
+          "v1.upgrade.freeze": 31088,
+          "v1.upgrade.notAdmin": 28068,
+          "v2.available.remaining": 30531,
+          "v2.consume.first": 50332,
+          "v2.consume.overflow": 30701,
+          "v2.consume.tooLarge": 30329,
+          "v2.consume.zero": 30420,
+          "v2.rebase.migrate": 30957,
+          "v2.rebase.notAdmin": 28046,
+          "v2.setLimit.frozen": 26466,
+          "v2.spentMilli.early": 28482,
+          "v2.upgrade.again": 25946,
+          "v3.available.empty": 30531,
+          "v3.available.prior": 30531,
+          "v3.consume.after": 30329,
+          "v3.consume.all": 50404,
+          "v3.consume.exhaust": 33232,
+          "v3.rebase.again": 28046,
+          "v3.setLimit.frozen": 26466,
+          "v3.spentMilli.alice": 30615,
+          "v3.spentMilli.bob": 30603,
+          "v3.spentMilli.prior": 30615
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 144091,
+          "proxy": 112353,
+          "second": 138719
+        },
+        "images": {
+          "first": {
+            "init_bytes": 240,
+            "init_sha256": "017e0d296cc122d4d7933a4443b487e067f1e83cf09d8c325fe0d1b743cf3cb7",
+            "runtime_bytes": 215,
+            "runtime_sha256": "834e6e55f35d254b2a0106ae2d014acb4a55591811131a5b7f184f260667c413"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 215,
+            "init_sha256": "d4a2e33f69d74ffaac1e307ac4d81035aabb269935a09d4e03e3e595ee919756",
+            "runtime_bytes": 190,
+            "runtime_sha256": "58bcec9c1b2b2a2f0beb55be3e5e724e38be67cb8d51fb3e8b7bed9f6aa34655"
+          }
+        },
+        "settings": [
+          "solar/gas/200",
+          "solar/gas/10000",
+          "solar/gas/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30622,
+          "v1.available.initial": 30622,
+          "v1.consume.early": 26278,
+          "v1.rebase.early": 25968,
+          "v1.setLimit.cap": 51049,
+          "v1.setLimit.create": 50989,
+          "v1.setLimit.notAdmin": 28731,
+          "v1.setLimit.replace": 33889,
+          "v1.setLimit.same": 31089,
+          "v1.setLimit.tooLarge": 28951,
+          "v1.upgrade.freeze": 31184,
+          "v1.upgrade.notAdmin": 28164,
+          "v2.available.remaining": 30625,
+          "v2.consume.first": 50382,
+          "v2.consume.overflow": 30755,
+          "v2.consume.tooLarge": 30383,
+          "v2.consume.zero": 30470,
+          "v2.rebase.migrate": 31029,
+          "v2.rebase.notAdmin": 28125,
+          "v2.setLimit.frozen": 26488,
+          "v2.spentMilli.early": 28587,
+          "v2.upgrade.again": 25968,
+          "v3.available.empty": 30625,
+          "v3.available.prior": 30625,
+          "v3.consume.after": 30383,
+          "v3.consume.all": 50454,
+          "v3.consume.exhaust": 33282,
+          "v3.rebase.again": 28125,
+          "v3.setLimit.frozen": 26488,
+          "v3.spentMilli.alice": 30727,
+          "v3.spentMilli.bob": 30715,
+          "v3.spentMilli.prior": 30727
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 203649,
+          "proxy": 112353,
+          "second": 185325
+        },
+        "images": {
+          "first": {
+            "init_bytes": 525,
+            "init_sha256": "94b184e0f9aa6595da340c030640d8c8743315398107470be05a1213a52e46d4",
+            "runtime_bytes": 491,
+            "runtime_sha256": "05cf14b6c742108d8c755955831b85f35573268bd85d411b6eeffe59d183a370"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 441,
+            "init_sha256": "d5e6b96e78173be6e1efd92bb3411a1380bb67d85d799d4c31c3b5712c716778",
+            "runtime_bytes": 407,
+            "runtime_sha256": "bc8b72dee10bc2d2b2680fe4f430cf8160f5baf760f413af2af2e1979e78e862"
+          }
+        },
+        "settings": [
+          "solc/viaIR/10000",
+          "solc/viaIR/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30732,
+          "v1.available.initial": 30732,
+          "v1.consume.early": 26330,
+          "v1.rebase.early": 25994,
+          "v1.setLimit.cap": 51122,
+          "v1.setLimit.create": 51062,
+          "v1.setLimit.notAdmin": 28811,
+          "v1.setLimit.replace": 33962,
+          "v1.setLimit.same": 31162,
+          "v1.setLimit.tooLarge": 29007,
+          "v1.upgrade.freeze": 31170,
+          "v1.upgrade.notAdmin": 28150,
+          "v2.available.remaining": 30697,
+          "v2.consume.first": 50470,
+          "v2.consume.overflow": 30813,
+          "v2.consume.tooLarge": 30441,
+          "v2.consume.zero": 30558,
+          "v2.rebase.migrate": 31024,
+          "v2.rebase.notAdmin": 28108,
+          "v2.setLimit.frozen": 26514,
+          "v2.spentMilli.early": 28625,
+          "v2.upgrade.again": 25994,
+          "v3.available.empty": 30697,
+          "v3.available.prior": 30697,
+          "v3.consume.after": 30441,
+          "v3.consume.all": 50542,
+          "v3.consume.exhaust": 33370,
+          "v3.rebase.again": 28108,
+          "v3.setLimit.frozen": 26514,
+          "v3.spentMilli.alice": 30800,
+          "v3.spentMilli.bob": 30788,
+          "v3.spentMilli.prior": 30800
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 196187,
+          "proxy": 112353,
+          "second": 177623
+        },
+        "images": {
+          "first": {
+            "init_bytes": 493,
+            "init_sha256": "d284c273a76303aec15ae35a7ecc265c1fdd1457be2003b956f7b420f8262db4",
+            "runtime_bytes": 456,
+            "runtime_sha256": "8c84feaf5a464d8f85eab5cfd98fff3d7c1ddaec7549f8a8a33cfb3fc7360f5b"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 408,
+            "init_sha256": "0f40062f37620a33df337ae9f141b2d62f2ad0e0ff860384a113b34a4ac1dd11",
+            "runtime_bytes": 371,
+            "runtime_sha256": "c330f1aec4a4a1cba55c9fe9eb8fd07d4e56a4e3424fd4b6fa0e927abe83fe20"
+          }
+        },
+        "settings": [
+          "solc/legacy/10000",
+          "solc/legacy/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30704,
+          "v1.available.initial": 30704,
+          "v1.consume.early": 26214,
+          "v1.rebase.early": 25946,
+          "v1.setLimit.cap": 50945,
+          "v1.setLimit.create": 50885,
+          "v1.setLimit.notAdmin": 28619,
+          "v1.setLimit.replace": 33785,
+          "v1.setLimit.same": 30985,
+          "v1.setLimit.tooLarge": 28785,
+          "v1.upgrade.freeze": 31062,
+          "v1.upgrade.notAdmin": 28070,
+          "v2.available.remaining": 30682,
+          "v2.consume.first": 50417,
+          "v2.consume.overflow": 30784,
+          "v2.consume.tooLarge": 30412,
+          "v2.consume.zero": 30505,
+          "v2.rebase.migrate": 30986,
+          "v2.rebase.notAdmin": 28063,
+          "v2.setLimit.frozen": 26466,
+          "v2.spentMilli.early": 28489,
+          "v2.upgrade.again": 25946,
+          "v3.available.empty": 30682,
+          "v3.available.prior": 30682,
+          "v3.consume.after": 30412,
+          "v3.consume.all": 50489,
+          "v3.consume.exhaust": 33317,
+          "v3.rebase.again": 28063,
+          "v3.setLimit.frozen": 26466,
+          "v3.spentMilli.alice": 30673,
+          "v3.spentMilli.bob": 30661,
+          "v3.spentMilli.prior": 30673
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 159323,
+          "proxy": 112353,
+          "second": 153537
+        },
+        "images": {
+          "first": {
+            "init_bytes": 326,
+            "init_sha256": "0abb5c03e9b898981a24963d21bea0b822e210a43f5d9f2115ccbccb40ab2f4c",
+            "runtime_bytes": 284,
+            "runtime_sha256": "0ada927480a07f69ee0664a41c2023148db68a13ebdf6780e74b1630310343a6"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 299,
+            "init_sha256": "58780265e88f302f50ed1d3fc11f37c4da9716de6edd742d3c75700ea154d13c",
+            "runtime_bytes": 257,
+            "runtime_sha256": "087b8fb7168a4dec743854c7a6d4684d535542efab95f758daec96ea56143fba"
+          }
+        },
+        "settings": [
+          "lithe/prague"
+        ]
+      }
+    ],
+    "spending": [
+      {
+        "calls": {
+          "v1.available.configured": 30529,
+          "v1.available.initial": 30529,
+          "v1.consume.early": 26221,
+          "v1.rebase.early": 25954,
+          "v1.setLimit.cap": 50886,
+          "v1.setLimit.create": 50826,
+          "v1.setLimit.notAdmin": 28708,
+          "v1.setLimit.replace": 33726,
+          "v1.setLimit.same": 30926,
+          "v1.setLimit.tooLarge": 28780,
+          "v1.upgrade.freeze": 31058,
+          "v1.upgrade.notAdmin": 28159,
+          "v2.available.empty": 30522,
+          "v2.available.remaining": 30522,
+          "v2.consume.after": 30327,
+          "v2.consume.all": 50393,
+          "v2.consume.exhaust": 33221,
+          "v2.consume.first": 50321,
+          "v2.consume.overflow": 30699,
+          "v2.consume.tooLarge": 30327,
+          "v2.consume.zero": 30409,
+          "v2.rebase.migrate": 25900,
+          "v2.rebase.notAdmin": 25900,
+          "v2.setLimit.frozen": 26420,
+          "v2.spentMilli.alice": 26274,
+          "v2.spentMilli.bob": 26262,
+          "v2.spentMilli.early": 26274,
+          "v2.upgrade.again": 25900
+        },
+        "candidate_minimum_gas": {
+          "v1.available.configured": 30577,
+          "v1.available.initial": 30577,
+          "v1.setLimit.cap": 51254,
+          "v1.setLimit.create": 51194,
+          "v1.setLimit.replace": 33823,
+          "v1.setLimit.same": 31081,
+          "v1.upgrade.freeze": 31121,
+          "v2.available.empty": 30570,
+          "v2.available.remaining": 30570,
+          "v2.consume.all": 50759,
+          "v2.consume.exhaust": 33316,
+          "v2.consume.first": 50687,
+          "v2.consume.zero": 32695
+        },
+        "deploy": {
+          "first": 143215,
+          "proxy": 112353,
+          "second": 119261
+        },
+        "images": {
+          "first": {
+            "init_bytes": 236,
+            "init_sha256": "7bf57cb2fc32bb00a6a5570f4197e556c14ff4f385ab065ccd8d9ba61a384995",
+            "runtime_bytes": 211,
+            "runtime_sha256": "6f4aff80dbb547b9cfaa38050fa0a6bb7733c03784d75ae9621f4418db9c6f1e"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 125,
+            "init_sha256": "212c3abcfd1d86fb33c5d69c1b93c5070f5bc66f10b42996da58aa6dd5b56d61",
+            "runtime_bytes": 100,
+            "runtime_sha256": "e8b88430e0684f201b9075aa73553eaa84200da49baf5571806339a4dbc8ba22"
+          }
+        },
+        "settings": [
+          "candidate"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30637,
+          "v1.available.initial": 30637,
+          "v1.consume.early": 26281,
+          "v1.rebase.early": 25968,
+          "v1.setLimit.cap": 51064,
+          "v1.setLimit.create": 51004,
+          "v1.setLimit.notAdmin": 28746,
+          "v1.setLimit.replace": 33904,
+          "v1.setLimit.same": 31104,
+          "v1.setLimit.tooLarge": 28966,
+          "v1.upgrade.freeze": 31187,
+          "v1.upgrade.notAdmin": 28167,
+          "v2.available.empty": 30610,
+          "v2.available.remaining": 30610,
+          "v2.consume.after": 30395,
+          "v2.consume.all": 50466,
+          "v2.consume.exhaust": 33294,
+          "v2.consume.first": 50394,
+          "v2.consume.overflow": 30767,
+          "v2.consume.tooLarge": 30395,
+          "v2.consume.zero": 30482,
+          "v2.rebase.migrate": 25924,
+          "v2.rebase.notAdmin": 25924,
+          "v2.setLimit.frozen": 26444,
+          "v2.spentMilli.alice": 26298,
+          "v2.spentMilli.bob": 26286,
+          "v2.spentMilli.early": 26298,
+          "v2.upgrade.again": 25924
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 174829,
+          "proxy": 112353,
+          "second": 131073
+        },
+        "images": {
+          "first": {
+            "init_bytes": 392,
+            "init_sha256": "3f5b875029408265a5fcb1becda4652952492a6fd70252495ff56d573512008c",
+            "runtime_bytes": 358,
+            "runtime_sha256": "96a3e213c23bb1e595adf56a5c240008484a6b89e19fe05ef1d1c61f6eb9e38c"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 186,
+            "init_sha256": "2e5979dda6e7573707b9a2f1ccf8c4e81fa6617bab343e46ae6a270ce941b834",
+            "runtime_bytes": 154,
+            "runtime_sha256": "5f158362af7f351a59a91139a7d6b01587dc43966321607360d66cfa8a6263bf"
+          }
+        },
+        "settings": [
+          "solc/viaIR/1",
+          "solc/viaIR/200"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30744,
+          "v1.available.initial": 30744,
+          "v1.consume.early": 26330,
+          "v1.rebase.early": 25994,
+          "v1.setLimit.cap": 51134,
+          "v1.setLimit.create": 51074,
+          "v1.setLimit.notAdmin": 28823,
+          "v1.setLimit.replace": 33974,
+          "v1.setLimit.same": 31174,
+          "v1.setLimit.tooLarge": 29019,
+          "v1.upgrade.freeze": 31170,
+          "v1.upgrade.notAdmin": 28150,
+          "v2.available.empty": 30709,
+          "v2.available.remaining": 30709,
+          "v2.consume.after": 30441,
+          "v2.consume.all": 50542,
+          "v2.consume.exhaust": 33370,
+          "v2.consume.first": 50470,
+          "v2.consume.overflow": 30813,
+          "v2.consume.tooLarge": 30441,
+          "v2.consume.zero": 30558,
+          "v2.rebase.migrate": 25950,
+          "v2.rebase.notAdmin": 25950,
+          "v2.setLimit.frozen": 26470,
+          "v2.spentMilli.alice": 26324,
+          "v2.spentMilli.bob": 26312,
+          "v2.spentMilli.early": 26324,
+          "v2.upgrade.again": 25950
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 193371,
+          "proxy": 112353,
+          "second": 145179
+        },
+        "images": {
+          "first": {
+            "init_bytes": 480,
+            "init_sha256": "1e425a3e21e6a6f89282556948bf9bfae465371795c4a17c060c3dbf55ce1843",
+            "runtime_bytes": 443,
+            "runtime_sha256": "2322970dc45cf396824f97e68155fce71db006bcbf3af9bee0c348e6b8b3f0d8"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 255,
+            "init_sha256": "ba5788bd0fb6a3ac65719593ae89bf4fe4d5c50cdb1c88f560c936772e88422e",
+            "runtime_bytes": 219,
+            "runtime_sha256": "90d922621f008a6fba6e40f2b18e4a29d0d908c6ce2c917d28c5dd4343d350ff"
+          }
+        },
+        "settings": [
+          "solc/legacy/1",
+          "solc/legacy/200"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30531,
+          "v1.available.initial": 30531,
+          "v1.consume.early": 26213,
+          "v1.rebase.early": 25946,
+          "v1.setLimit.cap": 50894,
+          "v1.setLimit.create": 50834,
+          "v1.setLimit.notAdmin": 28580,
+          "v1.setLimit.replace": 33734,
+          "v1.setLimit.same": 30934,
+          "v1.setLimit.tooLarge": 28794,
+          "v1.upgrade.freeze": 31088,
+          "v1.upgrade.notAdmin": 28068,
+          "v2.available.empty": 30531,
+          "v2.available.remaining": 30531,
+          "v2.consume.after": 30315,
+          "v2.consume.all": 50396,
+          "v2.consume.exhaust": 33224,
+          "v2.consume.first": 50324,
+          "v2.consume.overflow": 30687,
+          "v2.consume.tooLarge": 30315,
+          "v2.consume.zero": 30412,
+          "v2.rebase.migrate": 25858,
+          "v2.rebase.notAdmin": 25858,
+          "v2.setLimit.frozen": 26433,
+          "v2.spentMilli.alice": 26287,
+          "v2.spentMilli.bob": 26275,
+          "v2.spentMilli.early": 26287,
+          "v2.upgrade.again": 25858
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 144091,
+          "proxy": 112353,
+          "second": 119477
+        },
+        "images": {
+          "first": {
+            "init_bytes": 240,
+            "init_sha256": "017e0d296cc122d4d7933a4443b487e067f1e83cf09d8c325fe0d1b743cf3cb7",
+            "runtime_bytes": 215,
+            "runtime_sha256": "834e6e55f35d254b2a0106ae2d014acb4a55591811131a5b7f184f260667c413"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 126,
+            "init_sha256": "2ac0268962eafa1c34951fe0ac053183001914f01deb48b2f2092c17366b837e",
+            "runtime_bytes": 101,
+            "runtime_sha256": "7b8479a2ae5b98ffe3b5dce1a9218e8a95b5b411cfce1eda5b31aae73452d52f"
+          }
+        },
+        "settings": [
+          "solar/gas/1",
+          "solar/size/1",
+          "solar/gas/200",
+          "solar/size/200",
+          "solar/gas/10000",
+          "solar/size/10000",
+          "solar/gas/1000000",
+          "solar/size/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30622,
+          "v1.available.initial": 30622,
+          "v1.consume.early": 26278,
+          "v1.rebase.early": 25968,
+          "v1.setLimit.cap": 51049,
+          "v1.setLimit.create": 50989,
+          "v1.setLimit.notAdmin": 28731,
+          "v1.setLimit.replace": 33889,
+          "v1.setLimit.same": 31089,
+          "v1.setLimit.tooLarge": 28951,
+          "v1.upgrade.freeze": 31184,
+          "v1.upgrade.notAdmin": 28164,
+          "v2.available.empty": 30595,
+          "v2.available.remaining": 30595,
+          "v2.consume.after": 30392,
+          "v2.consume.all": 50463,
+          "v2.consume.exhaust": 33291,
+          "v2.consume.first": 50391,
+          "v2.consume.overflow": 30764,
+          "v2.consume.tooLarge": 30392,
+          "v2.consume.zero": 30479,
+          "v2.rebase.migrate": 25924,
+          "v2.rebase.notAdmin": 25924,
+          "v2.setLimit.frozen": 26444,
+          "v2.spentMilli.alice": 26298,
+          "v2.spentMilli.bob": 26286,
+          "v2.spentMilli.early": 26298,
+          "v2.upgrade.again": 25924
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 203649,
+          "proxy": 112353,
+          "second": 146869
+        },
+        "images": {
+          "first": {
+            "init_bytes": 525,
+            "init_sha256": "94b184e0f9aa6595da340c030640d8c8743315398107470be05a1213a52e46d4",
+            "runtime_bytes": 491,
+            "runtime_sha256": "05cf14b6c742108d8c755955831b85f35573268bd85d411b6eeffe59d183a370"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 260,
+            "init_sha256": "3f46171398d5f763cc33c319c551be6c526ab7f5fc2c1cb3b587d1d3bacd3860",
+            "runtime_bytes": 227,
+            "runtime_sha256": "74be0829ae484e179a3114473acf2d5fe21065d9fd14c12602f115f28a2df9f7"
+          }
+        },
+        "settings": [
+          "solc/viaIR/10000",
+          "solc/viaIR/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30732,
+          "v1.available.initial": 30732,
+          "v1.consume.early": 26330,
+          "v1.rebase.early": 25994,
+          "v1.setLimit.cap": 51122,
+          "v1.setLimit.create": 51062,
+          "v1.setLimit.notAdmin": 28811,
+          "v1.setLimit.replace": 33962,
+          "v1.setLimit.same": 31162,
+          "v1.setLimit.tooLarge": 29007,
+          "v1.upgrade.freeze": 31170,
+          "v1.upgrade.notAdmin": 28150,
+          "v2.available.empty": 30697,
+          "v2.available.remaining": 30697,
+          "v2.consume.after": 30441,
+          "v2.consume.all": 50542,
+          "v2.consume.exhaust": 33370,
+          "v2.consume.first": 50470,
+          "v2.consume.overflow": 30813,
+          "v2.consume.tooLarge": 30441,
+          "v2.consume.zero": 30558,
+          "v2.rebase.migrate": 25950,
+          "v2.rebase.notAdmin": 25950,
+          "v2.setLimit.frozen": 26470,
+          "v2.spentMilli.alice": 26324,
+          "v2.spentMilli.bob": 26312,
+          "v2.spentMilli.early": 26324,
+          "v2.upgrade.again": 25950
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 196187,
+          "proxy": 112353,
+          "second": 147995
+        },
+        "images": {
+          "first": {
+            "init_bytes": 493,
+            "init_sha256": "d284c273a76303aec15ae35a7ecc265c1fdd1457be2003b956f7b420f8262db4",
+            "runtime_bytes": 456,
+            "runtime_sha256": "8c84feaf5a464d8f85eab5cfd98fff3d7c1ddaec7549f8a8a33cfb3fc7360f5b"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 268,
+            "init_sha256": "c4fd3f761235449ed810bd796408209bdbcb400e3fd2ee973dcc3790524cc018",
+            "runtime_bytes": 232,
+            "runtime_sha256": "9dde246a36d5805bc1c5b72c4857006258b6e5777111e24f7a11ee99fc63e1fb"
+          }
+        },
+        "settings": [
+          "solc/legacy/10000",
+          "solc/legacy/1000000"
+        ]
+      },
+      {
+        "calls": {
+          "v1.available.configured": 30704,
+          "v1.available.initial": 30704,
+          "v1.consume.early": 26214,
+          "v1.rebase.early": 25946,
+          "v1.setLimit.cap": 50945,
+          "v1.setLimit.create": 50885,
+          "v1.setLimit.notAdmin": 28619,
+          "v1.setLimit.replace": 33785,
+          "v1.setLimit.same": 30985,
+          "v1.setLimit.tooLarge": 28785,
+          "v1.upgrade.freeze": 31062,
+          "v1.upgrade.notAdmin": 28070,
+          "v2.available.empty": 30660,
+          "v2.available.remaining": 30660,
+          "v2.consume.after": 30412,
+          "v2.consume.all": 50489,
+          "v2.consume.exhaust": 33317,
+          "v2.consume.first": 50417,
+          "v2.consume.overflow": 30784,
+          "v2.consume.tooLarge": 30412,
+          "v2.consume.zero": 30505,
+          "v2.rebase.migrate": 25902,
+          "v2.rebase.notAdmin": 25902,
+          "v2.setLimit.frozen": 26422,
+          "v2.spentMilli.alice": 26276,
+          "v2.spentMilli.bob": 26264,
+          "v2.spentMilli.early": 26276,
+          "v2.upgrade.again": 25902
+        },
+        "candidate_minimum_gas": {},
+        "deploy": {
+          "first": 159323,
+          "proxy": 112353,
+          "second": 128644
+        },
+        "images": {
+          "first": {
+            "init_bytes": 326,
+            "init_sha256": "0abb5c03e9b898981a24963d21bea0b822e210a43f5d9f2115ccbccb40ab2f4c",
+            "runtime_bytes": 284,
+            "runtime_sha256": "0ada927480a07f69ee0664a41c2023148db68a13ebdf6780e74b1630310343a6"
+          },
+          "proxy": {
+            "init_bytes": 93,
+            "init_sha256": "674b3ba816a190aba67bb9327dee93810935421e881702eeeade3a67783fb7cc",
+            "runtime_bytes": 68,
+            "runtime_sha256": "f72538a71879b7969fd4cc75e994a3e028ad5366017f91aa9755134ba4fe3c03"
+          },
+          "second": {
+            "init_bytes": 182,
+            "init_sha256": "b51ed24c463dd3f6296fb90e20e2277189eeaecf73092a4572b5cdc900aad5f6",
+            "runtime_bytes": 142,
+            "runtime_sha256": "805b8ce2dc3bad478e297ff590cdea010fde7673039fbaf4f7ef8c7a00d65aa2"
+          }
+        },
+        "settings": [
+          "lithe/prague"
+        ]
+      }
+    ]
+  }
+}
