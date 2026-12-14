@@ -1,3 +1,7 @@
+import FormalEVM.Stable.SwapLogs
+import FormalEVM.Upgrade.Proxy.Migration
+import FormalEVM.Stable.Certified
+import FormalEVM.Stable.ExactLogs
 import FormalEVM.Upgrade.Proxy.Access
 import FormalEVM.Upgrade.Rights
 import FormalEVM.Upgrade.Proxy.Creation

@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from compare import compare
 from run import MAX, chain, check_gas_schedule, hexfile, isolated, toolchain
 from v1 import BACKEND, Chain, EXTRA, SUPPLY, amount, digest, words
 
@@ -170,7 +171,7 @@ class Profile(Chain):
         return dict(deploy=deploy, writes=writes, reads=reads, failures=failures, extremes=extremes)
 
 
-def run():
+def run(experiment=None):
     versions = toolchain.activate()
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
@@ -178,6 +179,8 @@ def run():
         creation, runtime = [hexfile(BACKEND / f"stable.{kind}.hex") for kind in ("creation", "runtime")]
         assert digest(creation) == META["creation_sha256"] and digest(runtime) == META["runtime_sha256"]
         variants = {(creation, runtime): ["candidate"]}
+        if experiment is not None:
+            variants.setdefault(experiment, []).append("experimental")
         for compiler, (init, deployed, selectors) in toolchain.builds("Stable"):
             assert harness.selectors == selectors
             variants.setdefault((bytes.fromhex(init), bytes.fromhex(deployed)), []).append(compiler)
@@ -208,17 +211,15 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", type=Path)
     parser.add_argument("--require-group-win", action="store_true")
+    parser.add_argument("--require-call-win", action="store_true",
+                        help="require lower deployment and every successful measured call")
     args = parser.parse_args()
     report = run()
     if args.check and report != json.loads(args.check.read_text()):
         raise ValueError(f"measurement changed from {args.check}")
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")
-    if args.require_group_win:
-        candidate, *others = report["results"]
-        assert len(candidate["settings"]) == 1 and candidate["deploy"] < min(r["deploy"] for r in others)
-        for key, value in candidate["totals"].items():
-            assert value < min(r["totals"][key] for r in others), key
+    compare(report["results"], args.require_group_win, args.require_call_win)
 
 
 if __name__ == "__main__":

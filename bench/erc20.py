@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from compare import compare
 from run import chain, check_gas_schedule, execute, hexfile, isolated, toolchain
 
 EXPERIMENT = toolchain.ROOT / "experiment"
@@ -101,7 +102,7 @@ def measure(rpc, creation, runtime):
     }
 
 
-def run(creation, runtime, verify_identity):
+def run(creation, runtime, verify_identity, experiment=None):
     if verify_identity and digests(creation, runtime) != FIXED:
         raise ValueError("candidate SHA256 differs from experiment/token/README.md")
     versions = toolchain.activate()
@@ -110,6 +111,8 @@ def run(creation, runtime, verify_identity):
         assert SELECTORS == {chain.signature(e): rpc.keccak(chain.signature(e).encode())[2:10]
                              for e in ABI if e["type"] == "function"}
         variants = {(creation, runtime): ["candidate"]}
+        if experiment is not None:
+            variants.setdefault(experiment, []).append("experimental")
         for compiler, (init, deployed, identifiers) in toolchain.builds("FixedToken"):
             assert identifiers == SELECTORS, (compiler, identifiers)
             variants.setdefault((bytes.fromhex(init), bytes.fromhex(deployed)), []).append(compiler)
@@ -129,27 +132,6 @@ def run(creation, runtime, verify_identity):
             "matches_fixed_digests": digests(creation, runtime) == FIXED, "results": results}
 
 
-def compare(rows, require_group_win):
-    candidate = rows[0]
-    # Repeated bytecode from a different compiler counts as a tie.
-    others = rows if len(candidate["settings"]) > 1 else rows[1:]
-    failures = []
-    if candidate["deploy"] >= min(row["deploy"] for row in others):
-        failures.append("deploy")
-    for group, calls in candidate["calls"].items():
-        assert all(calls.keys() == row["calls"][group].keys() for row in others)
-        gaps = {key: gas - min(row["calls"][group][key] for row in others)
-                for key, gas in calls.items()}
-        wins = sum(gap < 0 for gap in gaps.values())
-        worst = max(gaps, key=gaps.get)
-        print(f"{group}: cheaper in {wins}/{len(calls)}, largest gas delta vs best "
-              f"{worst} {gaps[worst]:+d}")
-        if candidate["totals"][group] >= min(row["totals"][group] for row in others):
-            failures.append(group)
-    if failures and require_group_win:
-        raise ValueError(f"candidate is not cheaper in {failures}")
-
-
 def main():
     if not __debug__:
         raise RuntimeError("Assertions required. Run without -O.")
@@ -160,6 +142,8 @@ def main():
     parser.add_argument("--check", type=Path, help="require identical reference JSON")
     parser.add_argument("--require-group-win", action="store_true",
                         help="require lower deployment and lower write, read and revert totals")
+    parser.add_argument("--require-call-win", action="store_true",
+                        help="require lower deployment and every successful measured call")
     args = parser.parse_args()
     if bool(args.creation) != bool(args.runtime):
         parser.error("pass both --creation and --runtime or neither")
@@ -169,7 +153,7 @@ def main():
         raise ValueError(f"measurement changed from {args.check}")
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")
-    compare(report["results"], args.require_group_win)
+    compare(report["results"], args.require_group_win, args.require_call_win)
 
 
 if __name__ == "__main__":
