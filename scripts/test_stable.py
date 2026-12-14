@@ -1,0 +1,98 @@
+"""Offline tests for the CREATE linker. Full proofs run via check_linked.py --linked."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from link_stable import Binding, Origin, assemble, files, locate, process, record, write
+from stable_proof import PAIRS, permutation, prices, roots
+
+ORIGIN = Origin(0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266, 0)
+LINK = Binding(0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9, 0x5fbdb2315678afecb367f032d93f642f64180aa3,
+               0xe7f1725e7734ce288f8367e1bb143e90bb3f0512, 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0)
+
+
+class StableTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.images = assemble(LINK)
+
+    def test_plan(self):
+        for i in (0, 1, 10, 2**160, LINK.a, LINK.b, LINK.c):
+            with self.assertRaises(ValueError):
+                Binding(i, *LINK.coins)
+        for pair in [(1,0), (2**160,0), (11,-1), (11,2**64-4)]:
+            with self.assertRaises(ValueError):
+                locate(Origin(*pair))
+        with patch("link_stable.run", return_value="11\n12\n13\n14\n") as run:
+            self.assertEqual(locate(Origin(27, 2**64-5)), Binding(14,11,12,13))
+            self.assertEqual(run.call_args.args[-2:], (str(2**64-5), "4"))
+            with self.assertRaises(ValueError):
+                locate(Origin(12, 0))
+
+    def test_labels(self):
+        import stable
+        reference = stable.runtime()[1]["labels"]
+        def coin(size, suffix):
+            return 0x5b << (8*(size-1)) | suffix
+        for i in range(20):
+            for j in range(20):
+                link = Binding(399, coin(i+1,4), coin(j+1,32), coin((i+3*j)%20+1,128))
+                code, meta = stable.runtime(assets=link.coins, pool=link.pool)
+                self.assertEqual(len(code), link.pc(1667))
+                for label, pc in reference.items():
+                    self.assertEqual(meta["labels"][label], link.pc(pc))
+                for pair in PAIRS:
+                    permutation(link, code, pair, reference["swap" + pair + ".body"])
+
+    def test_bytes(self):
+        code = self.images["stable.runtime"]
+        self.assertEqual(prices(self.images["stable.creation"], code), (391,83188,457779))
+        self.assertNotEqual(self.images["token.runtime"], self.images["six.runtime"])
+        bad = bytearray(code)
+        bad[LINK.pc(167)] = 0
+        with self.assertRaises(ValueError):
+            permutation(LINK, bad, "AB", 167)
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("stable.creation", "token.runtime", "six.creation"):
+                altered = dict(self.images)
+                altered[name] = altered[name][:-1]
+                with self.assertRaises(ValueError):
+                    write(folder, LINK, altered, ORIGIN)
+            altered = dict(self.images)
+            altered["six.runtime"] = self.images["token.runtime"]
+            with self.assertRaises(ValueError):
+                write(folder, LINK, altered, ORIGIN)
+
+    def test_audit(self):
+        with TemporaryDirectory() as tmp:
+            def audit(out):
+                record(Path(tmp), LINK, self.images, ORIGIN, {"StableLink"}, out, "")
+            with self.assertRaisesRegex(ValueError, "incomplete root"):
+                audit("")
+            out = "".join(f"'{r}' depends on axioms: [propext]\n" for r in roots(ORIGIN))
+            with self.assertRaisesRegex(ValueError, "unexpected axiom"):
+                audit(out.replace("propext", "sorryAx", 1))
+            with self.assertRaisesRegex(ValueError, "incomplete replay"):
+                audit(out)
+
+    def test_supplied_package_is_data(self):
+        with TemporaryDirectory() as tmp, patch("link_stable.locate", return_value=LINK), \
+                patch("link_stable.run", side_effect=AssertionError("unexpected execution")):
+            folder = Path(tmp)/"test"
+            folder.mkdir()
+            modules = write(folder, LINK, self.images, ORIGIN)
+            self.assertEqual(set(modules), {".".join(k.with_suffix("").parts)
+                             for k in files(folder) if k.suffix == ".lean"})
+            for f in ("StableLink.lean", "lakefile.toml", "link.fem", "token.runtime.hex"):
+                path = folder / f
+                data = path.read_bytes()
+                path.write_bytes(data[:-3] + b"ef\n" if f.endswith(".hex") else data+b"\n")
+                with self.assertRaises(ValueError):
+                    process(ORIGIN, folder, True)
+                path.write_bytes(data)
+
+
+if __name__ == "__main__":
+    unittest.main()
