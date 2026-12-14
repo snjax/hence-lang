@@ -10,16 +10,13 @@ open scoped FormalEVM.DSL.Syntax
 set_option maxHeartbeats 5000000 in
 contract Stable {
   guard transient
-  const pool = address(257)
-  const coinA = address(30)
-  const coinB = address(40)
-  const coinC = address(50)
   const scale = 10^12
 
   entity Coin(owner: address) using TokenABI certified Token {
     reserve: Nat
     accrued: Nat
   }
+  links distinct { pool: address coinA: Coin coinB: Coin coinC: Coin }
   state provider: address
   state shares: Nat
 
@@ -116,5 +113,8 @@ contract Stable {
     return payout
   }
 }
+
+set_option maxHeartbeats 5000000 in
+link Stable nonzero outsideCancunPrecompiles { pool := 257, coinA := 30, coinB := 40, coinC := 50 }
 
 end FormalEVM.DSL.Examples

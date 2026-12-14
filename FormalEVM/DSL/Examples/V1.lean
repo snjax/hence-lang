@@ -10,9 +10,7 @@ open scoped FormalEVM.DSL.Syntax
 contract V1 {
   guard transient
   endpoint Asset using TokenABI certified Token
-  const pool = address(256)
-  const assetA: Asset = address(30)
-  const assetB: Asset = address(40)
+  links distinct { pool: address assetA: Asset assetB: Asset }
   entity Provider(owner: address) { units: Nat }
   state reserveA: Nat
   state reserveB: Nat
@@ -107,5 +105,7 @@ contract V1 {
     return dx
   }
 }
+
+link V1 nonzero outsideCancunPrecompiles { pool := 256, assetA := 30, assetB := 40 }
 
 end FormalEVM.DSL.Examples

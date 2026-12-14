@@ -59,6 +59,7 @@ syntax "if " fExp "{" fRule* "}" : fRule
 
 scoped syntax "guard" &"transient" : fItem
 scoped syntax "endpoint" ident fBinding : fItem
+scoped syntax "links" (&"distinct")? "{" fArg+ "}" : fItem
 scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" (fBinding)? "{" fArg* "}" : fItem
 scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
 scoped syntax "state" ident ":" ident : fItem
@@ -74,6 +75,8 @@ scoped syntax "external" &"pure" ident "(" fArg,* ")" "=" fExp : fItem
 scoped syntax "external" &"view" ident "(" fArg,* ")" "=" fExp : fItem
 scoped syntax "external" ident "(" fArg,* ")" "{" fRule* ("return" fExp)? "}" : fItem
 scoped syntax "contract" ident (&"implements" ident)? "{" fItem* "}" : command
+scoped syntax "link" ident ("as" ident)? (&"nonzero")? (&"outsideCancunPrecompiles")?
+  "{" (ident ":=" num),+ "}" : command
 
 private abbrev Remote := TSyntax `fBinding
 private abbrev E := TSyntax `fExp
@@ -455,12 +458,75 @@ private def method (s : Env) (m : Item) : MacroM Term := do
     expandMethod s id args.getElems (← `(Mutability.nonpayable)) xs v
   | _ => Macro.throwErrorAt m "expected an external method"
 
+private def child (id : Ident) (suffix : Name) : Ident :=
+  mkIdentFrom id (id.getId ++ suffix)
+
+/-- A template compiles once to a family of closed syntax trees. Address roles
+    are named fields and are absent from both the storage and the calldata. -/
+private def family (id cfg : Ident) (fields : Array Ident) (distinct : Bool)
+    (api : Option Ident) (body : Term) : MacroM Command := do
+  let ty := child id `Links
+  let args := child ty `addresses
+  let valid := child ty `valid
+  let build := child id `bind
+  let required := child id `requiredABI
+  let decl ← `(structure $ty:ident where
+    $[$fields:ident : Nat]*)
+  let projections ← fields.mapM fun field => `($cfg.$field)
+  let all ← `(def $args:ident ($cfg:ident : $ty) : List Nat := [$projections,*])
+  let nodup ← if distinct then `(decide ($args $cfg).Nodup) else `(true)
+  let ok ← `(def $valid:ident ($cfg:ident : $ty) : Bool :=
+    ($args $cfg).all (fun n => n < 2^160) && $nodup)
+  let make ← `(abbrev $build:ident ($cfg:ident : $ty) (_valid : $valid $cfg = true) :
+      Contract := $body)
+  let check ← match api with
+    | some a => `(def $required:ident (c : Contract) := c.implementsABI $a)
+    | none => `(def $required:ident (c : Contract) := c.abi.valid)
+  return ⟨mkNullNode #[decl.raw,all.raw,ok.raw,make.raw,check.raw]⟩
+
+/-- Ordinary addresses use all 160 bits. The two extra deployment checks
+    are independent because zero is not a Cancun precompile. -/
+def addressPolicy (addresses : List Nat) (nonzero outside : Bool) : Bool :=
+  addresses.all fun n =>
+    n < 2^160 && (!nonzero || n != 0) && (!outside || !(1 ≤ n && n ≤ 10))
+
+private def linked (id instanceId : Ident) (keys : Array Ident) (values : Array (TSyntax `num))
+    (nonzero outside : Bool) : MacroM Command := do
+  let ty := child id `Links
+  let cfg := child instanceId `links
+  let valid := child ty `valid
+  let checked := child instanceId `checked
+  let wiring := child instanceId `wiring
+  let policy := child instanceId `policy
+  let args := child ty `addresses
+  let build := child id `bind
+  let required := child id `requiredABI
+  let conforms := child instanceId `abiChecked
+  for v in values do
+    if v.getNat ≥ 2^160 then Macro.throwErrorAt v "address exceeds 160 bits"
+    if nonzero && v.getNat == 0 then Macro.throwErrorAt v "zero address excluded by link policy"
+    if outside && 1 ≤ v.getNat && v.getNat ≤ 10 then
+      Macro.throwErrorAt v "Cancun precompile excluded by link policy"
+  let decl ← `(abbrev $cfg:ident : $ty := { $[$keys:ident := $values:num],* })
+  let ok ← `(theorem $wiring:ident : $valid $cfg = true := by decide +kernel)
+  let nz ← if nonzero then `(true) else `(false)
+  let out ← if outside then `(true) else `(false)
+  let addresses ← `(theorem $policy:ident : addressPolicy ($args $cfg) $nz $out = true :=
+    by decide +kernel)
+  let defn ← `(def $instanceId:ident : Contract := $build $cfg $wiring)
+  let check ← `(theorem $checked:ident : Contract.valid $instanceId = true := by decide +kernel)
+  let abi ← `(theorem $conforms:ident : $required $instanceId = true := by decide +kernel)
+  return ⟨mkNullNode #[decl.raw,ok.raw,addresses.raw,defn.raw,check.raw,abi.raw]⟩
+
 private def decls (id : Ident) (api : Option Ident) (items : Array Item) : MacroM Command := do
   let locks := items.filter fun item => match item with
     | `(fItem| guard transient) => true
     | _ => false
   if locks.size > 1 then Macro.throwErrorAt id "duplicate transient guard"
   let mut s : Env := {transient := !locks.isEmpty}
+  let cfg := mkIdentFrom id (← withFreshMacroScope <| MonadQuotation.addMacroScope `links)
+  let mut linkedFields := #[]
+  let mut distinct := false
   let mut methods : Array Term := #[]
   let mut invariants : Array Term := #[]
   let mut creation := none
@@ -469,6 +535,16 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   for item in items do
     match item with
     | `(fItem| guard transient) => pure ()
+    | `(fItem| links $[distinct%$d]? { $fields:fArg* }) =>
+      unless linkedFields.isEmpty do Macro.throwErrorAt item "duplicate links"
+      distinct := d.isSome
+      for field in fields do
+        let `(fArg| $name:ident : $kind:ident) := field | Macro.throwUnsupported
+        unless (← typ s kind) == .address do
+          Macro.throwErrorAt kind "a linked role must be an address, endpoint or entity"
+        s ← bind s name ⟨.address, ← `(Expr.addr $cfg.$name)⟩
+        s := asRemote {s with constants := s.bindings} name kind.getId true
+        linkedFields := linkedFields.push name
     | `(fItem| endpoint $n:ident $spec:fBinding) =>
       freshType s n
       s := {s with endpoints := (n.getId,spec) :: s.endpoints}
@@ -483,12 +559,14 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
         if t.getId != `Nat then Macro.throwErrorAt t "entity fields use Nat"
         s := {s with fields := s.fields.push name.getId}
     | `(fItem| state $n:ident : $t:ident) =>
+      if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "state shadows a binding"
       match ← typ s t with
       | .uint => s := {s with scalars := s.scalars.push n.getId}
       | .address =>
         s := asRemote {s with addresses := s.addresses.push n.getId} n t.getId true
       | _ => Macro.throwErrorAt t "state variables use Nat or address"
     | `(fItem| relation $n:ident ($a:ident, $b:ident) : Nat) =>
+      if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "relation shadows a binding"
       if s.objectName != some a.getId || s.objectName != some b.getId then
         Macro.throwErrorAt n "relation keys must have the entity type"
       s := {s with relations := s.relations.push n.getId}
@@ -528,6 +606,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       let statements ← if s.transient then `(guardCalls [$rules,*]) else `([$rules,*])
       creation := some (← wrap lets statements)
     | `(fItem| transition $n:ident($args,*) { $xs:fRule* $[return $v:fExp]? }) =>
+      if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "transition shadows a binding"
       if s.transitions.any (·.name == n.getId) || s.relations.contains n.getId then
         Macro.throwErrorAt n "duplicate transition or relation"
       let (inner,_) ← arguments s args.getElems
@@ -546,7 +625,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   let fields := names s.fields
   let relations := names s.relations
   let lock ← if s.transient then `(true) else `(false)
-  let decl ← `(def $id:ident : Contract := {
+  let body ← `(({
     name := $(string id.getId)
     scalars := [$scalars,*]
     addresses := [$addresses,*]
@@ -557,7 +636,9 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
     methods := [$methods,*]
     events := $ev
     errors := $er
-    «transient» := $lock })
+    «transient» := $lock } : Contract))
+  unless linkedFields.isEmpty do return ← family id cfg linkedFields distinct api body
+  let decl ← `(def $id:ident : Contract := $body)
   let proof := mkIdentFrom id (id.getId ++ `checked)
   let goal ← match api with
     | some a => `(Contract.implementsABI $id $a)
@@ -567,6 +648,9 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
 
 macro_rules
   | `(interface $id:ident $[extends $base:ident]? { $items:fApi* }) => declareInterface id base items
+  | `(link $id:ident $[as $alias:ident]? $[nonzero%$nz]? $[outsideCancunPrecompiles%$out]?
+        { $[$keys:ident := $values:num],* }) =>
+    linked id (alias.getD id) keys values nz.isSome out.isSome
   | `(contract $id:ident $[implements $api:ident]? { $items:fItem* }) => decls id api items
 
 end FormalEVM.DSL.Syntax
