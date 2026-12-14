@@ -48,6 +48,7 @@ syntax fExp " -= " fExp : fRule
 syntax ident "(" fExp,* ")" : fRule
 syntax "if " fExp "{" fRule* "}" : fRule
 
+scoped syntax "guard" &"transient" : fItem
 scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" "{" fArg* "}" : fItem
 scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
 scoped syntax "state" ident ":" ident : fItem
@@ -81,6 +82,7 @@ private structure Transition where
   result : Option E
 
 private structure Env where
+  transient : Bool := false
   objectName : Option Name := none
   fields : Array Name := #[]
   scalars : Array Name := #[]
@@ -340,8 +342,9 @@ private def endpoint (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
   let (inner, inputs) ← arguments s args
   let (rules, result, _, lets) ← block inner body ret
   let v := result.getD ⟨.unit, ← `(Expr.lit 0)⟩
+  let statements ← if s.transient then `(guardCalls [$rules,*]) else `([$rules,*])
   wrap lets (← `(Method.mk (Signature.mk $(string id.getId) [$inputs,*] $(← tyTerm v.ty) $mode)
-    [$rules,*] $(v.code)))
+    $statements $(v.code)))
 
 private def method (s : Env) (m : Item) : MacroM Term := do
   match m with
@@ -354,7 +357,11 @@ private def method (s : Env) (m : Item) : MacroM Term := do
   | _ => Macro.throwErrorAt m "expected an external method"
 
 private def decls (id : Ident) (api : Option Ident) (items : Array Item) : MacroM Command := do
-  let mut s : Env := {}
+  let locks := items.filter fun item => match item with
+    | `(fItem| guard transient) => true
+    | _ => false
+  if locks.size > 1 then Macro.throwErrorAt id "duplicate transient guard"
+  let mut s : Env := {transient := !locks.isEmpty}
   let mut methods : Array Term := #[]
   let mut invariants : Array Term := #[]
   let mut creation := none
@@ -362,6 +369,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   let mut errors : Array Term := #[]
   for item in items do
     match item with
+    | `(fItem| guard transient) => pure ()
     | `(fItem| entity $n:ident(owner: address) { $fields:fArg* }) =>
       if s.objectName.isSome then Macro.throwErrorAt n "only one entity type is supported"
       s := {s with objectName := some n.getId}
@@ -418,7 +426,8 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
     | `(fItem| constructor() { $xs:fRule* }) =>
       if creation.isSome then Macro.throwErrorAt item "duplicate constructor"
       let (rules,_,_,lets) ← block s xs none
-      creation := some (← wrap lets (← `([$rules,*])))
+      let statements ← if s.transient then `(guardCalls [$rules,*]) else `([$rules,*])
+      creation := some (← wrap lets statements)
     | `(fItem| transition $n:ident($args,*) { $xs:fRule* $[return $v:fExp]? }) =>
       if s.transitions.any (·.name == n.getId) || s.relations.contains n.getId then
         Macro.throwErrorAt n "duplicate transition or relation"
@@ -437,6 +446,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   let addresses := names s.addresses
   let fields := names s.fields
   let relations := names s.relations
+  let lock ← if s.transient then `(true) else `(false)
   let decl ← `(def $id:ident : Contract := {
     name := $(string id.getId)
     scalars := [$scalars,*]
@@ -447,7 +457,8 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
     creation := $init
     methods := [$methods,*]
     events := $ev
-    errors := $er })
+    errors := $er
+    «transient» := $lock })
   let proof := mkIdentFrom id (id.getId ++ `checked)
   let goal ← match api with
     | some a => `(Contract.implementsABI $id $a)

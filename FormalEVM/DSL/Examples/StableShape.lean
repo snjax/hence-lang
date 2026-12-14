@@ -76,6 +76,7 @@ def method (p : Route) : Method := {
     guard (.lt (.lit 0) (r p.third)),check (w p),check (d p),check (u p),check (v p),
     guard (.lt (v p) (r p.output)),check (gross p),check (charge p),check (cut p),check (paid p),
     guard (.le (.arg 1) (paid p)),check (.addr p.input),check (.arg 0),
+    ⟨[],.enterTransient⟩,
     ⟨[],.call ⟨.addr p.input,pull,[.sender,.addr 257,.arg 0],.certified "Token",.closed⟩⟩,
     guard (.response 0),
     ⟨[],.call ⟨.addr p.output,push,[.sender,paid p],.certified "Token",.closed⟩⟩,

@@ -9,6 +9,7 @@ open scoped FormalEVM.DSL.Syntax
    D and Y are internal mathematical choices, never caller arguments. -/
 set_option maxHeartbeats 5000000 in
 contract Stable {
+  guard transient
   const pool = address(257)
   const coinA = address(30)
   const coinB = address(40)
