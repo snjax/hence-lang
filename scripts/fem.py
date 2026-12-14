@@ -22,7 +22,7 @@ def discover(source: Path):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
     run(ROOT, "build", "FormalEVM.DSL.Source.Pipeline", "FormalEVM.DSL.Inventory.Source",
-        "FormalEVM.DSL.Ledger.Core")
+        "FormalEVM.DSL.Ledger.Core", "FormalEVM.DSL.Source.Factory")
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
     if "error" in info:
         raise ValueError("The contract did not parse.\n"
