@@ -1,0 +1,83 @@
+"""Discover a straight event suffix in a linked runtime.
+
+The stack is bottom-first. Known constants guide control flow and expected
+memory offsets. The Lean Emit checker re-reads every byte and proves the
+offsets, log contents and jumps independently.
+"""
+
+
+def shuffle(stack, op, pc):
+    """Apply one DUP or SWAP to a bottom-first stack of optional constants."""
+    if 0x80 <= op <= 0x8f:
+        n = op - 0x7f
+        if len(stack) < n:
+            raise ValueError(f"DUP underflow at pc {pc}")
+        stack.append(stack[-n])
+        return f".dup {n}"
+    if not 0x90 <= op <= 0x9f:
+        raise ValueError(f"invalid stack operation at pc {pc}")
+    n = op - 0x8f
+    if len(stack) <= n:
+        raise ValueError(f"SWAP underflow at pc {pc}")
+    stack[-1], stack[-n-1] = stack[-n-1], stack[-1]
+    return f".swap {n}"
+
+
+def scan(code, pc, stack, *, visited, fuel, release, ops, effects):
+    """Return a Flow.emit hint and its instruction count, including release."""
+    stack = list(stack)
+    visited = set(visited)
+    hints = []
+    size = 0
+    while True:
+        if len(hints) >= fuel or pc in visited or not 0 <= pc < len(code):
+            raise ValueError(f"no finite event lift at pc {pc}")
+        visited.add(pc)
+        if code.startswith(release, pc):
+            if len(stack) > 1022:
+                raise ValueError(f"release exceeds stack capacity at pc {pc}")
+            return "(.emit [" + ", ".join(hints) + "])", len(hints) + 1
+
+        op, nxt = code[pc], pc + 1
+        if 0x60 <= op <= 0x7f:
+            width = op - 0x5f
+            nxt += width
+            if nxt > len(code):
+                raise ValueError(f"truncated PUSH at pc {pc}")
+            v = int.from_bytes(code[pc+1:nxt], "big")
+            stack.append(v)
+            hint = f".next (.push {width} {v})"
+        elif 0x80 <= op <= 0x9f:
+            hint = shuffle(stack, op, pc)
+        elif op == 0x56:
+            if not stack or stack[-1] is None:
+                raise ValueError(f"nonconstant jump or underflow at pc {pc}")
+            nxt = stack.pop()
+            if not 0 <= nxt < len(code) or code[nxt] != 0x5b:
+                raise ValueError(f"invalid jump at pc {pc}")
+            hint = f".go {nxt}"
+        elif op == 0x52:
+            if len(stack) < 2 or stack[-1] != size:
+                raise ValueError(f"expected MSTORE at offset {size} at pc {pc}")
+            del stack[-2:]
+            size += 32
+            hint = ".mstore"
+        elif 0xa0 <= op <= 0xa4:
+            k = op - 0xa0
+            if len(stack) < 2 + k or stack[-2:] != [size, 0]:
+                raise ValueError(f"expected LOG{k} over [0,{size}) at pc {pc}")
+            del stack[-(2+k):]
+            hint = f".log {k}"
+        elif op in ops or op in effects:
+            name, pop, push = (ops if op in ops else effects)[op]
+            if len(stack) < pop:
+                raise ValueError(f"underflow at pc {pc}")
+            del stack[len(stack)-pop:]
+            stack.extend([0 if op == 0x5f else None] * push)
+            hint = f".next {name}" if op in ops else f".{name}"
+        else:
+            raise ValueError(f"unsupported event opcode {op:#x} at pc {pc}")
+        if len(stack) > 1024:
+            raise ValueError(f"stack overflow at pc {pc}")
+        hints.append(hint)
+        pc = nxt
