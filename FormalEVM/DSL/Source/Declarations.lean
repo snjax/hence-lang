@@ -79,6 +79,19 @@ private def constant (d : Declarations) (name : String) (ts : Tokens) :
   let some n := e.eval {} | throw ("undefined constant " ++ name)
   return ((name,⟨.nat,.lit n,false⟩) :: d.env,rest)
 
+/-- Bind and typecheck a definition at declaration time, independent of
+    the caller's environment. Earlier formulas may be used in the body. -/
+private def formula (d : Declarations) (name : String) (ts : Tokens) :
+    Except String (Catalog × Tokens) := do
+  fresh d.types d.env name
+  let (ps,"=" :: ts) ← arguments (parameter d.types) ts | throw "expected formula(...) = expression"
+  unless ps.all (fun p => !p.storage && p.kind == .nat && p.name != name) do
+    throw "expected distinct Nat parameters for formula"
+  let env ← parameters d.types d.env ps false
+  let (v,rest) ← value d.types env ts
+  let f ← Formula.declare ps.length (← v.nat)
+  return ({d.types with formulas := (name,f) :: d.types.formulas},rest)
+
 /-- Both directions matter. For distinct literal branches an iff for
     each value excludes every third value, even for an unchecked state. -/
 def choice (lhs p : Expr) (a b : Nat) : List Invariant :=
@@ -110,6 +123,9 @@ def declarations (i : Imports) : Nat → Declarations → Tokens →
       let (xs,as,env,ts) ← state types (n+1) d.env ts
       let spec := {c with scalars := c.scalars ++ xs,addresses := c.addresses ++ as}
       declarations i n {d with spec,env} ts
+    | "formula" :: name :: ts =>
+      let (types,rest) ← formula d name ts
+      declarations i n {d with types} rest
     | "const" :: name :: "=" :: ts =>
       let (env,rest) ← constant d name ts
       declarations i n {d with env} rest

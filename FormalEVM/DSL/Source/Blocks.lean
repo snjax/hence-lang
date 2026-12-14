@@ -2,22 +2,6 @@ import FormalEVM.DSL.Source.Expressions
 
 namespace FormalEVM.DSL.Source
 
-private def items {α : Type} (one : Tokens → Except String (α × Tokens)) :
-    Nat → Tokens → Except String (List α × Tokens)
-  | 0, _ => .error "too many arguments"
-  | n+1, ts => do
-    let (v, sep :: more) ← one ts | throw "unterminated list"
-    if sep == ")" then return ([v], more)
-    unless sep == "," do throw "expected , or )"
-    let (vs, rest) ← items one n more
-    return (v :: vs, rest)
-
-def arguments {α : Type} (one : Tokens → Except String (α × Tokens)) :
-    Tokens → Except String (List α × Tokens)
-  | "(" :: ")" :: ts => .ok ([],ts)
-  | "(" :: ts => items one 16 ts
-  | _ => .error "expected ("
-
 structure Param where
   name : String
   kind : Kind

@@ -1,5 +1,6 @@
 import FormalEVM.DSL.BinarySource
 import FormalEVM.DSL.Check
+import FormalEVM.DSL.Source.Formula
 
 /- A closed grammar over source bytes. All names, field owners, writable
    locations and relation domains come from declarations in this file. -/
@@ -51,6 +52,7 @@ def Kind.wire : Kind → Ty
 structure Catalog where
   entities : List (String × List String) := []
   relations : List (String × String × String) := []
+  formulas : List (String × Formula) := []
   endpoints : List (String × Interface × Dependency) := []
 
 structure Value where
@@ -64,10 +66,11 @@ abbrev Bindings := List (String × Value)
 def fresh (types : Catalog) (env : Bindings) (name : String) : Except String Unit := do
   unless BinarySource.identifier name && (env.lookup name).isNone &&
       (types.entities.lookup name).isNone && (types.relations.lookup name).isNone &&
+      (types.formulas.lookup name).isNone &&
       !["zero","true","false","let","msg","storage","address","call","emit","view","return",
         "state","require","transition","invariant","event","const","boundary","links","endpoint",
         "distinct","entity","relation","uint8","bytes32","if","else","constructor","error",
-        "bool","implements","extends","except","self","block","then"].contains name do
+        "bool","implements","extends","except","formula","self","block","then"].contains name do
     throw ("invalid or shadowed name " ++ name)
 
 def resolve (env : Bindings) (name : String) : Except String Value :=
@@ -134,6 +137,22 @@ def atom (types : Catalog) (env : Bindings) : Tokens → Except String (Value ×
     return (← resolve env x, ts)
   | [] => .error "expected a value"
 
+private def items {α : Type} (one : Tokens → Except String (α × Tokens)) :
+    Nat → Tokens → Except String (List α × Tokens)
+  | 0, _ => .error "too many arguments"
+  | n+1, ts => do
+    let (v, sep :: more) ← one ts | throw "unterminated list"
+    if sep == ")" then return ([v], more)
+    unless sep == "," do throw "expected , or )"
+    let (vs, rest) ← items one n more
+    return (v :: vs, rest)
+
+def arguments {α : Type} (one : Tokens → Except String (α × Tokens)) :
+    Tokens → Except String (List α × Tokens)
+  | "(" :: ")" :: ts => .ok ([],ts)
+  | "(" :: ts => items one 16 ts
+  | _ => .error "expected ("
+
 private def operator : String → Option (Nat × (Expr → Expr → Expr))
   | "+" => some (1, Expr.add)
   | "-" => some (1, Expr.sub)
@@ -155,6 +174,11 @@ private def expression (types : Catalog) (env : Bindings) (prec : Nat) :
         let e ← literal exp
         unless b < 2^80 && e ≤ 256 do throw "literal power out of range"
         pure (⟨.nat,.lit (b^e),false⟩,more)
+      | name :: "(" :: more => do
+        let some f := types.formulas.lookup name | atom types env ts
+        let (args,after) ← arguments (expression types env 1 fuel) ("(" :: more)
+        let expanded ← f.expand (← args.mapM Value.nat)
+        pure (⟨.nat,expanded,false⟩,after)
       | _ => atom types env ts
     operators types env prec fuel v rest
 

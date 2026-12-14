@@ -1,0 +1,101 @@
+import FormalEVM.DSL.Source.Factory
+
+open FormalEVM.DSL
+
+private def bytes (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
+
+private def readOk {α : Type} (p : Except String α) : IO α :=
+  match p with
+  | .ok v => pure v
+  | .error msg => throw (IO.userError msg)
+
+private def reject (src : String) : IO Unit := do
+  if (Source.parse (bytes ("contract Bad { " ++ src ++ " }"))).toOption.isSome then
+    throw (IO.userError ("accepted invalid definition or call " ++ src))
+
+private def same (x y : String) : IO Unit := do
+  let parse := fun body => readOk (Source.parse (bytes ("contract C { " ++ body ++ " }")))
+  let actual ← parse x
+  let expected ← parse y
+  unless actual == expected do throw (IO.userError ("wrong expansion " ++ x))
+
+def main : IO Unit := do
+  -- Names x and y are intentionally reversed at the call site.
+  same "
+    state stock: Nat
+    const factor = 3
+    formula mix(x: Nat, y: Nat) = x * factor + y
+    formula scaled(y: Nat, x: Nat) = mix(y + 1, x)
+    formula limit() = mix(stock, 4)
+    invariant limit() <= 1000
+    external view price(x: Nat, y: Nat) = 2 * scaled(y, x + stock)"
+    "
+    state stock: Nat
+    invariant stock * 3 + 4 <= 1000
+    external view price(x: Nat, y: Nat) = 2 * ((y + 1) * 3 + (x + stock))"
+  same "
+    state left: Nat
+    formula weight(x: Nat) = x * 2
+    event Debited(Nat)
+    error Insufficient(Nat)
+    external take(x: Nat) {
+      let debit = weight(x)
+      if x <= 100 {
+        require debit <= left else Insufficient(weight(x))
+        left -= debit
+        emit Debited(weight(x))
+      }
+    }"
+    "
+    state left: Nat
+    event Debited(Nat)
+    error Insufficient(Nat)
+    external take(x: Nat) {
+      let debit = x * 2
+      if x <= 100 {
+        require debit <= left else Insufficient(x * 2)
+        left -= debit
+        emit Debited(x * 2)
+      }
+    }"
+  same "
+    formula frac(n: Nat, d: Nat) = n / d
+    const start = frac(10, 2)
+    state available: Nat
+    constructor() { available = start }
+    external view split(x: Nat) = frac(available, x)"
+    "
+    state available: Nat
+    constructor() { available = 5 }
+    external view split(x: Nat) = available / x"
+  let source := "contract C { state left: Nat formula next(x: Nat) = x + left
+    constructor(n: Nat) { left = n } external view get(y: Nat) = next(y) }"
+  let factory ← readOk (Source.Factory.parse (bytes source))
+  let plain ← readOk (Source.parse (bytes
+    "contract C { state left: Nat external view get(y: Nat) = y + left }"))
+  unless factory.program == plain do throw (IO.userError "constructor arguments escaped into a formula")
+  for bad in [
+    "formula use(a: Nat) = a external view p() = use()",
+    "formula use(a: Nat) = a external view p() = use(1,2)",
+    "formula use(a: Nat) = a external view p() = use(true)",
+    "formula use(a: Nat) = a external view p(x: address) = use(x)",
+    "formula use(a: Nat) = a external view p() = use(1,)",
+    "formula use(a: address) = 2",
+    "formula use(a: storage Nat) = a",
+    "formula use(a: Nat, a: Nat) = a",
+    "formula use(a: Nat, b: Nat) = a external view p() = use(2, 1 / 0)",
+    "formula use() = true",
+    "formula use(x: Nat) = use(x)",
+    "formula use(x: Nat) = later(x) formula later(x: Nat) = x",
+    "formula use(x: Nat) = x + y external view p(y: Nat) = use(y)",
+    "formula use(x: Nat) = x formula use(y: Nat) = y",
+    "state total: Nat formula total() = 1",
+    "formula fn() = 1 external view fn() = 2",
+    "state x: Nat formula readX() = x external pure value() = readX()",
+    "state x: Nat formula id(y: Nat) = y external f() { id(x) = 1 }",
+    "formula id(y: Nat) = y state x: Nat external f() { let z = id(x) z = 2 }",
+    "formula q(x: Nat) = 1 / x const bad = q(0)",
+    "formula twice(x: Nat) = x + x external pure big(x: Nat) = " ++
+      (List.replicate 16 "twice(").foldr (· ++ ·) "x" ++ String.ofList (List.replicate 16 ')')
+  ] do reject bad
+  IO.println "Formula AST, scope, ABI, constructor, type and expansion controls passed"
