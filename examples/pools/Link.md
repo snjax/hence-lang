@@ -72,6 +72,13 @@ reach these branches. The generated proofs check the selected branch,
 both jumps through the shared code, stack and memory effects and gas costs
 for the actual byte sequence.
 
+Run `python3 scripts/test_link_mask.py` to exercise two deliberately
+incorrect V1 builds. The test changes both the selected bit in the bytes
+and the local proof hints to a bit shared by both assets. Lean should
+verify the resulting instruction trace and reject its composition with
+the reverse trade. Each direction test is changed separately, first at
+the reserve read and then at the reserve write.
+
 ## Certificate and boundary
 
 The default output directory is `.work/PoolLink`. It contains the link,
