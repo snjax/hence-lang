@@ -1,8 +1,9 @@
 """Untrusted scheduler for straight-line scalar transitions from the Lean parser.
 
 Guards with reasons leave through separate error encoders. Empty guards
-and checked debits use shared exits. Results precede the first write. The validator must prove all word bounds,
-including those relied on by optimizations, from the entry invariant.
+and checked debits use shared exits. After the guards, independent updates
+may be stored once their old values are dead. The validator proves all word
+bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
 from scripts.auto_ast import Image, expr, initial, rules
@@ -363,6 +364,15 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
         return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
                         failures=handlers[k])
 
+    def linked(code, mode, entries, starts):
+        # Legacy EVM code fetches STOP at end of code. Drop only the final
+        # unit handler's explicit STOP, never a payload or an immediate.
+        tail = methods[starts.index(max(starts))]
+        if (not any(handlers) and tail["output"] == "unit" and code.endswith(b"\x55\x00")
+                and not any("emit" in r["clause"] for r in tail["body"])):
+            code = code[:-1]
+        return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors)
+
     if router in ("compact", "fused") or (router is None and len(tags) <= 3):
         try:
             mode = router or "fused"
@@ -373,7 +383,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
             code, entries, starts = auto_compact.make(
                 tags, [len(m["inputs"]) for m in methods], body, denied=denial,
                 order=order+[last], fused=mode == "fused", masked=mode == "fused")
-            return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors)
+            return linked(code, mode, entries, starts)
         except ValueError:
             if router is not None:
                 raise
@@ -403,4 +413,4 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
         starts.append(len(code))
         code.extend(body(k, denied, reject))
     code[:length] = prefix(tags, entries, mode)
-    return link_errors(Image(bytes(code), slots, mode, entries, starts, derived), handlers, errors)
+    return linked(bytes(code), mode, entries, starts)

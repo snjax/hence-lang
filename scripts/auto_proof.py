@@ -194,7 +194,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
     math, static = None, False
     code = image.runtime
     while True:
-        op = code[pc]
+        op = 0 if pc == len(code) else code[pc]
         if failure is not None:
             if op == 0x63 and code[pc+5:pc+7] == b"\x59\x52":
                 n = len(failure.inputs)

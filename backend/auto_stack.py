@@ -1,6 +1,6 @@
 """Untrusted bounded stack planner for the scalar backend.
 
-A program point is either a guard or the final group of writes. Before
+A program point is either a guard or a set of pending writes. Before
 crossing a guard, only its own subexpressions may be evaluated. This keeps
 both the order of failures and the order in which bounds become provable.
 The checker reconstructs actual stack values directly from the bytes.
@@ -61,22 +61,41 @@ def search(layout, tests, writes, answer):
         return None
     slots = dict(layout)
     done = len(tests)
-    stages = [x[1:] for x, _ in tests] + [tuple(x for _, x in writes) + answer]
+    # Stages start with linear guards. At done + mask, bit k records
+    # whether write k has already consumed its value from the stack.
+    pending = [tuple(w for n, w in enumerate(writes) if not (mask >> n) & 1)
+               for mask in range(1 << len(writes))]
+    stages = [x[1:] for x, _ in tests] + [
+        tuple(x for _, x in todo) + answer for todo in pending]
     parts = [Counter(v for x in stage for v in nodes(x)) for stage in stages]
     allowed = {"scalar", "arg", "lit", *ARITH}
-    if (sum(map(len, parts)) > 32 or any(x[0] not in FAIL for x, _ in tests)
+    if (sum(map(len, parts[:done+1])) > 32 or any(x[0] not in FAIL for x, _ in tests)
             or any(x[0] not in allowed or (x[0] == "scalar" and x[1] not in slots)
                    for group in parts for x in group)):
         return None
-    # All values are computed before the first SSTORE. Distinct writes can
-    # then consume the stack in any order without further state reads.
-    ends = {}
-    for order in permutations(writes):
-        ends[tuple(x for _, x in order) + answer] = b"".join(
-            push(slots[k]) + b"\x55" for k, _ in order) + (
-            bytes.fromhex("5f52595ff3") if answer else b"\x00")
+    # Every path stores the same words once. Their fixed charge can be
+    # ignored by the search. Permit an early store only after all tests and
+    # if no remaining expression, including the return, needs the old word.
+    # The proof replays each later SLOAD on the actual intermediate state.
+    endings, stores = {}, {}
+    result = bytes.fromhex("5f52595ff3") if answer else b"\x00"
+    def store(key):
+        return push(slots[key]) + b"\x55"
+    for mask, todo in enumerate(pending):
+        i = done + mask
+        endings[i] = {tuple(x for _, x in order) + answer:
+                      b"".join(store(k) for k, _ in order) + result
+                      for order in permutations(todo)}
+        stores[i] = {}
+        for n, (key, x) in enumerate(writes):
+            if (mask >> n) & 1:
+                continue
+            j = i + (1 << n)
+            if ("scalar", key) not in parts[j]:
+                stores[i].setdefault(x, []).append((j, store(key)))
     costs, loads = {}, []
-    remaining = [sum(parts[i:], Counter()) for i in range(done+1)]
+    todo = [stages[i:done+1] if i < done else [stages[i]] for i in range(len(stages))]
+    remaining = [sum(parts[i:done+1], Counter()) for i in range(done)] + parts[done:]
     for group in parts:
         choices = []
         for x in group:
@@ -100,7 +119,7 @@ def search(layout, tests, writes, answer):
             if n:
                 return min(costs[x], 5)
             return costs[x] + (0 if len(x) == 2 else need(x[1]) + need(x[2]))
-        return sum(need(x) for stage in stages[i:] for x in stage)
+        return sum(need(x) for stage in todo[i] for x in stage)
 
     queue, best, serial = [], {}, count()
 
@@ -118,10 +137,13 @@ def search(layout, tests, writes, answer):
         _, penalty, _, paid, i, s, path = heappop(queue)
         if best[i, s] != (paid, penalty):
             continue
-        if i == done:
-            end = ends.get(s[:len(writes)+len(answer)])
+        if i >= done:
+            end = endings[i].get(s[:len(stages[i])])
             if end is not None:
                 return path + (end,)
+            if s:
+                for j, op in stores[i].get(s[0], ()):
+                    offer(paid, j, s[1:], path + (op,), penalty)
         elif len(s) >= 2:
             (k, a, b), debit = tests[i]
             if s[:2] == (a, b) or s[:2] == (b, a):
