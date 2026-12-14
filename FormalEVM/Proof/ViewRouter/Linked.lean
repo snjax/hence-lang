@@ -33,10 +33,6 @@ structure Linked (raw : List Nat) (a : Address) (init rt : Bytes) (base total : 
   ordinary : Calls.precompile a = false
   subset : (description raw).rows.all (matchesPeer d) = true
 
-def Paired (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat)
-    (src : List Nat) (boot server : Bytes) : Prop :=
-  ∃ d l xs, Linked raw a init rt base total src boot server d l xs
-
 variable {d : DSL.Contract} {s : Spec} {m : DSL.Method} {a : Address} {j : State} {f : Frame}
 
 private theorem indices (n off : Nat) (i : EVM.Input) :
@@ -139,5 +135,24 @@ theorem Linked.resolve (cert : Linked raw a init rt base total src boot server d
       have model := reply n decoded
       rw [name,args] at model
       exact ⟨n,fit,bytes,model⟩
+
+/-- The independent delivery statement includes the execution bridge. Only
+the eligible branch needs the installation and storage premises for the peer. -/
+def Paired (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat)
+    (src : List Nat) (boot server : Bytes) : Prop :=
+  ∃ d l xs, Linked raw a init rt base total src boot server d l xs ∧
+    ∀ (j : State) (f : Frame), Calls.precompile f.codeAt = false → j.ledger.code f.codeAt = rt →
+      (¬Surface.Single ((description raw).contract a.val) (Pure.input f) ∧ Surface.Refused j f) ∨
+      ∃ s, Eligible (description raw) f s ∧
+        (Ready d l server j a → Resolution s a j (charged (description raw) f) f d l server)
+
+theorem Linked.paired (cert : Linked raw a init rt base total src boot server d l xs) :
+    Paired raw a init rt base total src boot server := by
+  refine ⟨d,l,xs,cert,?_⟩
+  intro j f native installed
+  by_cases ok : Surface.Single ((description raw).contract a.val) (Pure.input f)
+  · obtain ⟨s,hit⟩ := (cert.client.dispatch _).mp ok
+    exact Or.inr ⟨s,hit,cert.resolve native installed hit⟩
+  · exact Or.inl ⟨ok,cert.client.closed j f native installed ok⟩
 
 end FormalEVM.Proof.ViewRouter

@@ -16,6 +16,8 @@ def show(rows):
     for r in rows:
         claim = r["assume"]
         evidence = f"unproved, on valid reply assume {claim}" if claim else "ABI only, result unrestricted"
+        if r["mode"] == "certified":
+            evidence = "requires certified peer bytecode"
         print(f"  0x{r['selector']:08x}  {r['method']}({', '.join(r['arguments'])})  {evidence}", flush=True)
 
 
@@ -45,10 +47,8 @@ def router(address, rows):
     return bytes(code)
 
 
-def documents(raw, address, init, rt, base, total):
-    cert = f"""import {MODULE}
-
-namespace FormalEVM.StaticViews
+def client(raw, address, init, rt, base, total, *, linked=False):
+    return f"""namespace FormalEVM.StaticViews
 open EVM Proof DSL.ViewRouter
 {checked.SETTINGS}
 def source : List Nat := {list(raw)}
@@ -60,13 +60,17 @@ def rt : Bytes := {list(rt)}
 
 theorem valid : ((description source).contract dest.val).valid = true := by decide +kernel
 
-theorem certified : Proof.ViewRouter.Delivery source dest init rt {base} {total} :=
-  Proof.ViewRouter.certify (by decide +kernel) valid
+theorem certified : Proof.ViewRouter.Delivery source dest init rt {base} {total}{' true' if linked else ''} :=
+  Proof.ViewRouter.{'certifyFor' if linked else 'certify'} (by decide +kernel) valid
     (Deployment.ofBoot (Proof.initSpec valid rfl rfl rfl) creation (by decide +kernel))
     (by decide +kernel) (by decide +kernel)
 
 end FormalEVM.StaticViews
 """
+
+
+def documents(raw, address, init, rt, base, total):
+    cert = f"import {MODULE}\n\n" + client(raw, address, init, rt, base, total)
     expected = f"""import {MODULE}
 import {REPORT}
 namespace FormalEVM.Request

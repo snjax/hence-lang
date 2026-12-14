@@ -48,7 +48,8 @@ def Group.linked (g : Group) := g.entries.all (·.spec.mode == .certified)
 
 def parse (raw : List Nat) : Except String Group := do
   let g ← readViews raw
-  if g.entries.length < 2 then throw "expected multiple external views"
+  if g.entries.isEmpty || (!g.linked && g.entries.length < 2) then
+    throw "expected multiple external views or a certified view"
   if !g.linked && g.entries.any (·.spec.mode == .certified) then
     throw "all forwarded views must be certified when linking a peer package"
   return g
