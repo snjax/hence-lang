@@ -1,0 +1,7 @@
+reference	profile	methods	selectors	exact	events	topics	exact_events	errors	error_selectors	exact_errors	fallback	receive	constructor
+erc20	Token	9	9	9	2	2	2	6	6	6	-	-	reference
+uniswap	V1	34	1	1	6	0	0	0	0	0	reference	-	-
+uniswap	Liquidity	34	2	2	6	1	1	0	0	0	reference	-	-
+curve	Stable	38	0	0	11	0	0	0	0	0	-	-	reference
+curve_lp	Token	14	9	8	2	2	2	0	0	0	-	-	reference
+uniswap_lp	Token	9	9	6	2	2	2	0	0	0	-	-	-
