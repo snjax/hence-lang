@@ -33,6 +33,12 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.symbolic", "ThreePool.localWrites", "ThreePool.applyEvents",
     "ThreePool.proposalEvents", "ThreePool.amplification", "ThreePool.freeze",
     "ThreePool.schedule", "IR.Auto.FrameProof.Arithmetic.resume",
+    "ThreePool.remotes", "IR.Auto.FrameProof.Chain.sound", "IR.Auto.FrameProof.Chain.agrees",
+    "IR.Auto.FrameProof.Chain.probe_sound", "IR.Auto.FrameProof.Chain.counterexample",
+    "IR.Auto.FrameProof.Kernel.resume", "World.Execution.AbiCall.Site.execute",
+    "IR.Auto.FrameProof.Remote.Token.Site.execute", "IR.Auto.FrameProof.Remote.Token.Site.fold",
+    "DSL.Ledger.Journal.Series.fromGenesis", "Proof.Ledger.Package.accounting",
+    "Proof.Ledger.Package.observed", "DSL.Ledger.Journal.explains",
     "IR.Checked.Update.sound", "IR.Checked.Update.cut", "IR.Checked.Update.certify",
     "IR.Checked.Pipeline.execute", "IR.Checked.Pipeline.certify",
     "IR.Checked.Loop.execute", "IR.Checked.Solver.certify", "Proof.Ledger.runtime",
@@ -630,6 +636,9 @@ def checks(args):
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
+    run(sys.executable, "-B", "scripts/test_lift_chain.py")
+    run(sys.executable, "-B", "scripts/test_lift_ack.py")
+    run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")

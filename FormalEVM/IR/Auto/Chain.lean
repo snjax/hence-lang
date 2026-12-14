@@ -105,4 +105,23 @@ theorem Chain.sound (ok : tr.check c reject pc = true)
       refine (ih last (words_cons.mpr ⟨path.1,wctx⟩) (pass v h path.1)).before (gas := gas) ?_
       simpa only [List.append_assoc,List.cons_append] using path.2
 
+/-- Package a whole lifted chain as a callable subroutine. The precondition
+is propagated to the caller in every invocation. -/
+def Chain.kernel (c : Bytes) (tr : Chain) (pc reject arity reserve : Nat)
+    (model : List Nat → Option Nat) (domain : List Nat → Prop)
+    (jumpOK : reject ∈ jumpdests c)
+    (ok : tr.check c reject pc = true)
+    (matchesModel : ∀ xs, xs.length = arity → Words xs → domain xs →
+      tr.eval (model xs) xs reserve) : Kernel where
+  code := c
+  pc := pc
+  reject := reject
+  arity := arity
+  reserve := reserve
+  apply := model
+  accepts := domain
+  certified := by
+    intro i m tail ret xs valid space size words accepts
+    exact tr.sound ok jumpOK valid space words (matchesModel xs size words accepts)
+
 end FormalEVM.IR.Auto.FrameProof
