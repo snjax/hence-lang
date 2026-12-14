@@ -34,7 +34,7 @@ theorem live (h : Linked k p.journal z) (loc : AtPool p.env)
     (cpu : p.cpu = (t.order p.env z.pool).ready)
     (rw : p.env.readOnly = false) (room : p.journal.depth + 1 ≤ 1024)
     (allowed : Funded z.left z.right (t.plan p.env z.pool).trace) :
-    ∀ gas, Order.reserve + Commit.reserve ≤ gas → ∀ entry,
+    ∀ gas, Order.reserve + finalBudget ≤ gas → ∀ entry,
       ∃ r, eval entry (refill p gas) = some r ∧ t.success k z (refill p gas) r := by
   obtain ⟨ca,cb⟩ := enabled h loc scope ok
   obtain ⟨_,_,ha,hb⟩ := available h loc (agrees h.bounds loc.fixed ok) allowed
@@ -103,7 +103,7 @@ theorem sufficient (h : Linked k j z) (loc : AtPool f) (scope : Tracked k f.send
     (free : Free j f) (dec : Decodes t.api (Pure.input f)) (ok : t.allowed f z.pool)
     (rw : f.readOnly = false) (room : j.depth + 1 ≤ 1024)
     (allowed : Funded z.left z.right (t.plan f z.pool).trace) :
-    ∀ gas, t.cost j f z.pool + (Order.reserve + Commit.reserve) ≤ gas → t.Success k z j {f with gas} := by
+    ∀ gas, t.cost j f z.pool + (Order.reserve + finalBudget) ≤ gas → t.Success k z j {f with gas} := by
   have funds : Funded z.left z.right (t.plan (t.stage j f z.pool).env z.pool).trace := by
     rw [stageEnv,samePlan]; exact allowed
   have mutable : (t.stage j f z.pool).env.readOnly = false := by rw [stageEnv]; exact rw

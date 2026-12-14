@@ -8,6 +8,209 @@ open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1600000
 
+theorem selector1046 : read 4 (code.drop 1046) = 599290589 := by decide +kernel
+
+theorem initProvide (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares : Nat) :
+    Storage.Plain code i e ⟨1045,[b,a,packed,shares],[]⟩ s 25
+      ⟨1057,[(read 4 (code.drop 1046)),b,a,packed,shares],write 32 (read 4 (code.drop 1046)) ++ write 32 e.caller⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1050,[(read 4 (code.drop 1046)),b,a,packed,shares],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1051,[(read 4 (code.drop 1046)),(read 4 (code.drop 1046)),b,a,packed,shares],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1052,[0,(read 4 (code.drop 1046)),(read 4 (code.drop 1046)),b,a,packed,shares],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1053,[(read 4 (code.drop 1046)),b,a,packed,shares],write 32 (read 4 (code.drop 1046))⟩) (t := s)
+    (Storage.mstore (n := 0) rfl (by simp) (by decide) (by simpa only [List.nil_append] using V1.Prepare.appendWord (m := []) (offset := 0) (v := (read 4 (code.drop 1046))) rfl)) (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1054,[e.caller,(read 4 (code.drop 1046)),b,a,packed,shares],write 32 (read 4 (code.drop 1046))⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1056,[32,e.caller,(read 4 (code.drop 1046)),b,a,packed,shares],write 32 (read 4 (code.drop 1046))⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1057,[(read 4 (code.drop 1046)),b,a,packed,shares],write 32 (read 4 (code.drop 1046)) ++ write 32 e.caller⟩) (t := s)
+    (Storage.mstore (n := 32) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem bodyProvide (i : Input) (e : Storage.Env) (s : Storage.State) (pool b a packed shares sender : Nat) :
+    Storage.Plain code i e ⟨1058,[pool,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender⟩ s 41
+      ⟨1077,[30,0,28,100,0,32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1060,[64,pool,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1061,[599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool⟩) (t := s)
+    (Storage.mstore (n := 64) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1062,[a,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1064,[96,a,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1065,[599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    (Storage.mstore (n := 96) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1067,[100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 1) (b := ⟨1068,[100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1070,[32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1071,[0,32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1072,[100,0,32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1074,[28,100,0,32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1075,[0,28,100,0,32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1077,[30,0,28,100,0,32,100,599290589,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem selector1299 : read 4 (code.drop 1299) = 2835717307 := by decide +kernel
+
+theorem sendRemove (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp : Nat) :
+    Storage.Plain code i e ⟨1298,[b,a,packed,shares,lp],[]⟩ s 51
+      ⟨1067,[68,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller ++ write 32 a⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1303,[(read 4 (code.drop 1299)),b,a,packed,shares,lp],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1304,[(read 4 (code.drop 1299)),(read 4 (code.drop 1299)),b,a,packed,shares,lp],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1305,[0,(read 4 (code.drop 1299)),(read 4 (code.drop 1299)),b,a,packed,shares,lp],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1306,[(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299))⟩) (t := s)
+    (Storage.mstore (n := 0) rfl (by simp) (by decide) (by simpa only [List.nil_append] using V1.Prepare.appendWord (m := []) (offset := 0) (v := (read 4 (code.drop 1299))) rfl)) (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1307,[e.caller,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299))⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1309,[32,e.caller,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299))⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1310,[(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller⟩) (t := s)
+    (Storage.mstore (n := 32) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1311,[a,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1313,[64,a,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨1314,[(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
+    (Storage.mstore (n := 64) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1316,[68,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1319,[1067,68,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 8) (b := ⟨1067,[68,(read 4 (code.drop 1299)),b,a,packed,shares,lp],write 32 (read 4 (code.drop 1299)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
+    (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem bodyRemove (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp sender : Nat) :
+    Storage.Plain code i e ⟨1067,[68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩ s 17
+      ⟨1077,[30,0,28,68,0,32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨1068,[68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1070,[32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1071,[0,32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1072,[68,0,32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1074,[28,68,0,32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1075,[0,28,68,0,32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1077,[30,0,28,68,0,32,68,2835717307,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem otherProvide (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares sender pool : Nat) :
+    Storage.Plain code i e ⟨1094,[100,599290589,b,a,packed,shares],write 32 1 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩ s 39
+      ⟨1112,[40,0,28,100,0,32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1095,[599290589,100,b,a,packed,shares],write 32 1 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1096,[0,599290589,100,b,a,packed,shares],write 32 1 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1097,[100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    (Storage.mstore (n := 128) rfl (by simp) (by decide) (V1.Prepare.replaceWord ([]) (write 32 sender ++ write 32 pool ++ write 32 a) 1 (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1098,[b,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1100,[4,b,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1101,[100,4,b,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1102,[96,b,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1103,[100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    (Storage.mstore (n := 128) rfl (by simp) (by decide) (V1.Prepare.replaceWord (write 32 599290589 ++ write 32 sender ++ write 32 pool) ([]) a (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1105,[32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1106,[0,32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1107,[100,0,32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1109,[28,100,0,32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1110,[0,28,100,0,32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1112,[40,0,28,100,0,32,100,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem otherRemove (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp sender : Nat) :
+    Storage.Plain code i e ⟨1094,[68,2835717307,b,a,packed,shares,lp],write 32 1 ++ write 32 sender ++ write 32 a⟩ s 39
+      ⟨1112,[40,0,28,68,0,32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1095,[2835717307,68,b,a,packed,shares,lp],write 32 1 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1096,[0,2835717307,68,b,a,packed,shares,lp],write 32 1 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1097,[68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    (Storage.mstore (n := 96) rfl (by simp) (by decide) (V1.Prepare.replaceWord ([]) (write 32 sender ++ write 32 a) 1 (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1098,[b,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1100,[4,b,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1101,[68,4,b,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1102,[64,b,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 a⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1103,[68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    (Storage.mstore (n := 96) rfl (by simp) (by decide) (V1.Prepare.replaceWord (write 32 2835717307 ++ write 32 sender) ([]) a (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1105,[32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1106,[0,32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1107,[68,0,32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1109,[28,68,0,32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨1110,[0,28,68,0,32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1112,[40,0,28,68,0,32,68,b,a,packed,shares,lp],write 32 2835717307 ++ write 32 sender ++ write 32 b⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem mint (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares : Nat) (m : Bytes) :
+    Storage.Plain code i e ⟨1129,[100,b,a,packed,shares],m⟩ s 19
+      ⟨if 68 = 100 then 1320 else 1136,[b,a,packed,shares],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1131,[68,100,b,a,packed,shares],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1132,[flag (68 = 100),b,a,packed,shares],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1135,[1320,flag (68 = 100),b,a,packed,shares],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if 68 = 100 then 1320 else 1136,[b,a,packed,shares],m⟩) (t := s)
+    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem burn (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp : Nat) (m : Bytes) :
+    Storage.Plain code i e ⟨1129,[68,b,a,packed,shares,lp],m⟩ s 19
+      ⟨if 68 = 68 then 1320 else 1136,[b,a,packed,shares,lp],m⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨1131,[68,68,b,a,packed,shares,lp],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1132,[flag (68 = 68),b,a,packed,shares,lp],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨1135,[1320,flag (68 = 68),b,a,packed,shares,lp],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if 68 = 68 then 1320 else 1136,[b,a,packed,shares,lp],m⟩) (t := s)
+    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem burnDest (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp : Nat) (m : Bytes) :
+    Storage.Plain code i e ⟨1320,[b,a,packed,shares,lp],m⟩ s 1
+      ⟨1321,[b,a,packed,shares,lp],m⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨1321,[b,a,packed,shares,lp],m⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
 theorem selector782 : read 4 (code.drop 782) = 599290589 := by decide +kernel
 
 theorem initSeed (i : Input) (e : Storage.Env) (s : Storage.State) :
@@ -167,151 +370,6 @@ theorem otherTrade (i : Input) (e : Storage.Env) (s : Storage.State) (dx dy x y 
   refine Storage.first (g := 3) (b := ⟨670,[54,asset,0,28,68,0,32,dx,dy,x,y,asset,mode],write 32 (read 4 (code.drop 649)) ++ write 32 sender ++ write 32 dy ++ write 32 dx⟩) (t := s)
     rfl (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨671,[(54 ^^^ asset),0,28,68,0,32,dx,dy,x,y,asset,mode],write 32 (read 4 (code.drop 649)) ++ write 32 sender ++ write 32 dy ++ write 32 dx⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem selector1046 : read 4 (code.drop 1046) = 599290589 := by decide +kernel
-
-theorem initProvide (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares : Nat) :
-    Storage.Plain code i e ⟨1045,[b,a,packed,shares],[]⟩ s 22
-      ⟨1056,[b,a,packed,shares],write 32 (read 4 (code.drop 1046)) ++ write 32 e.caller⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1050,[(read 4 (code.drop 1046)),b,a,packed,shares],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1051,[0,(read 4 (code.drop 1046)),b,a,packed,shares],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1052,[b,a,packed,shares],write 32 (read 4 (code.drop 1046))⟩) (t := s)
-    (Storage.mstore (n := 0) rfl (by simp) (by decide) (by simpa only [List.nil_append] using V1.Prepare.appendWord (m := []) (offset := 0) (v := (read 4 (code.drop 1046))) rfl)) (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1053,[e.caller,b,a,packed,shares],write 32 (read 4 (code.drop 1046))⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1055,[32,e.caller,b,a,packed,shares],write 32 (read 4 (code.drop 1046))⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1056,[b,a,packed,shares],write 32 (read 4 (code.drop 1046)) ++ write 32 e.caller⟩) (t := s)
-    (Storage.mstore (n := 32) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem bodyProvide (i : Input) (e : Storage.Env) (s : Storage.State) (pool b a packed shares sender : Nat) :
-    Storage.Plain code i e ⟨1057,[pool,b,a,packed,shares],write 32 599290589 ++ write 32 sender⟩ s 37
-      ⟨1074,[30,0,28,100,0,32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1059,[64,pool,b,a,packed,shares],write 32 599290589 ++ write 32 sender⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1060,[b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool⟩) (t := s)
-    (Storage.mstore (n := 64) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1061,[a,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1063,[96,a,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1064,[b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    (Storage.mstore (n := 96) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1066,[32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1067,[0,32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1069,[100,0,32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1071,[28,100,0,32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1072,[0,28,100,0,32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1074,[30,0,28,100,0,32,b,a,packed,shares],write 32 599290589 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem selector1092 : read 4 (code.drop 1092) = 599290589 := by decide +kernel
-
-theorem otherProvide (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares sender pool : Nat) :
-    Storage.Plain code i e ⟨1091,[b,a,packed,shares],write 32 1 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩ s 33
-      ⟨1112,[40,0,28,100,0,32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1096,[(read 4 (code.drop 1092)),b,a,packed,shares],write 32 1 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1097,[0,(read 4 (code.drop 1092)),b,a,packed,shares],write 32 1 ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1098,[b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    (Storage.mstore (n := 128) rfl (by simp) (by decide) (V1.Prepare.replaceWord ([]) (write 32 sender ++ write 32 pool ++ write 32 a) 1 (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1099,[b,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1101,[96,b,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1102,[b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    (Storage.mstore (n := 128) rfl (by simp) (by decide) (V1.Prepare.replaceWord (write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool) ([]) a (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1104,[32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1105,[0,32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1107,[100,0,32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1109,[28,100,0,32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1110,[0,28,100,0,32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1112,[40,0,28,100,0,32,b,a,packed,shares],write 32 (read 4 (code.drop 1092)) ++ write 32 sender ++ write 32 pool ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem selector1292 : read 4 (code.drop 1292) = 2835717307 := by decide +kernel
-
-theorem sendRemove (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp : Nat) :
-    Storage.Plain code i e ⟨1291,[b,a,packed,shares,lp],[]⟩ s 50
-      ⟨1316,[30,0,28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1296,[(read 4 (code.drop 1292)),b,a,packed,shares,lp],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1297,[0,(read 4 (code.drop 1292)),b,a,packed,shares,lp],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1298,[b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292))⟩) (t := s)
-    (Storage.mstore (n := 0) rfl (by simp) (by decide) (by simpa only [List.nil_append] using V1.Prepare.appendWord (m := []) (offset := 0) (v := (read 4 (code.drop 1292))) rfl)) (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1299,[e.caller,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292))⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1301,[32,e.caller,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292))⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1302,[b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller⟩) (t := s)
-    (Storage.mstore (n := 32) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1303,[a,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1305,[64,a,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨1306,[b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    (Storage.mstore (n := 64) rfl (by simp) (by decide) (V1.Prepare.appendWord (by simp))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1308,[32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1309,[0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1311,[68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1313,[28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1314,[0,28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1316,[30,0,28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1292)) ++ write 32 e.caller ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem selector1334 : read 4 (code.drop 1334) = 2835717307 := by decide +kernel
-
-theorem otherRemove (i : Input) (e : Storage.Env) (s : Storage.State) (b a packed shares lp sender : Nat) :
-    Storage.Plain code i e ⟨1333,[b,a,packed,shares,lp],write 32 1 ++ write 32 sender ++ write 32 a⟩ s 33
-      ⟨1354,[40,0,28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨1338,[(read 4 (code.drop 1334)),b,a,packed,shares,lp],write 32 1 ++ write 32 sender ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1339,[0,(read 4 (code.drop 1334)),b,a,packed,shares,lp],write 32 1 ++ write 32 sender ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1340,[b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 a⟩) (t := s)
-    (Storage.mstore (n := 96) rfl (by simp) (by decide) (V1.Prepare.replaceWord ([]) (write 32 sender ++ write 32 a) 1 (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1341,[b,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1343,[64,b,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 a⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1344,[b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
-    (Storage.mstore (n := 96) rfl (by simp) (by decide) (V1.Prepare.replaceWord (write 32 (read 4 (code.drop 1334)) ++ write 32 sender) ([]) a (by simp) (by simp [List.append_assoc]) (by simp [List.append_assoc]))) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1346,[32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1347,[0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1349,[68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1351,[28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨1352,[0,28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨1354,[40,0,28,68,0,32,b,a,packed,shares,lp],write 32 (read 4 (code.drop 1334)) ++ write 32 sender ++ write 32 b⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 

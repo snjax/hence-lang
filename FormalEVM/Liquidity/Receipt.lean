@@ -29,7 +29,7 @@ structure Receipt (t : Job) (k : Scopes) (z : System) (p : Process) (a b : Outco
   emitted : ∃ event log, (t.plan p.env z.pool).toOutcome.logs = [log] ∧
     Commit.Emits p.env.owner.val log event ∧
     r.pending.ledger.state.logs = (t.finish z p a b).journal.ledger.state.logs ++ [event]
-  execution : (t.operation p.env z.pool).Receipt z.pool (t.finish z p a b) r
+  execution : (t.operation p.env z.pool).Receipt z.pool (t.routed (t.finish z p a b)) r
 
 variable {k : Scopes} {t : Job} {p q : Process} {z : System} {f : Frame}
   {a b : Outcome} {s sa sb : DSL.State}
@@ -39,20 +39,27 @@ def success (t : Job) (k : Scopes) (z : System) (p : Process) (r : Outcome) : Pr
 
 theorem afterCalls (h : Linked k p.journal z) (loc : AtPool p.env) (ok : t.allowed p.env z.pool)
     (yes : t.paid k z p a b) (eq : q = t.finish z p a b) (entry : State) :
-    (q.env.gas < Commit.reserve ∧ Abort q) ∨
+    (q.env.gas < finalBudget ∧ Abort q) ∨
       ∃ r, eval entry q = some r ∧ t.success k z p r := by
   obtain ⟨sa,sb,child⟩ := yes.effects loc
   have kept : (t.order p.env z.pool).Kept p q := eq.symm ▸ Order.Paid.unchanged yes loc.fixed
   have state : Settled k q z.pool sa sb := eq.symm ▸ child.settled yes h loc
   obtain ⟨valid,ha,hb⟩ := child.custody h loc (agrees h.bounds loc.fixed ok)
   let op := t.operation p.env z.pool
-  have ready := frame kept loc
-  have guard := safe h.bounds ok valid kept.env
-  rcases op.resolve state.pool state.installed state.mutable ready guard entry with
+  have step := route kept state.installed
+  have bound := t.routeBound
+  by_cases short : q.env.gas < t.routeCost
+  · exact .inl ⟨by unfold finalBudget; omega,Abort.exception (step.low short)⟩
+  have path := step.path (Nat.le_of_not_gt short)
+  let u := t.routed q
+  have ready : u.cpu = op.start z.pool (context u.journal u.env) := frame kept loc
+  have guard : op.Valid z.pool u.env := safe (q := q) h.bounds ok valid kept.env
+  rcases op.resolve (p := u) state.pool state.installed state.mutable ready guard entry with
     ⟨fail,low⟩ | ⟨r,go,w⟩
-  · refine .inl ⟨low,Abort.exception (fun j => ?_)⟩
-    have exec := op.execute state.pool state.installed state.mutable ready guard
-    have small : q.env.gas < (op.meter z.pool q).need := by
+  · have paid : u.env.gas = q.env.gas - t.routeCost := step.gas
+    refine .inl ⟨by unfold finalBudget; omega,Abort.prev (Abort.exception (fun j => ?_)) path⟩
+    have exec := op.execute (p := u) state.pool state.installed state.mutable ready guard
+    have small : u.env.gas < (op.meter z.pool u).need := by
       apply Nat.lt_of_not_ge
       intro enough
       have high := Nat.not_lt_of_ge enough
@@ -62,10 +69,10 @@ theorem afterCalls (h : Linked k p.journal z) (loc : AtPool p.env) (ok : t.allow
   have owner : q.env.owner = p.env.owner := by rw [kept.env]
   have caller : q.env.sender.val = p.env.sender.val := by rw [kept.env]
   have next : op.post z.pool q.env.sender.val = t.post p.env z.pool := by rw [caller]; exact stored ..
-  refine .inr ⟨r,go,a,b,sa,sb,specification h loc ok (Order.Paid.mutable yes),answerABI h ok,
+  refine .inr ⟨r,path _ _ go,a,b,sa,sb,specification h loc ok (Order.Paid.mutable yes),answerABI h ok,
     w.returned.trans (congrArg Exit.returned (output ..)),yes,child,child.committed loc,?_,?_,ha,hb,?_,?_,?_⟩
   · rw [←next]
-    exact w.linked state.atPool state.installed state.assetA state.assetB state.left state.right
+    exact w.linked ⟨state.atPool.owner,state.atPool.target⟩ state.installed state.assetA state.assetB state.left state.right
       (next.symm ▸ valid)
   · unfold Free
     rw [←owner]

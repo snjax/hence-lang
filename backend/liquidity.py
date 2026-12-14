@@ -108,10 +108,17 @@ def runtime():
         emit(f"1 0 {name}.lock: TSTORE")
         selector, recipient, offset = (("0x23b872dd", "ADDRESS 64 STORE", 96) if incoming
                                        else ("0xa9059cbb", "", 64))
-        emit(f"{selector} 0 STORE CALLER 32 STORE {recipient} DUP2 {offset} STORE")
-        call(name + "A", offset + 4, A)
-        emit(f"{selector} 0 STORE DUP1 {offset} STORE")
-        call(name + "B", offset + 4, B)
+        # Retain the selector and request size for the second leg. Both paths
+        # call A then B, with transferFrom using 100 bytes and transfer 68.
+        emit(f"{selector} DUP1 0 STORE CALLER 32 STORE {recipient} DUP3 {offset} STORE {offset+4}")
+        if incoming:
+            emit("dual: DEST")
+            call("pairedA", "DUP3", A)
+            emit("SWAP1 0 STORE DUP2 4 DUP3 SUB STORE")
+            call("pairedB", "DUP3", B)
+            emit("68 EQ @burn JUMPI")
+        else:
+            emit("@dual JUMP burn: DEST")
 
         # Successful calls to the specified assets imply that both halves
         # fit 128 bits before and after the packed addition or subtraction.

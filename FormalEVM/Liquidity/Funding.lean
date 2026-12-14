@@ -96,7 +96,7 @@ def minimum (fee cost need : Nat) := fee + max (need + need / 63) (cost + 41)
 def settled (c : Site) (j : State) (post : EVM.Storage.State) : State :=
   patch (j.touch c.target) c.target post
 
-theorem funded (h : c.Enabled k s p) (pos : Position c.pc) (small : c.rest.length ≤ 6)
+theorem funded (h : c.Enabled k s p) (pos : Position c.pc) (small : c.rest.length ≤ 7)
     (installed : image p = code) (room : p.journal.depth+1 ≤ 1024)
     (receipt : c.Budget p cost need post) (enough : minimum (c.fee p) cost need ≤ p.env.gas) :
     ∃ a, c.Result k s p a ∧ a.exit.success = true ∧ Path (c.atCall p) (c.after p a) ∧

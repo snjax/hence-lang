@@ -32,7 +32,7 @@ private theorem enough (o : Order) (fa fb ca cb na nb : Nat)
     (limA : na ≤ Token.MaxGas.reserve) (limB : nb ≤ Token.MaxGas.reserve) :
     (100+o.priceA+2) + max (Site.minimum fa ca na)
       (fa + ca + 41 + (o.priceB+2) + Site.minimum fb cb nb) ≤ reserve := by
-  have first : o.priceA ≤ 64 := by cases o <;> simp [Order.priceA]
+  have first : o.priceA ≤ 68 := by cases o <;> simp [Order.priceA]
   have second : o.priceB ≤ 39 := by cases o <;> simp [Order.priceB]
   unfold reserve Site.minimum
   unfold Token.MaxGas.reserve at limA limB
