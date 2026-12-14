@@ -24,14 +24,18 @@ def afterAdd (o : Origin) (p : Process) (reserve : Nat) (tr : Trace) : Model :=
       if tokens ≤ arg (input p) 36 ∧ arg (input p) 4 ≤ minted ∧ supply o.source + minted < modulus
       then pull o p tokens minted tr rs else stop o.source rs tr
 
-def afterRemove (o : Origin) (p : Process) (reserve : Nat) (tr : Trace) : Model :=
+def afterRemoveWith (o : Origin) (funds : Nat) (i : EVM.Input) (owner : Nat)
+    (k : Nat → Nat → Trace → Model) (reserve : Nat) (tr : Trace) : Model :=
   fun rs =>
-    match proportion (cash p) reserve (arg (input p) 4) (supply o.source) 0 with
+    match proportion funds reserve (arg i 4) (supply o.source) 0 with
     | none => stop o.source rs tr
     | some (eth,tokens) =>
-      if arg (input p) 36 ≤ eth ∧ arg (input p) 68 ≤ tokens ∧
-          arg (input p) 4 ≤ balance o.source (holder p)
-      then pay o p eth tokens tr rs else stop o.source rs tr
+      if arg i 36 ≤ eth ∧ arg i 68 ≤ tokens ∧
+          arg i 4 ≤ balance o.source owner
+      then k eth tokens tr rs else stop o.source rs tr
+
+def afterRemove (o : Origin) (p : Process) (reserve : Nat) (tr : Trace) : Model :=
+  afterRemoveWith o (cash p) (input p) (holder p) (pay o p) reserve tr
 
 theorem bounds {x y n d bonus a b : Nat}
     (ok : proportion x y n d bonus = some (a,b)) :
@@ -152,7 +156,7 @@ theorem withdrawReceipt (h : Live o p o.source)
     Checks o p tr (afterRemove o p reserve tr) := by
   have path := quoteRemove h.img cpu (by omega) word read h.valid.lp.fits
   dsimp only at path
-  unfold afterRemove
+  unfold afterRemove afterRemoveWith
   cases res : proportion (cash p) reserve (arg (input p) 4) (supply o.source) 0 with
   | none =>
     have eq : removeLiquidity (cash p) reserve (arg (input p) 4) (supply o.source) = none := res
