@@ -13,7 +13,7 @@ def Required (c : Context) (seen : List Nat) (pending : List Reply) : List Rule 
   | ⟨[],.call i⟩::rs =>
     (wireArgs {c with responses := seen} i.method.inputs i.args).isSome = true ∧
     ∃ n rest, pending = .returned n :: rest ∧ Required c (seen ++ [n]) rest rs
-  | ⟨[],.emit _⟩::rs | ⟨[],.write ..⟩::rs => c.static = false ∧ Required c seen pending rs
+  | ⟨[],.enterTransient⟩::rs | ⟨[],.emit _⟩::rs | ⟨[],.write ..⟩::rs => c.static = false ∧ Required c seen pending rs
   | ⟨[],.check _⟩::rs => Required c seen pending rs
 
 variable {c : Context} {f g : Frame} {rs : List Rule}
@@ -79,6 +79,11 @@ theorem Required.of_steps (steps : rs.foldlM (Frame.step c) f = some g)
           simp [Frame.apply] at h
           split at h <;> cases h <;> try simp [Frame.fail] at next
           exact ⟨by assumption,ih⟩
+        | enterTransient =>
+          simp [Frame.apply] at h
+          split at h
+          · cases h; simp [Frame.fail] at next
+          · cases h; exact ⟨by simp_all,ih⟩
         | emit n | write e k =>
           simp [Frame.apply] at h
           split at h

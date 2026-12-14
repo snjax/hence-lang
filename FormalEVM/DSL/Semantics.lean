@@ -102,6 +102,7 @@ def Frame.interact (f : Frame) (c : Context) (i : Interaction) : Option Frame :=
   else return next.fail
 
 def Frame.apply (f : Frame) (c : Context) : Clause → Option Frame
+  | .enterTransient => some (if c.static then f.fail .staticViolation else f)
   | .check e => some (if (e.eval c).isSome then f else f.fail)
   | .require p why => some (match p.eval c with
     | some 1 => f
@@ -169,6 +170,25 @@ def Contract.admits (contract : Contract) (name : String) (ctx : Context) (repli
   | none => replies = [] ∧ out = {result := .failure .empty} ∧ ctx.read = next
   | some m => ∃ p, m.execute ctx replies = some p ∧ out = p.toOutcome ∧
     p.realizes contract ctx.read next
+
+/-- Incoming lock belongs to the current storage owner. It is scoped to
+    the dynamic extent of the guarded call. Every entry, including a view,
+    callback or unknown method, is rejected while the owner is locked. -/
+def Contract.enter (contract : Contract) (locked : Bool) (name : String) (ctx : Context)
+    (replies : List Reply) (out : Outcome) (next : State) : Prop :=
+  if contract.transient && locked then
+    replies = [] ∧ out = {result := .failure .empty} ∧ next = ctx.read
+  else contract.admits name ctx replies out next
+
+theorem Contract.enter_free (contract : Contract) (name : String) (ctx : Context)
+    (replies : List Reply) (out : Outcome) (next : State) :
+    contract.enter false name ctx replies out next ↔
+    contract.admits name ctx replies out next := by simp [enter]
+
+theorem Contract.enter_locked {contract : Contract} (guarded : contract.transient = true)
+    (name : String) (ctx : Context) (replies : List Reply) (out : Outcome) (next : State) :
+    contract.enter true name ctx replies out next ↔
+    replies = [] ∧ out = {result := .failure .empty} ∧ next = ctx.read := by simp [enter,guarded]
 
 def Contract.initializer (c : Contract) : Method :=
   {name := "constructor", inputs := [], mutability := .nonpayable, output := .unit,
