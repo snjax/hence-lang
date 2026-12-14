@@ -42,8 +42,13 @@ def base(emit, rows, *, indirect=False):
     factory = "3 159 SHL"
     method("setup")
     emit("4 LOAD DUP1 160 SHR @reject JUMPI cleanAsset:")
-    emit(f"0 oldToken: SLOAD readToken: {factory} oldFactory: SLOAD readFactory:")
-    emit("OR DUP2 ISZERO OR @reject JUMPI setAsset: 0 assetWrite: SSTORE")
+    if indirect:
+        emit("0 oldToken: SLOAD readToken: DUP2 ISZERO OR @reject JUMPI vacant:")
+        emit(f"{factory} oldFactory: SLOAD readFactory: @reject JUMPI")
+    else:
+        emit(f"0 oldToken: SLOAD readToken: {factory} oldFactory: SLOAD readFactory:")
+        emit("OR DUP2 ISZERO OR @reject JUMPI")
+    emit("setAsset: 0 assetWrite: SSTORE")
     emit(f"setCreator: CALLER {factory} creatorWrite: SSTORE installed: STOP")
     method("factoryAddress")
     emit(f"{factory} factorySlot: SLOAD factoryRead: @reply JUMP endFactory:")
@@ -89,11 +94,14 @@ def sections(labels):
     def path(name, start, end, stack=""):
         return name, labels[start], labels[end], stack, ()
 
-    result = lp.ledger_paths(labels) + [
+    early = "vacant" in labels
+    result = lp.ledger_paths(labels) + ([
+        path("unused", "readToken", "vacant", "t a")
+    ] if early else []) + [
         path("asset", "setup.body", "cleanAsset"),
         path("getAsset", "cleanAsset", "oldToken", "a"),
-        path("getCreator", "readToken", "oldFactory", "t a"),
-        path("fresh", "readFactory", "setAsset", "f t a"),
+        path("getCreator", "vacant" if early else "readToken", "oldFactory", "a" if early else "t a"),
+        path("fresh", "readFactory", "setAsset", "f a" if early else "f t a"),
         path("assetUpdate", "setAsset", "assetWrite", "a"),
         path("creatorUpdate", "setCreator", "creatorWrite"),
     ]

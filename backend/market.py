@@ -33,6 +33,8 @@ def arms(emit, rows):
         payable = name == "addLiquidity" or name.startswith("ethToToken")
         n = rows[name][1]
         check = f"{n} SIZE LT"
+        if name == "addLiquidity":
+            check += " TIMESTAMP 68 LOAD GT ISZERO OR"
         if not payable:
             check = f"VALUE {check} OR"
         emit(f"{name}: DEST POP {check} {FAIL} {name}.body:")
@@ -67,8 +69,12 @@ def eth_before(emit):
 
 def liquidity(emit, method):
     method("addLiquidity")
-    emit(f"TIMESTAMP 68 LOAD GT ISZERO VALUE ISZERO OR 36 LOAD ISZERO OR {FAIL}")
-    emit(f"acquireAdd: {ACQUIRE} 1 SLOAD DUP1 ISZERO @initial JUMPI 4 LOAD ISZERO {FAIL}")
+    emit("1 SLOAD DUP1 @more JUMPI")
+    emit(f"POP 1000000000 VALUE LT 36 LOAD ISZERO OR {FAIL}")
+    emit(f"{FACTORY} ISZERO 0 SLOAD ISZERO OR {FAIL} acquireFirst: {ACQUIRE}")
+    emit(f"@registry 0 SLOAD @find JUMP registry: DEST ADDRESS XOR {FAIL}")
+    emit("SELFBALANCE DUP1 1 SSTORE DUP1 CALLER 2 ADD SSTORE 36 LOAD @mint JUMP")
+    emit(f"more: DEST VALUE ISZERO 36 LOAD ISZERO OR 4 LOAD ISZERO OR {FAIL} acquireAdd: {ACQUIRE}")
     reserve(emit, "addReserved")
     emit("@addPriced 1")
     eth_before(emit)
@@ -76,17 +82,14 @@ def liquidity(emit, method):
     # [amount, minted, supply]
     emit(f"addPriced: DEST DUP1 36 LOAD LT DUP3 4 LOAD GT OR {FAIL}")
     emit(f"DUP3 DUP3 ADD DUP1 DUP5 GT {FAIL} 1 SSTORE")
-    emit("CALLER 2 ADD DUP1 SLOAD DUP4 ADD SWAP1 SSTORE @mint JUMP")
-    emit(f"initial: DEST POP 1000000000 VALUE LT {FACTORY} ISZERO OR 0 SLOAD ISZERO OR {FAIL}")
-    emit(f"@registry 0 SLOAD @find JUMP registry: DEST ADDRESS XOR {FAIL}")
-    emit("SELFBALANCE DUP1 1 SSTORE DUP1 CALLER 2 ADD SSTORE 36 LOAD")
+    emit("CALLER 2 ADD DUP1 SLOAD DUP4 ADD SWAP1 SSTORE")
     emit("mint: DEST @issued DUP2 @collect JUMP")
     emit(f"issued: DEST VALUE CALLER {ADD} 0 0 LOG4")
     emit(f"DUP1 0 STORE CALLER 0 {TRANSFER} 32 0 LOG3 @done JUMP")
 
     method("removeLiquidity")
     emit("TIMESTAMP 100 LOAD GT ISZERO 4 LOAD ISZERO OR 36 LOAD ISZERO OR 68 LOAD ISZERO OR")
-    emit(f"1 SLOAD SWAP1 DUP2 ISZERO OR {FAIL} acquireRemove: {ACQUIRE}")
+    emit(f"{FAIL} 1 SLOAD DUP1 ISZERO {FAIL} acquireRemove: {ACQUIRE}")
     reserve(emit, "removeReserved")
     emit("@removePriced 0 DUP3 4 LOAD 0 MLOAD SELFBALANCE @proportion JUMP")
     # [eth, tokens, supply]
