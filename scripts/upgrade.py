@@ -13,6 +13,8 @@ ROOTS = [
     "Upgrade.Second.dispatch_iff", "Upgrade.Second.inactive", "Upgrade.Second.methods",
     "Upgrade.Proxy.sampleRuntime", "Upgrade.Proxy.sampleCreation", "Upgrade.Proxy.Addresses.link",
     "Upgrade.Proxy.prepare", "Upgrade.Proxy.dispatch", "Upgrade.Proxy.refusal",
+    "Upgrade.Proxy.Ready.selected", "Upgrade.Proxy.Ready.matches", "Upgrade.Proxy.Ready.bounded",
+    "Upgrade.Proxy.acceptResult", "Upgrade.Proxy.rejectResult", "Upgrade.Proxy.run",
 ]
 
 
