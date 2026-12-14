@@ -35,7 +35,7 @@ variable {c rt : Bytes} {g : Genesis} {slot : String → Nat}
 
 /-- When a write has a separate stipend guard, out of gas may occur at
     the write itself or at code deposit. The resulting receipt is identical. -/
-private theorem installed {sender addr paid need : Nat} {s : Storage.State}
+theorem installed {sender addr paid need : Nat} {s : Storage.State}
     {access : Deployment.AccessList} {f : Frame}
     (small : c.length ≤ 49152) (valid : Deployment.validCode rt = true)
     (zero : s.refund = 0) (lim : need ≤ paid + Deployment.deposit rt)

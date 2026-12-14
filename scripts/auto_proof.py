@@ -1,6 +1,7 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints
 from auto_ast import formula, initial, preconditions, rules
+import auto_parameter
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
 
@@ -20,6 +21,8 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
+    if "constructor" in data:
+        yield "import FormalEVM.IR.Auto.Parameter"
     if d["events"]:
         yield "import FormalEVM.IR.Auto.Events"
     else:
@@ -38,7 +41,7 @@ set_option linter.unusedVariables false"""
     yield f"def source : List Nat := {seq(raw)}"
     yield f"def code : Bytes := {seq(image.runtime)}"
     yield f"def layout : Layout := {layout}"
-    yield from model(d)
+    yield from model(d, data.get("constructor"))
     ids = range(len(ms))
     rows = seq(f".k{j}" for j in ids)
     keys = " | ".join(f"k{j}" for j in ids)
@@ -591,7 +594,9 @@ theorem runtime : Runtime spec layout code := by
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by decide +kernel)"
     yield ""
-    if init is not None:
+    if init is not None and "constructor" in data:
+        yield from auto_parameter.certificate(data, image, init)
+    elif init is not None:
         pairs = initial(data["ast"]["contract"])
         fixed = seq(f"({quote(k)}, {v})" for k, v in pairs if v is not None)
         callers = seq(quote(k) for k, v in pairs if v is None)
