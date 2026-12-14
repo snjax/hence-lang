@@ -125,13 +125,7 @@ theorem path (v : DSL.LP.Valid s) (eq : DSL.LP.supply s = g)
     simp only [Term.safe,Bool.and_eq_true] at safe
     obtain ⟨⟨bOk,aOk⟩,opOk⟩ := valid
     obtain ⟨⟨⟨aSafe,bSafe⟩,dom⟩,_⟩ := safe
-    have less : op = .sub → b.value s (arg i 4) (arg i 36) ≤
-        a.value s (arg i 4) (arg i 36) := by
-      rintro rfl
-      have ua := (Term.bounded v eq (arg i 4) (arg i 36) aSafe).1
-      have ub := (Term.bounded v eq (arg i 4) (arg i 36) bSafe).1
-      simp only [Calc.domain,decide_eq_true_eq] at dom
-      exact Nat.le_trans ub.2 (Nat.le_trans dom ua.1)
+    have less := Term.funded v eq (arg i 4) (arg i 36) aSafe bSafe dom
     simp only [peak] at room
     have first := jh bSafe bOk (by omega) rep entry
     have second := ih aSafe aOk (by simp;omega) (rep.same (unchanged i u b).1) first
