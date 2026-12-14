@@ -19,11 +19,10 @@ private theorem length_fee (ms : List Method) (t : Nat) :
     rw [charge,List.length_cons]
     split <;> omega
 
-theorem cost_bound (ok : check c p = true) (limit : bounded p n = true) (i : Input) :
+theorem prefixCost (ok : prefixOK c p = true) (limit : bounded p n = true) (i : Input) :
     cost p i ≤ 74 + 22*n := by
-  have op : head c p.mode = true := by
-    simp only [check,Bool.and_eq_true] at ok
-    exact ok.1.1.1.1
+  have op : head c p.mode = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
   let ms := group p (p.mode.index (sig i))
   have length : ms.length ≤ n :=
     of_decide_eq_true (List.all_eq_true.mp limit _ (List.mem_range.mpr (bound i op)))
@@ -33,6 +32,10 @@ theorem cost_bound (ok : check c p = true) (limit : bounded p n = true) (i : Inp
   unfold groupCost missCost
   dsimp only
   split <;> split <;> (try split) <;> omega
+
+theorem cost_bound (ok : check c p = true) (limit : bounded p n = true) (i : Input) :
+    cost p i ≤ 74 + 22*n :=
+  prefixCost (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1 limit i
 
 /-- A selector with nonzero final byte already proves at least four bytes
     are present. For argument-free methods only CALLVALUE needs checking. -/

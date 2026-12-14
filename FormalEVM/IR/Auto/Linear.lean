@@ -13,14 +13,11 @@ def gateOK (c : Bytes) (m : Bucket.Method) (n bad : Nat) :=
 def bodyPC (m : Bucket.Method) (n : Nat) :=
   if m.tag % 256 = 0 then m.pc+12 else Bucket.body m.pc n
 
-structure Linear (α : Type) (d : DSL.Contract) (c : Bytes) where
+structure GuardedArms (α : Type) (d : DSL.Contract) (c : Bytes) where
   rows : List α
   entry : α → Bucket.Method
   method : α → DSL.Method
   fail : Nat
-  header : Region.header c = true
-  checked : Region.dispatch (fun k => (entry k).tag) (fun k => (entry k).pc) c fail 5 rows = true
-  bounded : rows.length ≤ 8
   reject : Region.reject c fail = true
   gates : ∀ k, gateOK c (entry k) (size (method k)) fail = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
@@ -28,6 +25,21 @@ structure Linear (α : Type) (d : DSL.Contract) (c : Bytes) where
   valid : d.valid = true
   methods : d.methods = rows.map method
   names : ∀ k, d.method (method k).name = some (method k)
+
+structure Linear (α : Type) (d : DSL.Contract) (c : Bytes) extends GuardedArms α d c where
+  header : Region.header c = true
+  checked : Region.dispatch (fun k => (entry k).tag) (fun k => (entry k).pc) c fail 5 rows = true
+  bounded : rows.length ≤ 8
+
+/-- Uniqueness requires one lookup per key. The generator need not
+    produce a separate Lean subgoal for each pair of keys. -/
+theorem uniqueTags {α : Type} (entry : α → Bucket.Method) (rows : List α)
+    (find : ∀ k, lookup (fun a => (entry a).tag) (entry k).tag rows = some k) :
+    ∀ k j, (entry k).tag = (entry j).tag → k = j := by
+  intro k j h
+  have a := find k
+  rw [h,find j] at a
+  exact (Option.some.inj a).symm
 
 private theorem guarded {c : Bytes} {i : Input} {n bad : Nat} {m : Bucket.Method}
     (ok : gateOK c m n bad = true) (reject : Region.reject c bad = true)
@@ -53,17 +65,16 @@ private theorem fee {α : Type} (tag : α → Nat) (x : Nat) (ms : List α) :
   | nil => simp [charge]
   | cons m ms ih => rw [charge,List.length_cons]; split <;> omega
 
-theorem Linear.runtime {α d c l} (r : Linear α d c)
+theorem GuardedArms.runtime {α d c l} (r : GuardedArms α d c)
+    (first : ∀ i, ∃ g ≤ 206, Path c i {} g
+      ⟨((lookup (fun k => (r.entry k).tag) (sig i) r.rows).map (fun k => (r.entry k).pc)).getD
+        r.fail,[sig i],[]⟩)
     (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))
     (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
     Runtime d l c := by
   intro i e s env good
   let tag := fun k => (r.entry k).tag
-  have bound : 11 + charge tag (sig i) r.rows ≤ 187 := by
-    have := fee tag (sig i) r.rows
-    have := r.bounded
-    omega
-  have p := Region.start (i := i) tag (fun k => (r.entry k).pc) r.rows r.header r.checked
+  obtain ⟨_,bound,p⟩ := first i
   cases chosen : lookup tag (sig i) r.rows with
   | none =>
     rw [chosen] at p
@@ -106,5 +117,17 @@ theorem Linear.runtime {α d c l} (r : Linear α d c)
       intro m mem h
       cases only m mem h
       exact ok h.2.1
+
+theorem Linear.runtime {α d c l} (r : Linear α d c)
+    (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))
+    (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
+    Runtime d l c := by
+  refine r.toGuardedArms.runtime ?_ handlers types
+  intro i
+  let tag := fun k => (r.entry k).tag
+  refine ⟨_,?_,Region.start (i := i) tag (fun k => (r.entry k).pc) r.rows r.header r.checked⟩
+  have := fee tag (sig i) r.rows
+  have := r.bounded
+  omega
 
 end FormalEVM.IR.Auto
