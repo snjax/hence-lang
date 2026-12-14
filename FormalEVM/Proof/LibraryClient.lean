@@ -303,7 +303,7 @@ theorem readTake {n k : Nat} {xs : Bytes} (fit : n ≤ k) :
 variable {lib : DSL.Contract} {init rt : Bytes} {base total : Nat} {early unknown : EVM.Input → Nat}
     {rs : List LibraryABI.Row} {r : LibraryABI.Row}
 
-private theorem truncate (row : LibraryABI.Entry lib rs r) (i : EVM.Input) (hit : accepts r.id i) :
+theorem truncate (row : LibraryABI.Entry lib rs r) (i : EVM.Input) (hit : accepts r.id i) :
     LibraryABI.invoice rs early unknown (LibraryCall.args i.data) = LibraryABI.charge r i := by
   have cut : (LibraryCall.args i.data).data = i.data.take 68 := by
     unfold LibraryCall.args
@@ -325,7 +325,7 @@ def report (r : LibraryABI.Row) (a : Address) (j : State) (f : Frame) : Outcome 
       finish j (j.touch a) (p.env.gas - res.paid) res.success res.output res.observed
   else refuse j f.gas 51 []
 
-private theorem width (p : Process) (a : Address) (data : Bytes) (i : EVM.Input) :
+theorem width (p : Process) (a : Address) (data : Bytes) (i : EVM.Input) :
     let res := LibraryCall.reply p a data (LibraryABI.charge r i)
     res.success = true → res.output.length = 32 := by
   unfold LibraryABI.charge
