@@ -38,6 +38,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
+    "IR.Auto.Coverage.verify", "IR.Auto.Coverage.Complete.dispatch", "ThreePool.complete", "ThreePool.dispatch",
     "IR.Auto.FrameProof.Remote.Sequence.receiptJoin", "ThreePool.depositPaths", "ThreePool.deposited",
     "ThreePool.changeNames", "ThreePool.changePaths", "ThreePool.imbalancePaths", "ThreePool.unbalanced",
     "ThreePool.tradeNames", "ThreePool.swapped",
@@ -416,6 +417,9 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
+    for theorem, cert in [("Complete", "complete"), ("Dispatch", "dispatch")]:
+        lines.append(f"example : IR.Auto.Coverage.{theorem} ThreePool.code ThreePool.plan ThreePool.storage "
+                     f"DSL.ThreePool.Events.all DSL.ThreePool.methods ThreePool.groups := ThreePool.{cert}")
     lines.append("example : IR.Auto.Surface.Views ThreePool.code ThreePool.plan ThreePool.fields "
                  "(DSL.ThreePool.methods.drop 24) := ThreePool.publicReads")
     lines.append("example : (IR.Auto.FrameProof.pick DSL.ThreePool.methods [15,18,22,23]).length = 4 ∧ "
