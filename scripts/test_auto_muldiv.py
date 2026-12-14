@@ -13,6 +13,7 @@ from verify_auto import audit
 from backend.auto_word import checks, quotient
 
 RATES = (ROOT / "examples/rates/Rates.fem").read_bytes()
+FRACTION = (ROOT / "examples/rates/Fraction.fem").read_bytes()
 POLICY = (ROOT / "examples/rates/Policy.fem").read_bytes()
 BATCH = b"""contract Batch {
   state gross: Nat
@@ -75,6 +76,24 @@ def policy(data):
             yield 'quote', [x, k], n if k <= 10000 else result, {'rate': old}
 
 
+def fraction(data):
+    large, invalid = data["errorTags"]
+    bound = 1 << 128
+    for x in [0, 1, bound-1, MAX-1, MAX]:
+        for k, d in [(0, 0), (1, 0), (0, 1), (1, 1), (7, 13), (997, 1000),
+                     (bound-1, bound), (bound, bound), (bound, bound-1),
+                     (bound, bound+1), (MAX, bound+1), (MAX, MAX)]:
+            out = None
+            if k > d:
+                out = f"0x{invalid:08x}{k:064x}{d:064x}"
+            elif d > bound:
+                out = f"0x{large:08x}{d:064x}"
+            elif d:
+                out = x*k//d
+            yield 'proRata', [x, k, d], out, {}
+            yield 'share', [k, d, x], out if isinstance(out, int) else None, {}
+
+
 def decisions():
     x, d = ("arg", 0), ("lit", 1000)
     ratio = ("div", ("mul", x, ("lit", 997)), d)
@@ -89,6 +108,14 @@ def decisions():
     variable = ("div", ("mul", x, k), d)
     assert quotient(variable, []) == variable
     assert quotient(variable, [("le", k, d)]) != variable
+    total = ("arg", 2)
+    dynamic = ("div", ("mul", x, k), total)
+    known = ("le", k, total)
+    cap = ("le", total, ("lit", 2**128))
+    assert quotient(dynamic, [known, cap]) != dynamic
+    assert quotient(dynamic, [known]) == dynamic
+    assert quotient(dynamic, [cap]) == dynamic
+    assert quotient(dynamic, [known, ("le", total, ("lit", 2**128+1))]) == dynamic
     large = ("div", ("mul", x, ("lit", 1001)), d)
     cap = ((MAX+1)*1000-1)//1001
     assert list(checks(large, [])) == [("le", x, ("lit", cap))]
@@ -105,7 +132,8 @@ def main(linked, gas):
                   b'contract Bad { external pure net(x: Nat) = x * 997 / 1000 }',
                   fault=wrong_carry, reject=True)
         for name, raw, calls in [('Rates', RATES, rates), ('Batch', BATCH, batch),
-                                 ('Wad', WAD, wad), ('Policy', POLICY, policy)]:
+                                 ('Wad', WAD, wad), ('Policy', POLICY, policy),
+                                 ('Fraction', FRACTION, fraction)]:
             data = parse(raw)
             folder = base / name
             folder.mkdir()

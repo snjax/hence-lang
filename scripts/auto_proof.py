@@ -479,13 +479,27 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             cost = None
         elif op == 6:
             # Recover MOD from the executed stack alone. The EVM zero case
-            # differs from Nat.mod and is outside the literal rewrite.
+            # differs from Nat.mod. For variable divisors, prove the
+            # positive lower bound from the already executed guards.
             x, y = stack[:2]
-            if not y.isdigit() or int(y) == 0:
-                raise ValueError("MOD expects a positive literal divisor")
+            if y == "0":
+                raise ValueError("MOD expects a positive divisor")
+            proof = "(by decide)"
+            if not y.isdigit():
+                if math is None:
+                    math = Arithmetic(j, pc, m, image, facts)
+                    if via is not None:
+                        math.name += f"_via{via}"
+                    yield math
+                proof = f"modNZ{pc}"
+                math.goals[proof] = f"{y} ≠ 0"
+                math.facts.append((None, f"have {proof} : {y} ≠ 0 := by omega"))
+                hint = f"have remLt{pc} := Nat.mod_lt {x} (show 0 < {y} by omega)"
+                facts.append((None, hint))
+                math.facts.append((None, hint))
             stack[:2] = [f"({x}%{y})"]
             hints.terms[stack[0]] = "mod", hints.lookup(x), hints.lookup(y)
-            yield f"  have {hyp} := tickMod {path} (by rfl) (by decide) (by simp)"
+            yield f"  have {hyp} := tickMod {path} (by rfl) {proof} (by simp)"
             cost = None
         elif op == 2 and stack[0].startswith("(flag "):
             # Keep the actual modular boolean product until the branch.
@@ -805,6 +819,9 @@ def discharge(j, kind, indent, hints, slots, factors):
         # An exit can be dead by the entry invariant and the path alone.
         yield indent + "all_goals try (exfalso; omega)"
     if kind in ("empty", "typed"):
+        # d = 0 can reduce k <= d to k = 0 in a preceding guard.
+        if hints.bound_pair:
+            yield indent + "all_goals try simp (disch := omega) [ite_eq_left, ite_eq_right]"
         for n, pred in enumerate(hints.cases):
             yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"
     if hints.errors or hints.events:

@@ -57,7 +57,7 @@ def upper(t, env):
         return min(a*b, bound)
     if op == "add":
         return min(a+b, bound)
-    if op == "mod" and ys[0][0] == "lit" and b:
+    if op == "mod" and b:
         return min(a, b-1, bound)
     if op == "div" and ys[0][0] == "lit" and b:
         return min(a // b, bound)
@@ -74,6 +74,8 @@ class Hints:
         self.env = limits(contract, method)
         self.packed = False
         items = list(rules(method["body"]))
+        self.bound_pair = any(op == "require" and t[0] == "le" and t[2][0] != "lit"
+                              for op, _, t in items)
         self.local = any(op == "check" and t[0] == "div" for op, _, t in items)
         self.inferred = self.local or any(op == "unknown" for op, _, _ in items)
         self.constrained = any(op == "constrain" for op, _, _ in items)
@@ -101,6 +103,15 @@ class Hints:
             yield from self.scaled(pc, x, y)
         if op == 2:
             self.products[out] = x, y
+            for q, k in ((x, y), (y, x)):
+                if q not in self.div_args:
+                    continue
+                value, d = self.div_args[q]
+                if not d.isdigit():
+                    side, bound = (("left", "div_mul_le_self") if q == x else ("right", "mul_div_le"))
+                    yield (f"try have part{pc} : {out} ≤ {value} := Nat.le_trans "
+                           f"(Nat.mul_le_mul_{side} {q} (show {k} ≤ {d} by omega)) "
+                           f"(Nat.{bound} {value} {d})")
             if not (x.isdigit() or y.isdigit()):
                 if self.inferred:
                     yield f"try have pos{pc} : 0 < {out} := Nat.mul_pos (by omega) (by omega)"
@@ -149,11 +160,11 @@ class Hints:
                 continue
             a, b = self.products[part]
             for q, k in ((a, b), (b, a)):
-                if q not in self.div_args or k.isdigit():
+                if q not in self.div_args:
                     continue
                 x, d = self.div_args[q]
                 r = f"({x}%{d})"
-                if not d.isdigit() or r not in self.terms:
+                if (d.isdigit() and k.isdigit()) or r not in self.terms:
                     continue
                 yield f"have pieces{pc} := congrArg (fun n => n * {k}) (Nat.mod_add_div {x} {d})"
                 yield f"simp only [Nat.add_mul, Nat.mul_assoc] at pieces{pc}"
@@ -161,6 +172,13 @@ class Hints:
                 yield f"have fullComm{pc} := Nat.mul_comm {x} {k}"
                 yield f"have partComm{pc} := Nat.mul_comm {q} {k}"
                 yield f"have remComm{pc} := Nat.mul_comm {r} {k}"
+                if not d.isdigit():
+                    yield (f"have join{pc} : ({x}*{k})/{d} = ({r}*{k})/{d} + {q}*{k} := by "
+                           f"rw [← pieces{pc}, Nat.add_mul_div_left _ _ (by omega)]")
+                    yield (f"try have limit{pc} : ({x}*{k})/{d} ≤ {x} := Nat.div_le_of_le_mul "
+                           f"(by rw [fullComm{pc}]; exact Nat.mul_le_mul_right _ (by omega))")
+                    yield f"have remDivComm{pc} := congrArg (fun n => n/{d}) remComm{pc}"
+                    yield f"have fullDivComm{pc} := congrArg (fun n => n/{d}) fullComm{pc}"
                 return
 
     def decoded(self, image):

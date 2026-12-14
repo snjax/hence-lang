@@ -95,9 +95,9 @@ def ranges(premises):
     return env
 
 
-def rate(t, bounds):
+def rate(t, bounds, premises):
     """Find (x*k+b)/d where x and (x%d)*k+b each fit one word."""
-    if t[0] != "div" or t[2][0] != "lit" or not 1 <= t[2][1] <= MAX:
+    if t[0] != "div" or (t[2][0] == "lit" and not 1 <= t[2][1] <= MAX):
         return
     _, body, d = t
     b = 0
@@ -115,12 +115,17 @@ def rate(t, bounds):
         x, k = k, x
     for value, multiplier in ((x, k), (k, x)):
         n = upper(multiplier, bounds)
-        if multiplier[0] == "lit":
+        if d[0] != "lit":
+            # The original division still checks d != 0 before MOD.
+            # A bounded divisor and k <= d suffice for a dynamic rate.
+            if b or not any((op, multiplier, d) in premises for op in ("le", "lt", "eq")):
+                continue
+        elif multiplier[0] == "lit":
             if not 0 < multiplier[1] <= MAX:
                 continue
         elif n > d[1] or b >= d[1]:
             continue
-        if upper(value, bounds) <= MAX and (d[1]-1)*n+b <= MAX:
+        if upper(value, bounds) <= MAX and (upper(d, bounds)-1)*n+b <= MAX:
             return value, multiplier, b, d
 
 
@@ -130,9 +135,9 @@ def checks(result, premises):
     bounds = ranges(premises)
 
     def descend(t):
-        if t[0] == "div" and (terms := rate(t, bounds)):
+        if t[0] == "div" and (terms := rate(t, bounds, premises)):
             x, k, b, d = terms
-            if k[0] != "lit":
+            if k[0] != "lit" or d[0] != "lit":
                 return  # k <= d and b < d imply floor((x*k+b)/d) <= x.
             cap = ((MAX+1)*d[1] - 1 - b) // k[1]
             if upper(x, bounds) > cap:
@@ -192,13 +197,13 @@ def quotient(t, premises):
     sum to at most 2*floor(MAX/d) and the carry numerator to 2*(d-1).
     Preserve the direct ADD/DIV if the premises already imply it is safe.
     """
-    if t[0] != "div" or t[2][0] != "lit" or t[1][0] not in ("add", "mul"):
+    if t[0] != "div" or t[1][0] not in ("add", "mul"):
         return t
     _, total, d = t
     bounds = ranges(premises)
     if upper(total, bounds) <= MAX:
         return t
-    if terms := rate(t, bounds):
+    if terms := rate(t, bounds, premises):
         # Quotient times k is bounded by the final result. Only the
         # remainder is multiplied before division in the carry term.
         x, k, b, _ = terms
@@ -207,7 +212,7 @@ def quotient(t, premises):
         if b:
             rem = "add", rem, ("lit", b)
         return "add", part, ("div", rem, d)
-    if total[0] != "add" or not 2 <= d[1] <= 2**255:
+    if total[0] != "add" or d[0] != "lit" or not 2 <= d[1] <= 2**255:
         return t
     _, x, y = total
     if max(upper(x, bounds), upper(y, bounds)) > MAX:
