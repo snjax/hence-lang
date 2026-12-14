@@ -79,7 +79,17 @@ class Image:
     derived: dict = field(default_factory=dict)
 
     @property
+    def mask(self):
+        return self.mode == "fused" and self.runtime[:1] == b"\x5f"
+
+    @property
     def reject(self):
+        if self.mask:
+            # Terminal PUSH1 destination JUMPI immediately precedes the handler.
+            pc = self.entries[-1]
+            if not 3 <= pc < len(self.runtime):
+                raise ValueError("invalid masked terminal offset")
+            return self.runtime[pc-2]
         if self.mode in ("compact", "fused"):
             return self.runtime[2]
         return 5 + 11*len(self.entries) if self.mode == "linear" else 48
@@ -104,6 +114,6 @@ def formula(tree, slots, fuel=64):
             return "lit", n
         case ["scalar", str(s)] if s in slots:
             return "scalar", s
-        case ["add" | "sub" as op, x, y]:
+        case ["add" | "sub" | "mul" as op, x, y]:
             return op, formula(x, slots, fuel-1), formula(y, slots, fuel-1)
     raise ValueError("invalid layout expression")

@@ -9,20 +9,22 @@ sys.path.insert(0, str(ROOT))
 from backend import auto_compact
 
 
-def examples(n, *, fused):
+def examples(n, *, fused, masked=False):
     # Include 0x5b inside every PUSH4 payload and exercise the longest chain.
     tags = [0x5B000001 + k for k in range(n)]
     arities = [(k + n - 1) % 8 for k in range(n)]
     order = list(reversed(range(n)))
     last = order[-1]
     rt, entries, starts = auto_compact.make(tags, arities, lambda *_: bytes([0]),
-                                            order=order, denied=True, fused=fused)
+                                            order=order, denied=True, fused=fused, masked=masked)
     for k, arity in enumerate(arities):
         expected = 7 if arity and not (fused and k == last) else 0
         assert starts[k] == entries[k] + expected and rt[starts[k]] == 0
-    name = f"{'Fused' if fused else 'Compact'}{n}"
+    name = f"{'Masked' if masked else 'Fused' if fused else 'Compact'}{n}"
     sizes = [4 + 32 * a for a in arities]
-    terminal = 9 + 10*(n-1)
+    start = 8 if masked else 9
+    reject = rt[entries[last]-2] if masked else rt[2]
+    terminal = start + 10*(n-1)
     comparison = terminal + (5 if fused else 6)
     consume = f"decide (k = {last})" if fused else "false"
     yield f"""
@@ -33,21 +35,27 @@ def entry (k : Nat) : Bucket.Method :=
 def width (k : Nat) := ({sizes} : List Nat)[k]?.getD 0
 def consume (k : Nat) := {consume}
 def valid (b : Bytes) (stack : Nat → Bool := consume) :=
-  Auto.Compact.dispatch entry width stack b {rt[2]} 9 {order}
-example : Region.Compact.entry code {rt[2]} = true := by decide +kernel
-example : Region.reject code {rt[2]} = true := by decide +kernel
+  Auto.Compact.dispatch entry width stack b {reject} {start} {order}
+example : Region.reject code {reject} = true := by decide +kernel
 example : valid code = true := by decide +kernel
 example : valid code (fun k => !consume k) = false := by decide +kernel
 example : valid (code.set {comparison} 0x14) = false := by decide +kernel
 example : valid (code.set {comparison - 1} 0) = false := by decide +kernel
 example : valid (code.set {terminal} 0) = false := by decide +kernel"""
+    if masked:
+        yield "example : Auto.Compact.maskEntry code = true := by decide +kernel"
+        yield "example : Auto.Compact.maskEntry (code.set 7 0x01) = false := by decide +kernel"
+        yield f"example : ({order} : List Nat).all (fun k => decide ((entry k).tag ≠ 0)) = true := by decide +kernel"
+        yield f"example : ({order+[n]} : List Nat).all (fun k => decide ((entry k).tag ≠ 0)) = false := by decide +kernel"
+    else:
+        yield f"example : Region.Compact.entry code {reject} = true := by decide +kernel"
     if fused and arities[last]:
         # Removing the OR, or accepting calldata one byte short, must fail.
         yield f"example : valid (code.set {comparison+5} 0x18) = false := by decide +kernel"
         yield f"example : valid (code.set {comparison+2} {sizes[last]-1}) = false := by decide +kernel"
     for k in order:
         if not (fused and k == last):
-            yield f"example : Auto.Compact.gate code (entry {k}) {sizes[k]} {rt[2]} = true := by decide +kernel"
+            yield f"example : Auto.Compact.gate code (entry {k}) {sizes[k]} {reject} = true := by decide +kernel"
     yield f"end {name}"
 
 
@@ -58,6 +66,7 @@ if __name__ == "__main__":
     for size in (1, 3, 8):
         for fused in (False, True):
             lines.extend(examples(size, fused=fused))
+        lines.extend(examples(size, fused=True, masked=True))
     with TemporaryDirectory() as tmp:
         proof = Path(tmp) / "Dispatch.lean"
         proof.write_text("\n".join(lines) + "\n")

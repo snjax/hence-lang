@@ -13,7 +13,7 @@ def header(raw, data, image):
             return str(t[1])
         if t[0] == "scalar":
             return f"(s.current {image.slots[t[1]]})"
-        return "(" + decode(t[1]) + ("+" if t[0] == "add" else "-") + decode(t[2]) + ")"
+        return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*"}[t[0]] + decode(t[2]) + ")"
 
     locations = [f"({quote(k)}, .direct {i})" for k, i in image.slots.items()]
     for k, tree in image.derived.items():
@@ -59,8 +59,16 @@ def selected : KeyId → Method
         if image.mode == "fused":
             yield f"  consume := fun k => decide (k = .k{len(ms)-1})"
         if image.mode in ("compact", "fused"):
-            yield """  order := rows
+            if image.mask:
+                yield "  mask := true"
+            last = len(ms)-1
+            order = sorted(range(last), key=image.entries.__getitem__) + [last]
+            if order == list(range(len(ms))):
+                yield """  order := rows
   same := by intro k; rfl"""
+            else:
+                yield f"""  order := {seq(f'.k{j}' for j in order)}
+  same := by intro k; cases k <;> decide +kernel"""
         yield f"""  rows := rows
   entry := entry
   method := selected
@@ -185,12 +193,33 @@ def execution(j, m, image, proofs, contract):
     yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", iter(reasons.values()))
 
 
-def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *, failure=None, via=None):
+def starts_pair(code, pc):
+    """A candidate first flag followed by another comparison and OR.
+
+    Skip PUSH payloads. This is a proof hint only. The Lean script checks all
+    opcodes, the actual value in each operand and the taken edge separately.
+    """
+    if code[pc:pc+1] == b"\x15":
+        return False
+    second = False
+    while pc < len(code):
+        op = code[pc]
+        if op in (0x00, 0x52, 0x55, 0x57):
+            return False
+        if op == 0x17:
+            return second
+        second |= op in (0x10, 0x11, 0x14)
+        pc += (1 + op-0x5f) if 0x60 <= op <= 0x7f else 1
+    return False
+
+
+def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *,
+         failure=None, via=None, pending=None):
     """Replay one forward segment. Only a taken guard enters a payload block."""
-    math, static = None, False
+    math, static, joined = None, False, None
     code = image.runtime
     while True:
-        op = code[pc]
+        op = 0 if pc == len(code) else code[pc]
         if failure is not None:
             if op == 0x63 and code[pc+5:pc+7] == b"\x59\x52":
                 n = len(failure.inputs)
@@ -258,11 +287,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                     value = {1:f"{x}+{y}", 2:f"{x}*{y}", 3:f"{x}-{y}"}[op]
                 else:
                     value = t
-                for hint in hints.add(pc, op, x, y, f"({value})"):
-                    facts.append((None, hint))
-                    if math is not None:
-                        math.facts.append((None, hint))
-                if op != 4:
+                if pending is None:
+                    for hint in hints.add(pc, op, x, y, f"({value})"):
+                        facts.append((None, hint))
+                        if math is not None:
+                            math.facts.append((None, hint))
+                if op != 4 and pending is None:
                     proof = ("subWord (by omega) (by omega)" if op == 3 else
                              "Nat.mod_eq_of_lt (by omega)")
                     if math is None:
@@ -282,9 +312,25 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             stack.insert(0, f"({t})")
         elif op == 0x15:
             stack[0] = f"(flag ({stack[0]} = 0))"
+        elif op == 0x17:
+            newer, older = stack[:2]
+            stack[:2] = [f"({newer} ||| {older})"]
+            if joined is not None:
+                yield f"  have {hyp} := tick {path} 3 {nxt} {seq(stack)} (by rfl) (by simp)"
+                yield f"  rw [{joined}, Nat.or_zero] at {hyp}"
+                stack[0] = newer
+                cost, joined = None, None
         elif op == 0x57:
             dest, condition = stack[:2]
             del stack[:2]
+            if pending is not None:
+                if dest != str(image.reject):
+                    raise ValueError("merged checks must share the empty rejection edge")
+                yield f"  rcases branch {path} (by rfl) jump (by simp) with ⟨zero,_⟩ | ⟨_,q⟩"
+                yield f"  · exact ({pending} (Nat.or_eq_zero_iff.mp zero).2).elim"
+                yield "  have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
+                yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "  ")
+                return
             destination = "jump" if dest == str(image.reject) else "(by decide +kernel)"
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
@@ -353,6 +399,23 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         elif cost:
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
+        if (pending is None and failure is None and joined is None
+                and op in (0x10, 0x11, 0x14, 0x15) and starts_pair(code, pc)):
+            # If guard one fails we still execute guard two. Its intermediate
+            # arithmetic may wrap, so replay raw words until OR forces REVERT.
+            # Only use guard one's bound on the complementary path.
+            if next(reasons, None) is not None:
+                raise ValueError("typed guard cannot share an empty failure")
+            joined = f"guard{pc}"
+            yield f"  by_cases {joined} : {stack[0]} = 0"
+            yield "  case neg =>"
+            side = walk(j, m, image, proofs, deepcopy(hints),
+                        facts + [(joined, stack[0] + " ≠ 0")], pc, stack[:], st, path, pending=joined)
+            for line in side:
+                yield "\n".join("  "+x for x in line.splitlines())
+            facts.append((joined, stack[0] + " = 0"))
+            math = None
+
 
 
 def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
@@ -425,7 +488,7 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
         pad = "    "
     proofs.append(pad + "constructor")
-    proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
+    proofs.append(pad + "· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ | refine touchValid ?_ | omega | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega)")
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
@@ -458,6 +521,9 @@ def discharge(j, kind, indent, hints, slots):
         yield indent + "  first"
         yield indent + "  | apply namedEquations"
         yield indent + "  | omega"
+        # A positive guard can expose a delayed underfunded equation in
+        # Frame.close only after ltYes/ltNo discharged the previous guard.
+        yield indent + "  | (simp [equation, Update.target]; done)"
         if hints.quotients or hints.products:
             yield indent + "  |"
             for line in hints.polynomial(slots):
