@@ -9,20 +9,31 @@ Each cell below gives the candidate value and the lowest reference value for the
 | Example and layout | Runtime bytes | Deploy | All calls | Deploy + calls |
 |---|---:|---:|---:|---:|
 | [Inventory, standard](base-Inventory.tsv) | 169 / 131 | 111828 / 103796 | 857230 / 856842 | 969058 / 960690 |
+| [Inventory, sized](SizedInventory.tsv) | 129 / 131 | 103360 / 103796 | 856508 / 856842 | 959868 / 960690 |
+| [Inventory, sized, store only `right`](OneInventory.tsv) | 116 / 119 | 78377 / 79029 | 815347 / 815529 | 893724 / 894762 |
 | [Warehouse, standard](base-Warehouse.tsv) | 249 / 189 | 151276 / 138520 | 1216424 / 1215885 | 1367700 / 1355354 |
+| [Warehouse, sized](SizedWarehouse.tsv) | 188 / 189 | 138300 / 138520 | 1215666 / 1215885 | 1353966 / 1355354 |
 
 Both standard routers lose on deploy and on the entire history. The Inventory views save 10 to 11 gas per call. Warehouse saves 42 to 54 gas on positive `stock` and `restock` but adds 34 on `refund`. The TSVs include every win, tie and loss. A positive `delta` means the candidate paid more.
 
+The three sized builds save gas on deployment and over the whole trace. Per-method results vary. For positive transfers with both balances stored, `toRight` saves 14 gas. Storing only `right` makes the same transfers cost 19 more than Lithe. Both versions tie Solar on `toLeft`. In Warehouse, plain `onHand` and `returned` cost 22 and 21 more than Solar. The sized router tests move selectors on view calls with an extra 32 bytes, where all three builds cost 43 to 88 extra gas relative to the best reference.
+
 ## Reproduction
 
-From the repository root with fresh output paths, install the pinned tools once and generate both packages.
+From the repository root with fresh output paths, install the pinned tools once and generate the packages.
 
 ```sh
 python3 bench/toolchain.py
-python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/Inventory
-python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/Warehouse
+python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/Inventory --router standard
+python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/Warehouse --router standard
+python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/SizedInventory --router sized --order toLeft toRight leftBalance rightBalance
+python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/OneInventory --router sized --order toLeft toRight leftBalance rightBalance --kept right
+python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/SizedWarehouse --router sized --order refund stock restock inbound onHand returned
 python3 bench/inventory.py .work/Inventory --check bench/results/inventory/base-Inventory
 python3 bench/inventory.py .work/Warehouse --check bench/results/inventory/base-Warehouse
+for pkg in SizedInventory OneInventory SizedWarehouse; do
+  python3 bench/inventory.py ".work/$pkg" --check "bench/results/inventory/$pkg"
+done
 ```
 
 To replay a received package, run `python3 scripts/verify_inventory.py examples/inventory/Inventory.fem .work/Inventory` with the approved source and corresponding folder. The benchmark separately checks the six manifest digests, source and image literals in the certificate, ABI, selectors and layout. Only the verifier replays the Lean proof.
