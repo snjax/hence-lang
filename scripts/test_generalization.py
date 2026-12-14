@@ -3,8 +3,10 @@
     python3 scripts/test_generalization.py
     python3 scripts/test_generalization.py --extended --seed 6754 --jobs 3 --out .work/fresh
     python3 scripts/test_generalization.py --family inference --rounds 3 --seed random
+    python3 scripts/test_generalization.py --family matching --trust z3 --cross-check
 
-Default smoke covers 3 programs. Extended covers 12. Each integer seed
+Default smoke covers 3 programs. Extended covers 12, plus matching
+when a trusted SMT solver is explicitly selected. Each integer seed
 reproduces the same source. Keep --out for sources, packages, changed
 candidates, timings and complete diagnostics. Discover and parse timings
 include Lake dependencies. Replay includes the independent ABI and
@@ -12,13 +14,17 @@ deployment statement, generated proof, final binding and leanchecker.
 Use --family matching separately to exercise nonlinear reasoning. A
 failure to prove its product invariant counts as an ordinary test failure.
 Reject measures a second audit against changed bytes and a fresh proof.
+Use --cross-check to rerun every SMT query from the delivered theorem
+with the other solver. Both Python bindings must be installed.
 """
 import argparse
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import wraps
 import hashlib
+from importlib.util import find_spec
 import json
 from multiprocessing import Lock
 from pathlib import Path
@@ -31,8 +37,13 @@ from time import perf_counter
 from unittest.mock import patch
 
 import auto
+import auto_trust
 import fem
+import solver_query
 import verify_auto as checker
+
+
+PEER = {"z3": "cvc5", "cvc5": "z3"}
 
 
 @dataclass(frozen=True)
@@ -238,6 +249,22 @@ def init_worker(lock):
     frontend = lock
 
 
+@contextmanager
+def time_dependencies(record):
+    """Solver policies can add a Lake build in either audit, after parsing."""
+    run = checker.run
+
+    def observe(root, command, *args):
+        if command != "build" or record["stage"] == "parse":
+            return run(root, command, *args)
+        phase = "reject_setup" if "mutate" in record["seconds"] else "setup"
+        with frontend, stage(record, phase):
+            return run(root, command, *args)
+
+    with patch.object(checker, "run", observe):
+        yield
+
+
 def build(source, package, record):
     """Time the real frontend, compiler, lifter and kernel, without replacing their work."""
     parsed = None
@@ -262,7 +289,7 @@ def build(source, package, record):
 
     args = argparse.Namespace(command="build", engine="auto", package=package, smt=None,
                               layout=None, layout_from=None, router=None, workload=None,
-                              at=None, peer=None)
+                              at=None, peer=None, trust=record["trust"])
     with ExitStack() as stack:
         for owner, attr, name in [(fem, "discover", "discover"), (checker, "parse", "parse"),
                                   (auto, "prepare", "compile"), (checker, "evidence", "lift"),
@@ -272,6 +299,43 @@ def build(source, package, record):
     if parsed is None or "replay" not in record["seconds"]:
         raise AssertionError("the auto build did not replay the generated proof")
     return parsed
+
+
+def audit_trust(package, record, cross_check):
+    policy = record["trust"]
+    with stage(record, "trust_report"):
+        encoded = (package / "trust.json").read_bytes()
+        manifest = json.loads((package / "manifest.json").read_text())
+        if manifest["trust.json"] != hashlib.sha256(encoded).hexdigest():
+            raise AssertionError("trust report differs from the delivered manifest")
+        report = json.loads(encoded)
+        if report["policy"] != policy or report["theorem"] != "FormalEVM.Request.delivered":
+            raise AssertionError("wrong policy or theorem in the trust report")
+        used = report["additional"]
+        counts = Counter(row["provider"] for row in used)
+        if set(counts) - {"native_decide", policy}:
+            raise AssertionError("unexpected trust provider")
+        record["assumptions"] = dict(counts)
+        if policy not in PEER:
+            return
+        facts = [row for row in used if row["provider"] == policy]
+        record["solver_facts"] = len(facts)
+        if record["family"] == "matching" and not facts:
+            raise AssertionError("matching did not exercise the requested SMT solver")
+
+    if cross_check:
+        peer = PEER[policy]
+        record["cross_check"] = {"solver": peer, "checked": 0}
+        with stage(record, "cross_check"):
+            for fact in facts:
+                query = fact["query"]
+                digest = hashlib.sha256(query.encode()).hexdigest()
+                if fact["sha256"] != digest or fact["result"] != "unsat":
+                    raise AssertionError("invalid solver receipt")
+                result = solver_query.solve(peer, query)
+                if result != "unsat":
+                    raise AssertionError(f"{peer} returned {result} on {digest}")
+                record["cross_check"]["checked"] += 1
 
 
 def corrupt(runtime, offset, value):
@@ -290,8 +354,8 @@ def corrupt(runtime, offset, value):
 
 
 def negative(case, parsed, good, bad, record):
-    # Keep every byte binding coherent: both code files, freshly generated proof
-    # and manifest. A stale digest or proof mismatch cannot count as a pass.
+    # Generate a fresh candidate proof on coherent creation/runtime bytes.
+    # A stale digest or proof mismatch cannot count as a pass.
     raw = case.source.encode()
     with stage(record, "mutate"):
         bad.mkdir()
@@ -307,37 +371,54 @@ def negative(case, parsed, good, bad, record):
         (bad / "runtime.hex").write_text(f"0x{rt.hex()}\n")
         record.update(changed_byte=pc, operand=case.change, runtime_bytes=len(rt),
                       creation_bytes=len(init), router=image.mode)
-    with stage(record, "relift"):
-        *_, manifest = checker.evidence(bad, raw, parsed, create=True)
-        (bad / "manifest.json").write_bytes(manifest)
-        if (bad / "AutoProof.lean").read_bytes() == (good / "AutoProof.lean").read_bytes():
-            raise AssertionError("re-lifting a changed operand produced an identical certificate")
-    with stage(record, "reject"):
+    # Intercept the actual regeneration to distinguish it from Lean's refusal.
+    generate_proof = checker.evidence
+    replay = checker.certify
+
+    def relift(*args, **kwargs):
+        with stage(record, "relift"):
+            result = generate_proof(*args, **kwargs)
+            if (bad / "AutoProof.lean").read_bytes() == (good / "AutoProof.lean").read_bytes():
+                raise AssertionError("re-lifting a changed operand produced an identical certificate")
+            return result
+
+    def reject(*args, **kwargs):
+        with stage(record, "reject"):
+            return replay(*args, **kwargs)
+
+    with patch.object(checker, "evidence", relift), patch.object(checker, "certify", reject):
         try:
-            checker.audit(bad, raw, parsed)
+            checker.audit(bad, raw, parsed, create=True, trust=record["trust"])
         except SystemExit as exc:
             reason = str(exc)
             (bad.parent / "refusal.log").write_text(reason)
-            markers = ("omega could not prove", "unsolved goals", "tactic 'decide' failed")
-            if ("Certificate.lean:" not in reason or not any(x in reason for x in markers)
-                    or any(x in reason.lower() for x in ("timeout", "heartbeat", "out of memory"))):
+            markers = ("omega could not prove", "unsolved goals", "tactic 'decide' failed",
+                       "did not establish unsat (exit 0): sat")
+            if (record["stage"] != "reject" or "Certificate.lean:" not in reason
+                    or not any(x in reason for x in markers)
+                    or any(x in reason.lower() for x in ("timeout", "heartbeat", "out of memory",
+                                                         "did not establish unsat (exit 0): unknown"))):
                 raise AssertionError(f"unexpected failure while checking changed code\n{reason}") from exc
             record["refusal"] = next(x for x in markers if x in reason)
             return
-        raise AssertionError("kernel accepted the modified runtime")
+        raise AssertionError("verifier accepted the modified runtime")
 
 
-def trial(case, seed, folder):
+def trial(case, seed, folder, trust=None, cross_check=False):
     print(f"Seed {seed}   {case.family}", flush=True)
     folder.mkdir()
     source = folder / "source.fem"
     source.write_text(case.source)
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    record = dict(seed=seed, family=case.family, source_sha256=digest, seconds={}, stage="build", passed=False)
+    record = dict(seed=seed, family=case.family, trust=trust, source_sha256=digest,
+                  seconds={}, stage="build", passed=False)
     start = perf_counter()
     try:
-        parsed = build(source, folder / "package", record)
-        negative(case, parsed, folder / "package", folder / "changed", record)
+        with time_dependencies(record):
+            parsed = build(source, folder / "package", record)
+            if trust:
+                audit_trust(folder / "package", record, cross_check)
+            negative(case, parsed, folder / "package", folder / "changed", record)
         record.update(passed=True, stage="done")
     except (Exception, SystemExit) as exc:
         reason = str(exc)
@@ -351,9 +432,10 @@ def trial(case, seed, folder):
 
 def suite(root, args):
     started = perf_counter()
-    jobs = [(item, seed, root / f"{seed}-{item.family}")
+    nonlinear = bool(args.family) or args.trust in PEER
+    jobs = [(item, seed, root / f"{seed}-{item.family}", args.trust, args.cross_check)
             for seed in range(args.seed, args.seed + args.rounds)
-            for item in generate(seed, args.extended or args.family, nonlinear=bool(args.family))
+            for item in generate(seed, args.extended or args.family, nonlinear=nonlinear)
             if not args.family or item.family in args.family]
     records = []
     with ExitStack() as stack:
@@ -373,6 +455,18 @@ def suite(root, args):
     print(f"{replayed}/{n} verified builds, {passed}/{replayed} changed images refused, "
           f"{passed} passed, {n - passed} failed")
     print(f"Wall time {perf_counter() - started:.2f}s, cumulative seconds by stage", json.dumps(totals))
+    if args.trust:
+        used = Counter()
+        for record in records:
+            used.update(record.get("assumptions", {}))
+        print("Additional assumptions across accepted builds", json.dumps(used, sort_keys=True))
+    if args.trust in PEER:
+        unused = [f"{r['seed']}-{r['family']}" for r in records if r.get("solver_facts") == 0]
+        print("Builds using no solver facts", json.dumps(unused))
+        if args.cross_check:
+            count = sum(r.get("cross_check", {}).get("checked", 0) for r in records)
+            total = sum(r.get("solver_facts", 0) for r in records)
+            print(f"{PEER[args.trust]} confirmed {count}/{total} SMT queries")
     return int(passed != n)
 
 
@@ -384,10 +478,19 @@ def main():
     group.add_argument("--extended", action="store_true")
     group.add_argument("--family", action="append", choices=[c.family for c in generate(0, True, nonlinear=True)],
                        help="only the selected family, repeatable")
+    parser.add_argument("--trust", choices=auto_trust.POLICIES,
+                        help="permit native evaluation and optionally a trusted SMT solver")
+    parser.add_argument("--cross-check", action="store_true",
+                        help="rerun each solver query with the other solver")
     parser.add_argument("--jobs", type=int, default=1, help="independent worker processes")
     parser.add_argument("--rounds", type=int, default=1, help="consecutive deterministic seeds")
     parser.add_argument("--out", type=Path, help="retain results in a new directory")
     args = parser.parse_args()
+    if args.cross_check and args.trust not in PEER:
+        parser.error("--cross-check requires --trust z3 or --trust cvc5")
+    for solver in PEER if args.cross_check else (args.trust,):
+        if solver in PEER and find_spec(solver) is None:
+            parser.error(f"{solver} is not installed for {sys.executable}")
     if args.rounds < 1 or args.jobs < 1:
         parser.error("expected positive rounds and jobs")
     if args.out:
