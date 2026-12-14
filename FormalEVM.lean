@@ -5,6 +5,10 @@ import FormalEVM.Certificates.Div
 import FormalEVM.DSL.Examples.TokenProof
 import FormalEVM.DSL.Examples.Quota
 import FormalEVM.World.Examples.Oracle
+import FormalEVM.World.Examples.Flash
+import FormalEVM.World.Examples.Quota
+import FormalEVM.DSL.Examples.TokenChecks
+import FormalEVM.DSL.Examples.Allowance
 
 namespace FormalEVM.Certificates.Add
 

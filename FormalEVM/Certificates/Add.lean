@@ -108,6 +108,7 @@ theorem certified : Binary Examples.Add "add" 0x771602f7 init rt 43 89 81 method
   valid := Examples.Add.checked
   unique := rfl
   canonical := by decide +kernel
+  selectorID := by decide +kernel
   inputs := rfl
   returns := rfl
   pureMethod := rfl

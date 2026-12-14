@@ -107,6 +107,7 @@ theorem certified : Binary Examples.Div "div" 0xa391c15b init rt 43 88 80 method
   valid := Examples.Div.checked
   unique := rfl
   canonical := by decide +kernel
+  selectorID := by decide +kernel
   inputs := rfl
   returns := rfl
   pureMethod := rfl
