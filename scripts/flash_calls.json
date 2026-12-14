@@ -8,14 +8,12 @@
     ["repayDone",161,164,"",["*"]],
     ["collectStatus",143,146,"ok",["*"]],
     ["collectAnswer",147,158,"size 32 failed",["*"]],
-    ["sendStatus",270,273,"ok",["*"]],
-    ["sendAnswer",274,285,"size 32 failed",["*"]],
-    ["hookStatus",327,330,"ok",["*"]],
-    ["hookAnswer",331,342,"size 32 failed",["*"]],
-    ["cashStatus",201,204,"ok",["*"]],
-    ["cashAnswer",205,210,"size 32 failed",["*"]],
-    ["receivedStatus",373,376,"ok",["*"]],
-    ["receivedAnswer",377,382,"size 32 failed",["*"]],
+    ["sendStatus",279,282,"ok",["*"]],
+    ["sendAnswer",283,294,"size 32 failed",["*"]],
+    ["hookStatus",336,339,"ok",["*"]],
+    ["hookAnswer",340,351,"size 32 failed",["*"]],
+    ["cashStatus",202,205,"ok",["*"]],
+    ["cashAnswer",206,211,"size 32 failed",["*"]],
     ["deny",72,75,"",["*"]]
   ]
 }

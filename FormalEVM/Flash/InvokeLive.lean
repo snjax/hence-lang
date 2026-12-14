@@ -45,7 +45,7 @@ theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f borrowerSite
     (two : V1.Child v "transferFrom" [borrowerId,256,fee n] u)
     (room : p.journal.depth + 3 ≤ 1024) (funded : 93000 ≤ p.env.gas) :
     ∃ r, Loan.Returned k s j f borrowerSite n p r u ∧
-      p.env.gas ≤ (recheck s borrowerSite n p r).env.gas + 90965 ∧
+      p.env.gas ≤ (recheck s borrowerSite n p r).env.gas + 90977 ∧
       (recheck s borrowerSite n p r).journal.depth = p.journal.depth := by
   let c := hook borrowerSite n (owed s n)
   let op := opened borrowerSite p
@@ -65,7 +65,7 @@ theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f borrowerSite
   have journal : q.journal = {r.pending with depth := p.journal.depth} :=
     c.journal op r ok
   have installed : image q = Flash.code := by rw [image,journal]; exact kept
-  have cpu : q.cpu = ⟨342,[],c.output 1⟩ :=
+  have cpu : q.cpu = ⟨351,[],c.output 1⟩ :=
     returnedCPU (c := c) (p := op) (x := r) rfl (ok.2.2 rfl)
   have writable : q.env.readOnly = false := sent.mutable
   have prefixPath := sent.path.trans path
@@ -82,7 +82,7 @@ theorem invokeLive (profile : Profile k j f) (sent : Funded k s j f borrowerSite
   · change q.journal.ledger.state.current f.owner 0 = _
     rw [journal,profile.lender]
     exact trace.tally
-  · change p.env.gas ≤ q.env.gas - 144 + 90965
+  · change p.env.gas ≤ q.env.gas - 156 + 90977
     omega
 
 omit [ClientSite] in

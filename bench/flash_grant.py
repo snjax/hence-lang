@@ -41,7 +41,7 @@ def deploy(c, image, runtime, gas, limit):
 
 def fixed_sites(c, lender, pool, mint, token):
     """Check real creations, then place the two dependencies at their fixed sites."""
-    _, created = deploy(c, lender, pool, 157073, 157073)
+    _, created = deploy(c, lender, pool, 151683, 151683)
     assert not created["logs"]
     source, issued = deploy(c, mint, token, 231713, 231713)
     assert chain.logs(issued) == [c.event(source, "Transfer", [0, c.owner], SUPPLY)]

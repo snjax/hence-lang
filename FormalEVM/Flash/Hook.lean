@@ -32,20 +32,20 @@ def opened (a : Address) (p : Process) :=
   move p 180 (writeTransient p.journal p.env.owner 0 a.val)
 
 def shut (p : Process) :=
-  move p 144 (writeTransient p.journal p.env.owner 0 closed)
+  move p 156 (writeTransient p.journal p.env.owner 0 closed)
 
 variable {a : Address} {p : Process} {n due : Nat}
 
 theorem expose (installed : image p = code) (rw : p.env.readOnly = false)
-    (cpu : p.cpu = ⟨285,[],(send a n due).output 1⟩)
+    (cpu : p.cpu = ⟨294,[],(send a n due).output 1⟩)
     (addr : arg (Pure.input p.env) 4 = a.val) (amount : arg (Pure.input p.env) 36 = n)
     (nonzero : a.val ≠ 0) (word : n < EVM.modulus) :
     Straight p 180 ((hook a n due).atCall (opened a p)) := by
   let m := (send a n due).output 1
   let j := writeTransient p.journal p.env.owner 0 a.val
-  let q := next p 25 ⟨293,[a.val],m⟩ p.journal
-  let r := next q 2 ⟨294,[0,a.val],m⟩ q.journal
-  let t := next r 100 ⟨295,[],m⟩ j
+  let q := next p 25 ⟨302,[a.val],m⟩ p.journal
+  let r := next q 2 ⟨303,[0,a.val],m⟩ q.journal
+  let t := next r 100 ⟨304,[],m⟩ j
   let u := next t 51 (hook a n due).gasFrame j
   have first : Straight p 25 q := Straight.unchanged (by
     rw [cpu,installed]
@@ -65,7 +65,7 @@ theorem expose (installed : image p = code) (rw : p.env.readOnly = false)
     have h := Block.hook (Pure.input p.env) (context j p.env)
       (project j p.env.owner) a.val n (fee n) due (feeWord word)
     unfold arg at addr amount
-    rw [addr,amount,show EVM.read 4 (code.drop 296) = 0xcabcb5e8 by decide +kernel] at h
+    rw [addr,amount,show EVM.read 4 (code.drop 305) = 0xcabcb5e8 by decide +kernel] at h
     exact h)
   have gas := (hook a n due).gas u installed rfl
   simpa only [u,t,r,q,next,Outbound.atCall,opened,move,j,Nat.sub_sub] using
@@ -89,24 +89,24 @@ theorem exposed (a : Address) (n due : Nat) (p : Process) (word : n < EVM.modulu
     rfl
 
 theorem closeGate (installed : image p = code) (rw : p.env.readOnly = false)
-    (cpu : p.cpu = ⟨342,[],(hook a n due).output 1⟩) :
-    Straight p 144 ((received n due).atCall (shut p)) := by
+    (cpu : p.cpu = ⟨351,[],(hook a n due).output 1⟩) :
+    Straight p 156 ((received n due).atCall (shut p)) := by
   let m := (hook a n due).output 1
   let j := writeTransient p.journal p.env.owner 0 closed
-  let q := next p 11 ⟨348,[0,closed],m⟩ p.journal
-  let r := next q 100 ⟨349,[],m⟩ j
-  let t := next r 31 (received n due).gasFrame j
+  let q := next p 11 ⟨357,[0,closed],m⟩ p.journal
+  let r := next q 100 ⟨358,[],m⟩ j
+  let t := next r 43 (received n due).gasFrame j
   have key : Straight p 11 q := Straight.unchanged (by
     rw [cpu,installed]; exact Block.shut _ _ _ _)
   have op : opcode q = 0x5d := by rw [opcode,show image q = code from installed]; rfl
   have phase : Straight q 100 r :=
     .single (step_tstore (k := 0) (v := closed) (stack := []) op rfl rw) (by decide) (by simp)
-  have packet : Straight r 31 t := Straight.unchanged (by
+  have packet : Straight r 43 t := Straight.unchanged (by
     rw [show image r = code from installed]
     have h := Block.received (Pure.input p.env) (context j p.env)
       (project j p.env.owner) n (fee n) due
-    rw [show EVM.read 4 (code.drop 350) = 0x70a08231 by decide +kernel] at h
-    exact h)
+    rw [show EVM.read 4 (code.drop 179) = 0x70a08231 by decide +kernel] at h
+    exact EVM.Storage.join (Block.again _ _ _ _) h)
   have gas := (received n due).gas t installed rfl
   simpa only [t,r,q,next,Outbound.atCall,shut,move,j,Nat.sub_sub] using
     ((key.trans phase).trans packet).trans gas

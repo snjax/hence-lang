@@ -16,7 +16,7 @@ theorem sendLive (installed : image p = code) (asset : Asset k s p.journal)
       p.env.gas ≤ ((send a n due).after p r).env.gas + 37141 := by
   let packet : V1.Packet := ⟨false,a,256,n,0⟩
   let c := send a n due
-  let site : V1.Site := ⟨269,30,packet,[]⟩
+  let site : V1.Site := ⟨Site.send.pc,30,packet,[]⟩
   have wire : Pure.input (c.child p) = packet.input := rfl
   have decode : Token.Decodes .transfer (Pure.input (c.child p)) := by
     rw [wire]; exact packet.decodes fits

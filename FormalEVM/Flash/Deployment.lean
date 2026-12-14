@@ -34,7 +34,7 @@ theorem creation (i : Input) (gas : Nat) :
       constant_returns (n := 4) (by decide +kernel) i
     exact (first.trans (.cons edge (by simp) (.refl _))).returns tail
 
-theorem deployment : Proof.Deployment.Price DSL.Examples.Flash init code 60952 157073 := by
+theorem deployment : Proof.Deployment.Price DSL.Examples.Flash init code 60562 151683 := by
   refine Proof.Deployment.ofBoot ?_ creation (by decide +kernel)
   intro sender addr out s
   have exec : DSL.Examples.Flash.initializer.execute {sender := sender} [] =

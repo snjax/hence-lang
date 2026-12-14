@@ -20,7 +20,7 @@ def third (creator : Address) : Address :=
 
 theorem address : third sender = borrower := by decide +kernel
 
-def lender : Creation.Request := {creator := sender, gas := 157073}
+def lender : Creation.Request := {creator := sender, gas := 151683}
 def asset : Creation.Request := {creator := sender, gas := 231713}
 
 set_option maxHeartbeats 6000000 in

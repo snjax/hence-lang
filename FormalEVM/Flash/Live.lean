@@ -49,7 +49,7 @@ theorem progress (profile : Profile k j f)
   refine ⟨_,w,ran,ok',?_⟩
   have cost := (settleBound (project q.journal q.env.owner) (context q.journal q.env) n).1
   rw [Loan.outcome,ite_eq_left paid]
-  change f.gas ≤ q.env.gas - 27 -
+  change f.gas ≤ q.env.gas - 49 -
     ((meter (project q.journal q.env.owner) (context q.journal q.env) n).cost + 106) + 165000
   omega
 

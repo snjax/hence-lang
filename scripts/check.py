@@ -198,7 +198,7 @@ def audit(tmp):
     boot = literal(ROOT / "backend/flash.creation.hex")
     borrower_boot = literal(ROOT / "backend/flash_client.creation.hex")
     lines.append(f"example : Flash.Implements {boot} {lender} {borrower_boot} {client} := Flash.implements")
-    for ns, spec, file, fees in [("Flash", "Flash", "flash", "60952 157073"),
+    for ns, spec, file, fees in [("Flash", "Flash", "flash", "60562 151683"),
                                 ("Flash.Client", "FlashClient", "flash_client", "55186 79641")]:
         init = literal(ROOT / f"backend/{file}.creation.hex")
         rt = literal(ROOT / f"backend/{file}.runtime.hex")

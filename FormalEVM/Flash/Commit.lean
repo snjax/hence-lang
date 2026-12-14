@@ -31,12 +31,12 @@ variable {p : Process} {a n due b : Nat}
 
 
 private theorem unlock (installed : image p = code) (rw : p.env.readOnly = false)
-    (cpu : p.cpu = ⟨450,[0,0],mem n due b⟩) :
+    (cpu : p.cpu = ⟨430,[0,0],mem n due b⟩) :
     (V1.Abort p ∧ p.env.gas < 106) ∨ ∀ entry, eval entry p = some
       ⟨writeTransient p.journal p.env.owner 0 0,.returned (EVM.write 32 (fee n)),
         p.env.gas-106,p.observations⟩ := by
-  let r := next p 100 ⟨451,[],mem n due b⟩ (writeTransient p.journal p.env.owner 0 0)
-  let t := next r 6 ⟨455,[128,32],mem n due b⟩ r.journal
+  let r := next p 100 ⟨431,[],mem n due b⟩ (writeTransient p.journal p.env.owner 0 0)
+  let t := next r 6 ⟨435,[128,32],mem n due b⟩ r.journal
   have op : opcode p = 0x5d := by rw [opcode,installed,cpu]; rfl
   have h := step_tstore (k := 0) (v := 0) (stack := []) op (by rw [cpu]) rw
   rw [cpu] at h
@@ -56,7 +56,7 @@ private theorem unlock (installed : image p = code) (rw : p.env.readOnly = false
   exact .inr (fun entry => path entry _ (halt stop entry))
 
 theorem releaseExact (installed : image p = code) (rw : p.env.readOnly = false)
-    (cpu : p.cpu = ⟨392,[],mem n due b⟩) (addr : arg (Pure.input p.env) 4 = a)
+    (cpu : p.cpu = ⟨372,[],mem n due b⟩) (addr : arg (Pure.input p.env) 4 = a)
     (word : n < EVM.modulus) (low : tally p + fee n < EVM.modulus) :
     (V1.Abort p ∧ (p.env.gas < (meter (project p.journal p.env.owner)
       (context p.journal p.env) n).need ∨ p.env.gas < price p n)) ∨ ∀ entry, eval entry p =
@@ -65,7 +65,7 @@ theorem releaseExact (installed : image p = code) (rw : p.env.readOnly = false)
   let e := context p.journal p.env
   let m := meter s e n
   let after := updated s e a n
-  let done := EVM.Frame.mk 450 [0,0] (mem n due b)
+  let done := EVM.Frame.mk 430 [0,0] (mem n due b)
   have proof : EVM.Storage.Measured (image p) (Pure.input p.env) e p.cpu s m done after := by
     have h := commit (Pure.input p.env) e s n due b rw word low
     rw [addr] at h
@@ -88,20 +88,20 @@ theorem releaseExact (installed : image p = code) (rw : p.env.readOnly = false)
   exact success entry
 
 theorem release (installed : image p = code) (rw : p.env.readOnly = false)
-    (cpu : p.cpu = ⟨392,[],mem n due b⟩) (addr : arg (Pure.input p.env) 4 = a)
+    (cpu : p.cpu = ⟨372,[],mem n due b⟩) (addr : arg (Pure.input p.env) 4 = a)
     (word : n < EVM.modulus) (low : tally p + fee n < EVM.modulus) :
     V1.Abort p ∨ ∀ entry, eval entry p =
       some ⟨final p a n,.returned (EVM.write 32 (fee n)),p.env.gas - price p n,p.observations⟩ := by
   exact (releaseExact installed rw cpu addr word low).imp_left And.left
 
-theorem unpaid (installed : image p = code) (cpu : p.cpu = ⟨456,[],mem n due b⟩)
-    (fits : due < EVM.modulus) (word : b < EVM.modulus) :
+theorem unpaid (installed : image p = code) (cpu : p.cpu = ⟨436,[],mem n due b⟩)
+    (word : b < EVM.modulus) :
     V1.Abort p ∨ ∀ entry, eval entry p =
-      some ⟨entry,.reverted (errorBytes b due),p.env.gas - 38,p.observations⟩ := by
-  let m := scratch [EVM.read 4 (code.drop 463),b,due,n,fee n,due]
-  let q := next p 38 ⟨479,[28,68],m⟩ p.journal
-  have build : Straight p 38 q := Straight.unchanged (by
-    rw [installed,cpu]; exact Block.underpaid _ _ _ _ _ _ _ word fits)
+      some ⟨entry,.reverted (errorBytes b due),p.env.gas - 27,p.observations⟩ := by
+  let m := scratch [b,256,fee n,EVM.read 4 (code.drop 443),b,due]
+  let q := next p 27 ⟨454,[124,68],m⟩ p.journal
+  have build : Straight p 27 q := Straight.unchanged (by
+    rw [installed,cpu]; exact Block.underpaid _ _ _ _ _ _ _ word)
   rcases V1.aborted build with stop|path
   · exact .inl stop
   have stop := halt_pure (p := q) (cost := 0) (data := errorBytes b due) (revert := true)
