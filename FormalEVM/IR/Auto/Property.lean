@@ -14,7 +14,7 @@ theorem outcomes {cap rev data} (p : Finished c i e s cap rev data t) (gas : Nat
   rw [Storage.run, run gas]
   split <;> simp
 
-theorem settled {errors} (p : Settles c i e s m r t errors) (gas : Nat) :
+theorem settled {errors entries} (p : Settles c i e s m r t errors entries) (gas : Nat) :
     (Storage.run c i e gas s).2 = s ∨ (Storage.run c i e gas s).2 = t := by
   match r with
   | .failure .staticViolation => exact .inl (congrArg Prod.snd (p.2.2 gas))
@@ -47,7 +47,7 @@ theorem Verified.histories {xs init} (v : Verified raw d l xs init c)
   | @next prev start i e gas _ same well env ih =>
     rw [← same] at ih
     have ok : Good d l start := ⟨well, same.symm ▸ ih.1.2⟩
-    rcases v.runtime i e start env ok with bad | ⟨m,_,_,_,r,u,adm,good,run,_⟩
+    rcases v.runtime i e start env ok with bad | ⟨m,_,_,_,r,u,_,_,adm,good,run,_⟩
     · rcases outcomes bad.2 gas with h|h <;> rw [h] <;> exact ⟨ok,ih.2⟩
     · rcases settled run gas with h|h
       · rw [h]; exact ⟨ok,ih.2⟩

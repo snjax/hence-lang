@@ -1,0 +1,28 @@
+contract Registration {
+  state taken: Nat
+  invariant taken <= 10000
+
+  event Changed(Nat, indexed address, Nat, indexed Nat)
+  event Cancelled(indexed address, indexed Nat, indexed Nat)
+  event Noted(indexed address)
+  event Checked()
+  error Full(Nat)
+
+  external reserve(id: Nat, seats: Nat) {
+    require seats <= 10000 - taken else Full(10000 - taken)
+    let total = taken + seats
+    taken = total
+    emit Changed(taken, msg.sender, total, id)
+    emit Noted(msg.sender)
+    return total
+  }
+
+  external cancel(id: Nat, seats: Nat) {
+    taken -= seats
+    emit Cancelled(msg.sender, id, seats)
+  }
+
+  external ping() {
+    emit Checked()
+  }
+}

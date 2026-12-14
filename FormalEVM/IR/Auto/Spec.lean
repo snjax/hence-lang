@@ -1,5 +1,5 @@
 import FormalEVM.IR.StaticABI
-import FormalEVM.DSL.Source
+import FormalEVM.IR.Auto.Journal
 
 namespace FormalEVM.IR.Auto
 open EVM
@@ -57,7 +57,8 @@ def payload (err : DSL.ErrorDef) (args : List Nat) : Bytes :=
   write 4 (errorTag err) ++ args.flatMap (write 32)
 
 def Settles (c : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State)
-    (m : DSL.Method) (r : DSL.Result) (t : Storage.State) (errors : List DSL.ErrorDef := []) : Prop :=
+    (m : DSL.Method) (r : DSL.Result) (t : Storage.State) (errors : List DSL.ErrorDef := [])
+    (entries : List Occurrence := []) : Prop :=
   match r with
   | .failure .staticViolation =>
     e.static = true ∧ t = s ∧ ∀ gas, Storage.run c i e gas s = (.exception,s)
@@ -66,13 +67,13 @@ def Settles (c : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State)
     t = s ∧ ∃ ty cap, (⟨name,ty⟩ : DSL.ErrorDef) ∈ errors ∧ ty.length = args.length ∧
       Finished c i e s cap true (payload ⟨name,ty⟩ args) s
   | .success n =>
-    t.logs = s.logs ∧ (e.static = true → t.current = s.current) ∧
+    t.logs = commitLogs e.self s.logs entries ∧ (e.static = true → t.current = s.current) ∧
     ∃ cap, Finished c i e s cap false (response m n) t
 
 def Named (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
     (i : Input) (e : Storage.Env) (s : Storage.State) :=
-  ∃ r t, d.admits m.name (context l s e m i) [] ⟨r,[]⟩ (state l t) ∧
-    Good d l t ∧ Settles c i e s m r t d.errors ∧ Preserves l s t
+  ∃ r t trace entries, d.admits m.name (context l s e m i) [] ⟨r,trace⟩ (state l t) ∧
+    Good d l t ∧ Settles c i e s m r t d.errors entries ∧ Preserves l s t ∧ Visible d r trace entries
 
 def Runtime (d : DSL.Contract) (l : Layout) (c : Bytes) : Prop :=
   ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
@@ -84,8 +85,8 @@ def Refines (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
     (i : Input) (e : Storage.Env) (s t : Storage.State) (r : DSL.Result) :=
   match m.execute (context l s e m i) [] with
   | none => False
-  | some p => p.result = r ∧ p.trace = [] ∧ p.realizes d (state l s) (state l t) ∧
-    Good d l t ∧ Settles c i e s m r t d.errors ∧ Preserves l s t
+  | some p => ∃ entries, p.result = r ∧ Visible d r p.trace entries ∧ p.realizes d (state l s) (state l t) ∧
+    Good d l t ∧ Settles c i e s m r t d.errors entries ∧ Preserves l s t
 
 variable {d : DSL.Contract} {l : Layout} {c : Bytes} {i : Input} {m : DSL.Method}
   {e : Storage.Env} {s t : Storage.State} {r : DSL.Result}
@@ -96,12 +97,12 @@ theorem Refines.named (valid : d.valid = true) (found : d.method m.name = some m
   split at ok
   · contradiction
   next p h =>
-    obtain ⟨a,b,x,y,z⟩ := ok
-    refine ⟨r,t,?_,y,z⟩
+    obtain ⟨entries,a,b,x,y,z,fr⟩ := ok
+    refine ⟨r,t,p.trace,entries,?_,y,z,fr,b⟩
     unfold DSL.Contract.admits
     rw [found]
     refine ⟨valid,decide_eq_true env.1,good.2,p,h,?_,x⟩
-    rw [← a,← b]
+    rw [← a]
 
 structure Table (α : Type) (d : DSL.Contract) (c : Bytes) extends StaticABI.Table α c where
   valid : d.valid = true
