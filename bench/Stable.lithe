@@ -1,0 +1,212 @@
+import "std/uint";
+import "std/evm";
+
+interface Asset is {
+  function transferFrom(owner : address; to : address; value : uint) : bool;
+  function transfer(to : address; value : uint) : bool;
+}
+
+event Seed of record { indexed lp : address; shares : uint; }
+event Exchange of record {
+  indexed sender : address; indexed input : address; indexed output : address;
+  amount : uint; paid : uint; admin : uint;
+}
+
+storage is record { coin : map(address, uint); genesis : uint; }
+transient storage guard is record { locked : bool; }
+deploy() is {}
+
+pure function tokenA() : address is 0x000000000000000000000000000000000000001e
+pure function tokenB() : address is 0x0000000000000000000000000000000000000028
+pure function tokenC() : address is 0x0000000000000000000000000000000000000032
+pure function scale() : uint is 1000000000000
+pure function unit(const asset : address) : uint is if asset = tokenA() then 1 else scale()
+pure function low(const a : uint) : uint is (a << 128) >> 128
+pure function add(const a : uint; const b : uint) : uint is Uint.wrappingAdd(a, b)
+pure function sub(const a : uint; const b : uint) : uint is Uint.wrappingSub(a, b)
+pure function mul(const a : uint; const b : uint) : uint is Uint.wrappingMul(a, b)
+pure function div0(const a : uint; const b : uint) : uint is if b = 0 then 0 else a / b
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+view function unlocked() raises forwarded is {
+  check(not transient.guard.locked);
+}
+
+external view function reserves(const token : address) : uint raises forwarded is {
+  unlocked();
+} with low(storage.coin[token])
+
+external view function adminFees(const token : address) : uint raises forwarded is {
+  unlocked();
+} with storage.coin[token] >> 128
+
+external view function totalShares() : uint raises forwarded is {
+  unlocked();
+} with (storage.genesis << 160) >> 160
+
+external function seed(const lots : uint) raises forwarded is {
+  unlocked();
+  const lp : address := Evm.sender();
+  check(storage.genesis = 0 and lots > 0 and lp <> Evm.self());
+  transient.guard.locked := true;
+  check(lots <= Uint.max / scale());
+  const q : uint := mul(lots, scale());
+  const a : Asset := Asset(tokenA());
+  const b : Asset := Asset(tokenB());
+  const c : Asset := Asset(tokenC());
+  defer a.transferFrom(lp, Evm.self(), q) then {
+  | Ok(okA : bool) -> {
+      check(okA);
+      defer b.transferFrom(lp, Evm.self(), lots) then {
+      | Ok(okB : bool) -> {
+          check(okB);
+          defer c.transferFrom(lp, Evm.self(), lots) then {
+          | Ok(okC : bool) -> {
+              check(okC);
+              storage.coin[tokenA()] := q;
+              storage.coin[tokenB()] := q;
+              storage.coin[tokenC()] := q;
+              storage.genesis := (uint(uint160(lp)) << 96) | mul(q, 3);
+              emit Seed { lp = lp; shares = mul(q, 3); };
+              transient.guard.locked := false;
+            }
+          | Error(_) -> { check(false); }
+          };
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+}
+
+pure function wide(const a : uint; const b : uint) : (uint, uint) is {
+  const l : uint := mul(a,b);
+  const mm : uint := Uint.mulMod(a,b,Uint.max);
+} with (l, sub(sub(mm,l),uint(mm < l)))
+
+pure function ge(const l : uint; const h : uint; const l2 : uint; const h2 : uint) : bool is
+  h > h2 or (h = h2 and l >= l2)
+
+pure function hintD(const x : uint; const y : uint; const z : uint) : uint is {
+  var t : uint := add(add(x,y),z);
+  const base : uint := mul(6000,t);
+  var stop : bool := false;
+  for _ : uint in 0 .. 10 until stop do {
+    const p : uint := mul(mul(mul(t,t)/mul(3,x),t)/mul(3,y),t)/mul(3,z);
+    const n : uint := div0(mul(add(base,mul(3,p)),t),add(mul(5999,t),mul(4,p)));
+    if n >= t then { stop := true; } else { t := n; }
+  }
+} with add(t,1)
+
+pure function testD(const base : uint; const w : uint; const wh : uint; const t : uint) : bool is {
+  const rate : uint := if mul(5999,t) >= base then 0 else sub(base,mul(5999,t));
+  const (l,h) : (uint,uint) := wide(mul(t,t),mul(t,t));
+  const (r,rh) : (uint,uint) := wide(w,rate);
+} with ge(l,h,r,add(rh,mul(wh,rate)))
+
+pure function solveD(const x : uint; const y : uint; const z : uint) : uint is {
+  const (w,wh) : (uint,uint) := wide(mul(27,mul(x,y)),z);
+  var lo : uint := 0;
+  var hi : uint := mul(2,add(add(x,y),z));
+  const base : uint := mul(3000,hi);
+  var t : uint := hintD(x,y,z);
+  for i : uint in 0 .. 128 until hi <= add(lo,1) do {
+    if i > 2 or t <= lo or t >= hi then { t := add(lo,hi) >> 1; }
+    if testD(base,w,wh,t) then { hi := t; t := sub(t,1); }
+    else { lo := t; t := add(t,1); }
+  }
+} with hi
+
+pure function hintY(const u : uint; const y : uint; const z : uint; const d : uint) : uint is {
+  const p : uint := mul(mul(mul(d,d)/mul(3,u),d)/mul(3,z),d)/3;
+  var t : uint := y;
+  var stop : bool := false;
+  for _ : uint in 0 .. 10 until stop do {
+    const n : uint := div0(add(mul(6000,mul(t,t)),p),sub(mul(6000,add(mul(2,t),add(u,z))),mul(5999,d)));
+    if n >= t then { stop := true; } else { t := n; }
+  }
+} with add(t,1)
+
+pure function testY(const u : uint; const z : uint; const d : uint; const l : uint;
+    const h : uint; const t : uint) : bool is {
+  const base : uint := mul(6000,add(add(u,t),z));
+  const rate : uint := if mul(5999,d) >= base then 0 else sub(base,mul(5999,d));
+  var ok : bool := false;
+  if u >> 121 = 0 then {
+    const (pl,ph) : (uint,uint) := wide(mul(rate,t),mul(27,mul(u,z)));
+    ok := ge(pl,ph,l,h);
+  } else {
+    const (wl,wh) : (uint,uint) := wide(rate,mul(27,mul(t,z)));
+    const (al,ah) : (uint,uint) := wide(wl,u);
+    const (bl,bh) : (uint,uint) := wide(wh,u);
+    ok := bh <> 0 or add(bl,ah) < ah or ge(al,add(bl,ah),l,h);
+  }
+} with ok
+
+pure function solveY(const u : uint; const y : uint; const z : uint; const d : uint) : uint is {
+  const (l,h) : (uint,uint) := wide(mul(d,d),mul(d,d));
+  var lo : uint := 0;
+  var hi : uint := y;
+  var t : uint := hintY(u,y,z,d);
+  for i : uint in 0 .. 128 until hi <= add(lo,1) do {
+    if i > 2 or t <= lo or t >= hi then { t := add(lo,hi) >> 1; }
+    if testY(u,z,d,l,h,t) then { hi := t; t := sub(t,1); }
+    else { lo := t; t := add(t,1); }
+  }
+} with hi
+
+function exchange(const input : address; const output : address; const third : address;
+    const n : uint; const minimum : uint) : uint raises forwarded is {
+  unlocked();
+  const sender : address := Evm.sender();
+  const px : uint := storage.coin[input];
+  const py : uint := storage.coin[output];
+  const x : uint := low(px);
+  const y : uint := low(py);
+  const z : uint := low(storage.coin[third]);
+  check(n > 0 and minimum > 0 and sender <> Evm.self() and x > 0 and y > 0 and z > 0);
+  const dx : uint := mul(n,unit(input));
+  const v : uint := if n > (Uint.max >> 15)/unit(input) then 1 else solveY(add(x,dx),y,z,solveD(x,y,z));
+  const gross : uint := sub(y,v);
+  const fee : uint := gross / 2500;
+  const paid : uint := sub(gross,fee)/unit(output);
+  const admin : uint := fee/2/unit(output);
+  check(paid >= minimum);
+  const first : Asset := Asset(input);
+  const second : Asset := Asset(output);
+  transient.guard.locked := true;
+  defer first.transferFrom(sender, Evm.self(), n) then {
+  | Ok(pulled : bool) -> {
+      check(pulled);
+      defer second.transfer(sender, paid) then {
+      | Ok(sent : bool) -> {
+          check(sent);
+          storage.coin[input] := add(px,dx);
+          storage.coin[output] := sub(add(py,admin << 128),mul(add(paid,admin),unit(output)));
+          emit Exchange { sender = sender; input = input; output = output;
+                          amount = n; paid = paid; admin = admin; };
+          transient.guard.locked := false;
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+} with paid
+
+external function swapAB(const amount : uint; const minimum : uint) : uint raises forwarded is
+  exchange(tokenA(),tokenB(),tokenC(),amount,minimum)
+external function swapAC(const amount : uint; const minimum : uint) : uint raises forwarded is
+  exchange(tokenA(),tokenC(),tokenB(),amount,minimum)
+external function swapBA(const amount : uint; const minimum : uint) : uint raises forwarded is
+  exchange(tokenB(),tokenA(),tokenC(),amount,minimum)
+external function swapBC(const amount : uint; const minimum : uint) : uint raises forwarded is
+  exchange(tokenB(),tokenC(),tokenA(),amount,minimum)
+external function swapCA(const amount : uint; const minimum : uint) : uint raises forwarded is
+  exchange(tokenC(),tokenA(),tokenB(),amount,minimum)
+external function swapCB(const amount : uint; const minimum : uint) : uint raises forwarded is
+  exchange(tokenC(),tokenB(),tokenA(),amount,minimum)

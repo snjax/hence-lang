@@ -118,6 +118,30 @@ class Chain:
         self.rpc.check([("eth_call", [self.tx(to, self.data(name, *args)), "latest"], words(result))
                         for to, name, args, result in queries], "views")
 
+    def check_abi(self, name, *args, target=POOL):
+        data = self.data(name, *args)
+        tx = self.tx(target, data)
+        query = self.rpc.query
+        expected = query(tx)
+        assert expected[0] and query(dict(tx, data=data+"01fe")) == expected, name
+        assert query(dict(tx, value="0x1")) == (False, "0x"), name
+        bad = [data[:k] for k in range(2, len(data), 2)]
+        prefix = int(data[2:10], 16)
+        for bit in range(32):
+            sel = f"{prefix ^ (1 << bit):08x}"
+            assert sel not in self.selectors.values()
+            bad.append("0x" + sel + data[10:])
+        if name + "(address)" in self.selectors:
+            bad.append(self.data(name, 2**160))
+        # Batch RPCs so checking every truncation stays cheap.
+        payload = [dict(id=k, jsonrpc="2.0", method="eth_call", params=[dict(tx, data=x), "latest"])
+                   for k, x in enumerate(bad)]
+        answers = sorted(self.rpc.request(payload), key=lambda row: row["id"])
+        assert len(answers) == len(payload)
+        for index, row in enumerate(answers):
+            err = row.get("error", {})
+            assert row["id"] == index and err.get("code") == 3 and err.get("data") == "0x", (name, row)
+
 
 class Profile(Chain):
     def state(self, a=0, b=0, shares=0, allowanceB=MAX, allowanceA=MAX):
@@ -158,30 +182,6 @@ class Profile(Chain):
         self.nested(calls, steps)
         assert not rc["logs"]
         return amount(rc)
-
-    def check_abi(self, name, *args):
-        data = self.data(name, *args)
-        tx = self.tx(POOL, data)
-        query = self.rpc.query
-        expected = query(tx)
-        assert expected[0] and query(dict(tx, data=data+"01fe")) == expected, name
-        assert query(dict(tx, value="0x1")) == (False, "0x"), name
-        bad = [data[:k] for k in range(2, len(data), 2)]
-        prefix = int(data[2:10], 16)
-        for bit in range(32):
-            sel = f"{prefix ^ (1 << bit):08x}"
-            assert sel not in self.selectors.values()
-            bad.append("0x" + sel + data[10:])
-        if name == "balanceOf":
-            bad.append(self.data(name, 2**160))
-        # Batch RPCs so checking every truncation stays cheap.
-        payload = [dict(id=k, jsonrpc="2.0", method="eth_call", params=[dict(tx, data=x), "latest"])
-                   for k, x in enumerate(bad)]
-        answers = sorted(self.rpc.request(payload), key=lambda row: row["id"])
-        assert len(answers) == len(payload)
-        for index, row in enumerate(answers):
-            err = row.get("error", {})
-            assert row["id"] == index and err.get("code") == 3 and err.get("data") == "0x", (name, row)
 
     def suite(self, init, runtime):
         _, deploy = self.deploy(init, runtime)
