@@ -1,0 +1,333 @@
+"""Propose Lean terms. No input may contribute tactic text or a binder name."""
+import json
+import re
+
+from auto_ast import expr, initial, node, rules
+
+
+def quote(s):
+    if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", s):
+        raise ValueError("unsupported identifier")
+    return json.dumps(s)
+
+
+def seq(xs):
+    return "[" + ", ".join(map(str, xs)) + "]"
+
+
+def term(x):
+    k, *args = x
+    if k == "scalar":
+        return f"(.scalar {quote(args[0])})"
+    if k in ("lit", "arg"):
+        return f"(.{k} {args[0]})"
+    return f"(.{k} {term(args[0])} {term(args[1])})"
+
+
+def clauses(rs):
+    def rule(op, name, x):
+        if op == "unknown":
+            t = f".write (.scalar {quote(name)}) .unknown"
+        elif op == "check":
+            t = f".check {term(x)}"
+        elif op == "require":
+            t = f".require {term(x)} none"
+        else:
+            t = f".write (.scalar {quote(name)}) (.{op} {term(x)})"
+        return "⟨[], " + t + "⟩"
+    return seq(rule(*r) for r in rules(rs))
+
+
+def header(raw, data, image):
+    d = data["ast"]["contract"]
+    ms = d["methods"]
+    layout = seq(f"({quote(k)}, {i})" for k, i in image.slots.items())
+    yield """import FormalEVM.IR.Auto.Deploy
+
+namespace FormalEVM.Generated
+open EVM IR IR.Auto DSL
+attribute [local irreducible] Refines Meets
+set_option maxRecDepth 32000
+set_option maxHeartbeats 8000000
+set_option linter.unusedSimpArgs false
+set_option linter.unusedVariables false"""
+    yield f"def source : List Nat := {seq(raw)}"
+    yield f"def code : Bytes := {seq(image.runtime)}"
+    yield f"def layout : Layout := {layout}"
+    for j, m in enumerate(ms):
+        if m["output"] not in ("unit", "uint") or m["mutability"] not in ("view", "nonpayable", "pure"):
+            raise ValueError("invalid mutability")
+        yield f"""def m{j} : Method :=
+  {{name := {quote(m['name'])}, inputs := {seq(['.uint']*len(m['inputs']))}, output := .{m['output']},
+   mutability := .{m['mutability']}, body := {clauses(m['body'])},
+   result := {term(expr(m['result']))}}}"""
+    inv = []
+    for item in d["invariants"]:
+        kind, fields = node(item)
+        if kind != "holds":
+            raise ValueError("expected scalar invariant")
+        inv.append(".holds " + term(expr(fields["predicate"])))
+    ids = range(len(ms))
+    meth = seq(f"m{j}" for j in ids)
+    rows = seq(f".k{j}" for j in ids)
+    keys = " | ".join(f"k{j}" for j in ids)
+    entries = "\n".join(f"  | .k{j} => ⟨{tag}, {pc}⟩"
+                        for j, (tag, pc) in enumerate(zip(data["selectors"], image.entries)))
+    methods = "\n".join(f"  | .k{j} => m{j}" for j in ids)
+    mode = "." + image.mode if isinstance(image.mode, str) else f".divisor {image.mode}"
+    yield f"""def spec : Contract :=
+  {{name := {quote(d['name'])}, scalars := {seq(map(quote, d['scalars']))}, invariants := {seq(inv)},
+   creation := {clauses(d['creation'])}, methods := {meth}}}
+
+theorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by decide +kernel⟩
+
+inductive KeyId | {keys} deriving DecidableEq
+def rows : List KeyId := {rows}
+def entry : KeyId → Bucket.Method
+{entries}
+def selected : KeyId → Method
+{methods}
+def dispatch : Auto.Table KeyId spec code where
+  rows := rows
+  entry := entry
+  method := selected
+  plan := ⟨{mode},rows.map entry,none⟩
+  complete := by intro k; cases k <;> decide +kernel
+  contents := rfl
+  injective := by intro a b; cases a <;> cases b <;> decide +kernel
+  selectors := by intro k; cases k <;> decide +kernel
+  checked := by decide +kernel
+  bounded := by decide +kernel
+  closed := rfl
+  reject := by decide +kernel
+  gates := by intro k; cases k <;> decide +kernel
+  valid := by decide +kernel
+  methods := rfl
+  names := by intro k; cases k <;> decide +kernel
+
+theorem jump : 48 ∈ jumpdests code := by decide +kernel"""
+
+
+def argument(n):
+    return f"(read 32 (i.data.drop {4+32*n}))"
+
+
+def execution(j, m, image, proofs):
+    facts = []
+    code = image.runtime
+    pc = image.starts[j]
+    stack, st, path, static = [], "s", "start", False
+    inputs = seq(argument(a) for a in range(len(m["inputs"])))
+    yield f"""theorem arm{j} : Arm dispatch layout .k{j} := by
+  intro i e s env good accepted start
+  change Reached code i e s 235 ⟨{pc},[],[]⟩ s at start
+  change ∃ t r, Refines spec layout code m{j} i e s t r
+  have inputs : StaticABI.args m{j} i = {inputs} := rfl
+  have word : modulus = {2**256} := rfl
+  have inv := good.2
+  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout,
+    List.lookup, bind, Option.bind, pure] at inv"""
+    for n in range(len(m["inputs"])):
+        yield f"  have a{n} := uintArg i {4+32*n}"
+    for slot in image.slots.values():
+        yield f"  have v{slot} := good.1 {slot} (by decide)"
+    while True:
+        op = code[pc]
+        nxt, cost = pc+1, 3
+        hyp = f"p{pc}"
+        if 0x5f <= op <= 0x7f:
+            nxt += op-0x5f
+            stack.insert(0, str(int.from_bytes(code[pc+1:nxt], "big")))
+            cost = 2 if op == 0x5f else 3
+        elif 0x80 <= op <= 0x8f:
+            stack.insert(0, stack[op-0x80])
+        elif op == 0x35:
+            stack[0] = f"(read 32 (i.data.drop {stack[0]}))"
+        elif op == 0x54:
+            slot = stack[0]
+            stack[0] = f"(s.current {slot})"
+            st = f"({st}.touch {slot})"
+            yield f"  have {hyp} := {path}.load (by rfl) (by simp)"
+            cost = None
+        elif op == 0x55:
+            slot, value = stack[:2]
+            del stack[:2]
+            if not static:
+                yield "  by_cases hs : e.static = true"
+                yield f"  · have failed := {path}.staticWrite (by rfl) hs"
+                yield from finish(j, m, proofs, facts, "static", "s", None, "    ")
+                yield "  have writable : e.static = false := by simpa using hs"
+                static = True
+            yield f"  have {hyp} := {path}.store (by rfl) writable (by simp)"
+            st = f"({st}.store e {slot} {value})"
+            cost = None
+        elif op in (1, 2, 3, 4, 0x10, 0x11, 0x14):
+            x, y = stack[:2]
+            del stack[:2]
+            if op < 5:
+                t = {1:f"({x}+{y})%modulus", 2:f"({x}*{y})%modulus",
+                     3:f"({x}+modulus-{y})%modulus", 4:f"{x}/{y}"}[op]
+                cost = 5 if op in (2, 4) else 3
+                if op != 4:
+                    value = {1:f"{x}+{y}", 2:f"{x}*{y}", 3:f"{x}-{y}"}[op]
+                    proof = ("subWord (by omega) (by omega)" if op == 3 else
+                             "Nat.mod_eq_of_lt (by omega)")
+                    yield f"  have exact{pc} : {t} = {value} := {proof}"
+                    yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(['('+t+')']+stack)} (by rfl) (by simp)"
+                    yield f"  rw [exact{pc}] at {hyp}"
+                    cost, t = None, value
+            else:
+                sym = {0x10:"<", 0x11:">", 0x14:"="}[op]
+                t = f"flag ({x} {sym} {y})"
+            stack.insert(0, f"({t})")
+        elif op == 0x15:
+            stack[0] = f"(flag ({stack[0]} = 0))"
+        elif op == 0x57:
+            dest, condition = stack[:2]
+            del stack[:2]
+            destination = "jump" if dest == "48" else "(by decide +kernel)"
+            yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
+            yield "  case inr =>"
+            facts.append((f"g{pc}", condition + " ≠ 0"))
+            if dest == "48":
+                yield "    have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
+            else:
+                k = int(dest)
+                yield f"""    have d0 := tick q 1 {k+1} [] (by rfl) (by simp)
+    have d1 := tick d0 2 {k+2} [0] (by rfl) (by simp)
+    have d2 := tick d1 2 {k+3} [0,0] (by rfl) (by simp)
+    by_cases hs : e.static = true
+    · have failed := d2.staticWrite (by rfl) hs"""
+                yield from finish(j, m, proofs, facts, "static", "s", None, "      ")
+                yield """    have writable : e.static = false := by simpa using hs
+    have d3 := d2.store (by rfl) writable (by simp)
+    have failed := d3.abort (by decide +kernel) (by simp) (Nat.le_refl _)"""
+            yield from finish(j, m, proofs, facts, "empty", "s", None, "    ", dest != "48")
+            facts[-1] = (f"g{pc}", condition + " = 0")
+            yield f"  have passed{pc} := g{pc}"
+            yield f"  simp [flag] at passed{pc}"
+            cost = None
+        elif op == 0:
+            yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
+            yield from finish(j, m, proofs, facts, "write", st, "0", "  ")
+            return
+        elif op == 0x52:
+            yield f"  have paid := answer {previous} (by decide +kernel)"
+            yield from finish(j, m, proofs, facts, "write" if static else "view", st, stack[1], "  ")
+            return
+        else:
+            raise ValueError(f"unsupported instruction {op} at {pc}")
+        if cost:
+            yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
+        previous, path, pc = path, hyp, nxt
+
+def finish(j, m, proofs, facts, kind, st, value, indent, guarded=False):
+    error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
+    result = error.get(kind, f".success {value}")
+    receipt = {"static": "⟨hs,rfl,failed⟩", "empty": "⟨rfl,_,failed⟩",
+               "write": "⟨rfl,fun h => (hs h).elim,_,paid⟩",
+               "view": "⟨rfl,fun _ => rfl,_,paid⟩"}[kind]
+    yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st} := {receipt}"
+    lemma = f"obligation{j}_{len(proofs)}"
+    args = [f"param{n}" for n in range(len(m["inputs"]))]
+    def abstract(text):
+        for n, a in enumerate(args):
+            text = text.replace(argument(n), a)
+        return text
+
+    actuals = [f"(uintArg i {4+32*n})" for n in range(len(args))]
+    formals = [f"(a{n} : {a} < 2^256)" for n, a in enumerate(args)]
+    if args:
+        proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env) ({' '.join(args)} : Nat)")
+    else:
+        proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env)")
+    proofs.append("    (good : Good spec layout s)")
+    for name, pred in facts:
+        actuals.append(name)
+        formals.append(f"({name} : {abstract(pred)})")
+    static = kind == "static"
+    if static or kind == "write" or guarded:
+        actuals.append("hs" if static else "writable")
+        formals.append(f"(hs : e.static = {str(static).lower()})")
+    proofs.append("    " + " ".join(formals) + " :")
+    proofs.append(f"    {abstract(st)}.Valid ∧ Meets m{j}")
+    proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
+    proofs.append(f"      spec (state layout s) (state layout {abstract(st)}) ({abstract(result)}) := by")
+    proofs.append("  have inv := good.2")
+    proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
+    proofs.append(f"  have word : modulus = {2**256} := rfl")
+    for name, _ in facts:
+        proofs.append(f"  simp [flag] at {name}")
+    proofs.append("  constructor")
+    proofs.append("  · repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | omega")
+    proofs.extend(discharge(j, kind, "  "))
+    params = " ".join(argument(n) for n in range(len(args)))
+    yield indent + f"exact combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)})"
+
+
+def discharge(j, kind, indent):
+    yield indent + f"""simp [Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
+{indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
+{indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
+{indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
+{indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
+{indent}  Storage.State.touch, *]"""
+    yield indent + "all_goals try simp (disch := omega) [leYes, leNo, ltYes, ltNo]"
+    if kind in ("view", "write"):
+        yield indent + "all_goals repeat' apply And.intro"
+        yield indent + "all_goals first | apply namedEquations | omega"
+        yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
+        yield indent + "all_goals omega"
+
+
+def generate(raw, data, image, init=None):
+    yield from header(raw, data, image)
+    for j, m in enumerate(data["ast"]["contract"]["methods"]):
+        proofs = []
+        body = list(execution(j, m, image, proofs))
+        yield from proofs
+        yield from body
+    yield """
+theorem runtime : Runtime spec layout code := by
+  apply dispatch.runtime
+  · intro k
+    cases k"""
+    for j in range(len(image.entries)):
+        yield f"    · exact arm{j}"
+    yield """  · intro i e s k bad
+    exact absurd (uintOnly _ (by cases k <;> decide +kernel) i) bad
+
+"""
+    if init is not None:
+        pairs = initial(data["ast"]["contract"])
+        assignments = seq(f"({quote(k)}, {v})" for k, v in pairs)
+        updates = seq(f".assign (.scalar {quote(k)}) {v}" for k, v in pairs)
+        yield f"""def creation : Bytes := {seq(init)}
+def assignments : Proof.Inventory.Boot.Assignments := {assignments}
+
+theorem verified : Verified source spec layout assignments creation code := by
+  refine ⟨parsed, deploy (by decide +kernel) (by decide +kernel), ?_, runtime⟩
+  intro sender addr access valid
+  dsimp only
+  have good : Good spec layout
+      (Proof.Inventory.Boot.applyAll (slot layout) assignments (Deployment.initial addr access)) := by
+    constructor
+    · simp [Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
+        Deployment.initial, Storage.State.touch, slot, layout, List.lookup, modulus]
+      all_goals intro k _ <;> split <;> decide
+    · simp [Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant,
+        Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
+        Storage.State.touch, Deployment.initial, bind, Option.bind, pure]
+  refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
+    ?_,rfl,?_,good.2⟩,good⟩
+  · rfl
+  · apply namedEquations
+    · simp [layout, Update.target]
+    · intros; rfl
+    · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,
+        Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
+        Storage.State.touch]
+
+#print axioms verified"""
+    yield "end FormalEVM.Generated"
+

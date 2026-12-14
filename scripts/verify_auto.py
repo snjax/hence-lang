@@ -1,0 +1,92 @@
+"""Verify the literal source, ABI and both code images without invoking the optimizer."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from auto_ast import Image
+from auto_proof import generate
+from package_replay import replay
+from verify_fixed import ROOT, run, unique
+from verify_inventory import WORK, literal, obj
+
+FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
+
+
+def parse(raw):
+    if not 0 < len(raw) <= 16384:
+        raise ValueError("expected 1..16384 source bytes")
+    WORK.mkdir(exist_ok=True)
+    run(ROOT, "build", "FormalEVM.IR.Auto.Deploy", "FormalEVM.DSL.Source.Json")
+    with TemporaryDirectory(dir=WORK) as tmp:
+        path = Path(tmp) / "source.fem"
+        path.write_bytes(raw)
+        return json.loads(run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", str(path)))
+
+
+def checked_image(package, parsed):
+    raw = (package / "plan.json").read_bytes()
+    plan = json.loads(raw, object_pairs_hook=unique)
+    if (not isinstance(plan, dict) or set(plan) != {"slots", "mode", "entries"}
+            or raw != obj(plan)):
+        raise ValueError("invalid plan")
+    if (package / "abi.json").read_bytes() != obj(parsed["abi"]):
+        raise ValueError("ABI differs from source")
+    spec = parsed["ast"]["contract"]
+    slots, entries, mode = plan["slots"], plan["entries"], plan["mode"]
+    if (not isinstance(slots, dict) or set(slots) != set(spec["scalars"])
+            or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
+            or len(set(slots.values())) != len(slots)):
+        raise ValueError("expected one distinct slot per scalar")
+    if mode not in ("high", "low") and not (type(mode) is int and 1 <= mode <= 32):
+        raise ValueError("invalid index function")
+    rt = literal(package, "runtime.hex", 24576)
+    methods = spec["methods"]
+    if (not isinstance(entries, list) or len(entries) != len(methods) or not entries
+            or any(type(pc) is not int or not 0 <= pc < len(rt) for pc in entries)):
+        raise ValueError("invalid entry points")
+    starts = [pc + (11 if m["inputs"] else 6) for pc, m in zip(entries, methods)]
+    return Image(rt, {k: slots[k] for k in spec["scalars"]}, mode, entries, starts)
+
+
+def audit(package, raw, parsed, *, create=False):
+    if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
+                       != {*FILES, "manifest.json"} or
+                       any(f.is_symlink() or not f.is_file() for f in package.iterdir())):
+        raise ValueError("unexpected package contents")
+    if (package / "source.fem").read_bytes() != raw:
+        raise ValueError("source mismatch")
+    image = checked_image(package, parsed)
+    init = literal(package, "creation.hex", 49152)
+    try:
+        proof = ("\n".join(generate(raw, parsed, image, init)) + "\n").encode()
+    except (IndexError, KeyError, UnboundLocalError) as ex:
+        raise ValueError("unsupported code path in candidate") from ex
+    main = package / "AutoProof.lean"
+    if create:
+        main.write_bytes(proof)
+    elif main.read_bytes() != proof:
+        raise ValueError("proof differs from required statement")
+    manifest = obj({f: hashlib.sha256((package / f).read_bytes()).hexdigest() for f in FILES})
+    if not create and (package / "manifest.json").read_bytes() != manifest:
+        raise ValueError("stale manifest")
+    name = parsed["ast"]["contract"]["name"]
+    print(f"Checking {name}, {len(init)} creation and {len(image.runtime)} runtime bytes", flush=True)
+    replay(proof, "AutoProof", "FormalEVM.Generated.verified")
+    if create:
+        (package / "manifest.json").write_bytes(manifest)
+    print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)
+
+
+def verify(source: Path, bundle: Path):
+    raw = Path(source).read_bytes()
+    audit(Path(bundle), raw, parse(raw))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("bundle", type=Path)
+    args = parser.parse_args()
+    verify(args.source, args.bundle)
