@@ -168,6 +168,7 @@ def main():
     segments = {
         "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
         "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
+        "scripts/stable_setup": "Stable/SetupPaths",
         "scripts/stable_entry": "Stable/SeedPaths", "scripts/stable_loop": "Stable/LoopPaths",
         "scripts/stable_hint": "Stable/HintPaths", "scripts/stable_predicate": "Stable/PredicatePaths",
     }

@@ -1,3 +1,4 @@
+import FormalEVM.Stable.SetupPaths
 import FormalEVM.Stable.PredicatePaths
 import FormalEVM.Stable.HintPaths
 import FormalEVM.Stable.SeedEntry
