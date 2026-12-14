@@ -22,8 +22,9 @@ theorem complete (native : World.Calls.precompile f.codeAt = false)
   simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
   exact proof gas
 
-def Prefix (p : Bucket.Plan) (h : Header) (pc : Nat) (j : State) (f : World.Frame) :=
-  let fee := FixedEntry.fee p f h
+def Prefix (p : Bucket.Plan) (h : Header) (pc : Nat) (j : State) (f : World.Frame)
+    (extra : Nat := 0) :=
+  let fee := FixedEntry.fee p f h + extra
   ∀ gas, Gate.Linear (proc f {} j gas) fee (proc f ⟨pc,[],[]⟩ j (gas-fee))
 
 theorem dispatch (ok : FixedEntry.Checked c p hs rows)
@@ -38,18 +39,18 @@ theorem dispatch (ok : FixedEntry.Checked c p hs rows)
   intro gas
   exact GatedBucket.prepend (f := {f with gas}) ok.router img free path
 
-theorem Prefix.violation (path : Prefix p h pc j f)
+theorem Prefix.violation {extra : Nat} (path : Prefix p h pc j f extra)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (ro : f.readOnly = true) :
     run j f = some ⟨j,.exception,0,[]⟩ := by
   simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
   change eval j (proc f {} j f.gas) = _
-  by_cases low : f.gas < FixedEntry.fee p f h
+  by_cases low : f.gas < FixedEntry.fee p f h + extra
   · exact (path f.gas).low low j
   rw [(path f.gas).paid (Nat.le_of_not_gt low)]
-  exact Gate.Acquire.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - FixedEntry.fee p f h)) lock (by simp [proc]) ro j
+  exact Gate.Acquire.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - (FixedEntry.fee p f h + extra))) lock (by simp [proc]) ro j
 
-theorem Prefix.acquire (path : Prefix p h pc j f)
+theorem Prefix.acquire {extra : Nat} (path : Prefix p h pc j f extra)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
     (tail : At j f (pc+4) [] (project j f.owner) Q) : Receipt j f Q := by
