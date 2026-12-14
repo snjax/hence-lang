@@ -1,4 +1,4 @@
-"""Run the generated six-decimal token and the Stable pool on an isolated Cancun node."""
+"""Run a generated FixedToken and optionally the Stable pool on an isolated Cancun node."""
 import argparse
 import hashlib
 import json
@@ -38,31 +38,34 @@ class Mixed(Profile):
             self.approve(asset, pool, MAX)
 
 
-def run(folder):
+def run(folder, token_only=False):
     toolchain.activate()
     manifest = json.loads((folder / "manifest.json").read_text())
     config = dict(manifest["parameters"], supply=int(manifest["parameters"]["supply"]), typedBalance=True)
-    assert config["decimals"] == 6 and config["supply"] == SUPPLY
+    if not token_only and (config["decimals"], config["supply"]) != (6, SUPPLY):
+        raise ValueError("Use --token-only for profiles outside Stable's 6 decimals and 10^24 supply")
     token = dict(abi=json.loads((folder / "abi.json").read_text()), selectors=SELECTORS)
     for kind in ("creation", "runtime"):
         blob = hexfile(folder / (kind + ".hex"))
         assert hashlib.sha256(blob).hexdigest() == manifest["sha256"][kind]
         token[kind] = "0x" + blob.hex()
-    pool = [hexfile(BACKEND / f"stable.{kind}.hex") for kind in ("creation", "runtime")]
-    six = [bytes.fromhex(token[k][2:]) for k in ("creation", "runtime")]
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         creator = rpc.call("eth_accounts")[0]
         check_decoder(rpc, {"from": creator, "gas": hex(8_000_000), "data": token["creation"]})
         normal, invalid = [chain.measure(rpc, token, config, validation_only=b) for b in (False, True)]
         assert normal["deployment"] == invalid["deployment"]
+        result = dict(deploy=normal["deployment"]["gas"], token_cases=len(normal["steps"] + invalid["steps"]))
+        if token_only:
+            return result
+        pool = [hexfile(BACKEND / f"stable.{kind}.hex") for kind in ("creation", "runtime")]
+        six = [bytes.fromhex(token[k][2:]) for k in ("creation", "runtime")]
         with isolated(rpc):
             reference = Profile(rpc).suite(*pool)
         with isolated(rpc):
             mixed = Mixed(rpc, six).suite(*pool)
         assert mixed == reference, (mixed, reference)
-    return dict(deploy=normal["deployment"]["gas"], token_cases=len(normal["steps"] + invalid["steps"]),
-                stable=mixed, decimals=[18, 6, 6])
+    return dict(result, stable=mixed, decimals=[18, 6, 6])
 
 
 if __name__ == "__main__":
@@ -70,4 +73,6 @@ if __name__ == "__main__":
         raise RuntimeError("Assertions required. Run without -O.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", nargs="?", type=Path, default=toolchain.ROOT / ".work/FixedStableB")
-    print(json.dumps(run(parser.parse_args().package), indent=2))
+    parser.add_argument("--token-only", action="store_true", help="skip Stable and test an issuance of at least 1000 units")
+    args = parser.parse_args()
+    print(json.dumps(run(args.package, args.token_only), indent=2))
