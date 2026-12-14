@@ -1,0 +1,250 @@
+"""Construct a replayable Stable instance from supplied bytes, links and verified token code."""
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+PREFIX = "FormalEVM.Stable."
+MODEL = "FormalEVM.DSL.Examples.Stable"
+MODULE = "StableLink"
+PAIRS = ("AB", "BA", "BC", "AC", "CA", "CB")
+
+
+# Numeric control-flow labels in non-frame expressions, pinned to the base image.
+# Other literals (event gas, ABI widths, arithmetic bounds) stay unchanged.
+CODE_OFFSETS = frozenset({
+    341,404,435,460,529,530,531,535,547,548,644,693,707,795,846,854,866,874,
+    885,1002,1036,1044,1056,1064,1075,1080,1083,1129,1169,1202,1318,1342,
+    1344,1362,1365,1433,1470,1495,1519,1574,1583,1591,1603,1624,1637,1659,
+})
+
+
+@dataclass(frozen=True)
+class Binding:
+    pool: int
+    a: int
+    b: int
+    c: int
+
+    def __post_init__(self):
+        addresses = (self.pool, *self.coins)
+        if len(set(addresses)) != 4 or any(type(n) is not int or not 10 < n < 2**160 for n in addresses):
+            raise ValueError("Expected four distinct ordinary addresses")
+
+    @property
+    def coins(self):
+        return self.a, self.b, self.c
+
+    @property
+    def source(self):
+        return (f"link Stable nonzero outsideCancunPrecompiles {{ pool := {self.pool}, "
+                f"coinA := {self.a}, coinB := {self.b}, coinC := {self.c} }}")
+
+    def growth(self):
+        a, b, c = [(n.bit_length() - 1) // 8 for n in self.coins]
+        return ((400, a), (431, b), (456, c), (464, a), (468, b), (472, c),
+                (548, 19+a+b+c), (632, a), (654, a))
+
+    def pc(self, n):
+        saved = 4 * sum(n >= stop for stop in range(178, 309, 26))
+        return n - saved + sum(count for at, count in self.growth() if n >= at)
+
+
+def prices(init, runtime):
+    words = (len(runtime) + 31) // 32
+    boot = 31 + 6 * words + words**2 // 512
+    base = 53000 + 2*((len(init) + 31)//32) + sum(4 if b == 0 else 16 for b in init)
+    return boot, base, base + boot + 200 * len(runtime)
+
+
+def literal(bs):
+    return "[" + ",".join(map(str, bs)) + "]"
+
+
+def code_source(binding, init, runtime):
+    if (binding.pc(1667) != len(runtime) or len(init) != len(runtime)+18 or
+            not init.endswith(runtime)):
+        raise ValueError("Stable image does not match linked size or constructor")
+    pc, dests = 0, []
+    while pc < len(runtime):
+        op = runtime[pc]
+        if op == 0x5b:
+            dests.append(pc)
+        pc += 1 + max(0, op - 0x5f) * (0x60 <= op <= 0x7f)
+    return f"""import FormalEVM.EVM.Machine
+
+namespace FormalEVM.Stable
+
+def code : EVM.Bytes := {literal(runtime)}
+def init : EVM.Bytes := {literal(init[:18])} ++ code
+def reject : Nat := 54
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 4000000 in
+theorem destinations : EVM.jumpdests code = {literal(reversed(dests))} := by decide +kernel
+
+end FormalEVM.Stable
+"""
+
+
+def permutation(link, runtime, pair, start):
+    """Witness each concrete path through the shared PUSH/SWAP tail."""
+    stack = []
+    pc = link.pc(start)
+    end = link.pc(548)
+    gas = 0
+    lines = []
+    for _ in range(32):
+        if pc == end:
+            break
+        op = runtime[pc]
+        step = "rfl"
+        pc += 1
+        if op == 0x5b:
+            charged = 1
+        elif 0x60 <= op <= 0x7f:
+            charged, size = 3, op-0x5f
+            n = int.from_bytes(runtime[pc:pc+size], "big")
+            stack.insert(0, n)
+            if size > 2:
+                step = f"(by rw [← show read {size} (code.drop {pc}) = {n} by decide +kernel]; rfl)"
+            pc += size
+        elif 0x90 <= op <= 0x92:
+            charged, pos = 3, op-0x8f
+            stack[0], stack[pos] = stack[pos], stack[0]
+        elif op == 0x56 and stack:
+            charged, pc = 8, stack.pop(0)
+            step = "(Storage.jump rfl (by rw [destinations]; decide))"
+        else:
+            raise ValueError(f"Unexpected instruction on {pair} path")
+        gas += charged
+        lines.append(f"  refine Storage.first (g := {charged}) (b := ⟨{pc},{literal(stack)},[]⟩) (t := s)")
+        lines.append(f"    {step} (by simp) ?_")
+    order = pair + next(k for k in "ABC" if k not in pair)
+    expected = [link.coins["ABC".index(k)] for k in order]
+    if pc != end or stack != expected or gas != 35 + 4 * PAIRS.index(pair):
+        raise ValueError(f"Unexpected asset permutation {pair} {order} {stack} {expected} {pc} {end} {gas}")
+    return f"""theorem {pair.lower()} (i : Input) (e : Storage.Env) (s : Storage.State) :
+    Storage.Plain code i e ⟨{link.pc(start)},[],[]⟩ s {gas}
+      ⟨{end},{literal(expected)},[]⟩ s := by
+""" + "\n".join(lines) + "\n  exact Storage.Path.refl _ _\n\n"
+
+
+def specialize(module, text, link, init, runtime):
+    part = module.split(".")[-1]
+    if part == "Code":
+        return code_source(link, init, runtime)
+    if module == MODEL:
+        return re.sub("^link Stable .*", link.source, text, flags=re.M)
+    if part == "Table":
+        return text
+    if part == "SeedPaths":
+        text = text[:text.index("theorem ab ")]
+    boot, base, paid = prices(init, runtime)
+    fees = {354: boot, 339: boot-15, 79838: base, 413592: paid}
+    sites = {30: link.a, 40: link.b, 50: link.c, 257: link.pool}
+
+    def number(m):
+        if not m[1]:
+            return m[0]
+        n = int(m[0])
+        before = text[max(m.start()-30, 0):m.start()]
+        if part in ("Deployment", "Creation") and n in fees:
+            return str(fees[n])
+        if part not in ("Methods", "Paths", "PredicatePaths") and n in sites:
+            return str(sites[n])
+        if module.startswith(PREFIX) and part not in ("Creation", "Deployment") and 178 <= n <= 1667:
+            if ((part == "Methods" and before.endswith(",")) or
+                    before.endswith(("⟨", "Frame.mk ", "code[", "code.drop ", "pc := ", "then ", "else ")) or
+                    n in CODE_OFFSETS):
+                return str(link.pc(n))
+        return m[0]
+
+    text = re.sub(r"--[^\n]*|/-[\s\S]*?-/|(\b\d+\b)", number, text)
+    if part == "SeedPaths":
+        for i, pair in enumerate(("AB", "AC", "BA", "BC", "CA", "CB")):
+            text += permutation(link, runtime, pair, 167+26*i)
+        text += "end FormalEVM.Stable.Seed\n"
+    if part == "RouteEntry":
+        extra = "def permutationFee : Route → Nat\n" + "".join(
+            f"  | .{pair.lower()} => {35+4*i}\n" for i, pair in enumerate(PAIRS))
+        text = text.replace(" 20", " (permutationFee d)")
+        text = text.replace("theorem swapPath", extra + "\ntheorem swapPath")
+    if part in ("SetupPaths", "SeedCommitPaths", "SeedPackets"):
+        for at, delta in link.growth():
+            if at == 548 or delta < 2:
+                continue
+            pc = link.pc(at)
+            pattern = rf"(refine (?:Storage)?\.first .*?⟨{pc},\[(\d+),[^\n]*\n    )rfl "
+            def fast(m):
+                return (m[1] + f"(by rw [← show read {delta+1} (code.drop {pc-delta-1}) = "
+                        + m[2] + " by decide +kernel]; rfl) ")
+            text = re.sub(pattern, fast, text)
+    return text
+
+
+def roots(origin):
+    names = ["Stable." + suffix for suffix in (
+        "delivered", "deliveryHistory", "deployment", "certified", "Creation.checkedWith",
+        "Cycle.Volume.bounded", "Cycle.interval", "history")]
+    if origin is not None:
+        names.extend(("Stable.createdAt", "Stable.sequential"))
+    names.extend(("Token.certified", "Token.Creation.ready", "StableB.certified",
+                  "Request.StableB.delivered", "StableB.issued", "StableB.Creation.ready"))
+    return ["FormalEVM." + name for name in names]
+
+
+def delivery(link, init, runtime, images, origin):
+    _, base, total = prices(init, runtime)
+    params = dict(A=link.a, B=link.b, C=link.c, POOL=link.pool, BASE=base, TOTAL=total,
+                  INIT=literal(init), RUNTIME=literal(runtime))
+    for key, data in images.items():
+        params[key.replace(".creation", "_init").replace(".runtime", "_runtime").upper()] = literal(data)
+    source = (ROOT / "scripts/StableLink.lean.in").read_text()
+    if origin is not None:
+        params.update(SENDER=origin.sender, NONCE=origin.nonce)
+        source += (ROOT / "scripts/StableCreate.lean.in").read_text()
+    source += "".join(f"#print axioms {r}\n" for r in roots(origin))
+    return re.sub(r"@([A-Z_]+)@", lambda m: str(params[m[1]]), source)
+
+
+def project(folder, link, init, runtime, origin=None, images=None):
+    files = set()
+
+    def emit(module):
+        if not module.startswith((PREFIX, MODEL)):
+            return module
+        out = module.replace("FormalEVM.", MODULE + ".")
+        if out in files:
+            return out
+        files.add(out)
+        src = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
+        src = specialize(module, src, link, init, runtime)
+        src = re.sub(r"^import (FormalEVM[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
+        dst = folder / (out.replace(".", "/") + ".lean")
+        dst.parent.mkdir(exist_ok=True, parents=True)
+        if not dst.is_file() or dst.read_text() != src:
+            dst.write_text(src)
+        return out
+
+    emit(PREFIX + "CycleVolume")
+    import fixed
+    token_src = (ROOT / "examples/tokens/StableB.fem").read_text()
+    package, token_files, _ = fixed.library(folder, token_src)
+    files.update(token_files)
+    if images is None:
+        images = {}
+        for field in ("creation", "runtime"):
+            for token, path in (("token", ROOT / "backend" / f"token.{field}.hex"),
+                                ("six", folder / f"{field}.hex")):
+                images[f"{token}.{field}"] = bytes.fromhex(path.read_text().strip()[2:])
+    (folder / "StableLink.lean").write_text(delivery(link, init, runtime, images, origin))
+    (folder / "lakefile.toml").write_text(
+        f'name = "stablelinked"\ndefaultTargets = ["{MODULE}"]\n\n[[lean_lib]]\nname = "{MODULE}"\n'
+        f'\n[[lean_lib]]\nname = "{package}"\n'
+        f'\n[[require]]\nname = "formal-evm"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
+    (folder / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
+    return files | {MODULE}
+

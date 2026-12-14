@@ -1,0 +1,130 @@
+"""Prove a six-route Stable deployment with three fixed ERC20 instances."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+from tempfile import TemporaryDirectory
+
+from link_proof import Origin, read_image, run
+from stable_proof import Binding, ROOT, prices, project, roots
+from verify_link import compare, files
+
+ORDER = ("coinA", "coinB", "coinC", "pool")
+IMAGES = tuple(f"{name}.{kind}" for name in ("stable", "token", "six") for kind in ("creation", "runtime"))
+GENERATED = {Path(f"{name}.abi.json") for name in ("stable", "token", "six")} | {Path("manifest.json")}
+
+
+def locate(origin):
+    if not (10 < origin.sender < 2**160 and 0 <= origin.nonce <= 2**64 - 5):
+        raise ValueError("expected an ordinary sender with four available nonces")
+    run(ROOT, "build", "FormalEVM.EVM.CreateAddress")
+    values = run(ROOT, "env", "lean", "--run", "scripts/ComputeCreate.lean",
+                 str(origin.sender), str(origin.nonce), "4")
+    a, b, c, pool = map(int, values.splitlines())
+    if origin.sender in (a, b, c, pool):
+        raise ValueError("sender collision")
+    return Binding(pool, a, b, c)
+
+
+def assemble(link):
+    import fixed
+    from stable import artifacts
+    stable = artifacts(assets=link.coins, pool=link.pool)
+    six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.fem").read_text()))
+    images = {}
+    for i, kind in enumerate(("creation", "runtime")):
+        images["stable." + kind] = bytes.fromhex(stable["stable." + kind + ".hex"].strip()[2:])
+        images["token." + kind] = read_image(ROOT / "backend" / f"token.{kind}.hex")
+        images["six." + kind] = bytes(six[i])
+    return images
+
+
+def write(folder, link, images, origin):
+    if set(images) != set(IMAGES):
+        raise ValueError("missing or unexpected image")
+    for prefix in ("token", "six"):
+        if tuple(len(images[f"{prefix}.{k}"]) for k in ("creation", "runtime")) != (806, 709):
+            raise ValueError("unexpected token size")
+    modules = project(folder, link, images["stable.creation"], images["stable.runtime"], origin, images)
+    for kind in ("creation", "runtime"):
+        provided = folder / (kind + ".hex")
+        if read_image(provided) != images["six." + kind]:
+            raise ValueError("six-decimal token differs from the fixed specification")
+        provided.unlink()
+    (folder / "link.fem").write_text(link.source + "\n")
+    for name, data in images.items():
+        (folder / (name + ".hex")).write_text("0x" + data.hex() + "\n")
+    return modules
+
+
+def record(folder, link, images, origin, modules, out, replay):
+    dependencies = dict(re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", out, re.M))
+    dependencies.update({root: "" for root in re.findall(r"^'([^']+)' does not depend on any axioms$", out, re.M)})
+    if set(dependencies) != set(roots(origin)):
+        raise ValueError("incomplete root audit")
+    for name, axioms in dependencies.items():
+        if axioms and set(axioms.split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:
+            raise ValueError(f"unexpected axiom at {name}")
+    seen = re.findall(r"^replaying (\S+)$", replay, re.M)
+    if sorted(seen) != sorted(modules):
+        raise ValueError(f"incomplete replay {len(seen)} of {len(modules)}")
+    for name, marker in (("stable","POOLABI"), ("token","TOKENABI"), ("six","SIXABI")):
+        [abi] = re.findall(rf"^{marker} (.*)$", out, re.M)
+        (folder / (name + ".abi.json")).write_text(json.dumps(json.loads(abi), indent=2) + "\n")
+    total = prices(images["stable.creation"], images["stable.runtime"])[2]
+    info = dict(
+        addresses={key: f"0x{value:040x}" for key, value in zip(ORDER, (*link.coins, link.pool))},
+        create=dict(sender=f"0x{origin.sender:040x}", nonce=origin.nonce, order=ORDER),
+        pool_deploy_gas_empty_access_list=total,
+        modules=sorted(modules), toolchain=(folder / "lean-toolchain").read_text().strip(),
+        axioms={name: ax.split(", ") if ax else [] for name, ax in dependencies.items()},
+        sha256={key: hashlib.sha256(value).hexdigest()
+                for key, value in dict(images, **{"link.fem": (link.source + "\n").encode()}).items()})
+    (folder / "manifest.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+    print(f"Verified {len(modules)} modules and {len(dependencies)} roots, deployment {total} gas")
+
+
+def process(origin, target, check):
+    link = locate(origin)
+    if check and not target.is_dir():
+        raise ValueError("missing input package")
+    supplied = files(target) if target.exists() else None
+    if check and supplied.get(Path("link.fem")) != (link.source + "\n").encode():
+        raise ValueError("unexpected address plan")
+    images = {name: read_image(target / (name + ".hex")) for name in IMAGES} if check else assemble(link)
+    target.parent.mkdir(exist_ok=True, parents=True)
+    with TemporaryDirectory(dir=target.parent) as scratch:
+        folder = Path(scratch)
+        modules = write(folder, link, images, origin)
+        if supplied is not None:
+            compare({k:v for k,v in supplied.items() if k not in GENERATED}, files(folder))
+        print(f"Building {len(modules)} linked Stable modules", flush=True)
+        run(folder, "build")
+        out = run(folder, "env", "lean", "--trust=0", "StableLink.lean")
+        print("Replaying StableLink and FixedStableB", flush=True)
+        replay = run(folder, "env", "leanchecker", "-v", "StableLink", "FixedStableB")
+        record(folder, link, images, origin, modules, out, replay)
+        if supplied is not None:
+            compare(supplied, files(folder))
+        else:
+            shutil.copytree(folder, target, ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sender", required=True, type=lambda s: int(s, 0))
+    parser.add_argument("--nonce", type=int, default=0)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--out", type=Path)
+    group.add_argument("--check", type=Path)
+    args = parser.parse_args()
+    try:
+        process(Origin(args.sender, args.nonce), args.check or args.out, bool(args.check))
+    except (ValueError, OSError) as e:
+        raise SystemExit(str(e)) from e
+
+
+if __name__ == "__main__":
+    main()
