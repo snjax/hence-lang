@@ -33,6 +33,14 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Exchange.transfer_iff", "DSL.Exchange.transferFrom_iff", "DSL.Exchange.approve_iff",
     "DSL.Exchange.view_iff", "DSL.Exchange.view_live_iff",
     "DSL.Exchange.valid", "DSL.Exchange.includes", "DSL.Exchange.lpIncludes", "DSL.Exchange.translated",
+    "Exchange.queryStart", "Exchange.zeroQuote", "Exchange.quoteSpec", "World.Execution.Balance.Site.execute",
+    "World.Execution.Balance.ledger", "World.Execution.eval_storage", "World.Execution.eval_enter",
+    "Exchange.deploy", "Exchange.creation", "Exchange.selectors", "Exchange.checked", "Exchange.complete",
+    "Exchange.decode", "Exchange.malformed", "Exchange.unique", "Exchange.partition", "Exchange.localVerified",
+    "Exchange.setup", "Exchange.ledger", "Exchange.Represents.install", "Exchange.Price.run",
+    "Exchange.priceInputChecked", "Exchange.priceOutputChecked", "IR.StaticABI.Table.malformed",
+    "DSL.Exchange.Full.translated", "DSL.Exchange.Full.valid", "DSL.Exchange.Full.inherited",
+    "DSL.Exchange.Full.quote_iff", "DSL.Exchange.Full.abi_shape", "World.Execution.Balance.metered",
     "LP.lifetime", "LP.history", "LP.runtime", "LP.creation", "LP.deploy", "LP.admits_iff", "DSL.LP.translated",
     "DSL.LP.view_output", "DSL.Contract.admits_included", "DSL.LP.Valid.mint", "DSL.LP.Valid.burn",
     "Proof.Inventory.Constant.compact",
@@ -247,9 +255,9 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
-    for ns, source in (("LP","LiquidityToken"), ("Exchange","Exchange")):
+    for ns, source in (("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
-        lines.append(f"set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
+        lines.append(f"set_option maxHeartbeats 16000000 in set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
     for op, (selector, init_cost, yes, no) in OPS.items():
         key = op.lower()
         init = literal(WORK / f"{key}.creation.hex")
@@ -259,6 +267,8 @@ def audit(tmp):
     for name, kind in [("code","runtime"), ("init","creation")]:
         exchange = literal(ROOT / f"backend/lp.{kind}.hex")
         lines.append(f"example : LP.{name} = {exchange} := by decide +kernel")
+        part = literal(ROOT / f"backend/exchange.{kind}.hex")
+        lines.append(f"example : Exchange.{name} = {part} := by decide +kernel")
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
         flash = literal(ROOT / f"backend/flash.{kind}.hex")
@@ -483,6 +493,7 @@ def checks(args):
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/lp.py", "--check")
+    run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
