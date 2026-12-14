@@ -23,7 +23,7 @@ def Config.lookup (c : Config) (token : Nat) : Fin (2^160) :=
   if token = c.tokenA.val then c.poolA else if token = c.tokenB.val then c.poolB else 0
 
 /-- Both methods use the same immutable table. -/
-private def route (c : Config) (found : Nat → Body) (absent : Body) : Body :=
+def route (c : Config) (found : Nat → Body) (absent : Body) : Body :=
   .branch [] (.eq (.arg 0) (.addr c.tokenA.val)) (found c.poolA.val) <|
   .branch [] (.eq (.arg 0) (.addr c.tokenB.val)) (found c.poolB.val) absent
 
