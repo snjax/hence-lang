@@ -110,7 +110,7 @@ python3 scripts/quota.py build --policy reporting --creator 0x201 --proxy 0x300 
 python3 scripts/quota.py verify --policy reporting --creator 0x201 --proxy 0x300 --first 0x401 --second 0x402 --out .work/quota
 ```
 
-[Исходные определения](FormalEVM/DSL/Contracts) общие для всех адресов. Линкер генерирует декларацию `link` и доказательство для конкретных байтов. Команда `python3 scripts/check_linked.py --linked --anvil` строит и перепроверяет пакеты V1, Liquidity, Stable и Flash и исполняет их в локальной сети. Расширенный выпуск с четырьмя комплектами сертификатов собирается командой `python3 scripts/release.py --linked`.
+[Исходные определения](FormalEVM/DSL/Contracts) общие для всех адресов. Линкер генерирует декларацию `link` и доказательство для конкретных байтов. Команда `python3 scripts/check_linked.py --linked --anvil` строит и перепроверяет пакеты V1, Liquidity, Stable, Flash и [обновляемого ERC-20](examples/tokens/README.md#proxy). Она исполняет все пять в локальной сети. Расширенный выпуск с пятью комплектами сертификатов собирается командой `python3 scripts/release.py --linked`.
 
 ## Границы доверия
 

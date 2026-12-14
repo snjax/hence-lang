@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 
 import fixed
@@ -224,6 +225,41 @@ def reconstruct(package, target, sources):
     (target / "Constructor.lean").write_text(constructor(proxy, runtime))
 
 
+def controls(folder, request, sender, nonce):
+    base = request[request.index("def shipment"):request.index("#eval")]
+    fields = ("first.creation", "second.creation", "proxy.creation",
+              "proxy.runtime", "first.runtime", "second.runtime")
+    mutants = {}
+    for label, match in zip(fields, re.finditer(r"\[[0-9, ]+\]", base), strict=True):
+        data = json.loads(match.group())
+        data[0] ^= 1
+        mutants[label] = base[:match.start()] + str(data) + base[match.end():]
+    for name in ("src", "dst"):
+        mutants[name] = base.replace(f"{name},", f"(0 :: {name}),")
+    mutants["nonce"] = base.replace(f"{sender}, {nonce},", f"{sender}, {nonce ^ 1},")
+    if base in mutants.values():
+        raise ValueError("Missing substitution")
+    lines = ["import TokenUpgrade", "namespace FormalEVM.ProxyDelivery", "open Token.Fixed Token.Fixed.Proxy",
+             "set_option maxRecDepth 64000", "set_option maxHeartbeats 24000000", "example : Required := delivered"]
+    wanted = {}
+    for idx, (name, spec) in enumerate(mutants.items()):
+        lines.extend(spec.replace("shipment", f"variant{idx}").replace("Required", f"Test{idx}").splitlines())
+        lines.append(f"example : Test{idx} := delivered")
+        wanted[len(lines)] = name
+    lines.append("end FormalEVM.ProxyDelivery")
+    path = folder / "TestRejected.lean"
+    path.write_text("\n".join(lines)+"\n")
+    try:
+        check = subprocess.run(["lake", "env", "lean", "--trust=0", path.name], cwd=folder,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    finally:
+        path.unlink()
+    errors = re.findall(r"^TestRejected\.lean:(\d+):\d+: error: (.*)$", check.stdout, re.M)
+    if check.returncode != 1 or errors != [(str(i), "Type mismatch") for i in wanted]:
+        raise ValueError(f"Expected rejection of {wanted}, got {errors}\\n{check.stdout[:1000]}")
+    print("Rejected substitutions for " + ", ".join(wanted.values()), flush=True)
+
+
 def verify(package, folder, sources, sender, nonce, admin, create=False):
     request = expected(package, sources, sender, nonce, admin)
     setup(folder)
@@ -261,6 +297,7 @@ def verify(package, folder, sources, sender, nonce, admin, create=False):
     replay = run(folder, "env", "leanchecker", "-v", "TokenUpgrade")
     if sorted(re.findall(r"^replaying (\S+)$", replay, re.M)) != sorted(modules):
         raise ValueError("Incomplete replay\n" + replay)
+    controls(folder, request, sender, nonce)
     receipt = {"axioms": {k: v.split(", ") for k, v in axioms.items()}, "modules": sorted(modules),
                "toolchain": (ROOT / "lean-toolchain").read_text().strip(),
                "sha256": {key: hashlib.sha256((package / key).read_bytes()).hexdigest()

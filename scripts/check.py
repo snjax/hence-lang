@@ -509,6 +509,7 @@ def checks(args):
             run(sys.executable, "bench/report.py", "--offline")
             run(sys.executable, "bench/quota.py", "--offline")
             run(sys.executable, "bench/flash_compare.py", "--offline")
+            run(sys.executable, "bench/token_proxy_compare.py", "--offline")
             mutation(tmp)
             if bundle:
                 run(sys.executable, "scripts/test_allowance.py")
