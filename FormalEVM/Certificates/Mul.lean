@@ -115,6 +115,7 @@ theorem certified : Binary Examples.Mul "mul" 0xc8a4ac9c init rt 43 116 108 meth
   valid := Examples.Mul.checked
   unique := rfl
   canonical := by decide +kernel
+  selectorID := by decide +kernel
   inputs := rfl
   returns := rfl
   pureMethod := rfl
