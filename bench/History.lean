@@ -1,3 +1,5 @@
+import FormalEVM.DSL.Exchange.Source
+import FormalEVM.DSL.Source.Json
 import FormalEVM.DSL.Examples.Token
 import FormalEVM.DSL.Examples.V1
 import FormalEVM.DSL.Examples.Liquidity
@@ -11,7 +13,8 @@ open FormalEVM.DSL FormalEVM.EVM Lean
     and binary artifacts using the same Keccak definition as the certificates. -/
 def main (args : List String) : IO Unit := do
   let contracts := [Examples.V1, Examples.Liquidity, Examples.Stable, Examples.Token]
-  let abi := Json.mkObj (contracts.map fun c => (c.name, abiJson c.abi))
+  let abi := Json.mkObj ((contracts.map fun c => (c.name, abiJson c.abi)) ++
+    [("LP",LP.program.abiJson),("ExchangeSpec",Exchange.program.abiJson)])
   let mut digests := #[]
   for arg in args do
     let bs ← if arg.startsWith "@" then IO.FS.readBinFile (arg.drop 1).toString else pure arg.toUTF8
