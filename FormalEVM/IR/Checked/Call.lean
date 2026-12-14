@@ -1,6 +1,6 @@
-import FormalEVM.ThreePool.Math.End
+import FormalEVM.IR.Checked.End
 
-namespace FormalEVM.ThreePool.Math
+namespace FormalEVM.IR.Checked
 open EVM IR.Region
 
 /-- Checked setup followed by a call to a shared block. The return address
@@ -58,4 +58,4 @@ theorem Returned.resume {cost : Nat → Nat} {next : Nat → Option Nat}
     refine (k v rfl h.1).before ?_
     simp only [List.append_assoc,List.cons_append]
     exact h.2
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

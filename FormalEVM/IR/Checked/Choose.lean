@@ -1,5 +1,5 @@
-import FormalEVM.ThreePool.Math.Stack
-namespace FormalEVM.ThreePool.Math
+import FormalEVM.IR.Checked.Stack
+namespace FormalEVM.IR.Checked
 open EVM IR.Region
 
 /-- Branch-free selection, including indices equal to zero. -/
@@ -28,4 +28,4 @@ theorem choosePath {c : Bytes} {pc : Nat} {i : Input} {m : Bytes} {tail : List N
   tick p;tick q;tick r;tick s;tick t;tick u
   exact .refl _
 
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

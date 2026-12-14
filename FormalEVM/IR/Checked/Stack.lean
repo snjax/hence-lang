@@ -1,5 +1,5 @@
 import FormalEVM.IR.Dispatch
-namespace FormalEVM.ThreePool.Math
+namespace FormalEVM.IR.Checked
 open EVM IR.Region
 set_option maxHeartbeats 1500000
 
@@ -75,4 +75,4 @@ theorem permute {xs tail : List Nat} {k x : Nat}
   change ((x::xs)++tail)[k]? = _
   rw [List.getElem?_append_left lt, List.getElem?_eq_getElem lt]
   rfl
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

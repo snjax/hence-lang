@@ -1,3 +1,5 @@
+import FormalEVM.DSL.Checked
+
 /-!
 Integer model of the original three-asset pool. Inputs are decoded uint256
 values. Every economic intermediate is natural and operations that would
@@ -33,10 +35,7 @@ def unit (i : Nat) : Nat := if i = 0 then 1 else 10^12
 def rate (i : Nat) : Nat := unit i * precision
 def feeDenominator : Nat := 10^10
 
-def add (x y : Nat) : Option Nat := if x + y < 2^256 then some (x + y) else none
-def sub (x y : Nat) : Option Nat := if y ≤ x then some (x - y) else none
-def mul (x y : Nat) : Option Nat := if x * y < 2^256 then some (x * y) else none
-def div (x y : Nat) : Option Nat := if y = 0 then none else some (x / y)
+export DSL.Checked (add sub mul div)
 def mulDiv (x y d : Nat) : Option Nat := do div (← mul x y) d
 
 /-- The interpolation truncates the distance moved, including on a descent. -/

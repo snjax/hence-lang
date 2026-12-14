@@ -1,7 +1,8 @@
 import FormalEVM.ThreePool.Math.Close
-import FormalEVM.ThreePool.Math.Return
+import FormalEVM.ThreePool.Math.Cleanup
 
 namespace FormalEVM.ThreePool.Math
+open IR.Checked
 open EVM IR.Region
 open DSL.ThreePool.Math (iterate)
 

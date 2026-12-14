@@ -1,7 +1,7 @@
-import FormalEVM.ThreePool.Math.Stack
+import FormalEVM.IR.Checked.Stack
 import FormalEVM.Proof.Arithmetic
 
-namespace FormalEVM.ThreePool.Math
+namespace FormalEVM.IR.Checked
 open EVM
 
 /-- When a higher-level proof rules out a fault, a single arithmetic
@@ -52,4 +52,4 @@ theorem pushWide {c : Bytes} {pc : Nat} {i : Input} {m : Bytes} {xs : List Nat}
   split <;> try omega
   rw [size,ite_eq_left (by omega),val]
 
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

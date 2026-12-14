@@ -1,10 +1,12 @@
-import FormalEVM.ThreePool.Math.End
+import FormalEVM.DSL.ThreePool.Math
+import FormalEVM.IR.Checked.End
 
 /-! Interpolate amplification with the historical direction of rounding.
     Conditional on now being in [start,finish), the duration and both
     endpoint differences are safe. The scaled distance still needs a
     checked product. Before start an underflow takes the common refusal. -/
 namespace FormalEVM.ThreePool.Math
+open IR.Checked
 open EVM IR.Region
 open DSL.ThreePool.Math (ramp mulDiv)
 
