@@ -27,13 +27,21 @@ def Good (d : DSL.Contract) (layout : Layout) (s : Storage.State) :=
 def response (m : DSL.Method) (n : Nat) :=
   if m.output == .unit then [] else write 32 n
 
+def errorTag (err : DSL.ErrorDef) :=
+  methodID (DSL.Signature.mk err.name err.inputs .unit .pure).canonical
+
+def payload (err : DSL.ErrorDef) (args : List Nat) : Bytes :=
+  write 4 (errorTag err) ++ args.flatMap (write 32)
+
 def Settles (c : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State)
-    (m : DSL.Method) (r : DSL.Result) (t : Storage.State) : Prop :=
+    (m : DSL.Method) (r : DSL.Result) (t : Storage.State) (errors : List DSL.ErrorDef := []) : Prop :=
   match r with
   | .failure .staticViolation =>
     e.static = true ∧ t = s ∧ ∀ gas, Storage.run c i e gas s = (.exception,s)
   | .failure .empty => t = s ∧ ∃ cap, Finished c i e s cap true [] s
-  | .failure (.typed ..) => False
+  | .failure (.typed name args) =>
+    t = s ∧ ∃ ty cap, (⟨name,ty⟩ : DSL.ErrorDef) ∈ errors ∧ ty.length = args.length ∧
+      Finished c i e s cap true (payload ⟨name,ty⟩ args) s
   | .success n =>
     t.logs = s.logs ∧ (e.static = true → t.current = s.current) ∧
     ∃ cap, Finished c i e s cap false (response m n) t
@@ -41,7 +49,7 @@ def Settles (c : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State)
 def Named (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
     (i : Input) (e : Storage.Env) (s : Storage.State) :=
   ∃ r t, d.admits m.name (context l s e m i) [] ⟨r,[]⟩ (state l t) ∧
-    Good d l t ∧ Settles c i e s m r t
+    Good d l t ∧ Settles c i e s m r t d.errors
 
 def Runtime (d : DSL.Contract) (l : Layout) (c : Bytes) : Prop :=
   ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
@@ -54,7 +62,7 @@ def Refines (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
   match m.execute (context l s e m i) [] with
   | none => False
   | some p => p.result = r ∧ p.trace = [] ∧ p.realizes d (state l s) (state l t) ∧
-    Good d l t ∧ Settles c i e s m r t
+    Good d l t ∧ Settles c i e s m r t d.errors
 
 variable {d : DSL.Contract} {l : Layout} {c : Bytes} {i : Input} {m : DSL.Method}
   {e : Storage.Env} {s t : Storage.State} {r : DSL.Result}

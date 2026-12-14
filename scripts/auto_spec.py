@@ -19,9 +19,25 @@ def term(x):
     k, *args = x
     if k == "scalar":
         return f"(.scalar {quote(args[0])})"
-    if k in ("lit", "arg"):
+    if k == "sender":
+        return ".sender"
+    if k == "boolean":
+        return "(.boolean true)" if args[0] else "(.boolean false)"
+    if k in ("lit", "arg", "addr"):
         return f"(.{k} {args[0]})"
     return f"(.{k} {term(args[0])} {term(args[1])})"
+
+
+def types(ts):
+    return seq({"uint": ".uint", "address": ".address", "bool": ".bool"}[t] for t in ts)
+
+
+def error(name, ts):
+    return f"⟨{quote(name)}, {types(ts)}⟩"
+
+
+def notice(n):
+    return f"⟨{quote(n.name)}, {types(n.inputs)}, {seq(map(term, n.args))}⟩"
 
 
 def clauses(rs):
@@ -31,7 +47,8 @@ def clauses(rs):
         elif op == "check":
             t = f".check {term(x)}"
         elif op == "require":
-            t = f".require {term(x)} none"
+            reason = "none" if name is None else f"(some {notice(name)})"
+            t = f".require {term(x)} {reason}"
         else:
             t = f".write (.scalar {quote(name)}) (.{op} {term(x)})"
         return "⟨[], " + t + "⟩"
@@ -55,8 +72,10 @@ def model(d):
         inv.append(".holds " + term(expr(fields["predicate"])))
     ids = range(len(ms))
     meth = seq(f"m{j}" for j in ids)
+    errors = seq(error(e["name"], e["inputs"]) for e in d["errors"])
+    extra = f", errors := {errors}" if d["errors"] else ""
     yield f"""def spec : Contract :=
   {{name := {quote(d['name'])}, scalars := {seq(map(quote, d['scalars']))}, invariants := {seq(inv)},
-   creation := {clauses(d['creation'])}, methods := {meth}}}
+   creation := {clauses(d['creation'])}, methods := {meth}{extra}}}
 
 theorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by decide +kernel⟩"""

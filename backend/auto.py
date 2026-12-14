@@ -1,7 +1,7 @@
 """Untrusted scheduler for straight-line scalar transitions from the Lean parser.
 
-Guards and checked debits leave on the shared revert edge. All results are
-computed before the first write. The validator must prove all word bounds,
+Guards with reasons leave through separate error encoders. Empty guards
+and checked debits use shared exits. Results precede the first write. The validator must prove all word bounds,
 including those relied on by optimizations, from the entry invariant.
 """
 from collections import Counter
@@ -98,7 +98,7 @@ def project(spec, invariants):
     for m in spec["methods"]:
         writes = set()
         for op, key, _ in rules(m["body"]):
-            if key is not None:
+            if op != "require" and key is not None:
                 writes.add(key)
                 (choices if op == "unknown" else fixed).add(key)
         if writes:
@@ -132,16 +132,19 @@ def project(spec, invariants):
     return result
 
 
-def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None):
+def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
+             failures=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
         raise ValueError("expected at most seven Nat arguments and an optional Nat return")
     checks, costs, writes = [], [], {}
+    reasons, edges = {}, []
     for op, name, x in rules(m["body"]):
         if op == "require":
             if writes:
                 raise ValueError("put preconditions before writes")
             checks.append(x)
+            reasons.setdefault(x, name)  # the first failure wins
         elif op == "check":
             continue  # a discarded let still needs proof that it is total
         elif name in writes:
@@ -171,8 +174,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         k = x[0]
         if x in stack[:16] and k != "lit":
             emit(f"DUP{stack.index(x)+1}")
-        elif k == "lit":
-            emit(x[1])
+        elif k in ("lit", "addr", "boolean"):
+            emit(int(x[1]))
+        elif k == "sender":
+            emit("CALLER")
         elif k == "arg":
             emit(4 + 32*x[1], "LOAD")
         elif k == "scalar":
@@ -206,7 +211,12 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         if static_sensitive and debit_heads is not None:
             k = stack[0] if stack else None
             debit_heads.add(slots.get(k[1]) if k and k[0] == "scalar" else None)
-        emit(denied if static_sensitive else reject, "JUMPI")
+        reason = None if static_sensitive else reasons.get(test)
+        if reason is not None:
+            edges.append((len(code)+1, stack[:], reason))
+            emit(256, "JUMPI")  # PUSH2, relocated after final layout
+        else:
+            emit(denied if static_sensitive else reject, "JUMPI")
 
     implicit = ([t for t in dict.fromkeys(costs) if not proven(t, checks)]
                 if needed is None else needed)
@@ -214,9 +224,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     answers = [] if m["output"] == "unit" else [expr(m["result"])]
     outputs = answers + list(reversed(writes.values()))
 
-    planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads)
-    if planned is not None:
-        return planned
+    if not any(reasons.values()):
+        planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads)
+        if planned is not None:
+            return planned
 
     def leaves(x):
         if x[0] in ("scalar", "arg"):
@@ -247,7 +258,38 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         emit("STOP")
     else:
         emit(0, "STORE", "MSIZE", 0, "RETURN")
-    return bytes(code)
+    trunk = bytes(code)
+    if failures is not None:
+        for position, live, reason in edges:
+            # A rejected guard owns its copy of the current stack. No
+            # payload read or arithmetic is hoisted onto the success path.
+            stack[:] = live
+            code.clear()
+            emit("DEST")
+            for arg in reversed(reason.args):
+                compute(arg)
+            failures.append((position, bytes(code), reason))
+    elif edges and debit_heads is None:
+        raise ValueError("typed guards require relocation")
+    return trunk
+
+
+def link_errors(image, handlers, tags):
+    code, positions = bytearray(image.runtime), {}
+    for pc, failures in zip(image.starts, handlers):
+        for position, prologue, why in failures:
+            n = len(why.args)
+            tag = tags[why.name]
+            # PUSH4 tag, append all words, skip the 28 selector pad bytes.
+            pad = (prologue + b"\x63" + tag.to_bytes(4, "big")
+                   + b"\x59\x52" * (n+1) + push(4+32*n) + push(28) + b"\xfd")
+            if pad not in positions:
+                positions[pad] = len(code)
+                code.extend(pad)
+            offset = pc + position
+            code[offset:offset+2] = positions[pad].to_bytes(2, "big")
+    image.runtime = bytes(code)
+    return image
 
 
 def prefix(tags, entries, mode):
@@ -260,6 +302,9 @@ def prefix(tags, entries, mode):
 def compile_ast(data, *, router=None, compact=True, smt=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
+    errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
+    if len(set(errors.values())) != len(errors):
+        raise ValueError("expected distinct error selectors")
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
@@ -289,15 +334,20 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
     elif heads:
         denial = bytes.fromhex("5b5f5fa0")
+    methods = spec["methods"]
+    handlers = [[] for _ in methods]
+
+    def body(k, denied, reject):
+        handlers[k].clear()
+        return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
+                        failures=handlers[k])
+
     if router in ("compact", "fused") or (router is None and len(tags) <= 3):
-        methods = spec["methods"]
-        def body(k, denied, reject):
-            return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k])
         try:
             mode = router or "fused"
             code, entries, starts = auto_compact.make(
                 tags, [len(m["inputs"]) for m in methods], body, denied=denial, fused=mode == "fused")
-            return Image(code, slots, mode, entries, starts, derived)
+            return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors)
         except ValueError:
             if router is not None:
                 raise
@@ -314,7 +364,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     if denial:
         code.extend(denial + bytes.fromhex("5b5f5ffd"))
     entries, starts = [], []
-    for tag, m, needed in zip(tags, spec["methods"], tests):
+    for k, (tag, m) in enumerate(zip(tags, methods)):
         entries.append(len(code))
         if tag % 256 == 0:
             code.extend(bytes((0x5b, 0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x34,
@@ -325,6 +375,6 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
                 code.extend(bytes((0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x17)))
             code.extend(bytes((0x60, reject, 0x57)))
         starts.append(len(code))
-        code.extend(schedule(m, slots, denied, invariants, reject, derived, needed))
+        code.extend(body(k, denied, reject))
     code[:length] = prefix(tags, entries, mode)
-    return Image(bytes(code), slots, mode, entries, starts, derived)
+    return link_errors(Image(bytes(code), slots, mode, entries, starts, derived), handlers, errors)
