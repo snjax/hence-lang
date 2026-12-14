@@ -1,0 +1,720 @@
+{
+  "profile": "Stable",
+  "fork": "cancun",
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "addresses": {
+    "pool": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+    "coinA": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "coinB": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+    "coinC": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+  },
+  "linked_sha256": {
+    "stable.creation": "7574c2ab9051be94350a6ee68b72706446b98a667ad6d77bbf5b23b4902cdc1c",
+    "stable.runtime": "16cd4b597d91bc3ca2e7444d6c2fe41e5b21c5572b0d55ee2bf903ac8fd39f63",
+    "token.creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "token.runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e",
+    "six.creation": "2f3cfc227f2dfaa1ecb6a674ad5e42456ae7fdb76be5343dfce858f81b628162",
+    "six.runtime": "a1763bfb2914deb9c00fb141cd05a0f77427f6c43ca48bee1ed5975aef8fed5a"
+  },
+  "source_sha256": {
+    "Stable.sol": "97c5896fdda886aaf3ee7d15b9e8df4b050ca56aaaab6e974a18806fb11addd1",
+    "Stable.lithe": "a880d5aa5a6911d394767c76a37c4c9ef3251e5ad0d033d0cc261ffeb0738bd0"
+  },
+  "results": [
+    {
+      "settings": [
+        "candidate"
+      ],
+      "creation_sha256": "7574c2ab9051be94350a6ee68b72706446b98a667ad6d77bbf5b23b4902cdc1c",
+      "runtime_sha256": "16cd4b597d91bc3ca2e7444d6c2fe41e5b21c5572b0d55ee2bf903ac8fd39f63",
+      "init_bytes": 1889,
+      "runtime_bytes": 1871,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 457779
+      },
+      "calls": {
+        "seed": 223072,
+        "swapAB": 75170,
+        "swapAC": 75441,
+        "swapBA": 75474,
+        "swapBC": 75423,
+        "swapCA": 75486,
+        "swapCB": 75435,
+        "totalShares": 23375,
+        "reserves.coinA": 23788,
+        "reserves.coinB": 23788,
+        "reserves.coinC": 23788,
+        "adminFees.coinA": 23782,
+        "adminFees.coinB": 23782,
+        "adminFees.coinC": 23782,
+        "large.swapBC": 74906,
+        "large.swapAB": 115916,
+        "large.swapCB": 149301
+      },
+      "reverts": {
+        "zero": 23528,
+        "overflow": 24052,
+        "empty": 23790,
+        "thirdPull": 103232,
+        "repeatSeed": 23564,
+        "dust": 30753,
+        "noMinimum": 21624,
+        "swapAB": 31413,
+        "swapAC": 31684,
+        "swapBA": 31717,
+        "swapBC": 31666,
+        "swapCA": 31729,
+        "swapCB": 31678
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/1"
+      ],
+      "creation_sha256": "bf582ebd24c534240b6955ad13821a43c389d43d4e9ea5879f32ee39674f6d4d",
+      "runtime_sha256": "b12f39aad47859038668f18e95ea3bf58b66ba2760d24bf5d184398ce4465673",
+      "init_bytes": 8277,
+      "runtime_bytes": 8251,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 1836317
+      },
+      "calls": {
+        "seed": 223644,
+        "swapAB": 77647,
+        "swapAC": 78041,
+        "swapBA": 78632,
+        "swapBC": 78268,
+        "swapCA": 78654,
+        "swapCB": 77918,
+        "totalShares": 23519,
+        "reserves.coinA": 24043,
+        "reserves.coinB": 24043,
+        "reserves.coinC": 24043,
+        "adminFees.coinA": 23936,
+        "adminFees.coinB": 23936,
+        "adminFees.coinC": 23936,
+        "large.swapBC": 77225,
+        "large.swapAB": 149389,
+        "large.swapCB": 212320
+      },
+      "reverts": {
+        "zero": 23763,
+        "overflow": 24302,
+        "empty": 28309,
+        "thirdPull": 103706,
+        "repeatSeed": 23776,
+        "dust": 74699,
+        "noMinimum": 21933,
+        "swapAB": 33697,
+        "swapAC": 34085,
+        "swapBA": 34646,
+        "swapBC": 34265,
+        "swapCA": 34662,
+        "swapCB": 33948
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/1"
+      ],
+      "creation_sha256": "20abd253f7fb1e37ec6bf47825d49ac6725744bd07c2f54faeb843303fd697aa",
+      "runtime_sha256": "fa4eb0f628240583b0fbc6e1c946dae69967b5e4c41a966a8972eda3bdc71bac",
+      "init_bytes": 2982,
+      "runtime_bytes": 2954,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 691579
+      },
+      "calls": {
+        "seed": 223849,
+        "swapAB": 78099,
+        "swapAC": 78162,
+        "swapBA": 78262,
+        "swapBC": 78245,
+        "swapCA": 78284,
+        "swapCB": 78146,
+        "totalShares": 23532,
+        "reserves.coinA": 24097,
+        "reserves.coinB": 24097,
+        "reserves.coinC": 24097,
+        "adminFees.coinA": 24023,
+        "adminFees.coinB": 24023,
+        "adminFees.coinC": 24023,
+        "large.swapBC": 77306,
+        "large.swapAB": 158109,
+        "large.swapCB": 225603
+      },
+      "reverts": {
+        "zero": 23812,
+        "overflow": 24344,
+        "empty": 28578,
+        "thirdPull": 103808,
+        "repeatSeed": 23837,
+        "dust": 73494,
+        "noMinimum": 22036,
+        "swapAB": 34078,
+        "swapAC": 34141,
+        "swapBA": 34241,
+        "swapBC": 34224,
+        "swapCA": 34263,
+        "swapCB": 34125
+      }
+    },
+    {
+      "settings": [
+        "solar/gas/1"
+      ],
+      "creation_sha256": "eaf9074afd684d2b6a838a16f172c0092af101154a63c7204f6068e13c80afb5",
+      "runtime_sha256": "210ebf8595b7fda4bdc9f757aa87264ed9294dc6709b723235d2b48dda992ef7",
+      "init_bytes": 1934,
+      "runtime_bytes": 1916,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 467616
+      },
+      "calls": {
+        "seed": 223518,
+        "swapAB": 75861,
+        "swapAC": 76104,
+        "swapBA": 76215,
+        "swapBC": 76188,
+        "swapCA": 76237,
+        "swapCB": 76089,
+        "totalShares": 23395,
+        "reserves.coinA": 23899,
+        "reserves.coinB": 23899,
+        "reserves.coinC": 23899,
+        "adminFees.coinA": 23813,
+        "adminFees.coinB": 23813,
+        "adminFees.coinC": 23813,
+        "large.swapBC": 75617,
+        "large.swapAB": 120674,
+        "large.swapCB": 162319
+      },
+      "reverts": {
+        "zero": 23653,
+        "overflow": 24184,
+        "empty": 28230,
+        "thirdPull": 103588,
+        "repeatSeed": 23664,
+        "dust": 55705,
+        "noMinimum": 21892,
+        "swapAB": 32056,
+        "swapAC": 32299,
+        "swapBA": 32410,
+        "swapBC": 32383,
+        "swapCA": 32432,
+        "swapCB": 32284
+      }
+    },
+    {
+      "settings": [
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ],
+      "creation_sha256": "104f2f191bb6ebfa51aca029b44bc9008db3bc629be773438973a0bb1f98a6bb",
+      "runtime_sha256": "31573671ef3db8eec389a315cecdadd4070762921fc35f14fdc7434b4715474c",
+      "init_bytes": 1897,
+      "runtime_bytes": 1879,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 459603
+      },
+      "calls": {
+        "seed": 223518,
+        "swapAB": 76289,
+        "swapAC": 76415,
+        "swapBA": 76526,
+        "swapBC": 76504,
+        "swapCA": 76548,
+        "swapCB": 76405,
+        "totalShares": 23395,
+        "reserves.coinA": 23899,
+        "reserves.coinB": 23899,
+        "reserves.coinC": 23899,
+        "adminFees.coinA": 23813,
+        "adminFees.coinB": 23813,
+        "adminFees.coinC": 23813,
+        "large.swapBC": 75880,
+        "large.swapAB": 134516,
+        "large.swapCB": 182501
+      },
+      "reverts": {
+        "zero": 23653,
+        "overflow": 24184,
+        "empty": 28243,
+        "thirdPull": 103588,
+        "repeatSeed": 23664,
+        "dust": 60353,
+        "noMinimum": 21892,
+        "swapAB": 32484,
+        "swapAC": 32610,
+        "swapBA": 32721,
+        "swapBC": 32699,
+        "swapCA": 32743,
+        "swapCB": 32600
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/200"
+      ],
+      "creation_sha256": "36cf23268bbd56fbebb31f6791819944003b344946728fcf6a003685bd670d63",
+      "runtime_sha256": "d1a2175a7674d3fcace747ad497c8cd12fc32a80fb503182baacb8266d070013",
+      "init_bytes": 8310,
+      "runtime_bytes": 8284,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 1843418
+      },
+      "calls": {
+        "seed": 223644,
+        "swapAB": 77647,
+        "swapAC": 78041,
+        "swapBA": 78640,
+        "swapBC": 78283,
+        "swapCA": 78662,
+        "swapCB": 77924,
+        "totalShares": 23501,
+        "reserves.coinA": 24040,
+        "reserves.coinB": 24040,
+        "reserves.coinC": 24040,
+        "adminFees.coinA": 23936,
+        "adminFees.coinB": 23936,
+        "adminFees.coinC": 23936,
+        "large.swapBC": 77240,
+        "large.swapAB": 149389,
+        "large.swapCB": 212326
+      },
+      "reverts": {
+        "zero": 23763,
+        "overflow": 24302,
+        "empty": 28309,
+        "thirdPull": 103706,
+        "repeatSeed": 23776,
+        "dust": 74699,
+        "noMinimum": 21933,
+        "swapAB": 33697,
+        "swapAC": 34085,
+        "swapBA": 34654,
+        "swapBC": 34280,
+        "swapCA": 34670,
+        "swapCB": 33954
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/200"
+      ],
+      "creation_sha256": "cb3d8555a909ca750ac6e5b8f7b71d2ebf75057cb0327a481a6ccaf98f24547f",
+      "runtime_sha256": "e89b3ef7ae0a8e19ce9fd306a488faea4c7b77863b76600cf00bbd3ae56a5c20",
+      "init_bytes": 3033,
+      "runtime_bytes": 3005,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 702892
+      },
+      "calls": {
+        "seed": 223618,
+        "swapAB": 78064,
+        "swapAC": 78127,
+        "swapBA": 78116,
+        "swapBC": 78099,
+        "swapCA": 78138,
+        "swapCB": 78111,
+        "totalShares": 23513,
+        "reserves.coinA": 24009,
+        "reserves.coinB": 24009,
+        "reserves.coinC": 24009,
+        "adminFees.coinA": 24046,
+        "adminFees.coinB": 24046,
+        "adminFees.coinC": 24046,
+        "large.swapBC": 77160,
+        "large.swapAB": 158074,
+        "large.swapCB": 225568
+      },
+      "reverts": {
+        "zero": 23697,
+        "overflow": 24229,
+        "empty": 28543,
+        "thirdPull": 103635,
+        "repeatSeed": 23722,
+        "dust": 73459,
+        "noMinimum": 21890,
+        "swapAB": 34043,
+        "swapAC": 34106,
+        "swapBA": 34095,
+        "swapBC": 34078,
+        "swapCA": 34117,
+        "swapCB": 34090
+      }
+    },
+    {
+      "settings": [
+        "solar/gas/200"
+      ],
+      "creation_sha256": "25cf1e9283385bcbde48e57f0c19871197025aa3906a8b409e2cb9e6d94cc889",
+      "runtime_sha256": "a6060899162ad261ba25933a3f9c11951d773f2f1db0d3aa7385ab1d8e97d755",
+      "init_bytes": 2060,
+      "runtime_bytes": 2042,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 494685
+      },
+      "calls": {
+        "seed": 223430,
+        "swapAB": 75766,
+        "swapAC": 76022,
+        "swapBA": 76011,
+        "swapBC": 75995,
+        "swapCA": 76033,
+        "swapCB": 75996,
+        "totalShares": 23403,
+        "reserves.coinA": 23807,
+        "reserves.coinB": 23807,
+        "reserves.coinC": 23807,
+        "adminFees.coinA": 23824,
+        "adminFees.coinB": 23824,
+        "adminFees.coinC": 23824,
+        "large.swapBC": 75440,
+        "large.swapAB": 118522,
+        "large.swapCB": 157992
+      },
+      "reverts": {
+        "zero": 23565,
+        "overflow": 24096,
+        "empty": 28231,
+        "thirdPull": 103500,
+        "repeatSeed": 23576,
+        "dust": 54537,
+        "noMinimum": 21771,
+        "swapAB": 31961,
+        "swapAC": 32217,
+        "swapBA": 32206,
+        "swapBC": 32190,
+        "swapCA": 32228,
+        "swapCB": 32191
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/10000"
+      ],
+      "creation_sha256": "38de998f900c332a8471065de038c249e24732ea0239a575fd6c9d469b3d3753",
+      "runtime_sha256": "11312113708adb903512b4b4e764fb65ff7cb4166832fb4a7ac174e551644095",
+      "init_bytes": 9216,
+      "runtime_bytes": 9190,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 2039291
+      },
+      "calls": {
+        "seed": 223467,
+        "swapAB": 77376,
+        "swapAC": 77770,
+        "swapBA": 78261,
+        "swapBC": 77989,
+        "swapCA": 78283,
+        "swapCB": 77628,
+        "totalShares": 23498,
+        "reserves.coinA": 24013,
+        "reserves.coinB": 24013,
+        "reserves.coinC": 24013,
+        "adminFees.coinA": 23921,
+        "adminFees.coinB": 23921,
+        "adminFees.coinC": 23921,
+        "large.swapBC": 76952,
+        "large.swapAB": 149118,
+        "large.swapCB": 211352
+      },
+      "reverts": {
+        "zero": 23760,
+        "overflow": 24299,
+        "empty": 28207,
+        "thirdPull": 103616,
+        "repeatSeed": 23773,
+        "dust": 74225,
+        "noMinimum": 21930,
+        "swapAB": 33571,
+        "swapAC": 33959,
+        "swapBA": 34420,
+        "swapBC": 34131,
+        "swapCA": 34436,
+        "swapCB": 33803
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/10000"
+      ],
+      "creation_sha256": "39c46b5156d30a8f525c8173e5f637cdabe81c9ea5355fcc7be1e0adf9dbbffd",
+      "runtime_sha256": "5ef30dd71f9cf4d9958ccc3e57d170eea17c9a3b2f36d9fac224062af6c6dae3",
+      "init_bytes": 3249,
+      "runtime_bytes": 3221,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 749234
+      },
+      "calls": {
+        "seed": 223583,
+        "swapAB": 77904,
+        "swapAC": 77922,
+        "swapBA": 77911,
+        "swapBC": 77894,
+        "swapCA": 77933,
+        "swapCB": 77906,
+        "totalShares": 23536,
+        "reserves.coinA": 24008,
+        "reserves.coinB": 24008,
+        "reserves.coinC": 24008,
+        "adminFees.coinA": 24012,
+        "adminFees.coinB": 24012,
+        "adminFees.coinC": 24012,
+        "large.swapBC": 76961,
+        "large.swapAB": 157914,
+        "large.swapCB": 224685
+      },
+      "reverts": {
+        "zero": 23720,
+        "overflow": 24252,
+        "empty": 28419,
+        "thirdPull": 103629,
+        "repeatSeed": 23745,
+        "dust": 72963,
+        "noMinimum": 21839,
+        "swapAB": 33895,
+        "swapAC": 33913,
+        "swapBA": 33902,
+        "swapBC": 33885,
+        "swapCA": 33924,
+        "swapCB": 33897
+      }
+    },
+    {
+      "settings": [
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ],
+      "creation_sha256": "de0004e834e178b437b1da75f3145ec89fe6fd0ef54865e67733569a22300ae7",
+      "runtime_sha256": "7fcabbc9397e8eac58ee563a7dfbbaaa72837ea3d71e154302dbbc32073f7274",
+      "init_bytes": 2446,
+      "runtime_bytes": 2428,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 578148
+      },
+      "calls": {
+        "seed": 223323,
+        "swapAB": 75653,
+        "swapAC": 75854,
+        "swapBA": 75866,
+        "swapBC": 75806,
+        "swapCA": 75888,
+        "swapCB": 75806,
+        "totalShares": 23391,
+        "reserves.coinA": 23796,
+        "reserves.coinB": 23796,
+        "reserves.coinC": 23796,
+        "adminFees.coinA": 23790,
+        "adminFees.coinB": 23790,
+        "adminFees.coinC": 23790,
+        "large.swapBC": 75251,
+        "large.swapAB": 118409,
+        "large.swapCB": 157802
+      },
+      "reverts": {
+        "zero": 23598,
+        "overflow": 24129,
+        "empty": 28107,
+        "thirdPull": 103474,
+        "repeatSeed": 23609,
+        "dust": 54413,
+        "noMinimum": 21669,
+        "swapAB": 31837,
+        "swapAC": 32038,
+        "swapBA": 32050,
+        "swapBC": 31990,
+        "swapCA": 32072,
+        "swapCB": 31990
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/1000000"
+      ],
+      "creation_sha256": "c800c299fa9945f41936b8a8ea93118d5ada138316d799089d82a3d6a4f8c696",
+      "runtime_sha256": "809a49aa44926c5704722ac24cd202826d54387dc7bbacd1f87ed3d5d4d60384",
+      "init_bytes": 10239,
+      "runtime_bytes": 10213,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 2260554
+      },
+      "calls": {
+        "seed": 223463,
+        "swapAB": 77350,
+        "swapAC": 77750,
+        "swapBA": 78241,
+        "swapBC": 77969,
+        "swapCA": 78263,
+        "swapCB": 77608,
+        "totalShares": 23496,
+        "reserves.coinA": 24013,
+        "reserves.coinB": 24013,
+        "reserves.coinC": 24013,
+        "adminFees.coinA": 23921,
+        "adminFees.coinB": 23921,
+        "adminFees.coinC": 23921,
+        "large.swapBC": 76934,
+        "large.swapAB": 148454,
+        "large.swapCB": 210420
+      },
+      "reverts": {
+        "zero": 23758,
+        "overflow": 24297,
+        "empty": 28207,
+        "thirdPull": 103614,
+        "repeatSeed": 23771,
+        "dust": 74085,
+        "noMinimum": 21930,
+        "swapAB": 33545,
+        "swapAC": 33939,
+        "swapBA": 34400,
+        "swapBC": 34111,
+        "swapCA": 34416,
+        "swapCB": 33783
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/1000000"
+      ],
+      "creation_sha256": "ec996ff0f76964f338f8e32b882fc11f6edc142bb6cb4d901c94c2c8f9c933a1",
+      "runtime_sha256": "a98f56a50806ca088dc9c6ec2374bec6550ada4404c674bd9f5ed3ef04b87ebc",
+      "init_bytes": 3435,
+      "runtime_bytes": 3407,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 789461
+      },
+      "calls": {
+        "seed": 223579,
+        "swapAB": 77878,
+        "swapAC": 77902,
+        "swapBA": 77891,
+        "swapBC": 77874,
+        "swapCA": 77913,
+        "swapCB": 77886,
+        "totalShares": 23534,
+        "reserves.coinA": 24008,
+        "reserves.coinB": 24008,
+        "reserves.coinC": 24008,
+        "adminFees.coinA": 24012,
+        "adminFees.coinB": 24012,
+        "adminFees.coinC": 24012,
+        "large.swapBC": 76943,
+        "large.swapAB": 157250,
+        "large.swapCB": 223753
+      },
+      "reverts": {
+        "zero": 23718,
+        "overflow": 24250,
+        "empty": 28419,
+        "thirdPull": 103627,
+        "repeatSeed": 23743,
+        "dust": 72823,
+        "noMinimum": 21839,
+        "swapAB": 33869,
+        "swapAC": 33893,
+        "swapBA": 33882,
+        "swapBC": 33865,
+        "swapCA": 33904,
+        "swapCB": 33877
+      }
+    },
+    {
+      "settings": [
+        "lithe/prague"
+      ],
+      "creation_sha256": "faa08652e363f86be65d90ffbdefa1345c67af8641f185fc5ee9447145c8f30e",
+      "runtime_sha256": "611b860352c7c1d16d15a4e028f1b322287dff86de4338d8f2237f7857cae9c9",
+      "init_bytes": 2453,
+      "runtime_bytes": 2429,
+      "deploy": {
+        "coinA": 231713,
+        "coinB": 231665,
+        "coinC": 231665,
+        "pool": 578578
+      },
+      "calls": {
+        "seed": 223501,
+        "swapAB": 77021,
+        "swapAC": 77466,
+        "swapBA": 77476,
+        "swapBC": 77482,
+        "swapCA": 77520,
+        "swapCB": 77526,
+        "totalShares": 23579,
+        "reserves.coinA": 24006,
+        "reserves.coinB": 24006,
+        "reserves.coinC": 24006,
+        "adminFees.coinA": 24033,
+        "adminFees.coinB": 24033,
+        "adminFees.coinC": 24033,
+        "large.swapBC": 76788,
+        "large.swapAB": 128655,
+        "large.swapCB": 174504
+      },
+      "reverts": {
+        "zero": 23552,
+        "overflow": 24067,
+        "empty": 28375,
+        "thirdPull": 103425,
+        "repeatSeed": 23588,
+        "dust": 61075,
+        "noMinimum": 28451,
+        "swapAB": 32422,
+        "swapAC": 32867,
+        "swapBA": 32889,
+        "swapBC": 32883,
+        "swapCA": 32933,
+        "swapCB": 32927
+      }
+    }
+  ]
+}
