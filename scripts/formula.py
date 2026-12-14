@@ -23,14 +23,17 @@ def unit(body):
             + body.strip() + "\n\nend FormalEVM.Examples\n")
 
 
+BYTES = """def bytes (bs : EVM.Bytes) : String :=
+  String.join (bs.map fun b => (if b.toNat < 16 then "0" else "") ++
+    String.ofList (Nat.toDigits 16 b.toNat))"""
+
+
 def producer(name, source):
     return f"""import FormalEVM.DSL.Syntax
 import FormalEVM.IR.Formula
 {source}
 open FormalEVM
-def bytes (bs : EVM.Bytes) : String :=
-  String.join (bs.map fun b => (if b.toNat < 16 then "0" else "") ++
-    String.ofList (Nat.toDigits 16 b.toNat))
+{BYTES}
 
 def main : IO Unit := do
   let c := Examples.{name}
@@ -79,10 +82,7 @@ def checked(body, folder):
     proof = "import FormalEVM.Proof.Relocate\n" + proof + local
     root = f"FormalEVM.Certificates.{name}.certified"
     proof = proof.replace("import FormalEVM.Proof.Binary", "import FormalEVM.Proof.Deployment", 1)
-    base = 53000 + 2*((len(init)+31)//32) + sum(4 if b == 0 else 16 for b in init)
-    words = (len(runtime)+31)//32
-    boot = 31 + 6*words + words*words//512
-    price = base + boot + 200*len(runtime)
+    base, boot, price = prove.prices(runtime, init)
     paid = prove.prefix(runtime)[1]
     meter = {"creationFrame": boot, "creationIntrinsic": base, "deployment": price,
              "successFrame": paid+23, "revertFrame": paid+15, "inlineGas": fee,
@@ -106,8 +106,8 @@ end FormalEVM.Certificates.{name}
     return package
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def cli(description, compile_source, *modules):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="reproduce an existing output directory")
@@ -116,9 +116,9 @@ def main():
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
                     "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
-                    "FormalEVM.Proof.Relocate"], check=True, cwd=ROOT)
+                    "FormalEVM.Proof.Relocate", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        package = checked(args.source.read_text(), Path(tmp))
+        package = compile_source(args.source.read_text(), Path(tmp))
         if not args.check:
             out.mkdir(parents=True, exist_ok=True)
         for file, data in package.items():
@@ -127,6 +127,10 @@ def main():
                     raise SystemExit(f"Stale artifact {out / file}")
             else:
                 (out / file).write_text(data)
+
+
+def main():
+    cli(__doc__, checked)
 
 
 if __name__ == "__main__":
