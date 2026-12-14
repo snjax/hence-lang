@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Checked.Source
+import FormalEVM.DSL.Checked.Solver
 import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
 import Lean.Data.Json
@@ -14,16 +14,19 @@ private def discover (raw : List Nat) : Json :=
   match Checked.parse raw with
   | .ok s => profile "checked" s.contract [s.method]
   | .error arithmetic =>
-    match Inventory.parse raw with
-    | .ok s => profile "inventory" s.name (s.methods.map (·.name))
-    | .error inventory =>
-      match Source.parse raw with
-      | .error e => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
-          ("inventory", toJson inventory)]
-      | .ok p =>
-        match Ledger.recognize p with
-        | .ok d => profile "ledger" d.name (d.rows.map (·.name))
-        | .error _ => profile "auto" p.contract.name (p.contract.methods.map (·.name))
+    match Checked.Solver.parse raw with
+    | .ok s => profile "solver" s.contract [s.method]
+    | .error solver =>
+      match Inventory.parse raw with
+      | .ok s => profile "inventory" s.name (s.methods.map (·.name))
+      | .error inventory =>
+        match Source.parse raw with
+        | .error e => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
+            ("solver", toJson solver), ("inventory", toJson inventory)]
+        | .ok p =>
+          match Ledger.recognize p with
+          | .ok d => profile "ledger" d.name (d.rows.map (·.name))
+          | .error _ => profile "auto" p.contract.name (p.contract.methods.map (·.name))
 
 def main (args : List String) : IO Unit := do
   let [file] := args | throw (IO.userError "expected one input")

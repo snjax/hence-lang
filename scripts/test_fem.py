@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts/fem.py"
 SAMPLES = {
     "checked": ROOT / "examples/checked/Square.fem",
+    "solver": ROOT / "examples/checked/solvers/Root.fem",
     "inventory": ROOT / "examples/inventory/Inventory.fem",
     "ledger": ROOT / "examples/ledgers/Credits.fem",
     "auto": ROOT / "examples/auto/Reserve.fem",
@@ -41,14 +42,22 @@ def exercise(root, engine, source, *, explain_only=False):
         src = work / "unrelated name.fem"
         src.write_bytes(source.read_bytes())
         options = []
-        mismatch = "ledger" if engine != "ledger" else "checked"
+        mismatch = {"checked": "solver", "solver": "checked", "ledger": "checked"}.get(engine, "ledger")
         run(work, "explain", src, "--engine", mismatch, success=False, contains="source selects")
 
     out = "fresh package"
     run(work, "explain", src, *options, contains=f"Profile  {engine} ")
     if explain_only:
         return
-    run(work, "build", src, out, *options, contains="Verified  ")
+    report = run(work, "build", src, out, *options, contains="Verified  ")
+    if engine == "solver":
+        if "Iteration limit  64" not in report or "successful call frame" in report:
+            raise AssertionError(report)
+        meter = work / out / "meter.json"
+        original = meter.read_bytes()
+        meter.write_text(json.dumps(dict(json.loads(original), limit=63)))
+        run(work, "verify", src, out, *options, success=False)
+        meter.write_bytes(original)
     run(work, "verify", src, out, *options, contains="Verified  ")
     run(work, "build", src, out, *options, success=False, contains="already exists")
     if engine == "bundle":
@@ -82,6 +91,9 @@ def main():
         run(root, "build", bad, "invalid", success=False, contains="did not parse")
         if (root / "invalid").exists():
             raise AssertionError("published a failed build")
+        if not args.engine or "solver" in args.engine:
+            bad.write_bytes(SAMPLES["solver"].read_bytes().replace(b"64", b"256"))
+            run(root, "explain", bad, success=False, contains="iteration limit from 1 to 255")
         for kind in dict.fromkeys(args.engine or [*SAMPLES, "bundle"]):
             exercise(root, kind, SAMPLES.get(kind), explain_only=args.explain_only)
 

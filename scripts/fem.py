@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = {
     "checked": "checked arithmetic expression",
+    "solver": "checked arithmetic with bounded iteration",
     "inventory": "conserved balances in named slots",
     "ledger": "balances and allowances indexed by account",
     "auto": "general DSL candidate for scalar compilation",
@@ -18,19 +19,20 @@ ENGINES = {
 def discover(source: Path):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
-    run(ROOT, "build", "FormalEVM.DSL.Checked.Source", "FormalEVM.DSL.Inventory.Source",
+    run(ROOT, "build", "FormalEVM.DSL.Checked.Solver", "FormalEVM.DSL.Inventory.Source",
         "FormalEVM.DSL.Ledger.Core")
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
     if "error" in info:
         raise ValueError("The contract did not parse.\n"
                          f"  DSL      {info['error']}\n"
                          f"  Checked  {info['checked']}\n"
+                         f"  Solver  {info['solver']}\n"
                          f"  Inventory  {info['inventory']}\n"
                          "For a deployment manifest, pass --engine bundle.")
     return info
 
 
-def checked_package(source, folder, verify):
+def checked_package(source, folder, verify, *, solver):
     import checked
     checked.build()
     raw = source.read_bytes()
@@ -39,19 +41,23 @@ def checked_package(source, folder, verify):
             raise ValueError("unexpected checked package contents")
         package = {name: (folder / name).read_bytes().decode() for name in checked.FILES}
     else:
-        package = checked.propose(raw, checked.describe(raw))
-    result = checked.check(raw, package)
+        package = checked.propose(raw, checked.describe(raw, solver=solver))
+    result = checked.check(raw, package, solver=solver)
     if not verify:
         folder.mkdir()
         for name, contents in result.items():
             (folder / name).write_text(contents)
     meter = checked.loads(result["meter.json"])
-    print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
+    if solver:
+        print(f"Gas  deployment {meter['deployment']}")
+        print(f"Iteration limit  {meter['limit']}")
+    else:
+        print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
 
 
 def process(engine, source, folder, verify):
-    if engine == "checked":
-        checked_package(source, folder, verify)
+    if engine in ("checked", "solver"):
+        checked_package(source, folder, verify, solver=engine == "solver")
     elif engine == "ledger":
         if verify:
             from verify_ledger import verify as replay
