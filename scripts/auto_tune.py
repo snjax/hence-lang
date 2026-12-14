@@ -7,6 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import auto
+import auto_layouts
 import auto_workload
 import verify_auto as checker
 
@@ -113,17 +114,34 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def select(tmp, raw, parsed, workload, *, pack=False):
+def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
+    if pack and auto_pack:
+        raise ValueError("--auto-pack and --pack are mutually exclusive")
+    generated = workload is None
+    if generated:
+        if not auto_pack:
+            raise ValueError("missing workload")
+        workload = auto_layouts.samples(raw, parsed)
     with sandbox() as (rpc, isolated, node):
         users = rpc.call("eth_accounts")[:10]
         profile = auto_workload.decode(workload, parsed, users, raw)
-        reference, layout = None, None
-        results, skipped, seen = {}, {}, {}
-        for label, options in proposals(parsed["selectors"], profile["calls"]):
+        reference, base = None, None
+        results, skipped, seen, layouts = {}, {}, {}, {}
+        routers = list(proposals(parsed["selectors"], profile["calls"]))
+
+        def search():
+            for label, options in routers:
+                yield "default", label, dict(options, pack=pack)
+            if auto_pack:
+                for scheme, params in auto_layouts.proposals(parsed, base, profile["calls"]):
+                    for label, options in routers:
+                        yield scheme, scheme + "-" + label, dict(options, **params)
+
+        for scheme, label, options in search():
             path = tmp / label
             path.mkdir()
             try:
-                auto.prepare(path, raw, parsed, pack=pack, **options)
+                auto.prepare(path, raw, parsed, **options)
             except ValueError as exc:
                 if label == "default":
                     raise
@@ -132,25 +150,40 @@ def select(tmp, raw, parsed, workload, *, pack=False):
             image = checker.checked_image(path, parsed)
             bare = checker.literal(path, "creation.hex", 49152)
             creation = bare + bytes.fromhex(profile["arguments"][2:])
-            if (creation, image.runtime) in seen:
-                skipped[label] = "identical to "+seen[creation, image.runtime]
+            if base is None:
+                base = image
+            layout = dict(slots=image.slots, packing=[vars(p) for p in image.packing])
+            if (layouts.setdefault(scheme, layout) != layout or image.derived != base.derived or
+                    (scheme == "default" and image.packing != base.packing) or
+                    (scheme != "default" and image.packing != options["pinned"].packing)):
+                raise ValueError(f"{label} differs from the requested layout")
+            key = scheme, creation, image.runtime
+            if key in seen:
+                skipped[label] = "identical to "+seen[key]
                 continue
-            seen[creation, image.runtime] = label
+            seen[key] = label
             with isolated(rpc):
                 observed, price = measure(rpc, users, profile, creation, image)
+            if auto_pack:
+                observed = auto_layouts.observations(observed)
             if reference is None:
-                reference, layout = observed, (image.slots, image.derived, image.packing)
-            if observed != reference or layout != (image.slots, image.derived, image.packing):
-                raise ValueError(f"{label} differs from default outcomes, logs, storage or layout")
+                reference = observed
+            if observed != reference:
+                raise ValueError(f"{label} differs from default outcomes, logs or decoded storage")
             results[label] = dict(price, router=image.mode, runtimeBytes=len(image.runtime),
                                   initBytes=len(creation), creationSHA256=digest(bare),
                                   deployInputSHA256=digest(creation), runtimeSHA256=digest(image.runtime),
                                   planSHA256=digest((path / "plan.json").read_bytes()))
+            if auto_pack:
+                results[label]["layout"] = scheme
     winner = min(results, key=lambda key: (results[key]["total"], results[key]["runtimeBytes"]))
     report = dict(version=1, node=node, gasLimit=GAS, accounts=users,
                   sourceSHA256=digest(raw), workloadSHA256=digest(workload),
                   sequence=list(profile["calls"]), profile=profile, observed=reference,
                   candidates=results, skipped=skipped, winner=winner)
+    if auto_pack:
+        report.update(version=2, layouts=layouts, generated=generated,
+                      maxPackedLayouts=auto_layouts.MAX_PACKED)
     return tmp / winner, report
 
 
@@ -158,6 +191,9 @@ def explain(report):
     winner, rows = report["winner"], report["candidates"]
     best, base = rows[winner], rows["default"]
     print(f"Selected  {winner} ({best['router']}, {best['runtimeBytes']} bytes) from {len(rows)} images")
+    if "layouts" in report:
+        mode = "generated ABI samples" if report["generated"] else "explicit workload"
+        print(f"Layout    {best['layout']} of {len(report['layouts'])} ({mode})")
     width = max(map(len, ["Transaction"] + report["sequence"]))
     print(f"{'Transaction':<{width}}  default   selected     weight  path")
     print(f"{'deploy':<{width}} {base['deploy']:8}   {best['deploy']:8} {report['profile']['deployWeight']:10}")
@@ -170,8 +206,10 @@ def explain(report):
     print(f"Weighted total    {base['total']} -> {best['total']} gas, saving {base['total']-best['total']}", flush=True)
 
 
-def run(source: Path, folder: Path, workload: Path, *, verify, trust=None, candidate=None, pack=False):
-    raw, profile = source.read_bytes(), workload.read_bytes()
+def run(source: Path, folder: Path, workload: Path | None, *, verify, trust=None, candidate=None,
+        pack=False, auto_pack=False):
+    raw = source.read_bytes()
+    profile = workload.read_bytes() if workload is not None else None
     record = folder.with_name(folder.name+".gas.json")
     if verify:
         if record.is_symlink() or not record.is_file():
@@ -183,9 +221,9 @@ def run(source: Path, folder: Path, workload: Path, *, verify, trust=None, candi
         folder.parent.mkdir(parents=True, exist_ok=True)
     parsed = checker.parse(raw) if verify else auto.frontend(raw, candidate)
     with TemporaryDirectory(dir=folder.parent) as work:
-        if verify:
+        if verify and not auto_pack:
             pack = bool(checker.checked_image(folder, parsed).packing)
-        winner, report = select(Path(work), raw, parsed, profile, pack=pack)
+        winner, report = select(Path(work), raw, parsed, profile, pack=pack, auto_pack=auto_pack)
         explain(report)
         data = checker.obj(report)
         if verify:
