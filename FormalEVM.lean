@@ -23,6 +23,7 @@ import FormalEVM.DSL.Examples.EndpointChecks
 import FormalEVM.IR.Formula
 import FormalEVM.Proof.Range
 import FormalEVM.Proof.Guarded
+import FormalEVM.Proof.Average
 import FormalEVM.Stable.SwapLogs
 import FormalEVM.Upgrade.Proxy.Migration
 import FormalEVM.Stable.Certified

@@ -89,6 +89,22 @@ def scaled (u : Plan) (k d : Nat) : Option Plan := do
   return ⟨ops,u.low*k/d,u.high*k/d,false,
     s!"(InRange.scale {u.hint} {k} {d} (by decide +kernel))",none⟩
 
+/-- The remainders also need an overflow-safe carry comparison.
+    For division by two, a single shift handles both high halves. -/
+def sumDiv (u v : Plan) (d : Nat) : Option Plan := do
+  guard (d < modulus)
+  if u.high + v.high < modulus || u.checked || v.checked || d < 2 then
+    let denom : Plan := ⟨[.push d],d,d,false,s!"(InRange.lit i {d} (by decide +kernel))",none⟩
+    return ← combine .ratio (← combine .plus u v) denom
+  let inputs := pair u.ops v.ops
+  if d == 2 then
+    return ⟨inputs ++ [.dup 2,.dup 2,.and,.swap 2,.xor,.push 1,.shr,.add],
+      (u.low+v.low)/2,(u.high+v.high)/2,false,s!"(InRange.average {u.hint} {v.hint})",none⟩
+  let ops := inputs ++ [.push d,.dup 2,.mod,.push d,.dup 4,.mod,
+    .push (d-1),.sub,.lt,.push d,.dup 1,.swap 3,.div,.add,.swap 2,.div,.add]
+  return ⟨ops,(u.low+v.low)/d,(u.high+v.high)/d,false,
+    s!"(InRange.sumDiv {u.hint} {v.hint} {d} (by decide +kernel))",none⟩
+
 def plan : DSL.Expr → Option Plan
   | .arg 0 => some (input 0)
   | .arg 1 => some (input 1)
@@ -99,6 +115,7 @@ def plan : DSL.Expr → Option Plan
   | .sub a b => do combine .minus (← plan a) (← plan b)
   | .mul a b => do combine .times (← plan a) (← plan b)
   | .div (.mul a (.lit k)) (.lit d) => do scaled (← plan a) k d
+  | .div (.add a b) (.lit d) => do sumDiv (← plan a) (← plan b) d
   | .div a b => do combine .ratio (← plan a) (← plan b)
   | _ => none
 

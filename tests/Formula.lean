@@ -21,9 +21,8 @@ contract NeedsStorage {
   external pure quote(x: Nat, y: Nat) = x + y
 }
 
-/-- Reverting at x+y or x*y overflows would reject a representable answer.
-    Decline those layouts until a wide or reduced operation is available. -/
-example : (IR.Formula.propose SumOverThree).isNone := by decide +kernel
+example : (IR.Formula.propose SumOverThree).isSome := by decide +kernel
+/-- Reverting at x*y overflows would reject a representable answer. -/
 example : (IR.Formula.propose OversizeProduct).isNone := by decide +kernel
 example : (IR.Formula.propose ViewOnly).isNone := by decide +kernel
 example : (IR.Formula.propose NeedsStorage).isNone := by decide +kernel

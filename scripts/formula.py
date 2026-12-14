@@ -104,7 +104,7 @@ def main():
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.Syntax", "FormalEVM.DSL.Json"], check=True, cwd=ROOT)
+                    "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json"], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
         package = checked(args.source.read_text(), Path(tmp))
         if not args.check:

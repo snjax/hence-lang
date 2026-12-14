@@ -15,6 +15,7 @@ OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Guarded.add", "Proof.Guarded.sub", "Proof.Guarded.mul", "Proof.Guarded.div",
+    "Proof.InRange.average", "Proof.InRange.sumDiv",
     "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
     "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
     "Token.checkedHistory", "Token.mismatch_collision",
