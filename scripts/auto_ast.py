@@ -117,6 +117,11 @@ class Image:
     derived: dict = field(default_factory=dict)
 
     @property
+    def terminal(self):
+        # The last comparison falls through. All jump targets follow it.
+        return self.entries.index(min(self.entries))
+
+    @property
     def mask(self):
         return self.mode == "fused" and self.runtime[:1] == b"\x5f"
 
@@ -124,7 +129,7 @@ class Image:
     def reject(self):
         if self.mask or self.mode == "local":
             # Terminal PUSH1 destination JUMPI immediately precedes the handler.
-            pc = self.entries[-1]
+            pc = self.entries[self.terminal]
             if not 3 <= pc < len(self.runtime):
                 raise ValueError("invalid fused terminal offset")
             return self.runtime[pc-2]

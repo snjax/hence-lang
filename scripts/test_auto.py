@@ -17,10 +17,10 @@ def sample(name):
 
 
 def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could not prove",
-          smt=None, creation_fault=None):
+          smt=None, creation_fault=None, router=None):
     data = parse(raw)
     folder.mkdir()
-    auto.prepare(folder, raw, data, smt=smt)
+    auto.prepare(folder, raw, data, smt=smt, router=router)
     image = checked_image(folder, data)
     init = literal(folder, "creation.hex", 49152)
     if fault:

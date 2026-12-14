@@ -5,7 +5,8 @@ All offsets are indexed by source position, even after reordering.
 """
 
 
-def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False, local=False):
+def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
+         local=False, relocations=None):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -56,11 +57,22 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         raise ValueError("compact handler depends on immediate width")
     rt.extend(denied)
     rt.extend(bytes.fromhex("5b5f5ffd"))
+    seen = {}
     for k in order[:-1]:
-        if len(rt) > 255:
-            raise ValueError("compact entry offset exceeds one byte")
+        offset = len(rt)
         rt.append(0x5b)
         handler(k)
+        if relocations is not None:
+            # Include the whole arity gate and the still unresolved
+            # jumps. Equal placeholders need not denote equal errors.
+            key = (bytes(rt[offset:]), relocations(k))
+            if key in seen:
+                del rt[offset:]
+                entries[k], starts[k] = seen[key]
+                continue
+            seen[key] = entries[k], starts[k]
+        if offset > 255:
+            raise ValueError("compact entry offset exceeds one byte")
 
     if local:
         head = bytearray.fromhex("5f3560e01c")

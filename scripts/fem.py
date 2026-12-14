@@ -86,7 +86,10 @@ def checked_package(source, folder, verify, *, engine, layout=None):
         print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
 
 
-def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None, at=None, peer=None):
+def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
+            at=None, peer=None, router=None):
+    if router is not None and engine != "auto":
+        raise ValueError("--router requires a scalar contract (auto)")
     if (at is not None or peer is not None) and engine != "static":
         raise ValueError("--at and --peer require a forwarded view (static)")
     if layout is not None and engine != "update":
@@ -124,7 +127,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
             replay(source, folder)
         else:
             from auto import build, previous
-            build(source, folder, smt=smt, pinned=previous(layout_from))
+            build(source, folder, smt=smt, pinned=previous(layout_from), router=router)
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -188,7 +191,7 @@ def perform(args, source):
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
-                    layout=layout, at=args.at, peer=args.peer)
+                    layout=layout, at=args.at, peer=args.peer, router=args.router)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -214,6 +217,8 @@ def main():
             cmd.add_argument("--peer", type=Path, help="approved checked source for via ... certified")
         if name == "build":
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
+            cmd.add_argument("--router", choices=("local", "fused", "compact", "linear"),
+                             help="choose a small-contract dispatcher in auto")
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,

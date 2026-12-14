@@ -65,14 +65,20 @@ def selected : KeyId → Method
         router = "Linear" if image.mode == "linear" else "Auto.Compact"
         yield f"def dispatch : {router} KeyId spec code where"
         if image.mode in ("fused", "local"):
-            yield f"  consume := fun k => decide (k = .k{len(ms)-1})"
+            yield f"  consume := fun k => decide (k = .k{image.terminal})"
         if image.mode in ("compact", "fused", "local"):
             if image.mode == "local":
                 yield "  pay := true"
             elif image.mask:
                 yield "  mask := true"
-            last = len(ms)-1
-            order = sorted(range(last), key=image.entries.__getitem__) + [last]
+            # Aliased arms may share a landing pad. Read the PUSH4 tags
+            # from the dispatch chain itself. Lean verifies both the
+            # permutation and every byte, including each destination.
+            base = 5 if image.mode == "local" else 8 if image.mask else 9
+            by_tag = {t: j for j, t in enumerate(data["selectors"])}
+            tags = (int.from_bytes(image.runtime[i+2:i+6], "big")
+                    for i in range(base, base + 10*(len(ms)-1), 10))
+            order = [by_tag.get(t, 0) for t in tags] + [image.terminal]
             if order == list(range(len(ms))):
                 yield """  order := rows
   same := by intro k; rfl"""
@@ -222,7 +228,7 @@ def execution(j, m, image, proofs, contract, error_tags):
     stack = []
     inputs = seq(load(a) for a in range(len(m["inputs"])))
     handler = "Handler"
-    if image.mode == "compact" or (image.mode in ("fused", "local") and j != len(image.entries)-1):
+    if image.mode == "compact" or (image.mode in ("fused", "local") and j != image.terminal):
         handler = "Auto.Compact.Handler"
         stack.append("(Region.sig i)")
     tests = checks(m)
@@ -639,7 +645,7 @@ theorem runtime : Runtime spec layout code := by
         yield f"    · exact arm{j}"
     yield "  · intro k\n    cases k"
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
-        keep = image.mode == "compact" or (image.mode in ("fused", "local") and j != len(image.entries)-1)
+        keep = image.mode == "compact" or (image.mode in ("fused", "local") and j != image.terminal)
         opts = f"(keep := {str(keep).lower()})"
         if checks(m):
             yield f"    · exact screen{j}.dirty {opts}"
