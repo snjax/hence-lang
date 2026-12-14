@@ -61,6 +61,10 @@ def export(source, target, revision, evidence):
         for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json", "meter.json"):
             shutil.copyfile(folder / filename, dest / filename)
         info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": path.relative_to(source).as_posix()}
+        if path.parent.name == "cells":
+            proof = "Consequences.lean"
+            shutil.copyfile(folder / proof, dest / proof)
+            info["properties"] = f"{path.stem}/{proof}"
         for label in ("creation", "runtime", "inline"):
             raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
             if not raw:
@@ -148,6 +152,9 @@ def main():
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=unpacked / name, check=True)
         subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
                        cwd=unpacked / name, check=True)
+        if (unpacked / name / "bench/report_cell.py").is_file():
+            subprocess.run([sys.executable, "bench/report_cell.py", "--offline", "--artifacts", "artifacts"],
+                           cwd=unpacked / name, check=True)
         dist = WORK / "releases"
         dist.mkdir(exist_ok=True)
         result = dist / archive.name

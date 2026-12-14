@@ -145,9 +145,8 @@ theorem Package.spectrum {budget : Nat} (cert : Package prices c init rt intrins
     obtain ⟨ys,len,h,value⟩ := attainable shape divisor wire limit
     have creation : EVM.Deployment.run init sender account 0 budget [] =
         .created rt (EVM.Deployment.initial account []) paid := by
-      obtain ⟨base,total⟩ := Nat.max_le.mp deploy
-      simp [cert.deployment.receipt,EVM.Deployment.install,EVM.Deployment.accessFee,
-        Nat.not_lt_of_ge base,Nat.not_lt_of_ge total]
+      apply cert.deployment.created.mpr
+      exact ⟨rfl,deploy,rfl,rfl,rfl⟩
     rcases run : series rt (EVM.Deployment.initial account [])
         (ys.map (encoded u account sender gas)) with ⟨rs,final⟩
     have initial : Represents slot (EVM.Deployment.initial account []) DSL.empty :=
