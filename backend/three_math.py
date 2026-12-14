@@ -3,20 +3,12 @@ import argparse
 import re
 
 if __package__:
+    from .checked import GUARDS, checked
     from .generate import Image
 else:
+    from checked import GUARDS, checked
     from generate import Image
 
-
-# Every arithmetic operation leaves [fault, value]. Arithmetic aborts take
-# the shared jump. Neither loop touches memory, storage or the environment.
-GUARDS = {
-    "PICK": "ISZERO SWAP1 DUP3 XOR MUL XOR",
-    "ADD!": "DUP2 ADD SWAP1 DUP2 LT",
-    "SUB!": "DUP1 SWAP2 SWAP1 SUB DUP1 SWAP2 LT",
-    "MUL!": "DUP2 DUP2 MUL SWAP2 DUP2 DUP4 DIV EQ SWAP1 ISZERO OR ISZERO",
-    "DIV!": "DUP2 SWAP1 DIV SWAP1 ISZERO",
-}
 
 SUM = "DUP2 DUP2 ADD! DUP4 SWAP1 ADD!"
 D_INIT = """
@@ -49,11 +41,6 @@ ADVANCE = """
 """
 CLEAN4 = "SWAP4 POP POP POP POP SWAP1 JUMP"
 CLEAN6 = "SWAP6 POP POP POP POP POP POP SWAP1 JUMP"
-
-
-def checked(ops, reject):
-    return " ".join(f"{GUARDS[op]} @{reject} JUMPI" if op.endswith("!") else GUARDS.get(op, op)
-                    for op in ops.split())
 
 
 def emit_d(image, *, reject="reject", label="getD"):

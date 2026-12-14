@@ -1,0 +1,241 @@
+"""Untrusted schedule search for the strict arithmetic profile.
+
+Only proposed schedules and bytes are sent to IR.Checked.check. Importing
+this module needs no project files, EVM installation or specific assembler.
+"""
+from dataclasses import dataclass
+from functools import lru_cache
+from heapq import heappush, heappop
+
+
+GUARDS = {
+    "PICK": "ISZERO SWAP1 DUP3 XOR MUL XOR",
+    "ADD!": "DUP2 ADD SWAP1 DUP2 LT",
+    "SUB!": "DUP1 SWAP2 SWAP1 SUB DUP1 SWAP2 LT",
+    "MUL!": "DUP2 DUP2 MUL SWAP2 DUP2 DUP4 DIV EQ SWAP1 ISZERO OR ISZERO",
+    "DIV!": "DUP2 SWAP1 DIV SWAP1 ISZERO",
+}
+
+def checked(ops, reject):
+    return " ".join(f"{GUARDS[op]} @{reject} JUMPI" if op.endswith("!") else GUARDS.get(op, op)
+                    for op in ops.split())
+
+
+def _width(n):
+    return (n.bit_length() + 7) // 8
+
+
+def _step(op, rev=False):
+    return ("calc", op, rev)
+
+
+def _cost(step):
+    kind, *args = step
+    if kind == "const":
+        return (3 if args[0] else 2, 1 + _width(args[0]))
+    if kind == "calc":
+        # Score the successful path with a nonzero, one-byte rejection label.
+        name = args[0]
+        gas = dict(add=15, sub=21, mul=40, div=17)[name]
+        return gas + 13, len(GUARDS[name.upper()+"!"].split()) + 3
+    return dict(pop=2, quotient=5, swap=3, dup=3)[kind], 1
+
+
+def _op(step):
+    match step:
+        case ("const", n): return str(n)
+        case ("calc", op, _): return op.upper() + "!"
+        case ("quotient",): return "DIV"
+        case ("pop",): return "POP"
+        case (kind, k): return kind.upper() + str(k)
+        case _: raise ValueError(step)
+
+
+def _hint(step):
+    match step:
+        case ("const", n): return f".const {_width(n)} {n}"
+        case ("calc", op, rev): return f".calc .{op} {str(rev).lower()}"
+        case _: return "." + " ".join(map(str, step))
+
+
+@dataclass(frozen=True)
+class Block:
+    arity: int
+    steps: tuple
+
+    def plan_lean(self):
+        return "[" + ",".join(map(_hint, self.steps)) + "]"
+
+    def emit(self, image, *, label="checked", reject="reject"):
+        """Entry [arg0, ..., argN, returnPc, ...] returns [result, ...]."""
+        ops = checked(" ".join(map(_op, self.steps)), reject)
+        image.emit(f"{label}: DEST {ops} SWAP1 JUMP")
+
+    def score(self):
+        """(gas, bytes) for success and 0 < reject < 256, including entry and jump."""
+        costs = list(map(_cost, self.steps))
+        return 12 + sum(g for g, _ in costs), 3 + sum(n for _, n in costs)
+
+
+class Graph:
+    """Intern strict subexpressions once. Nodes follow their dependencies."""
+    def __init__(self, arity, expr):
+        self.args = tuple(range(arity))
+        self.nodes = [("arg", i) for i in self.args]
+        index = {op: i for i, op in enumerate(self.nodes)}
+
+        def intern(term):
+            match term:
+                case ("arg", int(n)) if type(n) is int and 0 <= n < arity:
+                    return n
+                case ("lit", int(n)) if type(n) is int and 0 <= n < 1 << 256:
+                    key = ("lit", n)
+                case (op, x, y) if op in ("add", "sub", "mul", "div"):
+                    key = (op, intern(x), intern(y))
+                case _:
+                    raise ValueError(f"invalid checked expression {term!r}")
+            if key not in index:
+                index[key] = len(self.nodes)
+                self.nodes.append(key)
+            return index[key]
+
+        self.root = intern(expr)
+        self.rules = {}
+        self.literals = []
+        self.steps = {}
+        for i, (op, *args) in enumerate(self.nodes):
+            if op == "arg":
+                continue
+            if op == "lit":
+                self.steps[i] = ("const", args[0])
+                self.literals.append(i)
+                continue
+            x, y = args
+            divisor = self.nodes[y]
+            const = op == "div" and divisor[0] == "lit" and divisor[1] != 0
+            self.steps[i] = ("quotient",) if const else _step(op)
+            self.rules.setdefault((x, y), []).append((i, self.steps[i]))
+            if x != y and op in ("add", "mul"):
+                self.rules.setdefault((y, x), []).append((i, _step(op, True)))
+
+    def tree(self, optimize):
+        # Keep every input live until the result has been computed. A simple
+        # reference for small expressions, also a fallback when search times out.
+        stack, seq = list(self.args), []
+
+        def visit(i):
+            node = self.nodes[i]
+            if (node[0] == "arg" or optimize) and i in stack[:16]:
+                seq.append(("dup", stack.index(i) + 1))
+            elif node[0] == "arg":
+                raise OverflowError
+            elif node[0] == "lit":
+                seq.append(self.steps[i])
+            else:
+                op, x, y = node
+                visit(y)
+                visit(x)
+                del stack[:2]
+                seq.append(self.steps[i] if optimize else _step(op))
+            stack.insert(0, i)
+            if len(stack) > 18:
+                raise OverflowError
+
+        visit(self.root)
+        seq.append(("swap", len(self.args)))
+        seq.extend([("pop",)] * len(self.args))
+        return tuple(seq)
+
+    def search(self, budget):
+        """Bounded A* with a gas lower bound over the remaining subexpressions."""
+        prices = {i: _cost(op)[0] for i, op in self.steps.items()}
+        cap = min(18, max(6, len(self.args) + 3))
+
+        @lru_cache(maxsize=20000)
+        def pending(present):
+            todo, fee, delta = {self.root}, 0, 0
+            for i in range(len(self.nodes) - 1, -1, -1):
+                if i not in todo or i in present:
+                    continue
+                if i not in self.steps:
+                    return None  # impossible to recover a discarded input
+                fee += prices[i]
+                if self.nodes[i][0] == "lit":
+                    delta += 1
+                else:
+                    todo.update(self.nodes[i][1:])
+                    delta -= 1
+            return fee, delta, todo
+
+        def successors(stack, needed):
+            if stack:
+                yield ("pop",), stack[1:]
+                if stack[0] in needed:
+                    for k, node in enumerate(stack[1:17], 1):
+                        if node != stack[0]:
+                            yield ("swap", k), (node,) + stack[1:k] + stack[:1] + stack[k+1:]
+                for i, step in self.rules.get(stack[:2], ()):
+                    if i in needed:
+                        yield step, (i,) + stack[2:]
+            if len(stack) < cap:
+                for i in self.literals:
+                    if i in needed and i not in stack[:16]:
+                        yield self.steps[i], (i,) + stack
+                for k, i in enumerate(stack[:16], 1):
+                    if i in needed and i not in stack[:k-1]:
+                        yield ("dup", k), (i,) + stack
+
+        heap = [(0, 0, 0, self.args)]
+        previous = {}
+        best = {self.args: (0, 0)}
+        while heap and budget:
+            _, gas, length, stack = heappop(heap)
+            if best[stack] != (gas, length):
+                continue
+            if stack == (self.root,):
+                ops = []
+                while stack != self.args:
+                    stack, op = previous[stack]
+                    ops.append(op)
+                return tuple(reversed(ops))
+            budget -= 1
+            for step, target in successors(stack, pending(frozenset(stack))[2]):
+                g, size = _cost(step)
+                cost = gas + g, length + size
+                if target in best and best[target] <= cost:
+                    continue
+                rem = pending(frozenset(target))
+                if rem is None:
+                    continue
+                fee, delta, _ = rem
+                # Any other surplus word must be eliminated at least as cheaply as POP.
+                estimate = cost[0] + fee + 2 * max(0, len(target) + delta - 1)
+                best[target] = cost
+                previous[target] = (stack, step)
+                heappush(heap, (estimate, *cost, target))
+        return None
+
+
+def compile_ast(arity, expr, *, optimize=True, budget=12000):
+    """Compile tuples or JSON arrays ('arg',i), ('lit',n), ('add'|'sub'|'mul'|'div',a,b).
+
+    Search is deterministic but incomplete. Cost minimization is a heuristic,
+    never a precondition of the Lean theorem.
+    """
+    if type(arity) is not int or not 1 <= arity <= 16:
+        raise ValueError("checked arity must be between one and sixteen")
+    if type(budget) is not int or budget < 0:
+        raise ValueError("expected nonnegative search budget")
+    graph = Graph(arity, expr)
+    candidates = []
+    try:
+        candidates.append(Block(arity, graph.tree(optimize)))
+    except OverflowError:
+        pass
+    if optimize:
+        plan = graph.search(budget)
+        if plan is not None:
+            candidates.append(Block(arity, plan))
+    if not candidates:
+        raise ValueError("no schedule found within stack and search bounds")
+    return min(candidates, key=Block.score)
