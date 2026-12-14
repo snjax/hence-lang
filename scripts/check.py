@@ -38,6 +38,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
+    "ThreePool.tradeNames", "ThreePool.swapped",
     "ThreePool.tradeChecked", "ThreePool.tradeFormula", "ThreePool.tradePaths", "ThreePool.tradeOfMachine",
     "ThreePool.singleWritePaths", "ThreePool.singleWriteOfMachine", "ThreePool.singleWriteRejected",
     "IR.Auto.FrameProof.Remote.Sequence.ofPair", "IR.Auto.FrameProof.Remote.paired",

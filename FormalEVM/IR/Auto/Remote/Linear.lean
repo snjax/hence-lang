@@ -110,12 +110,20 @@ theorem mulComm (x y : Nat) : DSL.Checked.mul x y = DSL.Checked.mul y x := by
   unfold DSL.Checked.mul
   rw [Nat.mul_comm]
 
+-- Unfold the ABI and the program before distributing bind over calls.
+-- Keeping the two rewrites separate bounds kernel conversion on large scales.
+theorem scalePow (x m n : Nat) :
+    DSL.Checked.mul x (m^n) = DSL.Checked.mul (m^n) x := mulComm _ _
+
 macro "linearize_remote" p:ident "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 120000}) [admitted,
     fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
-    applyArgs, List.range_succ, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind, -Nat.reducePow,
+    applyArgs, List.range_succ, DSL.Fixed.require, Bind.bind, Pure.pure, -Nat.reducePow,
     Endpoint.admit, Header.accepts, DSL.Fixed.accepts, Atom.accepts, index, signed,
-    replaceWord, guardTrue, nonzeroDivision, liftOptionBind, flowAssoc,
-    $[$rules:ident],*] at $p:ident))
+    replaceWord, guardTrue, nonzeroDivision, $[$rules:ident],*] at $p:ident))
+
+macro "sequence_binds" p:ident : tactic => `(tactic|
+  (simp (config := {implicitDefEqProofs := false})
+    [liftOptionBind, flowAssoc, DSL.Fixed.Flow.bind, -Nat.reducePow] at $p:ident))
 
 end FormalEVM.IR.Auto.FrameProof.Remote
