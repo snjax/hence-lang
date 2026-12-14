@@ -1,5 +1,8 @@
 # Linking verified two-token pools
 
+For a single source file with optional CREATE and deployment limits, see
+[deploying a pool from one file](projects/Guide.md).
+
 Use the pool specification in [Liquidity.lean](../../FormalEVM/DSL/Contracts/Liquidity.lean)
 and bind its three named endpoints in [Linked.fem](Linked.fem). The fixed-supply
 Token implementation is shared. The two deployments have distinct ledgers
