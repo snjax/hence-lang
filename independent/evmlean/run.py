@@ -23,6 +23,8 @@ LOCAL = ["FormalEVM/EVM/" + name for name in ("Bytes", "Machine", "Replay", "Pat
 LOCAL.append("FormalEVM/Stable/Code")
 BRIDGE = ["Word", "Frame", "Step", "Block", "Stable", "Encoding", "Pure", "Inputs",
           "Branches", "Output", "Copy", "Table", "Transport"]
+CALL = ["Static", "StaticStep", "StaticMemory", "StaticWorld", "ClientSpan", "ClientGate",
+        "ClientMemory", "ClientPrefix", "ClientSuffix", "Client"]
 TOKEN = ["Slots", "Effects", "StorageStep", "Stateful", "Control", "Memories", "MemoryStep",
          "Terminal", "Logs", "HashStep", "Lanes", "Columns", "Rotation", "Round", "Permute",
          "Absorb", "Digest", "Hash", "Scan"]
@@ -108,7 +110,17 @@ def link(name, spec):
         if not m:
             raise SystemExit(f"missing constructor invoice for {name}")
         kind, args, proof = "Multiple", " " + m.group(1), f" {cert}.creation"
-    return kind, f"""import {kind}
+    imports, composition = "", ""
+    if kind == "Multiple":
+        imports = "import Client\n"
+        composition = f"""
+theorem staticcall : Static.Coupled {cert}.certified :=
+  Static.coupled {cert}.certified linked.call
+
+theorem client : Client.Certified {cert}.certified :=
+  Client.certified {cert}.certified linked.call
+"""
+    return kind, f"""{imports}import {kind}
 import DSL{name}
 import Bytes{name}
 namespace FormalEVM.Bridge.Pure.{name}
@@ -117,7 +129,7 @@ theorem linked : {kind} {cert}.certified{args} :=
   {kind.lower()} {cert}.certified{proof} Constructor.runtime runtime
 
 theorem classified : {kind}Classified {cert}.certified := linked.classified
-
+{composition}
 end FormalEVM.Bridge.Pure.{name}
 """
 
@@ -183,6 +195,12 @@ def verify(path, paths, dirs, packages, token=False):
             if kind not in generated:
                 build(kind, (HERE / (kind + ".lean")).read_text())
                 generated.append(kind)
+            if kind == "Multiple":
+                for bridge in CALL:
+                    if bridge not in generated:
+                        build(bridge, (HERE / (bridge + ".lean")).read_text())
+                        generated.append(bridge)
+                roots.update({f"Pure.{name}.staticcall", f"Pure.{name}.client"})
             build("DSL" + name, spec)
             build("Linked" + name, linked)
             generated.extend(["DSL" + name, "Linked" + name])
