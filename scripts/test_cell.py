@@ -38,7 +38,19 @@ def controls(source, package):
         # consistent so the mismatch is observable independently of linking.
         init = bytes.fromhex(package["creation.hex"])
         assert init.endswith(rt)
-        for what, pos in (("read key", 57), ("write key", rt.rindex(b"\x55") - 1)):
+        load = 57
+        layout = json.loads(package["meter.json"])["layout"]
+        if layout in ("account-early", "account-fused"):
+            fused = layout == "account-fused"
+            meter = json.loads(package["meter.json"])
+            meter["layout"] = "account-early" if fused else "account-fused"
+            yield "gate price", source, {**package, "meter.json": json.dumps(meter)}
+            load, guard = (60, 54) if fused else (64, 57)
+            assert rt[guard:guard + 4] == bytes.fromhex("81151760" if fused else "80603f57")
+            changed = rt[:guard] + b"\x15" + rt[guard + 1:]
+            yield "input domain", source, {**package, "runtime.hex": changed.hex(),
+                                          "creation.hex": (init[:-len(rt)] + changed).hex()}
+        for what, pos in (("read key", load), ("write key", rt.rindex(b"\x55") - 1)):
             assert rt[pos] == 0x33
             changed = rt[:pos] + b"\x5f" + rt[pos + 1:]
             yield what, source, {**package, "runtime.hex": changed.hex(),

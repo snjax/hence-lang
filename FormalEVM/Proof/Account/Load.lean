@@ -13,26 +13,28 @@ private theorem positive (s : Storage.State) (k : Nat) : 0 < load s k := by
   split <;> decide
 
 theorem loadUpdate (r w : Nat) (b : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain (image r w b) i e ⟨57,[x i],[]⟩ s (2 + load s e.caller)
+    Storage.Plain (front r w ++ b) i e ⟨57,[x i],[]⟩ s (2 + load s e.caller)
       ⟨59,[s.current e.caller,x i],[]⟩ (s.touch e.caller) := by
   refine Storage.first (g := 2) (b := ⟨58,[e.caller,x i],[]⟩) (t := s) rfl (by simp) ?_
   rw [Nat.add_sub_cancel_left]
   exact Storage.one rfl ⟨positive s _,by simp⟩
 
+variable {fused : Bool}
+
 theorem loadView (r w : Nat) (b : Bytes) (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain (image r w b) i e ⟨43,[x i],[]⟩ s (load s (x i))
+    Storage.Plain (image r w b fused) i e ⟨43,[x i],[]⟩ s (load s (x i))
       ⟨44,[s.current (x i)],[]⟩ (s.touch (x i)) :=
   Storage.one rfl ⟨positive s _,by simp⟩
 
 theorem send (r w : Nat) (b : Bytes) (i : Input) (n : Nat) :
-    Path (image r w b) i ⟨44,[n],[]⟩ 12 ⟨48,[0,32],write 32 n⟩ ∧
-    step (image r w b) i ⟨48,[0,32],write 32 n⟩ = .halt 0 false (write 32 n) := by
+    Path (image r w b fused) i ⟨44,[n],[]⟩ 12 ⟨48,[0,32],write 32 n⟩ ∧
+    step (image r w b fused) i ⟨48,[0,32],write 32 n⟩ = .halt 0 false (write 32 n) := by
   refine ⟨?_,?_⟩
   · refine Path.first (g := 2) (b := ⟨45,[0,n],[]⟩) rfl (by simp) ?_
     refine Path.first (g := 6) (b := ⟨46,[],write 32 n⟩) ?_ (by simp) ?_
     · rw [step]
       dsimp only
-      rw [show (image r w b)[45]? = some 0x52 by rfl]
+      rw [show (image r w b fused)[45]? = some 0x52 by rfl]
       change Action.next 6 ⟨46,[],put [] 0 (write 32 n)⟩ = _
       have nonempty : write 32 n ≠ [] := by intro h; have len := congrArg List.length h; simp at len
       simp [put,slice,nonempty]
@@ -48,8 +50,8 @@ theorem send (r w : Nat) (b : Bytes) (i : Input) (n : Nat) :
 
 theorem rejected (r w : Nat) (b : Bytes) (i : Input) (stack : List Nat)
     (small : stack.length ≤ 3) :
-    Path (image r w b) i ⟨49,stack,[]⟩ 5 ⟨52,0::0::stack,[]⟩ ∧
-    step (image r w b) i ⟨52,0::0::stack,[]⟩ = .halt 0 true [] := by
+    Path (image r w b fused) i ⟨49,stack,[]⟩ 5 ⟨52,0::0::stack,[]⟩ ∧
+    step (image r w b fused) i ⟨52,0::0::stack,[]⟩ = .halt 0 true [] := by
   refine ⟨?_,rfl⟩
   refine Path.first (g := 1) (b := ⟨50,stack,[]⟩) rfl (by simp; omega) ?_
   refine Path.first (g := 2) (b := ⟨51,0::stack,[]⟩) rfl (by simp; omega) ?_
@@ -60,16 +62,16 @@ variable {r w cost : Nat} {b : Bytes} {i : Input}
   {s t : Storage.State} {e : Storage.Env}
 
 theorem abort {stack : List Nat}
-    (p : Storage.Plain (image r w b) i e {} s cost ⟨49,stack,[]⟩ t)
+    (p : Storage.Plain (image r w b fused) i e {} s cost ⟨49,stack,[]⟩ t)
     (small : stack.length ≤ 3) (gas : Nat) :
-    Storage.run (image r w b) i e gas s = refused s (cost+5) gas := by
-  obtain ⟨path,h⟩ := rejected r w b i stack small
+    Storage.run (image r w b fused) i e gas s = refused s (cost+5) gas := by
+  obtain ⟨path,h⟩ := rejected (fused := fused) r w b i stack small
   exact Storage.stop (Storage.join p (Storage.Path.ofPure path)) (Storage.step_halt h) gas
 
-theorem readResult (p : Path (image r w b) i {} 94 ⟨43,[x i],[]⟩)
+theorem readResult (p : Path (image r w b fused) i {} 94 ⟨43,[x i],[]⟩)
     (s : Storage.State) (e : Storage.Env) (gas : Nat) :
-    Storage.run (image r w b) i e gas s = viewed 106 (x i) s gas := by
-  obtain ⟨post,h⟩ := send r w b i (s.current (x i))
+    Storage.run (image r w b fused) i e gas s = viewed 106 (x i) s gas := by
+  obtain ⟨post,h⟩ := send (fused := fused) r w b i (s.current (x i))
   have body := Storage.join (Storage.Path.ofPure p) (loadView r w b i e s)
   have last := Storage.stop (Storage.join body (Storage.Path.ofPure post)) (Storage.step_halt h) gas
   rw [show 94 + load s (x i) + 12 = 106 + load s (x i) by omega] at last
