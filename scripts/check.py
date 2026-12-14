@@ -23,6 +23,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
     "IR.Auto.Genesis.run", "IR.Auto.Genesis.fresh", "IR.Checked.Update.Certified.refines",
     "Proof.StaticForward.exactRun", "Proof.StaticForward.unsupported",
+    "Proof.StaticForward.certify", "Proof.StaticForward.Standalone.assumed", "Proof.StaticForward.link",
+    "Proof.StaticForward.Refines.isolated", "IR.Checked.Update.Applied.abi",
     "IR.Auto.Screen.clean", "IR.Auto.WP.Trace.sound", "IR.Auto.Surface.link", "ThreePool.publicReads",
     "IR.Checked.Update.sound", "IR.Checked.Update.cut", "IR.Checked.Update.certify",
     "IR.Checked.Pipeline.execute", "IR.Checked.Pipeline.certify",
