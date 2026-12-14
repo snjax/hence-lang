@@ -22,9 +22,9 @@ theorem revertOne {m : Bytes} (installed : image p = code)
   exact ⟨.reverted [],q.env.gas,q.observations,.inr rfl,fun entry =>
     path entry _ (halt stop entry)⟩
 
-theorem first (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
+theorem firstExact (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
     (amount : arg (Pure.input p.env) 36 = n) :
-    V1.Abort p ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 88 p.journal)) := by
+    (V1.Abort p ∧ (p.env.gas < 88 ∨ n = 0)) ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 88 p.journal)) := by
   let q := next p 11 ⟨165,[],[]⟩ p.journal
   let r := next q 26 ⟨if n = 0 then 72 else 174,[n],[]⟩ q.journal
   have jump : Straight p 11 q := Straight.unchanged (by
@@ -36,11 +36,12 @@ theorem first (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
     unfold arg at amount
     rw [amount] at h
     exact h)
-  rcases V1.aborted (jump.trans positive) with stop|path
-  · exact .inl stop
+  by_cases low : p.env.gas < 11 + 26
+  · exact .inl ⟨.exception ((jump.trans positive).low low),.inl (by omega)⟩
+  have path := (jump.trans positive).path (Nat.le_of_not_gt low)
   by_cases nz : n = 0
-  · exact .inl ((revertOne (p := r) (x := n) (m := []) installed (by
-      simp [r,next,nz])).prev path)
+  · exact .inl ⟨((revertOne (p := r) (x := n) (m := []) installed (by
+      simp [r,next,nz])).prev path),.inr nz⟩
   let t := next r 49 (cash n).gasFrame p.journal
   have packet : Straight r 49 t := Straight.unchanged (by
     rw [show image r = code from installed,
@@ -53,19 +54,24 @@ theorem first (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
   have all : Straight p 88 ((cash n).atCall (move p 88 p.journal)) := by
     simpa only [q,r,t,next,Outbound.atCall,move,Nat.sub_sub] using
       (((jump.trans positive).trans packet).trans gas)
-  rcases V1.aborted all with stop|path
-  · exact .inl stop
-  exact .inr ⟨nz,path⟩
+  by_cases low : p.env.gas < 88
+  · exact .inl ⟨.exception (all.low low),.inl low⟩
+  exact .inr ⟨nz,all.path (Nat.le_of_not_gt low)⟩
+
+theorem first (installed : image p = code) (cpu : p.cpu = ⟨59,[],[]⟩)
+    (amount : arg (Pure.input p.env) 36 = n) :
+    V1.Abort p ∨ n ≠ 0 ∧ Path p ((cash n).atCall (move p 88 p.journal)) := by
+  exact (firstExact installed cpu amount).imp_left And.left
 
 theorem dueFits (limit : b ≤ supply) (ok : n ≤ b) : b + fee n < EVM.modulus := by
   unfold fee EVM.modulus
   unfold supply at limit
   omega
 
-theorem offer (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).output b⟩)
+theorem offerExact (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).output b⟩)
     (addr : arg (Pure.input p.env) 4 = a.val) (amount : arg (Pure.input p.env) 36 = n)
     (limit : b ≤ supply) :
-    V1.Abort p ∨ n ≤ b ∧
+    (V1.Abort p ∧ (p.env.gas < 126 ∨ n > b)) ∨ n ≤ b ∧
       Path p ((send a n (b+fee n)).atCall (move p 126 p.journal)) := by
   let q := next p 27 ⟨if n > b then 72 else 219,[],(cash n).output b⟩ p.journal
   have word : b < EVM.modulus := Nat.lt_of_le_of_lt limit (by decide)
@@ -76,11 +82,12 @@ theorem offer (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).out
     unfold arg at amount
     rw [amount] at h
     exact h)
-  rcases V1.aborted test with stop|path
-  · exact .inl stop
+  by_cases low : p.env.gas < 27
+  · exact .inl ⟨.exception (test.low low),.inl (by omega)⟩
+  have path := test.path (Nat.le_of_not_gt low)
   by_cases big : n > b
-  · exact .inl ((revertEmpty (p := q) (mem := (cash n).output b) installed (by
-      simp [q,next,big])).prev path)
+  · exact .inl ⟨((revertEmpty (p := q) (mem := (cash n).output b) installed (by
+      simp [q,next,big])).prev path),.inr big⟩
   have ok := Nat.le_of_not_gt big
   let c := send a n (b+fee n)
   let r := next q 97 c.gasFrame p.journal
@@ -100,9 +107,16 @@ theorem offer (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).out
   have all : Straight p 126 (c.atCall (move p 126 p.journal)) := by
     simpa only [q,r,next,Outbound.atCall,move,Nat.sub_sub] using
       ((test.trans packet).trans gas)
-  rcases V1.aborted all with stop|path
-  · exact .inl stop
-  exact .inr ⟨ok,path⟩
+  by_cases low : p.env.gas < 126
+  · exact .inl ⟨.exception (all.low low),.inl low⟩
+  exact .inr ⟨ok,all.path (Nat.le_of_not_gt low)⟩
+
+theorem offer (installed : image p = code) (cpu : p.cpu = ⟨210,[],(cash n).output b⟩)
+    (addr : arg (Pure.input p.env) 4 = a.val) (amount : arg (Pure.input p.env) 36 = n)
+    (limit : b ≤ supply) :
+    V1.Abort p ∨ n ≤ b ∧
+      Path p ((send a n (b+fee n)).atCall (move p 126 p.journal)) := by
+  exact (offerExact (a := a) installed cpu addr amount limit).imp_left And.left
 
 variable {k : Token.Scope} {s : DSL.State} {j : State} {f : Frame}
 
