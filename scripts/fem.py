@@ -112,6 +112,8 @@ def perform(args, source):
               f"Contract  {info['name']}\n"
               f"Methods  {', '.join(info['methods'])}", flush=True)
         if args.command == "explain":
+            if engine == "solver":
+                print(f"Iteration limit  {info['limit']}\nAbsolute tolerance  {info['epsilon']}")
             return
 
     folder = args.package.absolute()

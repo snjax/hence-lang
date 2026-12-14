@@ -264,12 +264,12 @@
             ]
           ]
         },
-        "init_bytes": 111,
+        "init_bytes": 106,
         "runtime_bytes": 88,
-        "init_sha256": "da28dc1c4dd21efc86edd36749efa89891be297f61ef8cc7f1120f249d0baceb",
+        "init_sha256": "37f11aeea2b395981527c02eb2940f74e16a7e225ffe96bc5aba68da5ef50e86",
         "runtime_sha256": "7c3943d8c3f182b233ac5124f179a043458d8610da00da8d58920432c19a831a",
-        "deploy_value": 54794,
-        "deploy": 94530,
+        "deploy_value": 54712,
+        "deploy": 94446,
         "gas": {
           "initial": 23249,
           "first": 48619,
@@ -1017,12 +1017,12 @@
           "held": 0
         },
         "derived": {},
-        "init_bytes": 139,
+        "init_bytes": 134,
         "runtime_bytes": 121,
-        "init_sha256": "0a343c2d311598299a9125a55497e5a480409ceaa55d82365cdfd741031eaee8",
+        "init_sha256": "355f65a2cf3eb6bc8234468592459a5667e69d797657d34edce1d933667f6578",
         "runtime_sha256": "ed88ae2079594950480fab8af77536cbe5fa28c0e6e84e9d56ed0332f1753984",
-        "deploy_value": 55244,
-        "deploy": 79481,
+        "deploy_value": 55162,
+        "deploy": 79397,
         "gas": {
           "initial": 23234,
           "first": 43471,
