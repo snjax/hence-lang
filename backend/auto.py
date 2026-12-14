@@ -41,11 +41,41 @@ def smaller_share(check, premises):
     return b == base and a == c and positive(d, premises)
 
 
+def ceiling(q):
+    """Recognize a rounded-up division before word arithmetic."""
+    if q[0] == "div":
+        _, n, d = q
+        if n[0] == "sub" and n[2] == ("lit", 1) and n[1][0] == "add" and n[1][2] == d:
+            return n[1][1], d
+    return None
+
+
+def capped(q, cap, guards):
+    """ceil(r * cap / (r + t)) <= cap, including scaled products.
+    Equality of factors is a hint only. Never drop the definedness checks."""
+    parts = ceiling(q)
+    if not parts or not positive(parts[1], guards):
+        return False
+
+    def flatten(op, t):
+        if t[0] == op:
+            yield from flatten(op, t[1])
+            yield from flatten(op, t[2])
+        else:
+            yield t
+
+    n, d = parts
+    factors = Counter(flatten("mul", n))
+    return any(factors == Counter(flatten("mul", ("mul", r, cap))) for r in flatten("add", d))
+
+
 def proven(check, guards):
     if check in guards:
         return True
     op, x, base = check
-    if op == "le" and x[0] == "div" and x[1] == base:
+    if op == "le" and x == ("lit", 1) and positive(base, guards):
+        return True
+    if op == "le" and x[0] == "div" and (x[1] == base or capped(x, base, guards)):
         return True
     return (op == "le" and x[0] == "add" and ("le", x[1], base) in guards
             and ("le", x[2], ("sub", base, x[1])) in guards)
@@ -177,6 +207,29 @@ def on_path(test, facts):
     return False
 
 
+def interval_guards(items):
+    """Drop bounds implied by an already defined Nat quotient. Definedness
+    (including a positive denominator) is checked in normal rule order.
+    No parser metadata is needed. Every omission is replayed in Lean."""
+    one = ("lit", 1)
+    for op, _, q in items:
+        if op != "check" or q[0] != "div":
+            continue
+        _, n, d = q
+        for a, b in ((d, q), (q, d)):
+            product = ("mul", a, b)
+            yield ("le", product, n)
+            yield ("lt", n, ("add", product, d))
+            yield ("lt", n, ("add", d, product))
+            yield ("lt", n, ("mul", d, ("add", q, one)))
+            yield ("lt", n, ("mul", ("add", q, one), d))
+            if parts := ceiling(q):
+                k, _ = parts
+                yield ("le", k, product)
+                yield ("lt", product, n[1])
+                yield ("lt", product, ("add", d, k))
+
+
 def conditions(m, invariants, skip=None):
     """Split guards at the first operation forbidden to a static caller.
 
@@ -209,10 +262,11 @@ def conditions(m, invariants, skip=None):
         for test in obligations(tree):
             require(test)
 
+    intervals = set(interval_guards(items))
     for test, (explicit, why) in preconditions(items).items():
         if explicit:
             # Relocated payloads must retain their original order.
-            if why is not None or not on_path(test, facts):
+            if why is not None or (test not in intervals and not on_path(test, facts)):
                 normal[test] = why
         else:
             require(test)
@@ -415,11 +469,33 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     # reached. An earlier rejection must not pay for any later cold read.
     uses = Counter(k for x in checks + implicit + list(dict.fromkeys(outputs)) for k in leaves(x))
 
+    # Count demands in the expression DAG. A repeated child inside a
+    # repeated parent need not be saved if only its parent has two users.
+    users = Counter()
+
+    def visit(t):
+        users[t] += 1
+        if len(t) == 3 and users[t] == 1:
+            visit(t[1])
+            visit(t[2])
+
+    for t in checks + implicit + list(dict.fromkeys(outputs)):
+        visit(t)
+
+    def shared(t):
+        if len(t) == 3 and t not in stack:
+            shared(t[2])
+            shared(t[1])
+            if t[0] in ("mul", "div", "add", "sub") and users[t] > 1 and len(stack) < 10:
+                compute(t)
+
     def cache(roots):
         for root in roots:
             for k in leaves(root):
                 if uses[k] >= (2 if k[0] == "scalar" else 3) and k not in stack and len(stack) < 10:
                     compute(k)
+        for root in roots:
+            shared(root)
 
     if planned is not None:
         code.extend(planned)

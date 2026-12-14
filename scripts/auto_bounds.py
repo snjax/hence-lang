@@ -67,8 +67,10 @@ class Hints:
     """Track the provenance of actual stack operands, without using the code generator."""
     def __init__(self, contract, method, slots, argument):
         self.env = limits(contract, method)
-        self.inferred = any(op == "unknown" for op, _, _ in rules(method["body"]))
-        self.constrained = any(op == "constrain" for op, _, _ in rules(method["body"]))
+        items = list(rules(method["body"]))
+        self.local = any(op == "check" and t[0] == "div" for op, _, t in items)
+        self.inferred = self.local or any(op == "unknown" for op, _, _ in items)
+        self.constrained = any(op == "constrain" for op, _, _ in items)
         self.terms = {f"(s.current {i})": ("scalar", k) for k, i in slots.items()}
         for n in range(len(method["inputs"])):
             self.terms[argument(n)] = ("arg", n)
@@ -107,6 +109,19 @@ class Hints:
                 yield f"try have nz{pc} : {y} ≠ 0 := by omega"
                 if self.inferred:
                     yield from self.rounded(pc, x, y, out)
+            if self.local:
+                # Keep both orientations. The source guards may use q*d
+                # while the bytecode produces d*q, or vice versa.
+                yield f"have floorLeft{pc} := Nat.div_mul_le_self {x} {y}"
+                yield f"have floorRight{pc} := floorLeft{pc}"
+                yield f"rw [Nat.mul_comm {out} {y}] at floorRight{pc}"
+                yield f"try have top{pc} := Nat.lt_mul_div_succ {x} (b := {y}) (by omega)"
+                yield (f"try (have upper{pc} := top{pc}; "
+                       f"rw [Nat.mul_add {y} {out} 1, Nat.mul_one] at upper{pc})")
+                yield (f"try (have reverse{pc} := upper{pc}; "
+                       f"rw [Nat.mul_comm {y} {out}] at reverse{pc})")
+                yield (f"try (have successor{pc} := top{pc}; "
+                       f"rw [Nat.mul_comm {y} ({out} + 1)] at successor{pc})")
             if x in self.products and not self.linear_division():
                 p, q = self.products[x]
                 yield (f"try have ratio{pc} : {out} < {q} := "

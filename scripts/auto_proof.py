@@ -742,6 +742,8 @@ def discharge(j, kind, indent, hints, slots, factors):
 {indent}  Storage.State.touch, *]"""
     if factors:
         yield indent + "all_goals try simp only [coefficient_eq]"
+        if hints.local:
+            yield indent + "all_goals try simp [-Nat.add_eq_zero_iff, *]"
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
