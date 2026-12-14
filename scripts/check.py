@@ -41,6 +41,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
+    "ThreePool.Ready.transition", "ThreePool.Ready.closed", "ThreePool.Ready.history",
+    "IR.Auto.Coverage.sourceHistory", "ThreePool.Words.maintained",
     "ThreePool.constructorVerified", "ThreePool.constructorBytes", "ThreePool.projection", "ThreePool.represents_iff",
     "ThreePool.Ready.supplied", "ThreePool.readyMethods",
     "DSL.Fixed.Preserves.run", "DSL.Fixed.Invariant.history",
@@ -696,6 +698,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_graph.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")

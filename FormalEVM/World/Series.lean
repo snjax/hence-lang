@@ -8,10 +8,12 @@ namespace FormalEVM.World.Execution
 structure Opening where
   warm : Address → Bool := fun _ => false
   warmSlot : Address → Nat → Bool := fun _ _ => false
+  /-- Supplied once per transaction. Sibling and nested calls read this value. -/
+  timestamp : Fin EVM.modulus := 0
 
 def Opening.enter (o : Opening) (j : State) : State :=
   {ledger := {j.ledger with state :=
-    {original := j.ledger.state.current,current := j.ledger.state.current}},
+    {timestamp := o.timestamp,original := j.ledger.state.current,current := j.ledger.state.current}},
    warm := o.warm,warmSlot := o.warmSlot}
 
 structure Invocation where
