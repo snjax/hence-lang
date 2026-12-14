@@ -59,7 +59,7 @@ private theorem outside (st : Storage.State) (ok : LP.Decodes k i) (who : e.call
       ite_eq_right (key _ a),ite_eq_right (key _ b)]
   | _ => rfl
 
-private theorem lpOK (ok : Decodes m i) (link : inherited m = some k) : LP.Decodes k i := by
+theorem lpOK (ok : Decodes m i) (link : inherited m = some k) : LP.Decodes k i := by
   have eq : (method m).toSignature = (LP.method k).toSignature := by
     cases m <;> simp [inherited] at link
     all_goals subst k; rfl
@@ -90,11 +90,11 @@ private theorem agreement (link : inherited m = some k)
   rw [← eq] at h
   exact h
 
-private theorem liftEffect (link : inherited m = some k)
+private theorem liftEffect {origin : Frame} {c : Bytes} (link : inherited m = some k)
     (ok : LP.Decodes k i) (who : e.caller < 2^160) (v : DSL.Exchange.Valid s)
     (rep : Represents live st s) {r : DSL.Outcome × DSL.State}
     (same : ∀ name, r.2 (.scalar name) = s (.scalar name))
-    (effect : LP.Realization code live e i k st s r) : Realizes live e i m st s r := by
+    (effect : LP.RealizationFrom origin c live e i k st s r) : RealizesFrom origin c live e i m st s r := by
   have commits : commit st e i m = LP.commit st e i k := by simp [commit,link]
   have word (x : Nat) : output m x = write 32 x := by
     cases m <;> simp [inherited] at link
@@ -112,12 +112,19 @@ private theorem liftEffect (link : inherited m = some k)
     · rwa [commits]
     · rwa [commits,word]
 
+theorem verifiedLedger {origin : Frame} {c : Bytes} (link : inherited m = some k) (ok : Decodes m i) (who : e.caller < 2^160)
+    (v : DSL.Exchange.Valid s) (rep : Represents live st s)
+    (run : LP.RealizationFrom origin c live e i k st s (LP.result s e i k)) :
+    VerifiedFrom origin c live e i m st s := by
+  have lp := lpOK ok link
+  exact ⟨_,_,fun o _ => agreement link lp v who o,
+    liftEffect (r := LP.result s e i k) link lp who v rep (ledgerFrame k e s i) run⟩
+
 theorem ledger (link : inherited m = some k) (ok : Decodes m i) (who : e.caller < 2^160)
     (v : DSL.Exchange.Valid s) (rep : Represents live st s) (sep : LP.Separate live)
     (used : Uses live e i m) : Verified live e i m st s := by
   have lp := lpOK ok link
-  refine ⟨_,_,fun o _ => agreement link lp v who o,
-    liftEffect (r := LP.result s e i k) link lp who v rep (ledgerFrame k e s i) ?_⟩
+  refine verifiedLedger link ok who v rep ?_
   have p := decode ok e st
   cases m <;> simp [inherited] at link
   all_goals subst k; rw [LP.result]
