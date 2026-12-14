@@ -1,0 +1,229 @@
+"""Untrusted linker for the extended Exchange specification on Cancun."""
+import argparse
+import json
+
+import bucket
+import exchange
+import lp
+import price
+import proportion
+from generate import Image, TRANSFER
+
+ROOT = lp.ROOT
+TOKEN_PURCHASE = "0xcd60aa75dea3072fbc07ae6d7d856b5dc5f4eee88854f5b4abf7b680ef8bc50f"
+ETH_PURCHASE = "0x7f4091b46c33e918a0f3aa42307641d17bb67029427a5369e54b353984238705"
+ADD = "0x06239653922ac7bea6aa2b19dc486b9361821d37712eb796adfd38d81de278ca"
+REMOVE = "0x0fbf06c058b90cb038a618f8c2acbf6145f8b3570fd1fa56abb8f0f3f05b36e8"
+FACTORY = "3 159 SHL SLOAD"
+FAIL = "@reject JUMPI"
+ACQUIRE = "1 0 TSTORE"
+RELEASE = "0 0 TSTORE"
+WORD = "ISZERO 32 RETURNDATASIZE LT OR " + FAIL
+CLEAN = "DUP1 160 SHR " + FAIL
+
+
+def entries():
+    signatures, _, _ = bucket.example("Exchange")
+    return {s.split("(")[0]: (tag, 4 if s.endswith("()") else 36 + 32*s.count(","))
+            for tag, s in signatures.items()}
+
+
+def arms(emit, rows):
+    def method(name):
+        payable = name == "addLiquidity" or name.startswith("ethToToken")
+        n = rows[name][1]
+        check = f"{n} SIZE LT"
+        if not payable:
+            check = f"VALUE {check} OR"
+        emit(f"{name}: DEST POP {check} {FAIL} {name}.body:")
+    return method
+
+
+def helpers(emit):
+    # transfer [n,to,ret,...] or transferFrom [n,ret,...].
+    emit("payout: DEST 0xa9059cbb 224 SHL 0 STORE 36 STORE 4 STORE")
+    emit("32 0 68 @perform JUMP")
+    emit("collect: DEST 0x23b872dd 224 SHL 0 STORE 68 STORE CALLER 4 STORE ADDRESS 36 STORE")
+    emit("32 0 100 perform: DEST 0 0 0 SLOAD transferGas: GAS CALL")
+    emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR {FAIL} JUMP")
+    # [asset,ret,...] -> [target,...]. A canonical address has no high bits.
+    emit("find: DEST 0x06f2bf62 224 SHL 0 STORE 4 STORE")
+    emit(f"32 0 36 0 {FACTORY} factoryGas: GAS STATICCALL {WORD} 0 MLOAD {CLEAN} SWAP1 JUMP")
+    emit(f"done: DEST {RELEASE} @reply JUMP")
+
+
+def send(emit, name, args):
+    # [gas=0, recipient, value, 0, 0, 0, 0, ...] at CALL
+    emit(f"0 0 0 0 {args} 0 {name}: CALL ISZERO {FAIL}")
+
+
+def reserve(emit, name):
+    emit(f"@{name} SWAP1 @query JUMP {name}: DEST")
+
+
+def eth_before(emit):
+    emit(f"VALUE SELFBALANCE DUP2 DUP2 LT {FAIL} SUB")
+
+
+def liquidity(emit, method):
+    method("addLiquidity")
+    emit(f"TIMESTAMP 68 LOAD GT ISZERO VALUE ISZERO OR 36 LOAD ISZERO OR {FAIL}")
+    emit(f"acquireAdd: {ACQUIRE} 1 SLOAD DUP1 ISZERO @initial JUMPI 4 LOAD ISZERO {FAIL}")
+    reserve(emit, "addReserved")
+    emit("@addPriced 1")
+    eth_before(emit)
+    emit("VALUE DUP5 0 MLOAD @proportion JUMP")
+    # [amount, minted, supply]
+    emit(f"addPriced: DEST DUP1 36 LOAD LT DUP3 4 LOAD GT OR {FAIL}")
+    emit(f"DUP3 DUP3 ADD DUP1 DUP5 GT {FAIL} 1 SSTORE")
+    emit("CALLER 2 ADD DUP1 SLOAD DUP4 ADD SWAP1 SSTORE @mint JUMP")
+    emit(f"initial: DEST POP 1000000000 VALUE LT {FACTORY} ISZERO OR 0 SLOAD ISZERO OR {FAIL}")
+    emit(f"@registry 0 SLOAD @find JUMP registry: DEST ADDRESS XOR {FAIL}")
+    emit("SELFBALANCE DUP1 1 SSTORE DUP1 CALLER 2 ADD SSTORE 36 LOAD")
+    emit("mint: DEST @issued DUP2 @collect JUMP")
+    emit(f"issued: DEST VALUE CALLER {ADD} 0 0 LOG4")
+    emit(f"DUP1 0 STORE CALLER 0 {TRANSFER} 32 0 LOG3 @done JUMP")
+
+    method("removeLiquidity")
+    emit("TIMESTAMP 100 LOAD GT ISZERO 4 LOAD ISZERO OR 36 LOAD ISZERO OR 68 LOAD ISZERO OR")
+    emit(f"1 SLOAD SWAP1 DUP2 ISZERO OR {FAIL} acquireRemove: {ACQUIRE}")
+    reserve(emit, "removeReserved")
+    emit("@removePriced 0 DUP3 4 LOAD 0 MLOAD SELFBALANCE @proportion JUMP")
+    # [eth, tokens, supply]
+    emit(f"removePriced: DEST DUP1 36 LOAD GT DUP3 68 LOAD GT OR {FAIL}")
+    emit(f"CALLER 2 ADD DUP1 SLOAD 4 LOAD DUP2 LT {FAIL} 4 LOAD SWAP1 SUB SWAP1 SSTORE")
+    emit("4 LOAD DUP4 SUB 1 SSTORE")
+    send(emit, "refundShares", "DUP5 CALLER")
+    emit("@removed CALLER DUP4 @payout JUMP")
+    emit(f"removed: DEST DUP2 DUP2 CALLER {REMOVE} 0 0 LOG4")
+    emit(f"4 LOAD 0 STORE 0 CALLER {TRANSFER} 32 0 LOG3")
+    emit(f"{RELEASE} 0 STORE 32 STORE 64 0 RETURN")
+
+
+def direct(emit, method):
+    for src, dst, arg in [("eth", "Token", 68), ("token", "Eth", 100)]:
+        for side in ("Input", "Output"):
+            base = src + "To" + dst
+            start = src + side
+            for kind in ("Swap", "Transfer"):
+                method(base + kind + side)
+                if kind == "Swap":
+                    emit("CALLER")
+                else:
+                    emit(f"{arg} LOAD {CLEAN} DUP1 ISZERO DUP2 ADDRESS EQ OR {FAIL}")
+                emit(f"@{start} JUMP")
+
+    emit("receive: DEST POP CALLER 1 @ethCheck JUMP")
+    emit(f"ethInput: DEST 36 LOAD TIMESTAMP GT {FAIL} 4 LOAD")
+    emit(f"ethCheck: DEST DUP1 ISZERO VALUE ISZERO OR {FAIL} acquireEI: {ACQUIRE}")
+    reserve(emit, "eiReserve")
+    emit("@eiPrice VALUE 0 MLOAD")
+    eth_before(emit)
+    emit("@priceInput JUMP")
+    # [bought, min, recipient] -> [bought, sold, result, recipient]
+    emit(f"eiPrice: DEST SWAP1 DUP2 LT {FAIL} DUP1 VALUE SWAP1 @payToken JUMP")
+    emit("ethOutput: DEST 36 LOAD TIMESTAMP GT 4 LOAD ISZERO OR VALUE ISZERO OR")
+    emit(f"{FAIL} acquireEO: {ACQUIRE}")
+    reserve(emit, "eoReserve")
+    emit("@eoPrice 4 LOAD 0 MLOAD")
+    eth_before(emit)
+    emit("@priceOutput JUMP")
+    emit(f"eoPrice: DEST DUP1 VALUE LT {FAIL} DUP1 VALUE EQ @noRefund JUMPI")
+    send(emit, "refundExcess", "DUP5 VALUE SUB CALLER")
+    emit("noRefund: DEST DUP1 4 LOAD")
+    emit("payToken: DEST @tokenPaid DUP5 DUP3 @payout JUMP")
+    emit(f"tokenPaid: DEST SWAP1 CALLER {TOKEN_PURCHASE} 0 0 LOG4 @done JUMP")
+
+    emit("tokenInput: DEST 68 LOAD TIMESTAMP GT 4 LOAD ISZERO OR 36 LOAD ISZERO OR")
+    emit(f"{FAIL} acquireTI: {ACQUIRE}")
+    reserve(emit, "tiReserve")
+    emit("@tiPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
+    emit(f"tiPrice: DEST DUP1 36 LOAD GT {FAIL} DUP1 4 LOAD @payEth JUMP")
+    emit(f"tokenOutput: DEST 68 LOAD TIMESTAMP GT 4 LOAD ISZERO OR {FAIL} acquireTO: {ACQUIRE}")
+    reserve(emit, "toReserve")
+    emit("@toPrice 4 LOAD SELFBALANCE 0 MLOAD @priceOutput JUMP")
+    emit(f"toPrice: DEST DUP1 36 LOAD LT {FAIL} DUP1 4 LOAD SWAP1")
+    # [sold, eth, result, recipient]
+    emit("payEth: DEST")
+    send(emit, "sendEth", "DUP6 DUP9")
+    emit("@ethPaid DUP2 @collect JUMP")
+    emit(f"ethPaid: DEST CALLER {ETH_PURCHASE} 0 0 LOG4 @done JUMP")
+
+
+def routes(emit, method):
+    for side in ("Input", "Output"):
+        for kind in ("Swap", "Transfer"):
+            for lookup in (True, False):
+                name = ("tokenToToken" if lookup else "tokenToExchange") + kind + side
+                method(name)
+                if kind == "Transfer":
+                    emit(f"132 LOAD {CLEAN}")
+                    if not lookup:
+                        emit(f"DUP1 ADDRESS EQ {FAIL}")
+                    emit("164 LOAD")
+                else:
+                    emit("CALLER 132 LOAD")
+                emit(f"{CLEAN} acquire_{name}: {ACQUIRE}")
+                if lookup:
+                    emit(f"@route{side} SWAP1 @find JUMP")
+                else:
+                    emit(f"@route{side} JUMP")
+
+        # [peer, recipient]. ABI-only lookup is observed before the economic guards.
+        emit(f"route{side}: DEST DUP1 ISZERO DUP2 ADDRESS EQ OR 100 LOAD TIMESTAMP GT OR")
+        emit("4 LOAD ISZERO OR 68 LOAD ISZERO OR")
+        if side == "Input":
+            emit(f"36 LOAD ISZERO OR {FAIL}")
+            reserve(emit, "riReserve")
+            emit("@riPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
+            emit(f"riPrice: DEST DUP1 68 LOAD GT {FAIL}")
+            emit("@riCollected 4 LOAD @collect JUMP riCollected: DEST")
+            # [ETH payment, peer, recipient]
+            emit("0xad65d76d 224 SHL 0 STORE 36 LOAD 4 STORE 100 LOAD 36 STORE DUP3 68 STORE")
+            emit(f"32 0 100 0 DUP5 DUP7 peerInput: GAS CALL {WORD}")
+            emit("0 MLOAD SWAP1 4 LOAD @ethPaid JUMP")
+        else:
+            emit(f"{FAIL} 0x59e94862 224 SHL 0 STORE 4 LOAD 4 STORE")
+            emit(f"32 0 36 0 DUP5 peerQuote: GAS STATICCALL {WORD} 0 MLOAD")
+            reserve(emit, "roReserve")
+            # An ABI-only peer may return a zero price. Require a positive
+            # reserve explicitly since the reverse product check needs n > 0.
+            emit(f"@roPrice DUP2 SELFBALANCE 0 MLOAD DUP1 ISZERO {FAIL} @priceOutput JUMP")
+            emit(f"roPrice: DEST DUP1 36 LOAD LT DUP3 68 LOAD LT OR {FAIL}")
+            emit("@roCollected DUP2 @collect JUMP roCollected: DEST")
+            # [sold, ETH payment, peer, recipient]
+            emit("0x0b573638 224 SHL 0 STORE 4 LOAD 4 STORE 100 LOAD 36 STORE DUP4 68 STORE")
+            emit(f"32 0 100 0 DUP6 DUP8 peerOutput: GAS CALL {WORD}")
+            emit("DUP1 SWAP2 SWAP1 @ethPaid JUMP")
+
+
+def runtime():
+    rows = entries()
+    tags = [tag for tag, _ in rows.values()]
+    mode = bucket.choose(tags, True)
+    stub = bucket.prefix(dict.fromkeys(tags, 0), 0, mode, gate=True)
+    image = Image()
+    emit = image.emit
+    emit("0 " * 63 + "reject: " + "0 " * (len(stub) - 63))
+    exchange.base(emit, rows, indirect=True)
+    emit("priceExit: DEST SWAP1 JUMP")
+    price.emit(image, reply="priceExit")
+    proportion.emit(image)
+    helpers(emit)
+    method = arms(emit, rows)
+    liquidity(emit, method)
+    direct(emit, method)
+    routes(emit, method)
+    data = image.link()
+    labels = image.labels
+    targets = {tag: labels[name] for name, (tag, _) in rows.items()}
+    prefix = bucket.prefix(targets, labels["receive"], mode, gate=True)
+    if len(prefix) != len(stub) or len(data) > 24576:
+        raise ValueError("invalid layout")
+    return prefix + data[len(prefix):], labels, mode
+
+
+if __name__ == "__main__":
+    rt, positions, mode = runtime()
+    print(len(rt), "bytes,", len(entries()), "methods plus receive, bucket", mode)
+
