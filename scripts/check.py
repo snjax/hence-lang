@@ -1,6 +1,8 @@
 """Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import hashlib
 import os
 import upgrade
 from pathlib import Path
@@ -244,25 +246,80 @@ def mutation(tmp):
     print("ADD → STOP rejected by the instruction proof at pc=7", flush=True)
 
 
-def replay(tmp, sources):
-    # No compiled dependencies from ignored experiments or other projects.
-    snapshot = tmp / "replay"
-    wanted = set()
+def replay_threads():
+    value = os.environ.get("FORMAL_EVM_REPLAY_THREADS")
+    if value is not None:
+        if not value.isdecimal() or not 0 < int(value) <= 64:
+            raise SystemExit("Expected FORMAL_EVM_REPLAY_THREADS in [1, 64]")
+        return value
+    try:
+        available = int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0])
+        if available >= 32 * 1024**2 and len(os.sched_getaffinity(0)) >= 4:
+            return "4"
+    except (AttributeError, OSError, ValueError, IndexError):
+        pass
+    return "2"
+
+
+def stamp(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_ctime_ns, hashlib.sha256(path.read_bytes()).digest()
+
+
+def freeze(snapshot, sources):
+    """Bind the build used by the audit to the independent replay, including sidecars."""
+    marks = {}
     for src in sources:
         rel = src.relative_to(ROOT).with_suffix(".olean")
         (snapshot / rel.parent).mkdir(parents=True, exist_ok=True)
-        shutil.copy2(LIB / rel, snapshot / rel)
-        wanted.add(".".join(rel.with_suffix("").parts))
+        for suffix in ("", ".server", ".private"):
+            part = rel.with_name(rel.name + suffix)
+            before, copy = LIB / part, snapshot / part
+            if suffix and not before.exists():
+                marks[before] = marks[copy] = None
+                continue
+            marks[before] = stamp(before)
+            shutil.copyfile(before, copy)
+            marks[copy] = stamp(copy)
+            if marks[before][-1] != marks[copy][-1]:
+                raise SystemExit(f"Inconsistent replay copy of {part}")
+    return marks
+
+
+def unchanged(marks):
+    for path, mark in marks.items():
+        if (stamp(path) if path.exists() else None) != mark:
+            raise SystemExit(f"Module changed during checks: {path}")
+
+
+@contextmanager
+def replay(tmp, sources):
+    # Isolate replay from old build outputs. Start as soon as the fresh build
+    # finishes, while audit and generated packages use those same modules.
+    snapshot = tmp / "replay"
+    marks = freeze(snapshot, sources)
+    wanted = {".".join(src.relative_to(ROOT).with_suffix("").parts) for src in sources}
     prefix = subprocess.check_output(["lean", "--print-prefix"], text=True).strip()
-    env = {**os.environ, "LEAN_PATH": str(snapshot), "LEAN_NUM_THREADS": "2"}
-    result = subprocess.run([Path(prefix) / "bin/leanchecker", "-v", "FormalEVM"], text=True,
-                 env=env, cwd=snapshot, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if result.returncode:
-        raise SystemExit(result.stdout)
-    seen = set(re.findall(r"^replaying (\S+)$", result.stdout, flags=re.MULTILINE))
-    if seen != wanted:
-        raise SystemExit(f"Unexpected replay coverage: missing {wanted - seen}, extra {seen - wanted}")
-    return len(seen)
+    env = {**os.environ, "LEAN_PATH": str(snapshot), "LEAN_NUM_THREADS": replay_threads()}
+    print(f"Starting leanchecker for {len(wanted)} modules on {env['LEAN_NUM_THREADS']} threads", flush=True)
+    # Direct to disk so output can never fill a pipe while checks are in progress.
+    with (tmp / "replay.log").open("w+") as log, subprocess.Popen(
+            [Path(prefix) / "bin/leanchecker", "-v", "FormalEVM"], text=True,
+            env=env, cwd=snapshot, stdout=log, stderr=subprocess.STDOUT) as proc:
+        try:
+            yield
+            code = proc.wait()
+        except BaseException:
+            proc.kill()
+            raise
+        log.seek(0)
+        output = log.read()
+    if code:
+        raise SystemExit(f"leanchecker exited with {code}\n{output}")
+    seen = re.findall(r"^replaying (\S+)$", output, flags=re.MULTILINE)
+    if sorted(seen) != sorted(wanted):
+        raise SystemExit(f"Unexpected replay coverage: missing {wanted - set(seen)}, extra {set(seen) - wanted}")
+    unchanged(marks)
 
 
 def check_imports(sources):
@@ -314,6 +371,12 @@ def main():
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
     check_imports(sources)
     run("lake", "build")
+    with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
+        checks(args)
+    print(f"Replayed {len(sources)} local modules", flush=True)
+
+
+def checks(args):
     run("lake", "env", "lean", "--run", "scripts/Emit.lean")
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
@@ -359,18 +422,17 @@ def main():
         with ThreadPoolExecutor(max_workers=3) as jobs:
             cells = jobs.submit(cell_suite) if args.bundle else None
             trace = jobs.submit(run, sys.executable, "scripts/liquidity_trace.py",
-                                "examples/liquidity/traders.json") if args.bundle else None
+                                "examples/liquidity/traders.json", "--receipts",
+                                "--output", WORK / "LiquidityTrace") if args.bundle else None
             bundle = jobs.submit(run, sys.executable, "scripts/fixed.py", "examples/tokens/StableB.fem",
                                  "--stable") if args.bundle else None
             formula_suite(tmp)
             run(sys.executable, "bench/report.py", "--offline")
             mutation(tmp)
-            checked = replay(tmp, sources)
             if bundle:
                 bundle.result()
                 trace.result()
                 cells.result()
-        print(f"Replayed {checked} local modules", flush=True)
 
 
 if __name__ == "__main__":
