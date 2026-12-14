@@ -5,7 +5,7 @@ computed before the first write. The validator must prove all word bounds,
 including those relied on by optimizations, from the entry invariant.
 """
 from collections import Counter
-from scripts.auto_ast import Image, expr, rules
+from scripts.auto_ast import Image, expr, initial, rules
 from backend import bucket
 from backend.generate import OPS, push
 
@@ -59,7 +59,51 @@ def proven(check, guards):
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
 
-def schedule(m, slots, denied, invariants, reject):
+def project(spec, invariants):
+    """Solve independent, unit-coefficient pivots in the state decoder.
+    Restrict storage elimination to implicit assignments and never remove
+    the only write of a method (that would change STATICCALL behaviour)."""
+    fixed = set(dict(initial(spec)))
+    groups = []
+    choices = set()
+    for m in spec["methods"]:
+        writes = set()
+        for op, key, _ in rules(m["body"]):
+            if key is not None:
+                writes.add(key)
+                (choices if op == "unknown" else fixed).add(key)
+        if writes:
+            groups.append(writes)
+    result = {}
+    for eq in invariants:
+        if eq[0] != "eq":
+            continue
+        summands = list(terms(("sub", eq[1], eq[2])))
+        if any(x[0] not in ("scalar", "lit") for x, _ in summands):
+            continue
+        fields = {x[1] for x, _ in summands if x[0] == "scalar"}
+        if fields.intersection(result):
+            continue
+        for name in sorted(fields & choices - fixed):
+            k = ("scalar", name)
+            sign = sum(v for x, v in summands if x == k)
+            if abs(sign) != 1 or any(g - result.keys() == {name} for g in groups):
+                continue
+            def side(direction):
+                xs = [x for x, v in summands if x != k and v * sign == direction]
+                if not xs:
+                    return ("lit", 0)
+                t = xs[0]
+                for x in xs[1:]:
+                    t = ("add", t, x)
+                return t
+            result[name] = ("sub", side(-1), side(1))
+            fixed.update(fields)
+            break
+    return result
+
+
+def schedule(m, slots, denied, invariants, reject, derived):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
         raise ValueError("expected at most seven Nat arguments and an optional Nat return")
@@ -80,6 +124,8 @@ def schedule(m, slots, denied, invariants, reject):
             if op == "debit":
                 costs.append(("le", x, start))
             writes[name] = ("sub" if op == "debit" else "add", start, x)
+    for name in derived:
+        writes.pop(name, None)
     for name in writes:
         if writes[name] is None:
             writes[name] = infer(name, writes, invariants)
@@ -101,6 +147,10 @@ def schedule(m, slots, denied, invariants, reject):
         elif k == "arg":
             emit(4 + 32*x[1], "LOAD")
         elif k == "scalar":
+            if x[1] in derived:
+                compute(derived[x[1]])
+                stack[0] = x
+                return
             emit(slots[x[1]], "SLOAD")
         else:
             compute(x[2])
@@ -170,12 +220,14 @@ def prefix(tags, entries, mode):
     return bucket.prefix(dict(zip(tags, entries)), None, mode)
 
 
-def compile_ast(data, *, router=None):
+def compile_ast(data, *, router=None, compact=True):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
-    slots = {k: i for i, k in enumerate(spec["scalars"])}
+    invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
+    derived = project(spec, invariants) if compact else {}
+    slots = {k: i for i, k in enumerate(k for k in spec["scalars"] if k not in derived)}
     # Compare the average price of 11 + 22*k for a chain with a bucket hit.
     # A trailing zero requires a length check before accepting the selector.
     linear = len(tags) <= 3 or any(t % 256 == 0 for t in tags)
@@ -191,7 +243,6 @@ def compile_ast(data, *, router=None):
            for m in spec["methods"] for op, name, x in rules(m["body"])):
         # SSTORE before REVERT rolls back, and is exceptional in static frames.
         code.extend(bytes.fromhex("5b5f5f555b5f5ffd"))
-    invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
     entries, starts = [], []
     for tag, m in zip(tags, spec["methods"]):
         entries.append(len(code))
@@ -204,6 +255,6 @@ def compile_ast(data, *, router=None):
                 code.extend(bytes((0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x17)))
             code.extend(bytes((0x60, reject, 0x57)))
         starts.append(len(code))
-        code.extend(schedule(m, slots, denied, invariants, reject))
+        code.extend(schedule(m, slots, denied, invariants, reject, derived))
     code[:length] = prefix(tags, entries, mode)
-    return Image(bytes(code), slots, mode, entries, starts)
+    return Image(bytes(code), slots, mode, entries, starts, derived)

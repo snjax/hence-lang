@@ -1,0 +1,85 @@
+"""Fresh DSL edits and negative controls which reach Lean after successful assembly."""
+import argparse
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import auto
+from auto_proof import generate
+from inventory_boot import creation
+from verify_auto import ROOT, WORK, checked_image, literal, parse
+from verify_fixed import ALLOWED
+
+
+def sample(name):
+    return (ROOT / f"examples/auto/{name}.fem").read_bytes()
+
+
+def trial(folder, name, raw, *, fault=None, reject=False):
+    data = parse(raw)
+    folder.mkdir()
+    auto.prepare(folder, raw, data)
+    image = checked_image(folder, data)
+    init = literal(folder, "creation.hex", 49152)
+    if fault:
+        fault(image)
+        # Mutate runtime *inside* the deployment as well. A stale creation
+        # suffix or manifest must not cause the intended rejection.
+        boot = dict(slots=list(image.slots), initial=[])
+        init = creation(boot, image.slots, image.runtime)
+    proof = folder / "AutoProof.lean"
+    proof.write_text("\n".join(generate(raw, data, image, init)) + "\n")
+    result = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
+                            cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if reject:
+        if result.returncode != 1 or "omega could not prove" not in result.stdout:
+            raise AssertionError(f"{name} should fail on an arithmetic obligation\n{result.stdout}")
+    else:
+        report = result.stdout.strip()
+        assert not result.returncode, report
+        assert report.startswith("'FormalEVM.Generated.verified' depends on axioms: ["), report
+        assert set(report.split("[")[1].removesuffix("]").split(", ")) <= ALLOWED, report
+    print(f"{name}   {len(image.runtime)} bytes   {'rejected by Lean' if reject else 'proved'}",
+          flush=True)
+    return image
+
+
+def raise_ceiling(image):
+    # Change just the book guard. Keep selector dispatch and the accessor intact.
+    guard = image.runtime.index(b"\x61\x27\x10", image.starts[1])
+    rt = bytearray(image.runtime)
+    rt[guard+2] += 1
+    image.runtime = bytes(rt)
+
+
+def main(full):
+    WORK.mkdir(exist_ok=True)
+    reserve = sample("Reserve")
+    with TemporaryDirectory(dir=WORK) as tmp:
+        base = Path(tmp)
+        trial(base/"wrong", "Stricter invariant", reserve.replace(
+            b"held <= 10000", b"held <= 9999"), reject=True)
+        trial(base/"guard", "Incorrect instruction operand", reserve, fault=raise_ceiling, reject=True)
+        trial(base/"edit", "Changed bound and selector",
+              reserve.replace(b"10000", b"9999").replace(b"book(", b"occupy("))
+        if full:
+            # v156() has selector 0x3b3c1400 and requires an explicit length test.
+            short = trial(base/"suffix", "Trailing zero selector", b"""
+contract Price {
+  state quote: Nat
+  external set(x: Nat) { quote = x }
+  external view v156() = quote
+}""")
+            assert short.mode == "linear" and short.starts[1] == short.entries[1]+12
+            large = trial(base/"large", "Four methods", reserve.replace(
+                b"external book", b"external view booked() = held\n  external book"))
+            assert large.mode != "linear"
+            fields = trial(base/"fees", "Read a derived scalar", sample("Allocation").replace(
+                b"external view available", b"external view accrued() = fees\n  external view available"))
+            assert set(fields.slots) == {"free", "reserved"} and set(fields.derived) == {"fees"}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true")
+    main(parser.parse_args().full)

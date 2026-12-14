@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from auto_ast import Image, body_offset
+from auto_ast import Image, body_offset, formula
 from auto_proof import generate
 from package_replay import replay
 from verify_fixed import ROOT, run, unique
@@ -28,14 +28,16 @@ def parse(raw):
 def checked_image(package, parsed):
     raw = (package / "plan.json").read_bytes()
     plan = json.loads(raw, object_pairs_hook=unique)
-    if (not isinstance(plan, dict) or set(plan) != {"slots", "mode", "entries"}
+    if (not isinstance(plan, dict) or set(plan) != {"slots", "mode", "entries", "derived"}
             or raw != obj(plan)):
         raise ValueError("invalid plan")
     if (package / "abi.json").read_bytes() != obj(parsed["abi"]):
         raise ValueError("ABI differs from source")
     spec = parsed["ast"]["contract"]
     slots, entries, mode = plan["slots"], plan["entries"], plan["mode"]
-    if (not isinstance(slots, dict) or set(slots) != set(spec["scalars"])
+    derived = plan["derived"]
+    if (not isinstance(slots, dict) or not isinstance(derived, dict)
+            or set(slots).intersection(derived) or set(slots) | set(derived) != set(spec["scalars"])
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
         raise ValueError("expected one distinct slot per scalar")
@@ -47,7 +49,8 @@ def checked_image(package, parsed):
             or any(type(pc) is not int or not 0 <= pc < len(rt) for pc in entries)):
         raise ValueError("invalid entry points")
     starts = [pc + body_offset(mode, tag, m) for pc, tag, m in zip(entries, parsed["selectors"], methods)]
-    return Image(rt, {k: slots[k] for k in spec["scalars"]}, mode, entries, starts)
+    return Image(rt, {k: slots[k] for k in spec["scalars"] if k in slots}, mode, entries,
+                 starts, {k: formula(v, slots) for k, v in derived.items()})
 
 
 def audit(package, raw, parsed, *, create=False):

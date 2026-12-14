@@ -5,7 +5,10 @@ import FormalEVM.Proof.Inventory.Boot
 namespace FormalEVM.IR.Auto
 open EVM Proof.Inventory.Boot
 
-def slot (l : Layout) (x : String) := (l.lookup x).getD 0
+def slot (l : Layout) (x : String) :=
+  match l.lookup x with
+  | some (.direct k) => k
+  | _ => 0
 
 /-- Only the assignment list is consumed by the shared deployment checker. -/
 def stores (xs : Assignments) : DSL.Inventory.Scheme := ⟨"",[],xs,[]⟩

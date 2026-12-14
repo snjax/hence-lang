@@ -1,5 +1,5 @@
 """Read the supported subset of the Lean AST. No code generation."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 def node(item):
@@ -56,6 +56,7 @@ class Image:
     mode: object
     entries: list
     starts: list
+    derived: dict = field(default_factory=dict)
 
     @property
     def reject(self):
@@ -66,3 +67,17 @@ def body_offset(mode, tag, method):
     if mode == "linear" and tag % 256 == 0:
         return 12
     return 11 if method["inputs"] else 6
+
+
+def formula(tree, slots, fuel=64):
+    """Only scalar reads, literals and Nat arithmetic can define the decoder."""
+    if not fuel or type(tree) not in (tuple, list):
+        raise ValueError("invalid layout expression")
+    match tree:
+        case ["lit", int(n)] if type(n) is int and 0 <= n < 2**256:
+            return "lit", n
+        case ["scalar", str(s)] if s in slots:
+            return "scalar", s
+        case ["add" | "sub" as op, x, y]:
+            return op, formula(x, slots, fuel-1), formula(y, slots, fuel-1)
+    raise ValueError("invalid layout expression")

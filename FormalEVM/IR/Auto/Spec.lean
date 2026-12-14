@@ -4,12 +4,17 @@ import FormalEVM.DSL.Source
 namespace FormalEVM.IR.Auto
 open EVM
 
-abbrev Layout := List (String × Nat)
+inductive Location where
+  | direct (index : Nat)
+  | derived (read : Storage.State → Nat)
+
+abbrev Layout := List (String × Location)
 
 def state (layout : Layout) (s : Storage.State) : DSL.State
   | .scalar field => match layout.lookup field with
     | none => 0
-    | some k => s.current k
+    | some (.direct k) => s.current k
+    | some (.derived f) => f s
   | _ => 0
 
 def context (layout : Layout) (s : Storage.State) (e : Storage.Env)
