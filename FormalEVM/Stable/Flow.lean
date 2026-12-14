@@ -20,7 +20,10 @@ structure Flow (p q : Process) (targets : List Address) : Prop where
     (writeTransient p.journal p.env.owner 0 1).ledger.state.transient
   gas : q.env.gas ≤ p.env.gas
 
-structure One (t : Transfer) (k : Token.Scope) (s : DSL.State) (p q r : Process) : Prop where
+structure One (t : Transfer) (k : Token.Scope) (s : DSL.State) (p q r : Process)
+    (cost : Nat) : Prop where
+  actual : ∃ out, t.site.Result k s (V1.spend q cost) out ∧ out.exit.success = true ∧
+    r = t.after (V1.spend q cost) out
   cpu : r.cpu = t.done
   data : r.returnData = EVM.write 32 1
   kept : ∀ addr, addr ≠ t.target →
@@ -60,7 +63,7 @@ theorem Flow.enable (h : Flow p q targets) (cert : t.site.Enabled k s p)
       simp only [context,V1.Site.child,h.original,h.owner,h.mode]
     rw [same]; exact cert.covers
 
-theorem Flow.finish (h : Flow p r targets) (last : One t k s p q r)
+theorem Flow.finish (h : Flow p r targets) (last : One t k s p q r cost)
     (off : p.env.owner ∉ targets) : Kept targets t.done p r := by
   refine ⟨h.code,h.env,h.original,h.depth,h.balance,h.others,h.others _ off,
     ?_,h.transient,last.cpu,last.data⟩
@@ -85,13 +88,13 @@ theorem Flow.grow (h : Flow p q targets)
 theorem Flow.payment (h : Flow p q targets) (pool : p.env.owner.val = 257)
     (mutable : p.env.readOnly = false)
     (result : t.site.Result k s (V1.spend q cost) out) (yes : out.exit.success = true) :
-    One t k s p q (t.after (V1.spend q cost) out) := by
+    One t k s p q (t.after (V1.spend q cost) out) cost := by
   let start := V1.spend q cost
   let stop := t.after start out
   have solved := result.success yes
   have installed : stop.journal = {out.pending with depth := q.journal.depth} :=
     t.site.committed start yes
-  refine ⟨rfl,?_,fun a other => (result.noninterference yes).2.2.2.2 a other |>.1,?_⟩
+  refine ⟨⟨out,result,yes,rfl⟩,rfl,?_,fun a other => (result.noninterference yes).2.2.2.2 a other |>.1,?_⟩
   · change data out.exit = _
     rw [solved.data]; rfl
   intro final same
