@@ -64,7 +64,10 @@ private theorem enable {j : State} {f : Frame} (pool : f.owner = 256) (caller : 
     (asset : Loan.Asset k s j) (layout : Layout k) :
     (Repay.route f).Enabled k s (Repay.prepare j f) := by
   have word : (Repay.route f).packet.amount < EVM.modulus := EVM.read_lt 32 _
-  refine ⟨by rfl,asset.installed,asset.valid,asset.rep,word,?_⟩
+  refine ⟨by rfl,?_,asset.valid,asset.rep,word,?_⟩
+  · change Token.External.Profile (j.ledger.code 30)
+    rw [asset.installed]
+    exact Token.External.standard
   have args := (Repay.route f).packet.amount_args word
   let a := (Repay.route f).packet
   have parsed : [Token.arg a.input 4,Token.arg a.input 36,Token.arg a.input 68] =
