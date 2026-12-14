@@ -1,0 +1,180 @@
+"""Untrusted Cancun code generator for the two-Token V1 deployment profile."""
+import argparse
+import hashlib
+import json
+
+from generate import HERE, Image, SUPPLY
+
+
+POOL, A, B = 256, 30, 40
+METHODS = {
+    "seed(uint256,uint256)": 0x166a00e4,
+    "reservesA()": 0x9f31edd5,
+    "reservesB()": 0x9a79f031,
+    "totalShares()": 0x3a98ef39,
+    "balanceOf(address)": 0x70a08231,
+    "swapA(uint256,uint256)": 0x95fbc11e,
+    "swapB(uint256,uint256)": 0x219ca7e8,
+    "buyA(uint256,uint256)": 0xd16e97ab,
+    "buyB(uint256,uint256)": 0xbe70310e,
+}
+SWAP = "0xfa2dda1cc1b86e41239702756b13effbc1a092b5c57e3ad320fbe4f3b13fe235"
+SEED = "0xcfbc75cbfc5b8b5055f9bbb6b60bdf5394eb8dc9a09770d5deedd7d4f82d7916"
+SHIFT = 25
+CAP = 161
+
+
+def dispatch():
+    methods = {}
+    table = ["reject"] * 32
+    for signature, selector in METHODS.items():
+        name, args = signature[:-1].split("(")
+        size = 4 + 32 * len(args.split(",")) if args else 4
+        slot = selector >> SHIFT & 31
+        if table[slot] != "reject" or not selector % 256:
+            raise ValueError(f"selector precondition failed for {signature}")
+        table[slot] = name
+        methods[name] = dict(signature=signature, selector=selector, slot=slot, size=size)
+    return methods, table
+
+
+def runtime():
+    methods, table = dispatch()
+    code = Image()
+    emit = code.emit
+
+    def method(name):
+        m = methods[name]
+        emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
+        # Every selector ends with a nonzero byte, ruling out calls shorter than four bytes.
+        if m["size"] > 4:
+            emit(f"{m['size']} SIZE LT OR")
+        emit(f"@reject JUMPI {name}.body:")
+
+    def call(name, size, target):
+        # [28..32) contains the selector and [32..32+args) whole ABI words.
+        # Only the first word of the reply is required. Extra bytes are ignored.
+        emit(f"32 0 {size} 28 0 {target} GAS {name}.call: CALL")
+        emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
+
+    if not (1000 * SUPPLY**2 < 997 * 2**CAP and 997 * 2**CAP * SUPPLY < 2**256
+            and 1000 * SUPPLY + 997 * 2**CAP < 2**256 and 1000 * SUPPLY**2 < 2**256
+            and SUPPLY < 2**128):
+        raise ValueError("invalid bound for the fixed asset profile")
+
+    emit("0 TLOAD VALUE OR @reject JUMPI")
+    emit(f"0 LOAD 224 SHR TABLE DUP2 {SHIFT} SHR 31 AND BYTE 1 SHL JUMP")
+    emit("ALIGN2 reject: DEST 0 0 REVERT")
+
+    # Only one provider can ever be issued units. Its owner is stored in slot 2.
+    method("balanceOf")
+    emit("4 LOAD DUP1 160 SHR @reject JUMPI 2 SLOAD EQ @shares JUMPI 0 @reply JUMP")
+    method("totalShares")
+    emit("shares: DEST 1 SLOAD 128 SHL 128 SHR 0 STORE 32 0 RETURN")
+    method("reservesB")
+    emit("0 SLOAD 128 SHR @reply JUMP")
+    method("reservesA")
+    emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
+
+    for name, flag, token in [("swapA", 0, A), ("swapB", 0, B), ("buyB", 1, A), ("buyA", 1, B)]:
+        method(name)
+        emit(f"{flag} {token} @quote JUMP")
+
+    method("seed")
+    emit("1 SLOAD 4 LOAD ISZERO OR 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
+    emit("1 0 seed.lock: TSTORE")
+    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
+    call("seedA", 100, A)
+    emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
+    call("seedB", 100, B)
+    emit("4 LOAD DUP1 0 STORE 36 LOAD DUP1 32 STORE 128 SHL OR")
+    emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
+    emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
+
+    # Stack in comments is bottom to top. For swaps flag=0, for buys flag=1.
+    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {A} EQ @ordered JUMPI SWAP1")
+    emit("ordered: DEST DUP1 ISZERO CALLER ADDRESS EQ OR @reject JUMPI DUP4 @buy JUMPI")
+    # flag, inputAsset, y, x. For dx >= 2^161, exactIn = y-1 for positive y.
+    # Clamp only the quote. The token sees the full unmodified amount.
+    emit(f"36 LOAD ISZERO @reject JUMPI 4 LOAD DUP1 {CAP} SHR @clamp JUMPI")
+    emit("net: DEST 997 MUL DUP1 DUP3 1000 MUL ADD DUP4 DUP3 MUL DIV SWAP1 POP")
+    emit("36 LOAD DUP2 LT @reject JUMPI 4 LOAD @settle JUMP")
+    emit(f"clamp: DEST POP 1 {CAP} SHL @net JUMP")
+
+    emit("buy: DEST 4 LOAD DUP1 ISZERO DUP4 DUP3 LT ISZERO OR @reject JUMPI")
+    # flag, inputAsset, y, x, dy. V1 adds one even on exact division.
+    emit("DUP1 DUP4 SUB 997 MUL DUP2 DUP4 MUL 1000 MUL DIV 1 ADD 36 LOAD DUP2 GT @reject JUMPI")
+
+    # flag, inputAsset, y, x, dy, dx. Keep the lock through both external calls.
+    emit("settle: DEST 1 0 trade.lock: TSTORE")
+    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE DUP1 96 STORE")
+    call("collect", 100, "DUP10")
+    emit("0xa9059cbb 0 STORE DUP2 64 STORE")
+    call("send", 68, f"DUP10 {A ^ B} XOR")
+    emit(f"DUP1 32 STORE DUP5 CALLER {SWAP} 64 32 LOG3")
+    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {A} EQ @pack JUMPI SWAP1")
+    # flag, inputAsset, reserveA, reserveB. Both <= SUPPLY by the certified Token profile.
+    emit("pack: DEST 128 SHL OR 0 SSTORE POP 0 0 trade.release: TSTORE")
+    emit("32 SWAP1 5 SHL 64 SUB RETURN")
+
+    raw = code.link(table)
+    return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B],
+                     supply=SUPPLY, quote_cap=2**CAP, shift=SHIFT)
+
+
+def lean_module(raw, init, reject):
+    dests = []
+    pc = 0
+    while pc < len(raw):
+        op = raw[pc]
+        if op == 0x5b:
+            dests.append(pc)
+        pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+
+    def rows(bs):
+        return ",\n  ".join(",".join(map(str, bs[k:k+24])) for k in range(0, len(bs), 24))
+
+    return f"""-- Generated by backend/v1.py.
+import FormalEVM.EVM.Machine
+
+namespace FormalEVM.V1
+
+def code : EVM.Bytes := [
+  {rows(raw)}]
+
+def init : EVM.Bytes := [
+  {rows(init[:-len(raw)])}] ++ code
+
+def reject : Nat := {reject}
+
+set_option maxHeartbeats 3000000 in
+set_option maxRecDepth 12000 in
+theorem destinations : EVM.jumpdests code = {dests[::-1]} := by decide +kernel
+
+end FormalEVM.V1
+"""
+
+
+def artifacts():
+    raw, metadata = runtime()
+    loader = Image()
+    loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
+    loader.emit("reject: DEST 0 0 REVERT runtime:")
+    init = loader.link() + raw
+    metadata.update(constructor=loader.labels, runtime_sha256=hashlib.sha256(raw).hexdigest(),
+                    creation_sha256=hashlib.sha256(init).hexdigest())
+    return {"../FormalEVM/V1/Code.lean": lean_module(raw, init, metadata["labels"]["reject"]),
+            "v1.creation.hex": "0x" + init.hex() + "\n", "v1.runtime.hex": "0x" + raw.hex() + "\n",
+            "v1.json": json.dumps(metadata, indent=2) + "\n"}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    for name, data in artifacts().items():
+        path = HERE / name
+        if args.write:
+            path.write_text(data)
+        elif data != path.read_text():
+            raise ValueError("stale artifact " + name)
