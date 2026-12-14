@@ -1,3 +1,5 @@
+import FormalEVM.ThreePool.CreationBytes
+import FormalEVM.ThreePool.Ready
 import FormalEVM.IR.Auto.Batch.Infer
 import FormalEVM.ThreePool.CreationPlan
 import FormalEVM.ThreePool.Projection
