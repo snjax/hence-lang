@@ -17,7 +17,7 @@ inductive Op where
   | push (value : Nat)
   | dup (depth : Nat)
   | swap (depth : Nat)
-  | add | sub | mul | div | lt | gt | xor | or | iszero | shr
+  | add | sub | mul | div | mod | lt | gt | xor | or | iszero | shr
   | size | value | load | store | ret | fail | jumpi | dest | copy
   deriving Repr, DecidableEq
 
@@ -33,7 +33,7 @@ def Op.bytes : Op → Bytes
   | .arg n => pushBytes (4 + n*32) ++ [0x35]
   | .dup n => [UInt8.ofNat (0x7f+n)]
   | .swap n => [UInt8.ofNat (0x8f+n)]
-  | .add => [1] | .mul => [2] | .sub => [3] | .div => [4]
+  | .add => [1] | .mul => [2] | .sub => [3] | .div => [4] | .mod => [6]
   | .lt => [0x10] | .gt => [0x11] | .iszero => [0x15]
   | .or => [0x17] | .xor => [0x18] | .shr => [0x1c]
   | .value => [0x34] | .load => [0x35] | .size => [0x36] | .copy => [0x39]

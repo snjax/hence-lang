@@ -25,7 +25,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     *upgrade.ROOTS,
     "Stable.certified", "Stable.Trade.certified", "Stable.Seed.certified",
     "Stable.Trade.resolve", "Stable.Seed.resolve", "Stable.Trade.settle",
+    "Stable.binding", "V1.binding", "Stable.Creation.checkedLifetime", "V1.Creation.checkedLifetime",
     "Stable.history", "Stable.Creation.lifetime",
+    "V1.history", "V1.Creation.lifetime",
     "Stable.Trade.Receipt.exactLogs", "Stable.Seed.Receipt.exactLogs",
     "Stable.rejected", "Stable.unambiguous", "Stable.complete", "Stable.View.certified",
     "Stable.Seed.prepare", "Stable.Seed.denied", "Stable.Seed.readonly", "Stable.beginPrice",
@@ -193,6 +195,9 @@ def main():
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
         audit(tmp)
+        from formula import checked
+        for example in sorted((ROOT / "examples").glob("*.fem")):
+            checked(example.read_text(), tmp)
         mutation(tmp)
         replay(tmp, sources)
 

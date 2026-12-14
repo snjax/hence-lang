@@ -35,6 +35,19 @@ def combine (op : Arithmetic) (u v : Plan) : Option Plan := do
   return ⟨args ++ (arithmetic op).drop 2,0,modulus-1,true,
     s!"(InRange.{guardName} {u.hint} {v.hint})"⟩
 
+def scaled (u : Plan) (k d : Nat) : Option Plan := do
+  if u.high*k < modulus then
+    let coefficient : Plan := ⟨[.push k],k,k,false,s!"(InRange.lit i {k} (by decide +kernel))"⟩
+    let divisor : Plan := ⟨[.push d],d,d,false,s!"(InRange.lit i {d} (by decide +kernel))"⟩
+    guard (k < modulus && d < modulus)
+    return ← combine .ratio (← combine .times u coefficient) divisor
+  guard (!u.checked && 0 < d && d < modulus && k < modulus &&
+    k*(d-1) < modulus && u.high*k/d < modulus)
+  let ops := u.ops ++ [.push d,.dup 1,.dup 3,.div,.push k,.mul,.swap 2,
+    .mod,.push k,.mul,.push d,.swap 1,.div,.add]
+  return ⟨ops,u.low*k/d,u.high*k/d,false,
+    s!"(InRange.scale {u.hint} {k} {d} (by decide +kernel))"⟩
+
 def plan : DSL.Expr → Option Plan
   | .arg 0 => some (input 0)
   | .arg 1 => some (input 1)
@@ -44,6 +57,7 @@ def plan : DSL.Expr → Option Plan
   | .add a b => do combine .plus (← plan a) (← plan b)
   | .sub a b => do combine .minus (← plan a) (← plan b)
   | .mul a b => do combine .times (← plan a) (← plan b)
+  | .div (.mul a (.lit k)) (.lit d) => do scaled (← plan a) k d
   | .div a b => do combine .ratio (← plan a) (← plan b)
   | _ => none
 

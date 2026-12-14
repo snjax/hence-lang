@@ -1,3 +1,6 @@
+import FormalEVM.Stable.Scope
+import FormalEVM.V1.Scope
+import FormalEVM.V1.History
 import FormalEVM.Stable.History
 import FormalEVM.Token.VaultCalls
 import FormalEVM.DSL.Examples.EndpointChecks

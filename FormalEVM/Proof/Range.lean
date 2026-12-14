@@ -62,6 +62,32 @@ theorem div (u : InRange x y e l h a) (v : InRange x y f r s b)
   · exact Nat.le_trans (Nat.div_le_div_right u.upper)
       (Nat.div_le_div_left v.lower bound)
 
+/-- Keep the multiplication in the mathematical domain even if it needs
+    512 bits. Only the two pieces entering the machine are bounded. -/
+theorem scale (u : InRange x y e l h a) (k d : Nat)
+    (safe : 0 < d ∧ d < modulus ∧ k < modulus ∧ k*(d-1) < modulus ∧ h*k/d < modulus) :
+    InRange x y (.div (.mul e (.lit k)) (.lit d)) (l*k/d) (h*k/d)
+      (((k * (if d = 0 then 0 else a%d))%modulus / d + (k * (a/d))%modulus)%modulus) := by
+  obtain ⟨pos,_,_,partialBound,fullBound⟩ := safe
+  have nz := Nat.ne_of_gt pos
+  have upper : a*k/d ≤ h*k/d := Nat.div_le_div_right (Nat.mul_le_mul_right _ u.upper)
+  have small := Nat.lt_of_le_of_lt upper fullBound
+  have split : a*k/d = k*(a%d)/d + k*(a/d) := by
+    have eq : a*k = k*(a%d) + k*(a/d)*d := by
+      calc
+        a*k = k*(a%d+d*(a/d)) := by rw [Nat.mod_add_div,Nat.mul_comm]
+        _ = _ := by rw [Nat.mul_add,Nat.mul_comm d (a/d),Nat.mul_assoc]
+    rw [eq,Nat.add_mul_div_right _ _ pos]
+  have first : k*(a%d) < modulus := Nat.lt_of_le_of_lt
+    (Nat.mul_le_mul_left _ (Nat.le_sub_one_of_lt (Nat.mod_lt a pos))) partialBound
+  have second : k*(a/d) < modulus := by
+    rw [split] at small
+    exact Nat.lt_of_le_of_lt (Nat.le_add_left _ _) small
+  rw [ite_eq_right nz,Nat.mod_eq_of_lt first,Nat.mod_eq_of_lt second,← split,Nat.mod_eq_of_lt small]
+  exact ⟨by simp [DSL.Expr.eval,u.meaning,nz],
+    Nat.div_le_div_right (Nat.mul_le_mul_right _ u.lower),upper,fullBound⟩
+
+
 theorem checkedAdd (u : InRange x y e l h a) (v : InRange x y f r s b) :
     Correct (.add e f) x y (flag (a > (a+b)%modulus)) ((a+b)%modulus) := by
   have proof := addition u.word v.word

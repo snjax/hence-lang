@@ -33,7 +33,7 @@ def prefix(code):
     while code[pc] != 0x57:
         op = code[pc]
         pc += 1
-        gas = {2: 5, 4: 5, 0x34: 2, 0x36: 2, 0x5f: 2}.get(op, 3)
+        gas = {2: 5, 4: 5, 6: 5, 0x34: 2, 0x36: 2, 0x5f: 2}.get(op, 3)
         if 0x5f <= op <= 0x7f:
             n = op - 0x5f
             word = int.from_bytes(code[pc:pc+n], 'big')
@@ -60,7 +60,7 @@ def prefix(code):
             a, b = stack.pop(0), stack.pop(0)
             r = {1: f'(({a}+{b})%modulus)', 2: f'(({a}*{b})%modulus)',
                  3: f'(({a}+modulus-{b})%modulus)', 4: f'({a}/{b})',
-                 16: f'(flag ({a} < {b}))', 17: f'(flag ({a} > {b}))',
+                 6: f'(if {b} = 0 then 0 else {a}%{b})', 16: f'(flag ({a} < {b}))', 17: f'(flag ({a} > {b}))',
                  23: f'({a} ||| {b})', 24: f'({a} ^^^ {b})', 28: f'({b} >>> {a})'}[op]
             stack.insert(0, r)
         paid += gas
