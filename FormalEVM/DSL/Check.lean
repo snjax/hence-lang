@@ -86,6 +86,7 @@ def Interface.select (api : Interface) (name : String) (ty : Ty)
   (api.select? name ty).get checked
 
 private def validate (s : Scope) (guarded : Bool) : Clause → Bool
+  | .enterTransient => !guarded && s.contract.transient && s.mutability == .nonpayable
   | .check e => (e.typeOf s).isSome
   | .require p why => p.typeOf s == some .bool && match why with
     | none => true
@@ -103,7 +104,7 @@ private def validate (s : Scope) (guarded : Bool) : Clause → Bool
   | .call i =>
     !guarded && s.mutability == .nonpayable && i.target.typeOf s == some .address &&
     i.method.valid && i.method.output != .string && argsMatch s i.args i.method.inputs && i.policy.valid s.contract &&
-    (i.method.mutability == .nonpayable || i.policy == .closed) &&
+    ((!s.contract.transient && i.method.mutability == .nonpayable) || i.policy == .closed) &&
     match i.dependency with
     | .abi => true
     | .assumed n | .certified n => !n.isEmpty
@@ -115,9 +116,25 @@ def Rule.scope (r : Rule) (s : Scope) : Option Scope :=
     | _ => some s
   else none
 
+/-- Check guard placement on the expanded AST, including calls inherited
+    from internal transitions. An active guard forbids all callbacks. -/
+def guardsValid (required held : Bool) : List Rule → Bool
+  | [] => true
+  | r :: rs =>
+    match r.clause with
+    | .enterTransient =>
+      required && !held && r.guards.isEmpty &&
+      (match rs with
+       | ⟨[],.call i⟩::_ => i.method.mutability == .nonpayable
+       | _ => false) && guardsValid required true rs
+    | .call i => (!required || held || i.method.mutability != .nonpayable) &&
+      guardsValid required held rs
+    | _ => guardsValid required held rs
+
 def Method.valid (contract : Contract) (m : Method) : Bool :=
   let start : Scope := {contract, inputs := m.inputs, mutability := m.mutability}
-  m.toSignature.valid && match m.body.foldlM (fun s r => r.scope s) start with
+  m.toSignature.valid && guardsValid contract.transient false m.body &&
+    match m.body.foldlM (fun s r => r.scope s) start with
     | none => false
     | some s =>
       match m.output with

@@ -8,6 +8,7 @@ open scoped FormalEVM.DSL.Syntax
    routing, deadlines, LP token transfer or later liquidity operations.
    The deployment profile binds the pool and both token addresses. -/
 contract V1 {
+  guard transient
   const pool = address(256)
   const assetA = address(30)
   const assetB = address(40)

@@ -161,6 +161,7 @@ inductive Change where
   deriving Repr, DecidableEq
 
 inductive Clause where
+  | enterTransient
   | require (condition : Expr) (reason : Option Notice)
   | write (target : Expr) (effect : Change)
   | emit (event : Notice)
@@ -172,6 +173,16 @@ structure Rule where
   guards : List Expr := []
   clause : Clause
   deriving Repr, DecidableEq
+
+/-- A transient guard is acquired once, immediately before the first
+    state-changing external interaction. Prior guards retain their errors. -/
+def guardCalls : List Rule → List Rule
+  | [] => []
+  | r :: rs =>
+    match r.clause with
+    | .call i => if i.method.mutability == .nonpayable then ⟨[],.enterTransient⟩ :: r :: rs
+                 else r :: guardCalls rs
+    | _ => r :: guardCalls rs
 
 structure Method extends Signature where
   body : List Rule := []
@@ -215,6 +226,7 @@ structure Contract where
   methods : List Method
   events : List Event := []
   errors : List ErrorDef := []
+  transient : Bool := false
   deriving Repr, DecidableEq
 
 def Contract.abi (c : Contract) : Interface :=
