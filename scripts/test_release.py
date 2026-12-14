@@ -141,6 +141,25 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete SumUpgrade proof"):
             release.export_upgrade(self.root, self.root / "artifacts", evidence)
 
+    def test_library_export(self):
+        names = ("average", "difference", "total", "ratio")
+        files = {"creation.hex":"6001", "runtime.hex":"01", "Certificate.lean":"-- proof",
+                 "meter.json":"{}", "abi.json":"[]", **{f"inline-{n}.hex":"02" for n in names}}
+        hashes = {n:release.sha(text.encode()) for n,text in files.items()}
+        evidence = ["Replayed PoolMath. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n,text in files.items():
+            self.write(".work/PoolMath/" + n, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_library(self.root, Path(tmp), evidence)
+            self.assertEqual(set(image["fragments"]), set(names))
+            self.assertEqual(image["runtime"]["bytes"], 1)
+        for n,text in files.items():
+            key = ".work/PoolMath/" + n
+            self.write(key,text+" ")
+            with self.subTest(name=n), self.assertRaisesRegex(ValueError, "Unexpected PoolMath proof"):
+                release.export_library(self.root, self.root / "artifacts", evidence)
+            self.write(key,text)
+
     def test_proxy_export(self):
         names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade", "Placement", "Plan")
         files = {n + ".lean": f"-- {n}\n" for n in names}

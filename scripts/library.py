@@ -1,6 +1,8 @@
 """Compile and certify all binary pure methods of a library together."""
 from dataclasses import dataclass
+import hashlib
 import json
+import subprocess
 import re
 
 import formula
@@ -361,10 +363,54 @@ def checked(source, folder, *, compact=True):
     meter = json.loads(files["meter.json"])
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
           f"{len(bytes.fromhex(files['runtime.hex']))} B, deployment {meter['deployment']}")
+    digests = {key:hashlib.sha256(value.encode()).hexdigest() for key,value in files.items()}
+    label = re.search(r"^\s*contract\s+(\w+)", source, re.M)[1]
+    print(f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True))
     return files
+
+
+def controls(source, files, folder):
+    cases = []
+    meter = json.loads(files["meter.json"])
+    method = meter["order"][0]
+    for key in ("creation.hex", "runtime.hex", f"inline-{method}.hex"):
+        if not files[key].strip():
+            continue
+        binary = bytearray.fromhex(files[key])
+        binary[len(binary)//2] ^= 1
+        cases.append((key,source,{**files,key:binary.hex()}))
+    for key in ("selector","successFrame","inlineGas","inlinePeak","revertFrame"):
+        changed = json.loads(files["meter.json"])
+        changed["methods"][method][key] += 1
+        cases.append((key,source,{**files,"meter.json":json.dumps(changed)}))
+    if "routing" in meter:
+        changed = json.loads(files["meter.json"])
+        changed["routing"]["refusal"][0] += 1
+        cases.append(("refusal",source,{**files,"meter.json":json.dumps(changed)}))
+    if "(x + y) / 2" in source:
+        cases.append(("formula",source.replace("(x + y) / 2","(x + y) / 3"),files))
+
+    # Include a successful application in the same import environment. Every
+    # negative test then checks a well-typed alternative goal with the same proof.
+    header = "import Certificate\nimport FormalEVM.DSL.Json\nset_option maxRecDepth 12000\n"
+    blocks = []
+    for j,(label,src,package) in enumerate([("original",source,files), *cases]):
+        spec, request = obligation(src,package)
+        goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("#eval")]
+        proof = request.split("Delivery :=",1)[1].split("#print",1)[0].strip()
+        ns = f"FormalEVM.TestLibrary{j}"
+        goal = goal.replace("FormalEVM.Request",ns)
+        assertion = f"example : Delivery := {proof}" if j == 0 else (
+            f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
+        blocks.append(f"{goal}\n{assertion}\nend {ns}\n")
+    path = folder / "Alterations.lean"
+    path.write_text(header + "\n".join(blocks))
+    subprocess.run(["lean", "--trust=0", f"--root={folder}", path],
+                   cwd=formula.ROOT, env=verify.environment(folder), check=True)
+    print(f"Lean rejected {len(cases)} altered deliveries")
 
 
 if __name__ == "__main__":
     modules = ("FormalEVM.Proof.LibraryHash",)
-    formula.cli(__doc__, checked, *modules, standard=(lambda s, f: checked(s,f,compact=False), *modules))
+    formula.cli(__doc__, checked, *modules, controls=controls, standard=(lambda s, f: checked(s,f,compact=False), *modules))
 

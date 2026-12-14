@@ -488,6 +488,8 @@ def checks(args):
             mutation(tmp)
             if bundle:
                 run(sys.executable, "scripts/test_allowance.py")
+                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
+                    "--controls", "--output", WORK / "PoolMath")
                 bundle.result()
                 trace.result()
                 cells.result()
