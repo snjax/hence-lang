@@ -81,7 +81,7 @@ theorem Installed.resolve (h : Installed σ target code) :
 
 -- Θ uses the empty map to signal exceptional or reverted execution.
 -- Its Boolean comparison is lawful for actual reference accounts.
-private theorem inhabited (h : Installed σ target code) : (σ == ∅) = false := by
+theorem inhabited (h : Installed σ target code) : (σ == ∅) = false := by
   let _ : LawfulBEq Ethereum.PersistentAccountState := {
     rfl := by
       intro a
@@ -120,7 +120,7 @@ private theorem inserted {a : Account} (found : σ.get? target = some a) :
   next eq => subst x; exact found.symm
   · rfl
 
-private theorem noCredit {a : Account} (found : σ.get? target = some a) :
+theorem noCredit {a : Account} (found : σ.get? target = some a) :
     σ.insert target { a with balance := a.balance + ⟨0⟩ } = σ := by
   have eq : a.balance + ⟨0⟩ = a.balance :=
     (Word.eq_nat _ _).mpr (by rw [Word.add, Word.z_nat, Nat.add_zero,
@@ -128,7 +128,7 @@ private theorem noCredit {a : Account} (found : σ.get? target = some a) :
   rw [eq]
   exact inserted found
 
-private theorem noDebit {a : Account} (found : σ.get? target = some a) :
+theorem noDebit {a : Account} (found : σ.get? target = some a) :
     σ.insert target { a with balance := a.balance - ⟨0⟩ } = σ := by
   have eq : a.balance - ⟨0⟩ = a.balance :=
     (Word.eq_nat _ _).mpr (by rw [Word.sub, Word.z_nat, Nat.sub_zero,
