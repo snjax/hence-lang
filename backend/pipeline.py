@@ -100,7 +100,7 @@ def compile_pipeline(arity, stages, ast, *, optimize=True, objective="gas", iter
 @dataclass(frozen=True)
 class Method:
     """[arg0,...,returnPc] -> [returnValue] at returnPc. Memory starts empty.
-    The callee's first instruction is TIMESTAMP or PUSHn, not JUMPDEST.
+    The callee starts with an index guard, TIMESTAMP or PUSHn.
     A caller may enter by falling through after its own destination.
     """
     arity: int
@@ -108,8 +108,11 @@ class Method:
     written: tuple
     timed: bool
     pipe: Pipeline
+    signed: tuple = ()
 
     def emit(self, image, *, label="checked", reject="reject"):
+        for k in self.signed:
+            image.emit(f"DUP{k+1} 127 SHR @{reject} JUMPI")
         if self.timed:
             image.emit("TIMESTAMP")
         for key in reversed(self.keys):
@@ -144,4 +147,5 @@ def compile_method(details, layout=None, **options):
     inputs = details["arity"] + len(keys) + int(details["timed"])
     first, *rest = details["outputs"]
     pipe = compile_pipeline(inputs, details["stages"], first, outputs=rest, **options)
-    return Method(details["arity"], keys, writes, details["timed"], pipe)
+    return Method(details["arity"], keys, writes, details["timed"], pipe,
+                  tuple(details.get("signed", ())))

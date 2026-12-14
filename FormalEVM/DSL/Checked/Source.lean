@@ -16,14 +16,19 @@ structure Source where
 private def binder (name : String) : Bool :=
   BinarySource.identifier name && name != "checked"
 
-private def params : Nat → List String → List String → Except String (List String × List String)
-  | fuel+1, x::":"::"Nat"::sep::rest, names => do
+private def params (wire : Bool) : Nat → List String → List String → List Nat →
+    Except String (List String × List Nat × List String)
+  | fuel+1, x::":"::"Nat"::tail, names, signed => do
     unless binder x && !names.contains x do throw "expected a fresh parameter name"
+    let (signed,tail) := match wire,tail with
+      | true,"via"::"int128"::rest => (signed ++ [names.length],rest)
+      | _,_ => (signed,tail)
+    let sep::rest := tail | throw "expected , or )"
     let names := names ++ [x]
-    if sep == ")" then return (names,rest)
+    if sep == ")" then return (names,signed,rest)
     unless sep == "," do throw "expected , or )"
-    params fuel rest names
-  | _, _, _ => .error "expected a parameter of type Nat"
+    params wire fuel rest names signed
+  | _, _, _, _ => .error "expected a parameter of type Nat"
 
 private def op : String → Option (Nat × Bin)
   | "+" => some (1,.add)
@@ -61,11 +66,16 @@ private def parseTail (xs : List String) (minPrec : Nat) :
     parseTail xs minPrec fuel (.bin b lhs rhs) rest
 end
 
-def methodHead (ts : List String) (marker : String) : Except String (String × List String × List String) := do
+def wireHead (ts : List String) (marker : String) (wire : Bool) :
+    Except String (String × List String × List Nat × List String) := do
   let "external"::"checked"::method::"("::rest := ts | throw "expected external checked method(...)"
   unless binder method do throw "invalid method name"
-  let (names,t::expr) ← params 16 rest [] | throw ("expected " ++ marker)
+  let (names,signed,t::expr) ← params wire 16 rest [] [] | throw ("expected " ++ marker)
   unless t == marker do throw ("expected " ++ marker)
+  return (method,names,signed,expr)
+
+def methodHead (ts : List String) (marker : String) : Except String (String × List String × List String) := do
+  let (method,names,_,expr) ← wireHead ts marker false
   return (method,names,expr)
 
 def head (raw : List Nat) (marker : String := "=") : Except String (String × String × List String × List String) := do

@@ -60,6 +60,7 @@ private theorem warm_logs (s : EVM.Storage.State) (ks : List Nat) :
     Both are determined by the exact theorem `Certified.source`. -/
 structure Applied (p : Plan) (d : Update) (j : State) (f : World.Frame)
     (a : Outcome) (vs : List Nat) (v : Nat) : Prop where
+  arguments : d.accepts (Entry.args d.names.length (Pure.input f))
   returned : a.exit = .returned (EVM.write 32 v)
   values : d.eval (p.keys.map (j.ledger.state.current f.owner)) j.ledger.state.timestamp.val
     (Entry.args d.names.length (Pure.input f)) = some (vs ++ [v])
@@ -93,6 +94,7 @@ private theorem denied_ok (fee gas : Nat) : Refines p d j f (observe j f.owner
   · exact ⟨_,rfl,rfl,.inl ⟨rfl,.inr rfl⟩⟩
 
 theorem receipt_refines (pc reject paid : Nat)
+    (accept : d.accepts (Entry.args d.names.length (Pure.input f)))
     (ok : Entry.valid d.selector d.names.length (Pure.input f)) :
     Refines p d j f (receipt d p j f pc reject paid (Entry.args d.names.length (Pure.input f))) := by
   unfold receipt
@@ -129,7 +131,7 @@ theorem receipt_refines (pc reject paid : Nat)
         (writes d p) vs
       simp only [Slots.warm_current,warm_logs] at facts
       refine ⟨_,rfl,rfl,.inr ⟨ok,vs,v,?_⟩⟩
-      refine ⟨rfl,run.trans (congrArg some cut),?_,?_,?_,?_,facts.2,rfl,rfl,rfl,rfl⟩
+      refine ⟨accept,rfl,run.trans (congrArg some cut),?_,?_,?_,?_,facts.2,rfl,rfl,rfl,rfl⟩
       · simp [vs,len]
       · intro h
         exact Classical.byContradiction fun hw => writable ⟨h,hw⟩
@@ -143,7 +145,11 @@ theorem bill_refines (p : Plan) (d : Update) (j : State) (f : World.Frame) :
   unfold bill
   dsimp only
   split
-  · exact receipt_refines _ _ _ (by assumption)
+  · unfold checkedReceipt
+    dsimp only
+    split
+    · exact receipt_refines _ _ _ (by assumption) (by assumption)
+    · exact denied_ok _ _
   · exact denied_ok _ _
 
 theorem Certified.refines {raw : List Nat} {init rt : EVM.Bytes} {base boot total tag count : Nat}
