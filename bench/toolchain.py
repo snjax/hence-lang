@@ -64,12 +64,12 @@ def activate():
     return {name: v[0] for name, v in TOOLS.items()}
 
 
-def compile_json(compiler, name, settings):
+def compile_json(compiler, name, settings, directory=HERE):
     lithe = compiler == "lithe"
     source = name + (".lithe" if lithe else ".sol")
     payload = {
         "language": "Lithe" if lithe else "Solidity",
-        "sources": {source: {"content": (HERE / source).read_text()}},
+        "sources": {source: {"content": (directory / source).read_text()}},
         "settings": settings,
     }
     result = subprocess.run([BIN / compiler, "--standard-json"], input=json.dumps(payload),
@@ -82,7 +82,7 @@ def compile_json(compiler, name, settings):
     return evm["bytecode"]["object"], evm["deployedBytecode"]["object"], evm["methodIdentifiers"]
 
 
-def builds(name):
+def builds(name, directory=HERE):
     for runs in [1, 200, 10_000, 1_000_000]:
         for via in [True, False]:
             settings = {
@@ -93,18 +93,18 @@ def builds(name):
                     "evm.bytecode.object", "evm.deployedBytecode.object", "evm.methodIdentifiers"]}},
             }
             label = "viaIR" if via else "legacy"
-            yield f"solc/{label}/{runs}", compile_json("solc", name, settings)
+            yield f"solc/{label}/{runs}", compile_json("solc", name, settings, directory)
         for goal in ["gas", "size"]:
             path = f"{name}.sol"
             cmd = [BIN / "solar", "--evm-version", "cancun", "-O", goal, "--optimize-runs", str(runs),
                    "-j", "2", "--emit", "bin,bin-runtime,hashes", path]
-            result = subprocess.run(cmd, cwd=HERE, text=True, capture_output=True)
+            result = subprocess.run(cmd, cwd=directory, text=True, capture_output=True)
             if result.returncode:
                 raise ValueError(result.stderr)
             obj = json.loads(result.stdout)["contracts"][path + ":" + name]
             yield f"solar/{goal}/{runs}", (obj["bin"], obj["bin-runtime"], obj["hashes"])
     yield "lithe/prague", compile_json("lithe", name, {
-        "evmVersion": "prague", "compilationTarget": {f"{name}.lithe": name}})
+        "evmVersion": "prague", "compilationTarget": {f"{name}.lithe": name}}, directory)
 
 
 if __name__ == "__main__":
