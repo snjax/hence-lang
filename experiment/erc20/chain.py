@@ -42,7 +42,7 @@ class RPC:
 
     def send(self, tx):
         digest = self.call("eth_sendTransaction", tx)
-        for _ in range(100):
+        for _ in range(1000):
             receipt = self.call("eth_getTransactionReceipt", digest)
             if receipt:
                 return receipt
@@ -63,7 +63,7 @@ def anvil():
     with subprocess.Popen(args, env={**os.environ, "RAYON_NUM_THREADS": "2"}) as process:
         rpc = RPC(port)
         try:
-            for _ in range(100):
+            for _ in range(1000):
                 if process.poll() is not None:
                     raise RuntimeError("Anvil завершился при запуске")
                 try:
