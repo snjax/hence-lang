@@ -57,7 +57,7 @@ def main():
         raise SystemExit("Missing package")
     target.parent.mkdir(parents=True, exist_ok=True)
     admin = args.admin or args.sender
-    fixed.run(ROOT, "build", "FormalEVM.Token.ProxyCertificate")
+    fixed.run(ROOT, "build", "FormalEVM.Token.ProxyScope")
     config = Config.derive(args.sender, args.nonce, admin)
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp)
