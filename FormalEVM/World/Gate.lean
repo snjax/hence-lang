@@ -104,7 +104,7 @@ theorem Check.opened (h : Check (image p) p.cpu.pc d)
   rw [ite_eq_left free] at ok
   exact ok
 
-private theorem Deny.path (h : Deny code d) (i : EVM.Input) (s : List Nat) (m : Bytes)
+theorem Deny.path (h : Deny code d) (i : EVM.Input) (s : List Nat) (m : Bytes)
     (width : s.length ≤ 1022) :
     EVM.Path code i ⟨d,s,m⟩ 5 ⟨d+3,0::0::s,m⟩ := by
   apply EVM.Path.first (g := 1) (b := ⟨d+1,s,m⟩)
