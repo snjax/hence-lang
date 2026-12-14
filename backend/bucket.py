@@ -33,6 +33,36 @@ def groups(tags, mode):
     return table
 
 
+def fixed_entry(methods, pcs, family, *, route="route", router="router", prove_route=True):
+    """Bind an ABI table to guards at arbitrary offsets in one physical scan.
+
+    The generated order is checked as a permutation of the public rows.
+    """
+    widths = [4+32*n for _,n,_ in methods.values()]
+    physical = ",\n    ".join(f"⟨⟨{tag}, {pc}⟩, {w}⟩" for pc,(tag,_,_),w in
+                               sorted(zip(pcs,methods.values(),widths,strict=True)))
+    proof = (f"theorem {router} : GatedBucket.check code {route} = true := by decide +kernel\n\n"
+             if prove_route else "")
+    return f"""def rows : List FixedEntry.Row := {route}.methods.zip {widths}
+
+theorem sizes : (DSL.{family}.abi.methods.map FixedEntry.shape).Perm (rows.map FixedEntry.wire) := by
+  have same : DSL.{family}.abi.methods.map Header.canonical =
+      Examples.{family}Router.signatures := by decide +kernel
+  have ids := congrArg (List.map methodID) same
+  rw [List.map_map,← Examples.{family}Router.wired] at ids
+  change DSL.{family}.abi.methods.map FixedEntry.tag = _ at ids
+  change (DSL.{family}.abi.methods.map (fun h => (FixedEntry.tag h,h.size))).Perm _
+  rw [← List.zip_map',ids]
+  decide +kernel
+
+{proof}def physical : List FixedEntry.Row := [
+    {physical}]
+
+theorem entries : FixedEntry.Checked code {route} DSL.{family}.abi.methods rows :=
+  ⟨{router},rfl,by decide +kernel,sizes,
+    Checked.Cursor.reorder (rs:=physical) (by decide +kernel) (by decide +kernel)⟩"""
+
+
 def front(mode, table):
     if mode == "high":
         pick = bytes.fromhex("81601b1c")
