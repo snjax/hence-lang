@@ -145,3 +145,30 @@ lake env leanchecker -v FormalEVM.IR.ServiceWords FormalEVM.IR.ServiceSelector \
   FormalEVM.IR.ServiceBucket FormalEVM.IR.ServiceRoute FormalEVM.Exchange.Service \
   FormalEVM.IR.ServiceCall FormalEVM.Exchange.Peer
 ```
+
+## Deposits and redemptions
+
+`DSL.Exchange.Full.Liquidity.add_iff` and `remove_iff` relate the actual
+methods to the functions in `DSL/Exchange/Liquidity/Spec.lean`. For valid
+inputs these describe the entire set of admissible results and final states
+given a list of replies. Missing, surplus or wrong-kind replies give no
+execution. Malformed returns, token rejection and failed sends preserve
+the starting state and include attempted calls in the trace.
+
+The initial mint issues the entry ETH balance, including any pre-existing
+funds. Further deposits pay floor of the token proportion plus **one**
+even at an integral ratio. Withdrawals round both payments down. This
+profile reads the external token balance. Direct transfers can affect
+its prices. The separate-reserve pool has different accounting.
+
+`Exchange.Liquidity.add` and `remove` connect these same outcomes to
+`Proportion.run` for any checked placement of the arithmetic block.
+This step starts after a successful reserve query and assumes the given
+entry stack. The call instructions, journaling of child effects and
+the surrounding EVM code require separate proofs.
+
+```sh
+lake build FormalEVM.Exchange.Liquidity
+lake env lean --trust=0 --run tests/ExchangeLiquidity.lean
+lake env leanchecker -v FormalEVM.DSL.Exchange.Liquidity.{Spec,Terms,Run,Settle,Ledger,Branch,Funded,Fresh,Add,Remove} FormalEVM.Exchange.Liquidity
+```
