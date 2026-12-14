@@ -114,6 +114,52 @@ lake build FormalEVM.DSL.Examples.TokenComplete FormalEVM.DSL.Examples.EndpointC
 аргументы и один результат либо отсутствие результата. Строки поддержаны
 только как литералы, возвращаемые локальными `view`.
 
+## Адреса при линковке
+
+Роли в алгоритме можно указать один раз, а конкретные адреса назначить
+при сборке. Например, контракт читает баланс заранее известного пула.
+
+```lean
+import FormalEVM.DSL.Examples.Interfaces
+open scoped FormalEVM.DSL.Syntax
+open FormalEVM.DSL.Examples
+
+contract PoolCash {
+  endpoint Asset using TokenABI certified Token
+  links distinct { pool: address asset: Asset }
+
+  external query() {
+    let amount: Nat = call asset.balanceOf(pool)
+    return amount
+  }
+}
+
+link PoolCash nonzero outsideCancunPrecompiles { pool := 256, asset := 30 }
+link PoolCash as SecondPool nonzero outsideCancunPrecompiles { pool := 257, asset := 40 }
+```
+
+`links` объявляет именованные адреса. Указанные значения подставляются в
+выражения и не занимают места в ABI или хранилище. В `link` каждое поле
+задают ровно один раз, порядок свободный. По умолчанию разрешены все
+160-битные адреса, включая совпадающие. Можно выбрать дополнительные условия.
+
+* `distinct` в объявлении ролей требует, чтобы они имели разные адреса.
+* `nonzero` при линковке исключает ноль.
+* `outsideCancunPrecompiles` исключает адреса от 1 до 10 включительно.
+
+В Lean `PoolCash.Links` содержит поля `pool` и `asset`. Функция `PoolCash.bind`
+принимает такую структуру и доказательство допустимости адресов.
+`PoolCash.links` хранит выбранные параметры. Теоремы `PoolCash.wiring` и
+`PoolCash.policy` проверяют ограничения объявления и развёртывания.
+`PoolCash.checked` проверяет типы, `PoolCash.abiChecked` проверяет интерфейс,
+включая соответствие `implements`, если оно указано.
+
+`link ... as ...` создаёт другое описание на том же алгоритме.
+[Тесты](../../tests/Links.lean) проверяют неизменность ABI и фактические
+цели вызовов по новым адресам. Сертификат байткода конкретной конфигурации
+действует только для неё. Для других адресов требуется связать их с кодом
+и повторно проверить байты.
+
 ## Внешние контракты
 
 ```lean

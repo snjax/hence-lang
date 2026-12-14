@@ -12,8 +12,7 @@ interface BorrowerABI {
 contract Flash {
   endpoint Asset using TokenABI certified Token
   endpoint Borrower using BorrowerABI
-  const lender = address(256)
-  const asset: Asset = address(30)
+  links distinct { lender: address asset: Asset }
   state fees: Nat
   event Settled(indexed address, Nat, Nat)
   error Underpaid(Nat, Nat)
@@ -39,6 +38,8 @@ contract Flash {
     return fee
   }
 }
+
+link Flash nonzero outsideCancunPrecompiles { lender := 256, asset := 30 }
 
 contract Quote {
   endpoint Asset using TokenABI assuming ExactBalance
