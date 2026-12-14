@@ -491,7 +491,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors,
                            fast_guards=fast_guards)
 
-    if router in ("compact", "fused", "local") or (router is None and len(tags) <= 3):
+    if router in ("compact", "fused", "local", "grouped") or (router is None and len(tags) <= 3):
         try:
             # Per-arm CALLVALUE OR saves five gas on every selected method
             # and 3-2*n runtime bytes. Only default to it for a single arm.
@@ -510,8 +510,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             def compact_image(narrow):
                 code, entries, starts = auto_compact.make(
                     tags, arities, lambda k, d, r: body(k, d, r, narrow=narrow), denied=denial,
-                    order=order+[last], fused=mode in ("fused", "local"), masked=mode == "fused",
-                    local=mode == "local",
+                    order=order+[last], fused=mode in ("fused", "local", "grouped"), masked=mode == "fused",
+                    local=mode == "local", grouped=mode == "grouped",
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
                 return linked(code, mode, entries, starts)
             if fast_guards and errors:

@@ -65,6 +65,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--smt", choices=("z3", "cvc5"))
-    parser.add_argument("--router", choices=("local", "fused", "compact", "linear"))
+    parser.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"))
     args = parser.parse_args()
     build(args.source, args.out, smt=args.smt, router=args.router)

@@ -133,13 +133,13 @@ class Image:
             if not 3 <= pc < len(self.runtime):
                 raise ValueError("invalid fused terminal offset")
             return self.runtime[pc-2]
-        if self.mode in ("compact", "fused"):
+        if self.mode in ("compact", "fused", "grouped"):
             return self.runtime[2]
         return 5 + 11*len(self.entries) if self.mode == "linear" else 48
 
 
 def body_offset(mode, tag, method, *, last=False):
-    if mode in ("fused", "local") and last:
+    if mode == "grouped" or (mode in ("fused", "local") and last):
         return 0
     if mode == "local":
         return 9

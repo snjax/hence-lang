@@ -226,7 +226,7 @@ def main():
             cmd.add_argument("--peer", type=Path, help="approved checked source for via ... certified")
         if name == "build":
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
-            cmd.add_argument("--router", choices=("local", "fused", "compact", "linear"),
+            cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
                              help="choose a small-contract dispatcher in auto")
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")

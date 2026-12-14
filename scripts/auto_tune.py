@@ -87,7 +87,7 @@ def proposals(tags, calls):
         sys.path.pop(0)
     routers = [None]
     if len(tags) <= 8:
-        routers.extend(("linear", "compact", "fused", "local"))
+        routers.extend(("linear", "compact", "fused", "local", "grouped"))
     for metric in ("sum", "bytes", "unknownMax"):
         try:
             mode = bucket.choose(tags, False, weights, metric, sized_arms=True, max_depth=6)
@@ -99,7 +99,7 @@ def proposals(tags, calls):
         for router in routers:
             label = ("default" if router is None else str(router)) + ("-early" if early else "")
             yield label, dict(router=router, early_exits=early)
-            if router in ("compact", "fused", "local"):
+            if router in ("compact", "fused", "local", "grouped"):
                 yield label + "-hot", dict(router=router, weights=weights, early_exits=early)
 
 

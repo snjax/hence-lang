@@ -21,8 +21,10 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
-    if image.mode not in ("linear", "compact", "fused", "local"):
+    if image.mode not in ("linear", "compact", "fused", "local", "grouped"):
         yield "import FormalEVM.IR.Auto.Indexed"
+    if image.mode == "grouped":
+        yield "import FormalEVM.IR.Auto.Grouped"
     if auto_parameter.batch(data):
         yield "import FormalEVM.IR.Auto.Batch"
     elif "constructor" in data:
@@ -61,12 +63,14 @@ def entry : KeyId → Bucket.Method
 def selected : KeyId → Method
 {methods}
 """
-    if image.mode in ("linear", "compact", "fused", "local"):
+    if image.mode in ("linear", "compact", "fused", "local", "grouped"):
         router = "Linear" if image.mode == "linear" else "Auto.Compact"
+        if image.mode == "grouped":
+            router = "Auto.Grouped"
         yield f"def dispatch : {router} KeyId spec code where"
-        if image.mode in ("fused", "local"):
+        if image.mode in ("fused", "local", "grouped"):
             yield f"  consume := fun k => decide (k = .k{image.terminal})"
-        if image.mode in ("compact", "fused", "local"):
+        if image.mode in ("compact", "fused", "local", "grouped"):
             if image.mode == "local":
                 yield "  pay := true"
             elif image.mask:
@@ -76,9 +80,14 @@ def selected : KeyId → Method
             # permutation and every byte, including each destination.
             base = 5 if image.mode == "local" else 8 if image.mask else 9
             by_tag = {t: j for j, t in enumerate(data["selectors"])}
-            tags = (int.from_bytes(image.runtime[i+2:i+6], "big")
-                    for i in range(base, base + 10*(len(ms)-1), 10))
-            order = [by_tag.get(t, 0) for t in tags] + [image.terminal]
+            order = []
+            for _ in range(len(ms)-1):
+                if image.mode == "grouped" and image.runtime[base:base+1] == b"\x60":
+                    base += 7
+                tag = int.from_bytes(image.runtime[base+2:base+6], "big")
+                order.append(by_tag.get(tag, 0))
+                base += 10
+            order.append(image.terminal)
             if order == list(range(len(ms))):
                 yield """  order := rows
   same := by intro k; rfl"""
@@ -228,7 +237,7 @@ def execution(j, m, image, proofs, contract, error_tags):
     stack = []
     inputs = seq(load(a) for a in range(len(m["inputs"])))
     handler = "Handler"
-    if image.mode == "compact" or (image.mode in ("fused", "local") and j != image.terminal):
+    if image.mode == "compact" or (image.mode in ("fused", "local", "grouped") and j != image.terminal):
         handler = "Auto.Compact.Handler"
         stack.append("(Region.sig i)")
     tests = checks(m)
@@ -645,7 +654,7 @@ theorem runtime : Runtime spec layout code := by
         yield f"    · exact arm{j}"
     yield "  · intro k\n    cases k"
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
-        keep = image.mode == "compact" or (image.mode in ("fused", "local") and j != image.terminal)
+        keep = image.mode == "compact" or (image.mode in ("fused", "local", "grouped") and j != image.terminal)
         opts = f"(keep := {str(keep).lower()})"
         if checks(m):
             yield f"    · exact screen{j}.dirty {opts}"

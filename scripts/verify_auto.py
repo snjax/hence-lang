@@ -20,7 +20,7 @@ def parse(raw):
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
-        "FormalEVM.IR.Auto.Compact", "FormalEVM.IR.Auto.Indexed",
+        "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
         "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Factory")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
@@ -46,10 +46,10 @@ def checked_image(package, parsed):
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
         raise ValueError("expected one distinct slot per scalar")
-    if mode not in ("high", "low", "linear", "compact", "fused", "local") and not (type(mode) is int and 1 <= mode <= 32):
+    if mode not in ("high", "low", "linear", "compact", "fused", "local", "grouped") and not (type(mode) is int and 1 <= mode <= 32):
         raise ValueError("invalid index function")
     rt = literal(package, "runtime.hex", 24576)
-    if mode in ("compact", "fused", "local") and len(rt) < 3:
+    if mode in ("compact", "fused", "local", "grouped") and len(rt) < 3:
         raise ValueError("truncated compact header")
     methods = spec["methods"]
     if (not isinstance(entries, list) or len(entries) != len(methods) or not entries

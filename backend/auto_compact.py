@@ -6,7 +6,7 @@ All offsets are indexed by source position, even after reordering.
 
 
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
-         local=False, relocations=None):
+         local=False, grouped=False, relocations=None):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -23,6 +23,16 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     order = keys if order is None else list(order)
     if sorted(order) != keys:
         raise ValueError("expected one branch per method")
+    shared = 0
+    if grouped:
+        if not fused or local or masked:
+            raise ValueError("grouped dispatch requires the global check and a fused terminal")
+        # All shorter arms have been ruled out at the next length test.
+        # Preserve hotness order among methods requiring the same length.
+        order.sort(key=arities.__getitem__)
+        shared = len(set(arities)-{0})
+        if 26 + 22*n + 21*shared + 1 > 235:
+            raise ValueError("grouped dispatch exceeds the certified entry gas bound")
     entries, starts = [0]*n, [0]*n
     last = order[-1]
     # A local CALLVALUE check shares each arm's existing rejection branch.
@@ -31,8 +41,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         raise ValueError("local nonpayable checks require a length gate or a fused terminal")
     # Fused last arm consumes the selector instead of duplicating it.
     # XOR and the optional length predicate share the same conditional jump.
-    fold_size = fused and arities[last] != 0
-    head_size = (7 if local else 9 - int(masked)) + 10*n - int(fused) + 5*int(fold_size)
+    fold_size = fused and not grouped and arities[last] != 0
+    head_size = (7 if local else 9 - int(masked)) + 10*n - int(fused) + 5*int(fold_size) + 7*shared
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
     if type(denied) is bool:
@@ -44,7 +54,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
 
     def handler(k):
         entries[k] = len(rt)
-        if arities[k] and not (fused and k == last):
+        if not grouped and arities[k] and not (fused and k == last):
             rt.extend((0x60, 4 + 32*arities[k], 0x36, 0x10))
             if local:
                 rt.extend((0x34, 0x17))
@@ -82,7 +92,11 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     else:
         head = bytearray((0x34, 0x60, reject, 0x57))
         head.extend(bytes.fromhex("5f3560e01c"))
+    floor = 0
     for k in order:
+        if grouped and arities[k] > floor:
+            floor = arities[k]
+            head.extend((0x60, 4 + 32*floor, 0x36, 0x10, 0x60, reject, 0x57))
         if not (fused and k == last):
             head.append(0x80)
         head.append(0x63)
