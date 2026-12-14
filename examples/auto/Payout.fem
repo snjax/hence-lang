@@ -1,0 +1,15 @@
+contract Payout {
+  state reserve: Nat
+  constructor() { reserve = 10000 }
+
+  error Dust(Nat)
+
+  external view quote(parts: Nat) = reserve / parts
+
+  external draw(parts: Nat) {
+    let share = reserve / parts
+    require 0 < share else Dust(parts)
+    reserve -= share
+    return share
+  }
+}

@@ -6,7 +6,7 @@ may be stored once their old values are dead. The validator proves all word
 bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
-from scripts.auto_ast import Image, expr, initial, rules
+from scripts.auto_ast import Image, expr, initial, obligations, preconditions, rules
 from backend import bucket, auto_affine, auto_compact, auto_stack
 from backend.generate import OPS, push
 
@@ -44,6 +44,8 @@ def proven(check, guards):
     if check in guards:
         return True
     op, x, base = check
+    if op == "le" and x[0] == "div" and x[1] == base:
+        return True
     return (op == "le" and x[0] == "add" and ("le", x[1], base) in guards
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
@@ -106,31 +108,76 @@ def simultaneous(items):
     return costs, writes
 
 
+def conditions(m, invariants, skip=None):
+    """Split guards at the first operation forbidden to a static caller.
+
+    The order matters. A partial let can reject before a typed require, a
+    failing write must still raise a static exception. At the end the
+    implicit solvency checks concern the simultaneous ledger equation.
+    """
+    items = list(rules(m["body"]))
+    normal, sensitive = {}, {}
+    active = False
+
+    def require(test):
+        known = (*normal, *sensitive)
+        premises = (*invariants, *known)
+        if proven(test, premises):
+            return
+        op, a, b = test
+        if op == "ne":
+            if positive(a, premises) or (op, b, a) in premises:
+                return
+            # For a nonnegative integer, x ≠ 0 is the linear formula 0 < x.
+            if skip and skip(("lt", b, a), known):
+                return
+        elif (skip(test, known) if skip else smaller_share(test, premises)):
+            return
+        (sensitive if active else normal).setdefault(test, None)
+
+    def defined(tree):
+        for test in obligations(tree):
+            require(test)
+
+    for test, (explicit, why) in preconditions(items).items():
+        if explicit:
+            normal[test] = why
+        else:
+            require(test)
+    for op, key, x in items:
+        if op == "require":
+            continue
+        if op != "check":
+            active = True
+        if active:
+            if op == "emit":
+                for arg in key.args:
+                    defined(arg)
+            elif x is not None:
+                defined(x)
+    costs, writes = simultaneous(items)
+    for cost in costs:
+        require(cost)
+    if m["output"] != "unit":
+        defined(expr(m["result"]))
+    return normal, list(sensitive), writes
+
+
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
              failures=None, events=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
         raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
-    items = list(rules(m["body"]))
-    checks, writing = [], False
-    reasons, edges, emissions = {}, [], []
-    for op, name, x in items:
-        if op == "require":
-            if writing or emissions:
-                raise ValueError("put preconditions before writes and events")
-            checks.append(x)
-            reasons.setdefault(x, name)  # the first failure wins
-        elif op == "emit":
+    reasons, implicit, assignments = conditions(m, invariants) if needed is None else needed
+    checks, writes = list(reasons), assignments.copy()
+    edges, emissions = [], []
+    for op, name, _ in rules(m["body"]):
+        if op == "emit":
             mask, tag = events[name.name]
             if len(mask) != len(name.args) or sum(mask) > 3:
                 raise ValueError("invalid event fields")
             emissions.append((mask, tag, name.args))
-        elif op == "check":
-            continue  # a discarded let still needs proof that it is total
-        else:
-            writing = True
-    costs, writes = simultaneous(items)
     if any(x is None and name not in derived for name, x in writes.items()):
         writes.update(auto_affine.solve(writes, invariants))
     for name in derived:
@@ -192,9 +239,6 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         else:
             emit(denied if static_sensitive else reject, "JUMPI")
 
-    implicit = ([t for t in dict.fromkeys(costs) if not proven(t, checks)]
-                if needed is None else needed)
-    checks = list(dict.fromkeys(checks))
     answers = [] if m["output"] == "unit" else [expr(m["result"])]
     # All expressions refer to the same entry state. Keep payload words,
     # then indexed topics, in declaration order under the pending writes.
@@ -328,20 +372,14 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     if smt is not None:
         from backend.auto_guards import redundant
         skip = redundant(smt, invariants)
-    tests = []
-    for m in spec["methods"]:
-        items = list(rules(m["body"]))
-        checks = tuple(x for op, _, x in items if op == "require")
-        costs, _ = simultaneous(items)
-        tests.append([t for t in dict.fromkeys(costs) if not proven(t, checks)
-                      and not (skip(t, checks) if skip else smaller_share(t, (*invariants, *checks)))])
+    tests = [conditions(m, invariants, skip) for m in spec["methods"]]
     # On overdraw, a static call must still fail exceptionally. Check for
     # a warm slot whose old value is already at the top of every incoming
     # stack. Otherwise emit a zero-length LOG0. Neither change can survive
     # the following REVERT. The replay proves warmth and equality on each edge.
     heads = set()
     for m, needed in zip(spec["methods"], tests):
-        if needed:
+        if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events)
     denial = b""
     if len(heads) == 1 and None not in heads:
