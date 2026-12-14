@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.StrictHistory
 import FormalEVM.ThreePool.Lifetime
 import FormalEVM.ThreePool.History
 import FormalEVM.IR.Auto.History
