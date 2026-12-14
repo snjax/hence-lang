@@ -7,28 +7,28 @@ open EVM EVM.Deployment DSL.Examples.Token
 set_option maxRecDepth 12000
 set_option maxHeartbeats 800000
 
-theorem prices : init.length = 822 ∧ code.length = 725 ∧ init.length ≤ 49152 ∧
-    validCode code = true ∧ base init = 66048 ∧ deposit code = 145000 := by decide +kernel
+theorem prices : init.length = 806 ∧ code.length = 709 ∧ init.length ≤ 49152 ∧
+    validCode code = true ∧ base init = 65792 ∧ deposit code = 141800 := by decide +kernel
 
 def deployGas (sender addr : Nat) (access : AccessList) :=
   let warm := (initial addr access).warm (balanceSlot sender)
-  (if warm then 233069 else 235169) + accessFee access
+  (if warm then 229613 else 231713) + accessFee access
 
 /-- Includes the creation intrinsic, initcode metering, cold or warm slot,
     event, memory expansion, code copy and runtime deposit. A failed deposit
     discards the candidate state and its Transfer event. -/
 theorem deployment (sender addr value gas : Nat) (access : AccessList) :
     EVM.Deployment.run init sender addr value gas access =
-    if value ≠ 0 then reject gas (66048 + accessFee access) (66068 + accessFee access) []
+    if value ≠ 0 then reject gas (65792 + accessFee access) (65812 + accessFee access) []
     else if sender = 0 then
-      reject gas (66048 + accessFee access) (66102 + accessFee access) invalidReceiver
-    else install gas (66048 + accessFee access) (deployGas sender addr access)
+      reject gas (65792 + accessFee access) (65846 + accessFee access) invalidReceiver
+    else install gas (65792 + accessFee access) (deployGas sender addr access)
       code (installed sender addr (initial addr access)) := by
   obtain ⟨_,_,small,valid,fee,price⟩ := prices
   split
   next pay =>
     have h := reversion small (attached ⟨[],value⟩ sender addr (initial addr access) pay) gas
-    rw [fee,Nat.add_right_comm 66048 (accessFee access) 20] at h
+    rw [fee,Nat.add_right_comm 65792 (accessFee access) 20] at h
     exact h
   next free =>
     have np : value = 0 := by omega
@@ -36,12 +36,12 @@ theorem deployment (sender addr value gas : Nat) (access : AccessList) :
     next z =>
       subst sender
       have h := reversion small (zero ⟨[],value⟩ addr (initial addr access) np) gas
-      rw [fee,Nat.add_right_comm 66048 (accessFee access) 54] at h
+      rw [fee,Nat.add_right_comm 65792 (accessFee access) 54] at h
       exact h
     next good =>
       have h := success small valid (post := installed sender addr (initial addr access)) rfl
         (accepted ⟨[],value⟩ sender addr (initial addr access) np good rfl) gas
-      have total : 66048 + accessFee access + cost sender (initial addr access) + 145000 =
+      have total : 65792 + accessFee access + cost sender (initial addr access) + 141800 =
           deployGas sender addr access := by
         unfold cost deployGas
         dsimp only
@@ -51,7 +51,7 @@ theorem deployment (sender addr value gas : Nat) (access : AccessList) :
 
 theorem cold (sender addr gas : Nat) (good : sender ≠ 0) :
     EVM.Deployment.run init sender addr 0 gas [] =
-      install gas 66048 235169 code (installed sender addr {}) := by
+      install gas 65792 231713 code (installed sender addr {}) := by
   rw [deployment,ite_eq_right (not_not_intro rfl),ite_eq_right good]
   rfl
 
@@ -74,7 +74,7 @@ theorem ready (sender addr gas : Nat) (access : AccessList) (keys : Scope)
     rw [deployPlan,ite_eq_right good]
     exact ⟨rfl,rfl⟩
   refine ⟨?_,spec,.deploy spec,?_,?_⟩
-  · have intrinsic : 66048 + accessFee access ≤ gas := by
+  · have intrinsic : 65792 + accessFee access ≤ gas := by
       unfold deployGas at funded
       dsimp only at funded
       split at funded <;> omega

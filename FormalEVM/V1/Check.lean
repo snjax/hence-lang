@@ -8,10 +8,10 @@ set_option maxRecDepth 12000
 set_option maxHeartbeats 1400000
 
 inductive Position : Nat → Prop where
-  | seedA : Position 331
-  | seedB : Position 371
-  | collect : Position 630
-  | send : Position 670
+  | seedA : Position 333
+  | seedB : Position 373
+  | collect : Position 632
+  | send : Position 672
 
 namespace Position
 variable {pc : Nat} {m : Bytes} {xs : List Nat} {ok len word : Nat}

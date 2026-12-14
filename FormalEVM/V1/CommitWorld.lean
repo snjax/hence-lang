@@ -77,7 +77,7 @@ theorem seedExec (installed : image p = code) (w : p.env.readOnly = false)
   have path := seed (Pure.input p.env) (context p.journal p.env)
     (project p.journal p.env.owner) w a b
   rw [←cpu] at path
-  exact release (extra := 0) (last := ⟨455,[],seedMem p.env.owner.val
+  exact release (extra := 0) (last := ⟨457,[],seedMem p.env.owner.val
     (arg (Pure.input p.env) 4) (arg (Pure.input p.env) 36)⟩)
     (output := []) installed w path rfl (by decide) (fun _ _ _ => .refl _ _) (fun _ => rfl) entry
 

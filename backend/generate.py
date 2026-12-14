@@ -20,7 +20,7 @@ OPS = {
     "OR": 0x17, "XOR": 0x18, "NOT": 0x19, "BYTE": 0x1a, "SHL": 0x1b, "SHR": 0x1c,
     "KECCAK": 0x20, "CALLER": 0x33, "VALUE": 0x34, "LOAD": 0x35, "SIZE": 0x36,
     "CODECOPY": 0x39, "POP": 0x50, "STORE": 0x52, "SLOAD": 0x54, "SSTORE": 0x55,
-    "JUMP": 0x56, "JUMPI": 0x57, "DEST": 0x5b,
+    "JUMP": 0x56, "JUMPI": 0x57, "MSIZE": 0x59, "DEST": 0x5b,
     **{f"DUP{i}": 0x7f+i for i in range(1, 17)},
     **{f"SWAP{i}": 0x8f+i for i in range(1, 17)},
     "LOG3": 0xa3, "RETURN": 0xf3, "REVERT": 0xfd,
@@ -163,8 +163,13 @@ def runtime():
     emit(f"{SUPPLY} 0 STORE 32 0 RETURN")
     for name, value in [("symbol", b"FMT"), ("name", b"Formal Token")]:
         method(name)
-        emit(f"32 0 STORE {len(value)} 32 STORE {int.from_bytes(value, 'big')} "
-             f"{256-8*len(value)} SHL 64 STORE 96 0 RETURN")
+        # One unaligned word writes both the length at byte 63 and the
+        # string at byte 64. Any payload of 1..31 bytes expands to 96 bytes.
+        n = len(value)
+        if not 1 <= n <= 31:
+            raise ValueError("expected one short nonempty ABI string")
+        packed = int.from_bytes(bytes([n]) + value, "big")
+        emit(f"32 0 STORE {packed} {32+n} STORE MSIZE 0 RETURN")
 
     method("transfer")
     emit("4 LOAD DUP1 160 SHR @reject JUMPI CALLER ISZERO @invalidSender JUMPI")

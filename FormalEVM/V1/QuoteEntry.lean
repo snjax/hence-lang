@@ -25,9 +25,9 @@ def selectCost (buy : Bool) := 16 + buy.toNat
 
 theorem tradePath (d : Direction) (buy : Bool) (i : EVM.Input) :
     EVM.Path code i (body i (trade d buy)) (selectCost buy)
-      ⟨456,[d.inAsset,buy.toNat],[]⟩ := by
+      ⟨458,[d.inAsset,buy.toNat],[]⟩ := by
   have h : EVM.independentPath code 4 ⟨router.bodyPC (trade d buy),[],[]⟩ =
-      some (selectCost buy,⟨456,[d.inAsset,buy.toNat],[]⟩) := by
+      some (selectCost buy,⟨458,[d.inAsset,buy.toNat],[]⟩) := by
     cases d <;> cases buy <;> decide +kernel
   have nonview : trade d buy ≠ .balanceOf := by cases d <;> cases buy <;> decide
   rw [body,ite_eq_right nonview]
@@ -37,7 +37,7 @@ def setupCost (d : Direction) (buy : Bool) :=
   entryCost (trade d buy) + selectCost buy
 
 def pricing (j : State) (f : Frame) (d : Direction) (buy : Bool) :=
-  point j f (setupCost d buy) ⟨456,[d.inAsset,buy.toNat],[]⟩
+  point j f (setupCost d buy) ⟨458,[d.inAsset,buy.toNat],[]⟩
 
 variable {j : State} {f : Frame} {d : Direction} {buy : Bool} {x y : Nat}
 
@@ -48,7 +48,7 @@ theorem beginPrice (installed : j.ledger.code f.codeAt = code)
   let p := beginBody j f (trade d buy)
   have lead := enter installed free ok
   have path : EVM.Path (image p) (Pure.input p.env) p.cpu (selectCost buy)
-      ⟨456,[d.inAsset,buy.toNat],[]⟩ := by
+      ⟨458,[d.inAsset,buy.toNat],[]⟩ := by
     rw [show image p = code from installed]
     exact tradePath d buy (Pure.input f)
   unfold setupCost

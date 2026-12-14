@@ -31,7 +31,6 @@ def variant(name):
     gen = generator(name)
     changes = {}
     if name == "token":
-        gen.OPS["MSIZE"] = 0x59
         for data in [b"FMT", b"Formal Token"]:
             # A single unaligned word ends at byte 64+n. It stores the length
             # at byte 63 followed by the bytes. Memory expands to 96 exactly.
@@ -39,13 +38,12 @@ def variant(name):
             packed = int.from_bytes(bytes([n]) + data, "big")
             original = (f"32 0 STORE {n} 32 STORE {int.from_bytes(data, 'big')} "
                         f"{256-8*n} SHL 64 STORE 96 0 RETURN")
-            changes[original] = f"32 0 STORE {packed} {32+n} STORE MSIZE 0 RETURN"
+            changes[f"32 0 STORE {packed} {32+n} STORE MSIZE 0 RETURN"] = original
     elif name == "v1":
-        # Stop on an occupied pool before testing the amounts. Keep the
-        # storage access after the selector, value and length checks.
-        changes["@reject JUMPI seed.body:"] = "@reject JUMPI seed.body: 1 SLOAD @reject JUMPI"
+        # Original seed logic combines the occupied bit with amount and sender checks.
+        changes["1 SLOAD @reject JUMPI"] = ""
         guard = "36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI"
-        changes["1 SLOAD 4 LOAD ISZERO OR " + guard] = "4 LOAD ISZERO " + guard
+        changes["4 LOAD ISZERO " + guard] = "1 SLOAD 4 LOAD ISZERO OR " + guard
     elif name == "stable":
         # Recreate the previous price loop to quantify the improvement
         # in the current backend. No old bytes enter the release artifact.
@@ -87,12 +85,10 @@ def benchmark(name):
     regular, modified, *baselines = report["results"]
     assert regular["settings"] == ["candidate"] and modified["settings"] == ["experimental"]
     assert sum(len(r["settings"]) for r in baselines) == 17
-    # Stable already uses the faster loop. For the other two profiles the
-    # optimized bytes are experimental, outside the checked artifact set.
     print("candidate")
-    compare([regular, *baselines], require_group_win=True, require_call_win=name == "stable")
+    compare([regular, *baselines], require_group_win=True, require_call_win=True)
     print("experimental")
-    compare([modified, *baselines], require_group_win=True, require_call_win=name != "stable")
+    compare([modified, *baselines], require_group_win=True, require_call_win=False)
     return report
 
 

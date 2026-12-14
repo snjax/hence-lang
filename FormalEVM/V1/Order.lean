@@ -43,19 +43,19 @@ def stack : List Nat := match o with
   | .trade dx dy x y asset mode => [dx,dy,x,y,asset,mode]
 
 def lock : Nat := match o with
-  | .seed => 298
-  | .trade .. => 600
+  | .seed => 300
+  | .trade .. => 602
 
 def ready : EVM.Frame := ⟨o.lock,0::1::o.stack,[]⟩
 
 def first : Site := match o with
-  | .seed => ⟨331,30,⟨true,p.env.sender,p.env.owner,Token.arg (Pure.input p.env) 4,0⟩,[]⟩
-  | .trade dx _ _ _ asset _ => ⟨630,Fin.ofNat _ asset,⟨true,p.env.sender,p.env.owner,dx,0⟩,o.stack⟩
+  | .seed => ⟨333,30,⟨true,p.env.sender,p.env.owner,Token.arg (Pure.input p.env) 4,0⟩,[]⟩
+  | .trade dx _ _ _ asset _ => ⟨632,Fin.ofNat _ asset,⟨true,p.env.sender,p.env.owner,dx,0⟩,o.stack⟩
 
 def second : Site := match o with
-  | .seed => ⟨371,40,⟨true,p.env.sender,p.env.owner,Token.arg (Pure.input p.env) 36,0⟩,[]⟩
+  | .seed => ⟨373,40,⟨true,p.env.sender,p.env.owner,Token.arg (Pure.input p.env) 36,0⟩,[]⟩
   | .trade dx dy _ _ asset _ =>
-    ⟨670,Fin.ofNat _ (54 ^^^ asset),⟨false,p.env.sender,p.env.owner,dy,dx⟩,o.stack⟩
+    ⟨672,Fin.ofNat _ (54 ^^^ asset),⟨false,p.env.sender,p.env.owner,dy,dx⟩,o.stack⟩
 
 def priceA : Nat := match o with
   | .seed => 40

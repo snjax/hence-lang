@@ -7,14 +7,14 @@ set_option maxRecDepth 12000
 set_option maxHeartbeats 800000
 
 theorem trace_name (i : Input) : ToBranch .name i := by
-  have id : read 4 (code.drop 320) = (header .name).selector := by decide +kernel
+  have id : read 4 (code.drop 312) = (header .name).selector := by decide +kernel
   unfold ToBranch
-  refine Path.first (g := 1) (b := ⟨319,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨324,[read 4 (code.drop 320),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨325,[(read 4 (code.drop 320) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨326,[i.value,(read 4 (code.drop 320) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨327,[(i.value ||| (read 4 (code.drop 320) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨329,[48,(i.value ||| (read 4 (code.drop 320) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 1) (b := ⟨311,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨316,[read 4 (code.drop 312),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨317,[(read 4 (code.drop 312) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨318,[i.value,(read 4 (code.drop 312) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨319,[(i.value ||| (read 4 (code.drop 312) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨321,[48,(i.value ||| (read 4 (code.drop 312) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
   rw [id]
   exact .refl _
 
@@ -87,50 +87,50 @@ theorem trace_allowance (i : Input) : ToBranch .allowance i := by
   exact .refl _
 
 theorem trace_transfer (i : Input) : ToBranch .transfer i := by
-  have id : read 4 (code.drop 364) = (header .transfer).selector := by decide +kernel
+  have id : read 4 (code.drop 348) = (header .transfer).selector := by decide +kernel
   unfold ToBranch
-  refine Path.first (g := 1) (b := ⟨363,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨368,[read 4 (code.drop 364),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨369,[(read 4 (code.drop 364) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨370,[i.value,(read 4 (code.drop 364) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨371,[(i.value ||| (read 4 (code.drop 364) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨373,[68,(i.value ||| (read 4 (code.drop 364) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨374,[i.data.length,68,(i.value ||| (read 4 (code.drop 364) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨375,[flag (i.data.length < 68),(i.value ||| (read 4 (code.drop 364) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨376,[(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 364) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨378,[48,(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 364) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 1) (b := ⟨347,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨352,[read 4 (code.drop 348),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨353,[(read 4 (code.drop 348) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨354,[i.value,(read 4 (code.drop 348) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨355,[(i.value ||| (read 4 (code.drop 348) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨357,[68,(i.value ||| (read 4 (code.drop 348) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨358,[i.data.length,68,(i.value ||| (read 4 (code.drop 348) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨359,[flag (i.data.length < 68),(i.value ||| (read 4 (code.drop 348) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨360,[(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 348) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨362,[48,(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 348) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
   rw [id]
   exact .refl _
 
 theorem trace_approve (i : Input) : ToBranch .approve i := by
-  have id : read 4 (code.drop 492) = (header .approve).selector := by decide +kernel
+  have id : read 4 (code.drop 476) = (header .approve).selector := by decide +kernel
   unfold ToBranch
-  refine Path.first (g := 1) (b := ⟨491,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨496,[read 4 (code.drop 492),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨497,[(read 4 (code.drop 492) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨498,[i.value,(read 4 (code.drop 492) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨499,[(i.value ||| (read 4 (code.drop 492) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨501,[68,(i.value ||| (read 4 (code.drop 492) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨502,[i.data.length,68,(i.value ||| (read 4 (code.drop 492) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨503,[flag (i.data.length < 68),(i.value ||| (read 4 (code.drop 492) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨504,[(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 492) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨506,[48,(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 492) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 1) (b := ⟨475,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨480,[read 4 (code.drop 476),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨481,[(read 4 (code.drop 476) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨482,[i.value,(read 4 (code.drop 476) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨483,[(i.value ||| (read 4 (code.drop 476) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨485,[68,(i.value ||| (read 4 (code.drop 476) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨486,[i.data.length,68,(i.value ||| (read 4 (code.drop 476) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨487,[flag (i.data.length < 68),(i.value ||| (read 4 (code.drop 476) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨488,[(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 476) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨490,[48,(flag (i.data.length < 68) ||| (i.value ||| (read 4 (code.drop 476) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
   rw [id]
   exact .refl _
 
 theorem trace_transferFrom (i : Input) : ToBranch .transferFrom i := by
-  have id : read 4 (code.drop 404) = (header .transferFrom).selector := by decide +kernel
+  have id : read 4 (code.drop 388) = (header .transferFrom).selector := by decide +kernel
   unfold ToBranch
-  refine Path.first (g := 1) (b := ⟨403,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨408,[read 4 (code.drop 404),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨409,[(read 4 (code.drop 404) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨410,[i.value,(read 4 (code.drop 404) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨411,[(i.value ||| (read 4 (code.drop 404) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨413,[100,(i.value ||| (read 4 (code.drop 404) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 2) (b := ⟨414,[i.data.length,100,(i.value ||| (read 4 (code.drop 404) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨415,[flag (i.data.length < 100),(i.value ||| (read 4 (code.drop 404) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨416,[(flag (i.data.length < 100) ||| (i.value ||| (read 4 (code.drop 404) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
-  refine Path.first (g := 3) (b := ⟨418,[48,(flag (i.data.length < 100) ||| (i.value ||| (read 4 (code.drop 404) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 1) (b := ⟨387,[sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨392,[read 4 (code.drop 388),sig i],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨393,[(read 4 (code.drop 388) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨394,[i.value,(read 4 (code.drop 388) ^^^ sig i)],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨395,[(i.value ||| (read 4 (code.drop 388) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨397,[100,(i.value ||| (read 4 (code.drop 388) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 2) (b := ⟨398,[i.data.length,100,(i.value ||| (read 4 (code.drop 388) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨399,[flag (i.data.length < 100),(i.value ||| (read 4 (code.drop 388) ^^^ sig i))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨400,[(flag (i.data.length < 100) ||| (i.value ||| (read 4 (code.drop 388) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
+  refine Path.first (g := 3) (b := ⟨402,[48,(flag (i.data.length < 100) ||| (i.value ||| (read 4 (code.drop 388) ^^^ sig i)))],[]⟩) (by rfl) (by simp [preCost,header]) ?_
   rw [id]
   exact .refl _
 
