@@ -12,6 +12,7 @@ from test_auto_word import MAX, measure
 from verify_auto import audit
 from backend.auto_word import checks, quotient
 
+PRORATA = (ROOT / "examples/ProRata.fem").read_bytes()
 RATES = (ROOT / "examples/rates/Rates.fem").read_bytes()
 FRACTION = (ROOT / "examples/rates/Fraction.fem").read_bytes()
 POLICY = (ROOT / "examples/rates/Policy.fem").read_bytes()
@@ -32,6 +33,11 @@ WAD = b"""contract Wad {
   external pure net(x: Nat) = x * 997012345678901234 / 1000000000000000000
 }
 """
+
+
+def prorata(data):
+    for x, y in [(0, 0), (MAX//997, MAX), (MAX//997+1, MAX), (MAX, 0), (MAX, MAX)]:
+        yield 'net', [x, y], x*997//1000 + y//1000, {}
 
 
 def rates(data):
@@ -98,6 +104,9 @@ def decisions():
     x, d = ("arg", 0), ("lit", 1000)
     ratio = ("div", ("mul", x, ("lit", 997)), d)
     assert quotient(ratio, []) != ratio
+    pro_rata = ("add", ratio, ("div", ("arg", 1), d))
+    assert quotient(pro_rata, []) != pro_rata
+    assert not list(checks(pro_rata, []))
     assert not list(checks(ratio, []))
     assert quotient(ratio, [("le", x, ("lit", MAX//997))]) == ratio
     # Multiplying even the residue would overflow. Keep this candidate
@@ -133,7 +142,7 @@ def main(linked, gas):
                   fault=wrong_carry, reject=True)
         for name, raw, calls in [('Rates', RATES, rates), ('Batch', BATCH, batch),
                                  ('Wad', WAD, wad), ('Policy', POLICY, policy),
-                                 ('Fraction', FRACTION, fraction)]:
+                                 ('Fraction', FRACTION, fraction), ('ProRata', PRORATA, prorata)]:
             data = parse(raw)
             folder = base / name
             folder.mkdir()

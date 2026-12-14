@@ -41,6 +41,18 @@ def upper(t, bounds):
     y, = args
     if op in ("add", "mul"):
         cap = min(cap, bounds.get((op, y, x), MAX + 1))
+    if op == "div" and y[0] == "lit" and y[1] and x[0] == "mul":
+        # A quotient can have a tight word bound even when its numerator
+        # is wider. Retain 512 bits here: this avoids a spurious ABI
+        # overflow test when adding several small fractions.
+        a, b = upper(x[1], bounds), upper(x[2], bounds)
+        limit = min(bounds.get(x, MAX + 1), bounds.get(("mul", x[2], x[1]), MAX + 1))
+        if max(a, b) <= MAX:
+            product = a*b
+            if limit <= MAX:
+                product = min(product, limit)
+            return min(cap, product // y[1])
+        return min(cap, limit // y[1] if limit <= MAX else limit)
     a = upper(x, bounds)
     if op == "sub":
         return min(cap, max(0, a - y[1]) if a <= MAX and y[0] == "lit" else a)
@@ -197,6 +209,8 @@ def quotient(t, premises):
     sum to at most 2*floor(MAX/d) and the carry numerator to 2*(d-1).
     Preserve the direct ADD/DIV if the premises already imply it is safe.
     """
+    if t[0] == "add":
+        return "add", quotient(t[1], premises), quotient(t[2], premises)
     if t[0] != "div" or t[1][0] not in ("add", "mul"):
         return t
     _, total, d = t
