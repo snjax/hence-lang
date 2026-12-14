@@ -1,0 +1,357 @@
+{
+  "borrower": "9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+  "builds": [
+    {
+      "deploy": 151683,
+      "gas": {
+        "1000": 59998,
+        "1001": 59998,
+        "2000": 55198,
+        "999": 77098,
+        "dirty": 72189,
+        "final": 23361,
+        "idleRepay": 21433,
+        "initial": 23361,
+        "loan1.denied": 43693,
+        "loan10": 77314,
+        "loan19": 55414,
+        "loan31.denied": 50211,
+        "refusal": 72188,
+        "surplus": 77352,
+        "tooLarge": 26721,
+        "underpaid": 72816,
+        "zero": 21709,
+        "zeroAddress": 27140
+      },
+      "init_bytes": 473,
+      "init_sha256": "38aca943b53af294de6bb0ae8500ac35ba9c784ed80fb68702dbde67a96d0ddc",
+      "runtime_bytes": 455,
+      "runtime_sha256": "1e90c03bb22088ff89eb3e9114b4e64b1fa3951114d2f70b23ee07574d21f227",
+      "settings": [
+        "candidate"
+      ]
+    },
+    {
+      "deploy": 179220,
+      "gas": {
+        "1000": 60578,
+        "1001": 60578,
+        "2000": 55778,
+        "999": 77678,
+        "dirty": 72733,
+        "final": 23464,
+        "idleRepay": 21513,
+        "initial": 23464,
+        "loan1.denied": 44047,
+        "loan10": 77894,
+        "loan19": 55994,
+        "loan31.denied": 50743,
+        "refusal": 72732,
+        "surplus": 77816,
+        "tooLarge": 26765,
+        "underpaid": 73357,
+        "zero": 21763,
+        "zeroAddress": 27208
+      },
+      "init_bytes": 609,
+      "init_sha256": "59af525ab55b69ba5282e430ee3495a5623ad390f2e264dce15c935524b16600",
+      "runtime_bytes": 583,
+      "runtime_sha256": "2fbf7d239f02aa3241296654222e09f60b8304652bb4c314d122985650b958dc",
+      "settings": [
+        "solc/viaIR/1",
+        "solc/viaIR/200"
+      ]
+    },
+    {
+      "deploy": 221496,
+      "gas": {
+        "1000": 61254,
+        "1001": 61254,
+        "2000": 56454,
+        "999": 78354,
+        "dirty": 73267,
+        "final": 23504,
+        "idleRepay": 21570,
+        "initial": 23504,
+        "loan1.denied": 44369,
+        "loan10": 78570,
+        "loan19": 56670,
+        "loan31.denied": 51206,
+        "refusal": 73266,
+        "surplus": 78356,
+        "tooLarge": 26872,
+        "underpaid": 73990,
+        "zero": 21849,
+        "zeroAddress": 27367
+      },
+      "init_bytes": 806,
+      "init_sha256": "8fb99a0c06c0bd90cc1f424324946e807b6720c9a2b20148e09d268b21961936",
+      "runtime_bytes": 778,
+      "runtime_sha256": "e31dbfe172cd16889351977773f0bccffb6fd6896e4f0cf4043a286e5ae8cd87",
+      "settings": [
+        "solc/legacy/1",
+        "solc/legacy/200"
+      ]
+    },
+    {
+      "deploy": 152547,
+      "gas": {
+        "1000": 60403,
+        "1001": 60403,
+        "2000": 55603,
+        "999": 77503,
+        "dirty": 72551,
+        "final": 23388,
+        "idleRepay": 21457,
+        "initial": 23388,
+        "loan1.denied": 43903,
+        "loan10": 77719,
+        "loan19": 55819,
+        "loan31.denied": 50553,
+        "refusal": 72550,
+        "surplus": 77676,
+        "tooLarge": 26682,
+        "underpaid": 73194,
+        "zero": 21691,
+        "zeroAddress": 27137
+      },
+      "init_bytes": 477,
+      "init_sha256": "88cb995613ae47ecdc70e52ce8e7091bb731e6ba8a4da20c32cb5fbb0c6f3573",
+      "runtime_bytes": 459,
+      "runtime_sha256": "659a17f5f34edb5b3739ff002177aef9d9a739c9746f3e0d10fc6323a23f28da",
+      "settings": [
+        "solar/gas/1"
+      ]
+    },
+    {
+      "deploy": 152331,
+      "gas": {
+        "1000": 60403,
+        "1001": 60403,
+        "2000": 55603,
+        "999": 77503,
+        "dirty": 72551,
+        "final": 23388,
+        "idleRepay": 21457,
+        "initial": 23388,
+        "loan1.denied": 43903,
+        "loan10": 77719,
+        "loan19": 55819,
+        "loan31.denied": 50553,
+        "refusal": 72550,
+        "surplus": 77676,
+        "tooLarge": 26682,
+        "underpaid": 73194,
+        "zero": 21691,
+        "zeroAddress": 27137
+      },
+      "init_bytes": 476,
+      "init_sha256": "9b0f4a8d7dc0597d59b72c0a9d15e83829139ca1fb0af2129e1d0354460ceeb9",
+      "runtime_bytes": 458,
+      "runtime_sha256": "98260fd1995d556493e2fc5a0bc675ddaff2bd345eb78c76afc3a2a12b75fc58",
+      "settings": [
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ]
+    },
+    {
+      "deploy": 153629,
+      "gas": {
+        "1000": 60367,
+        "1001": 60367,
+        "2000": 55567,
+        "999": 77467,
+        "dirty": 72527,
+        "final": 23387,
+        "idleRepay": 21457,
+        "initial": 23387,
+        "loan1.denied": 43903,
+        "loan10": 77683,
+        "loan19": 55783,
+        "loan31.denied": 50541,
+        "refusal": 72526,
+        "surplus": 77647,
+        "tooLarge": 26682,
+        "underpaid": 73170,
+        "zero": 21691,
+        "zeroAddress": 27137
+      },
+      "init_bytes": 482,
+      "init_sha256": "2128288a50f517a350dddc114b062f9d83cde49e89d0a3a9260c7b73834515d6",
+      "runtime_bytes": 464,
+      "runtime_sha256": "46b3706a1624bd04b133d6c9941f2852e2b62c5b25c93bcdc838fce392f59b42",
+      "settings": [
+        "solar/gas/200",
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ]
+    },
+    {
+      "deploy": 216892,
+      "gas": {
+        "1000": 60530,
+        "1001": 60530,
+        "2000": 55730,
+        "999": 77630,
+        "dirty": 72691,
+        "final": 23461,
+        "idleRepay": 21510,
+        "initial": 23461,
+        "loan1.denied": 44014,
+        "loan10": 77846,
+        "loan19": 55946,
+        "loan31.denied": 50701,
+        "refusal": 72690,
+        "surplus": 77777,
+        "tooLarge": 26744,
+        "underpaid": 73303,
+        "zero": 21742,
+        "zeroAddress": 27187
+      },
+      "init_bytes": 788,
+      "init_sha256": "6c0b0f3ddd6bf484aa7c6292d103717c086a8a8b14c4156b023fff339b743956",
+      "runtime_bytes": 762,
+      "runtime_sha256": "10aca511b31ec563b2023388f800e97fc1f84fa113f0d57f421bc3d6aad8af4d",
+      "settings": [
+        "solc/viaIR/10000",
+        "solc/viaIR/1000000"
+      ]
+    },
+    {
+      "deploy": 250916,
+      "gas": {
+        "1000": 61170,
+        "1001": 61170,
+        "2000": 56370,
+        "999": 78270,
+        "dirty": 73201,
+        "final": 23504,
+        "idleRepay": 21570,
+        "initial": 23504,
+        "loan1.denied": 44309,
+        "loan10": 78486,
+        "loan19": 56586,
+        "loan31.denied": 51140,
+        "refusal": 73200,
+        "surplus": 78289,
+        "tooLarge": 26854,
+        "underpaid": 73912,
+        "zero": 21831,
+        "zeroAddress": 27337
+      },
+      "init_bytes": 947,
+      "init_sha256": "44d7dd85ec9a28006e4c1a08f62640cc2a551034359769ba21ae871f6d4a6fad",
+      "runtime_bytes": 919,
+      "runtime_sha256": "cae4e9b4213fdb20594a10c5d72a61480372f29d84505145a3629fb7b6ac83ae",
+      "settings": [
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ]
+    },
+    {
+      "deploy": 182468,
+      "gas": {
+        "1000": 60391,
+        "1001": 60391,
+        "2000": 55591,
+        "999": 77491,
+        "dirty": 72469,
+        "final": 23388,
+        "idleRepay": 21421,
+        "initial": 23388,
+        "loan1.denied": 43767,
+        "loan10": 77707,
+        "loan19": 55807,
+        "loan31.denied": 50372,
+        "refusal": 72485,
+        "surplus": 77666,
+        "tooLarge": 26781,
+        "underpaid": 73197,
+        "zero": 21695,
+        "zeroAddress": 27132
+      },
+      "init_bytes": 621,
+      "init_sha256": "bef0fc78103558d2d640a585c7b663eb78269bcce73771e4ff3cc5239a5fcde0",
+      "runtime_bytes": 597,
+      "runtime_sha256": "1626211b99677c79f145e073092c06c16249929cc80c3b1b228e3ba57de3c62c",
+      "settings": [
+        "lithe/prague"
+      ]
+    }
+  ],
+  "grant_init": "3460305763095ea7b35f52610100602052601f6040525f5f6044601c5f601e617530f115603057607a8060345f395ff35b5f5ffd6101003318341760443610175f3560e01c63cabcb5e8181760765763a2879e725f525f6020525f5f6004601c6101005afa60765763371fd8e65f526004356020525f5f6024601c5f6101005af11560765763371fd8e65f526024356020525f5f6024601c5f6101005af11560765760015f5260205ff35b5f5ffd",
+  "history": [
+    {
+      "data": "a9059cbb00000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000064",
+      "gas": 34500,
+      "owner": 30
+    },
+    {
+      "data": "a9059cbb0000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e00000000000000000000000000000000000000000000000000000000000000005",
+      "gas": 34500,
+      "owner": 30
+    },
+    {
+      "data": "185cc7510000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e0000000000000000000000000000000000000000000000000000000000000001f",
+      "gas": 165000,
+      "owner": 256
+    },
+    {
+      "data": "185cc7510000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e0000000000000000000000000000000000000000000000000000000000000000a",
+      "gas": 165000,
+      "owner": 256
+    },
+    {
+      "data": "185cc7510000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e00000000000000000000000000000000000000000000000000000000000000013",
+      "gas": 165000,
+      "owner": 256
+    },
+    {
+      "data": "185cc7510000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e00000000000000000000000000000000000000000000000000000000000000001",
+      "gas": 165000,
+      "owner": 256
+    }
+  ],
+  "inputs": {
+    "fork": "Cancun",
+    "hashes": {
+      "FormalEVM/Flash/AnvilHistory.lean": "61be4652f8e698a77f56009d9faa2dd8f40a44de709a546600d2585521d41443",
+      "FormalEVM/Flash/ClientCode.lean": "4c25e0770f56c50f30dce9ccacd089456bf4b1ee790c32849816813b16ecc277",
+      "FormalEVM/Flash/Code.lean": "b6e58ad591b43394ad9cce12ee0d9a61a81a4417c92b7a71417931049527da3e",
+      "FormalEVM/Flash/GrantAddress.lean": "e04af1d54817edd027904f9caf4b5ed2ab7c19ed9e1b343045fe93ef51a6dd7f",
+      "FormalEVM/Flash/GrantCode.lean": "28de973d7a0f8842fe12bf4308be672e30b5d4ce10f0923b63ec6b5dd3f231cd",
+      "FormalEVM/Flash/GrantDemo.lean": "7716af4d3dee4d0ca1a43f0c9a1464c7cb43c61e9430fef3d01bcb401a779932",
+      "FormalEVM/Flash/GrantFunding.lean": "f7c1d4c263bf3ce0f41827695ae3b38d9f58ec8d1c03cd6f47e4ba98f76e1ce5",
+      "FormalEVM/Flash/GrantPlay.lean": "c571a23ad61886dd892692d4c8054b654bb00e7a567e9cf7bf422cbeb0d4603d",
+      "FormalEVM/Flash/GrantSetup.lean": "51a0ec01349fb2875ebe8db23ca367e16574ee9ad9576623472708e4bfd7c7c2",
+      "FormalEVM/Flash/Live.lean": "019d3f390c297059eade368ff6f8694dca1ddda447110292673dacfaff40940e",
+      "FormalEVM/Flash/LoanPaths.lean": "c1873dd248d8c576a7b85fcebfb3ca08e68e6de56b9cc2b91f5f81faad8255c1",
+      "backend/flash.creation.hex": "7c14cda572cad2c8d1a1eb2479e4e03379b1d236088ee212b173bf460ba21e80",
+      "backend/flash.py": "1b476e831a9f68c6ab90d2c95b50b98019800b01cb4f16e131513c9e1cdad63e",
+      "backend/flash.runtime.hex": "9457e4b59c5d85f5c5cbcc76985283d219b61accaa55dede81fb34419f309bc4",
+      "backend/flash_client.runtime.hex": "46f78c0892fc390b2e4e0056139c1601f93d18b12d454ba4dd82daa33f23c69a",
+      "backend/generate.py": "61dbd25fcc55301b7eff3cf4849fd0a7b004a863f6de800243364d8ddd97005e",
+      "backend/token.creation.hex": "5db2fa139c86c1f75a24890ab81542f93f598bf5984b63739c4d79778dddc216",
+      "backend/token.runtime.hex": "742169cc5915f3361b18180923a3d34a255247684b4bc5cc618304bc0e004daa",
+      "bench/Flash.lithe": "b5442b45b9c5e5571039c7eadae341f289b7e32389cc4be74b9ed5fbd2abfce4",
+      "bench/Flash.sol": "3415b57d8ff53886a70db231a2eec3c51a7b8704e849481ba90cc2ec65027785",
+      "bench/flash.py": "7fc76691a80b39a8060359dc3bf83656200ac74f15cd1b5b3e3392d76b13c6e5",
+      "bench/flash_compare.py": "76b4d34319406d84fa90feaaf8c6295c80dce2f75cc8aa0eab79386d4741feba",
+      "bench/flash_grant.py": "83a11e4fbab4d768fda42011e2262ca42c6a08de0a89246aa7bd0d179d1ea005",
+      "bench/run.py": "47b7da33467a47f88c6c98da3dcf6160450a91e46336e6d4940769c032c4df15",
+      "bench/toolchain.py": "62486e3a048c8c7efa881fef02b854d06ad11619c83789c4e00082ceee09ce62",
+      "bench/v1.py": "6fbb63ce3a8dacee1dacfa37d32c2a71841898ccd4830ab02eb2bd94b87b755e",
+      "experiment/erc20/chain.py": "b9ef62f8d59176d83753971285b522a307ad30a2c8018c8bc3a3fe91c1643fe9"
+    },
+    "tools": {
+      "anvil": "1.4.4+05794498",
+      "lithe": "0.7.0+ce0b12f7",
+      "solar": "0.3.1+a849fe3d",
+      "solc": "0.9.0+e1c1dafd"
+    }
+  },
+  "sender": "f39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+  "trace_sha256": "14a08e111102a881adab8cf0ac7eef9a7465b34dca8ce0b530ff1bdd15921007"
+}
