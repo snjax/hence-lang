@@ -47,6 +47,11 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
     if any(not (x.isalpha() or x.isdecimal()) for x in stack + ([] if mem == ["*"] else mem)):
         raise ValueError(f"{name}: expected names or decimal literals")
     pc, fee, lines = start, 0, []
+    minimum = 0
+    constraints = []
+    wide = bytes.fromhex("5f19828209910280821081830303915090")
+    sat = bytes.fromhex("81811191900302")
+    ge = bytes.fromhex("82811090831492509210151617")
     params = list(dict.fromkeys(s for s in stack + mem if s.isalpha()))
     binder = f" ({' '.join(params)} : Nat)" if params else ""
     if mem == ["*"]:
@@ -73,6 +78,36 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         stack.insert(0, x)
 
     while pc < end:
+        fragment = code[pc:end]
+        if fragment.startswith((wide, sat, ge)):
+            a, b = pop(), pop()
+            if fragment.startswith(wide):
+                seq, fn, cost = wide, "widePath", 56
+                push(f"({a}*{b}%modulus)")
+                push(f"(Wide.high {a} {b})")
+                args = f"{a} {b}"
+            elif fragment.startswith(sat):
+                seq, fn, cost = sat, "satPath", 23
+                push(f"({a}-{b})")
+                if a.endswith("% modulus)"):
+                    bound = "(Nat.mod_lt _ (by decide))"
+                elif a.startswith("(read 32 "):
+                    bound = "(read_lt 32 _)"
+                else:
+                    constraints.append(f"(word{pc} : {a} < modulus)")
+                    bound = f"word{pc}"
+                args = f"{a} {b} {bound}"
+            else:
+                seq, fn, cost = ge, "gePath", 38
+                h, l = pop(), pop()
+                push(f"(flag ({h} > {a} ∨ {h} = {a} ∧ {l} ≥ {b}))")
+                args = f"{a} {b} {h} {l}"
+            fee += cost
+            ops = "⟨" + "rfl," * len(seq) + "trivial⟩"
+            pc += len(seq)
+            lines.append(f"  refine Storage.across (gas := {cost}) (b := {frame()}) (t := s)\n"
+                         f"    (Wide.{fn} {ops} {args} (by simp)) (by decide) ?_")
+            continue
         op = code[pc]
         pc += 1
         cost, proof = 3, "rfl"
@@ -117,6 +152,12 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         elif op == 0x50:
             pop()
             cost = 2
+        elif op == 0x51:
+            off = int(pop())
+            require(mem == ["*"], "MLOAD requires arbitrary allocated memory")
+            minimum = max(minimum, off + 32)
+            proof = "(Storage.step_next (loadPaid rfl (by omega) rfl))"
+            push(f"(read 32 (m.drop {off}))")
         elif op == 0x52:
             off, val = int(pop()), pop()
             n = len(mem) * 32
@@ -138,7 +179,11 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
                 else:
                     pc = f"if {flag} = 0 then {pc} else {dest}"
                     cost, kind = 10, "branchWord"
-            proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
+            if dest.isalpha():
+                constraints.append(f"(jump{dest} : {dest} ∈ jumpdests code)")
+                proof = f"(Storage.{kind} rfl jump{dest})"
+            else:
+                proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
         elif op == 0x5b:
             cost = 1
         elif op == 0x5f:
@@ -150,6 +195,10 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         lines.append(f"  refine Storage.first (g := {cost}) (b := {frame()}) (t := s)\n    {proof} (by simp) ?_")
         if isinstance(pc, str):
             break
+    if minimum:
+        constraints.append(f"(allocated : {minimum} ≤ m.length)")
+    if constraints:
+        binder += " " + " ".join(constraints)
     return (f"theorem {name} (i : Input) (e : Storage.Env) (s : Storage.State){binder} :\n"
             f"    Storage.Plain code i e {entry} s {fee}\n      {frame()} s := by\n"
             + "\n".join(lines) + "\n  exact Storage.Path.refl _ _\n")

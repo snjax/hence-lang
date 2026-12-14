@@ -1,0 +1,137 @@
+{
+  "namespace": "FormalEVM.Stable.Loop",
+  "runtime": "../backend/stable.runtime.hex",
+  "imports": [
+    "FormalEVM.Stable.Code",
+    "FormalEVM.Proof.Memory",
+    "FormalEVM.EVM.WidePaths"
+  ],
+  "fragments": [
+    [
+      "probe",
+      1322,
+      1329,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "valid",
+      1329,
+      1336,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "fallback",
+      1336,
+      1346,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "drop",
+      1346,
+      1348,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "testRange",
+      1348,
+      1360,
+      "hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "midpoint",
+      1360,
+      1366,
+      "hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "execute",
+      1366,
+      1369,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "result",
+      1621,
+      1626,
+      "b t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "lower",
+      1626,
+      1636,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "upper",
+      1636,
+      1643,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "near",
+      1643,
+      1650,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "fresh",
+      1650,
+      1667,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "retry",
+      1667,
+      1671,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "finish",
+      1671,
+      1679,
+      "hi lo tries test dest",
+      [
+        "*"
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "namespace": "FormalEVM.Stable.Predicate",
+  "runtime": "../backend/stable.runtime.hex",
+  "imports": [
+    "FormalEVM.Stable.Code",
+    "FormalEVM.Proof.Memory",
+    "FormalEVM.EVM.WidePaths"
+  ],
+  "fragments": [
+    [
+      "dSquare",
+      1369,
+      1391,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dRate",
+      1391,
+      1407,
+      "h l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dScale",
+      1407,
+      1441,
+      "r h l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yRate",
+      1441,
+      1478,
+      "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yEarly",
+      1478,
+      1505,
+      "r t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yLarge",
+      1505,
+      1531,
+      "r t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yThird",
+      1531,
+      1556,
+      "h l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yCarry",
+      1556,
+      1590,
+      "k l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "overflow",
+      1590,
+      1599,
+      "h l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dTarget",
+      1599,
+      1607,
+      "h l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "compare",
+      1607,
+      1621,
+      "k n h l t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ]
+  ]
+}
