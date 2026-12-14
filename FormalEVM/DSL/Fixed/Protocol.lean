@@ -16,6 +16,7 @@ structure Request where
 
 inductive Reply where
   | reverted
+  | malformed
   | returned (words : List Nat)
   deriving Repr, DecidableEq
 
@@ -23,12 +24,14 @@ inductive Reply where
     A callback-enabled protocol must use an explicit open section. -/
 inductive Flow (α : Type) where
   | fail
+  | reason (message : String)
   | done (value : α)
   | call (req : Request) (resume : Reply → Flow α)
 
 def Flow.bind {α β : Type} (m : Flow α) (f : α → Flow β) : Flow β :=
   match m with
   | .fail => .fail
+  | .reason m => .reason m
   | .done x => f x
   | .call req k => .call req fun r => (k r).bind f
 
@@ -43,6 +46,9 @@ instance : MonadLift Option Flow where
 
 def require (p : Prop) [Decidable p] : Flow Unit :=
   if p then .done () else .fail
+
+def insist (p : Prop) [Decidable p] (message : String) : Flow Unit :=
+  if p then .done () else .reason message
 
 structure Log where
   event : Event

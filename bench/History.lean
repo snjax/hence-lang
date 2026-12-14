@@ -1,3 +1,5 @@
+import FormalEVM.DSL.ThreePool.Contract
+import FormalEVM.DSL.Fixed.Json
 import FormalEVM.DSL.CurveLP.Source
 import FormalEVM.DSL.Exchange.Full
 import FormalEVM.DSL.Service.Json
@@ -26,7 +28,7 @@ def boundedJson (p : Bounded.Program) : Json :=
 def main (args : List String) : IO Unit := do
   let contracts := [Examples.V1, Examples.Liquidity, Examples.Stable, Examples.Token]
   let abi := Json.mkObj ((contracts.map fun c => (c.name, abiJson c.abi)) ++
-    [("CurveLP",boundedJson CurveLP.program),("LP",LP.program.abiJson),("ExchangeSpec",Exchange.program.abiJson),
+    [("ThreePool",ThreePool.abi.json),("CurveLP",boundedJson CurveLP.program),("LP",LP.program.abiJson),("ExchangeSpec",Exchange.program.abiJson),
      ("Market",Exchange.Full.program.abiJson)])
   let mut digests := #[]
   for arg in args do

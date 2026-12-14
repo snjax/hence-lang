@@ -11,6 +11,7 @@
 | [Exchange](uniswap.tsv) | [ExchangeSpec](../../../examples/historical/Exchange.fem) | 16 | 16 / 34 | 16 / 34 | 2 / 6 | — |
 | Exchange | [Market](../../../examples/historical/ExchangeActions.fem) | 34 | 34 / 34 | 34 / 34 | 6 / 6 | — |
 | [StableSwap3Pool](curve.tsv) | Stable | 10 | 0 / 38 | 0 / 38 | 0 / 11 | — |
+| [StableSwap3Pool](curve.tsv) | [ThreePool](../../../FormalEVM/DSL/ThreePool/Contract.lean) | 38 | 38 / 38 | 38 / 38 | 11 / 11 | — |
 | [CurveTokenV2](curve_lp.tsv) | Token | 9 | 9 / 14 | 8 / 14 | 2 / 2 | — |
 | [CurveTokenV2](curve_lp.tsv) | [CurveLP](../../../examples/historical/CurveLP.fem) | 14 | 14 / 14 | 14 / 14 | 2 / 2 | — |
 | Доли Exchange, выборка ERC‑20 | Token | 9 | 9 / 9 | 6 / 9 | 2 / 2 | — |
