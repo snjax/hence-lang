@@ -53,7 +53,7 @@ macro "finish_events" : tactic => `(tactic|
     (repeat' first | rfl | apply And.intro | apply Bool.and_eq_true_iff.mpr | apply decide_eq_true | omega)))
 
 macro "normalize_events" "[" rules:ident,* "]" : tactic => `(tactic|
-  simp (config := { contextual := true }) [FrameProof.Flow.eval, WP.Op.exec,
+  simp (config := { contextual := true, maxSteps := 600000 }) [FrameProof.Flow.eval, WP.Op.exec,
         Emit.eval, Emit.evalFrom, EmitOp.eval, recordLog, Eventful.accepted, Eventful.reverted,
         Eventful.succeeded, Eventful.encodeLog, Eventful.legal, Eventful.select,
         World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
@@ -113,7 +113,7 @@ elab "factor_words" : tactic => withMainContext do
   target.forEach fun e => do
     if e.isAppOfArity ``DSL.Checked.add 2 then
       for x in e.getAppArgs do
-        if !x.hasLooseBVars && !x.hasFVar then found.modify (·.push x)
+        if !x.hasLooseBVars && !x.hasFVar then found.modify fun xs => if xs.contains x then xs else xs.push x
     if e.isAppOfArity ``WP.Op.push 2 then pushes.modify (·.push e.appArg!)
   for x in (← found.get) do
     for lit in (← pushes.get) do
