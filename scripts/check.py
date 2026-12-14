@@ -1,0 +1,128 @@
+"""Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / ".work"
+LIB = ROOT / ".lake/build/lib/lean"
+OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
+       "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
+ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
+    "Token.Creation.attached", "Token.Creation.cell", "Token.Creation.complete",
+    "Token.binding", "Token.complete", "Token.unambiguous", "Token.decoded",
+    "Token.malformed", "Token.Metadata.certified", "Token.balanceOfCertified", "Token.allowanceCertified",
+    "DSL.Examples.V1.total", "DSL.Examples.V1.deploy_iff", "DSL.Examples.V1.seed_iff", "DSL.Examples.V1.swap_iff",
+    "DSL.Examples.V1.buy_iff", "DSL.Examples.V1.swap_success_iff", "DSL.Examples.V1.buy_success_iff", "World.Examples.Quota.migrate", "World.Examples.Quota.switchStorage",
+    "World.Examples.Flash.guarded", "World.Examples.ExternalAdd.inline_block",
+    "World.Examples.ExternalAdd.receipt", "World.Examples.ExternalAdd.linked",
+]
+ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
+
+
+def run(*args, **kwargs):
+    print("+", *args, flush=True)
+    return subprocess.run(args, check=True, text=True, **kwargs)
+
+
+def literal(path):
+    return str(list(bytes.fromhex(path.read_text().strip().removeprefix("0x"))))
+
+
+def audit(tmp):
+    src = tmp / "Audit.lean"
+    lines = ["import FormalEVM", "open FormalEVM",
+             "set_option maxRecDepth 16000"]
+    for op, (selector, init_cost, yes, no) in OPS.items():
+        key = op.lower()
+        init = literal(WORK / f"{key}.creation.hex")
+        rt = literal(WORK / f"{key}.runtime.hex")
+        lines.append(f'example : Proof.Binary Examples.{op} "{key}" 0x{selector} {init} {rt} '
+                     f'{init_cost} {yes} {no} Certificates.{op}.method := Certificates.{op}.certified')
+    for name, kind in [("code","runtime"), ("init","creation")]:
+        bs = literal(ROOT / f"backend/token.{kind}.hex")
+        lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
+    for name in ROOTS:
+        lines.append(f"#print axioms FormalEVM.{name}")
+    src.write_text("\n".join(lines) + "\n")
+    proc = subprocess.run(["lake", "env", "lean", src], text=True, capture_output=True)
+    print(proc.stdout, proc.stderr, sep="")
+    proc.check_returncode()
+    for name in ROOTS:
+        pattern = rf"^'FormalEVM\.{re.escape(name)}' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$"
+        match = re.search(pattern, proc.stdout, flags=re.MULTILINE)
+        if not match:
+            raise SystemExit(f"Missing axiom report for {name}")
+        extra = set((match.group(1) or "").split(", ")) - ALLOWED - {""}
+        if extra:
+            raise SystemExit(f"Unexpected axioms for {name}: {sorted(extra)}")
+
+
+def mutation(tmp):
+    # Keep the original path theorem but change the ADD opcode to STOP.
+    # Remove the compiler-equality test so it cannot mask a vacuous path proof.
+    lines = (ROOT / "FormalEVM/Certificates/Add.lean").read_text().splitlines()
+    index = next(j for j, line in enumerate(lines) if line.startswith("def rt :"))
+    prefix = lines[index].split("[")[0]
+    data = list(bytes.fromhex((WORK / "add.runtime.hex").read_text().strip().removeprefix("0x")))
+    if data[7] != 1:
+        raise SystemExit("Update the mutation fixture for the new ADD offset")
+    data[7] = 0
+    lines[index] = prefix + str(data)
+    lines = [line for line in lines if not line.startswith("theorem emitted ")]
+    cut = next(j for j, line in enumerate(lines) if line.startswith("theorem branch "))
+    mutated = tmp / "Mutation.lean"
+    mutated.write_text("\n".join(lines[:cut] + ["end FormalEVM.Certificates.Add"]) + "\n")
+    test = subprocess.run(["lake", "env", "lean", mutated], text=True, capture_output=True)
+    if test.returncode == 0 or "Tactic `rfl` failed" not in test.stdout or "pc := 7" not in test.stdout:
+        raise SystemExit(f"Unexpected mutation result: {test.stdout}\n{test.stderr}")
+    print("ADD → STOP rejected by the instruction proof at pc=7", flush=True)
+
+
+def replay(tmp, sources):
+    # No compiled dependencies from ignored experiments or other projects.
+    snapshot = tmp / "replay"
+    wanted = set()
+    for src in sources:
+        rel = src.relative_to(ROOT).with_suffix(".olean")
+        (snapshot / rel.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(LIB / rel, snapshot / rel)
+        wanted.add(".".join(rel.with_suffix("").parts))
+    prefix = subprocess.check_output(["lean", "--print-prefix"], text=True).strip()
+    env = {**os.environ, "LEAN_PATH": str(snapshot), "LEAN_NUM_THREADS": "2"}
+    result = subprocess.run([Path(prefix) / "bin/leanchecker", "-v", "FormalEVM"], text=True,
+                 env=env, cwd=snapshot, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise SystemExit(result.stdout)
+    seen = set(re.findall(r"^replaying (\S+)$", result.stdout, flags=re.MULTILINE))
+    if seen != wanted:
+        raise SystemExit(f"Unexpected replay coverage: missing {wanted - seen}, extra {seen - wanted}")
+    print(f"Replayed {len(seen)} local modules", flush=True)
+
+
+def main():
+    os.chdir(ROOT)
+    WORK.mkdir(exist_ok=True)
+    sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
+    run("lake", "build")
+    run("lake", "env", "lean", "--run", "scripts/Emit.lean")
+    run(sys.executable, "scripts/prove.py", "--check")
+    run(sys.executable, "backend/generate.py")
+    run(sys.executable, "scripts/token_dispatch.py", "--check")
+    run(sys.executable, "scripts/segments.py", "--check")
+    for file in sorted((ROOT / "tests").glob("*.lean")):
+        run("lake", "env", "lean", file)
+    with TemporaryDirectory(dir=WORK) as folder:
+        tmp = Path(folder)
+        audit(tmp)
+        mutation(tmp)
+        replay(tmp, sources)
+
+
+if __name__ == "__main__":
+    main()

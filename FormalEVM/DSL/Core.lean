@@ -1,3 +1,5 @@
+import FormalEVM.DSL.Boundary
+
 /- Protocol terms. No parser, layout, bytecode, or automated prover is imported here. -/
 namespace FormalEVM.DSL
 
@@ -62,6 +64,7 @@ inductive Expr where
   | le (x y : Expr)
   | ne (x y : Expr)
   | response (index : Nat)
+  | boundary (slot : Nat) (upper predicate : Expr)
   deriving Repr, DecidableEq
 
 /-- Arithmetic is unbounded. A partial operation has no value outside its domain. -/
@@ -89,6 +92,11 @@ def Expr.eval : Expr → Context → Option Nat
   | .le x y, c => do return if (← x.eval c) ≤ (← y.eval c) then 1 else 0
   | .ne x y, c => do return if (← x.eval c) ≠ (← y.eval c) then 1 else 0
   | .response i, c => c.responses[i]?
+  | .boundary slot upper predicate, c => do
+    let hi ← upper.eval c
+    -- A nested occurrence keeps its lexical arguments when a let binding
+    -- expands under a different boundary, even if the two binders share a slot.
+    Boundary.run (fun n => predicate.eval {c with args := c.args.take slot ++ [n]}) hi
 
 def Expr.key : Expr → Context → Option Key
   | .scalar n, _ => some (.scalar n)
