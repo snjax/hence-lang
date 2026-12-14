@@ -13,10 +13,10 @@ def main():
     cli.add_argument("source", type=Path)
     cli.add_argument("package", type=Path)
     args = cli.parse_args()
-    source, bundle = args.source.read_text(), verify.read(args.package)
+    source, bundle = args.source.read_bytes().decode("utf-8"), verify.read(args.package)
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         verify.check(source, bundle, Path(tmp))
-    variants = {}
+    variants = {"spelling": bundle}
     for key in ("successFrame", "inlinePeak", "inlineGas", "deployment"):
         meter = json.loads(bundle["meter.json"])
         meter[key] -= 1
@@ -29,9 +29,11 @@ def main():
     def reject(key):
         with TemporaryDirectory(dir=verify.WORK) as tmp:
             try:
-                verify.check(source, variants[key], Path(tmp))
+                verify.check(source + "\n" if key == "spelling" else source, variants[key], Path(tmp))
             except SystemExit as error:
-                if "Request.lean:" in str(error) and "mismatch" in str(error).lower():
+                if "Request.lean:" in str(error) and (
+                        "mismatch" in str(error).lower() or
+                        key == "spelling" and "is false" in str(error).lower()):
                     print(f"Rejected {key} at the independent Lean boundary")
                     return
                 raise

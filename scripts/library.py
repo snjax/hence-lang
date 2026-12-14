@@ -1,10 +1,15 @@
 """Compile and certify all binary pure methods of a library together."""
 from dataclasses import dataclass
+import hashlib
 import json
+import subprocess
 import re
 
+import binary_source
 import formula
 import inline
+import library_branch
+import library_fast
 import library_hash
 from library_path import fail, indent, success, tick
 import prove
@@ -27,16 +32,14 @@ class Method:
 
 def plan(name, source, folder, *, compact=False):
     search = folder / "Proposal.lean"
-    search.write_text(f"""import FormalEVM.DSL.Syntax
+    search.write_text(f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
-
-{source}
 
 open FormalEVM
 {formula.BYTES}
 
 def main : IO Unit := do
-  let c := Examples.{name}
+{binary_source.load(source)}
   for m in c.methods do
     let some (_,p) := IR.Formula.propose {{c with methods := [m]}}
       | throw (IO.userError ("unsupported library method " ++ m.name))
@@ -187,7 +190,7 @@ def dispatch(rows, reject, unknown):
 """
 
 
-def render(name, source, rows, rt, init, reject, meter):
+def render(name, source, rows, rt, init, reject, meter, *, fast=False):
     declarations, entries, functions = [], [], []
     for j, m in enumerate(rows):
         declarations.append(f"""def row{j} : Row :=
@@ -212,17 +215,23 @@ def render(name, source, rows, rt, init, reject, meter):
   rw [← h]
   rfl
 """)
-    if "routing" in meter:
-        runtime = library_hash.dispatch(rows, meter["routing"], len(rt)-17, rt[26] == 3)
+    branch = "invalid" in meter.get("routing", {})
+    if branch:
+        runtime = library_branch.dispatch(rows, meter["routing"])
+        refusal = "invalid refusal"
+    elif "routing" in meter:
+        emitter, suffix = (library_fast, 15) if fast else (library_hash, 17)
+        runtime = emitter.dispatch(rows, meter["routing"], len(rt)-suffix, rt[26] == 3)
         refusal = "refusal refusal"
     else:
         runtime = dispatch(rows, reject, meter['unknown'])
         refusal = f"(fun _ => {meter['invalid']}) (fun _ => {meter['unknown']})"
-    return f"""import FormalEVM.Proof.LibraryHash
+    module = "LibraryBranch" if branch else "LibraryFast" if fast else "LibraryHash"
+    return f"""import FormalEVM.Proof.{module}
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
 import FormalEVM.Proof.Average
-import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.BinarySource
 
 {source}
 {''.join(m.proof for m in rows)}
@@ -261,13 +270,16 @@ end FormalEVM.Certificates.{name}
 """
 
 
-def package(body, folder, *, compact=True):
-    name = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", body, re.M)[1]
-    source = formula.unit(body)
-    rows = plan(name, source, folder, compact=compact)
-    choice = library_hash.search(rows) if compact else None
-    if choice:
-        rt, route = library_hash.layout(choice)
+def package(body, folder, *, compact=True, fast=True, branch=False):
+    name = binary_source.name(body)
+    source = binary_source.unit(body)
+    rows = plan(name, body, folder, compact=compact)
+    conditional = library_branch.search(rows) if compact and branch else None
+    choice = library_hash.search(rows) if compact and not conditional else None
+    fast = bool(choice and fast and library_fast.applies(choice))
+    if conditional or choice:
+        emitter = library_branch if conditional else library_fast if fast else library_hash
+        rt, route = emitter.layout(conditional or choice)
         init, reject = initcode(rt), None
         policy = {"routing":route}
     else:
@@ -278,93 +290,78 @@ def package(body, folder, *, compact=True):
              **policy, "methods":{
                  m.key:{"successFrame":m.success, "revertFrame":m.failure, "selector":m.selector,
                         "plain":m.plain, "inlineGas":m.fee, "inlinePeak":m.peak} for m in rows}}
-    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter),
+    return {"Certificate.lean":render(name,source,rows,rt,init,reject,meter,fast=fast),
             "creation.hex":init.hex()+"\n", "runtime.hex":rt.hex()+"\n",
             "meter.json":json.dumps(meter, sort_keys=True, indent=2)+"\n",
             **{f"inline-{m.key}.hex":m.fragment.hex()+"\n" for m in rows}}
 
 
-
-def obligation(source, files):
-    """Only the source and the artifact fields enter the independent goal."""
-    name = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", source, re.M)[1]
-    meter = json.loads(files["meter.json"], object_pairs_hook=verify.unique)
-
-    def nat(n):
-        if type(n) is not int or n < 0:
-            raise ValueError("Expected a natural number")
-        return n
-
-    def code(key):
-        return list(bytes.fromhex(files[key + ".hex"]))
-
-    if "routing" in meter:
-        route = meter["routing"]
-        if nat(route["mask"]) != 48 or len(route["refusal"]) != 4:
-            raise ValueError("Unknown routing policy")
-        if set(route) == {"shift","mask","refusal"}:
-            index = f"(.shr {nat(route['shift'])})"
-        elif set(route) == {"multiplier","mask","refusal"}:
-            index = f"(.mul {nat(route['multiplier'])})"
-        else:
-            raise ValueError("Unknown selector index")
-        cost = f"(Proof.LibraryABI.cost {index} " + " ".join(str(nat(n)) for n in route['refusal']) + ")"
-        policy = cost + " " + cost
-    else:
-        policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
-    rows, names = [], []
-    for j, key in enumerate(meter["order"]):
-        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
-            raise ValueError("Unsupported method")
-        m = meter["methods"][key]
-        if type(m["plain"]) is not bool:
-            raise ValueError("Expected a Boolean")
-        rows.append(f"""⟨{name}.methods[{j}]'(by decide +kernel),{nat(m['selector'])},
-      {nat(m['successFrame'])},{nat(m['revertFrame'])},{code('inline-'+key)},
-      {str(m['plain']).lower()},{nat(m['inlineGas'])},{nat(m['inlinePeak'])}⟩""")
-        names.append(f'"{key}"')
-    return f"""import FormalEVM.DSL.Syntax
-import FormalEVM.DSL.Json
-import FormalEVM.Proof.LibraryHash
-
-namespace FormalEVM.Request
-open scoped FormalEVM.DSL.Syntax
-
-{source.strip()}
-
-set_option maxRecDepth 12000
-
-def Delivery : Prop :=
-  ({name}.methods.map (·.name) = [{','.join(names)}]) ∧
-  (∀ i gas, EVM.run {code("creation")} i gas =
-    (Proof.boot {code("runtime")} {nat(meter['creationFrame'])} i).settle gas) ∧
-  Proof.LibraryABI.Certified {name} {code("creation")} {code("runtime")}
-    {nat(meter['creationIntrinsic'])} {nat(meter['deployment'])}
-    {policy} [{','.join(rows)}]
-
-#eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
-end FormalEVM.Request
-""", f"""import Expected
-import Certificate
-
-set_option maxRecDepth 12000
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨rfl,FormalEVM.Certificates.{name}.creation,FormalEVM.Certificates.{name}.certified⟩
-
-#print axioms FormalEVM.Request.delivered
-"""
+obligation = verify.library_obligation
 
 
-def checked(source, folder, *, compact=True):
-    files = package(source, folder, compact=compact)
+def checked(source, folder, *, compact=True, fast=True, branch=False):
+    files = package(source, folder, compact=compact, fast=fast, branch=branch)
     files["abi.json"] = verify.replay(files, folder, *obligation(source, files))
     meter = json.loads(files["meter.json"])
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
           f"{len(bytes.fromhex(files['runtime.hex']))} B, deployment {meter['deployment']}")
+    digests = {key:hashlib.sha256(value.encode()).hexdigest() for key,value in files.items()}
+    label = binary_source.name(source)
+    print(f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True))
     return files
+
+
+def controls(source, files, folder):
+    cases = [("spelling", source + "\n", files)]
+    meter = json.loads(files["meter.json"])
+    method = meter["order"][0]
+    for key in ("creation.hex", "runtime.hex", f"inline-{method}.hex"):
+        if not files[key].strip():
+            continue
+        binary = bytearray.fromhex(files[key])
+        binary[len(binary)//2] ^= 1
+        cases.append((key,source,{**files,key:binary.hex()}))
+    for key in ("selector","successFrame","inlineGas","inlinePeak","revertFrame"):
+        changed = json.loads(files["meter.json"])
+        changed["methods"][method][key] += 1
+        cases.append((key,source,{**files,"meter.json":json.dumps(changed)}))
+    if "routing" in meter:
+        changed = json.loads(files["meter.json"])
+        changed["routing"]["refusal"][0] += 1
+        cases.append(("refusal",source,{**files,"meter.json":json.dumps(changed)}))
+    if "invalid" in meter.get("routing", {}):
+        changed = json.loads(files["meter.json"])
+        changed["routing"]["invalid"] += 1
+        cases.append(("invalid",source,{**files,"meter.json":json.dumps(changed)}))
+    if "(x + y) / 2" in source:
+        cases.append(("formula",source.replace("(x + y) / 2","(x + y) / 3"),files))
+
+    # Include a successful application in the same import environment. Every
+    # negative test then checks a well-typed alternative goal with the same proof.
+    header = "import Certificate\nimport FormalEVM.DSL.Json\nset_option maxRecDepth 12000\n"
+    blocks = []
+    for j,(label,src,package) in enumerate([("original",source,files), *cases]):
+        spec, request = obligation(src,package)
+        goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("#eval")]
+        proof = request.split("Delivery :=",1)[1].split("#print",1)[0].strip()
+        ns = f"FormalEVM.TestLibrary{j}"
+        goal = goal.replace("FormalEVM.Request",ns)
+        proof = proof.replace("FormalEVM.Request",ns)
+        assertion = f"example : Delivery := {proof}" if j == 0 else (
+            f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
+        blocks.append(f"{goal}\n{assertion}\nend {ns}\n")
+    path = folder / "Alterations.lean"
+    path.write_text(header + "\n".join(blocks))
+    subprocess.run(["lean", "--trust=0", f"--root={folder}", path],
+                   cwd=formula.ROOT, env=verify.environment(folder), check=True)
+    print(f"Lean rejected {len(cases)} altered deliveries")
 
 
 if __name__ == "__main__":
     modules = ("FormalEVM.Proof.LibraryHash",)
-    formula.cli(__doc__, checked, *modules, standard=(lambda s, f: checked(s,f,compact=False), *modules))
+    conditional = (lambda s, f: checked(s, f, branch=True), "FormalEVM.Proof.LibraryBranch")
+    formula.cli(__doc__, *conditional, controls=controls, branch=conditional,
+                fast=(checked, "FormalEVM.Proof.LibraryFast"),
+                standard=(lambda s, f: checked(s,f,compact=False), *modules),
+                shift=(lambda s, f: checked(s,f,fast=False), *modules))
 

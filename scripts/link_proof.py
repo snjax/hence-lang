@@ -479,13 +479,13 @@ def proof(folder, source, images, origin=None):
     return link, modules
 
 
-def audit(folder, source, images, link, modules, origin=None):
+def audit(folder, source, images, link, modules, origin=None, *, extra_roots=()):
     print(f"Building {len(modules)} specialized {link.profile} modules", flush=True)
     run(folder, "build")
     out = run(folder, "env", "lean", "--trust=0", PACKAGE + ".lean")
     axioms = dict(re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", out, re.M))
     axioms.update({root: "" for root in re.findall(r"^'([^']+)' does not depend on any axioms$", out, re.M)})
-    if set(axioms) != set(roots(link, origin)):
+    if set(axioms) != set(roots(link, origin)) | set(extra_roots):
         raise ValueError("incomplete theorem audit\n" + out)
     for root, ax in axioms.items():
         if ax and set(ax.split(", ")) - {"propext", "Classical.choice", "Quot.sound"}:

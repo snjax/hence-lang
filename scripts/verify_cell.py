@@ -1,17 +1,13 @@
 """Recheck scalar or per-account bytecode, gas, arithmetic and ABI against an independent Lean DSL source."""
 import argparse
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 
+import binary_source
 import verify
 
 
-def contract(source):
-    match = re.search(r"^\s*contract\s+([A-Za-z][a-zA-Z0-9_]*)\s*\{", source, re.M)
-    if not match:
-        raise SystemExit("Expected contract Name { ... }")
-    return match[1]
+contract = binary_source.name
 
 
 def interface(root):
@@ -40,7 +36,7 @@ def profile(layout):
     raise SystemExit("Unknown cell layout")
 
 
-def obligation(source, init, runtime, fragment, meter, *, namespace="Request", proofs="Certificates"):
+def obligation(source, init, runtime, fragment, meter, *, namespace="Request", proofs="Certificates", models="Examples"):
     fields = {"readSelector", "updateSelector", "inlineGas", "inlinePeak",
               "creationIntrinsic", "creationFrame", "deployment"}
     if not isinstance(meter, dict) or set(meter) != fields | {"layout"} or not all(
@@ -62,20 +58,20 @@ def obligation(source, init, runtime, fragment, meter, *, namespace="Request", p
     | exact .inl (FormalEVM.DSL.Cell.guardedPrecise shape)
     | exact .inl (FormalEVM.Proof.Cell.plainPrecise (m := method) shape inlined)
     | exact .inl precision)"""
-    expected = f"""import FormalEVM.DSL.Syntax
+    expected = f"""import FormalEVM.DSL.CellSource
 import FormalEVM.DSL.Json
 import FormalEVM.{root}.{module}
 import FormalEVM.Proof.Cell.Automatic
 
 namespace FormalEVM.{namespace}
-open scoped FormalEVM.DSL.Syntax
-{source.strip()}
+{binary_source.model(source, name, "CellSource")}
 
 set_option maxRecDepth 8000
 
 def Delivery : Prop :=
   {root}.Certified{flag} {name} {list(init)} {list(runtime)}
     {meter["creationIntrinsic"]} {meter["deployment"]} {meter["inlineGas"]} ∧
+  DSL.CellSource.Translation {name}.sourceBytes {name} ∧
   (∃ key, {name}.{state} = [key] ∧ {target}
     (22113+{schedule}.updateCost+{meter["inlineGas"]})) ∧
   (∀ i gas, EVM.run {list(init)} i gas = (Proof.boot {list(runtime)} {meter["creationFrame"]} i).settle gas) ∧
@@ -95,8 +91,13 @@ open FormalEVM.{proofs}.{name}
 set_option maxRecDepth 8000
 
 theorem FormalEVM.{namespace}.delivered : FormalEVM.{namespace}.Delivery := by
+  refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.{namespace}.{name}.sourceBytes
+    FormalEVM.{models}.{name}.translated ?_ ?_
+  decide +kernel
+  intro translated
   have exits := {exits}
-  exact ⟨certified, exits, creation, slot, viewName, updateName, method, guarded, shape, inlined,
+  exact ⟨certified, translated, exits, creation, slot, viewName, updateName,
+    method, guarded, shape, inlined,
     readID, updateID, by decide +kernel⟩
 
 #print axioms FormalEVM.{namespace}.delivered
@@ -115,7 +116,10 @@ def main():
     args = parser.parse_args()
     verify.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=verify.WORK) as tmp:
-        check(args.source.read_text(), verify.read(args.package), Path(tmp))
+        try:
+            check(args.source.read_bytes().decode("utf-8"), verify.read(args.package), Path(tmp))
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"Verification failed: {error}") from error
     print("Verified scalar or per-account source, ABI, initcode, runtime, inline bytes and prices. "
           "Replayed Expected, Certificate and Request.")
 

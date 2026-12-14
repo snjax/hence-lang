@@ -21,7 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from audit import fields
+from audit import check_source, fields
 from compare import compare
 from report import SETTINGS, TOOLS_EXPECTED, snapshot
 from run import MAX, chain, check_gas_schedule, execute, hexfile, intrinsic, isolated, toolchain, word
@@ -115,9 +115,9 @@ def builds(name):
 
 def package(name, root, examples):
     folder = root / name
-    source = (examples / "accounts" / f"{name}.fem").read_text()
+    source = (examples / "accounts" / f"{name}.fem").read_bytes()
     proof = (folder / "Certificate.lean").read_text()
-    assert source.strip() in proof
+    check_source(name, proof, source)
     init, rt, inline = (hexfile(folder / f"{stem}.hex") for stem in ("creation", "runtime", "inline"))
     for stem, code in (("init", init), ("rt", rt), ("fragment", inline)):
         literal = fields(proof, rf"^def {stem} : Bytes := (\[[0-9, ]+\])$")

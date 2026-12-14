@@ -1,3 +1,5 @@
+import FormalEVM.DSL.TokenSource
+import FormalEVM.DSL.Forward
 import FormalEVM.EVM.CreateAddress
 import FormalEVM.Proof.Account.Proxy.Certified
 import FormalEVM.Liquidity.HistoryWorld.Attribution
@@ -102,7 +104,19 @@ import FormalEVM.Proof.Library
 import FormalEVM.Proof.LibraryABI
 import FormalEVM.Proof.LibraryPaths
 import FormalEVM.Proof.LibraryHash
+import FormalEVM.Proof.LibraryFast
+import FormalEVM.Proof.LibraryBranch
+import FormalEVM.Proof.OracleClient
+import FormalEVM.Proof.OracleRun
+import FormalEVM.Proof.LibraryCall
+import FormalEVM.Proof.LibraryClient
+import FormalEVM.Proof.LibraryPlacement
+import FormalEVM.Proof.Activate
+import FormalEVM.Proof.LibraryHistory
+import FormalEVM.Proof.LibraryCreate
 import FormalEVM.DSL.Json
+import FormalEVM.DSL.BinarySource
+import FormalEVM.DSL.CellSource
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
 import FormalEVM.Upgrade.Template

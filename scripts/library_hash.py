@@ -27,12 +27,16 @@ def search(rows):
     return min(choices) if choices else None
 
 
+def jump(k, mode, reverse):
+    return bytes([0x80, 0x60, k, 0x1c if mode == "shift" else 2, 0x60, 48, 0x16, 0x60,
+                  76 if reverse else 28, 3 if reverse else 1, 0x56])
+
+
 def layout(choice):
     size, gas, _, k, reverse, mode, slots = choice
     tail = size-17
-    rt = bytearray.fromhex("6044361034176004356024355f3560e01c8060")
-    rt.extend([k, 0x1c if mode == "shift" else 2, 0x60, 48, 0x16, 0x60,
-               76 if reverse else 28, 3 if reverse else 1, 0x56])
+    rt = bytearray.fromhex("6044361034176004356024355f3560e01c")
+    rt.extend(jump(k, mode, reverse))
     refusal = []
     for n, m in enumerate(slots):
         m.offset = 28 + 16*n
@@ -66,33 +70,52 @@ def finish(pc):
   {tick(pc+3, 'env i,bad,mismatch,v')}
   {tick(pc+4, 'env i ||| bad,mismatch,v')}
   {tick(pc+5, guard+',v')}
-  {tick(pc+7, f'{pc+13},'+guard+',v')}
-  have edge : step rt i ⟨{pc+7},[{pc+13},{guard},v],[]⟩ =
-      if {guard} = 0 then .next 10 ⟨{pc+8},[v],[]⟩ else .next 10 ⟨{pc+13},[v],[]⟩ := rfl
+{finish_end(pc+5,guard)}"""
+
+
+def finish_end(pc, guard):
+    """JUMPI on the combined flag, write one word or revert."""
+    return f"""  {tick(pc+2, f'{pc+8},'+guard+',v')}
+  have edge : step rt i ⟨{pc+2},[{pc+8},{guard},v],[]⟩ =
+      if {guard} = 0 then .next 10 ⟨{pc+3},[v],[]⟩ else .next 10 ⟨{pc+8},[v],[]⟩ := rfl
   split
   next h =>
     rw [ite_eq_left h] at edge
     refine Runs.next edge (by simp) ?_
-    {tick(pc+9, "0,v",2)}
-    refine Runs.next (g := 6) (t := ⟨{pc+10},[],put [] 0 (write 32 v)⟩) (by
-      change Action.next (3+expand [] 0 32) ⟨{pc+10},[],put [] 0 (write 32 v)⟩ = _
+    {tick(pc+4, "0,v",2)}
+    refine Runs.next (g := 6) (t := ⟨{pc+5},[],put [] 0 (write 32 v)⟩) (by
+      change Action.next (3+expand [] 0 32) ⟨{pc+5},[],put [] 0 (write 32 v)⟩ = _
       rw [show 3+expand [] 0 32 = 6 by decide +kernel]) (by simp) ?_
     rw [show put [] 0 (write 32 v) = write 32 v from by simp [put,slice]]
-    refine Runs.next (g := 2) (t := ⟨{pc+11},[32],write 32 v⟩) (by
-      change Action.next 2 ⟨{pc+11},[32*words (write 32 v).length],write 32 v⟩ = _
+    refine Runs.next (g := 2) (t := ⟨{pc+6},[32],write 32 v⟩) (by
+      change Action.next 2 ⟨{pc+6},[32*words (write 32 v).length],write 32 v⟩ = _
       simp [words]) (by simp) ?_
-    {tick(pc+12, '0,32', 2, 'write 32 v')}
+    {tick(pc+7, '0,32', 2, 'write 32 v')}
     exact Runs.stop (g := 0) (rev := false) (data := write 32 v) (by
       change Action.halt (expand (write 32 v) 0 32) false (slice (write 32 v) 0 32) = _
       simp [slice,expand,List.take_of_length_le])
   next h =>
     rw [ite_eq_right h] at edge
     refine Runs.next edge (by simp) ?_
-    {indent(fail(pc+13,'v'),4)}
+    {indent(fail(pc+8,'v'),4)}
 """
 
 
 STACK = "read 4 i.data,y i,x i,env i"
+
+
+def body_head(j, k, tag, pc, stack, fee):
+    return f"""theorem push{j} (i : Input) (stk : List Nat) :
+    step rt i ⟨{pc+1},stk,[]⟩ = .next 3 ⟨{pc+6},row{j}.id::stk,[]⟩ := by
+  have h : read 4 (rt.drop {pc+2}) = row{j}.id := by decide +kernel
+  rw [← h]
+  rfl
+
+theorem body{j} (i : Input) (h : tag {k} (read 4 i.data) = {tag}) :
+    Runs rt i ⟨{pc},[{stack}],[]⟩ {fee} (invoice rows refusal refusal i) := by
+  {tick(pc+1, stack, 1)}
+  refine Runs.next (push{j} i [{stack}]) (by simp) ?_
+"""
 
 
 def body(m, j, k, tail, reverse, fee):
@@ -104,17 +127,7 @@ def body(m, j, k, tail, reverse, fee):
     values = "v" if m.plain else "bad,v"
     bad = "0" if m.plain else "bad"
     price = "by intro h; exact absurd rfl h" if m.plain else "by intro; unfold refusal cost; rw [h]; rfl"
-    path = f"""theorem push{j} (i : Input) (stk : List Nat) :
-    step rt i ⟨{pc+1},stk,[]⟩ = .next 3 ⟨{pc+6},row{j}.id::stk,[]⟩ := by
-  have h : read 4 (rt.drop {pc+2}) = row{j}.id := by decide +kernel
-  rw [← h]
-  rfl
-
-theorem body{j} (i : Input) (h : tag {k} (read 4 i.data) = {tag}) :
-    Runs rt i ⟨{pc},[{STACK}],[]⟩ {fee} (invoice rows refusal refusal i) := by
-  {tick(pc+1, STACK, 1)}
-  refine Runs.next (push{j} i [{STACK}]) (by simp) ?_
-  {tick(pc+7, mismatch+",y i,x i,env i")}
+    path = body_head(j,k,tag,pc,STACK,fee) + f"""  {tick(pc+7, mismatch+",y i,x i,env i")}
   {tick(start, "x i,y i,"+suffix)}
   obtain ⟨{values},good,path⟩ := F{j}.inlined.execute (x i) (y i) (xWord i) (yWord i)
     (rt.take {start}) (rt.drop {end}) [] i [{suffix}] (by simp)
@@ -135,29 +148,8 @@ theorem body{j} (i : Input) (h : tag {k} (read 4 i.data) = {tag}) :
 """
 
 
-def dispatch(rows, route, tail, reverse):
-    shift = 'shift' in route
-    n = route['shift' if shift else 'multiplier']
-    k = f"(.shr {n})" if shift else f"(.mul {n})"
-    mix = f"read 4 i.data >>> {n}" if shift else f"({n} * read 4 i.data)%modulus"
-    dest = f"76+modulus-tag {k}" if reverse else f"28+tag {k}"
-    fee = 65 if shift else 67
-    cases, functions = [], []
-    for j, m in sorted(enumerate(rows), key=lambda item: item[1].offset, reverse=reverse):
-        cases.append(f"""  · rw [h]
-    refine Runs.next (g := 8) (t := ⟨{m.offset},[{STACK}],[]⟩) rfl (by simp) (body{j} i h)""")
-        functions.append(body(m,j,k,tail,reverse,fee))
-    return f"""def refusal := cost {k} {' '.join(map(str,route['refusal']))}
-
-theorem complete : ∀ other ∈ rows, slot {k} rows (tag {k} other.id) = some other := by
-  intro r mem
-  simp only [rows,List.mem_cons,List.not_mem_nil,or_false] at mem
-  rcases mem with rfl|rfl|rfl|rfl <;> rfl
-
-{finish(tail)}
-{chr(10).join(functions)}
-theorem current (i : Input) : Runs rt i {{}} 0 (invoice rows refusal refusal i) := by
-  {tick(2,"68")}
+def setup():
+    return f"""  {tick(2,"68")}
   {tick(3,"i.data.length,68",2)}
   {tick(4,"flag (i.data.length < 68)")}
   {tick(5,"i.value,flag (i.data.length < 68)",2)}
@@ -169,15 +161,41 @@ theorem current (i : Input) : Runs rt i {{}} 0 (invoice rows refusal refusal i) 
   {tick(13,"0,y i,x i,env i",2)}
   {tick(14,"read 32 i.data,y i,x i,env i")}
   {tick(16,"224,read 32 i.data,y i,x i,env i")}
-  {tick(17,"read 32 i.data >>> 224,y i,x i,env i")}
+  {tick(17,"read 32 i.data >>> 224,y i,x i,env i")}"""
+
+
+def dispatch(rows, route, tail, reverse, *, stack=STACK, setup=setup,
+             body=body, finish=finish):
+    shift = 'shift' in route
+    n = route['shift' if shift else 'multiplier']
+    k = f"(.shr {n})" if shift else f"(.mul {n})"
+    mix = f"read 4 i.data >>> {n}" if shift else f"({n} * read 4 i.data)%modulus"
+    dest = f"76+modulus-tag {k}" if reverse else f"28+tag {k}"
+    fee = 65 if shift else 67
+    cases, functions = [], []
+    for j, m in sorted(enumerate(rows), key=lambda item: item[1].offset, reverse=reverse):
+        cases.append(f"""  · rw [h]
+    refine Runs.next (g := 8) (t := ⟨{m.offset},[{stack}],[]⟩) rfl (by simp) (body{j} i h)""")
+        functions.append(body(m,j,k,tail,reverse,fee))
+    return f"""def refusal := cost {k} {' '.join(map(str,route['refusal']))}
+
+theorem complete : ∀ other ∈ rows, slot {k} rows (tag {k} other.id) = some other := by
+  intro r mem
+  simp only [rows,List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl|rfl|rfl|rfl <;> rfl
+
+{finish(tail)}
+{chr(10).join(functions)}
+theorem current (i : Input) : Runs rt i {{}} 0 (invoice rows refusal refusal i) := by
+{setup()}
   rw [selector]
-  {tick(18, 'read 4 i.data,'+STACK)}
-  {tick(20, f'{n},read 4 i.data,'+STACK)}
-  {tick(21, mix+','+STACK,3 if shift else 5)}
-  {tick(23, f'48,{mix},'+STACK)}
-  {tick(24, f'tag {k} (read 4 i.data),'+STACK)}
-  {tick(26, f'{76 if reverse else 28},tag {k} (read 4 i.data),'+STACK)}
-  {tick(27, f'({dest} (read 4 i.data))%modulus,'+STACK)}
+  {tick(18, 'read 4 i.data,'+stack)}
+  {tick(20, f'{n},read 4 i.data,'+stack)}
+  {tick(21, mix+','+stack,3 if shift else 5)}
+  {tick(23, f'48,{mix},'+stack)}
+  {tick(24, f'tag {k} (read 4 i.data),'+stack)}
+  {tick(26, f'{76 if reverse else 28},tag {k} (read 4 i.data),'+stack)}
+  {tick(27, f'({dest} (read 4 i.data))%modulus,'+stack)}
   rcases slots {k} (read 4 i.data) with h|h|h|h
 {chr(10).join(cases)}
 """

@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from audit import check_source
 from report import check_report, snapshot
 from run import (MAX, OPERATIONS, cases, chain, check_gas_schedule, execute, hexfile,
                  intrinsic, isolated, oracle, toolchain, word)
@@ -29,13 +30,27 @@ def vectors(ids):
             yield name, label, data, value
 
 
+def route(routing, data):
+    # CALLDATALOAD pads a truncated selector on the right.
+    selector = int.from_bytes(data[:4].ljust(4, b"\0"), "big")
+    key = selector >> routing["shift"] if "shift" in routing else selector * routing["multiplier"]
+    return (key & routing["mask"]) >> 4
+
+
 def price(meter, name, data, value, ok):
+    method = meter["methods"][name]
+    if ok:
+        return method["successFrame"]
+    if "routing" in meter:
+        routing = meter["routing"]
+        if "invalid" in routing and (value or len(data) < 68):
+            return routing["invalid"]
+        return routing["refusal"][route(routing, data)]
     if value or len(data) < 68:
         return meter["invalid"]
-    method = meter["methods"][name]
     if data[:4] != method["selector"].to_bytes(4, "big"):
         return meter["unknown"]
-    return method["successFrame" if ok else "revertFrame"]
+    return method["revertFrame"]
 
 
 def boundary(rpc, tx, expected, used):
@@ -91,7 +106,7 @@ def files(folder, source):
     assert abi == [dict(type="function", name=key, inputs=[arg, arg], outputs=[arg],
                         stateMutability="pure") for key in METHODS]
     certificate = (folder / "Certificate.lean").read_text()
-    assert source.read_text().strip() in certificate
+    check_source("PoolMath", certificate, source.read_bytes())
     for name, image in (("init", creation), ("rt", runtime)):
         assert f"def {name} : Bytes := {list(image)}\n" in certificate
     paths = [source, toolchain.HERE / "PoolMath.sol", toolchain.HERE / "PoolMath.lithe",
@@ -108,10 +123,23 @@ def benchmark(folder, source):
         ids = {s: rpc.keccak(s.encode())[2:10] for s in signatures}
         selectors = {name: bytes.fromhex(ids[s]) for name, s in zip(METHODS, signatures, strict=True)}
         assert set(meter["methods"]) == set(selectors) and len(set(selectors.values())) == 4
+        routing = meter.get("routing")
+        if routing:
+            assert ("shift" in routing) != ("multiplier" in routing)
+            assert routing["mask"] == 48 and len(routing["refusal"]) == 4
+            if "invalid" in routing:
+                assert routing["invalid"] == routing["refusal"][0]
+                assert {route(routing, s) for k, s in selectors.items() if k != "average"} == {1, 2, 3}
+            else:
+                assert {route(routing, s) for s in selectors.values()} == set(range(4))
+            assert "unknown" not in meter and "invalid" not in meter
         for name, selector in selectors.items():
             m = meter["methods"][name]
             assert m["selector"] == int.from_bytes(selector, "big")
-            assert (m["revertFrame"] == 0) == (name == "average")
+            assert m["plain"] == (name == "average")
+            assert (m["revertFrame"] == 0) == m["plain"]
+            if routing and not m["plain"]:
+                assert m["revertFrame"] == routing["refusal"][route(routing, selector)]
         variants = {candidate: ["candidate"]}
         for label, (init, code, methods) in toolchain.builds("PoolMath"):
             assert methods == ids

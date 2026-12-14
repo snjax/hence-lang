@@ -341,7 +341,7 @@
       "bench/flash_compare.py": "afff9cb5e16b99409c9e5a21422b1767a938e067895588a60dc333605806d1d4",
       "bench/flash_grant.py": "83a11e4fbab4d768fda42011e2262ca42c6a08de0a89246aa7bd0d179d1ea005",
       "bench/run.py": "47b7da33467a47f88c6c98da3dcf6160450a91e46336e6d4940769c032c4df15",
-      "bench/toolchain.py": "62486e3a048c8c7efa881fef02b854d06ad11619c83789c4e00082ceee09ce62",
+      "bench/toolchain.py": "4fc83c169268935201e1ab9b57344d623fb54469e0a1856267518c160bbf1674",
       "bench/v1.py": "6fbb63ce3a8dacee1dacfa37d32c2a71841898ccd4830ab02eb2bd94b87b755e",
       "experiment/erc20/chain.py": "b9ef62f8d59176d83753971285b522a307ad30a2c8018c8bc3a3fe91c1643fe9"
     },

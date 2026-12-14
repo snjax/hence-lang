@@ -1,21 +1,19 @@
 import FormalEVM.DSL.Cell.Committed
 import FormalEVM.DSL.Cell.Precision
-import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.CellSource
 
 namespace FormalEVM.DSL.Examples
-open scoped FormalEVM.DSL.Syntax
 
-/- Use the same source as the compiler. The following shape is checked
-   against every declaration in the resulting contract. -/
-open Lean Elab Command in
-run_cmd
-  let source := include_str "../../../examples/smoothing/Smoother.fem"
-  match Parser.runParserCategory (← getEnv) `command source with
-  | .ok stx =>
-    match stx with
-    | `(contract $_:ident { $_:fItem* }) => elabCommand stx
-    | _ => throwError "expected one DSL contract"
-  | .error why => throwError why
+set_option maxRecDepth 12000
+
+def Smoother.sourceBytes : List Nat :=
+  (include_str "../../../examples/smoothing/Smoother.fem").toUTF8.data.toList.map UInt8.toNat
+
+def Smoother : Contract :=
+  (CellSource.parse Smoother.sourceBytes).toOption.getD {name := "", methods := []}
+
+theorem Smoother.translated : CellSource.Translation Smoother.sourceBytes Smoother :=
+  ⟨by decide +kernel⟩
 
 namespace Smoother
 open Cell (Committed)

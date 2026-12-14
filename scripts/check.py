@@ -71,6 +71,13 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryABI.Certified.method", "Proof.LibraryABI.Certified.closed",
     "Proof.LibraryABI.Certified.installed", "Proof.LibraryABI.Runs.segment",
     "Proof.LibraryABI.fused", "Proof.LibraryABI.slots",
+    "Proof.LibraryABI.Branch.key_eq", "Proof.LibraryABI.Branch.firstBill",
+    "Proof.LibraryABI.Branch.miss", "Proof.LibraryABI.Branch.checkedBill", "Proof.LibraryABI.Branch.add",
+    "Proof.OracleClient.execute", "Proof.OracleClient.result", "Proof.OracleClient.remote_frame",
+    "Proof.LibraryCall.checked", "Proof.LibraryCall.short", "Proof.LibraryClient.execute",
+    "Proof.LibraryClient.pair", "Proof.LibraryClient.Paired.agree",
+    "Proof.LibraryClient.Ready.history", "Proof.LibraryClient.report_unchanged",
+    "Proof.LibraryClient.Delivery.deploy", "Proof.LibraryClient.Delivery.program",
     "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
     "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
     "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",
@@ -178,7 +185,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Flash.Repay.packet", "Flash.Repay.collect", "Flash.Site.inspect", "Flash.revertEmpty",
     "Flash.Repay.checked", "Flash.Outbound.begin", "Flash.Block.solvent", "Flash.Block.underpaid",
     "Flash.Loan.expose", "Flash.Loan.exposed", "Flash.Loan.closeGate", "Flash.Loan.sealedAgain",
-    "Flash.Loan.checked", "World.Execution.metered",
+    "Flash.Loan.checked", "World.Execution.metered", "World.Execution.readOnly",
     "Flash.Loan.execute", "Flash.Loan.query", "Flash.Loan.disburse",
     "Proof.Inline.move", "Proof.Inline.tick", "Flash.Loan.fund",
     "Flash.Loan.specification", "Flash.Loan.commit", "Flash.Loan.overflow",
@@ -405,7 +412,7 @@ def formula_suite(tmp):
 
     def one(example):
         with TemporaryDirectory(dir=tmp) as folder:
-            package = checked(example.read_text(), Path(folder))
+            package = checked(example.read_bytes().decode("utf-8"), Path(folder))
         if example.parent == ROOT / "examples":
             out = WORK / example.stem
             out.mkdir(exist_ok=True)
@@ -488,6 +495,14 @@ def checks(args):
             mutation(tmp)
             if bundle:
                 run(sys.executable, "scripts/test_allowance.py")
+                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
+                    "--controls", "--output", WORK / "PoolMath")
+                run(sys.executable, "scripts/test_binary_source.py")
+                run(sys.executable, "scripts/test_library_fast.py")
+                run(sys.executable, "scripts/test_pool_project.py")
+                run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.fem",
+                    "--method", "ratio", "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+                    "--controls", "--output", WORK / "Ratio")
                 bundle.result()
                 trace.result()
                 cells.result()

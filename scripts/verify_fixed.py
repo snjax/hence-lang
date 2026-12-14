@@ -19,31 +19,51 @@ def run(folder, *args):
     return proc.stdout
 
 
-def expected(source, name):
-    # This module is checked before any generated proof is imported.
-    return f"""import FormalEVM.DSL.FixedToken
-import FormalEVM.DSL.Json
+def contract(source):
+    if len(source.encode("utf-8")) > 4096:
+        raise ValueError("Token contract exceeds 4096 bytes")
+    match = re.match(r"\s*contract\s+([A-Z][A-Za-z0-9_]*)\s+(?:is\s+FixedToken|implements\s+TokenABI)\s*\{", source)
+    if not match:
+        raise ValueError("Expected a FixedToken or TokenABI declaration")
+    return match[1]
 
+
+def expected(source, name, *, imports=True):
+    # Check this request before any generated proof is imported.
+    if name != contract(source):
+        raise ValueError("Mismatched contract name")
+    return ("import FormalEVM.DSL.TokenSource\nimport FormalEVM.DSL.Json\n" if imports else "") + f"""
 namespace FormalEVM.Request
-open DSL.Examples
-open scoped DSL.Syntax DSL.FixedToken
+set_option maxRecDepth 64000
+set_option maxHeartbeats 24000000
 
-{source.strip()}
+def {name}.sourceBytes : List Nat := {list(source.encode("utf-8"))}
+def {name} := DSL.TokenSource.decode {name}.sourceBytes
 
-#eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
-
+#eval show IO Unit from do
+  match DSL.TokenSource.parse {name}.sourceBytes with
+  | .ok c => IO.println ("ABI " ++ (DSL.abiJson c.abi).compress)
+  | .error reason => throw (IO.userError reason)
 end FormalEVM.Request
 """
 
 
-def binding(name, init, runtime):
-    return f"""set_option maxRecDepth 16000 in
-theorem FormalEVM.Request.{name}.delivered :
-    FormalEVM.Token.Fixed.Conforms FormalEVM.Request.{name} {list(init)} {list(runtime)} :=
-  FormalEVM.{name}.conforms
+def binding(name, init, runtime, *, audit=True):
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9_]*", name):
+        raise ValueError("Invalid contract name")
+    claim = f"FormalEVM.Request.{name}"
+    conformance = f"FormalEVM.Token.Fixed.Conforms c {list(init)} {list(runtime)}"
+    return f"""set_option maxRecDepth 64000 in
+theorem {claim}.delivered :
+    FormalEVM.DSL.TokenSource.Translation {claim}.sourceBytes {claim} ∧
+    FormalEVM.Token.Fixed.Conforms {claim} {list(init)} {list(runtime)} := by
+  refine FormalEVM.DSL.BinarySource.exactSource {claim}.sourceBytes
+    FormalEVM.DSL.Examples.{name}.translated ?_ ?_
+  decide +kernel
+  intro parsed
+  exact parsed.bind (fun c => {conformance}) FormalEVM.{name}.conforms
 
-#print axioms FormalEVM.Request.{name}.delivered
-"""
+""" + (f"#print axioms {claim}.delivered\n" if audit else "")
 
 
 def unique(items):
@@ -54,10 +74,7 @@ def unique(items):
 
 
 def check(source, package, folder):
-    match = re.match(r"\s*contract\s+([A-Z][A-Za-z0-9_]*)\s+is\s+FixedToken\s*\{", source)
-    if not match:
-        raise ValueError("Expected a FixedToken declaration")
-    name = match[1]
+    name = contract(source)
     lib = "Fixed" + name
     init, runtime = [bytes.fromhex((package / f"{k}.hex").read_text().strip().removeprefix("0x"))
                      for k in ("creation", "runtime")]
@@ -118,4 +135,7 @@ if __name__ == "__main__":
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as temp:
-        check(args.source.read_text(), args.package, Path(temp))
+        try:
+            check(args.source.read_bytes().decode("utf-8"), args.package, Path(temp))
+        except (ValueError, OSError) as error:
+            raise SystemExit(str(error)) from error

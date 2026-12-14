@@ -1,105 +1,194 @@
 import FormalEVM.World.ExecutionCall
 
+/- Every completing execution, including calls to unknown bytecode.
+   Unsupported instructions still require a separate totality proof. -/
 namespace FormalEVM.World.Execution
 open Calls
-set_option maxRecDepth 12000
-set_option maxHeartbeats 600000
 
-variable {p q : Process} {f : Frame} {j : State} {a : Outcome}
-
-private theorem refused_meter (h : beginCall p = .refused q) :
-    q.env.gas ≤ p.env.gas := by
-  unfold beginCall at h
+private theorem storage_static {c i e f s g guard cpu out}
+    (h : EVM.Storage.step c i e f s = .next g guard cpu out)
+    (ro : e.static = true) :
+    out.current = s.current ∧ out.refund = s.refund ∧ out.logs = s.logs := by
+  unfold EVM.Storage.step at h
+  split at h <;> try contradiction
+  · cases h; exact ⟨rfl,rfl,rfl⟩
+  unfold EVM.Storage.extra at h
   dsimp only at h
   split at h <;> try contradiction
-  next msg _ =>
-    unfold invoke at h
-    dsimp only at h
-    split at h
-    · contradiction
-    next funded =>
-      split at h <;> try contradiction
-      next child _ =>
-        split at h <;> try contradiction
-        cases h
-        let budget := p.env.gas - overhead p msg
-        let reserve := forwarded budget msg.requested
-        change budget - reserve + (reserve + stipend msg) ≤ p.env.gas
-        have charge : stipend msg < overhead p msg := by
-          unfold stipend overhead
-          dsimp only
-          split <;> split <;> omega
-        unfold reserve forwarded budget
-        omega
+  all_goals try cases h; exact ⟨rfl,rfl,rfl⟩
+  all_goals simp only [ro, ↓reduceIte] at h
+  all_goals try contradiction
+  split at h <;> try contradiction
+  split at h <;> simp at h
 
 private def Safe (p : Process) : Action → Prop
-  | .next q => q.env.gas ≤ p.env.gas
+  | .next q => q.env.gas ≤ p.env.gas ∧ q.observations = p.observations ∧
+      (p.env.readOnly = true → q.env.readOnly = true ∧ q.journal.ledger = p.journal.ledger)
   | .enter t => beginCall p = .entered t
   | .halt _ left => left ≤ p.env.gas
   | .unsupported => True
 
-private theorem advance_safe (p : Process) (cost guard : Nat) (cpu : EVM.Frame) (j : State) :
-    Safe p (advance p cost guard cpu j) := by
+private theorem advance_safe (p : Process) (g guard : Nat) (cpu : EVM.Frame) (j : State)
+    (same : p.env.readOnly = true → j.ledger = p.journal.ledger) :
+    Safe p (advance p g guard cpu j) := by
   unfold advance
-  split <;> simp [Safe]
+  split
+  · exact Nat.zero_le _
+  · exact ⟨Nat.sub_le .., rfl, fun ro => ⟨ro, same ro⟩⟩
 
-private theorem copy_safe (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) :
-    Safe p (copy p data to offset size stack) := by
+private theorem copy_safe (p : Process) (bs dst off size rest) :
+    Safe p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split
   · exact Nat.zero_le _
-  exact advance_safe ..
+  · exact advance_safe _ _ _ _ _ (fun _ => rfl)
+
+private theorem call_safe (p : Process) {b} (h : beginCall p = b) :
+    match b with
+    | .refused q => Safe p (.next q)
+    | .entered t => t.suspended.env.readOnly = p.env.readOnly
+    | _ => True := by
+  unfold beginCall at h
+  dsimp only at h
+  split at h <;> try (cases h; trivial)
+  next msg _ =>
+    simp only [invoke] at h
+    split at h
+    · cases h; trivial
+    split at h
+    · cases h; trivial
+    split at h
+    · cases h
+      refine ⟨?_, by simp [finishCall], fun ro => ⟨ro, rfl⟩⟩
+      change p.env.gas - overhead p msg - forwarded _ msg.requested +
+        (forwarded _ msg.requested + stipend msg) ≤ _
+      have fee : stipend msg < overhead p msg := by
+        unfold stipend overhead
+        dsimp only
+        split <;> split <;> omega
+      unfold forwarded
+      omega
+    · cases h; rfl
 
 private theorem extra_safe (p : Process) : Safe p (extra p) := by
   unfold extra
   dsimp only
-  split <;> first | exact advance_safe .. | exact copy_safe .. | exact Nat.zero_le _ | skip
-  all_goals split <;> first | exact advance_safe .. | exact copy_safe .. | exact Nat.zero_le _ | exact True.intro | exact (by assumption : beginCall p = .entered _) | apply refused_meter; assumption
+  split <;> first
+    | exact advance_safe _ _ _ _ _ (fun _ => rfl)
+    | exact copy_safe ..
+    | exact Nat.zero_le _
+    | skip
+  · split
+    · exact Nat.zero_le _
+    · exact copy_safe ..
+  · split
+    · exact Nat.zero_le _
+    · next rw => exact advance_safe _ _ _ _ _ (fun ro => False.elim (rw ro))
+  · split
+    · exact Nat.zero_le _
+    · next q h => exact call_safe p h
+    · next t h => exact h
+    · trivial
 
-private theorem safe (p : Process) : Safe p (step p) := by
+private theorem step_safe (p : Process) : Safe p (step p) := by
   unfold step
   split
-  · exact advance_safe ..
+  · next _ _ _ s h =>
+      apply advance_safe
+      intro ro
+      obtain ⟨cur, ref, logs⟩ := storage_static h ro
+      have same : (fun addr => if addr = p.env.owner then s.current else
+          p.journal.ledger.state.current addr) = p.journal.ledger.state.current := by
+        funext addr
+        split
+        · subst addr; exact cur
+        · rfl
+      simp only [patch, same, ref, logs, project]
   · split
     · exact Nat.zero_le _
     · exact Nat.sub_le ..
   · exact Nat.zero_le _
-  · exact extra_safe _
+  · exact extra_safe p
 
-theorem drive_metered {fuel : Nat} (h : drive j fuel p = some a) :
-    a.gasLeft ≤ p.env.gas := by
-  induction fuel generalizing j p a with
+
+private def StaticHistory (obs : List Observation) : Prop :=
+  ∀ o ∈ obs, o.frame.readOnly = true
+
+private theorem drive_safe {entry p a n} (run : drive entry n p = some a) :
+    a.gasLeft ≤ p.env.gas ∧ (p.env.readOnly = true → p.journal.ledger = entry.ledger →
+      StaticHistory p.observations → a.pending.ledger = entry.ledger ∧ StaticHistory a.observed) := by
+  induction n generalizing entry p a with
   | zero => contradiction
-  | succ fuel ih =>
-    have bounds := safe p
-    rw [drive] at h
-    cases act : step p with
-    | unsupported => rw [act] at h; contradiction
-    | halt exit left =>
-      rw [act] at bounds h
-      cases h
-      exact bounds
-    | next q =>
-      rw [act] at bounds h
-      exact Nat.le_trans (ih h) bounds
-    | enter t =>
-      rw [act] at bounds h
-      dsimp only at h
-      split at h
+  | succ n ih =>
+    rw [drive] at run
+    have ok := step_safe p
+    cases act : step p <;> rw [act] at ok run <;> simp only [Safe] at ok run
+    case unsupported => contradiction
+    case next q =>
+      obtain ⟨paid,obs,next⟩ := ok
+      obtain ⟨gas,rest⟩ := ih run
+      refine ⟨Nat.le_trans gas paid, fun ro same history => ?_⟩
+      exact rest (next ro).1 ((next ro).2.trans same) (obs.symm ▸ history)
+    case halt e left =>
+      cases run
+      exact ⟨ok, fun _ same history => ⟨by simp [close]; split <;> first | assumption | rfl, history⟩⟩
+    case enter t =>
+      split at run
       · contradiction
-      cases child : drive t.entry fuel (start t.entry t.child) with
-      | none => rw [child] at h; contradiction
-      | some r =>
-        rw [child] at h
-        have meter : r.gasLeft ≤ t.child.gas := ih child
-        have less : (resume t r).env.gas < p.env.gas := decrease bounds (a := r) meter
-        exact Nat.le_trans (ih (p := resume t r) h) (Nat.le_of_lt less)
+      cases child : drive t.entry n (start t.entry t.child) with
+      | none => rw [child] at run; contradiction
+      | some b =>
+        rw [child] at run
+        change drive entry n (resume t b) = some a at run
+        obtain ⟨gas,sub⟩ := ih child
+        obtain ⟨cost,tail⟩ := ih run
+        have less : (resume t b).env.gas < p.env.gas := decrease ok (a := b) gas
+        refine ⟨Nat.le_trans cost (Nat.le_of_lt less), fun ro same history => ?_⟩
+        obtain ⟨static,ledger⟩ := static_entry ok ro
+        obtain ⟨unchanged,observed⟩ := sub static rfl (by simp [StaticHistory,start])
+        have suspended : t.suspended.env.readOnly = p.env.readOnly := call_safe _ ok
+        apply tail (suspended.trans ro)
+        · simp only [resume,finishCall,Attempt.finish]
+          split
+          · exact unchanged.trans (ledger.trans same)
+          · rw [(entered ok).touch]; exact same
+        · simp only [resume,finishCall,(entered ok).history]
+          intro o member
+          rcases List.mem_append.mp member with earlier | later
+          · exact history o earlier
+          rcases List.mem_cons.mp later with immediate | nested
+          · subst o; exact static
+          · exact observed o nested
+
+variable {j : State} {f : Frame} {a : Outcome}
+
+theorem drive_metered {fuel : Nat} {p : Process} (h : drive j fuel p = some a) :
+    a.gasLeft ≤ p.env.gas := (drive_safe h).1
+
+theorem historyNext {p q : Process} (move : step p = .next q) :
+    q.observations = p.observations := by
+  have valid := step_safe p
+  rw [move] at valid
+  exact valid.2.1
+
+theorem historyEnter {p : Process} {t : Call} (move : step p = .enter t) :
+    t.suspended.observations = p.observations := by
+  have valid := step_safe p
+  rw [move] at valid
+  exact (entered valid).history
 
 theorem metered (h : run j f = some a) : a.gasLeft ≤ f.gas := by
   unfold run at h
+  split at h <;> first | contradiction | exact (drive_safe h).1
+
+/-- Ledger equality covers persistent and transient slots, balances, code, nonce,
+    logs and the refund counter. A static subtree can still warm accounts/slots. -/
+theorem readOnly (h : run j f = some a) (ro : f.readOnly = true) :
+    a.pending.ledger = j.ledger ∧ ∀ o ∈ a.observed, o.frame.readOnly = true := by
+  unfold run at h
   split at h
   · contradiction
-  exact drive_metered h
+  exact (drive_safe h).2 ro rfl (by simp [StaticHistory,start])
 
 end FormalEVM.World.Execution

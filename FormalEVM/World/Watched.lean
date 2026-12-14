@@ -1,3 +1,4 @@
+import FormalEVM.World.Metered
 import FormalEVM.World.ExecutionHistory
 
 namespace FormalEVM.World.Execution
@@ -5,53 +6,6 @@ open Calls
 set_option maxRecDepth 5000
 
 variable {j : State} {p q : Process} {t : Call} {a : Outcome} {policy other : Inspection}
-
-private theorem refused (h : beginCall p = .refused q) : q.observations = p.observations := by
-  unfold beginCall at h
-  dsimp only at h
-  split at h <;> try contradiction
-  unfold invoke at h
-  dsimp only at h
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  cases h
-  exact List.append_nil _
-
-private def Update (p : Process) : Action → Prop
-  | .next q => q.observations = p.observations
-  | .enter t => t.suspended.observations = p.observations
-  | _ => True
-
-private theorem ordinary (p : Process) (g k : Nat) (b : EVM.Frame) (j : State) :
-    Update p (advance p g k b j) := by unfold advance; split <;> simp [Update]
-
-private theorem copied (p : Process) (data : Bytes) (to off size : Nat) (stack : List Nat) :
-    Update p (copy p data to off size stack) := by
-  unfold copy
-  dsimp only
-  split
-  · trivial
-  exact ordinary ..
-
-set_option maxHeartbeats 400000 in
-private theorem update (p : Process) : Update p (step p) := by
-  unfold step
-  split
-  · exact ordinary ..
-  · split <;> exact True.intro
-  · exact True.intro
-  unfold extra
-  dsimp only
-  split <;> first | exact ordinary .. | exact copied .. | exact True.intro | skip
-  all_goals split <;> first | exact ordinary .. | exact copied .. | exact True.intro |
-    exact (entered (by assumption : beginCall p = .entered _)).history | apply refused; assumption
-
-theorem historyNext (move : step p = .next q) : q.observations = p.observations :=
-  show Update p (.next q) from move ▸ update p
-
-theorem historyEnter (move : step p = .enter t) : t.suspended.observations = p.observations :=
-  show Update p (.enter t) from move ▸ update p
 
 /-- A flat trace which did not grow excludes every nested entry, including
     entries which eventually rolled back. Thus any inspection policy holds. -/

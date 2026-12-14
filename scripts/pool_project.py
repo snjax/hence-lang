@@ -1,0 +1,272 @@
+"""Plan, prove or independently verify a pool deployment from one closed .fem file."""
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+from tempfile import TemporaryDirectory
+
+import link_proof as lp
+import link_stable as stable
+from verify_link import compare, files
+
+
+@dataclass(frozen=True)
+class Request:
+    profile: str
+    origin: lp.Origin | None
+    pins: tuple
+    gas: int
+    size: int
+
+
+def has_contract(source):
+    return source.partition(b"}")[2].lstrip(b" \r\n\t").startswith(b"contract")
+
+
+def parse_all(sources):
+    """Use one trusted Lean invocation, passing only snapshots of source bytes."""
+    lp.WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=lp.WORK) as tmp:
+        paths = []
+        for i, source in enumerate(sources):
+            if len(source) > 1024:
+                raise ValueError("project exceeds 1024 bytes")
+            path = Path(tmp) / f"input{i}.fem"
+            path.write_bytes(source)
+            paths.append(str(path))
+        lines = lp.run(lp.ROOT, "env", "lean", "--run", "scripts/PoolPlan.lean", *paths).splitlines()
+    if len(lines) != len(paths):
+        raise ValueError("unexpected parser output")
+    return lines
+
+
+def decode(line):
+    if line.startswith("error "):
+        raise ValueError(line[6:])
+    name, *raw = line.split()
+    if name not in ("Liquidity", "V1", "Stable"):
+        raise ValueError("unexpected parser profile")
+    sender, nonce, gas, size, *pins = map(int, raw)
+    return Request(name, lp.Origin(sender, nonce) if sender else None, tuple(pins), gas, size)
+
+
+@dataclass(frozen=True)
+class Plan:
+    source: bytes
+    request: Request
+    link: lp.Link | stable.Binding
+    declaration: str
+
+    @property
+    def full(self):
+        return has_contract(self.source)
+
+    @property
+    def profile(self):
+        return self.request.profile
+
+    @property
+    def stable(self):
+        return self.profile == "Stable"
+
+    @property
+    def addresses(self):
+        return (self.link.pool, self.link.a, self.link.b) + ((self.link.c,) if self.stable else ())
+
+    @property
+    def names(self):
+        return stable.IMAGES if self.stable else self.link.images
+
+    @property
+    def module(self):
+        return "StableLink" if self.stable else lp.PACKAGE
+
+    def price(self, images):
+        price = stable.prices if self.stable else lp.gas
+        init, runtime = (images[name] for name in self.names[:2])
+        _, base, total = price(init, runtime)
+        size = len(runtime)
+        if self.request.gas and total > self.request.gas:
+            raise ValueError(f"pool deployment needs {total} gas, maxPoolGas = {self.request.gas}")
+        if self.request.size and size > self.request.size:
+            raise ValueError(f"pool runtime needs {size} bytes, maxPoolBytes = {self.request.size}")
+        return base, total, size
+
+    def preview(self, images):
+        _, total, size = self.price(images)
+        order = stable.ORDER if self.stable else ("assetA", "assetB", "pool")
+        origin = self.request.origin
+        return dict(profile=self.profile, project_sha256=hashlib.sha256(self.source).hexdigest(),
+                    addresses={k: f"0x{a:040x}" for k, a in zip(("pool", *order[:-1]), self.addresses)},
+                    create=(dict(sender=f"0x{origin.sender:040x}", nonce=origin.nonce, order=order)
+                            if origin else None),
+                    pool_deploy_gas_empty_access_list=total, pool_runtime_bytes=size,
+                    sha256={k: hashlib.sha256(v).hexdigest() for k, v in images.items()})
+
+
+def check_contracts(plan, sources):
+    """Preflight the full contract with the same parser as the kernel."""
+    lp.run(lp.ROOT, "build", "FormalEVM.DSL.PoolSource",
+           "FormalEVM.DSL.Contracts.V1", "FormalEVM.DSL.Contracts.Liquidity",
+           "FormalEVM.DSL.Contracts.Stable")
+    with TemporaryDirectory(dir=lp.WORK) as tmp:
+        paths = []
+        for i, source in enumerate(sources):
+            path = Path(tmp) / f"input{i}.fem"
+            path.write_bytes(source)
+            paths.append(str(path))
+        out = lp.run(lp.ROOT, "env", "lean", "--run", "scripts/PoolSource.lean", plan.profile,
+                     *map(str, plan.addresses), *paths).splitlines()
+    if len(out) != len(paths):
+        raise ValueError("unexpected contract parser output")
+    return out
+
+
+def resolve(source):
+    if len(source) > 6144:
+        raise ValueError("pool project exceeds 6144 bytes")
+    deployment = source.partition(b"}")[0] + b"}" if has_contract(source) else source
+    request = decode(parse_all([deployment])[0])
+    pins, origin, profile = request.pins, request.origin, request.profile
+    if profile == "Stable":
+        link = stable.locate(origin) if origin else stable.Binding(*pins)
+        declaration = link.source + "\n"
+    else:
+        if origin:
+            declaration = origin.link(profile)
+        else:
+            pool, a, b = pins
+            declaration = (f"link {profile} nonzero outsideCancunPrecompiles {{\n  pool   := 0x{pool:040x},\n"
+                           f"  assetA := 0x{a:040x},\n  assetB := 0x{b:040x}\n}}\n")
+        link = lp.Link.parse(declaration)
+    plan = Plan(source, request, link, declaration)
+    if pins and pins != plan.addresses:
+        raise ValueError("linked addresses disagree with the requested CREATE sequence")
+    if plan.full:
+        [result] = check_contracts(plan, [source])
+        if result != "ok":
+            raise ValueError(result.removeprefix("error "))
+    return plan
+
+
+def compile_images(plan):
+    if plan.stable:
+        return stable.assemble(plan.link)
+    from link import compile_images as assemble
+    return assemble(plan.link)
+
+
+def theorem(plan, images):
+    base, total, size = plan.price(images)
+    origin = plan.request.origin
+    created = ""
+    if origin:
+        pool, a, b, *tail = plan.addresses
+        n = origin.nonce
+        if plan.stable:
+            [c] = tail
+            created = (f" ∧\n    EVM.Create.Sequence sender {n} {a} {b} {c} ∧\n"
+                       f"    EVM.Create.Sequence sender ({n}+1) {b} {c} {pool} ∧\n"
+                       f"    ({a} : World.Address) ≠ {pool}")
+        else:
+            created = f" ∧\n    EVM.Create.Sequence sender {n} {a} {b} {pool}"
+    source_claim = (f"DSL.PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
+                    f"DSL.Examples.{plan.profile} ∧\n    ")
+    params = dict(DEPTH=96000 if plan.full else 32000,
+                  BUDGET=48000000 if plan.full else 12000000,
+                  PLAN="(DSL.PoolSource.deployment projectSource)" if plan.full else "projectSource",
+                  SOURCECLAIM=source_claim if plan.full else "",
+                  PARSED=" ⟨by decide +kernel⟩," if plan.full else "",
+                  PROFILE=plan.profile, FAMILY=plan.profile.lower(), SOURCE=lp.literal(plan.source),
+                  ADDRESSES=lp.literal(plan.addresses), SENDER="sender.val" if origin else 0,
+                  NONCE=origin.nonce if origin else 0, TOTAL=total, BASE=base, SIZE=size,
+                  CREATED=created, EVIDENCE=", createdAt" if origin else "")
+    parser, _ = (lp.ROOT / "scripts/PoolPlan.lean").read_text().split("-- CLI\n")
+    template = (lp.ROOT / "scripts/PoolRequest.lean.in").read_text()
+    return "\n" + parser + re.sub(r"@([A-Z_]+)@", lambda m: str(params[m[1]]), template)
+
+
+def write(folder, plan, images):
+    extra = theorem(plan, images)
+    origin = plan.request.origin
+    if plan.stable:
+        modules = stable.write(folder, plan.link, images, origin)
+    else:
+        _, modules = lp.proof(folder, plan.declaration, images, origin)
+    (folder / "project.fem").write_bytes(plan.source)
+    root = folder / (plan.module + ".lean")
+    imports = "import FormalEVM.DSL.PoolSource\n" if plan.full else ""
+    root.write_text(imports + root.read_text() + extra)
+    return modules
+
+
+def audit(folder, plan, images, modules):
+    roots = [f"FormalEVM.{plan.profile}.requested"]
+    origin = plan.request.origin
+    if plan.stable:
+        stable.audit(folder, plan.link, images, origin, modules, extra_roots=roots)
+    else:
+        lp.audit(folder, plan.declaration, images, plan.link, modules, origin, extra_roots=roots)
+    path = folder / "manifest.json"
+    info = json.loads(path.read_bytes())
+    info["sha256"]["project.fem"] = hashlib.sha256(plan.source).hexdigest()
+    info["project"] = dict(profile=plan.profile, maxPoolGas=plan.request.gas or None,
+                           maxPoolBytes=plan.request.size or None, runtimeBytes=plan.price(images)[2])
+    path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+
+
+def prove(plan, target, *, check):
+    """Check only freshly reconstructed local proof sources, even for --check."""
+    if check and not target.is_dir():
+        raise ValueError("missing input package")
+    if target.exists() and not (target / "project.fem").is_file():
+        raise ValueError("expected an existing pool package or a new output directory")
+    supplied = files(target) if target.exists() else None
+    if supplied is not None:
+        if supplied.get(Path("project.fem")) != plan.source:
+            raise ValueError("package does not match the exact project source")
+        if supplied.get(Path("link.fem")) != plan.declaration.encode("ascii"):
+            raise ValueError("package does not match the resolved addresses")
+    images = ({key: lp.read_image(target / (key + ".hex")) for key in plan.names}
+              if check else compile_images(plan))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent) as tmp:
+        folder = Path(tmp)
+        modules = write(folder, plan, images)
+        if supplied is not None:
+            if plan.stable:
+                compare({k: v for k, v in supplied.items() if k not in stable.GENERATED}, files(folder))
+            else:
+                compare(supplied, files(folder), initial=True)
+        audit(folder, plan, images, modules)
+        if supplied is not None:
+            compare(supplied, files(folder))
+        else:
+            shutil.copytree(folder, target, ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
+    print(f"Verified {plan.profile} project at {target}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("source", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--plan", action="store_true", help="preview addresses, bytes and gas without a proof")
+    mode.add_argument("--out", type=Path, help="build and verify a new package")
+    mode.add_argument("--check", type=Path, help="reconstruct proofs from a supplied package and verify them")
+    args = parser.parse_args()
+    try:
+        with args.source.open("rb") as f:
+            plan = resolve(f.read(6145))
+        if args.plan:
+            print(json.dumps(plan.preview(compile_images(plan)), indent=2, sort_keys=True))
+        else:
+            prove(plan, args.check or args.out, check=args.check is not None)
+    except (ValueError, OSError) as e:
+        raise SystemExit(str(e)) from e
+
+
+if __name__ == "__main__":
+    main()

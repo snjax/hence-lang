@@ -231,7 +231,7 @@ def project(folder, link, init, runtime, origin=None, images=None):
 
     emit(PREFIX + "CycleVolume")
     import fixed
-    token_src = (ROOT / "examples/tokens/StableB.fem").read_text()
+    token_src = (ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")
     package, token_files, _ = fixed.library(folder, token_src)
     files.update(token_files)
     if images is None:

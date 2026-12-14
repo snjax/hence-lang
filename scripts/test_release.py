@@ -141,6 +141,48 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete SumUpgrade proof"):
             release.export_upgrade(self.root, self.root / "artifacts", evidence)
 
+    def test_placement_export(self):
+        methods = ("average", "difference", "total", "ratio")
+        self.write("scripts/check.py", 'run("scripts/place.py", "--sender")')
+        files = {"Certificate.lean":"-- proof", "abi.json":"[]", "library-meter.json":"{}", "plan.json":"{}",
+                 "meter.json":json.dumps({"target":"0x5fbdb2315678afecb367f032d93f642f64180aa3",
+                                          "method":"ratio"}),
+                 **{kind+"-"+role+".hex":"60" for kind in ("static","inline","library")
+                    for role in ("runtime","creation")},
+                 **{"library-inline-"+n+".hex":"01" for n in methods}}
+        evidence = ["Replayed Ratio. SHA256 " + json.dumps(
+            {n:release.sha(text.encode()) for n,text in files.items()}, sort_keys=True)]
+        for n,text in files.items():
+            self.write(".work/Ratio/"+n,text)
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_placement(self.root, Path(tmp), evidence)
+            self.assertEqual(image["static"]["runtime"]["bytes"], 1)
+            self.assertEqual(image["plan"], "Ratio/plan.json")
+        for n,text in files.items():
+            self.write(".work/Ratio/"+n,text+" ")
+            with self.subTest(name=n), self.assertRaisesRegex(ValueError, "Unexpected Ratio proof"):
+                release.export_placement(self.root, self.root / "artifacts", evidence)
+            self.write(".work/Ratio/"+n,text)
+
+    def test_library_export(self):
+        names = ("average", "difference", "total", "ratio")
+        files = {"creation.hex":"6001", "runtime.hex":"01", "Certificate.lean":"-- proof",
+                 "meter.json":"{}", "abi.json":"[]", **{f"inline-{n}.hex":"02" for n in names}}
+        hashes = {n:release.sha(text.encode()) for n,text in files.items()}
+        evidence = ["Replayed PoolMath. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n,text in files.items():
+            self.write(".work/PoolMath/" + n, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_library(self.root, Path(tmp), evidence)
+            self.assertEqual(set(image["fragments"]), set(names))
+            self.assertEqual(image["runtime"]["bytes"], 1)
+        for n,text in files.items():
+            key = ".work/PoolMath/" + n
+            self.write(key,text+" ")
+            with self.subTest(name=n), self.assertRaisesRegex(ValueError, "Unexpected PoolMath proof"):
+                release.export_library(self.root, self.root / "artifacts", evidence)
+            self.write(key,text)
+
     def test_proxy_export(self):
         names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade", "Placement", "Plan")
         files = {n + ".lean": f"-- {n}\n" for n in names}
@@ -186,6 +228,10 @@ class Bundle(unittest.TestCase):
             target = self.root / ("Linked" + name)
             generate, smoke = check_linked.commands(name, target, False)
             verify, _ = check_linked.commands(name, target, True)
+            if name in ("V1", "Liquidity", "Stable"):
+                self.assertEqual(generate[:2], ["scripts/pool_project.py",
+                                 f"examples/pools/projects/Full{name}.fem"])
+                self.assertEqual(verify[:2], generate[:2])
             self.assertIn(target, generate)
             self.assertIn(target, smoke)
             self.assertIn(target, verify)
@@ -209,7 +255,7 @@ class Bundle(unittest.TestCase):
         release.write_linked(delivered, files)
 
         def change(*argv):
-            self.assertEqual(argv[0], "scripts/verify_link.py")
+            self.assertEqual(argv[:3], ("scripts/pool_project.py", "examples/pools/projects/FullV1.fem", "--check"))
             snapshot = argv[-1]
             self.assertEqual(snapshot.parent, release.WORK)
             self.assertEqual(release.linked_package(snapshot), files)

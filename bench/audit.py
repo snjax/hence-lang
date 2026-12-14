@@ -19,6 +19,16 @@ def fields(text, pattern):
     return matches[0]
 
 
+def check_source(name, proof, source):
+    """Check the exact UTF-8 payload or a historical embedded DSL block."""
+    if ".sourceBytes" in proof:
+        literal = fields(proof, rf"^def {re.escape(name)}\.sourceBytes : List Nat := (\[[0-9, ]+\])$")
+        assert bytes(json.loads(literal)) == source, name
+    else:
+        block = "open scoped FormalEVM.DSL.Syntax\n\n" + source.decode("utf-8").strip()
+        assert block + "\n\nend FormalEVM.Examples" in proof, name
+
+
 def check_bytes(row, creation, runtime):
     data = {}
     for kind, path in (("creation", creation), ("runtime", runtime)):
@@ -34,8 +44,9 @@ def check_binary(name, report, init, runtime, folder):
     if name in FORMULAS:
         contract, method = name, FORMULAS[name][1]
         proof = (folder / "Certificate.lean").read_text()
-        source = (ROOT / "examples" / (name + ".fem")).read_text()
-        assert source == report["source"] and source.strip() in proof, name
+        source = (ROOT / "examples" / (name + ".fem")).read_bytes()
+        assert source == report["source"].encode("utf-8"), name
+        check_source(name, proof, source)
         prices = fields(proof, rf"^theorem deployment : Proof.Deployment.Price Examples\.{name} init rt (\d+) (\d+) :=")
     else:
         contract, method = name.capitalize(), name

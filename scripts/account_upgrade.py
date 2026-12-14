@@ -20,7 +20,7 @@ class Input:
 
     @staticmethod
     def read(path, folder=None):
-        source = path.read_text()
+        source = path.read_bytes().decode("utf-8")
         return Input(source, verify.read(folder or verify.WORK / verify_cell.contract(source)))
 
 
@@ -33,7 +33,7 @@ def revision(number, item):
         raise ValueError("Empty code")
     meter = json.loads(item.package["meter.json"], object_pairs_hook=verify.unique)
     spec, link = verify_cell.obligation(item.source, init, runtime, inline, meter,
-                                        namespace=ns, proofs=proofs)
+                                        namespace=ns, proofs=proofs, models=f"Models{number}")
     root, flag, _ = verify_cell.profile(meter["layout"])
     if not root.startswith("Proof.Account"):
         raise ValueError("Account package required")
@@ -86,12 +86,20 @@ namespace FormalEVM
 set_option maxRecDepth 8000
 set_option maxHeartbeats 3000000
 
+-- Compare independently parsed arithmetic trees once. This avoids reducing
+-- two complete byte parsers during each use of definitional equality.
+theorem upgradedShape : DSL.Account.Shape Revision2.image.model {a}.slot
+    {a}.viewName {a}.updateName {a}.method.result {b}.guarded := by
+  have agreement : {b}.method.result = {a}.method.result := by decide +kernel
+  exact Eq.mp (congrArg (fun e => DSL.Account.Shape Revision2.image.model
+    {a}.slot {a}.viewName {a}.updateName e {b}.guarded) agreement) {b}.shape
+
 theorem upgradeChecked : UpgradeClaim := by
   refine ⟨Revision1.delivered, Revision2.delivered,
     {a}.slot, {a}.viewName, {a}.updateName, {a}.method.result,
     {a}.guarded, {b}.guarded, ?_⟩
   exact Proof.Account.pair Revision1.delivered.1 Revision2.delivered.1
-    {a}.shape {b}.shape
+    {a}.shape upgradedShape
 
 #print axioms FormalEVM.upgradeChecked
 end FormalEVM
@@ -190,7 +198,7 @@ def suite():
         checked(mean, guarded)
     except Rejected as exc:
         msg = str(exc)
-        if (exc.module != "Upgrade" or "Application type mismatch" not in msg or
+        if (exc.module != "Upgrade" or "is false" not in msg or
                 "Proofs1.SampleAccount.method.result" not in msg or
                 "Proofs2.CheckedAccount.method.result" not in msg):
             raise

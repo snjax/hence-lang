@@ -51,9 +51,7 @@ private theorem pricedLaunch (price : Proof.Deployment.Price c init rt intrinsic
     {x : Setup} (free : vacant l target) (budget : x.enough intrinsic paid) :
     launch init l x.sender target x.gas x.access =
       some (publish l target rt (initial target.val x.access)) := by
-  unfold Setup.enough at budget
-  rw [launch,ite_eq_left free,price.receipt,ite_eq_left rfl,install,ite_eq_right (by omega),
-    ite_eq_right (by omega)]
+  exact Account.pricedLaunch x.sender price free budget
 
 theorem launchAll (old : Proof.Deployment.Price c init rt intrinsic paid)
     (fresh : Proof.Deployment.Price c' init' rt' intrinsic' paid')

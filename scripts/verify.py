@@ -1,4 +1,4 @@
-"""Verify a pure-method package against a separate Lean DSL source without running a compiler."""
+"""Verify a pure method or library against a separate byte-exact .fem source."""
 import argparse
 import json
 import os
@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+
+import binary_source
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -25,43 +27,135 @@ def obligation(source, init, runtime, fragment, meter):
     if not isinstance(meter, dict) or set(meter) != fields or not all(
             type(v) is int and v >= 0 for v in meter.values()):
         raise ValueError("Expected an exact selector, prices and stack bound")
-    match = re.search(r"^\s*contract\s+([A-Za-z][A-Za-z0-9_]*)\s*\{", source, re.M)
-    if not match:
-        raise ValueError("Expected a contract in the independent source file")
-    name = match[1]
-    return f"""import FormalEVM.DSL.Syntax
+    name = binary_source.name(source)
+    return f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.DSL.Json
 import FormalEVM.Proof.Deployment
 import FormalEVM.Proof.Substitution
 
 namespace FormalEVM.Request
-open scoped FormalEVM.DSL.Syntax
-
-{source.strip()}
+{binary_source.model(source)}
 
 set_option maxRecDepth 8000
 
 def Delivery : Prop :=
+  DSL.BinarySource.Translation target.sourceBytes target ∧
   ∃ name method,
-    Proof.Binary {name} name {meter['selector']} {list(init)} {list(runtime)}
+    Proof.Binary target name {meter['selector']} {list(init)} {list(runtime)}
       {meter['creationFrame']} {meter['successFrame']} {meter['revertFrame']} method ∧
-    Proof.Deployment.Price {name} {list(init)} {list(runtime)}
+    Proof.Deployment.Price target {list(init)} {list(runtime)}
       {meter['creationIntrinsic']} {meter['deployment']} ∧
     Proof.Inline method {list(fragment)} {meter['inlineGas']} {meter['inlinePeak']} ∧
-    Proof.Substitution {name} name {meter['selector']} {list(runtime)} {list(fragment)}
+    Proof.Substitution target name {meter['selector']} {list(runtime)} {list(fragment)}
       {meter['successFrame']} {meter['revertFrame']} {meter['inlineGas']} {meter['inlinePeak']}
 
-#eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
+#eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
 
 end FormalEVM.Request
 """, f"""import Expected
 import Certificate
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨_,_, FormalEVM.Certificates.{name}.certified, FormalEVM.Certificates.{name}.deployment,
+theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
+  refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.Request.target.sourceBytes
+    FormalEVM.Examples.{name}.translated ?_ ?_
+  decide +kernel
+  intro translated
+  exact ⟨translated, _,_, FormalEVM.Certificates.{name}.certified, FormalEVM.Certificates.{name}.deployment,
     FormalEVM.Certificates.{name}.inlined,
     FormalEVM.Proof.Binary.substitute FormalEVM.Certificates.{name}.certified
       FormalEVM.Certificates.{name}.inlined⟩
+
+#print axioms FormalEVM.Request.delivered
+"""
+
+
+def library_order(meter):
+    """Reject unbound prices or duplicate method rows before looking up fragments."""
+    if not isinstance(meter, dict):
+        raise ValueError("Expected a library meter")
+    fields = {"order", "methods", "creationIntrinsic", "creationFrame", "deployment"}
+    fields |= {"routing"} if "routing" in meter else {"invalid", "unknown"}
+    order, methods = meter.get("order"), meter.get("methods")
+    if (set(meter) != fields or not isinstance(methods, dict)
+            or not isinstance(order, list) or not order
+            or not all(isinstance(k, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", k) for k in order)
+            or len(methods) != len(order) or set(methods) != set(order)):
+        raise ValueError("Expected one row per unique library method")
+    row = {"selector", "plain", "successFrame", "revertFrame", "inlineGas", "inlinePeak"}
+    if any(not isinstance(m, dict) or set(m) != row or type(m["plain"]) is not bool
+           for m in methods.values()):
+        raise ValueError("Expected exact selector, mode, prices and stack bound per method")
+    return order
+
+
+def library_obligation(source, files):
+    """Only the source and the artifact fields enter the independent goal."""
+    name = binary_source.name(source)
+    meter = json.loads(files["meter.json"], object_pairs_hook=unique)
+    order = library_order(meter)
+
+    def nat(n):
+        if type(n) is not int or n < 0:
+            raise ValueError("Expected a natural number")
+        return n
+
+    def code(key):
+        return list(bytes.fromhex(files[key + ".hex"]))
+
+    if "routing" in meter:
+        route = meter["routing"]
+        if (not isinstance(route, dict) or nat(route.get("mask")) != 48
+                or not isinstance(route.get("refusal"), list) or len(route["refusal"]) != 4):
+            raise ValueError("Unknown routing policy")
+        if set(route) in ({"shift","mask","refusal"}, {"shift","mask","refusal","invalid"}):
+            index = f"(.shr {nat(route['shift'])})"
+        elif set(route) == {"multiplier","mask","refusal"}:
+            index = f"(.mul {nat(route['multiplier'])})"
+        else:
+            raise ValueError("Unknown selector index")
+        cost = f"(Proof.LibraryABI.cost {index} " + " ".join(str(nat(n)) for n in route['refusal']) + ")"
+        invalid = f"(fun _ => {nat(route['invalid'])})" if "invalid" in route else cost
+        policy = invalid + " " + cost
+    else:
+        policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
+    rows, names = [], []
+    for j, key in enumerate(order):
+        m = meter["methods"][key]
+        rows.append(f"""⟨target.methods[{j}]'(by decide +kernel),{nat(m['selector'])},
+      {nat(m['successFrame'])},{nat(m['revertFrame'])},{code('inline-'+key)},
+      {str(m['plain']).lower()},{nat(m['inlineGas'])},{nat(m['inlinePeak'])}⟩""")
+        names.append(f'"{key}"')
+    return f"""import FormalEVM.DSL.BinarySource
+import FormalEVM.DSL.Json
+import FormalEVM.Proof.LibraryHash
+
+namespace FormalEVM.Request
+{binary_source.model(source)}
+
+set_option maxRecDepth 12000
+
+def Delivery : Prop :=
+  DSL.BinarySource.Translation target.sourceBytes target ∧
+  (target.methods.map (·.name) = [{','.join(names)}]) ∧
+  (∀ i gas, EVM.run {code("creation")} i gas =
+    (Proof.boot {code("runtime")} {nat(meter['creationFrame'])} i).settle gas) ∧
+  Proof.LibraryABI.Certified target {code("creation")} {code("runtime")}
+    {nat(meter['creationIntrinsic'])} {nat(meter['deployment'])}
+    {policy} [{','.join(rows)}]
+
+#eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
+end FormalEVM.Request
+""", f"""import Expected
+import Certificate
+
+set_option maxRecDepth 12000
+theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
+  (by
+      refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.Request.target.sourceBytes
+        FormalEVM.Examples.{name}.translated ?_ ?_
+      decide +kernel
+      intro translated
+      exact ⟨translated, rfl, FormalEVM.Certificates.{name}.creation, FormalEVM.Certificates.{name}.certified⟩)
 
 #print axioms FormalEVM.Request.delivered
 """
@@ -78,6 +172,8 @@ def compare_abi(package, abi):
 
 
 def check(source, package, folder, *, make_obligation=obligation):
+    if make_obligation is obligation and "inline.hex" not in package:
+        return replay(package, folder, *library_obligation(source, package))
     init, runtime, fragment = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
                                for k in ("creation", "runtime", "inline"))
     if not init or not runtime or not fragment:
@@ -118,8 +214,13 @@ def replay(package, folder, expected, binding):
 
 
 def read(folder):
-    return {file: (folder / file).read_text()
-            for file in ("creation.hex", "runtime.hex", "inline.hex", "meter.json", "Certificate.lean", "abi.json")}
+    names = ["creation.hex", "runtime.hex", "meter.json", "Certificate.lean", "abi.json"]
+    fields = json.loads((folder / "meter.json").read_bytes(), object_pairs_hook=unique)
+    if isinstance(fields, dict) and "methods" in fields:
+        names.extend(f"inline-{key}.hex" for key in library_order(fields))
+    else:
+        names.append("inline.hex")
+    return {file: (folder / file).read_text() for file in names}
 
 
 def main():
@@ -129,7 +230,10 @@ def main():
     args = parser.parse_args()
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
-        check(args.source.read_text(), read(args.package), Path(tmp))
+        try:
+            check(args.source.read_bytes().decode("utf-8"), read(args.package), Path(tmp))
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"Verification failed: {error}") from error
     print("Verified source, ABI, initcode, runtime, inline bytes and prices. Replayed Expected, Certificate and Request.")
 
 

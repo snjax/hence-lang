@@ -1,6 +1,6 @@
 """Compile one two-input expression and recheck the exact artifact in Lean.
 
-The source is trusted Lean DSL, as for other Lean files in this repository.
+The pure .fem input is parsed as a byte sequence in the Lean kernel.
 Build candidates remain in a temporary directory until verification succeeds.
 """
 import argparse
@@ -10,6 +10,7 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
+import binary_source
 import prove
 import verify
 import inline
@@ -18,25 +19,26 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 
 
-def unit(body):
-    return ("namespace FormalEVM.Examples\nopen scoped FormalEVM.DSL.Syntax\n\n"
-            + body.strip() + "\n\nend FormalEVM.Examples\n")
-
-
 BYTES = """def bytes (bs : EVM.Bytes) : String :=
   String.join (bs.map fun b => (if b.toNat < 16 then "0" else "") ++
     String.ofList (Nat.toDigits 16 b.toNat))"""
 
 
-def producer(name, source):
-    return f"""import FormalEVM.DSL.Syntax
+def producer(source, index=None):
+    model = binary_source.load(source)
+    if index is not None:
+        if type(index) is not int or index < 0:
+            raise ValueError("Expected a natural method index")
+        model += f"""
+  let some m := c.methods[{index}]? | throw (IO.userError "no such method")
+  let c := {{c with methods := [m]}}"""
+    return f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
-{source}
 open FormalEVM
 {BYTES}
 
 def main : IO Unit := do
-  let c := Examples.{name}
+{model}
   let some (m,p) := IR.Formula.propose c
     | throw (IO.userError "unsupported formula or an intermediate result needs a wider representation")
   let sig := EVM.methodID m.toSignature.canonical
@@ -61,13 +63,10 @@ def lean(*args):
 
 
 def checked(body, folder):
-    match = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", body, re.M)
-    if not match:
-        raise SystemExit("Expected contract Name { ... }")
-    name = match[1]
-    source = unit(body)
+    name = binary_source.name(body)
+    source = binary_source.unit(body)
     proposal = folder / "Proposal.lean"
-    proposal.write_text(producer(name, source))
+    proposal.write_text(producer(body))
     values = dict(re.findall(r"^(METHOD|SIG|MODE|PROOF|CODE|INIT|BODY) (.+)$",
                              lean("--run", proposal), re.M))
     key = values["METHOD"]
@@ -106,26 +105,43 @@ end FormalEVM.Certificates.{name}
     return package
 
 
-def cli(description, compile_source, *modules, standard=None, controls=None):
+def cli(description, compile_source, *modules, standard=None, controls=None, shift=None, branch=None, fast=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="reproduce an existing output directory")
     if controls:
         parser.add_argument("--controls", action="store_true", help="also test tamper rejection")
+    if standard or shift or branch or fast:
+        layouts = parser.add_mutually_exclusive_group()
     if standard:
-        parser.add_argument("--standard", action="store_true", help="use the general ABI dispatcher")
+        layouts.add_argument("--standard", action="store_true", help="use the general ABI dispatcher")
+    if shift:
+        layouts.add_argument("--shift", action="store_true", help="use the original stack layout for computed jumps")
+    if branch:
+        layouts.add_argument("--branch", action="store_true", help="try a direct method followed by a computed jump (default)")
+    if fast:
+        layouts.add_argument("--fast", action="store_true", help="use a four-way computed jump when available")
     args = parser.parse_args()
+    if branch and args.branch:
+        compile_source, *modules = branch
+    if fast and args.fast:
+        compile_source, *modules = fast
     if standard and args.standard:
         compile_source, *modules = standard
+    if shift and args.shift:
+        compile_source, *modules = shift
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
+                    "FormalEVM.DSL.BinarySource", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
                     "FormalEVM.Proof.Relocate", "FormalEVM.Proof.Substitution", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        source = args.source.read_text()
-        package = compile_source(source, Path(tmp))
+        try:
+            source = args.source.read_bytes().decode("utf-8")
+            package = compile_source(source, Path(tmp))
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"{args.source}: {error}") from error
         if controls and args.controls:
             controls(source, package, Path(tmp))
         if not args.check:

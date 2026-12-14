@@ -1,20 +1,18 @@
 import FormalEVM.DSL.Cell
-import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.CellSource
 
 namespace FormalEVM.DSL.Examples
-open scoped FormalEVM.DSL.Syntax
 
-/- Elaborate the same single-contract source that is passed to the CLI.
-   The following Shape proof checks the complete resulting AST. -/
-open Lean Elab Command in
-run_cmd
-  let source := include_str "../../../examples/cells/CheckedSum.fem"
-  match Parser.runParserCategory (← getEnv) `command source with
-  | .ok stx =>
-    match stx with
-    | `(contract $_:ident { $_:fItem* }) => elabCommand stx
-    | _ => throwError "expected one DSL contract"
-  | .error why => throwError why
+set_option maxRecDepth 12000
+
+def CheckedSum.sourceBytes : List Nat :=
+  (include_str "../../../examples/cells/CheckedSum.fem").toUTF8.data.toList.map UInt8.toNat
+
+def CheckedSum : Contract :=
+  (CellSource.parse CheckedSum.sourceBytes).toOption.getD {name := "", methods := []}
+
+theorem CheckedSum.translated : CellSource.Translation CheckedSum.sourceBytes CheckedSum :=
+  ⟨by decide +kernel⟩
 
 namespace CheckedSum
 
