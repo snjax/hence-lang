@@ -30,7 +30,7 @@ theorem checked (h : Ready k s z (start j f)) (layout : Layout k)
     V1.Abort (start j f) ∨ ∃ r u, run j f = some r ∧ Trace k s u z j f n b r := by
   have word : n < EVM.modulus := principal ▸ EVM.read_lt 32 _
   have fits : b < EVM.modulus := premium ▸ EVM.read_lt 32 _
-  rcases V1.aborted (beginRead h sender) with stop|entry
+  rcases V1.aborted (beginRead h.program sender) with stop|entry
   · exact .inl stop
   have initial : Ready k s z (startProbe j f) := (h.advance _ _).advance _ _
   rcases denied initial with stop|⟨p,probeDone⟩
@@ -40,7 +40,7 @@ theorem checked (h : Ready k s z (start j f)) (layout : Layout k)
     unfold arg
     rw [show (Pure.input p.env).data = _ from probeDone.payload]
     exact principal
-  rcases V1.aborted (first probeDone.ready probeDone.cpu amount) with stop|a
+  rcases V1.aborted (first probeDone.ready.program probeDone.cpu amount) with stop|a
   · exact .inl (stop.prev path₁)
   let one := Route.principal n
   have ready₁ : Ready k s z (prepare one p) := probeDone.ready.advance _ _

@@ -48,17 +48,21 @@ private theorem prefixRead (n x : Nat) (rest : Bytes) :
   | succ n ih =>
     simp only [EVM.write,List.cons_append,EVM.read,List.headD_cons,List.tail_cons,ih]
 
-theorem Ready.allow (h : Ready k s z p) (pay : c.pays = true) :
-    Allowed (phaseWord (c.ticket p).entry (c.child p)) (c.child p) .repay := by
-  rw [h.lock]
-  refine ⟨(repay_iff _).mpr ⟨rfl,?_,?_⟩,⟨by decide,congrArg Fin.val h.owner⟩,.inr ?_⟩
+theorem Route.payWire (p : Process) (pay : c.pays = true) :
+    Decodes .repay (Pure.input (c.child p)) := by
+  refine (repay_iff _).mpr ⟨rfl,?_,?_⟩
   · change 36 ≤ c.input.length
     simp [Route.input,EVM.slice,Route.size,pay,c.length]
   · have data : (Pure.input (c.child p)).data =
         EVM.write 4 (Flash.id .repay) ++ EVM.write 32 c.amount := by
       cases c <;> first | contradiction | rfl
     rw [data,prefixRead,EVM.read_write,Nat.mod_eq_of_lt (by decide : Flash.id .repay < 256^4)]
-  · simp [Route.child,pay,h.writable]
+
+theorem Ready.allow (h : Ready k s z p) (pay : c.pays = true) :
+    Allowed (phaseWord (c.ticket p).entry (c.child p)) (c.child p) .repay := by
+  rw [h.lock]
+  refine ⟨Route.payWire p pay,⟨by decide,congrArg Fin.val h.owner⟩,.inr ?_⟩
+  simp [Route.child,pay,h.writable]
 
 private theorem enable {j : State} {f : Frame} (pool : f.owner = 256) (caller : f.sender = 20)
     (asset : Loan.Asset k s j) (layout : Layout k) :

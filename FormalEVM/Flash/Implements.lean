@@ -1,7 +1,7 @@
 import FormalEVM.Flash.Live
 import FormalEVM.Flash.ClientModel
 import FormalEVM.Flash.Deployment
-import FormalEVM.Flash.View
+import FormalEVM.Flash.Inactive
 
 namespace FormalEVM.Flash
 open World World.Execution World.Calls
@@ -110,6 +110,9 @@ structure Implements (creation runtime borrowerInit borrowerCode : EVM.Bytes) : 
     j.ledger.code f.codeAt = runtime → (∀ m, ¬ Allowed (phaseWord j f) f m) → Refused j f
   blocked : ∀ {j : State} {f : Frame}, precompile f.codeAt = false →
     j.ledger.code f.codeAt = borrowerCode → ¬ Client.Authorized f → Refused j f
+  inactive : ∀ {j : State} {f : Frame}, precompile f.codeAt = false →
+    j.ledger.code f.codeAt = borrowerCode → j.ledger.code 256 = runtime → f.owner = 20 →
+    ¬(f.readOnly = false ∧ j.ledger.state.transient 256 0 = 20) → RolledBack j f
   fees : ∀ {j : State} {f : Frame} {z : DSL.State}, precompile f.codeAt = false →
     j.ledger.code f.codeAt = runtime → View.Matches j f z →
     Allowed (phaseWord j f) f .fees → View.Spec j f z
@@ -143,6 +146,7 @@ theorem implements : Implements init code Client.init Client.code where
   unique := unique
   denied := rejected
   blocked := Client.blocked
+  inactive := Client.inactive
   fees := View.checked
   repay := by
     intro k s j f native installed owner ok cert
