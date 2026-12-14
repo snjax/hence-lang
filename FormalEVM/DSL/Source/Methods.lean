@@ -96,9 +96,10 @@ private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs 
   let rules := if transient then guardCalls b.rules else b.rules
   return ((⟨sig,rules,result⟩,b.result.any (·.kind == .bytes32)),b.rest)
 
-def methods (types : Catalog) (transient : Bool) (base : Bindings) : Nat → List Transition → Tokens → Except String (List (Method × Bool))
+def methodTable (types : Catalog) (transient : Bool) (base : Bindings) : Nat → List Transition → Tokens →
+    Except String (List (Method × Bool) × List Transition)
   | 0, _, _ => .error "too many methods"
-  | _, _, ["}"] => .ok []
+  | _, defs, ["}"] => .ok ([],defs)
   | n+1, defs, "transition" :: name :: ts => do
     fresh types base name
     if defs.any (·.name == name) then throw "duplicate transition"
@@ -106,11 +107,16 @@ def methods (types : Catalog) (transient : Bool) (base : Bindings) : Nat → Lis
     let env ← parameters types base ps true
     let b ← block types base ps.length 64 env defs 0 more
     let tr : Transition := ⟨name,ps,more.take (more.length - b.rest.length)⟩
-    methods types transient base n (tr :: defs) b.rest
+    methodTable types transient base n (tr :: defs) b.rest
   | n+1, defs, "external" :: ts => do
     let (m,rest) ← method types transient base defs ts
-    return m :: (← methods types transient base n defs rest)
+    let (ms,defs) ← methodTable types transient base n defs rest
+    return (m :: ms,defs)
   | _, _, _ => .error "expected a transition, external method or end of contract"
+
+def methods (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat)
+    (defs : List Transition) (ts : Tokens) : Except String (List (Method × Bool)) :=
+  Prod.fst <$> methodTable types transient base fuel defs ts
 
 /-- Profiles without nominal bytes32 outputs must not silently erase them. -/
 def plainMethods (types : Catalog) (transient : Bool) (base : Bindings) (fuel : Nat) (ts : Tokens) :

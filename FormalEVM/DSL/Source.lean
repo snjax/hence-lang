@@ -48,7 +48,7 @@ private def withAmbient (d : Declarations) : Declarations :=
   {d with env,spec}
 
 private def unit (raw : List Nat) (imports : Imports)
-    (base : Option (Declarations × List String)) : Except String (Declarations × List String) := do
+    (base : Option (Declarations × List String)) : Except String (Declarations × List String × List Transition) := do
   unless raw.length ≤ 16384 do throw "contract exceeds 16384 bytes"
   unless decide (imports.links.map Prod.fst).Nodup &&
       decide (imports.interfaces.map Prod.fst).Nodup do throw "duplicate imports"
@@ -70,20 +70,28 @@ private def unit (raw : List Nat) (imports : Imports)
   let (d,ts) ← declarations imports 256 {start with spec} ts
   unless imports.links.isEmpty || d.linked do throw "unexpected link addresses"
   let d := if imports.ambient then withAmbient d else d
-  let methods ← methods d.types transient d.env 256 [] ts
+  let (methods,defs) ← methodTable d.types transient d.env 256 [] ts
   let c := {d.spec with methods := d.spec.methods ++ methods.map Prod.fst}
   let words := retained ++ (methods.filter Prod.snd).map (·.1.name)
   match api with
   | some target =>
     unless words.isEmpty && c.implementsABI target do throw "contract does not implement the ABI"
   | none => unless c.valid do throw "invalid contract, invariants or ABI"
-  return ({d with spec := c},words)
+  return ({d with spec := c},words,defs)
+
+/-- A continuation of the same unit may explicitly reuse lexical transitions.
+    A derived contract still sees only the declarations of its base. -/
+def elaborate (raw : List Nat) (imports : Imports := {}) :
+    Except String (Declarations × List String × List Transition) := do
+  let base ← imports.base.mapM fun src => do
+    let (d,words,_) ← unit src {} none
+    return (d,words)
+  unit raw imports base
 
 /-- One closed base may be supplied as bytes, never as executable code
     or an unchecked symbol table. Both files are part of Translation. -/
 def parse (raw : List Nat) (imports : Imports := {}) : Except String Program := do
-  let base ← imports.base.mapM (fun src => unit src {} none)
-  let (d,words) ← unit raw imports base
+  let (d,words,_) ← elaborate raw imports
   return ⟨d.spec,words⟩
 
 structure Translation (raw : List Nat) (p : Program) (imports : Imports := {}) : Prop where
