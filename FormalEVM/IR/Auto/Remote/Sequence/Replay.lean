@@ -17,10 +17,27 @@ theorem acceptedTransfer {a v : Nat} (addr : a < 2^160) (bound : v < 2^256) :
 
 theorem positive (v : Nat) : 0 < v ↔ v ≠ 0 := Nat.pos_iff_ne_zero
 
+/-- Compute the ABI payload in word units, including a possible zero suffix.
+This avoids expanding every symbolic MSTORE into individual byte writes. -/
+theorem alignedWindow (ws : List Nat) (off n : Nat)
+    (atWord : off % 32 = 0) (size : n % 32 = 0) :
+    EVM.slice (payload ws) off n =
+      payload (((ws.drop (off/32)).take (n/32)) ++
+        List.replicate (n/32-(ws.drop (off/32)).length) 0) := by
+  have h := Journal.window ws (off/32) (n/32)
+  rw [show 32*(off/32) = off by omega, show 32*(n/32) = n by omega] at h
+  exact h
+
+theorem emptyWindow (data : EVM.Bytes) (off : Nat) :
+    EVM.slice data off 0 = [] := by simp [EVM.slice]
+
 macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {contextual := true, maxSteps := 300000}) [Models, program, Agrees, asks, sends,
     -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord, payload,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord,
+    Sparse.put_nil_next, Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record,
+    ↓emptyWindow, ↓alignedWindow, Eventful.encodeLog, Eventful.select, wellFormed,
+    payload,
     World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
     Storage.State.touch, stored, logs, storeOverlay, cover,
     Atom.accepts, Atom.decode, Field.layout, Field.decode,
@@ -72,7 +89,8 @@ macro "one_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
    intro data bound
    generalize hp : transition _ _ _ _ _ = prog
    simp (config := {maxSteps := 300000}) [↓askStep, ↓sendStep, AbiCall.Ack.compat, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, putWord,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, putWord, Sparse.put_nil_next,
+      Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record, emptyWindow, alignedWindow,
       World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
       Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, query,
       $[$rules:ident],*]

@@ -106,10 +106,30 @@ example : ¬ sample 30 [12,42] true {req with method := {req.method with view :=
   have bad := h.2.1
   contradiction
 
--- Scratch words 1 and 2 from the request survive the child response.
--- Each log selects one of these words and leaves the other for the next LOG.
 def change : DSL.Fixed.Event := ⟨"Changed",[(.scalar .uint,false)]⟩
 def notice (n : Nat) : DSL.Fixed.Log := ⟨change,[n]⟩
+
+-- The first field is indexed and a fixed array stays in data. MSTORE at
+-- offset 96 leaves gaps at 32 and 64. The second case reads 64 as zero.
+def indexedVector : DSL.Fixed.Event := ⟨"Vector",[(.scalar .uint,true),(.vector .uint 3,false)]⟩
+
+example (k x y : Nat) (hk : k < 2^256) (hx : x < 2^256) (hy : y < 2^256) :
+    Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (Agrees (fun _ => []) ⟨"f",[],[],false⟩ {})
+      (.mstore (.word 2 (.log 2 .done)))
+      [96,y,64,x,32,96,Eventful.tag indexedVector,k] {} []
+      (.done ({state := (),logs := [⟨indexedVector, [k,0,x,y]⟩]} : Result Unit)) := by
+  sequence_simp [indexedVector,hk,hx,hy]
+  finish_sequence
+
+example (x : Nat) :
+    Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun _ _ _ => True)
+      (.mstore (.mload (.log 1 .done)))
+      [96,x,64,32,Eventful.tag change] {} []
+      (.done ({state := (), logs := [⟨change,[0]⟩]} : Result Unit)) := by
+  sequence_simp [change]
+
+-- Scratch words 1 and 2 from the request survive the child response.
+-- Each log selects one of these words and leaves the other for the next LOG.
 def records : Trace := .log 1 (.log 1 .done)
 def windows := [32,32,Eventful.tag change,64,32,Eventful.tag change]
 def emits (first second : Nat) :=
@@ -122,9 +142,7 @@ example : emits 12 42 := by
   rw [emits,sendStep]
   refine ⟨rfl,by decide,rfl,rfl,by decide,rfl,?_⟩
   intro clk v warm refund events
-  change (events ++ [Eventful.encodeLog 0 (notice 12)] ++ [Eventful.encodeLog 0 (notice 42)] =
-    events ++ [Eventful.encodeLog 0 (notice 12), Eventful.encodeLog 0 (notice 42)]) ∧ True
-  simp
+  sequence_simp [records,windows,notice,change,req,Token.resume]
 
 example : ¬ emits 42 12 := by
   rw [emits,sendStep]
