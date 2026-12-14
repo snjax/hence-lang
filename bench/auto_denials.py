@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import auto_arguments
-from auto_compare import digest, measure, raw, source
+from auto_compare import digest, images, measure, raw, source
 from run import MAX, chain, check_gas_schedule, hexfile, isolated, toolchain, word
 
 sys.path.insert(0, str(toolchain.ROOT / "scripts"))
@@ -15,6 +15,8 @@ import auto
 OUTPUT = toolchain.HERE / "results/denials.json"
 MODES = {"before": False, "after": True}
 INITIAL = {"remaining": 10_000}
+METHODS = {"available": (0, True), "redeem": (1, True), "claim": (2, False),
+           "reserve": (2, False), "withdraw": (1, False)}
 
 
 def scenario(rpc):
@@ -25,6 +27,7 @@ def scenario(rpc):
     cases = {}
     view = encode("available()")
     redeem = encode("redeem(uint256)")
+    withdraw = encode("withdraw(uint256)")
     claim = encode("claim(uint256,uint256)")
     reserve = encode("reserve(uint256,uint256)")
 
@@ -34,13 +37,13 @@ def scenario(rpc):
         ok, output, reading = False, "0x", False
         if not value and method == view:
             ok, output, reading = True, raw(remaining), True
-        if not value and method in (redeem, claim, reserve):
+        if not value and method in (redeem, claim, reserve, withdraw):
             n = args[0]
             if method == redeem:
                 ok = 0 < n <= remaining
             elif n > remaining or (method == claim and n > args[1]):
                 output = "0x" + encode("Invalid(uint256)", n).hex()
-            elif method == reserve and args[1] == 0:
+            elif (method == reserve and args[1] == 0) or (method == withdraw and n == 0):
                 output = "0x" + encode("Closed()").hex()
             else:
                 ok = True
@@ -65,20 +68,25 @@ def scenario(rpc):
     add("redeem", redeem, 200)
     add("empty", redeem, 0)
     add("excess", redeem, MAX)
+    add("withdraw", withdraw, 99)
+    add("withdrawEmpty", withdraw, 0)
+    add("withdrawLarge", withdraw, MAX)
     add("short", claim + word(MAX) + word(1)[:-1])
     add("value", claim, 123, 122, value=1)
     add("unknown", b"\xff"*4, 88, 50)
     add("noSelector", b"")
     add("all", claim, remaining, MAX)
     add("depleted", claim, 1, 2)
+    add("withdrawOnEmpty", withdraw, 0)
     add("final", view)
     return cases
 
 
 def compare(name, paths):
     rows = {}
-    plans = [json.loads((p / "plan.json").read_bytes()) for p in paths.values()]
-    assert all(plans[0][k] == plans[1][k] for k in ("mode", "slots", "derived"))
+    plans = {mode: json.loads((p / "plan.json").read_bytes()) for mode, p in paths.items()}
+    assert plans["before"]["mode"] == plans["after"]["mode"]
+    assert all(plan[k] == plans["before"][k] for plan in plans.values() for k in ("slots", "derived"))
     assert len({(p / "abi.json").read_bytes() for p in paths.values()}) == 1
     if name == "Authority":
         for mode, path in paths.items():
@@ -92,24 +100,36 @@ def compare(name, paths):
         assert all(new["gas"][k] <= g for k, g in old["gas"].items())
         assert new["gas"]["denied"] < old["gas"]["denied"]
         return dict(source_sha256=digest(source(name).read_bytes()), measurements=rows)
+    references = []
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
+        tags, variants = images(rpc, name, methods=METHODS, initial=INITIAL)
+        assert plans["fused"]["mode"] == "fused"
         cases = scenario(rpc)
         for mode, path in paths.items():
             init = hexfile(path / "creation.hex")
             rt = hexfile(path / "runtime.hex")
+            plan = plans[mode]
             with isolated(rpc):
-                rows[mode] = measure(rpc, init, rt, plans[0]["slots"], plans[0]["derived"],
-                                     INITIAL, {}, cases)
+                rows[mode] = measure(rpc, init, rt, plan["slots"], plan["derived"],
+                                     INITIAL, tags, cases)
+            rows[mode]["router"] = plan["mode"]
             print(name, mode, rows[mode]["runtime_bytes"], rows[mode]["deploy"], rows[mode]["gas"])
-    old, new = rows.values()
+        for slots, derived, (init, rt), labels in variants:
+            with isolated(rpc):
+                row = measure(rpc, init, rt, slots, derived, INITIAL, tags, cases)
+            print(name, labels[0], row["runtime_bytes"], row["deploy"],
+                  *(row["gas"][k] for k in ("first", "limit", "withdraw", "withdrawEmpty")))
+            references.append(dict(labels=labels, slots=slots, derived=derived, **row))
+    old, new = rows["before"], rows["after"]
     for key, case in cases.items():
         if case["status"]:
             assert new["gas"][key] <= old["gas"][key], key
-    for key in ("limit", "both"):
+    for key in ("limit", "both", "withdrawEmpty", "withdrawOnEmpty"):
         assert old["gas"][key] - new["gas"][key] >= 2000, key
-    return dict(source_sha256=digest(source(name).read_bytes()), initial=INITIAL, cases=cases,
-                measurements=rows)
+    files = [source(name)] + [toolchain.HERE / f"{name}.{ext}" for ext in ("sol", "lithe")]
+    return dict(source_sha256={str(p.relative_to(toolchain.ROOT)): digest(p.read_bytes()) for p in files},
+                initial=INITIAL, cases=cases, measurements=rows, references=references)
 
 
 def main():
@@ -120,12 +140,13 @@ def main():
     args = p.parse_args()
     if not __debug__:
         p.error("assertions must be enabled")
-    toolchain.activate()
-    report = dict(anvil=toolchain.TOOLS["anvil"][0], hardfork="Cancun")
+    report = dict(tools=toolchain.activate(), hardfork="Cancun")
     with TemporaryDirectory() as tmp:
         for name in ("Redemption", "Authority"):
             paths = {mode: auto.build(source(name), Path(tmp)/f"{name}-{mode}", fast_guards=opt)
                      for mode, opt in MODES.items()}
+            if name == "Redemption":
+                paths["fused"] = auto.build(source(name), Path(tmp)/f"{name}-fused", router="fused")
             report[name] = compare(name, paths)
     encoded = json.dumps(report, indent=2) + "\n"
     if args.write:

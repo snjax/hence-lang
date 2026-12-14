@@ -1,0 +1,38 @@
+import "std/uint";
+
+error Closed;
+error Invalid of uint;
+
+storage is record { remaining : uint; }
+deploy() is { storage.remaining := 10000; }
+
+external view function available() : uint is storage.remaining
+
+external function redeem(const amount : uint) : uint raises forwarded is {
+  if amount = 0 then { const err : bytes := 0x; forward err; }
+  const bal : uint := storage.remaining;
+  if amount > bal then { const err : bytes := 0x; forward err; }
+  const left : uint := Uint.wrappingSub(bal, amount);
+  storage.remaining := left;
+} with left
+
+external function claim(const amount : uint; const lim : uint) raises Invalid is {
+  assert(amount <= lim, Invalid(amount));
+  const bal : uint := storage.remaining;
+  assert(amount <= bal, Invalid(amount));
+  storage.remaining := Uint.wrappingSub(bal, amount);
+}
+
+external function reserve(const amount : uint; const flag : uint) raises Invalid | Closed is {
+  const bal : uint := storage.remaining;
+  assert(amount <= bal, Invalid(amount));
+  assert(flag <> 0, Closed);
+  storage.remaining := Uint.wrappingSub(bal, amount);
+}
+
+external function withdraw(const amount : uint) raises Invalid | Closed is {
+  assert(amount <> 0, Closed);
+  const bal : uint := storage.remaining;
+  assert(amount <= bal, Invalid(amount));
+  storage.remaining := Uint.wrappingSub(bal, amount);
+}

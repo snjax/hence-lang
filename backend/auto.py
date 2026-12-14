@@ -322,8 +322,11 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             stack[:] = live
             code.clear()
             emit("DEST")
-            for arg in reversed(reason.args):
-                compute(arg)
+            # A terminating encoder consumes the top of the stack. A
+            # matching payload already there needs no defensive DUP.
+            if not fast_guards or tuple(live[:len(reason.args)]) != reason.args:
+                for arg in reversed(reason.args):
+                    compute(arg)
             failures.append((position, bytes(code), reason))
     elif edges and debit_heads is None:
         raise ValueError("typed guards require relocation")
@@ -347,20 +350,33 @@ def link_errors(image, handlers, tags, *, fast_guards=True):
             for _, edge, why in failures:
                 if all(arg[0] == "arg" for arg in why.args):
                     encoders.setdefault(why, set()).add(edge)
-    common = {}
+    common, shared = {}, {}
     for why, paths in encoders.items():
         if len(paths) > 1:
             loader = b"\x5b" + b"".join(push(4 + 32*j) + b"\x35" for _, j in reversed(why.args))
+            if len(paths) == 2 and b"\x5b" in paths:
+                # Two entries share one trailer: a preceding stack
+                # adjustment falls through to an already ordered entry.
+                prefix, = paths - {b"\x5b"}
+                if len(prefix) + 1 <= len(loader):
+                    shared[why] = prefix
+                    continue
             if len(loader) < sum(map(len, paths)) + (len(paths)-1) * len(trailer(why)):
                 common[why] = loader
     for pc, failures in zip(image.starts, handlers):
         for position, prologue, why in failures:
-            pad = common.get(why, prologue) + trailer(why)
+            if why in shared:
+                prefix = shared[why]
+                pad = prefix + b"\x5b" + trailer(why)
+                delta = 0 if prefix == prologue else len(prefix)
+            else:
+                pad = common.get(why, prologue) + trailer(why)
+                delta = 0
             if pad not in positions:
                 positions[pad] = len(code)
                 code.extend(pad)
             offset = pc + position
-            code[offset:offset+2] = positions[pad].to_bytes(2, "big")
+            code[offset:offset+2] = (positions[pad] + delta).to_bytes(2, "big")
     image.runtime = bytes(code)
     return image
 
