@@ -101,13 +101,13 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
-            at=None, peer=None, router=None, trust=None, candidate=None):
+            at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None):
     if trust and engine != "auto":
         raise ValueError("--trust requires a scalar contract (auto)")
     if router is not None and engine != "auto":
         raise ValueError("--router requires a scalar contract (auto)")
-    if (at is not None or peer is not None) and engine != "static":
-        raise ValueError("--at and --peer require a forwarded view (static)")
+    if (at is not None or peer is not None or peer_package is not None) and engine != "static":
+        raise ValueError("--at, --peer and --peer-package require a forwarded view (static)")
     if layout is not None and engine != "update":
         raise ValueError("--layout requires a checked state method (update)")
     if layout_from and engine != "auto":
@@ -120,7 +120,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
         if at is None:
             raise ValueError("specify the approved external address with --at 0x...")
         import static_forward
-        static_forward.execute(source, folder, at, peer, verify_only=verify)
+        static_forward.execute(source, folder, at, peer, peer_package=peer_package, verify_only=verify)
     elif engine == "ledger":
         if verify:
             from verify_ledger import verify as replay
@@ -180,7 +180,7 @@ def perform(args, source):
             if engine == "static":
                 print(f"Arguments  {info['arity']} uint256\nPeer  {info['peer']} (--at required)")
                 hint = {"abi":"ABI only", "assumed":"conditional result requires a promise",
-                        "certified":"checked bytecode (--peer source.fem required)"}
+                        "certified":"checked bytecode (--peer source.fem required, --peer-package DIR pins a build)"}
                 print(f"Evidence  {hint[info['mode']]}")
             if engine == "update":
                 print(f"Fields  {', '.join(info['fields'])}")
@@ -199,19 +199,21 @@ def perform(args, source):
         if not isinstance(layout, dict):
             raise ValueError("--layout expects a JSON object")
     folder = args.package.absolute()
+    peer_package = getattr(args, "peer_package", None)
     if args.command == "verify":
         if (folder.is_symlink() or not folder.is_dir() or
                 any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
             raise ValueError("expected a package directory of regular files")
     if args.workload is not None:
         if engine != "auto" or any(getattr(args, k, None) is not None for k in (
-                "layout", "layout_from", "smt", "at", "peer", "router")):
+                "layout", "layout_from", "smt", "at", "peer", "peer_package", "router")):
             raise ValueError("--workload requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
         auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust,
                       candidate=candidate)
     elif args.command == "verify":
-        process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer, trust=args.trust)
+        process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer,
+                peer_package=peer_package, trust=args.trust)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
@@ -219,7 +221,8 @@ def perform(args, source):
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
-                    layout=layout, at=args.at, peer=args.peer, router=args.router, trust=args.trust,
+                    layout=layout, at=args.at, peer=args.peer, peer_package=peer_package,
+                    router=args.router, trust=args.trust,
                     candidate=candidate)
             target.rename(folder)
     print(f"Verified  {folder}")
@@ -248,6 +251,8 @@ def main():
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
             cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
             cmd.add_argument("--peer", type=Path, help="approved checked source for via ... certified")
+            cmd.add_argument("--peer-package", type=Path,
+                             help="pin the exact strict checked package for --peer in certified mode")
         if name == "build":
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),

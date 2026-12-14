@@ -49,7 +49,18 @@ def main : IO Unit := do
         return tuple(map(int, formula.lean("--run", path).strip().splitlines()[-3:]))
 
 
-def propose(raw, address, peer):
+def load_peer(folder):
+    """Take one snapshot of an independently approved strict checked package."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("--peer-package expects a regular package directory")
+    files = list(folder.iterdir())
+    if ({p.name for p in files} != set(checked.FILES) or
+            any(p.is_symlink() or not p.is_file() for p in files)):
+        raise ValueError("--peer-package requires a strict checked package without extra files or trust policies")
+    return {p.name: p.read_bytes().decode() for p in files}
+
+
+def propose(raw, address, peer, *, approved=None):
     selector, n, mode = describe(raw)
     if (mode == 2) != (peer is not None):
         raise ValueError("supply --peer only for 'via Name certified', where it is required")
@@ -65,7 +76,7 @@ def propose(raw, address, peer):
     result = {"runtime.hex": rt.hex()+"\n", "creation.hex": init.hex()+"\n",
               "meter.json": checked.dumps(meter)}
     if peer is not None:
-        code = checked.propose(peer, checked.describe(peer))
+        code = approved if approved is not None else checked.propose(peer, checked.describe(peer))
         result.update({"peer-"+k:code[k] for k in PEER})
     return result
 
@@ -76,7 +87,7 @@ def values(meter, fields):
     return " ".join(str(meter[k]) for k in fields)
 
 
-def documents(raw, address, peer, package):
+def documents(raw, address, peer, package, *, approved=None):
     """Reconstruct proof and independent statement without executing package code."""
     meter = checked.loads(package["meter.json"])
     if (not isinstance(meter, dict) or set(meter) != {*FIELDS, "target", "mode"}
@@ -86,16 +97,31 @@ def documents(raw, address, peer, package):
     mode = MODES.index(meter["mode"])
     if (mode == 2) != (peer is not None):
         raise ValueError("certified mode requires an approved peer source and vice versa")
+    if approved is not None and peer is None:
+        raise ValueError("--peer-package requires --peer and certified mode")
     init, rt = [bytes.fromhex(package[k+".hex"]) for k in ("creation", "runtime")]
     client = f"{list(raw)} ⟨{address},by decide +kernel⟩ {list(init)} {list(rt)} {fields}"
     decls = ""
+    abi = f"DSL.abiJson ((description {list(raw)}).contract {address}).abi"
     claim = f"Standalone {client} {mode}"
     proof = f"""theorem certified : StaticForward.Standalone source dest init rt {fields} {mode} :=
   ⟨client,by decide +kernel⟩"""
     if peer is not None:
         # The peer plan is checked by the same typed whitelist as a direct build.
         data = {k:package["peer-"+k] for k in PEER}
-        decls = checked.documents(peer, data)[0].split("\n", 1)[1]
+        if approved is not None:
+            for k in PEER:
+                if data[k] != approved[k]:
+                    raise ValueError(f"linked peer differs from --peer-package in {k}")
+        # Reconstruct from the approved source and typed hints. Never import
+        # executable text from either package. The linked proof includes this
+        # exact checked certificate and its actual entry points.
+        standalone = checked.documents(peer, data)[0]
+        if approved is not None:
+            if approved["Certificate.lean"] != standalone:
+                raise ValueError("peer certificate differs from reconstruction for --peer")
+            abi = f"Lean.Json.arr #[{abi}, DSL.abiJson (externalSpec {list(peer)}).abi]"
+        decls = standalone.split("\n", 1)[1]
         prices = values(checked.loads(data["meter.json"]), checked.FEES)
         initp, rtp = [list(bytes.fromhex(data[k+".hex"])) for k in ("creation", "runtime")]
         plan = checked.hint(data["plan.json"])
@@ -135,7 +161,7 @@ namespace FormalEVM.Request
 open Proof.StaticForward
 {checked.SETTINGS}
 def Delivery : Prop := {claim}
-#eval IO.println ("ABI " ++ (DSL.abiJson ((description {list(raw)}).contract {address}).abi).compress)
+#eval IO.println ("ABI " ++ ({abi}).compress)
 end FormalEVM.Request
 """
     binding = f"""import Certificate
@@ -149,13 +175,23 @@ end FormalEVM.Request
     return cert, expected, binding
 
 
-def check(raw, address, peer, package, *, controls=False):
-    cert, expected, binding = documents(raw, address, peer, package)
+def check(raw, address, peer, package, *, controls=False, approved=None):
+    cert, expected, binding = documents(raw, address, peer, package, approved=approved)
     if package.get("Certificate.lean", cert) != cert:
         raise ValueError("supplied proof differs from reconstruction")
     result = {**package, "Certificate.lean":cert}
     with TemporaryDirectory(dir=WORK) as tmp:
-        result["abi.json"] = verify.replay(result, Path(tmp), expected, binding)
+        if approved is None:
+            result["abi.json"] = verify.replay(result, Path(tmp), expected, binding)
+        else:
+            # The public view and the pure peer have different mutabilities.
+            # Recompute and check both ABIs from their own source in one replay.
+            reports = verify.replay({"Certificate.lean": cert}, Path(tmp), expected, binding)
+            client_abi, peer_abi = checked.loads(reports)
+            verify.compare_abi(package, client_abi)
+            if checked.loads(approved["abi.json"]) != peer_abi:
+                raise ValueError("peer ABI differs from --peer-package")
+            result["abi.json"] = checked.dumps(client_abi)
         if controls:
             mutations(raw, address, peer, package, Path(tmp))
     return result
@@ -207,7 +243,10 @@ def mutations(raw, address, peer, package, folder):
     print(f"Lean rejected {len(cases)-1} altered deliveries.")
 
 
-def execute(source, folder, at, peer=None, *, verify_only=False, controls=False):
+def execute(source, folder, at, peer=None, *, peer_package=None, verify_only=False, controls=False):
+    if peer_package is not None and peer is None:
+        raise ValueError("--peer-package requires --peer and certified mode")
+    approved = load_peer(peer_package) if peer_package is not None else None
     build_modules()
     address = target(at)
     raw, other = source.read_bytes(), peer.read_bytes() if peer is not None else None
@@ -221,13 +260,22 @@ def execute(source, folder, at, peer=None, *, verify_only=False, controls=False)
     else:
         if folder.exists() and {p.name for p in folder.iterdir()} - keys:
             raise ValueError("use a separate output directory for this profile")
-        package = propose(raw, address, other)
-    result = check(raw, address, other, package, controls=controls)
+        package = propose(raw, address, other, approved=approved)
+    result = check(raw, address, other, package, controls=controls, approved=approved)
     if not verify_only:
         folder.mkdir(exist_ok=True, parents=True)
         for k,v in result.items():
             (folder/k).write_text(v)
     print("Kernel replay completed.", result["meter.json"].strip())
+    if approved is not None:
+        print(f"Peer package matched  {peer_package}")
+    mode = checked.loads(result["meter.json"])["mode"]
+    if mode == "certified":
+        print(f"Installation premise  {address} must contain the verified peer runtime")
+    elif mode == "assumed":
+        print("Conditional result  The declared formula assumes matching successful peer replies.")
+    else:
+        print("ABI only  The peer's return value has no assumed arithmetic meaning.")
 
 
 def main():
@@ -235,12 +283,13 @@ def main():
     p.add_argument("source", type=Path)
     p.add_argument("--at", required=True, help="approved external address (20 bytes)")
     p.add_argument("--peer", type=Path, help="approved external checked source for certified mode")
+    p.add_argument("--peer-package", type=Path, help="pin the exact strict checked build of --peer")
     p.add_argument("--controls", action="store_true", help="replay byte and source substitution tests")
     output = p.add_mutually_exclusive_group(required=True)
     output.add_argument("--out", type=Path)
     output.add_argument("--verify", type=Path)
     args = p.parse_args()
-    execute(args.source, args.out or args.verify, args.at, args.peer,
+    execute(args.source, args.out or args.verify, args.at, args.peer, peer_package=args.peer_package,
             verify_only=args.verify is not None, controls=args.controls)
 
 

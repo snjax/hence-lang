@@ -60,6 +60,36 @@ observed nested frame for all completed executions. Installation premises
 describe the current ledger. The commands generate and verify packages
 locally and do not deploy them.
 
+## Use an approved peer build
+
+Two valid builds of a checked expression can use different bytes and gas.
+Pass both `--peer` and `--peer-package` to use a particular build. Repeat
+both options when verifying the linked package.
+
+```sh
+at=0x5fbdb2315678afecb367f032d93f642f64180aa3
+python3 scripts/fem.py build examples/checked/Ratio.fem .work/Ratio
+python3 scripts/fem.py build examples/static/Weighted.fem .work/Pinned --at "$at" \
+    --peer examples/checked/Ratio.fem --peer-package .work/Ratio
+python3 scripts/fem.py verify examples/static/Weighted.fem .work/Pinned --at "$at" \
+    --peer examples/checked/Ratio.fem --peer-package .work/Ratio
+```
+
+The linker reads the peer's creation bytes, runtime, plan and meter directly.
+It compares those four files byte for byte during verification. It reconstructs
+the peer certificate from the approved source and the checked plan, checks
+both ABIs against their own declarations and replays the combined proof.
+The peer must be a strict `checked` package. Extra files such as `trust.json`,
+symbolic links and changes to the approved source or proof cause rejection.
+
+With `--peer` alone the builder chooses a fresh compilation. The verifier
+checks the included peer against the source, without comparing it to a separate
+build. In either case the runtime theorem requires the verified bytes to be
+installed at `--at`. These commands do not query chain state.
+
+Run `python3 scripts/test_static_package.py` to compare two verified builds
+of one source and check rejection of substitutions and incompatible policies.
+
 ## Cancun conformance run
 
 The address in the example commands is the first CREATE address on the
