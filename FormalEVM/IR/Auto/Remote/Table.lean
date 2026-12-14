@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.OffsetCalc
 import FormalEVM.IR.Auto.Remote.Link
 import FormalEVM.IR.Auto.OffsetFlow
 import FormalEVM.IR.Auto.Remote.Offset
@@ -42,8 +43,8 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
   | .invoke d ret tail, pc => readCall c labels pc d ret && fast c labels tail ret
-  | .kernel k ret tail, pc => k.check c labels pc ret && fast c labels tail ret
-  | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
+  | .kernel k ret tail, pc => routine k c labels pc ret && fast c labels tail ret
+  | .calc binOp reject tail, pc => calculation c labels pc reject binOp &&
       fast c labels tail (Arithmetic.nextPC pc reject binOp)
   | .mul tail, pc => test c pc [.op 2] && fast c labels tail (pc+1)
   | .shl tail, pc => test c pc [.op 27] && fast c labels tail (pc+1)
@@ -54,7 +55,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
 theorem fast_eq (c : Bytes) (labels : List Nat) (tr : Trace) (pc : Nat) :
     tr.check c labels pc = fast c labels tr pc := by
   induction tr generalizing pc <;>
-    simp only [Trace.check, fast, test_eq, emitOp_eq, readCall_eq, *]
+    simp only [Trace.check, fast, test_eq, emitOp_eq, calculation_eq, routine_eq, readCall_eq, *]
 
 def cached (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Hint) :=
   p.methods.any fun m =>

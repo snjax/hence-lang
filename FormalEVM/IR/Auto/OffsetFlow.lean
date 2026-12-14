@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.OffsetCalc
 import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.IR.Auto.Offset
 
@@ -32,8 +33,8 @@ def flow (c : Bytes) (labels : List Nat) : FrameProof.Flow → Nat → Bool
   | .xor tail, pc => test c pc [.op 24] && flow c labels tail (pc+1)
   | .clock tail, pc => test c pc [.op 66] && flow c labels tail (pc+1)
   | .pre op tail, pc => emitOp c labels pc op && flow c labels tail (op.after pc)
-  | .invoke kernel ret tail, pc => kernel.check c labels pc ret && flow c labels tail ret
-  | .calc op reject tail, pc => Arithmetic.check c labels pc reject op &&
+  | .invoke kernel ret tail, pc => routine kernel c labels pc ret && flow c labels tail ret
+  | .calc op reject tail, pc => calculation c labels pc reject op &&
       flow c labels tail (Arithmetic.nextPC pc reject op)
   | .emit ops, pc => emit c labels ops pc
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
@@ -42,7 +43,7 @@ def flow (c : Bytes) (labels : List Nat) : FrameProof.Flow → Nat → Bool
 theorem flow_eq (c : Bytes) (labels : List Nat) (t : FrameProof.Flow) (pc : Nat) :
     t.check c labels pc = flow c labels t pc := by
   induction t generalizing pc <;>
-    simp only [FrameProof.Flow.check, flow, test_eq, emit_eq, emitOp_eq, *]
+    simp only [FrameProof.Flow.check, flow, test_eq, emit_eq, emitOp_eq, calculation_eq, routine_eq, *]
 
 def action (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr : FrameProof.Flow) :=
   p.methods.any fun m =>
