@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 
 from release import ROOT, dump, sha
 from verify_inventory import obj
+from property_proof import prove
+from trust_composition import histories, replacements
 
 
 def run(action, source, bundle, policy, reject=None):
@@ -62,6 +64,27 @@ def packages(root):
             yield name, receipt
 
 
+def composition(root):
+    source = ROOT / "examples/auto/curves/TwoWay.fem"
+    bundle = root / "TwoWay-kernel"
+    run("build", source, bundle, None)
+    # prove replays the package under the default policy, then binds its
+    # deployed bytes to every finite history of the source measure.
+    model = root / "TwoWay.lean"
+    prove(source.read_bytes(), b"x * y", model, bundle)
+    cases = {"TwoWay": dict(policy="kernel", query="x * y", order="nondecreasing",
+                            package=bundle.name, model=model.name)}
+    for name, check, solver in [("Peak", histories, "cvc5"), ("Migration", replacements, "z3")]:
+        folder = root / name
+        folder.mkdir()
+        cases[name] = check(folder, solver)
+    for name, case in cases.items():
+        folder = root if name == "TwoWay" else root / name
+        files = [folder / model.name, *bundle.rglob("*")] if folder == root else folder.rglob("*")
+        case["files"] = {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in files if p.is_file()}
+    return cases
+
+
 def controls(root, tmp):
     source = ROOT / "examples/auto/Matching.fem"
     failed = tmp / source.name
@@ -98,8 +121,9 @@ def suite(target):
         receipts = dict(packages(root))
         controls(root, tmp)
         dump(root / "manifest.json", dict(
-            packages=receipts, versions=versions, toolchain=(ROOT / "lean-toolchain").read_text().strip(),
-            rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report"]))
+            packages=receipts, composition=composition(root), versions=versions, toolchain=(ROOT / "lean-toolchain").read_text().strip(),
+            rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report",
+                      "Peak-decrease-cvc5-sat", "Migration-2499-z3-sat"]))
         root.rename(target)
 
 
