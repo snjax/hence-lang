@@ -77,6 +77,20 @@ def check(rpc):
     c.deploy(client_init, client)
     rpc.call("anvil_setCode", BORROWER, "0x" + client.hex())
     c.call(BORROWER, "onFlash", 30, 1, success=False)
+    # Malformed callbacks must stop before the first external read even
+    # with the authorized lender as caller. Exercise both ends of the
+    # length check, including Solidity-compatible trailing bytes.
+    valid = c.data("onFlash", 30, 1)
+    rpc.call("anvil_setBalance", POOL, "0x1")
+    for data, value in [("0x", 0), (valid[:-2], 0),
+                        ("0x00000000" + valid[10:], 0), (valid, 1), (valid + "ff", 0)]:
+        tx = c.tx(BORROWER, data, value)
+        tx["from"] = POOL
+        trace = rpc.call("debug_traceCall", tx, "latest", {"tracer": "callTracer"})
+        if data == valid + "ff":
+            assert trace["calls"][0]["type"] == "STATICCALL"
+        else:
+            assert trace.get("error") and not trace.get("calls")
     failed, calls = c.call(POOL, "loan", BORROWER, 31, success=False)
     assert not failed["logs"]
     assert ["error" in visit for visit in calls[2]["calls"]] == [True, False, True]

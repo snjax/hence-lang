@@ -23,7 +23,7 @@ def Denied (p q : Process) : Prop :=
 structure Probed (k : Token.Scope) (s : DSL.State) (z : Nat) (p q : Process) : Prop where
   path : Path (probe.atCall p) q
   ready : Ready k s z q
-  cpu : q.cpu = ⟨33,[],probe.memory⟩
+  cpu : q.cpu = ⟨52,[],probe.memory⟩
   payload : q.env.data = p.env.data
   journal : q.journal = p.journal.touch 256
   seen : q.journal.depth + 1 ≤ 1024 → Denied p q

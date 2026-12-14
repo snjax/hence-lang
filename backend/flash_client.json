@@ -1,15 +1,15 @@
 {
-  "probe": 8,
-  "probe.gas": 28,
-  "probe.call": 29,
-  "principal": 33,
-  "principal.gas": 56,
-  "principal.call": 57,
-  "fee": 62,
-  "fee.gas": 85,
-  "fee.call": 86,
-  "done": 91,
-  "ret": 98,
-  "reject": 99,
-  "rev": 102
+  "probe": 27,
+  "probe.gas": 47,
+  "probe.call": 48,
+  "principal": 52,
+  "principal.gas": 75,
+  "principal.call": 76,
+  "fee": 81,
+  "fee.gas": 104,
+  "fee.call": 105,
+  "done": 110,
+  "ret": 117,
+  "reject": 118,
+  "rev": 121
 }

@@ -14,7 +14,7 @@ def reserve := 88000
     borrower completes the denied read and both repayment calls. The bound
     on total consumption is independent of the initial warm set. -/
 theorem live (h : Ready k s z (start j f)) (layout : Layout k)
-    (native : precompile f.codeAt = false) (sender : f.sender = 256)
+    (native : precompile f.codeAt = false) (sender : Authorized f)
     (principal : arg (Pure.input f) 4 = n) (premium : arg (Pure.input f) 36 = b)
     (firstPay : V1.Child s "transferFrom" [20,256,n] t)
     (secondPay : V1.Child t "transferFrom" [20,256,b] u)
@@ -23,11 +23,11 @@ theorem live (h : Ready k s z (start j f)) (layout : Layout k)
   unfold reserve at funded ⊢
   have word : n < EVM.modulus := principal ▸ EVM.read_lt 32 _
   have fits : b < EVM.modulus := premium ▸ EVM.read_lt 32 _
-  have entry := (beginRead h sender).path (by change 58 ≤ f.gas; omega)
+  have entry := (beginRead h sender).path (by change 94 ≤ f.gas; omega)
   have initial : Ready k s z (startProbe j f) := (h.advance _ _).advance _ _
   obtain ⟨p,probeDone,left⟩ := probeLive initial (by change j.depth+1 ≤ 1024; omega)
-    (by change 3000 ≤ f.gas - 21 - 37; omega)
-  change f.gas - 21 - 37 ≤ p.env.gas + 2791 at left
+    (by change 3000 ≤ f.gas - 57 - 37; omega)
+  change f.gas - 57 - 37 ≤ p.env.gas + 2791 at left
   have space : p.journal.depth+2 ≤ 1024 := by rw [probeDone.journal]; exact room
   have path₁ := entry.trans probeDone.path
   have amount : arg (Pure.input p.env) 4 = n := by
