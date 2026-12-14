@@ -410,6 +410,85 @@ class Bundle(unittest.TestCase):
             verifier.check_source(self.root, self.revision, files, self.original, trusted=True)
         verifier.check_source(self.root, self.revision, files, self.original, trusted=True, compiler_only=True)
 
+    def test_compiler_manifest_format_follows_pinned_suite(self):
+        # Old --revision targets must retain their original, byte-identical wrapper.
+        for version in (1, 2):
+            source = self.root / f"revision{version}"
+            source.mkdir()
+            (source / "lean-toolchain").write_text("toolchain")
+            payload = {"composition": {}}
+            if version == 2:
+                payload.update(format=2, composition={"CertifiedPeer": {}})
+
+            def suite(cmd, cwd, check):
+                self.assertEqual(cwd, source)
+                self.assertTrue(check)
+                self.assertEqual(cmd[-2], "scripts/trust_suite.py")
+                cmd[-1].mkdir()
+                release.dump(cmd[-1] / "manifest.json", payload)
+
+            with patch.object(release.subprocess, "run", side_effect=suite):
+                release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+            manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
+            self.assertEqual(manifest["trusted"].get("format"), None if version == 1 else 2)
+            self.assertEqual(manifest["trusted"]["sha256"],
+                             verifier.digest(source / "artifacts/Trusted/manifest.json"))
+
+    def test_peer_version_and_rehashed_tampering(self):
+        pinned = {"TRUSTED_FORMAT": release.TRUSTED_FORMAT}
+        trusted = self.root / "artifacts/Trusted"
+        profile = {"composition": {}}
+
+        def seal():
+            trusted.mkdir(exist_ok=True)
+            release.dump(trusted / "manifest.json", profile)
+            checks = {"checks": "Trusted/manifest.json", "sha256": verifier.digest(trusted / "manifest.json")}
+            if "format" in profile:
+                checks["format"] = profile["format"]
+            release.dump(self.root / "artifacts/manifest.json",
+                         dict(commit=self.revision, compilerOnly=True, trusted=checks))
+            self.rehash()
+            return verifier.snapshot(self.root)
+
+        legacy = seal()
+        self.assertIn("v1", verifier.trusted_profile(self.root, legacy, {}))
+        with self.assertRaisesRegex(ValueError, "trusted v2"):
+            verifier.trusted_profile(self.root, legacy, pinned)
+        profile["format"] = 2
+        with self.assertRaisesRegex(ValueError, "certified peer file inventory"):
+            verifier.trusted_profile(self.root, seal(), pinned)
+        conditions = {"assumptions": ["installed peer"], "runtimeCodeCheck": False}
+        case = {"conditions": conditions, "files": {}}
+        profile["composition"]["CertifiedPeer"] = case
+
+        def change(name, data):
+            path = "CertifiedPeer/" + name
+            self.write("artifacts/Trusted/" + path, data)
+            case["files"][path] = verifier.digest(trusted / path)
+
+        for name in ("Matching.fem", "Quotes.fem", "approved/AutoProof.lean", "linked/Certificate.lean"):
+            change(name, "")
+        for folder in ("approved", "linked"):
+            for name in ("runtime.hex", "creation.hex", "trust.json", "abi.json"):
+                change(folder + "/" + name, "00")
+        change("linked/assumptions.json", json.dumps(conditions))
+        fresh = seal()
+        self.assertIn("v2", verifier.trusted_profile(self.root, fresh, pinned))
+        with self.assertRaisesRegex(ValueError, "v1"):
+            verifier.trusted_profile(self.root, fresh, {})
+
+        change("linked/assumptions.json", json.dumps(dict(conditions, runtimeCodeCheck=True)))
+        with self.assertRaisesRegex(ValueError, "changed certified peer assumptions"):
+            verifier.trusted_profile(self.root, seal(), pinned)
+
+        # A self-consistent rewrite of every digest still differs from replay.
+        case["conditions"]["runtimeCodeCheck"] = True
+        change("linked/trust.json", '{"additional":[]}')
+        forged = seal()
+        verifier.trusted_profile(self.root, forged, pinned)
+        with self.assertRaisesRegex(ValueError, "Rebuilt release: changed"):
+            verifier.compare("Rebuilt release", forged, fresh)
+
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))
         self.rehash()

@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
+TRUSTED_FORMAT = 2  # v1 had no explicit version or certified peer.
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -473,7 +474,7 @@ def profiles(parser):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--linked", action="store_true", help="include all five deployment bundles")
     mode.add_argument("--compiler-only", action="store_true",
-                      help="only run scalar compiler certificate suite (requires --trusted)")
+                      help="only run compiler certificate suite (requires --trusted)")
     parser.add_argument("--trusted", action="store_true",
                         help="include native, Z3 and cvc5 certificates with trust reports")
     args = parser.parse_args()
@@ -498,7 +499,16 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
         subprocess.run([sys.executable, "-B", "-u", "scripts/trust_suite.py", target / "Trusted"],
                        cwd=source, check=True)
         path = "Trusted/manifest.json"
-        manifest["trusted"] = {"checks": path, "sha256": sha((target / path).read_bytes())}
+        checks = (target / path).read_bytes()
+        manifest["trusted"] = {"checks": path, "sha256": sha(checks)}
+        # Older --revision targets build their own unversioned trust suite.
+        payload = json.loads(checks)
+        if "format" in payload:
+            if payload["format"] != TRUSTED_FORMAT or "CertifiedPeer" not in payload["composition"]:
+                raise ValueError("unexpected trusted compiler suite")
+            manifest["trusted"]["format"] = TRUSTED_FORMAT
+            if compiler_only:
+                manifest["scope"] = "Scalar and certified peer compiler certificate suite"
         dump(target / "manifest.json", manifest)
 
 

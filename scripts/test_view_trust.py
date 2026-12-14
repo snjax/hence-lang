@@ -5,66 +5,13 @@ check a non-linear invariant. --trust native uses only Lean native evaluation.
 Add --controls for tampering checks which require additional full replays.
 """
 import argparse
-from collections import Counter
 import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem import ROOT, run
-from test_library_forward import FIRST
-
-
-def inputs(work, mode):
-    if mode == "native":
-        return ROOT / "examples/static/Limits.fem", ROOT / "examples/static/LimitsView.fem"
-    peer, client = work / "Matching.fem", work / "Quotes.fem"
-    # Keep the non-linear allocation update even though only the views are exposed.
-    source = (ROOT / "examples/auto/Matching.fem").read_text().rstrip()
-    peer.write_text(source.removesuffix("}") + """  external view current() = score
-  external view room() = 2500 - score
-}
-""")
-    client.write_text("""contract Quotes {
-  external view room() via Matching certified
-  external view current() via Matching certified
-}
-""")
-    return peer, client
-
-
-def receipt(mode, server, out):
-    report = json.loads((out / "trust.json").read_text())
-    rows = report["additional"]
-    providers = {"native_decide"} if mode == "native" else {"native_decide", mode}
-    if (report["policy"] != mode or report["theorem"] != "FormalEVM.Request.delivered"
-            or json.loads((out / "assumptions.json").read_text())["verification"] != mode
-            or report["sourceProofSHA256"] != hashlib.sha256((out / "Certificate.lean").read_bytes()).hexdigest()
-            or {r["provider"] for r in rows} != providers
-            or any(not r["name"].startswith("FormalEVM.Generated.") for r in rows)):
-        raise AssertionError(report)
-    # Elaboration changes internal numeric suffixes. Check actual theorem
-    # statements and SMT inputs, including multiplicity.
-    def dependencies(entries):
-        return Counter((r["provider"], r["claim"], r.get("query")) for r in entries)
-
-    parent = json.loads((server / "trust.json").read_text())
-    if dependencies(rows) != dependencies(parent["additional"]):
-        raise AssertionError("Linked theorem did not use exactly the regenerated peer facts")
-    for r in rows:
-        if r["provider"] == mode and (r["result"] != "unsat" or "(* " not in r["query"]
-                or r["sha256"] != hashlib.sha256(r["query"].encode()).hexdigest()):
-            raise AssertionError(r)
-    print(f"{mode} linked theorem uses {len(rows)} peer dependencies", flush=True)
-
-
-def tamper(package, mode):
-    path = package / "trust.json"
-    report = json.loads(path.read_text())
-    provider = "native_decide" if mode == "native" else mode
-    rows = report["additional"]
-    rows.remove(next(r for r in rows if r["provider"] == provider))
-    path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
+from test_fem import run
+from trust_peer import FIRST, inputs, receipt, tamper
 
 
 def check(work, mode, peer, client, server, out, *, controls):

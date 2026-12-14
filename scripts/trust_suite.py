@@ -1,4 +1,4 @@
-"""Rebuild scalar bytecode packages with explicit trust settings and independent controls."""
+"""Rebuild scalar and linked bytecode packages with explicit trust settings and independent controls."""
 import argparse
 from collections import Counter
 from importlib.metadata import version
@@ -10,10 +10,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import ROOT, dump, sha
+from release import ROOT, TRUSTED_FORMAT, dump, sha
 from verify_inventory import obj
 from property_proof import prove
 from trust_composition import histories, replacements
+from trust_peer import certified
 
 
 def run(action, source, bundle, policy, reject=None):
@@ -74,7 +75,8 @@ def composition(root):
     prove(source.read_bytes(), b"x * y", model, bundle)
     cases = {"TwoWay": dict(policy="kernel", query="x * y", order="nondecreasing",
                             package=bundle.name, model=model.name)}
-    for name, check, solver in [("Peak", histories, "cvc5"), ("Migration", replacements, "z3")]:
+    for name, check, solver in [("Peak", histories, "cvc5"), ("Migration", replacements, "z3"),
+                                ("CertifiedPeer", certified, "z3")]:
         folder = root / name
         folder.mkdir()
         cases[name] = check(folder, solver)
@@ -121,9 +123,10 @@ def suite(target):
         receipts = dict(packages(root))
         controls(root, tmp)
         dump(root / "manifest.json", dict(
-            packages=receipts, composition=composition(root), versions=versions, toolchain=(ROOT / "lean-toolchain").read_text().strip(),
+            format=TRUSTED_FORMAT, packages=receipts, composition=composition(root), versions=versions,
+            toolchain=(ROOT / "lean-toolchain").read_text().strip(),
             rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report",
-                      "Peak-decrease-cvc5-sat", "Migration-2499-z3-sat"]))
+                      "Peak-decrease-cvc5-sat", "Migration-2499-z3-sat", "CertifiedPeer-omitted-z3-fact"]))
         root.rename(target)
 
 

@@ -77,6 +77,46 @@ def check_source(bundle, revision, files, original, *, linked=False, trusted=Fal
         raise ValueError("Release profile differs from the selected --compiler-only mode")
 
 
+def trusted_profile(bundle, files, pinned):
+    """Fast format and coverage checks before the independent, full rebuild.
+
+    Only the selected Git revision chooses the profile. Unversioned v1 did
+    not require a client; v2 cannot be downgraded by rewriting manifests.
+    """
+    version = pinned.get("TRUSTED_FORMAT", 1)
+    outer = json.loads((bundle / "artifacts/manifest.json").read_bytes())["trusted"]
+    path = "Trusted/manifest.json"
+    checks = json.loads((bundle / "artifacts" / path).read_bytes())
+    if (not isinstance(outer, dict) or not isinstance(checks, dict)
+            or outer.get("checks") != path or outer.get("sha256") != files["artifacts/" + path]):
+        raise ValueError("Trusted manifest reference or digest differs")
+    cases = checks.get("composition", {})
+    if not isinstance(cases, dict):
+        raise ValueError("Invalid trusted composition table")
+    if version == 1:
+        if "format" in outer or "format" in checks or "CertifiedPeer" in cases:
+            raise ValueError("Expected unversioned trusted v1")
+        return "trusted v1 (legacy, no certified peer check)"
+    if version != 2 or any(type(m.get("format")) is not int or m["format"] != 2
+                           for m in (outer, checks)):
+        raise ValueError("Expected trusted v2")
+    case = cases.get("CertifiedPeer")
+    base = "artifacts/Trusted/"
+    peer = "CertifiedPeer/"
+    indexed = {name[len(base):]: digest for name, digest in files.items() if name.startswith(base + peer)}
+    if not isinstance(case, dict) or case.get("files") != indexed:
+        raise ValueError("Missing or mismatched certified peer file inventory")
+    for name in ("Matching.fem", "Quotes.fem", "linked/assumptions.json", "linked/Certificate.lean",
+                 "approved/AutoProof.lean", "linked/trust.json", "approved/trust.json",
+                 "approved/runtime.hex", "linked/runtime.hex", "approved/creation.hex", "linked/creation.hex"):
+        if peer + name not in indexed:
+            raise ValueError(f"Missing certified peer file {name}")
+    conditions = json.loads((bundle / base / peer / "linked/assumptions.json").read_bytes())
+    if not isinstance(conditions, dict) or case.get("conditions") != conditions or not conditions.get("assumptions"):
+        raise ValueError("Missing or changed certified peer assumptions")
+    return "trusted v2 including certified peer, trust facts and conditional guarantees"
+
+
 def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
     root = release.ROOT
     revision = release.capture(root, "git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
@@ -99,6 +139,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         if trusted:
             if "build_artifacts" not in pinned:
                 raise ValueError("This revision does not support trusted releases")
+            description = trusted_profile(bundle, files, pinned)
             pinned["build_artifacts"](source, revision, linked=linked, trusted=True, compiler_only=compiler_only)
         else:
             options = {"linked": True} if linked else {}
@@ -108,8 +149,17 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         if not compiler_only:
             release.offline_reports(source)
         compare("Release changed during verification", snapshot(bundle), files)
+        if trusted and pinned.get("TRUSTED_FORMAT") == 2:
+            # Report conditions only from the independently reconstructed artifact.
+            checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
+            peer = checks["composition"]["CertifiedPeer"]
+            conditions = peer["conditions"]
+            print(f'Certified peer {conditions["peer"]} at {conditions["target"]}, '
+                  f'additional dependencies {peer["facts"]}')
+            print("Assumptions", *conditions["assumptions"], sep="\n  ")
+            print(conditions["availability"])
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
-          + (", solver controls" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
+          + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
 
 
 def main():
