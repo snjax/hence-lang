@@ -16,6 +16,9 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "World.Surface.closed_iff", "World.Surface.Index.iff",
+    "Token.closedABI", "V1.closedABI", "Stable.closedABI", "Liquidity.closedABI", "Flash.closedABI",
+    "V1.lockedABI", "Stable.lockedABI", "Liquidity.lockedABI",
     "Proof.Guarded.add", "Proof.Guarded.sub", "Proof.Guarded.mul", "Proof.Guarded.div",
     "Proof.InRange.average", "Proof.InRange.sumDiv",
     "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
@@ -140,12 +143,13 @@ def audit(tmp):
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
         stable = literal(ROOT / f"backend/stable.{kind}.hex")
         lines.append(f"example : Stable.{name} = {stable} := by decide +kernel")
-    stable = literal(ROOT / "backend/stable.runtime.hex")
-    lines.append(f"example : Stable.Implements {stable} := Stable.certified")
-    v1 = literal(ROOT / "backend/v1.runtime.hex")
-    lines.append(f"example : V1.Implements {v1} := V1.certified")
-    runtime = literal(ROOT / "backend/token.runtime.hex")
-    lines.append(f"example : Token.Implements {runtime} := Token.certified")
+    for profile in ("Token", "V1", "Stable", "Liquidity", "Flash"):
+        rt = literal(ROOT / f"backend/{profile.lower()}.runtime.hex")
+        lines.append(f"example : World.Surface.Closed DSL.Examples.{profile} {rt} := {profile}.closedABI")
+        if profile in ("V1", "Stable", "Liquidity"):
+            lines.append(f"example : World.Surface.Locked {rt} := {profile}.lockedABI")
+        if profile != "Flash":
+            lines.append(f"example : {profile}.Implements {rt} := {profile}.certified")
     for name in ROOTS:
         lines.append(f"#print axioms FormalEVM.{name}")
     src.write_text("\n".join(lines) + "\n")
