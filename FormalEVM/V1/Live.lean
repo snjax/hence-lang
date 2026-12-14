@@ -17,16 +17,36 @@ theorem firstRefill (o : Order) (p : Process) (g : Nat) : o.first (refill p g) =
 theorem secondRefill (o : Order) (p : Process) (g : Nat) : o.second (refill p g) = o.second p := by
   cases o <;> rfl
 
+/-- Preparation, two possibly cold calls, EIP-150 retained gas and both
+    return checks. The subsequent commit is billed separately. -/
+def reserve : Nat := 75000
+
+private theorem feeBound (c : Site) (q : Process) : c.fee q ≤ 2600 := by
+  unfold Site.fee
+  split <;> decide
+
+private theorem enough (o : Order) (fa fb ca cb na nb : Nat)
+    (priceA : fa ≤ 2600) (priceB : fb ≤ 2600)
+    (leA : ca ≤ na) (leB : cb ≤ nb)
+    (limA : na ≤ Token.MaxGas.reserve) (limB : nb ≤ Token.MaxGas.reserve) :
+    (100+22+2+o.priceA+2) + max (Site.minimum fa ca na)
+      (fa + ca + 41 + (o.priceB+2) + Site.minimum fb cb nb) ≤ reserve := by
+  have first : o.priceA ≤ 40 := by cases o <;> simp [Order.priceA]
+  have second : o.priceB ≤ 39 := by cases o <;> simp [Order.priceB]
+  unfold reserve Site.minimum
+  unfold Token.MaxGas.reserve at limA limB
+  omega
+
 /-- There is a single successful execution cost and a single journal for
     every sufficiently funded execution. Neither transferred amount,
     token state, allowance, logs nor refund depends on the extra gas. -/
-theorem live (good : o.valid) (installed : image p = code) (cpu : p.cpu = o.ready)
+theorem liveBound (good : o.valid) (installed : image p = code) (cpu : p.cpu = o.ready)
     (certA : (o.first p).Enabled ka sa p) (certB : (o.second p).Enabled kb sb p)
     (pool : p.env.owner.val = 256) (mutable : p.env.readOnly = false)
     (room : p.journal.depth + 1 ≤ 1024)
     (childA : Child sa (Token.method (o.first p).packet.method).name (o.first p).packet.args ta)
     (childB : Child sb (Token.method (o.second p).packet.method).name (o.second p).packet.args tb) :
-    ∃ need cost fixed, cost ≤ need ∧ ∀ gas, need ≤ gas →
+    ∃ need cost fixed, need ≤ reserve ∧ cost ≤ need ∧ ∀ gas, need ≤ gas →
       let q := refill p gas
       ∃ a b, o.Paid ka kb sa sb q a b ∧ Path q (o.finish q a b) ∧
         (o.finish q a b).env.gas = gas - cost ∧ (o.finish q a b).journal = fixed := by
@@ -50,7 +70,9 @@ theorem live (good : o.valid) (installed : image p = code) (cpu : p.cpu = o.read
   have leA : paidA ≤ minA := by unfold paidA minA Site.minimum; omega
   have leB : paidB ≤ minB := by unfold paidB minB Site.minimum; omega
   refine ⟨prepA + max minA (paidA + prepB + minB),prepA+paidA+prepB+paidB,
-    cb.settled mid.journal postB,by omega,?_⟩
+    cb.settled mid.journal postB,
+    enough o _ _ _ _ _ _ (feeBound ca start) (feeBound cb mid)
+      budgetA.le budgetB.le budgetA.limit budgetB.limit,by omega,?_⟩
   intro gas enough
   let q := refill p gas
   have qa : o.first q = ca := firstRefill o p gas
@@ -103,6 +125,20 @@ theorem live (good : o.valid) (installed : image p = code) (cpu : p.cpu = o.read
     unfold paidB; omega
   · change (o.finish q a b).journal = _
     rw [finish,qb,final,jB]
+
+theorem live (good : o.valid) (installed : image p = code) (cpu : p.cpu = o.ready)
+    (certA : (o.first p).Enabled ka sa p) (certB : (o.second p).Enabled kb sb p)
+    (pool : p.env.owner.val = 256) (mutable : p.env.readOnly = false)
+    (room : p.journal.depth + 1 ≤ 1024)
+    (childA : Child sa (Token.method (o.first p).packet.method).name (o.first p).packet.args ta)
+    (childB : Child sb (Token.method (o.second p).packet.method).name (o.second p).packet.args tb) :
+    ∃ need cost fixed, cost ≤ need ∧ ∀ gas, need ≤ gas →
+      let q := refill p gas
+      ∃ a b, o.Paid ka kb sa sb q a b ∧ Path q (o.finish q a b) ∧
+        (o.finish q a b).env.gas = gas - cost ∧ (o.finish q a b).journal = fixed := by
+  obtain ⟨need,cost,fixed,_,paid⟩ :=
+    liveBound good installed cpu certA certB pool mutable room childA childB
+  exact ⟨need,cost,fixed,paid⟩
 
 end Order
 end FormalEVM.V1
