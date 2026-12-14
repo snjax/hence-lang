@@ -34,9 +34,11 @@ def histories(tmp, solver):
     src = tmp / "Peak.fem"
     src.write_text("""contract Peak {
   state high: Nat
-  external record(n: Nat) {
-    require high <= n
-    high = n
+  external record(n: Nat, active: bool) {
+    if active == true {
+      require n <= 5000
+      if high <= n { high = n }
+    }
   }
 }""")
     query = b"high * high"
@@ -44,6 +46,7 @@ def histories(tmp, solver):
     model = tmp / "Peak.lean"
     prove(raw, query, model, trust=solver)
     assert "FormalEVM.IR" not in model.read_text()
+    assert model.read_text().count("intro guards h") == 3
     tasks = facts(model, solver)
     assert len(tasks) == 1
     bad = tmp / "Drop.lean"

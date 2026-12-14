@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import auto_parameter
 import verify_auto as checker
 import auto_trust
-from auto_proof import Tactics
+from auto_trust import Tactics
 
 
 @dataclass

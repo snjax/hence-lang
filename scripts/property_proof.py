@@ -3,11 +3,11 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from auto_ast import expr, rules
+from auto_ast import expr, rules, unconditional
 from auto_bounds import polynomial
 from auto_spec import model, quote, seq, term
 import auto_trust
-from auto_proof import Tactics
+from auto_trust import Tactics
 from verify_fixed import ROOT, run
 
 WORK = ROOT / ".work"
@@ -34,8 +34,12 @@ def project(tree, quotients):
     op, *args = tree
     if op == "arg":
         return f"(ctx.args[{args[0]}]?.getD 0)", "Projects.arg"
-    if op == "lit":
-        return str(args[0]), "Projects.lit"
+    if op in ("lit", "addr"):
+        return str(args[0]), f"Projects.{op}"
+    if op == "boolean":
+        return str(int(args[0])), "Projects.boolean"
+    if op == "sender":
+        return "ctx.sender", "Projects.sender"
     if op == "scalar":
         return f"(ctx.read {key(args[0])})", "Projects.scalar"
     if op not in ("add", "sub", "mul", "div"):
@@ -49,16 +53,82 @@ def project(tree, quotients):
 
 
 def obligation(j, method, fields, tactics):
+    yield f"""theorem check{j} : Check spec measure m{j} := by
+  intro ctx b inv post"""
+    # Split once per evaluated expression, short-circuiting inactive prefixes.
+    # The DSL also allows partial expressions. Failure to produce 1 does not
+    # justify assuming the opposite comparison (the result might be none).
+    tests = dict.fromkeys(tuple(map(expr, r["guards"])) for r in method["body"] if r["guards"])
+    budget = 128
+
+    def visit(known, indent):
+        nonlocal budget
+        for gs in tests:
+            for g in gs:
+                if g not in known:
+                    label = f"test{len(known)}"
+                    test = f"Expr.eval {term(g)} {{ctx with responses := []}} = some 1"
+                    yield f"{indent}  by_cases {label} : {test}"
+                    for active in (True, False):
+                        yield indent + "  ·"
+                        yield from visit({**known, g: (label, active)}, indent + "  ")
+                    return
+                if not known[g][1]:
+                    break
+        budget -= 1
+        if budget < 0:
+            raise ValueError("too many independent property paths")
+        branches = {}
+        for i, gs in enumerate(tests):
+            label = f"branch{i}"
+            goal = f"enabled {{ctx with responses := []}} {seq(map(term, gs))}"
+            h = "h"
+            for g in gs:
+                fact, active = known[g]
+                if not active:
+                    proof = f"fun h => {fact} (enabled_cons.mp {h}).1"
+                    break
+                h = f"(enabled_cons.mp {h}).2"
+            else:
+                proof = "rfl"
+                for g in reversed(gs):
+                    proof = f"enabled_cons.mpr ⟨{known[g][0]}, {proof}⟩"
+            op = "=" if active else "≠"
+            yield f"{indent}  have {label} : {goal} {op} some true := {proof}"
+            branches[gs] = label, active
+        for block in branch(j, method, fields, tactics, known, branches):
+            for line in block.splitlines():
+                yield indent + line
+
+    yield from visit({}, "")
+
+
+def branch(j, method, fields, tactics, known, branches):
     quotients = {}
     updates, steps, facts = [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
-    for op, name, tree in rules(method["body"]):
+
+    def assume(tree, fact):
+        if tree[0] in ("lt", "le", "ne", "eq"):
+            _, a = project(tree[1], {})
+            _, b = project(tree[2], {})
+            facts.append(f"have pre{len(facts)} := Projects.{tree[0]} {a} {b} ({fact})")
+
+    for test, (label, active) in known.items():
+        if active:
+            assume(test, label)
+    body = method["body"]
+    for index, (row, (op, name, tree)) in enumerate(zip(body, rules(unconditional(body)), strict=True)):
+        proof = "rfl"
+        if row["guards"]:
+            proof, active = branches[tuple(map(expr, row["guards"]))]
+            if not active:
+                steps.append(f"apply Writes.skip {proof}")
+                continue
+            steps.append(f"apply Writes.take {proof}")
         if op in ("require", "check", "emit"):
-            if op == "require" and tree[0] in ("lt", "le", "ne", "eq"):
-                _, a = project(tree[1], {})
-                _, b = project(tree[2], {})
-                fact = "guards" + ".2"*len(steps) + ".1"
-                facts.append(f"have pre{len(facts)} := Projects.{tree[0]} {a} {b} {fact}")
+            if op == "require":
+                assume(tree, "guards" + ".2"*index + ".1 " + proof)
             steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
         if op == "unknown":
@@ -75,9 +145,7 @@ def obligation(j, method, fields, tactics):
             expressions[name][1 if op == "credit" else 2].append(rhs)
         else:
             raise ValueError(f"unsupported assignment {op}")
-    yield f"""theorem check{j} : Check spec measure m{j} := by
-  intro ctx b inv post
-  refine ⟨{seq(updates)}, ?_, ?_⟩
+    yield f"""  refine ⟨{seq(updates)}, ?_, ?_⟩
   · unfold m{j}"""
     for step in steps:
         yield "    " + step

@@ -49,9 +49,10 @@ variable {d : Contract} {e : Expr} {c : Context} {rs : List Rule} {us : List Upd
   {f g : Frame}
 
 /-- Guard facts are available only after proving that the method returned
-success. Conditional rules and calls need separate treatment. -/
+success. A skipped require contributes no fact. -/
 def Condition (c : Context) : Rule → Prop
-  | ⟨[],.require p _⟩ => p.eval {c with responses := []} = some 1
+  | ⟨gs,.require p _⟩ => enabled {c with responses := []} gs = some true →
+      p.eval {c with responses := []} = some 1
   | _ => True
 
 def Conditions (c : Context) : List Rule → Prop
@@ -101,7 +102,7 @@ theorem Writes.guard {p : Expr} {why : Option Notice} (t : Writes c rs us) :
   intro a b ha run hb
   simp [Frame.step,enabled,Frame.apply,ha] at run
   repeat' split at run
-  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition,enabled]
 
 theorem Writes.check {p : Expr} (t : Writes c rs us) :
     Writes c (⟨[],.check p⟩::rs) us := by
@@ -129,6 +130,36 @@ theorem Writes.write {k : String} {eff : Change} {u : Update}
   all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
 
 
+/-- Split on the very same entry predicate as Frame.step. A failed
+evaluation cannot contribute updates to a successful execution. -/
+theorem Writes.skip {gs : List Expr} {op : Clause}
+    (off : enabled {c with responses := []} gs ≠ some true)
+    (tail : Writes c rs us) : Writes c (⟨gs,op⟩::rs) us := by
+  apply cons (vs := []) _ tail
+  intro a b ha run hb
+  have same : b = a := by
+    simp only [Frame.step,ha] at run
+    split at run
+    · exact (Option.some.inj run).symm
+    split at run <;> simp_all [Frame.fail] <;> subst b <;> contradiction
+  subst b
+  exact ⟨ha, by simp, by cases op <;> simp [Condition,off]⟩
+
+theorem Writes.take {gs : List Expr} {op : Clause}
+    (on : enabled {c with responses := []} gs = some true)
+    (active : Writes c (⟨[],op⟩::rs) us) : Writes c (⟨gs,op⟩::rs) us := by
+  intro a b ha run hb
+  have eq : Frame.step c a ⟨gs,op⟩ = Frame.step c a ⟨[],op⟩ := by
+    simp only [Frame.step,ha,on,enabled]
+  rw [List.foldlM_cons,eq,← List.foldlM_cons] at run
+  obtain ⟨updates,first,rest⟩ := active a b ha run hb
+  exact ⟨updates, by cases op <;> simp_all [Condition,enabled], rest⟩
+
+theorem enabled_cons {g : Expr} {gs : List Expr} :
+    enabled c (g::gs) = some true ↔ g.eval c = some 1 ∧ enabled c gs = some true := by
+  simp only [enabled]
+  split <;> simp_all
+
 /-- Successful evaluation pins a natural value even for partial operators.
 The choice of fallback for a missing argument has no bearing on a successful
 evaluation. No proof obligation may be discharged by assuming total division. -/
@@ -146,6 +177,11 @@ theorem arg {i : Nat} : Projects c (.arg i) (c.args[i]?.getD 0) := by
 
 theorem lit {n : Nat} : Projects c (.lit n) n := by
   simp [Projects,Expr.eval]
+
+theorem addr {n : Nat} : Projects c (.addr n) n := by simp [Projects,Expr.eval]
+theorem boolean {b : Bool} : Projects c (.boolean b) (if b then 1 else 0) := by
+  simp [Projects,Expr.eval]
+theorem sender : Projects c .sender c.sender := by simp [Projects,Expr.eval]
 
 theorem scalar {s : String} : Projects c (.scalar s) (c.read (.scalar s)) := by
   simp [Projects,Expr.eval]

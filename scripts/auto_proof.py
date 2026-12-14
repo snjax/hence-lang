@@ -4,18 +4,7 @@ from auto_ast import Split, formula, initial, paths, preconditions, rules
 import auto_parameter
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
-from auto_trust import POLICIES
-
-
-class Tactics:
-    """Choose proof tactics at each obligation, independently of source text."""
-    def __init__(self, trust):
-        if trust is not None and trust not in POLICIES:
-            raise ValueError("unknown verifier trust policy")
-        self.closed = "decide +kernel" if trust is None else "native_decide"
-        self.solver = {"z3": "fem_z3", "cvc5": "fem_cvc5"}.get(trust)
-        # Keep existing linear arithmetic and reserve SMT for residual goals.
-        self.arithmetic = f"(first | omega | {self.solver})" if self.solver else "omega"
+from auto_trust import Tactics
 
 
 def header(raw, data, image, closed):
