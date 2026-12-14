@@ -8,7 +8,7 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 from collections import Counter
 from dataclasses import dataclass
 from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
-from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes
+from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes, auto_word
 from backend.generate import OPS, push
 
 
@@ -73,6 +73,11 @@ def proven(check, guards):
     if check in guards:
         return True
     op, x, base = check
+    if op == "le" and base[0] == "lit":
+        if x[0] == "lit" and x[1] <= base[1]:
+            return True
+        if x[0] in ("arg", "scalar") and base[1] >= auto_word.MAX:
+            return True
     if op == "le" and x == ("lit", 1) and positive(base, guards):
         return True
     if op == "le" and x[0] == "div" and (x[1] == base or capped(x, base, guards)):
@@ -242,7 +247,9 @@ def conditions(m, invariants, skip=None):
     facts = m.get("path_conditions", ())
     active = False
 
-    def require(test):
+    def require(test, *, fold=True):
+        if fold:
+            test = auto_word.constants(test)
         known = (*facts, *normal, *sensitive)
         premises = (*invariants, *known)
         if on_path(test, facts) or proven(test, premises):
@@ -267,7 +274,7 @@ def conditions(m, invariants, skip=None):
         if explicit:
             # Relocated payloads must retain their original order.
             if why is not None or (test not in intervals and not on_path(test, facts)):
-                normal[test] = why
+                normal.setdefault(auto_word.constants(test), why)
         else:
             require(test)
     for op, key, x in items:
@@ -285,13 +292,14 @@ def conditions(m, invariants, skip=None):
     for cost in costs:
         require(cost)
     if m["output"] != "unit":
-        result = expr(m["result"])
+        result = auto_word.constants(expr(m["result"]))
         defined(result)
-        # A Nat addition is total. Only conversion of the returned value
-        # to a single ABI word can reject an otherwise valid direct sum.
-        if m["output"] == "uint" and result[0] == "add" and all(
-                t[0] == "arg" and m["inputs"][t[1]] == "uint" for t in result[1:]):
-            require(("le", result[1], ("sub", ("lit", 2**256 - 1), result[2])))
+        # Conversion can fail only after the explicit guards and the
+        # static-effect barrier. Keep it separate from Nat definedness.
+        if m["output"] == "uint":
+            premises = (*invariants, *facts, *normal, *sensitive)
+            for test in auto_word.checks(result, premises):
+                require(test, fold=False)
     return normal, list(sensitive), writes
 
 
@@ -442,7 +450,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         else:
             emit(denied if static_sensitive else reject, "JUMPI")
 
-    answers = [] if m["output"] == "unit" else [expr(m["result"])]
+    answers = [] if m["output"] == "unit" else [auto_word.constants(expr(m["result"]))]
     # All expressions refer to the same entry state. Keep payload words,
     # then indexed topics, in declaration order under the pending writes.
     fields = [arg for mask, _, args in emissions for indexed in (False, True)

@@ -1,0 +1,143 @@
+"""Propose ABI range checks for Nat outputs.
+
+A result which cannot be represented in one word fails *after* evaluation.
+Only descend through operators for which the result dominates the operand.
+For example (x + y) / 2 may fit even if x + y does not. Rejecting the
+intermediate sum there would change the DSL. All emitted and omitted guards
+are replayed against the original expression on both exits.
+"""
+
+MAX = (1 << 256) - 1
+
+
+def constants(t):
+    """Fold only defined literal subtrees of a guard or return. E.g. the
+    written upper limit 2^256 - 1 must not require pushing 2^256."""
+    if len(t) != 3:
+        return t
+    op, x, y = t
+    x, y = constants(x), constants(y)
+    if x[0] == y[0] == "lit":
+        a, b = x[1], y[1]
+        if op == "sub" and b <= a:
+            return "lit", a - b
+        if op == "div" and b:
+            return "lit", a // b
+        if op == "mul":
+            return "lit", a * b
+        if op == "add":
+            return "lit", a + b
+    return op, x, y
+
+
+def upper(t, bounds):
+    """Inclusive cap. MAX+1 is the sentinel for an unknown large Nat."""
+    op, x, *args = t
+    cap = bounds.get(t, MAX + 1)
+    if op == "lit":
+        return min(x, cap)
+    if not args:
+        return min(MAX, cap)
+    y, = args
+    if op in ("add", "mul"):
+        cap = min(cap, bounds.get((op, y, x), MAX + 1))
+    a = upper(x, bounds)
+    if op == "sub":
+        return min(cap, max(0, a - y[1]) if a <= MAX and y[0] == "lit" else a)
+    if op == "div":
+        return min(cap, a // y[1] if a <= MAX and y[0] == "lit" and y[1] else a)
+    b = upper(y, bounds)
+    if op == "add":
+        return min(cap, a + b)
+    if op == "mul":
+        return min(cap, a * b)
+    return cap
+
+
+def ranges(premises):
+    """Use guards already known on this exit, including reserve headroom."""
+    premises = tuple(map(constants, premises))
+    env = {}
+
+    def tighten(t, n):
+        if not 0 <= n < env.get(t, MAX + 1):
+            return
+        env[t] = n
+        if t[0] == "add":
+            tighten(t[1], n)
+            tighten(t[2], n)
+        if t[0] == "mul":
+            _, x, y = t
+            if x[0] == "lit":
+                x, y = y, x
+            if y[0] == "lit" and y[1]:
+                tighten(x, n // y[1])
+
+    def limit(x, y, strict):
+        n = upper(y, env)
+        if n <= MAX:
+            tighten(x, n - strict)
+        # x <= cap - held bounds both commutations of the sum at once.
+        if y[0] == "sub" and (n := upper(y[1], env)) <= MAX:
+            tighten(("add", x, y[2]), n - strict)
+
+    # Descending or cyclic premises need not reach a fixed point. Stop
+    # early and leave any remaining tests in the candidate code.
+    for _ in range(min(8, len(premises) + 1)):
+        old = env.copy()
+        for op, x, y in premises:
+            if op in ("le", "lt", "eq"):
+                limit(x, y, op == "lt")
+                if op == "eq":
+                    limit(y, x, False)
+        if env == old:
+            break
+    return env
+
+
+def checks(result, premises):
+    if result[0] not in ("add", "mul"):
+        return
+    bounds = ranges(premises)
+
+    def descend(t):
+        if t[0] not in ("add", "mul") or upper(t, bounds) <= MAX:
+            return
+        # Pull the ABI bound through a chain of literal coefficients.
+        # (x + a) * k + b <= MAX has a single threshold on x. This is
+        # valid also for nested x, whose own word safety is checked first.
+        base, scale, bias = t, 1, 0
+        while base[0] in ("add", "mul"):
+            op, x, y = base
+            if x[0] == "lit":
+                x, y = y, x
+            if y[0] != "lit":
+                break
+            if op == "add":
+                bias = min(MAX + 1, bias + scale * y[1])
+            else:
+                scale = min(MAX + 1, scale * y[1])
+            base = x
+
+        if base != t:
+            if bias > MAX:
+                yield "le", ("lit", 1), ("lit", 0)
+                return
+            if not scale:
+                return
+            yield from descend(base)
+            if scale == 1:
+                if bias:
+                    yield "le", base, ("sub", ("lit", MAX), ("lit", bias))
+            elif scale == 2 and not bias:
+                yield "le", base, ("sub", ("lit", MAX), base)
+            else:
+                yield "le", base, ("lit", (MAX - bias) // scale)
+        elif t[0] == "add":
+            _, x, y = t
+            yield from descend(x)
+            yield from descend(y)
+            # The backend recognizes MAX - y as NOT(y).
+            yield "le", x, ("sub", ("lit", MAX), y)
+
+    yield from descend(result)
