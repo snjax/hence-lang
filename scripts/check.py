@@ -255,6 +255,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryABI.Branch.key_eq", "Proof.LibraryABI.Branch.firstBill",
     "Proof.LibraryABI.Branch.miss", "Proof.LibraryABI.Branch.checkedBill", "Proof.LibraryABI.Branch.add",
     "DSL.Forward.admits", "EVM.writeRead", "Proof.calldata_words",
+    "IR.Auto.tickRight", "IR.Auto.tickLeft", "IR.Auto.tickMask", "IR.Auto.tickMaskRight",
     "Proof.ViewRouter.certify", "Proof.ViewRouter.Delivery.dispatch",
     "Proof.ViewRouter.Linked.resolve", "Proof.ViewRouter.Linked.paired",
     "Proof.ViewRouter.Delivery.method", "Proof.ViewRouter.Delivery.conditional",
@@ -780,6 +781,7 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_auto_arguments.py")
                 run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
+                run(sys.executable, "-B", "scripts/test_view_link.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_library_forward.py", "--linear")
 
 
