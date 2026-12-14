@@ -6,9 +6,9 @@ and both outgoing edges of each conditional. All PC guesses are expendable.
 """
 
 if __package__:
-    from . import lift_emit
+    from . import checked, generate, lift_emit
 else:
-    import lift_emit
+    import checked, generate, lift_emit
 
 RETURN_WORD = bytes.fromhex("5f5260205ff3")
 REJECT = bytes.fromhex("5b5f5ffd")
@@ -28,13 +28,36 @@ RELEASE = bytes.fromhex("5f5f5d00")
 EFFECTS = {0x55: ("store", 2, 0), 0x42: ("clock", 0, 1), 0x18: ("xor", 2, 1)}
 
 
-def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None):
+# Same instruction vocabulary as the scheduler. The Lean checker re-reads
+# every opcode, the conditional destination and the entire rejection path.
+ARITHMETIC = tuple((key[:-1].lower(), bytes(generate.OPS[x] for x in asm.split()))
+                   for key, asm in checked.GUARDS.items() if key.endswith("!"))
+
+
+def calculation(code, pc):
+    for name, guard in ARITHMETIC:
+        if not code.startswith(guard, pc):
+            continue
+        at = pc + len(guard)
+        if at >= len(code) or code[at] not in (0x5f, 0x60, 0x61):
+            continue
+        width = code[at] - 0x5f
+        end = at + 1 + width
+        dest = int.from_bytes(code[at+1:end], 'big')
+        if (end < len(code) and code[end] == 0x57 and code.startswith(REJECT, dest)
+                and width == (dest.bit_length() + 7) // 8):
+            return name, dest, end + 1
+
+
+def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, arithmetic=False):
     """Follow constant jumps, including chained return addresses on stack.
 
     In a World action or query, kernels maps an entry PC to (Lean name, arity).
     This is a cut point, not an allowlist. Lean requires a proof of the entire
     body and checks the stack, concrete linked image and actual return address.
     """
+    if arithmetic and not effects:
+        raise ValueError("checked rollback requires a World action")
     if effects and query:
         raise ValueError("a query cannot acquire the transient lock")
     if kernels and not (effects or query):
@@ -64,6 +87,11 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None):
         if code.startswith(REJECT, pc):
             return ".revert"
         op = code[pc]
+        if arithmetic and (match := calculation(code, pc)):
+            if len(stack) < 2:
+                raise ValueError(f"underflow at pc {pc}")
+            operator, dest, nxt = match
+            return f"(.calc .{operator} {dest} {walk(nxt, stack[:-2] + (None,), seen)})"
         if effects and 0x80 <= op <= 0x9f:
             out = list(stack)
             hint = lift_emit.shuffle(out, op, pc)

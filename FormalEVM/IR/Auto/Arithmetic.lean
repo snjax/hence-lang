@@ -1,0 +1,49 @@
+import FormalEVM.IR.Auto.Write
+import FormalEVM.IR.Checked.Program
+
+/-! Reuse the checked arithmetic backend inside effectful traces. The
+instructions, failure destination and continuation are read from the
+linked image. A failed check rolls back earlier writes. -/
+namespace FormalEVM.IR.Auto.FrameProof.Arithmetic
+open EVM World.Execution
+set_option maxHeartbeats 640000
+
+def check (c : Bytes) (labels : List Nat) (pc reject : Nat) (op : Checked.Bin) :=
+  decide (reject ∈ labels) && Region.sees c reject [.op 91,.op 95,.op 95,.op 253] &&
+  (Checked.Op.bin op).check c reject pc 2
+
+def nextPC (pc reject : Nat) (op : Checked.Bin) := (Checked.Op.bin op).next reject pc
+
+def eval (op : Checked.Bin) (x y : Nat) (xs : List Nat) (bad : Prop) (next : List Nat → Prop) :=
+  x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024 ∧
+    (op.eval x y = none → bad) ∧
+    ∀ z, op.eval x y = some z → z < modulus → next (z::xs)
+
+theorem resume {j : State} {f : World.Frame} {pc reject x y : Nat} {op : Checked.Bin}
+    {xs : List Nat} {t : Storage.State} {Q : LocalPost} {next : List Nat → Prop}
+    (ok : check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc reject op = true)
+    (model : eval op x y xs (Q true (project j f.owner)) next)
+    (cont : ∀ ys, next ys → At j f (nextPC pc reject op) ys t Q) :
+    At j f pc (x::y::xs) t Q := by
+  simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  obtain ⟨⟨valid,deny⟩,scan⟩ := ok
+  obtain ⟨wx,wy,room,fail,pass⟩ := model
+  have run := Checked.Op.path (i := World.Pure.input f) (m := []) (xs := [x,y])
+    (.bin op) valid room (by simp) (by simp [wx,wy]) scan
+  simp only [Checked.Op.exec,Checked.Op.run] at run
+  cases h : op.eval x y with
+  | none =>
+    rw [h] at run
+    obtain ⟨ys,limit,path⟩ := run
+    have guard : Gate.Deny (j.ledger.code f.codeAt) reject :=
+      ⟨deny.1,deny.2.1,deny.2.2.1,deny.2.2.2⟩
+    exact Suffix.pure (j := inside j f t) (f := f) (At.revert guard limit (fail h)) path
+  | some z =>
+    rw [h] at run
+    change Checked.Runs _ _ _ _ _ _ _ _ _ (some [z]) at run
+    obtain ⟨words,path⟩ := run
+    exact Suffix.pure (j := inside j f t) (f := f)
+      (cont _ (pass z h (Checked.words_cons.mp words).1)) path
+
+end FormalEVM.IR.Auto.FrameProof.Arithmetic
+

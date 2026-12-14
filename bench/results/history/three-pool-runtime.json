@@ -47,8 +47,8 @@
     "total": 2632674
   },
   "pool": {
-    "runtime": 8596,
-    "deployment": 2134749,
+    "runtime": 8565,
+    "deployment": 2128056,
     "tokens": [
       758571,
       758595,
@@ -79,7 +79,7 @@
       "kill": 47854,
       "disabled_revert": 24103,
       "unkill": 23829,
-      "ramp_up": 77706,
+      "ramp_up": 77696,
       "read_ramp": 29891,
       "stop_ramp": 45167,
       "queue_fee": 92032,
@@ -91,11 +91,11 @@
       "queue_owner_again": 49883,
       "apply_owner": 29988
     },
-    "total": 2269337
+    "total": 2269327
   },
   "linked": {
-    "runtime": 8596,
-    "deployment": 2134749,
+    "runtime": 8565,
+    "deployment": 2128056,
     "tokens": [
       427058,
       427034,
@@ -126,7 +126,7 @@
       "kill": 47854,
       "disabled_revert": 24103,
       "unkill": 23829,
-      "ramp_up": 77706,
+      "ramp_up": 77696,
       "read_ramp": 29891,
       "stop_ramp": 45167,
       "queue_fee": 92032,
@@ -138,6 +138,6 @@
       "queue_owner_again": 49883,
       "apply_owner": 29988
     },
-    "total": 2252436
+    "total": 2252426
   }
 }

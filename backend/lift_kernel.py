@@ -68,7 +68,8 @@ def module(namespace, code, kernels, *, imports, queries, actions):
     for fields, is_read in ((queries, True), (actions, False)):
         ty = "Query.Trace" if is_read else "Flow"
         for name, starts in fields.items():
-            paths = ",\n   ".join(lift.trace(code, pc, query=is_read, effects=not is_read, kernels=table)
+            paths = ",\n   ".join(lift.trace(code, pc, query=is_read, effects=not is_read,
+                                            kernels=table, arithmetic=not is_read)
                                   for pc in starts)
             parts.extend((f"def {_name(name)} : List {ty} :=", f"  [{paths}]", ""))
     return "\n".join([*parts, f"end {namespace}", ""])
