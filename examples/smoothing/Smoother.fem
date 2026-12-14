@@ -1,0 +1,11 @@
+contract Smoother {
+  state level: Nat
+
+  external view current() = level
+
+  external observe(sample: Nat) {
+    let n = (level + (level + sample) / 2) / 2
+    level = n
+    return n
+  }
+}
