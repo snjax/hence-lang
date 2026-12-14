@@ -164,6 +164,33 @@ example : Journal.grow [1] 5 59 = [1,0] := by decide
 example : ¬ Journal.fits [1] 5 60 := by simp [Journal.fits]
 example : Journal.grow [1] (2^256-1) 0 = [1] := by decide
 
+def domain (k : Nat) : Trace :=
+  .op (.next (.push 1 k)) (.op (.next (.push 1 4)) (.op (.next .input)
+    (.op (.next (.binary .lt)) (.op (.next .iszero) (.op (.next (.push 1 14))
+      (.branch 14 .done .revert))))))
+
+def plain (_ : Unit) : List Nat := []
+def checkBool : Endpoint Unit :=
+  action "checkBool" [.scalar .bool] (fun _ _ _ => .done {state := ()})
+def checkIndex : Endpoint Unit :=
+  action "checkIndex" [.scalar .int128] (fun _ _ n =>
+    if DSL.Fixed.index n 3 = none then .fail else .done {state := ()})
+
+example : Semantics (Eventful.Ready (fun _ => True) plain) plain checkBool (domain 2) := by
+  one_boolean_sequence 4 [checkBool,plain,domain]
+
+example : Semantics (Eventful.Ready (fun _ => True) plain) plain checkIndex (domain 3) := by
+  one_index_sequence 4 3 [checkIndex,plain,domain]
+
+example : (domain 2).check [96,2,96,4,53,16,21,96,14,87,95,95,93,0,91,95,95,253] [14] 0 = true := by
+  decide +kernel
+
+-- Accepting boolean word 2 would silently erase the ABI rejection.
+example : ¬ Trace.eval (fun _ => 2) ⟨[],0⟩ {} 0 [] (fun (_ : Result Unit) _ _ => True)
+    (domain 3) [] {} [] .fail := by
+  intro h
+  simp [domain, Trace.eval, safeOp, WP.Op.exec, EmitOp.eval, Checked.Plain.word, Proof.flag_zero] at h
+
 -- A log emitted before another request cannot be hidden by the child's journal.
 example : ¬ Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun _ _ _ => True)
     (.log 0 (.move (.shared 50 80) 7 42 .done))
