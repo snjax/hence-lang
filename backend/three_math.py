@@ -11,6 +11,7 @@ else:
 # Every arithmetic operation leaves [fault, value]. Arithmetic aborts take
 # the shared jump. Neither loop touches memory, storage or the environment.
 GUARDS = {
+    "PICK": "ISZERO SWAP1 DUP3 XOR MUL XOR",
     "ADD!": "DUP2 ADD SWAP1 DUP2 LT",
     "SUB!": "DUP1 SWAP2 SWAP1 SUB DUP1 SWAP2 LT",
     "MUL!": "DUP2 DUP2 MUL SWAP2 DUP2 DUP4 DIV EQ SWAP1 ISZERO OR ISZERO",
@@ -51,7 +52,7 @@ CLEAN6 = "SWAP6 POP POP POP POP POP POP SWAP1 JUMP"
 
 
 def checked(ops, reject):
-    return " ".join(f"{GUARDS[op]} @{reject} JUMPI" if op in GUARDS else op
+    return " ".join(f"{GUARDS[op]} @{reject} JUMPI" if op.endswith("!") else GUARDS.get(op, op)
                     for op in ops.split())
 
 
@@ -75,6 +76,41 @@ def emit_ramp(image, *, reject="reject", label="ramp"):
     image.emit(f"SWAP2 SWAP1 SWAP3 SUB SWAP2 DUP1 DUP5 LT @{label}.up JUMPI")
     image.emit(f"DUP4 SUB {checked('MUL!', reject)} DIV SWAP1 SUB SWAP1 JUMP")
     image.emit(f"{label}.up: DEST DUP4 SWAP1 SUB {checked('MUL!', reject)} DIV SWAP1 ADD SWAP1 JUMP")
+
+
+def emit_quote(image, *, reject="reject", d="getD", y="solveY"):
+    """[x,y,z,amp,fee,i,j,dx,ret,...] -> [dy,...]. Raw reserves, distinct i,j < 3.
+    gross omits fee and returns scaled output before fees. All preserve memory.
+    Emit both solvers separately to share them with the other operations.
+    """
+    p, rate, unit = 10**18, 10**30, 10**12
+    for suffix in ("", "Underlying"):
+        quote, gross = "getDy"+suffix, "gross"+suffix
+        price = f"{unit} 1" if suffix else f"{rate} {p}"
+        sell = "" if suffix else f"{p} SWAP1 DIV"
+        buy = "" if suffix else f"{p} SWAP1 MUL!"
+        image.emit(f"{quote}: DEST @{quote}.pay DUP8 SWAP8 SWAP5 SWAP3 SWAP1")
+        image.emit(f"SWAP7 SWAP4 SWAP2 SWAP6 SWAP9 SWAP6 @{gross} JUMP")
+        image.emit(checked(f"""
+            {quote}.pay: DEST SWAP1 {price} DUP3 PICK SWAP1 POP SWAP1 {buy} DIV
+            DUP1 SWAP2 SWAP1 MUL! {10**10} SWAP1 DIV SWAP1 SUB! SWAP1 JUMP
+            {gross}: DEST SWAP6 {price} DUP7 PICK SWAP1 MUL! {sell} SWAP6 @scaled JUMP
+        """, reject))
+    image.emit(checked(f"""
+        scaled: DEST
+        {p} DUP1 DUP3 MUL! DUP2 SWAP1 DIV SWAP2 POP
+        {rate} DUP1 DUP5 MUL! DUP3 SWAP1 DIV SWAP4 POP
+        DUP5 MUL! DUP2 SWAP1 DIV SWAP4 POP POP
+        @coordinates DUP5 DUP5 DUP5 DUP5 @{d} JUMP
+        coordinates: DEST
+        DUP6 DUP4 DUP6 1 DUP4 EQ PICK DUP4 DUP3 PICK SWAP1 POP DUP9 SWAP1 ADD!
+        DUP8 DUP5 DUP7 1 DUP4 EQ PICK DUP5 DUP3 PICK SWAP1 POP
+        DUP9 DUP9 ADD 3 SUB DUP1 DUP7 DUP9 1 DUP4 EQ PICK DUP7 DUP3 PICK SWAP1 POP
+        DUP4 DUP2 DUP12 DUP5 LT PICK DUP2 DUP6 DUP13 DUP6 LT PICK
+        @difference SWAP13 POP SWAP8 POP SWAP8 POP POP POP SWAP9 POP POP SWAP5 POP POP
+        @{y} JUMP
+        difference: DEST SWAP1 SUB! 1 SWAP1 SUB! SWAP1 JUMP
+    """, reject))
 
 
 def binding(namespace, labels, *, reject="reject", d="getD", y="solveY"):

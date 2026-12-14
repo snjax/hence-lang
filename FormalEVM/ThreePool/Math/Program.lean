@@ -1,5 +1,6 @@
 import FormalEVM.ThreePool.Math.Checked
 import FormalEVM.ThreePool.Math.Plain
+import FormalEVM.ThreePool.Math.Choose
 
 /-! A straight line of checked natural operations. Static validation checks
     the actual bytes at a relocatable entry PC and tracks stack depth through
@@ -25,15 +26,17 @@ theorem Words.set {xs : List Nat} {x : Nat} (h : Words xs) (w : x < modulus) (n 
 
 inductive Op where
   | push (n : Nat) | dup (k : Nat) | swap (k : Nat) | pop | bin (op : Bin)
-  | raw (op : Plain) | literal (width x : Nat)
+  | select | raw (op : Plain) | literal (width x : Nat)
   deriving Repr
 
 def Op.depth (n : Nat) : Op → Nat
   | .push _ | .dup _ | .literal .. => n+1
   | .swap _ => n
+  | .select => n-2
   | .pop | .bin _ | .raw _ => n-1
 
 def Op.check (c : Bytes) (reject pc n : Nat) : Op → Bool
+  | .select => decide (3 ≤ n) && sees c pc choose
   | .raw op => decide (2 ≤ n) && sees c pc [.op op.code]
   | .literal k x => decide (1 ≤ k ∧ k ≤ 32 ∧ x < modulus) && sees c pc [.lit k x]
   | .push x => decide (x < modulus) && sees c pc [.lit (size x) x]
@@ -44,12 +47,14 @@ def Op.check (c : Bytes) (reject pc n : Nat) : Op → Bool
       sees c (pc+op.ops.length) [.lit (size reject) reject,.op 0x57]
 
 def Op.next (reject pc : Nat) : Op → Nat
+  | .select => pc+6
   | .literal k _ => pc+1+k
   | .push x => pc+1+size x
   | .bin op => pc+op.ops.length+1+size reject+1
   | _ => pc+1
 
 def Op.fee (reject : Nat) : Op → Nat
+  | .select => 20
   | .raw op => op.fee
   | .push x => pushFee x
   | .pop => 2
@@ -57,6 +62,7 @@ def Op.fee (reject : Nat) : Op → Nat
   | _ => 3
 
 def Op.run {α : Type} : Op → List Nat → (List Nat → Option α) → Option α
+  | .select, n::x::y::xs, k => k ((if n = 0 then x else y)::xs)
   | .raw op, x::y::xs, k => k (op.word x y::xs)
   | .literal _ x, xs, k | .push x, xs, k => k (x::xs)
   | .dup n, xs, k => k (xs[n-1]?.getD 0::xs)
@@ -71,14 +77,15 @@ theorem Op.run_eq (op : Op) (xs : List Nat) (k : List Nat → Option (List Nat))
     op.run xs k = op.exec xs >>= k := by
   cases op <;> cases xs with
   | nil => rfl
-  | cons x xs => cases xs <;> first | rfl | simp [exec,run,Option.bind_assoc]
+  | cons x xs => cases xs <;> first | rfl | (rename_i y ys;cases ys <;> rfl) | simp [exec,run,Option.bind_assoc]
 
 theorem Op.length {op : Op} {xs ys : List Nat} (ok : op.exec xs = some ys) :
     ys.length = op.depth xs.length := by
   cases op <;> cases xs with
   | nil => simp [exec,run] at ok <;> subst ys <;> rfl
   | cons x xs =>
-    cases xs <;> simp [exec,run,Option.bind_eq_some_iff] at ok <;> first
+    obtain _|⟨y,_|⟨z,zs⟩⟩ := xs
+    all_goals simp [exec,run,Option.bind_eq_some_iff] at ok <;> first
       | subst ys; simp [depth]
       | obtain ⟨_,_,rfl⟩ := ok; simp [depth]
 
@@ -112,6 +119,14 @@ theorem Op.path (op : Op) (valid : reject ∈ jumpdests c)
     (check : op.check c reject pc xs.length = true) :
     Runs c i m tail reject pc xs (op.next reject pc) (op.fee reject) (op.exec xs) := by
   cases op with
+  | select =>
+    simp only [Op.check,Bool.and_eq_true,decide_eq_true_eq] at check
+    obtain ⟨len,body⟩ := check
+    obtain _|⟨n,_|⟨x,_|⟨y,zs⟩⟩⟩ := xs <;> try simp at len
+    simp only [words_cons] at w
+    simp only [List.length_cons] at room
+    refine ⟨words_cons.mpr ⟨?_,w.2.2.2⟩,choosePath body (by simp; omega) w.2.1 w.2.2.1⟩
+    split <;> first | exact w.2.1 | exact w.2.2.1
   | literal k x =>
     simp only [Op.check,sees,Bool.and_eq_true,decide_eq_true_eq] at check
     obtain ⟨⟨wk,mk,wx⟩,⟨a,b⟩,_⟩ := check
