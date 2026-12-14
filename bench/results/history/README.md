@@ -9,12 +9,15 @@
 | [Exchange](uniswap.tsv) | Liquidity | 12 | 2 / 34 | 2 / 34 | 1 / 6 | — |
 | [Exchange](uniswap.tsv) | [LP](../../../examples/historical/LiquidityToken.fem) | 9 | 9 / 34 | 9 / 34 | 2 / 6 | — |
 | [Exchange](uniswap.tsv) | [ExchangeSpec](../../../examples/historical/Exchange.fem) | 16 | 16 / 34 | 16 / 34 | 2 / 6 | — |
+| Exchange | [Market](../../../examples/historical/ExchangeActions.fem) | 34 | 34 / 34 | 34 / 34 | 6 / 6 | — |
 | [StableSwap3Pool](curve.tsv) | Stable | 10 | 0 / 38 | 0 / 38 | 0 / 11 | — |
 | [CurveTokenV2](curve_lp.tsv) | Token | 9 | 9 / 14 | 8 / 14 | 2 / 2 | — |
 | Доли Exchange, выборка ERC‑20 | Token | 9 | 9 / 9 | 6 / 9 | 2 / 2 | — |
 | Доли Exchange, выборка ERC‑20 | LP | 9 | 9 / 9 | 9 / 9 | 2 / 2 | — |
 
 Для LP проверены [исполнение байткода](../../../FormalEVM/LP/Certified.lean) и [истории вызовов](../../../FormalEVM/LP/History.lean) по спецификации долей. Отдельный образ начинает с нулевой эмиссии и не имеет метода выпуска. В [сравнении вызовов](../v1-lp/README.md) оба контракта получили согласованные начальные остатки. Старый Vyper допускает отсутствие последнего слова, LP отклоняет такие запросы. Строка ExchangeSpec отражает только декларации двух файлов DSL и не входит в число сертифицированных образов.
+
+[Market](../../../examples/historical/Exchange.md) совпадает по всем 34 именованным сигнатурам и шести событиям. ETH без данных обрабатывает `receive`. Неизвестные селекторы отклоняются. [Сравнение с архивным fallback](../v1-market/README.md) выделяет эти различия и показывает затраты реальных транзакций.
 
 [Сводка](coverage.tsv) сравнивает контракты по отдельности. В 34 функции не включён payable fallback Exchange. В 38 и 14 не входят конструкторы. Все три точки входа вынесены в отдельные строки подробных таблиц. Для Exchange совпадают `balanceOf(address)` в обоих профилях, дополнительно `transfer(address,uint256)` и событие `Transfer` в Liquidity. В частности, исторический перевод долей допускает адреса, которые исключает Liquidity. Отдельный Token служит ориентиром для LP-токена Curve. Профиль Stable такого контракта не создаёт.
 
