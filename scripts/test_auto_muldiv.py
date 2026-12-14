@@ -1,0 +1,106 @@
+"""Full-width rates including rounding and ABI overflow.
+
+    python3 scripts/test_auto_muldiv.py --linked --gas
+"""
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from test_auto import ROOT, WORK, auto, checked_image, literal, parse, trial
+from test_auto_quotient import wrong_carry
+from test_auto_word import MAX, measure
+from verify_auto import audit
+from backend.auto_word import checks, quotient
+
+RATES = (ROOT / "examples/rates/Rates.fem").read_bytes()
+BATCH = b"""contract Batch {
+  state gross: Nat
+  error Denied(Nat)
+  external book(x: Nat) {
+    require 0 < x else Denied(gross)
+    let next = x * 997 / 1000
+    gross = next
+    return next
+  }
+  external view net() = (gross * 13 + 96) / 97
+}
+"""
+
+WAD = b"""contract Wad {
+  external pure net(x: Nat) = x * 997012345678901234 / 1000000000000000000
+}
+"""
+
+
+def rates(data):
+    cap = ((MAX+1)*1000 - 1)//1001
+    for name, k, b in [('floor', 997, 0), ('ceil', 997, 999), ('gross', 1001, 0)]:
+        for x in [0, 1, 999, 1000, 1001, MAX//k, MAX//k+1, cap, cap+1, MAX]:
+            n = (x*k+b)//1000
+            yield name, [x], n if n <= MAX else None, {}
+
+
+def batch(data):
+    denied, = data["errorTags"]
+    old = 0
+    for x in [1, 1000, MAX, 0, MAX//997+1]:
+        if x:
+            old = x*997//1000
+            result = old
+        else:
+            result = f'0x{denied:08x}{old:064x}'
+        yield 'book', [x], result, {'gross': old}
+        yield 'net', [], (old*13+96)//97, {'gross': old}
+
+
+def wad(data):
+    k = 997012345678901234
+    for x in [0, 1, 10**18-1, 10**18, MAX//k, MAX//k+1, MAX-1, MAX]:
+        yield 'net', [x], x*k//10**18, {}
+
+
+def decisions():
+    x, d = ("arg", 0), ("lit", 1000)
+    ratio = ("div", ("mul", x, ("lit", 997)), d)
+    assert quotient(ratio, []) != ratio
+    assert not list(checks(ratio, []))
+    assert quotient(ratio, [("le", x, ("lit", MAX//997))]) == ratio
+    # Multiplying even the residue would overflow. Keep this candidate
+    # outside the split rule and leave verification to the normal path.
+    unsafe = ("div", ("mul", x, ("lit", MAX)), d)
+    assert quotient(unsafe, []) == unsafe
+    large = ("div", ("mul", x, ("lit", 1001)), d)
+    cap = ((MAX+1)*1000-1)//1001
+    assert list(checks(large, [])) == [("le", x, ("lit", cap))]
+    assert not list(checks(large, [("le", x, ("lit", cap))]))
+
+
+def main(linked, gas):
+    decisions()
+    WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=WORK) as tmp:
+        base = Path(tmp)
+        if linked:
+            trial(base / 'bad', 'Fee with quotient replacing remainder',
+                  b'contract Bad { external pure net(x: Nat) = x * 997 / 1000 }',
+                  fault=wrong_carry, reject=True)
+        for name, raw, calls in [('Rates', RATES, rates), ('Batch', BATCH, batch), ('Wad', WAD, wad)]:
+            data = parse(raw)
+            folder = base / name
+            folder.mkdir()
+            auto.prepare(folder, raw, data)
+            image = checked_image(folder, data)
+            init = literal(folder, "creation.hex", 49152)
+            print(name, len(init), 'creation bytes,', len(image.runtime), 'runtime bytes', flush=True)
+            if gas:
+                measure(raw, data, image, init, calls(data))
+            if linked:
+                audit(folder, raw, data, create=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linked", action="store_true", help="replay proofs and negative control")
+    parser.add_argument("--gas", action="store_true", help="run boundary calls on Anvil")
+    args = parser.parse_args()
+    main(args.linked, args.gas)

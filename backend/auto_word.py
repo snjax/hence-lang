@@ -95,12 +95,40 @@ def ranges(premises):
     return env
 
 
+def rate(t, bounds):
+    """Find (x*k+b)/d where x and (x%d)*k+b each fit one word."""
+    if t[0] != "div" or t[2][0] != "lit" or not 1 <= t[2][1] <= MAX:
+        return
+    _, body, d = t
+    b = 0
+    if body[0] == "add":
+        _, body, bonus = body
+        if body[0] == "lit":
+            body, bonus = bonus, body
+        if bonus[0] != "lit":
+            return
+        b = bonus[1]
+    if body[0] != "mul":
+        return
+    _, x, k = body
+    if x[0] == "lit":
+        x, k = k, x
+    if k[0] == "lit" and 0 < k[1] <= MAX and upper(x, bounds) <= MAX and (d[1]-1)*k[1]+b <= MAX:
+        return x, k, b, d
+
+
 def checks(result, premises):
-    if result[0] not in ("add", "mul"):
+    if result[0] not in ("add", "mul", "div"):
         return
     bounds = ranges(premises)
 
     def descend(t):
+        if t[0] == "div" and (terms := rate(t, bounds)):
+            x, k, b, d = terms
+            cap = ((MAX+1)*d[1] - 1 - b) // k[1]
+            if upper(x, bounds) > cap:
+                yield "le", x, ("lit", cap)
+            return
         if t[0] not in ("add", "mul") or upper(t, bounds) <= MAX:
             return
         # Pull the ABI bound through a chain of literal coefficients.
@@ -149,20 +177,31 @@ def checks(result, premises):
 
 
 def quotient(t, premises):
-    """Divide a potentially 257-bit sum without ever materializing it.
+    """Divide a wide product or sum without ever materializing it.
 
     Split both inputs into quotient and remainder. The partial quotients
     sum to at most 2*floor(MAX/d) and the carry numerator to 2*(d-1).
     Preserve the direct ADD/DIV if the premises already imply it is safe.
     """
-    if t[0] != "div" or t[1][0] != "add" or t[2][0] != "lit":
+    if t[0] != "div" or t[2][0] != "lit" or t[1][0] not in ("add", "mul"):
         return t
     _, total, d = t
-    if not 2 <= d[1] <= 2**255:
+    bounds = ranges(premises)
+    if upper(total, bounds) <= MAX:
+        return t
+    if terms := rate(t, bounds):
+        # Quotient times k is bounded by the final result. Only the
+        # remainder is multiplied before division in the carry term.
+        x, k, b, _ = terms
+        part = "mul", ("div", x, d), k
+        rem = "mul", ("mod", x, d), k
+        if b:
+            rem = "add", rem, ("lit", b)
+        return "add", part, ("div", rem, d)
+    if total[0] != "add" or not 2 <= d[1] <= 2**255:
         return t
     _, x, y = total
-    bounds = ranges(premises)
-    if upper(total, bounds) <= MAX or max(upper(x, bounds), upper(y, bounds)) > MAX:
+    if max(upper(x, bounds), upper(y, bounds)) > MAX:
         return t
     parts = ("add", ("div", x, d), ("div", y, d))
     carry = ("div", ("add", ("mod", x, d), ("mod", y, d)), d)

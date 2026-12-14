@@ -1,0 +1,5 @@
+contract Rates {
+  external pure floor(x: Nat) = 997 * x / 1000
+  external pure ceil(x: Nat) = (x * 997 + 999) / 1000
+  external pure gross(x: Nat) = x * 1001 / 1000
+}
