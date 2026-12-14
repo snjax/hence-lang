@@ -453,12 +453,17 @@ def audit(tmp):
     proc = subprocess.run(["lake", "env", "lean", src], text=True, capture_output=True)
     print(proc.stdout, proc.stderr, sep="")
     proc.check_returncode()
-    for name in ROOTS:
+    check_axioms(proc.stdout, ROOTS)
+
+
+def check_axioms(output, names):
+    for name in names:
         pattern = rf"^'FormalEVM\.{re.escape(name)}' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$"
-        match = re.search(pattern, proc.stdout, flags=re.MULTILINE)
-        if not match:
-            raise SystemExit(f"Missing axiom report for {name}")
-        extra = set((match.group(1) or "").split(", ")) - ALLOWED - {""}
+        rows = re.findall(pattern, output, flags=re.MULTILINE)
+        if len(rows) != 1:
+            raise SystemExit(f"Expected one axiom report for {name}, found {len(rows)}")
+        used = {a.strip() for a in rows[0].split(",")} if rows[0] else set()
+        extra = used - ALLOWED
         if extra:
             raise SystemExit(f"Unexpected axioms for {name}: {sorted(extra)}")
 
@@ -648,6 +653,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")
+    run(sys.executable, "-B", "scripts/test_audit_output.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")
