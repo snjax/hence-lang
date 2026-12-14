@@ -77,4 +77,47 @@ theorem resolve (o : Operation) (h : Represents (project p.journal p.env.owner) 
       exact o.model h
     · simp [publish,writeTransient]
 
+/-- Neither the global counters nor the caller's LP slot may overlap
+    another owner's units or an extension field of an upgraded pool. -/
+def writes (o : Operation) (sender k : Nat) : Prop :=
+  match o with
+  | .trade .. => k = 0
+  | _ => k = 0 ∨ k = 1 ∨ k = slotOf sender
+
+theorem outside (o : Operation) (s : DSL.State) (p : Process) {k : Nat}
+    (other : ¬o.writes p.env.sender.val k) :
+    (o.stored s p).current k = p.journal.ledger.state.current p.env.owner k := by
+  cases o <;> simp only [writes,not_or] at other
+  · simp only [stored,seeded,V1.Commit.appendLog,context,
+      EVM.Storage.State.store_other _ _ other.2.2,EVM.Storage.State.store_other _ _ other.2.1,
+      EVM.Storage.State.store_other _ _ other.1]; rfl
+  · simp only [stored,provided,V1.Commit.appendLog,context,
+      EVM.Storage.State.store_other _ _ other.2.2,EVM.Storage.State.touch,
+      EVM.Storage.State.store_other _ _ other.2.1,EVM.Storage.State.store_other _ _ other.1]; rfl
+  · simp only [stored,removed,V1.Commit.appendLog,context,
+      EVM.Storage.State.store_other _ _ other.2.2,EVM.Storage.State.store_other _ _ other.2.1,
+      EVM.Storage.State.store_other _ _ other.1]; rfl
+  · simp only [stored,V1.Commit.traded,EVM.Storage.State.store_other _ _ other]; rfl
+
+variable {out : Outcome}
+
+theorem Receipt.unchanged (h : o.Receipt s p out) (addr : Address) (k : Nat)
+    (other : addr ≠ p.env.owner ∨ ¬o.writes p.env.sender.val k) :
+    out.pending.ledger.state.current addr k = p.journal.ledger.state.current addr k := by
+  rw [h.exactPatch]
+  change (if addr = p.env.owner then (o.stored s p).current else
+    p.journal.ledger.state.current addr) k = _
+  split
+  next same =>
+    subst addr
+    exact o.outside s p (other.resolve_left (fun ne => ne rfl))
+  rfl
+
+theorem Receipt.preserved (h : o.Receipt s p out) {addr : Address} (other : addr ≠ p.env.owner) :
+    out.pending.ledger.state.current addr = p.journal.ledger.state.current addr ∧
+    out.pending.ledger.state.transient addr = p.journal.ledger.state.transient addr ∧
+    out.pending.warmSlot addr = p.journal.warmSlot addr := by
+  rw [h.exactPatch]
+  simp [publish,patch,writeTransient,other]
+
 end FormalEVM.Liquidity.Commit.Operation
