@@ -15,9 +15,9 @@ variable {o : Origin} {p : Process} {tr : Trace} {m : Bytes} {d : Snapshot}
 
 /-- If the quotation misses a user's limit the continuation is unreachable.
     Gas exhaustion is accounted for even in that branch. -/
-theorem Checks.limit {f g : EVM.Frame} {fee : Nat} {ok : Prop} [Decidable ok]
+theorem Checks.limit {f g : EVM.Frame} {fee fail : Nat} {ok : Prop} [Decidable ok]
     {model : Model} (h : Live o p o.source) (snap : snapshot p = d) (cpu : p.cpu = f)
-    (path : Reaches d f g (decide ok) fee)
+    (path : Reaches d f g (decide ok) fee fail)
     (next : ok → Checks o (World.Execution.next p fee g p.journal) tr model) :
     Checks o p tr (fun rs => if ok then model rs else stop o.source rs tr) := by
   by_cases valid : ok
