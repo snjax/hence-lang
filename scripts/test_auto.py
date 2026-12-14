@@ -5,6 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import auto
+from auto_ast import initial
 from auto_proof import generate
 from inventory_boot import creation
 from verify_auto import ROOT, WORK, checked_image, literal, parse
@@ -25,7 +26,7 @@ def trial(folder, name, raw, *, fault=None, reject=False, smt=None):
         fault(image)
         # Mutate runtime *inside* the deployment as well. A stale creation
         # suffix or manifest must not cause the intended rejection.
-        boot = dict(slots=list(image.slots), initial=[])
+        boot = dict(slots=list(image.slots), initial=initial(data["ast"]["contract"]))
         init = creation(boot, image.slots, image.runtime, reject=image.reject)
     proof = folder / "AutoProof.lean"
     proof.write_text("\n".join(generate(raw, data, image, init)) + "\n")
