@@ -1,0 +1,8 @@
+contract Price {
+  error Scale(Nat)
+
+  external quote(x: Nat, k: Nat, d: Nat) {
+    require d <= 2^128 else Scale(d)
+    return x * k / d
+  }
+}

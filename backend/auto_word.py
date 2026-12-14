@@ -17,6 +17,8 @@ def constants(t):
         return t
     op, x, y = t
     x, y = constants(x), constants(y)
+    if op == "div" and y == ("lit", 1):
+        return x
     if x[0] == y[0] == "lit":
         a, b = x[1], y[1]
         if op == "sub" and b <= a:
@@ -54,8 +56,8 @@ def upper(t, bounds):
             return min(cap, product // y[1])
         return min(cap, limit // y[1] if limit <= MAX else limit)
     a = upper(x, bounds)
-    if op == "mod" and y[0] == "lit" and y[1]:
-        return min(a, y[1] - 1, cap)
+    if op == "mod" and (n := upper(y, bounds)):
+        return min(a, n - 1, cap)
     if op == "sub":
         return min(cap, max(0, a - y[1]) if a <= MAX and y[0] == "lit" else a)
     if op == "div":
@@ -154,7 +156,7 @@ def limbs(t, bounds):
         return
     _, body, d = t
     _, x, y = body
-    if d[0] != "lit" or not 2 <= d[1] <= 2**128:
+    if not 2 <= upper(d, bounds) <= 2**128:
         return
     if upper(body, bounds) <= MAX or max(upper(x, bounds), upper(y, bounds)) > MAX:
         return

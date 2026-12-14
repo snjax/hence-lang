@@ -161,13 +161,13 @@ class Hints:
                     if q not in self.div_args:
                         continue
                     x, d = self.div_args[q]
-                    if not d.isdigit() or d == "0":
+                    if d == "0":
                         continue
                     yield f"have major{pc} := Nat.mul_le_mul_right {y} (Nat.div_mul_le_self {x} {d})"
                     yield f"rw [Nat.mul_right_comm {q} {d} {y}] at major{pc}"
-                    yield f"have mid{pc} := (Nat.le_div_iff_mul_le (show 0 < {d} by decide)).2 major{pc}"
+                    yield f"try have mid{pc} := (Nat.le_div_iff_mul_le (show 0 < {d} by omega)).2 major{pc}"
                     yield f"have midComm{pc} := Nat.mul_comm {q} {y}"
-                    yield f"have originalComm{pc} := Nat.mul_comm {x} {y}"
+                    yield f"have originalComm{pc} := congrArg (fun n => n/{d}) (Nat.mul_comm {x} {y})"
                     return
         if left.startswith("(modulus-1-") or right.startswith("(modulus-1-"):
             yield from self.scaled(pc, left, right)
