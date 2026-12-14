@@ -89,22 +89,28 @@ def Agrees (encode : σ → List Nat) (d : Endpoint σ) (a : σ)
     else ∃ b, out = .done {state := b} ∧ t.logs = s.logs ∧
       t.current = overlay (encode b) s.current
 
-def Implements (encode : σ → List Nat) (d : Endpoint σ) (tr : FrameProof.Flow) :=
-  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), Fits encode a s →
+/-- A local action specifies its incoming storage representation and its
+postcondition. Dispatch, all-gas receipts and the transient guard are shared. -/
+abbrev PostFor (σ : Type) := Endpoint σ → σ → Context → Input → Storage.State → LocalPost
+
+def ImplementsPost (pre : σ → Storage.State → Prop) (post : PostFor σ)
+    (d : Endpoint σ) (tr : FrameProof.Flow) :=
+  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), pre a s →
     tr.eval (WP.words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val s
-      (Agrees encode d a (Surface.message j f) (World.Pure.input f) s) [] s
+      (post d a (Surface.message j f) (World.Pure.input f) s) [] s
 
-def Linked (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (d : Endpoint σ) :=
+def LinkedPost (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) (post : PostFor σ)
+    (d : Endpoint σ) :=
   ∀ (j : State) (f : World.Frame) a, j.ledger.code f.codeAt = c →
     World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
-    Fits encode a (project j f.owner) →
+    pre a (project j f.owner) →
     (Gate.locked j f.owner → World.Execution.run j f = some (Gate.refusal j f.gas)) ∧
     (¬Gate.locked j f.owner →
       if Region.allowed d.header.size (World.Pure.input f) then
         if f.readOnly then World.Execution.run j f = some ⟨j,.exception,0,[]⟩
-        else Receipt j f (Agrees encode d a (Surface.message j f) (World.Pure.input f) (project j f.owner))
+        else Receipt j f (post d a (Surface.message j f) (World.Pure.input f) (project j f.owner))
       else World.Execution.run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
@@ -114,10 +120,11 @@ def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr
     decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
     guards c atPC && tr.check c labels (atPC+4)
 
-theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
+theorem linkPost {pre : σ → Storage.State → Prop} {post : PostFor σ}
+    {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     (mem : d.header ∈ hs) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : check c p labels tag d.header.size tr = true)
-    (model : Implements encode d tr) : Linked c p encode d := by
+    (model : ImplementsPost pre post d tr) : LinkedPost c p pre post d := by
   simp only [check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
   obtain ⟨m,member,⟨⟨eq,gate⟩,lock⟩,valid⟩ := code
   intro j f a img native hit rep
@@ -136,5 +143,17 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     · exact route.acquire acq native ro (Flow.sound img scan free ro valid (model j f a _ rep))
     · exact route.violation acq native ro
   next bad => exact ok.malformed img native free mem hit bad
+
+def Implements (encode : σ → List Nat) (d : Endpoint σ) (tr : FrameProof.Flow) :=
+  ImplementsPost (Fits encode) (Agrees encode) d tr
+
+def Linked (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (d : Endpoint σ) :=
+  LinkedPost c p (Fits encode) (Agrees encode) d
+
+theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
+    (mem : d.header ∈ hs) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
+    (code : check c p labels tag d.header.size tr = true)
+    (model : Implements encode d tr) : Linked c p encode d :=
+  linkPost ok mem scan sig code model
 
 end FormalEVM.IR.Auto.FrameProof

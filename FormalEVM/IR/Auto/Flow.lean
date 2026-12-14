@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Write
+import FormalEVM.IR.Auto.Emit
 namespace FormalEVM.IR.Auto.FrameProof
 open EVM World.Execution WP
 
@@ -12,6 +12,7 @@ inductive Flow where
   | store (tail : Flow)
   | xor (tail : Flow)
   | clock (tail : Flow)
+  | emit (ops : Emit)
   | done | revert
   deriving Repr
 
@@ -23,6 +24,7 @@ def Flow.check (c : Bytes) (labels : List Nat) : Flow → Nat → Bool
   | .store tail, pc => Region.sees c pc [.op 85] && tail.check c labels (pc+1)
   | .xor tail, pc => Region.sees c pc [.op 24] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
+  | .emit ops, pc => ops.check c labels pc
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
 
@@ -44,6 +46,7 @@ def Flow.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if xs.length < 1024 then tail.eval data i e time s Q ((x ^^^ y)::xs) t else False
   | .clock tail, xs, t =>
     if xs.length < 1024 then tail.eval data i e time s Q (time::xs) t else False
+  | .emit ops, xs, t => ops.eval data i e time Q xs t
   | .done, xs, t => if xs.length ≤ 1022 then Q false t else False
   | .revert, xs, _ => if xs.length ≤ 1022 then Q true s else False
   | _, _, _ => False
@@ -115,6 +118,7 @@ theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labe
     rw [eval] at proof
     split at proof <;> try contradiction
     exact At.clock ok.1 (by assumption) (ih (ok := ok.2) proof)
+  | emit ops => exact Emit.sound (ops := ops) free rw ok proof
   | done =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
