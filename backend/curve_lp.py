@@ -165,6 +165,53 @@ def artifacts():
         "FormalEVM.CurveLP.Paths", fragments, code=rt,
         imports=["FormalEVM.CurveLP.Code", "FormalEVM.Proof.Blocks"])
 
+    def block(name, specs):
+        return f"FormalEVM/CurveLP/{name}.lean", render(
+            "FormalEVM.CurveLP.Paths", [(*s, ()) if len(s) == 4 else s for s in specs], code=rt,
+            imports=["FormalEVM.CurveLP.Code", "FormalEVM.Proof.Blocks"])
+
+    yield block("IssueBlocks", [
+        ("mintEntry", 205, 209, ""), ("mintGuard", 653, 667, ""),
+        ("mintLoad", 667, 668, "a"), ("mintAuth", 669, 674, "v a"),
+        ("getSupply", 674, 679, "a"), ("mintLimit", 680, 689, "v n a"),
+        ("putSupply", 689, 691, "u v n a"), ("getOwner", 692, 698, "v n a"),
+        ("putOwner", 699, 702, "v k n a"), ("mintLog", 703, 709, "n a"),
+        ("burnEntry", 227, 231, ""), ("burnGuard", 709, 723, ""),
+        ("burnLoad", 723, 724, "a"), ("burnAuth", 725, 730, "v a"),
+        ("getHolder", 730, 738, "a"), ("burnLimit", 739, 745, "v k n a"),
+        ("putHolder", 745, 749, "v k n a"), ("readSupply", 750, 752, "n a"),
+        ("cutSupply", 753, 758, "v n a"), ("burnLog", 759, 766, "n a"),
+        ("setEntry", 183, 187, ""), ("setGuard", 766, 777, ""),
+        ("setLoad", 777, 778, "a"), ("setAuth", 779, 784, "v a"),
+        ("setOwner", 784, 785, "a")
+    ])
+    yield block("ReadBlocks", [
+        ("minterKey", 83, 84, ""), ("minterWord", 85, 88, "v"),
+        ("precisionKey", 100, 105, ""), ("precisionWord", 106, 112, "v"),
+        ("nameEntry", 124, 128, ""), ("nameLoad", 787, 797, ""),
+        ("nameLength", 798, 814, "v", ["a"]), ("nameHead", 814, 819, "n", ["a", "b"]),
+        ("nameSize", 820, 831, "v n", ["a", "b"]), ("nameTail", 831, 836, "", ["a", "b", "x"]),
+        ("namePair", 837, 843, "y", ["a", "b", "x"]),
+        ("symbolEntry", 140, 144, ""), ("symbolLoad", 844, 854, ""),
+        ("symbolLength", 855, 871, "v", ["a"]), ("symbolHead", 871, 876, "n", ["a", "b"]),
+        ("symbolDone", 877, 881, "v n", ["a", "b"]),
+        ("shortText", 881, 885, "", ["a", "b", "x"]), ("emptyText", 886, 890, "n", ["a", "b"])
+    ])
+    yield block("RenameBlocks", [
+        ("renameEntry", 161, 165, ""),
+        ("firstOffset", 891, 902, ""), ("firstSize", 902, 914, "d"),
+        ("firstEnd", 914, 927, "n o"), ("secondOffset", 927, 937, "u x"),
+        ("secondSize", 937, 949, "d u x"), ("secondEnd", 949, 962, "n o u x"),
+        ("ownerInput", 962, 979, "v y u x"),
+        ("headerLoad", 996, 1010, "v y u x", ["a"]),
+        ("headerWrite", 1011, 1020, "d l v y u x", ["a"]),
+        ("symbolWrite", 1021, 1039, "v y u x", ["a"]),
+        ("checkWide", 1040, 1048, "u x", ["a"]),
+        ("singleWrite", 1048, 1066, "u x", ["a"]),
+        ("firstWrite", 1068, 1076, "u x", ["a"]),
+        ("lastWrite", 1077, 1098, "u x", ["a"])
+    ])
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
