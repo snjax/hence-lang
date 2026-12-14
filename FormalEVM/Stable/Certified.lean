@@ -26,7 +26,7 @@ structure Implements (runtime : EVM.Bytes) : Prop where
   unique : ∀ (i : EVM.Input) (m n : Method), Decodes m i → Decodes n i → m = n
   responds : ∀ (k : Scopes) (z : System) (j : State) (f : Frame) (m : Method),
     AtPool f → j.ledger.code 257 = runtime →
-    (∀ a, listed a → j.ledger.code (addr a) = Token.code) →
+    (∀ a, listed a → Token.External.Profile (j.ledger.code (addr a))) →
     StorageRep (project j 257) z.pool →
     (∀ a, listed a → Token.Represents (k a) (project j (addr a)) (z.tokens a)) →
     Custody z.pool z.tokens → Tracked k f.sender.val →

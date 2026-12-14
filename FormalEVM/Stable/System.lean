@@ -23,7 +23,7 @@ abbrev Scopes := Nat → Token.Scope
 
 structure Linked (k : Scopes) (j : State) (z : System) : Prop where
   installed : j.ledger.code 257 = code
-  token : ∀ a, listed a → j.ledger.code (addr a) = Token.code
+  token : ∀ a, listed a → Token.External.Profile (j.ledger.code (addr a))
   pool : StorageRep (project j 257) z.pool
   funds : ∀ a, listed a → Token.Represents (k a) (project j (addr a)) (z.tokens a)
   valid : Custody z.pool z.tokens
@@ -105,7 +105,7 @@ theorem Linked.atSeed (h : Linked k j z) (f : Frame) :
 structure Settled (k : Scopes) (p : Process) (s : DSL.State) (tokens : Books) : Prop where
   atPool : AtPool p.env
   installed : image p = code
-  token : ∀ a, listed a → p.journal.ledger.code (addr a) = Token.code
+  token : ∀ a, listed a → Token.External.Profile (p.journal.ledger.code (addr a))
   pool : StorageRep (project p.journal p.env.owner) s
   funds : ∀ a, listed a → Token.Represents (k a) (project p.journal (addr a)) (tokens a)
   held : p.journal.ledger.state.transient p.env.owner 0 = 1

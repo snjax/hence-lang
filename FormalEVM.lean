@@ -1,6 +1,7 @@
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
 import FormalEVM.Flash.Guard
+import FormalEVM.Flash.Hook
 import FormalEVM.Flash.Collect
 import FormalEVM.Flash.Repay
 import FormalEVM.Flash.LoanPaths

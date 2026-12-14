@@ -106,6 +106,27 @@ namespace Creation
 
 /-- Specialize the history theorem to a clean deployment of the pool and
     its three token contracts. The caller supplies no prior token state. -/
+theorem lifetimeWith (A B C : Token.External.Issue)
+    (pool one two three : Request) (k : Scopes)
+    (nzA : one.creator.val ≠ 0) (nzB : two.creator.val ≠ 0) (nzC : three.creator.val ≠ 0)
+    (sepA : Token.Apart (k 30) (.balance one.creator.val))
+    (sepB : Token.Apart (k 40) (.balance two.creator.val))
+    (sepC : Token.Apart (k 50) (.balance three.creator.val))
+    (funds : deployGas pool.access ≤ pool.gas)
+    (fundsA : A.cost one.creator.val 30 one.access ≤ one.gas) (fundsB : B.cost two.creator.val 40 two.access ≤ two.gas)
+    (fundsC : C.cost three.creator.val 50 three.access ≤ three.gas)
+    (calls : List Invocation) (ok : ∀ i ∈ calls, Supported k i.frame) :
+    ∃ j receipts final last,
+      activate (pool.deploy init 257) (one.deploy A.init 30)
+        (two.deploy B.init 40) (three.deploy C.init 50) = some j ∧
+      series calls j = some (receipts,final) ∧
+      Explains (Linked k) (Step k) calls j (model one two three) receipts final last ∧
+      Linked k final last := by
+  obtain ⟨j,installed,h,_⟩ :=
+    bootstrapWith A B C pool one two three k nzA nzB nzC sepA sepB sepC funds fundsA fundsB fundsC
+  obtain ⟨receipts,final,last,ran,steps,linked⟩ := history h ok
+  exact ⟨j,receipts,final,last,installed,ran,steps,linked⟩
+
 theorem lifetime (pool one two three : Request) (k : Scopes)
     (nzA : one.creator.val ≠ 0) (nzB : two.creator.val ≠ 0) (nzC : three.creator.val ≠ 0)
     (sepA : Token.Apart (k 30) (.balance one.creator.val))
@@ -120,11 +141,9 @@ theorem lifetime (pool one two three : Request) (k : Scopes)
         (two.deploy Token.init 40) (three.deploy Token.init 50) = some j ∧
       series calls j = some (receipts,final) ∧
       Explains (Linked k) (Step k) calls j (model one two three) receipts final last ∧
-      Linked k final last := by
-  obtain ⟨j,installed,h,_⟩ :=
-    bootstrap pool one two three k nzA nzB nzC sepA sepB sepC funds fundsA fundsB fundsC
-  obtain ⟨receipts,final,last,ran,steps,linked⟩ := history h ok
-  exact ⟨j,receipts,final,last,installed,ran,steps,linked⟩
+      Linked k final last :=
+  lifetimeWith Token.External.fixed Token.External.fixed Token.External.fixed
+    pool one two three k nzA nzB nzC sepA sepB sepC funds fundsA fundsB fundsC calls ok
 
 end Creation
 
