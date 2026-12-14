@@ -68,6 +68,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Cell.Package.funded", "Proof.Cell.Package.smooth", "Proof.Cell.Package.smoothExtremal",
     "DSL.Examples.Smoother.history", "DSL.Examples.Smoother.sharpness", "DSL.Examples.Smoother.monotone",
     "DSL.Examples.Smoother.between", "DSL.Examples.Smoother.stationary", "DSL.Examples.Smoother.precise",
+    "Proof.LibraryABI.Certified.method", "Proof.LibraryABI.Certified.closed",
+    "Proof.LibraryABI.Certified.installed", "Proof.LibraryABI.Runs.segment",
     "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
     "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
     "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",

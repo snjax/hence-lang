@@ -99,6 +99,8 @@ import FormalEVM.Proof.Relocate
 import FormalEVM.Flash.Funding
 import FormalEVM.Token.Fixed
 import FormalEVM.Proof.Library
+import FormalEVM.Proof.LibraryABI
+import FormalEVM.Proof.LibraryPaths
 import FormalEVM.DSL.Json
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
