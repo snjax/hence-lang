@@ -775,6 +775,8 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_affine_ranges.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_curves.py", "--linked", "--history")
                 run(sys.executable, "-B", "scripts/test_auto_local.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_quotes.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_arguments.py")
                 run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_library_forward.py", "--linear")

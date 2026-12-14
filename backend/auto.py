@@ -285,7 +285,13 @@ def conditions(m, invariants, skip=None):
     for cost in costs:
         require(cost)
     if m["output"] != "unit":
-        defined(expr(m["result"]))
+        result = expr(m["result"])
+        defined(result)
+        # A Nat addition is total. Only conversion of the returned value
+        # to a single ABI word can reject an otherwise valid direct sum.
+        if m["output"] == "uint" and result[0] == "add" and all(
+                t[0] == "arg" and m["inputs"][t[1]] == "uint" for t in result[1:]):
+            require(("le", result[1], ("sub", ("lit", 2**256 - 1), result[2])))
     return normal, list(sensitive), writes
 
 
@@ -305,6 +311,10 @@ def expressions(slots, derived, entry=()):
             emit(f"DUP{stack.index(x)+1}")
         elif k in ("lit", "addr", "boolean"):
             emit(int(x[1]))
+        elif k == "sub" and x[1] == ("lit", 2**256 - 1):
+            compute(x[2])
+            emit("NOT")
+            stack.pop(0)
         elif k == "sender":
             emit("CALLER")
         elif k == "arg":

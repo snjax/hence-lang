@@ -358,7 +358,7 @@ def starts_pair(code, pc, *, modulo=False):
                 if depth < 2:
                     return False
                 depth -= 1
-            elif op not in (0x35, 0x54, 0x15) or depth == 0:
+            elif op not in (0x35, 0x54, 0x15, 0x19) or depth == 0:
                 return False
         second |= op in (0x06, 0x10, 0x11, 0x14, 0x15)
     return False
@@ -489,6 +489,8 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 sym = {0x10:"<", 0x11:">", 0x14:"="}[op]
                 t = f"flag ({x} {sym} {y})"
             stack.insert(0, f"({t})")
+        elif op == 0x19:
+            stack[0] = f"(modulus-1-{stack[0]})"
         elif op == 0x15:
             stack[0] = f"(flag ({stack[0]} = 0))"
         elif op == 0x17:
