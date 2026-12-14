@@ -93,3 +93,41 @@ keys used by the history. Direct calls target one of the three accounts.
 Token calls by the pool occur as children of a pool call. Reverts and
 out-of-gas receipts are included. Replacing either asset with a different
 token implementation requires a new certificate.
+
+## Four deployment profiles
+
+Run the fast input, relocation and mutation tests for V1, Liquidity,
+Stable and Flash with `python3 scripts/check_linked.py`. To generate all
+four packages and replay their Lean proofs, add `--linked`. Each profile
+uses an independent deployment starting at nonce zero. The Anvil option
+requires the local benchmark toolchain and starts fresh chains.
+
+```sh
+python3 scripts/check_linked.py --linked --anvil
+python3 scripts/check_linked.py --linked --only V1
+python3 scripts/check_linked.py --check .work
+```
+
+The output directories are `.work/LinkedV1`, `.work/LinkedLiquidity`,
+`.work/LinkedStable` and `.work/LinkedFlash`. An existing package is
+checked in a fresh Lean project without overwriting it. `--check DIR`
+expects those four directories inside `DIR` and never generates missing
+packages. Each checker uses a copy of the submitted data and the proof
+templates from the local checkout. Use `--only` to narrow a full replay.
+
+The default release runs the fast linker tests. The extended archive
+also includes the four packages under `artifacts`, a SHA-256 digest for
+each package tree and checksums for all files. Lake build caches and
+local package manifests are excluded from these deployment packages.
+
+```sh
+python3 scripts/release.py --linked
+rev=$(git rev-parse HEAD)
+name="formal-evm-$(git rev-parse --short=12 HEAD)-linked"
+tar -xzf ".work/releases/$name.tar.gz" -C .work
+python3 scripts/verify_release.py --revision "$rev" --linked ".work/$name"
+```
+
+For independent verification, select the revision and run the last
+command from a trusted checkout. The verifier rebuilds the source and
+proofs from that revision and checks every archived file against them.

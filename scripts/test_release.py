@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import check
+import check_linked
 import liquidity_trace
 import release
 import verify_release as verifier
@@ -179,6 +180,104 @@ class Bundle(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected FlashAllowance proof"):
                 release.export_allowance(self.root, self.root / "artifacts", evidence)
             self.write(".work/FlashAllowance/" + name, files[name])
+
+    def test_linked_commands(self):
+        for name in release.PROFILES:
+            target = self.root / ("Linked" + name)
+            generate, smoke = check_linked.commands(name, target, False)
+            verify, _ = check_linked.commands(name, target, True)
+            self.assertIn(target, generate)
+            self.assertIn(target, smoke)
+            self.assertIn(target, verify)
+            self.assertNotIn("--check", generate)
+            self.assertTrue("--check" in verify or verify[0] == "scripts/verify_link.py")
+            with patch.object(check_linked, "run", side_effect=ValueError("replay failed")) as run:
+                with self.assertRaisesRegex(ValueError, "replay failed"):
+                    check_linked.check_profile(name, self.root, False, True)
+                run.assert_called_once_with(*generate)
+
+    def test_linked_profile(self):
+        self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))
+        self.rehash()
+        with self.assertRaisesRegex(ValueError, "--linked"):
+            self.check()
+        verifier.check_source(self.root, self.revision, verifier.snapshot(self.root), self.original, linked=True)
+
+    def test_read_only_snapshot(self):
+        delivered = self.root / "artifacts/LinkedV1"
+        files = {"Proof.lean": b"x", "image.hex": b"ab", "manifest.json": b"{}"}
+        release.write_linked(delivered, files)
+
+        def change(*argv):
+            self.assertEqual(argv[0], "scripts/verify_link.py")
+            snapshot = argv[-1]
+            self.assertEqual(snapshot.parent, release.WORK)
+            self.assertEqual(release.linked_package(snapshot), files)
+            self.assertNotIn(str(self.root / "artifacts"), str(snapshot))
+            (delivered / "Proof.lean").write_text("y")
+
+        with (patch.object(check_linked, "run", side_effect=change),
+              patch.object(release, "WORK", self.root / ".work")):
+            with self.assertRaisesRegex(ValueError, "changed during verification"):
+                check_linked.check_profile("V1", delivered.parent, True, False)
+            self.assertEqual(list(release.WORK.iterdir()), [])
+
+    def test_linked_export(self):
+        evidence = []
+        for profile in release.PROFILES:
+            label = "Linked" + profile
+            root = ".work/" + label + "/"
+            self.write(root + "manifest.json", "{}")
+            self.write(root + "runtime.hex", "0x00")
+            self.write(root + "src/Example.lean", "def v := 4")
+            self.write(root + ".lake/build/a.olean", "cache")
+            self.write(root + "lake-manifest.json", "generated")
+            files = release.linked_package(self.root / root)
+            self.assertEqual(set(files), {"manifest.json", "runtime.hex", "src/Example.lean"})
+            evidence.append(release.linked_evidence(label, files))
+
+        def extract(lines):
+            target = tempfile.TemporaryDirectory()
+            self.addCleanup(target.cleanup)
+            self.out = Path(target.name)
+            return release.export_linked(self.root, self.out, lines)
+
+        bundles = extract(evidence)
+        self.assertEqual(set(bundles), set(release.PROFILES))
+        for profile, item in bundles.items():
+            folder = self.out / item["directory"]
+            self.assertEqual(item["files"], 3)
+            self.assertEqual((folder / "src/Example.lean").read_text(), "def v := 4")
+            self.assertFalse((folder / ".lake").exists())
+            self.assertFalse((folder / "lake-manifest.json").exists())
+            self.assertIn(release.linked_evidence("Linked" + profile, release.linked_package(folder)), evidence)
+        with self.assertRaisesRegex(ValueError, "Missing replay"):
+            extract(evidence[:-1])
+        source = self.root / ".work/LinkedV1"
+        for name in ("src/Example.lean", "runtime.hex", "manifest.json"):
+            p = source / name
+            data = p.read_bytes()
+            p.write_bytes(data + b" ")
+            with self.assertRaisesRegex(ValueError, "changed LinkedV1"):
+                extract(evidence)
+            p.write_bytes(data)
+        (source / "runtime.hex").unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            extract(evidence)
+        (source / "runtime.hex").symlink_to("manifest.json")
+        with self.assertRaisesRegex(ValueError, "Invalid linked package"):
+            extract(evidence)
+
+    def test_linked_evidence(self):
+        self.assertEqual(release.verify_linkers(self.root, False), [])
+        with self.assertRaisesRegex(SystemExit, "no deployment linker"):
+            release.verify_linkers(self.root, True)
+        self.write("scripts/check_linked.py", "")
+        with self.assertRaisesRegex(SystemExit, "Incomplete deployment"):
+            release.verify_linkers(self.root, True)
+        self.write("scripts/check_linked.py", "raise SystemExit(2)")
+        with self.assertRaisesRegex(SystemExit, "linker checks failed"):
+            release.verify_linkers(self.root, False)
 
     def test_example_templates(self):
         self.write("examples/Price.fem", "")

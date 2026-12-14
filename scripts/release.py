@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
+PROFILES = ("V1", "Liquidity", "Stable", "Flash")
 
 
 def sha(data):
@@ -108,7 +109,58 @@ def example_sources(source):
     return paths
 
 
-def export(source, target, revision, evidence):
+def linked_package(folder):
+    """Snapshot candidate files, excluding only Lake's local build metadata."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"Invalid linked directory {folder}")
+    files = {}
+
+    def visit(path):
+        for p in sorted(path.iterdir()):
+            if path == folder and p.name in (".lake", "lake-manifest.json"):
+                continue
+            if p.is_symlink() or p.name in (".work", ".lake", "__pycache__"):
+                raise ValueError(f"Invalid linked package entry {p}")
+            if p.is_dir():
+                visit(p)
+            elif p.is_file():
+                files[p.relative_to(folder).as_posix()] = p.read_bytes()
+            else:
+                raise ValueError(f"Unexpected linked package entry {p}")
+
+    visit(folder)
+    if not all(any(k.endswith(ext) for k in files) for ext in (".lean", ".hex", ".json")):
+        raise ValueError(f"Incomplete linked package {folder}")
+    return files
+
+
+def linked_evidence(label, files):
+    table = {name: sha(data) for name, data in files.items()}
+    digest = sha(json.dumps(table, sort_keys=True).encode())
+    return f"Replayed {label}. Tree SHA256 {digest}"
+
+
+def write_linked(folder, files):
+    for name, data in files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def export_linked(source, target, evidence):
+    bundles = {}
+    for profile in PROFILES:
+        label = "Linked" + profile
+        files = linked_package(source / ".work" / label)
+        line = linked_evidence(label, files)
+        if line not in evidence:
+            raise ValueError(f"Missing replay or changed {label} package")
+        write_linked(target / label, files)
+        bundles[profile] = {"directory": label, "files": len(files), "tree_sha256": line.split()[-1]}
+    return bundles
+
+
+def export(source, target, revision, evidence, *, linked=False):
     """Output only the images consumed by the proof run. No working-tree inputs."""
     target.mkdir()
     abi = json.loads(capture(source, "lake", "env", "lean", "--run", "scripts/ABI.lean"))
@@ -174,6 +226,8 @@ def export(source, target, revision, evidence):
             info["coverage"] = "Flash.Grant.bootstrap at 20, approved 31 on token 30 for lender 256. Fixed constructor budget."
         images[name] = info
     additions = {}
+    if linked:
+        additions["linked"] = export_linked(source, target, evidence)
     if (source / "scripts/allowance.py").is_file():
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():
@@ -189,7 +243,27 @@ def export(source, target, revision, evidence):
     })
 
 
-def verify_source(source):
+def verify_linkers(source, linked):
+    if not (source / "scripts/check_linked.py").is_file():
+        if linked:
+            raise SystemExit("Selected revision has no deployment linker suite")
+        return []
+    evidence = []
+    args = [sys.executable, "-u", "scripts/check_linked.py"] + (["--linked"] if linked else [])
+    with subprocess.Popen(args, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+        for line in run.stdout:
+            print(line, end="", flush=True)
+            if re.fullmatch(r"Replayed Linked\w+\. Tree SHA256 [0-9a-f]{64}", line.strip()):
+                evidence.append(line.strip())
+        if run.wait():
+            raise SystemExit("Deployment linker checks failed")
+    expected = ["Linked" + profile + "." for profile in PROFILES] if linked else []
+    if sorted(line.split()[1] for line in evidence) != sorted(expected):
+        raise SystemExit("Incomplete deployment linker replay")
+    return evidence
+
+
+def verify_source(source, *, linked=False):
     evidence = []
     with subprocess.Popen([sys.executable, "-u", "scripts/check.py", "--bundle"], cwd=source,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
@@ -201,6 +275,7 @@ def verify_source(source):
             raise SystemExit("Source checks failed")
     if not evidence or not re.fullmatch(r"Replayed \d+ local modules", evidence[-1]):
         raise SystemExit("Missing Lean replay")
+    evidence.extend(verify_linkers(source, linked))
     return sorted(set(evidence))
 
 
@@ -212,13 +287,14 @@ def inventory(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit to compile, ignoring local edits")
+    parser.add_argument("--linked", action="store_true", help="also replay and package all four CREATE examples")
     args = parser.parse_args()
     # Only the extracted revision and its pinned toolchain supply modules.
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
         os.environ.pop(key, None)
     revision = capture(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.revision+"^{commit}")
     epoch = capture(ROOT, "git", "show", "-s", "--format=%ct", revision)
-    name = "formal-evm-" + revision[:12]
+    name = "formal-evm-" + revision[:12] + ("-linked" if args.linked else "")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
@@ -228,8 +304,8 @@ def main():
         subprocess.run(["git", "archive", "-o", tmp / "src.tar", revision], cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", tmp / "src.tar", "-C", source], check=True)
         original = inventory(source)
-        evidence = verify_source(source)
-        export(source, source / "artifacts", revision, evidence)
+        evidence = verify_source(source, linked=args.linked)
+        export(source, source / "artifacts", revision, evidence, linked=args.linked)
         files = inventory(source)
         if {k: v for k, v in files.items() if not k.startswith("artifacts/")} != original:
             raise SystemExit("Source files changed during verification")
