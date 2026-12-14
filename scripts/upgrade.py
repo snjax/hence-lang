@@ -38,6 +38,10 @@ ROOTS = [
     "Upgrade.Third.ReportRep.agree", "Upgrade.Third.Ready.migrated", "Upgrade.Third.Ready.progress",
     "Upgrade.Third.After.held", "Upgrade.Third.After.rights", "Upgrade.Third.After.reports",
     "Upgrade.Third.gasParity",
+    "Upgrade.Template.destinations", "Upgrade.Template.declared", "Upgrade.Template.locations",
+    "Upgrade.Template.migrated", "Upgrade.Template.installs", "Upgrade.Template.launched",
+    "Upgrade.Template.ready", "Upgrade.Template.continued", "Upgrade.Template.processed",
+    "Upgrade.Template.available", "Upgrade.Template.certified",
 ]
 
 
