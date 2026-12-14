@@ -11,6 +11,7 @@ declare_syntax_cat fArg
 declare_syntax_cat fEventArg
 declare_syntax_cat fCall
 declare_syntax_cat fEvidence
+declare_syntax_cat fApi
 
 scoped syntax "boundary" ident "<=" fExp "{" fExp "}" : fExp
 syntax ident : fExp
@@ -32,6 +33,11 @@ syntax:50 fExp:51 " != " fExp:51 : fExp
 
 syntax ident ":" ident : fArg
 scoped syntax ("indexed")? ident : fEventArg
+scoped syntax "event" ident "(" fEventArg,* ")" : fApi
+scoped syntax "error" ident "(" ident,* ")" : fApi
+syntax ident ident "(" ident,* ")" ":" ident : fApi
+syntax ident "(" ident,* ")" (":" ident)? : fApi
+scoped syntax "interface" ident (&"extends" ident)? "{" fApi* "}" : command
 scoped syntax "assuming" ident : fEvidence
 scoped syntax "certified" ident : fEvidence
 scoped syntax "call" ident "(" fExp,* ")" "using" ident (fEvidence)?
@@ -96,11 +102,11 @@ private structure Env where
   arity : Nat := 0
 
 private def typ (s : Env) (x : Ident) : MacroM Ty := do
-  if x.getId == `Nat then return .uint
-  if x.getId == `Bool then return .bool
+  if x.getId == `Nat || x.getId == `uint256 then return .uint
+  if x.getId == `Bool || x.getId == `bool then return .bool
   if x.getId == `uint8 then return .uint8
   if x.getId == `address || s.objectName == some x.getId then return .address
-  Macro.throwErrorAt x "expected Nat, Bool, address or a declared entity"
+  Macro.throwErrorAt x "expected Nat, uint8, Bool, address, a declared entity or endpoint"
 
 private def tyTerm : Ty → MacroM Term
   | .uint => `(Ty.uint)
@@ -113,6 +119,61 @@ private def tyTerm : Ty → MacroM Term
 private def string (n : Name) : Term := Syntax.mkStrLit n.toString
 private def number (i : Nat) : Term := Syntax.mkNumLit (toString i)
 private def names (ns : Array Name) : Array Term := ns.map string
+
+private def eventTerm (s : Env) (n : Ident) (args : Array (TSyntax `fEventArg)) :
+    MacroM Term := do
+  let mut types := #[]
+  let mut flags := #[]
+  for arg in args do
+    let (t,flag) ← match arg with
+      | `(fEventArg| indexed $t:ident) => do pure (t, ← `(true))
+      | `(fEventArg| $t:ident) => do pure (t, ← `(false))
+      | _ => Macro.throwUnsupported
+    types := types.push (← tyTerm (← typ s t))
+    flags := flags.push flag
+  `(Event.mk $(string n.getId) [$types,*] [$flags,*])
+
+private def errorTerm (s : Env) (n : Ident) (args : Array Ident) : MacroM Term := do
+  let types ← args.mapM fun a => do tyTerm (← typ s a)
+  `(ErrorDef.mk $(string n.getId) [$types,*])
+
+private def signature (n : Ident) (args : Array Ident) (out : Option Ident)
+    (mode : Term) : MacroM Term := do
+  let types ← args.mapM fun a => do tyTerm (← typ {} a)
+  let result ← match out with
+    | none => `(Ty.unit)
+    | some x => if x.getId == `string then `(Ty.string) else do tyTerm (← typ {} x)
+  `(Signature.mk $(string n.getId) [$types,*] $result $mode)
+
+private def declareInterface (id : Ident) (base : Option Ident) (items : Array (TSyntax `fApi)) :
+    MacroM Command := do
+  let mut functions := #[]
+  let mut events := #[]
+  let mut errors := #[]
+  for item in items do
+    match item with
+    | `(fApi| event $n:ident($args,*)) =>
+      events := events.push (← eventTerm {} n args.getElems)
+    | `(fApi| error $n:ident($args,*)) =>
+      errors := errors.push (← errorTerm {} n args.getElems)
+    | `(fApi| $kind:ident $n:ident($args,*): $t:ident) =>
+      let mode ← if kind.getId == `view then `(Mutability.view)
+        else if kind.getId == `pure then `(Mutability.pure)
+        else Macro.throwErrorAt kind "expected view or pure"
+      functions := functions.push (← signature n args.getElems (some t) mode)
+    | `(fApi| $n:ident($args,*) $[: $t:ident]?) =>
+      functions := functions.push (← signature n args.getElems t (← `(Mutability.nonpayable)))
+    | _ => Macro.throwUnsupported
+  let body ← match base with
+    | none => `(Interface.mk [$functions,*] [$events,*] [$errors,*])
+    | some parent => `(Interface.mk
+        (Interface.functions $parent ++ [$functions,*])
+        (Interface.events $parent ++ [$events,*])
+        (Interface.errors $parent ++ [$errors,*]))
+  let decl ← `(def $id:ident : Interface := $body)
+  let proof := mkIdentFrom id (id.getId ++ `checked)
+  let check ← `(theorem $proof:ident : Interface.valid $id = true := by decide +kernel)
+  return ⟨mkNullNode #[decl.raw, check.raw]⟩
 
 private def bind (s : Env) (x : Ident) (v : Value) : MacroM Env := do
   let n := x.getId
@@ -409,20 +470,10 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       invariants := invariants.push (← `(Invariant.holds $(← predicate s p)))
     | `(fItem| event $n:ident($args,*)) =>
       if api.isSome then Macro.throwErrorAt item "declare events on the imported interface"
-      let mut types := #[]
-      let mut flags := #[]
-      for arg in args.getElems do
-        let (t,flag) ← match arg with
-          | `(fEventArg| indexed $t:ident) => do pure (t, ← `(true))
-          | `(fEventArg| $t:ident) => do pure (t, ← `(false))
-          | _ => Macro.throwUnsupported
-        types := types.push (← tyTerm (← typ s t))
-        flags := flags.push flag
-      events := events.push (← `(Event.mk $(string n.getId) [$types,*] [$flags,*]))
+      events := events.push (← eventTerm s n args.getElems)
     | `(fItem| error $n:ident($args,*)) =>
       if api.isSome then Macro.throwErrorAt item "declare errors on the imported interface"
-      let types ← args.getElems.mapM fun a => do tyTerm (← typ s a)
-      errors := errors.push (← `(ErrorDef.mk $(string n.getId) [$types,*]))
+      errors := errors.push (← errorTerm s n args.getElems)
     | `(fItem| constructor() { $xs:fRule* }) =>
       if creation.isSome then Macro.throwErrorAt item "duplicate constructor"
       let (rules,_,_,lets) ← block s xs none
@@ -467,6 +518,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   return ⟨mkNullNode #[decl.raw, check.raw]⟩
 
 macro_rules
+  | `(interface $id:ident $[extends $base:ident]? { $items:fApi* }) => declareInterface id base items
   | `(contract $id:ident $[implements $api:ident]? { $items:fItem* }) => decls id api items
 
 end FormalEVM.DSL.Syntax
