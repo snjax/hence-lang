@@ -21,13 +21,13 @@ def exactGuard (c : Bytes) (labels : List Nat) (pc d ret : Nat) :=
 variable {q p : Process} {c : Bytes} {pc d ret : Nat} {xs : List Nat}
   {target : Address} {args : Bytes} {a : Outcome} {off : Nat}
 
-private theorem first {s : List Nat} (i : EVM.Input) (m : Bytes)
-    (ok : Region.sees c (pc+2) [.op 21,.lit 1 d,.op 87] = true)
+theorem guardStatus {s : List Nat} (i : EVM.Input) (m : Bytes)
+    (ok : Region.sees c (pc) [.op 21,.lit 1 d,.op 87] = true)
     (valid : d ∈ EVM.jumpdests c) (width : s.length ≤ 1022) (b : Bool) :
-    EVM.Path c i ⟨pc+2,(if b then 1 else 0)::s,m⟩ 16 ⟨if b then pc+6 else d,s,m⟩ := by
+    EVM.Path c i ⟨pc,(if b then 1 else 0)::s,m⟩ 16 ⟨if b then pc+4 else d,s,m⟩ := by
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   obtain ⟨zero,⟨push,toD⟩,jump⟩ := ok
-  refine EVM.Path.first (g:=3) (b:=⟨pc+3,EVM.flag ((if b then 1 else 0) = 0)::s,m⟩) ?_
+  refine EVM.Path.first (g:=3) (b:=⟨pc+1,EVM.flag ((if b then 1 else 0) = 0)::s,m⟩) ?_
     (by simp;omega) ?_
   · simp only [EVM.step,zero]
   refine EVM.Path.first (Proof.Steps.push1 push toD) (by simp;omega) ?_
@@ -35,22 +35,22 @@ private theorem first {s : List Nat} (i : EVM.Input) (m : Bytes)
     (x:=EVM.flag ((if b then 1 else 0) = 0)) jump valid
   cases b <;> exact EVM.Path.first cond (by simp;omega) (.refl _)
 
-private theorem second {s : List Nat} (start : q.cpu.pc = pc+6) (stack : q.cpu.stack = s)
-    (ok : Region.sees (image q) (pc+6) [.op 61,.lit 1 32,.op 24,.lit 1 d,.op 87] = true)
+theorem guardSize {s : List Nat} (start : q.cpu.pc = pc) (stack : q.cpu.stack = s)
+    (ok : Region.sees (image q) (pc) [.op 61,.lit 1 32,.op 24,.lit 1 d,.op 87] = true)
     (valid : d ∈ EVM.jumpdests (image q)) (width : s.length ≤ 1022) :
-    Gate.Linear q 21 (next q 21 ⟨if q.returnData.length = 32 then pc+13 else d,s,q.cpu.memory⟩ q.journal) := by
+    Gate.Linear q 21 (next q 21 ⟨if q.returnData.length = 32 then pc+7 else d,s,q.cpu.memory⟩ q.journal) := by
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   obtain ⟨size,⟨push,value⟩,xor,⟨pushD,toD⟩,jump⟩ := ok
   let n := q.returnData.length
-  let a := next q 2 ⟨pc+7,n::s,q.cpu.memory⟩ q.journal
+  let a := next q 2 ⟨pc+1,n::s,q.cpu.memory⟩ q.journal
   have read : Gate.Linear q 2 a := by
     have step := step_returndatasize (p:=q) (by rw [opcode,start];exact size)
     rw [start,stack] at step
     exact Gate.Linear.step step (by decide) (by simp;omega)
-  have tail : EVM.Path (image q) (Pure.input q.env) ⟨pc+7,n::s,q.cpu.memory⟩ 19
-      ⟨if n = 32 then pc+13 else d,s,q.cpu.memory⟩ := by
+  have tail : EVM.Path (image q) (Pure.input q.env) ⟨pc+1,n::s,q.cpu.memory⟩ 19
+      ⟨if n = 32 then pc+7 else d,s,q.cpu.memory⟩ := by
     refine EVM.Path.first (Proof.Steps.push1 push value) (by simp;omega) ?_
-    refine EVM.Path.first (g:=3) (b:=⟨pc+10,(32 ^^^ n)::s,q.cpu.memory⟩) ?_ (by simp;omega) ?_
+    refine EVM.Path.first (g:=3) (b:=⟨pc+4,(32 ^^^ n)::s,q.cpu.memory⟩) ?_ (by simp;omega) ?_
     · simp only [EVM.step,xor]
     refine EVM.Path.first (Proof.Steps.push1 pushD toD) (by simp;omega) ?_
     have eq : (32 ^^^ n = 0) ↔ n = 32 := by rw [Proof.xor_zero,eq_comm]
@@ -104,15 +104,15 @@ theorem exactAfter (ok : exactGuard (image q) (EVM.jumpdests (image q)) pc d ret
   have reject : Gate.Deny (image q) d := by
     simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at deny
     exact ⟨deny.1,deny.2.1,deny.2.2.1,deny.2.2.2⟩
-  have path := first (s:=ret::xs) (Pure.input q.env) q.cpu.memory h1 valid (by simp;omega) ex.success
-  rw [←start,←stack] at path
+  have path := guardStatus (pc:=pc+2) (s:=ret::xs) (Pure.input q.env) q.cpu.memory h1 valid (by simp;omega) ex.success
+  conv at path => arg 3; rw [←start,←stack]
   change EVM.Path _ _ q.cpu _ _ at path
   unfold strict
   split
   next yes =>
     rw [ite_eq_left yes] at path
     let b := next q 16 ⟨pc+6,ret::xs,q.cpu.memory⟩ q.journal
-    have route := second (q:=b) (s:=ret::xs) rfl rfl h2 valid (by simp;omega)
+    have route := guardSize (pc:=pc+6) (q:=b) (s:=ret::xs) rfl rfl h2 valid (by simp;omega)
     rw [show b.returnData = data ex from raw] at route
     split
     next full =>
