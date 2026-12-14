@@ -20,7 +20,7 @@ def selector(m):
 def validate(plan, abi, rpc):
     slots = plan["slots"]
     layout = plan["layout"]
-    assert slots and len(set(slots)) == len(slots)
+    assert slots and all(isinstance(k, str) for k in slots) and len(set(slots)) == len(slots)
     if plan.get("kept") is None:
         assert set(slots) == set(layout)
     else:
@@ -29,6 +29,7 @@ def validate(plan, abi, rpc):
     assert len(set(layout.values())) == len(layout)
     initial = dict(plan["initial"])
     assert len(initial) == len(plan["initial"]) and initial.keys() <= set(slots)
+    assert all(type(n) is int for n in initial.values())
     assert plan["balances"] == [initial.get(k, 0) for k in slots]
     assert all(type(n) is int and 0 <= n <= MAX for n in plan["balances"])
     assert type(plan["total"]) is int and sum(plan["balances"]) == plan["total"] <= MAX
@@ -45,6 +46,7 @@ def validate(plan, abi, rpc):
         assert read or (m["dst"] in slots and m["src"] != m["dst"])
         signature = m["name"] + ("()" if read else "(uint256)")
         assert m["signature"] == signature
+        assert type(m["selector"]) is int
         assert int(rpc.keccak(signature.encode())[2:10], 16) == m["selector"]
         uint = [{"name": "", "type": "uint256"}]
         specs.append(dict(type="function", name=m["name"], inputs=[] if read else uint,
@@ -141,6 +143,7 @@ def cases(plan):
         if read:
             call(name+".initial", sel)
             call(name+".tail", sel+b"\xff")
+            call(name+".wordTail", sel+word(MAX))
         else:
             call(name+".missing", sel)
             call(name+".truncated", sel+word(0)[:31])
@@ -172,12 +175,15 @@ def cases(plan):
 def static(rpc, tx, helper, case):
     # A temporary caller solely for debug_traceCall. No change to deployed state.
     code = "0x365f5f375f5f365f73" + tx["to"][2:] + "620f4240fa5000"
-    trace = rpc.call("debug_traceCall", dict(tx, to=helper), "latest",
-                     {"tracer": "callTracer", "stateOverrides": {helper: {"code": code}}})
+    wrapper = dict(tx, to=tx["from"])
+    wrapper["from"] = helper
+    trace = rpc.call("debug_traceCall", wrapper, "latest",
+                     {"tracer": "callTracer", "stateOverrides": {tx["from"]: {"code": code}}})
     child, = trace["calls"]
     error = "execution reverted" if not case["ok"] else (
         None if case["group"] == "read" else "StateChangeDuringStaticCall")
     assert child["type"] == "STATICCALL" and child["to"] == tx["to"] and not child.get("calls")
+    assert child["from"] == tx["from"] and child["input"] == tx["data"]
     assert child.get("error") == error and child.get("output", "0x") == case["output"], child
 
 
@@ -218,13 +224,32 @@ def measure(rpc, plan, layout, history, init, runtime):
     return dict(metrics=metrics | totals, runtime=sha256(runtime).hexdigest(), creation=sha256(init).hexdigest())
 
 
-def run(pkg, omit, only):
+def check_manifest(pkg, source, init, runtime):
+    """Bind benchmark inputs to the package without compiling or running its Lean text."""
+    names = {"InventoryBundle.lean", "abi.json", "plan.json", "creation.hex", "runtime.hex", "source.fem"}
+    assert not pkg.is_symlink()
+    assert {f.name for f in pkg.iterdir()} == names | {"manifest.json"}
+    assert all(not f.is_symlink() and f.is_file() for f in pkg.iterdir())
+    digests = {name: sha256((pkg / name).read_bytes()).hexdigest() for name in names}
+    manifest = (pkg / "manifest.json").read_bytes()
+    assert manifest == (json.dumps(digests, sort_keys=True, indent=2) + "\n").encode(), pkg
+    proof = (pkg / "InventoryBundle.lean").read_text().splitlines()
+    for key, kind, data in [("sourceBytes", "List Nat", source),
+                            ("runtime", "Bytes", runtime), ("creation", "Bytes", init)]:
+        if key != "sourceBytes":
+            assert (pkg / f"{key}.hex").read_bytes() == f"0x{data.hex()}\n".encode()
+        prefix = f"def {key} : {kind} := "
+        assert [s for s in proof if s.startswith(prefix)] == [prefix + str(list(data))], key
+
+
+def run(pkg, omit, only, *, draft=False):
     tools = toolchain.activate()
     plan = json.loads((pkg/"plan.json").read_bytes())
-    plan.setdefault("order", [m["name"] for m in plan["methods"]])
-    plan.setdefault("router", "standard")
     abi = json.loads((pkg/"abi.json").read_bytes())
     init, runtime = (hexfile(pkg/f"{k}.hex") for k in ("creation", "runtime"))
+    source = (pkg / "source.fem").read_bytes()
+    if not draft:
+        check_manifest(pkg, source, init, runtime)
     layout = plan["layout"]
     if omit is not None:
         if len(layout) < 2 or omit not in layout or only:
@@ -251,7 +276,7 @@ def run(pkg, omit, only):
             with isolated(rpc):
                 result = measure(rpc, plan, layout if reference else plan["layout"], history, init, runtime)
                 rows.append(dict(settings=settings, **result))
-    return dict(tools=tools, plan=plan, source=sha256((pkg/"source.fem").read_bytes()).hexdigest(),
+    return dict(tools=tools, plan=plan, source=sha256(source).hexdigest(),
                 referenceLayout=layout, referenceSources=code, history=history, unexercisedPositive=skipped,
                 rows=rows)
 

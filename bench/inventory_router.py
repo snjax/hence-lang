@@ -163,7 +163,7 @@ def main():
             (p/f"{key}.hex").write_text("0x"+data.hex()+"\n")
         print("Experimental bytes without a certificate")
         print(json.dumps(dict(runtime=rt.hex(), body=offsets, fail=reject)))
-        print(report(run(p, None, args.candidate_only)), end="")
+        print(report(run(p, None, args.candidate_only, draft=True)), end="")
 
 
 if __name__ == "__main__":

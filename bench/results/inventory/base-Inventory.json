@@ -1,0 +1,956 @@
+{
+  "history": [
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.0",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x22",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.1",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.2",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290c6",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.3",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x000000000000000000000000000000000000000000000000000000000000000000000001",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "unknown",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290c6c0",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "leftBalance.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290c6c0",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "tag": "leftBalance.initial",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290c6c0ff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "tag": "leftBalance.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290c6c0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "tag": "leftBalance.wordTail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x4944aafe",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "rightBalance.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x4944aafe",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "rightBalance.initial",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x4944aafeff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "rightBalance.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x4944aafeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "rightBalance.wordTail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75b0000000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "toRight.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75b",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "toRight.missing",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75b00000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "toRight.truncated",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75b0000000000000000000000000000000000000000000000000000000000000000",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "toRight.zero",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75b0000000000000000000000000000000000000000000000000000000000000000ff",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "toRight.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75b0000000000000000000000000000000000000000000000000000000000000065",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "toRight.excess",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x653cd75bffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "toRight.max",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca0000000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "toLeft.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "toLeft.missing",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca00000000000000000000000000000000000000000000000000000000000000",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "toLeft.truncated",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca0000000000000000000000000000000000000000000000000000000000000000",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "toLeft.zero",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca0000000000000000000000000000000000000000000000000000000000000000ff",
+      "group": "zero",
+      "ok": true,
+      "output": "0x",
+      "tag": "toLeft.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca0000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "toLeft.excess",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257caffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "toLeft.max",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 67,
+        "right": 33
+      },
+      "data": "0x653cd75b0000000000000000000000000000000000000000000000000000000000000021",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "toRight.part",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 78,
+        "right": 22
+      },
+      "data": "0x00b257ca000000000000000000000000000000000000000000000000000000000000000b",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "toLeft.part",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 0,
+        "right": 100
+      },
+      "data": "0x653cd75b000000000000000000000000000000000000000000000000000000000000004e",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "toRight.all",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 0,
+        "right": 100
+      },
+      "data": "0x653cd75b0000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "toRight.empty",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca0000000000000000000000000000000000000000000000000000000000000064",
+      "group": "move",
+      "ok": true,
+      "output": "0x",
+      "tag": "toLeft.all",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x00b257ca0000000000000000000000000000000000000000000000000000000000000001",
+      "group": "insufficient",
+      "ok": false,
+      "output": "0x",
+      "tag": "toLeft.empty",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x2290c6c0",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000064",
+      "tag": "leftBalance.final",
+      "value": 0
+    },
+    {
+      "balances": {
+        "left": 100,
+        "right": 0
+      },
+      "data": "0x4944aafe",
+      "group": "read",
+      "ok": true,
+      "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "tag": "rightBalance.final",
+      "value": 0
+    }
+  ],
+  "plan": {
+    "abi": [
+      {
+        "inputs": [],
+        "name": "leftBalance",
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "rightBalance",
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "toRight",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "toLeft",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      }
+    ],
+    "balances": [
+      100,
+      0
+    ],
+    "fail": 49,
+    "initial": [
+      [
+        "left",
+        100
+      ]
+    ],
+    "layout": {
+      "left": 0,
+      "right": 1
+    },
+    "methods": [
+      {
+        "name": "leftBalance",
+        "op": "read",
+        "selector": 579913408,
+        "signature": "leftBalance()",
+        "src": "left"
+      },
+      {
+        "name": "rightBalance",
+        "op": "read",
+        "selector": 1229236990,
+        "signature": "rightBalance()",
+        "src": "right"
+      },
+      {
+        "dst": "right",
+        "name": "toRight",
+        "op": "move",
+        "selector": 1698486107,
+        "signature": "toRight(uint256)",
+        "src": "left"
+      },
+      {
+        "dst": "left",
+        "name": "toLeft",
+        "op": "move",
+        "selector": 11687882,
+        "signature": "toLeft(uint256)",
+        "src": "right"
+      }
+    ],
+    "name": "Inventory",
+    "offsets": {
+      "leftBalance": 53,
+      "rightBalance": 73,
+      "toLeft": 131,
+      "toRight": 93
+    },
+    "order": [
+      "leftBalance",
+      "rightBalance",
+      "toRight",
+      "toLeft"
+    ],
+    "router": "standard",
+    "slots": [
+      "left",
+      "right"
+    ],
+    "total": 100
+  },
+  "referenceLayout": {
+    "left": 0,
+    "right": 1
+  },
+  "referenceSources": {
+    "Reference.lithe": "import \"std/uint\";\nstorage is record {\n  v0 : uint;\n  v1 : uint;\n}\ndeploy() is {\n  storage.v0 := 100;\n}\nexternal view function leftBalance() : uint is storage.v0\nexternal view function rightBalance() : uint is storage.v1\nexternal function toRight(const n : uint) raises forwarded is {\n  const x : uint := storage.v0;\n  if n > x then { const reason : bytes := 0x; forward reason; }\n  storage.v0 := Uint.wrappingSub(x, n);\n  storage.v1 := Uint.wrappingAdd(storage.v1, n);\n}\nexternal function toLeft(const n : uint) raises forwarded is {\n  const x : uint := storage.v1;\n  if n > x then { const reason : bytes := 0x; forward reason; }\n  storage.v1 := Uint.wrappingSub(x, n);\n  storage.v0 := Uint.wrappingAdd(storage.v0, n);\n}\n",
+    "Reference.sol": "// SPDX-License-Identifier: MIT\npragma solidity >=0.8.34 <0.10.0;\ncontract Reference {\n  uint256 private v0;\n  uint256 private v1;\n  constructor() {\n    v0 = 100;\n  }\n  function leftBalance() external view returns (uint256) {\n    unchecked { return v0; }\n  }\n  function rightBalance() external view returns (uint256) {\n    unchecked { return v1; }\n  }\n  function toRight(uint256 n) external {\n    unchecked {\n      uint256 x = v0;\n      require(n <= x);\n      v0 = x - n;\n      v1 += n;\n    }\n  }\n  function toLeft(uint256 n) external {\n    unchecked {\n      uint256 x = v1;\n      require(n <= x);\n      v1 = x - n;\n      v0 += n;\n    }\n  }\n}\n"
+  },
+  "rows": [
+    {
+      "creation": "f5454a484c0b32d93165ab75ba00f6298c8811bc23d19fc1180015acd4ca89ca",
+      "metrics": {
+        "deploy": 111828,
+        "deploy.value": 55874,
+        "init.bytes": 191,
+        "insufficient.toLeft.empty": 23454,
+        "insufficient.toLeft.excess": 23454,
+        "insufficient.toLeft.max": 23826,
+        "insufficient.toRight.empty": 23444,
+        "insufficient.toRight.excess": 23444,
+        "insufficient.toRight.max": 23816,
+        "invalid.leftBalance.value": 21129,
+        "invalid.rightBalance.value": 21151,
+        "invalid.short.0": 21104,
+        "invalid.short.1": 21120,
+        "invalid.short.2": 21136,
+        "invalid.short.3": 21152,
+        "invalid.toLeft.missing": 21183,
+        "invalid.toLeft.truncated": 21307,
+        "invalid.toLeft.value": 21311,
+        "invalid.toRight.missing": 21173,
+        "invalid.toRight.truncated": 21297,
+        "invalid.toRight.value": 21301,
+        "invalid.unknown": 21260,
+        "move.toLeft.all": 43670,
+        "move.toLeft.part": 31370,
+        "move.toRight.all": 26560,
+        "move.toRight.part": 48460,
+        "read.leftBalance.final": 23240,
+        "read.leftBalance.initial": 23240,
+        "read.leftBalance.tail": 23256,
+        "read.leftBalance.wordTail": 23752,
+        "read.rightBalance.final": 23262,
+        "read.rightBalance.initial": 23262,
+        "read.rightBalance.tail": 23278,
+        "read.rightBalance.wordTail": 23774,
+        "runtime.bytes": 169,
+        "total.calls": 857230,
+        "total.deploy+calls": 969058,
+        "total.insufficient": 141438,
+        "total.invalid": 275624,
+        "total.move": 150060,
+        "total.read": 187064,
+        "total.zero": 103044,
+        "zero.toLeft.tail": 25774,
+        "zero.toLeft.zero": 25758,
+        "zero.toRight.tail": 25764,
+        "zero.toRight.zero": 25748
+      },
+      "runtime": "f4e2342a2cf21ebb730050041b6ee5390c43344f55722d747654c01ff5e964a7",
+      "settings": [
+        "candidate"
+      ]
+    },
+    {
+      "creation": "2a7259ae4487c294e5431de68d210693a5bd869a764875e5dd97aae046e95353",
+      "metrics": {
+        "deploy": 119516,
+        "deploy.value": 56754,
+        "init.bytes": 231,
+        "insufficient.toLeft.empty": 23454,
+        "insufficient.toLeft.excess": 23454,
+        "insufficient.toLeft.max": 23826,
+        "insufficient.toRight.empty": 23530,
+        "insufficient.toRight.excess": 23530,
+        "insufficient.toRight.max": 23902,
+        "invalid.leftBalance.value": 21187,
+        "invalid.rightBalance.value": 21211,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.toLeft.missing": 21183,
+        "invalid.toLeft.truncated": 21307,
+        "invalid.toLeft.value": 21281,
+        "invalid.toRight.missing": 21260,
+        "invalid.toRight.truncated": 21384,
+        "invalid.toRight.value": 21358,
+        "invalid.unknown": 21305,
+        "move.toLeft.all": 43672,
+        "move.toLeft.part": 31372,
+        "move.toRight.all": 26649,
+        "move.toRight.part": 48549,
+        "read.leftBalance.final": 23330,
+        "read.leftBalance.initial": 23330,
+        "read.leftBalance.tail": 23346,
+        "read.leftBalance.wordTail": 23842,
+        "read.rightBalance.final": 23361,
+        "read.rightBalance.initial": 23361,
+        "read.rightBalance.tail": 23377,
+        "read.rightBalance.wordTail": 23873,
+        "runtime.bytes": 203,
+        "total.calls": 858744,
+        "total.deploy+calls": 978260,
+        "total.insufficient": 141696,
+        "total.invalid": 275760,
+        "total.move": 150242,
+        "total.read": 187820,
+        "total.zero": 103226,
+        "zero.toLeft.tail": 25776,
+        "zero.toLeft.zero": 25760,
+        "zero.toRight.tail": 25853,
+        "zero.toRight.zero": 25837
+      },
+      "runtime": "af4d4ce95523b1a032441e0cdf42b1c6543f342acf0c8e315c54b079af2a5250",
+      "settings": [
+        "solc/viaIR/1",
+        "solc/viaIR/200"
+      ]
+    },
+    {
+      "creation": "028a8f5500b041730948347fdb72ca3b5c0ab599b9d8fcae395f70426a20ed39",
+      "metrics": {
+        "deploy": 121472,
+        "deploy.value": 56919,
+        "init.bytes": 242,
+        "insufficient.toLeft.empty": 23512,
+        "insufficient.toLeft.excess": 23512,
+        "insufficient.toLeft.max": 23884,
+        "insufficient.toRight.empty": 23589,
+        "insufficient.toRight.excess": 23589,
+        "insufficient.toRight.max": 23961,
+        "invalid.leftBalance.value": 21107,
+        "invalid.rightBalance.value": 21107,
+        "invalid.short.0": 21068,
+        "invalid.short.1": 21084,
+        "invalid.short.2": 21100,
+        "invalid.short.3": 21116,
+        "invalid.toLeft.missing": 21209,
+        "invalid.toLeft.truncated": 21333,
+        "invalid.toLeft.value": 21223,
+        "invalid.toRight.missing": 21287,
+        "invalid.toRight.truncated": 21411,
+        "invalid.toRight.value": 21235,
+        "invalid.unknown": 21323,
+        "move.toLeft.all": 43747,
+        "move.toLeft.part": 31447,
+        "move.toRight.all": 26724,
+        "move.toRight.part": 48624,
+        "read.leftBalance.final": 23331,
+        "read.leftBalance.initial": 23331,
+        "read.leftBalance.tail": 23347,
+        "read.leftBalance.wordTail": 23843,
+        "read.rightBalance.final": 23365,
+        "read.rightBalance.initial": 23365,
+        "read.rightBalance.tail": 23381,
+        "read.rightBalance.wordTail": 23877,
+        "runtime.bytes": 212,
+        "total.calls": 859558,
+        "total.deploy+calls": 981030,
+        "total.insufficient": 142047,
+        "total.invalid": 275603,
+        "total.move": 150542,
+        "total.read": 187840,
+        "total.zero": 103526,
+        "zero.toLeft.tail": 25851,
+        "zero.toLeft.zero": 25835,
+        "zero.toRight.tail": 25928,
+        "zero.toRight.zero": 25912
+      },
+      "runtime": "81324ff75c46e8e34b1058d2d3726bf5b282e8760dd34eb27feedcb82b660497",
+      "settings": [
+        "solc/legacy/1",
+        "solc/legacy/200",
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ]
+    },
+    {
+      "creation": "463913297bf6ccf0bd83b5fb2ca55b745913c1162096764753cdf449532197f3",
+      "metrics": {
+        "deploy": 103796,
+        "deploy.value": 55450,
+        "init.bytes": 152,
+        "insufficient.toLeft.empty": 23398,
+        "insufficient.toLeft.excess": 23398,
+        "insufficient.toLeft.max": 23770,
+        "insufficient.toRight.empty": 23475,
+        "insufficient.toRight.excess": 23475,
+        "insufficient.toRight.max": 23847,
+        "invalid.leftBalance.value": 21084,
+        "invalid.rightBalance.value": 21084,
+        "invalid.short.0": 21119,
+        "invalid.short.1": 21135,
+        "invalid.short.2": 21151,
+        "invalid.short.3": 21167,
+        "invalid.toLeft.missing": 21127,
+        "invalid.toLeft.truncated": 21251,
+        "invalid.toLeft.value": 21200,
+        "invalid.toRight.missing": 21205,
+        "invalid.toRight.truncated": 21329,
+        "invalid.toRight.value": 21212,
+        "invalid.unknown": 21275,
+        "move.toLeft.all": 43612,
+        "move.toLeft.part": 31312,
+        "move.toRight.all": 26590,
+        "move.toRight.part": 48490,
+        "read.leftBalance.final": 23251,
+        "read.leftBalance.initial": 23251,
+        "read.leftBalance.tail": 23267,
+        "read.leftBalance.wordTail": 23763,
+        "read.rightBalance.final": 23285,
+        "read.rightBalance.initial": 23285,
+        "read.rightBalance.tail": 23301,
+        "read.rightBalance.wordTail": 23797,
+        "runtime.bytes": 131,
+        "total.calls": 856894,
+        "total.deploy+calls": 960690,
+        "total.insufficient": 141363,
+        "total.invalid": 275339,
+        "total.move": 150004,
+        "total.read": 187200,
+        "total.zero": 102988,
+        "zero.toLeft.tail": 25716,
+        "zero.toLeft.zero": 25700,
+        "zero.toRight.tail": 25794,
+        "zero.toRight.zero": 25778
+      },
+      "runtime": "eef593899772ce9a7b9925db47ab64348eaeee2a0572bfa5462ecd62783081d9",
+      "settings": [
+        "solar/gas/1",
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ]
+    },
+    {
+      "creation": "998befc50d9cc3088e349b0917b4516dedaf6a0db34bdc7dc9b50d785ce85c94",
+      "metrics": {
+        "deploy": 104444,
+        "deploy.value": 55498,
+        "init.bytes": 155,
+        "insufficient.toLeft.empty": 23398,
+        "insufficient.toLeft.excess": 23398,
+        "insufficient.toLeft.max": 23770,
+        "insufficient.toRight.empty": 23475,
+        "insufficient.toRight.excess": 23475,
+        "insufficient.toRight.max": 23847,
+        "invalid.leftBalance.value": 21084,
+        "invalid.rightBalance.value": 21084,
+        "invalid.short.0": 21119,
+        "invalid.short.1": 21135,
+        "invalid.short.2": 21151,
+        "invalid.short.3": 21167,
+        "invalid.toLeft.missing": 21127,
+        "invalid.toLeft.truncated": 21251,
+        "invalid.toLeft.value": 21200,
+        "invalid.toRight.missing": 21205,
+        "invalid.toRight.truncated": 21329,
+        "invalid.toRight.value": 21212,
+        "invalid.unknown": 21275,
+        "move.toLeft.all": 43612,
+        "move.toLeft.part": 31312,
+        "move.toRight.all": 26590,
+        "move.toRight.part": 48490,
+        "read.leftBalance.final": 23250,
+        "read.leftBalance.initial": 23250,
+        "read.leftBalance.tail": 23266,
+        "read.leftBalance.wordTail": 23762,
+        "read.rightBalance.final": 23273,
+        "read.rightBalance.initial": 23273,
+        "read.rightBalance.tail": 23289,
+        "read.rightBalance.wordTail": 23785,
+        "runtime.bytes": 134,
+        "total.calls": 856842,
+        "total.deploy+calls": 961286,
+        "total.insufficient": 141363,
+        "total.invalid": 275339,
+        "total.move": 150004,
+        "total.read": 187148,
+        "total.zero": 102988,
+        "zero.toLeft.tail": 25716,
+        "zero.toLeft.zero": 25700,
+        "zero.toRight.tail": 25794,
+        "zero.toRight.zero": 25778
+      },
+      "runtime": "8f9c4e67cdc214ae1280daff81ed47ddc548b373e891cd801a5228c491d7f9b4",
+      "settings": [
+        "solar/gas/200",
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ]
+    },
+    {
+      "creation": "4ae0ce7e4eb585a3e451e9bd94ca7b6b637b7cc3dcec06abfbd86ce0885c08b4",
+      "metrics": {
+        "deploy": 148560,
+        "deploy.value": 58774,
+        "init.bytes": 368,
+        "insufficient.toLeft.empty": 23451,
+        "insufficient.toLeft.excess": 23451,
+        "insufficient.toLeft.max": 23823,
+        "insufficient.toRight.empty": 23527,
+        "insufficient.toRight.excess": 23527,
+        "insufficient.toRight.max": 23899,
+        "invalid.leftBalance.value": 21187,
+        "invalid.rightBalance.value": 21211,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.toLeft.missing": 21180,
+        "invalid.toLeft.truncated": 21304,
+        "invalid.toLeft.value": 21281,
+        "invalid.toRight.missing": 21257,
+        "invalid.toRight.truncated": 21381,
+        "invalid.toRight.value": 21358,
+        "invalid.unknown": 21305,
+        "move.toLeft.all": 43669,
+        "move.toLeft.part": 31369,
+        "move.toRight.all": 26646,
+        "move.toRight.part": 48546,
+        "read.leftBalance.final": 23327,
+        "read.leftBalance.initial": 23327,
+        "read.leftBalance.tail": 23343,
+        "read.leftBalance.wordTail": 23839,
+        "read.rightBalance.final": 23358,
+        "read.rightBalance.initial": 23358,
+        "read.rightBalance.tail": 23374,
+        "read.rightBalance.wordTail": 23870,
+        "runtime.bytes": 338,
+        "total.calls": 858666,
+        "total.deploy+calls": 1007226,
+        "total.insufficient": 141678,
+        "total.invalid": 275748,
+        "total.move": 150230,
+        "total.read": 187796,
+        "total.zero": 103214,
+        "zero.toLeft.tail": 25773,
+        "zero.toLeft.zero": 25757,
+        "zero.toRight.tail": 25850,
+        "zero.toRight.zero": 25834
+      },
+      "runtime": "89b25bc9d036925166d5d39b0f8d3ba1315c9d374ad4a045e550337b0d12b5f4",
+      "settings": [
+        "solc/viaIR/10000",
+        "solc/viaIR/1000000"
+      ]
+    },
+    {
+      "creation": "944018f625aa829256c9a3b4848347974bb09ad32e427975713b333e444eaf4d",
+      "metrics": {
+        "deploy": 104349,
+        "deploy.value": 55550,
+        "init.bytes": 159,
+        "insufficient.toLeft.empty": 23440,
+        "insufficient.toLeft.excess": 23440,
+        "insufficient.toLeft.max": 23812,
+        "insufficient.toRight.empty": 23430,
+        "insufficient.toRight.excess": 23430,
+        "insufficient.toRight.max": 23802,
+        "invalid.leftBalance.value": 21095,
+        "invalid.rightBalance.value": 21095,
+        "invalid.short.0": 21119,
+        "invalid.short.1": 21135,
+        "invalid.short.2": 21151,
+        "invalid.short.3": 21167,
+        "invalid.toLeft.missing": 21174,
+        "invalid.toLeft.truncated": 21298,
+        "invalid.toLeft.value": 21211,
+        "invalid.toRight.missing": 21164,
+        "invalid.toRight.truncated": 21288,
+        "invalid.toRight.value": 21223,
+        "invalid.unknown": 21275,
+        "move.toLeft.all": 43670,
+        "move.toLeft.part": 31370,
+        "move.toRight.all": 26560,
+        "move.toRight.part": 48460,
+        "read.leftBalance.final": 23272,
+        "read.leftBalance.initial": 23272,
+        "read.leftBalance.tail": 23288,
+        "read.leftBalance.wordTail": 23784,
+        "read.rightBalance.final": 23295,
+        "read.rightBalance.initial": 23295,
+        "read.rightBalance.tail": 23311,
+        "read.rightBalance.wordTail": 23807,
+        "runtime.bytes": 133,
+        "total.calls": 857177,
+        "total.deploy+calls": 961526,
+        "total.insufficient": 141354,
+        "total.invalid": 275395,
+        "total.move": 150060,
+        "total.read": 187324,
+        "total.zero": 103044,
+        "zero.toLeft.tail": 25774,
+        "zero.toLeft.zero": 25758,
+        "zero.toRight.tail": 25764,
+        "zero.toRight.zero": 25748
+      },
+      "runtime": "09adb2dc0a44bfe12fd0618abd1f6f462173867f908cc2a00e937938e2fabb4e",
+      "settings": [
+        "lithe/prague"
+      ]
+    }
+  ],
+  "source": "e94b350cd03907ddee968f77d732f13a573ff58d061a299bcf6cd6194a5bfd34",
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "unexercisedPositive": []
+}
