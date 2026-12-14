@@ -112,4 +112,14 @@ theorem step_tstore_static (op : opcode p = 0x5d)
   dsimp only
   rw [op,arg,ro] <;> rfl
 
+theorem Path.pure (path : EVM.Path (image p) (Pure.input p.env) p.cpu cost b)
+    (paid : cost ≤ p.env.gas) : Path p (next p cost b p.journal) := by
+  have h := Path.storage (p := p) (EVM.Storage.Path.ofPure path) paid
+  simpa only [applyStorage,patch_project,next] using h
+
+theorem pure_short (path : EVM.Path (image p) (Pure.input p.env) p.cpu cost b)
+    (low : p.env.gas < cost) (entry : State) :
+    eval entry p = some ⟨entry,.exception,0,p.observations⟩ :=
+  storage_short (EVM.Storage.Path.ofPure path) low entry
+
 end FormalEVM.World.Execution
