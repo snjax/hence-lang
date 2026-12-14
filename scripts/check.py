@@ -18,6 +18,10 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "DSL.Examples.Stable.Priced.separated", "DSL.Examples.Stable.Journal.noRoundTrip",
+    "DSL.Examples.Stable.Journal.lossA", "DSL.Examples.Stable.Journal.accounting",
+    "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
+    "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
     "Flash.Anvil.protectedDeployment", "Flash.LenderGuard.series", "Flash.Client.inactiveAt",
     "Flash.Demo.protectedScenario", "Flash.Demo.Scenario.guarded", "Flash.Isolated.hidden",
     "Flash.protectedHistory", "Flash.repaymentOnly", "Flash.isolatedSeries",
