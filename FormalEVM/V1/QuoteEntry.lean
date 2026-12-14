@@ -1,3 +1,4 @@
+import FormalEVM.V1.Revert
 import FormalEVM.V1.QuoteWorld
 import FormalEVM.V1.QuoteDSL
 import FormalEVM.V1.Entry
@@ -100,25 +101,6 @@ theorem priced_gas (j : State) (f : Frame) (d : Direction) (buy : Bool) (x y : N
     (priced j f d buy x y).env.gas = f.gas - cost j f d buy x y :=
   Nat.sub_sub _ _ _
 
-/-- Shared empty-revert tail for a process with enough free stack slots. -/
-theorem revert {p : Process} {stack : List Nat} (installed : image p = code)
-    (cpu : p.cpu = stopped stack) (small : stack.length ≤ 1022) (entry : State) :
-    eval entry p =
-      if p.env.gas < 5 then some ⟨entry,.exception,0,p.observations⟩
-      else some ⟨entry,.reverted [],p.env.gas-5,p.observations⟩ := by
-  have lead : EVM.Path (image p) (Pure.input p.env) p.cpu 5 ⟨61,0::0::stack,[]⟩ := by
-    rw [installed,cpu,stopped]
-    refine EVM.Path.first (g := 1) (b := ⟨59,stack,[]⟩) (by rfl) (by simp; omega) ?_
-    refine EVM.Path.first (g := 2) (b := ⟨60,0::stack,[]⟩) (by rfl) (by simp; omega) ?_
-    exact EVM.Path.first (g := 2) (b := ⟨61,0::0::stack,[]⟩) (by rfl) (by simp; omega) (.refl _)
-  split
-  · next low => exact pure_short lead low entry
-  next enough =>
-    let q := next p 5 ⟨61,0::0::stack,[]⟩ p.journal
-    have done := halt_pure (p := q) (revert := true) (cost := 0) (data := []) (by
-      rw [show image q = code from installed]; rfl) (Nat.zero_le _)
-    exact Path.pure lead (Nat.le_of_not_gt enough) entry _ (halt done entry)
-
 /-- Rejected quotes make no external calls. All budgets below the full
     revert price report an exceptional halt with the original journal. -/
 theorem rejected (native : precompile f.codeAt = false)
@@ -131,7 +113,7 @@ theorem rejected (native : precompile f.codeAt = false)
       else some ⟨j,.reverted [],f.gas-(cost j f d buy x y + 5),[]⟩ := by
   have lead := price installed free ok slot bx by'
   obtain ⟨stack,small,stop⟩ := denied_frame (asset := d.inAsset) bad
-  have tail := revert (p := priced j f d buy x y) installed stop (by omega) j
+  have tail := revertEmpty (p := priced j f d buy x y) installed stop (by omega) j
   rw [priced_gas] at tail
   rw [run,native]
   change eval j (start j f) = _
