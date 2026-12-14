@@ -1,3 +1,16 @@
+import FormalEVM.Stable.CalcPaths
+import FormalEVM.Stable.Pay
+import FormalEVM.Stable.Roots
+import FormalEVM.Stable.SeedPackets
+import FormalEVM.Stable.Reserves
+import FormalEVM.Stable.Paid
+import FormalEVM.Stable.Financed
+import FormalEVM.Stable.Lock
+import FormalEVM.Stable.SwapPackets
+import FormalEVM.Stable.CompareY
+import FormalEVM.Stable.Compare
+import FormalEVM.Stable.Hint
+import FormalEVM.Stable.PayPaths
 import FormalEVM.Stable.SetupPaths
 import FormalEVM.Stable.PredicatePaths
 import FormalEVM.Stable.HintPaths

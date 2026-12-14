@@ -26,7 +26,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Stable.Seed.prepare", "Stable.Seed.denied", "Stable.Seed.readonly", "Stable.beginPrice",
     "Stable.Transfer.Valid.checkedCall", "Stable.Loop.solve",
     "Stable.enter", "Stable.deployment", "V1.Order.liveBound",
-    "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
+    "Stable.Setup.load", "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
     "V1.unambiguous", "V1.deployment", "V1.representation",
     "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
     "V1.Quote.buy_iff", "V1.Site.executed", "V1.Custody.call",
@@ -169,6 +169,8 @@ def main():
         "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
         "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
         "scripts/stable_setup": "Stable/SetupPaths",
+        "scripts/stable_calc": "Stable/CalcPaths",
+        "scripts/stable_pay": "Stable/PayPaths",
         "scripts/stable_entry": "Stable/SeedPaths", "scripts/stable_loop": "Stable/LoopPaths",
         "scripts/stable_hint": "Stable/HintPaths", "scripts/stable_predicate": "Stable/PredicatePaths",
     }
