@@ -176,7 +176,7 @@ end PeerCall
 namespace StaticRead
 open PeerCall (result Guard proceed settle)
 
-theorem Site.checked {p : Process} {target : Address} {args : Bytes} {rest : List Nat}
+theorem Site.checkedWord {p : Process} {target : Address} {args : Bytes} {rest : List Nat}
     {reject : Nat} (h : Site p target args rest) (g : Guard (image p) p.cpu.pc reject)
     (j : State) :
     eval j p =
