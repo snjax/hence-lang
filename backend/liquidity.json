@@ -134,7 +134,7 @@
     "remove.body": 319,
     "transfer": 324,
     "transfer.body": 339,
-    "lp.log": 402,
+    "lp.log": 405,
     "quote": 458,
     "ordered": 481,
     "net": 514,
@@ -185,6 +185,6 @@
     "reject": 14,
     "runtime": 18
   },
-  "runtime_sha256": "99dc30da768d2d024a8f4910b70f80669016675ad30056dabb7e84fe854ea971",
-  "creation_sha256": "f5f28acd99558b7b130d358b18d1a60db3652fac835eea28f27879fa12ec7fd2"
+  "runtime_sha256": "0687ed06e8131be4fe31c4fcdd7b57151364417af2f3cdb0403c6f0bac0804ac",
+  "creation_sha256": "51d6f5ce716c93268dd84a9d77364e3538e3a75cc94ef28b8b50df7304a80c47"
 }
