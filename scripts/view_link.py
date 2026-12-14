@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 
+import auto_parameter
 import auto_trust
 import checked
 import static_forward
@@ -9,23 +10,36 @@ import verify_auto
 import view_router
 
 MODULE = "FormalEVM.Proof.ViewRouter.Linked"
+VERSION = "FormalEVM.Proof.ViewRouter.Version"
 
 
-def documents(raw, address, init, rt, base, total, source, boot, server, proof):
+def documents(raw, address, init, rt, base, total, source, boot, server, proof, kind=None):
     # The received peer proof has already been compared to this reconstruction.
     # Replay its reconstruction in the same certificate as the router.
-    cert = f"""import {MODULE}
+    if kind in ("parameter", "batch"):
+        module, parser, claim, flag = VERSION, "DSL.Source.Factory.parse", "PairedVersion", " true"
+        link = f"""theorem paired : Proof.ViewRouter.Versioned source dest init rt {base} {total}
+    Generated.source Generated.creation Generated.code Generated.spec Generated.layout true := by
+  refine ⟨certified, .{kind} Generated.verified, by decide +kernel, by decide +kernel, ?_⟩
+  simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])"""
+    elif kind is None:
+        # Preserve the original statement and certificate bytes for fixed peers.
+        module, parser, claim, flag = MODULE, "DSL.Source.parse", "Paired", ""
+        link = f"""theorem paired : Proof.ViewRouter.Linked source dest init rt {base} {total}
+    Generated.source Generated.creation Generated.code Generated.spec Generated.layout
+    Generated.assignments :=
+  ⟨certified, Generated.verified, by decide +kernel, by decide +kernel⟩"""
+    else:
+        raise ValueError("unknown scalar peer constructor profile")
+    cert = f"""import {module}
 {proof.decode()}
 {view_router.client(raw, address, init, rt, base, total, linked=True)}
 namespace FormalEVM.StaticViews
 {checked.SETTINGS}
-theorem paired : Proof.ViewRouter.Linked source dest init rt {base} {total}
-    Generated.source Generated.creation Generated.code Generated.spec Generated.layout
-    Generated.assignments :=
-  ⟨certified, Generated.verified, by decide +kernel, by decide +kernel⟩
+{link}
 end FormalEVM.StaticViews
 """
-    expected = f"""import {MODULE}
+    expected = f"""import {module}
 import {view_router.REPORT}
 import FormalEVM.DSL.Source.Json
 namespace FormalEVM.Request
@@ -33,10 +47,10 @@ namespace FormalEVM.Request
 def raw : List Nat := {list(raw)}
 def peer : List Nat := {list(source)}
 def Delivery : Prop :=
-  Proof.ViewRouter.Paired raw ⟨{address},by decide +kernel⟩ {list(init)} {list(rt)} {base} {total}
-    peer {list(boot)} {list(server)}
+  Proof.ViewRouter.{claim} raw ⟨{address},by decide +kernel⟩ {list(init)} {list(rt)} {base} {total}
+    peer {list(boot)} {list(server)}{flag}
 
-#eval match DSL.Source.parse peer with
+#eval match {parser} peer with
   | .error _ => throw (IO.userError "invalid scalar peer")
   | .ok p => IO.println ("ABI " ++ (Lean.Json.arr #[
       DSL.abiJson ((DSL.ViewRouter.description raw).contract {address}).abi,
@@ -58,8 +72,6 @@ end FormalEVM.Request
 
 def select(views, parsed):
     """Fast diagnostics. The Lean obligation checks the same subset from bytes."""
-    if "constructor" in parsed:
-        raise ValueError("certified scalar peers do not support constructor arguments")
     if parsed["ast"]["contract"]["name"] != views["peer"]:
         raise ValueError("approved scalar peer name differs from the via target")
     methods = {m["name"]: m for m in parsed["abi"] if m["type"] == "function"}
@@ -119,8 +131,23 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
     # The selected verifier, never the presence of a receipt, sets the policy.
     inspect = verify_auto.audit if audit is not None else verify_auto.evidence
     boot, server, proof, _ = inspect(peer_package, other, parsed, trust=trust)
+    report = conditions(views, address, server, trust)
+    kind = None
+    if "constructor" in parsed:
+        kind = "batch" if auto_parameter.batch(parsed) else "parameter"
+        constructor = next(row for row in parsed["abi"] if row["type"] == "constructor")
+        width = 32 * len(constructor["inputs"])
+        report.update(
+            theorem="FormalEVM.Proof.ViewRouter.Link.resolve",
+            constructor=dict(profile=kind, argumentBytes=width,
+                             arguments=[x["type"] for x in constructor["inputs"]],
+                             deployment="Append ABI-encoded constructor arguments to peer-creation.hex."),
+            history=dict(theorem="FormalEVM.Proof.ViewRouter.Versioned.history",
+                         scope="Storage validity follows for any successful peer deployment at the "
+                               "target by a 160-bit sender and any modeled transaction history "
+                               "ending with the persistent storage observed at the call."))
     package, expected, binding, total = view_router.compile_router(
-        raw, address, views, conditions(views, address, server, trust), documents, other, boot, server, proof)
+        raw, address, views, report, documents, other, boot, server, proof, kind)
     package.update({
         "peer-runtime.hex": "0x" + server.hex() + "\n",
         "peer-creation.hex": "0x" + boot.hex() + "\n",
@@ -128,12 +155,14 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
     })
     if audit is not None:
         binding = "import Lean\n" + binding + auto_trust.REPORT
-    view_router.deliver(folder, views, MODULE, package, expected, binding, verify_only=verify_only,
+    view_router.deliver(folder, views, VERSION if kind else MODULE, package, expected, binding, verify_only=verify_only,
                         audit=audit)
     if audit is not None:
         counts = Counter(row["provider"] for row in audit.report["additional"])
         print(f"Linked trusted facts  {dict(counts)}  see trust.json")
     print(f"{trust or 'Strict'} replay completed for both contracts. Target  {address}\nGas  client deployment {total}")
     print(f"Peer package matched  {peer_package}")
+    if kind:
+        print(f"Peer deployment  append {width} ABI argument bytes to peer-creation.hex")
     print("Assumes installed runtimes, valid peer storage and 256-bit original values.")
     print("No runtime code check. See assumptions.json for the full conditions.")
