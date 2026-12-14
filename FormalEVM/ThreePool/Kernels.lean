@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Calculations
 import FormalEVM.ThreePool.KernelBindings
 import FormalEVM.ThreePool.KernelHints
 import FormalEVM.ThreePool.Entry
@@ -15,5 +16,9 @@ theorem amplification : ampQuery code plan :=
 theorem freeze : ampAction code plan :=
   ampActionOf ampStops entries destinations (by verify_write_paths)
     (by replay_events [storage,ampWords,Pool.amp,amplifier,Kernel.eval,modulus,emit])
+
+theorem schedule : ampChange code plan :=
+  ampChangeOf ampChanges entries destinations (by verify_write_paths)
+    (by replay_calculations [storage,ampWords,Pool.amp,amplifier,Kernel.eval,emit])
 
 end FormalEVM.ThreePool
