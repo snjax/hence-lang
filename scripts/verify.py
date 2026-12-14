@@ -63,9 +63,18 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
-def check(source, package, folder, *, make_obligation=obligation):
-    env = dict(os.environ, LEAN_PATH=os.pathsep.join(
+def environment(folder):
+    return dict(os.environ, LEAN_PATH=os.pathsep.join(
         [str(folder), str(ROOT / ".lake/build/lib/lean")]))
+
+
+def compare_abi(package, abi):
+    if "abi.json" in package and json.loads(package["abi.json"], object_pairs_hook=unique) != abi:
+        raise SystemExit("ABI differs from the independent specification")
+
+
+def check(source, package, folder, *, make_obligation=obligation):
+    env = environment(folder)
     init, runtime, fragment = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
                                for k in ("creation", "runtime", "inline"))
     if not init or not runtime or not fragment:
@@ -91,8 +100,7 @@ def check(source, package, folder, *, make_obligation=obligation):
     if len(emitted) != 1:
         raise SystemExit("Missing or ambiguous ABI")
     abi = json.loads(emitted[0])
-    if "abi.json" in package and json.loads(package["abi.json"], object_pairs_hook=unique) != abi:
-        raise SystemExit("ABI differs from the independent specification")
+    compare_abi(package, abi)
     replay = subprocess.run(["leanchecker", "-v", *modules], cwd=ROOT,
                             env=env, capture_output=True, text=True)
     seen = re.findall(r"^replaying (\S+)$", replay.stdout, re.M)

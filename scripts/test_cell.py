@@ -1,9 +1,9 @@
 """Negative controls for independent verification of a stateful formula."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 
 import verify
@@ -19,7 +19,7 @@ def controls(source, package):
     for key in json.loads(package["meter.json"]):
         meter = json.loads(package["meter.json"])
         if key == "layout":
-            continue
+            meter[key] = "standard" if meter[key] != "standard" else "unknown"
         else:
             meter[key] ^= 1
         yield key, source, {**package, "meter.json": json.dumps(meter)}
@@ -35,26 +35,63 @@ def controls(source, package):
     yield "formula", changed, package
 
 
-def check(source, package):
-    with TemporaryDirectory(dir=verify.WORK) as tmp:
-        verify_cell.check(source, package, Path(tmp))
-
-
-def reject(control):
-    key, source, package = control
-    try:
-        check(source, package)
-    except SystemExit as error:
-        detail = str(error)
-        if key == "abi.json":
-            if "ABI differs" not in detail:
-                raise
-        elif "Request.lean:" not in detail or not any(
-                msg in detail.lower() for msg in ("mismatch", "decide' proved", "is false")):
+def reject(source, package, folder):
+    """Reuse the verified certificate and check all altered obligations in one Lean invocation."""
+    abi = json.loads(package["abi.json"])
+    cases, claims = {}, set()
+    imports, lines = {"import Certificate"}, []
+    for idx, (key, changed, modified) in enumerate(controls(source, package)):
+        try:
+            verify.compare_abi(modified, abi)
+            code = [bytes.fromhex(modified[k + ".hex"].strip().removeprefix("0x"))
+                    for k in ("creation", "runtime", "inline")]
+            expected, binding = verify_cell.obligation(changed, *code, json.loads(modified["meter.json"]))
+        except SystemExit as error:
+            if (key == "layout" and "Unknown cell layout" in str(error) or
+                    key == "abi.json" and "ABI differs" in str(error)):
+                print(f"Rejected altered {key}")
+                continue
             raise
+
+        # Use precisely the constructor checked by verify_cell, in fresh namespaces.
+        # Reject unrelated diagnostics, including timeouts and ill-formed controls.
+        claims.add(key)
+        namespace = f"FormalEVM.Rejection{idx}"
+        for line in expected.splitlines():
+            if line.startswith("import "):
+                imports.add(line)
+            elif not line.startswith("#eval "):
+                lines.append(line.replace("FormalEVM.Request", namespace))
+        lines.append("section")
+        for line in binding.splitlines():
+            if line.startswith(("import ", "#print ")):
+                continue
+            lines.append(line.replace("FormalEVM.Request", namespace))
+            if line.startswith("  "):
+                cases[len(lines)] = key
+        lines.append("end")
+
+    file = folder / "Controls.lean"
+    file.write_text("\n".join(sorted(imports) + lines) + "\n")
+    proc = subprocess.run(["lean", "--json", "--trust=0", f"--root={folder}", file], cwd=verify.ROOT,
+                          env=verify.environment(folder), text=True, capture_output=True)
+    rejected = set()
+    for line in proc.stdout.splitlines():
+        message = json.loads(line)
+        if message["severity"] != "error":
+            continue
+        key = cases.get(message["pos"]["line"] - len(imports))
+        if key is None or not any(msg in message["data"].lower() for msg in
+                                  ("mismatch", "decide' proved", "is false")):
+            raise AssertionError(f"Unexpected diagnostic {message}")
+        rejected.add(key)
+    if proc.returncode != 1 or proc.stderr:
+        raise AssertionError(f"Unexpected compiler result {proc.returncode} {proc.stderr}")
+    accepted = claims - rejected
+    if accepted:
+        raise AssertionError(f"Accepted altered {sorted(accepted)}")
+    for key in sorted(rejected):
         print(f"Rejected altered {key}")
-        return
-    raise AssertionError(f"accepted altered {key}")
 
 
 def main():
@@ -64,9 +101,9 @@ def main():
     args = cli.parse_args()
     verify.WORK.mkdir(exist_ok=True)
     source, package = args.source.read_text(), verify.read(args.package)
-    check(source, package)
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        list(workers.map(reject, controls(source, package)))
+    with TemporaryDirectory(dir=verify.WORK) as tmp:
+        verify_cell.check(source, package, Path(tmp))
+        reject(source, package, Path(tmp))
 
 
 if __name__ == "__main__":
