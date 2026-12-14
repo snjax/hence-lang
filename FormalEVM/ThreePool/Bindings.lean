@@ -10,29 +10,41 @@ open EVM IR IR.Auto DSL.ThreePool
 set_option maxHeartbeats 3600000
 set_option maxRecDepth 64000
 
+/-- Declaration order matches the representation below. Independent source
+    views may select a subset of these fields in any order. -/
+def slotNames : List String :=
+  ["coinX","coinY","coinZ","rawX","rawY","rawZ","fee","admin_fee","owner","token",
+   "initial_A","future_A","initialTime","futureTime","admin_actions_deadline",
+   "transfer_ownership_deadline","future_fee","future_admin_fee","future_owner",
+   "killed","killDeadline"]
+
+def slot (name : String) := slotNames.idxOf name
+
 open Surface in
 /-- Public storage projection. Private slots and future extensions stay arbitrary. -/
 def fields : List (FieldRead Pool) := [
-  array "coins" 0 3 .address (·.coins.get),
-  array "balances" 3 3 .uint (·.balances.get),
-  scalar "fee" 6 .uint (·.fee),
-  scalar "admin_fee" 7 .uint (·.adminFee),
-  scalar "owner" 8 .address (·.owner),
-  scalar "initial_A" 10 .uint (·.initialA),
-  scalar "future_A" 11 .uint (·.futureA),
-  scalar "initial_A_time" 12 .uint (·.initialTime),
-  scalar "future_A_time" 13 .uint (·.futureTime),
-  scalar "admin_actions_deadline" 14 .uint (·.feeDeadline),
-  scalar "transfer_ownership_deadline" 15 .uint (·.ownerDeadline),
-  scalar "future_fee" 16 .uint (·.futureFee),
-  scalar "future_admin_fee" 17 .uint (·.futureAdminFee),
-  scalar "future_owner" 18 .address (·.futureOwner)]
+  array "coins" (slot "coinX") 3 .address (·.coins.get),
+  array "balances" (slot "rawX") 3 .uint (·.balances.get),
+  scalar "fee" (slot "fee") .uint (·.fee),
+  scalar "admin_fee" (slot "admin_fee") .uint (·.adminFee),
+  scalar "owner" (slot "owner") .address (·.owner),
+  scalar "initial_A" (slot "initial_A") .uint (·.initialA),
+  scalar "future_A" (slot "future_A") .uint (·.futureA),
+  scalar "initial_A_time" (slot "initialTime") .uint (·.initialTime),
+  scalar "future_A_time" (slot "futureTime") .uint (·.futureTime),
+  scalar "admin_actions_deadline" (slot "admin_actions_deadline") .uint (·.feeDeadline),
+  scalar "transfer_ownership_deadline" (slot "transfer_ownership_deadline") .uint (·.ownerDeadline),
+  scalar "future_fee" (slot "future_fee") .uint (·.futureFee),
+  scalar "future_admin_fee" (slot "future_admin_fee") .uint (·.futureAdminFee),
+  scalar "future_owner" (slot "future_owner") .address (·.futureOwner)]
 
 def storage (a : Pool) : List Nat :=
   [a.coins.x,a.coins.y,a.coins.z,a.balances.x,a.balances.y,a.balances.z,
    a.fee,a.adminFee,a.owner,a.token,a.initialA,a.futureA,a.initialTime,a.futureTime,
    a.feeDeadline,a.ownerDeadline,a.futureFee,a.futureAdminFee,a.futureOwner,
    if a.killed then 1 else 0,a.killDeadline]
+
+theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 
 def admin : List Nat := [15,18,22,23]
 
