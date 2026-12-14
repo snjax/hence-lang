@@ -1,3 +1,5 @@
+import FormalEVM.Stable.ViewWorld
+import FormalEVM.Stable.Call
 import FormalEVM.Upgrade.Second.Methods
 import FormalEVM.Upgrade.Proxy.Code
 import FormalEVM.Stable.Child

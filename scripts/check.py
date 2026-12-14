@@ -22,6 +22,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "V1.certified", "V1.Creation.bootstrap", "V1.Job.allGas", "V1.Job.sufficient",
     "V1.Order.live", "V1.Order.Paid.children", "V1.Job.afterCalls",
     *upgrade.ROOTS,
+    "Stable.rejected", "Stable.unambiguous", "Stable.complete", "Stable.View.certified",
+    "Stable.enter", "Stable.deployment", "V1.Order.liveBound",
     "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
     "V1.unambiguous", "V1.deployment", "V1.representation",
     "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
@@ -167,6 +169,8 @@ def main():
         "--output", "FormalEVM/V1/CommitPaths.lean", "--check")
     run(sys.executable, "scripts/segments.py", "--spec", "backend/v1-seed.json",
         "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "scripts/stable_views.json",
+        "--output", "FormalEVM/Stable/ViewPaths.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:

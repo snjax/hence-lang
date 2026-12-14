@@ -1,0 +1,12 @@
+{
+  "runtime": "../backend/stable.runtime.hex",
+  "namespace": "FormalEVM.Stable.View",
+  "imports": ["FormalEVM.Stable.Code","FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["high",84,90,"packed",[]],
+    ["low",116,125,"packed",[]],
+    ["supply",136,138,"",[]],
+    ["issued",139,145,"packed",[]],
+    ["respond",145,151,"v",[]]
+  ]
+}
