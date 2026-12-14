@@ -59,9 +59,10 @@ def module(namespace, code, kernels, *, imports, queries, actions):
     table = {k.pc: (k.name, k.arity) for k in kernels}
     if len(table) != len(kernels):
         raise ValueError("ambiguous subroutine")
+    dependencies = ["FormalEVM.ThreePool.Math.Kernel"] if any(isinstance(k, SolverKernel) for k in kernels) else []
     parts = ["-- Generated from linked subroutines by backend/lift_kernel.py.",
              "import FormalEVM.IR.Auto.QueryLink", "import FormalEVM.IR.Auto.ActionTable",
-             *(f"import {_name(name)}" for name in imports),
+             *(f"import {_name(name)}" for name in [*dependencies, *imports]),
              "", f"namespace {_name(namespace)}", "open IR.Auto.FrameProof", ""]
     for k in kernels:
         parts.extend((k.declaration(), ""))
@@ -74,6 +75,7 @@ def module(namespace, code, kernels, *, imports, queries, actions):
             parts.extend((f"def {_name(name)} : List {ty} :=", f"  [{paths}]", ""))
     return "\n".join([*parts, f"end {namespace}", ""])
 
+
 def _branches(code, pc, targets, *blocks):
     """Match constant JUMPI targets between *blocks*, avoiding PUSH data."""
     found = []
@@ -83,7 +85,7 @@ def _branches(code, pc, targets, *blocks):
         pc += len(block)
         if index + 1 == len(blocks):
             return found
-        if pc >= len(code) or code[pc] not in (0x60, 0x61):
+        if pc >= len(code) or code[pc] not in (0x5f, 0x60, 0x61):
             return None
         end = pc + 1 + (code[pc] - 0x5f)
         if end >= len(code) or code[end] != 0x57:
@@ -118,3 +120,65 @@ def amplification(code):
     if len(found) != 1:
         raise ValueError(f"expected one amplification kernel, found {len(found)}")
     return found[0]
+
+
+@dataclass(frozen=True)
+class SolverKernel:
+    """Use one checked four-word adapter for either schedule of each recurrence."""
+    pc: int
+    reject: int
+    start: int | None
+    updates: bool
+
+    arity = 4
+    reserve = 25
+
+    @property
+    def name(self):
+        return "invariantD" if self.start is not None else "solveY"
+
+    def declaration(self):
+        inv = self.start is not None
+        labels = [self.pc, self.reject] + ([self.start] if inv else [])
+        if any(type(n) is not int or not 0 <= n < 24576 for n in labels):
+            raise ValueError("invalid solver offset")
+        ns = "FormalEVM.ThreePool.Math"
+        adapter = "invariantKernel" if inv else "reserveKernel"
+        check = "checkInv" if inv else "checkOut"
+        source = "invUpdate" if inv else "outUpdate"
+        valid = f"({ns}.Auto.valid {source})" if self.updates else f"{ns}.reference"
+        initial = f" (start := {self.start})" if inv else ""
+        return f"""def {self.name} : Kernel :=
+  {ns}.{adapter} (c := code)
+    (pc := {self.pc}){initial} (reject := {self.reject})
+    {valid} {check}"""
+
+
+def solvers(code, *, updates=False):
+    """Find D and y without trusting the assembler's label map.
+
+    Match the common coefficient preparation, leaving loop schedules to the
+    proof. checkInv/checkOut from three_math.binding must cover this exact
+    code, including both entire loops at their recovered locations.
+    """
+    targets = set(jumpdests(code))
+    d, y = [], []
+    for pc in targets:
+        # The two guarded sums either return zero or enter D initialization.
+        branch = _branches(code, pc, targets, bytes.fromhex("5b81818101908110"),
+                           bytes.fromhex("83908101908110"), b"\x80", bytes.fromhex("93505050509056"))
+        if branch is not None:
+            reject, other, start = branch
+            if (reject == other and code.startswith(lift.REJECT, reject)
+                    and code.startswith(bytes.fromhex("5b936003818102"), start)):
+                d.append(SolverKernel(pc, reject, start, updates))
+        # A guarded multiplication followed by the sum of retained reserves.
+        branch = _branches(code, pc, targets, bytes.fromhex("5b916003818102918183041490151715"),
+                           bytes.fromhex("81838101908110"), bytes.fromhex("926003818102"))
+        if branch is not None:
+            reject, other = branch
+            if reject == other and code.startswith(lift.REJECT, reject):
+                y.append(SolverKernel(pc, reject, None, updates))
+    if len(d) != 1 or len(y) != 1 or d[0].reject != y[0].reject:
+        raise ValueError(f"expected one pair of D and y sharing a reject, found {len(d)} and {len(y)}")
+    return d[0], y[0]
