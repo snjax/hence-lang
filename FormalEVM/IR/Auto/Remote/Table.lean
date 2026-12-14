@@ -32,6 +32,14 @@ theorem certify {σ : Type} {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntr
 
 open Offset
 
+def arithmetic (c : Bytes) (labels : List Nat) (pc reject : Nat) (op : Checked.Bin) :=
+  decide (reject ∈ labels) && test c reject [.op 91,.op 95,.op 95,.op 253] &&
+  (Checked.Op.bin op).check (suffix c pc) reject 0 2
+
+theorem arithmetic_eq (c : Bytes) (labels : List Nat) (pc reject : Nat) (op : Checked.Bin) :
+    Arithmetic.check c labels pc reject op = arithmetic c labels pc reject op := by
+  rw [Arithmetic.check, arithmetic, test_eq, suffix_eq, Checked.Cursor.check_add]
+
 def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .op inst tail, pc => emitOp c labels pc inst && fast c labels tail (inst.after pc)
   | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
@@ -42,7 +50,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && fast c labels tail ret
   | .kernel k ret tail, pc => k.check c labels pc ret && fast c labels tail ret
-  | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
+  | .calc binOp reject tail, pc => arithmetic c labels pc reject binOp &&
       fast c labels tail (Arithmetic.nextPC pc reject binOp)
   | .mul tail, pc => test c pc [.op 2] && fast c labels tail (pc+1)
   | .shl tail, pc => test c pc [.op 27] && fast c labels tail (pc+1)
@@ -53,7 +61,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
 theorem fast_eq (c : Bytes) (labels : List Nat) (tr : Trace) (pc : Nat) :
     tr.check c labels pc = fast c labels tr pc := by
   induction tr generalizing pc <;>
-    simp only [Trace.check, fast, test_eq, emitOp_eq, *]
+    simp only [Trace.check, fast, test_eq, emitOp_eq, arithmetic_eq, *]
 
 def cached (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Hint) :=
   p.methods.any fun m =>

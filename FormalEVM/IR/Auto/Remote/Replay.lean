@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Remote.Split
 import FormalEVM.IR.Auto.Remote.Table
 import FormalEVM.IR.Auto.Remote.Consequences
 import FormalEVM.IR.Auto.KernelReplay
@@ -29,7 +30,7 @@ theorem subBound {x y : Nat} (hx : x < 2^256) : x-y < 2^256 :=
 macro "remote_simp" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {contextual := true}) [Models, program, Agrees,
     -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord, payload,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, asks, payload,
     World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
     Storage.State.touch, stored, logs, storeOverlay, cover,
     Atom.accepts, Atom.decode, Field.layout, Field.decode,
@@ -95,8 +96,8 @@ macro "one_remote" "[" rules:ident,* "]" : tactic => `(tactic|
         Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
    intro data bound
    generalize hp : transition _ _ _ _ _ = prog
-   simp [Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, putWord,
+   simp [↓askStep, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
+      List.getElem?_cons_zero, List.getElem?_cons_succ,
       World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
       Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, query,
       $[$rules:ident],*]
