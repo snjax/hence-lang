@@ -24,36 +24,17 @@ def assignments(data):
         yield name, kind, n
 
 
-def push(n, width=None):
-    if width is None:
-        width = (n.bit_length()+7)//8
-    return bytes([0x5f+width]) + n.to_bytes(width, "big")
-
-
 def creation(data, image):
-    # Copy code and ABI arguments together. Validate the complete suffix
-    # before the first SSTORE, even when some parameters go unused.
-    size = len(image.runtime)
-    types = data["constructor"]["inputs"]
-    copied = size + 32*len(types)
-
-    def load(index):
-        return push(size+32*index, 2) + b"\x51"
-
-    guards = b"".join(load(i) + bytes.fromhex("60a01c600b57")
-                      for i, ty in enumerate(types) if ty == "address")
-    stores = bytearray()
-    for name, kind, n in assignments(data):
-        stores += load(n) if kind == "arg" else b"\x33" if kind == "sender" else push(n)
-        stores += push(image.slots[name]) + b"\x55"
-    offset = 24 + len(guards) + len(stores) + 5
-    if offset + copied > 49152:
-        raise ValueError("creation code and ABI arguments exceed EIP-3860 size limit")
-    head = push(offset + copied, 2) + bytes.fromhex("3818341715600f575b5f5ffd")
-    loader = b"\x5b" + push(copied, 2) + push(offset, 2) + b"\x5f\x39"
-    init = head + loader + guards + stores + push(size, 2) + b"\x5f\xf3"
-    assert len(init) == offset
-    return init + image.runtime
+    # Keep the candidate emitter outside the certificate replay import path.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    try:
+        from backend import constructor
+    finally:
+        sys.path.pop(0)
+    fields = [(image.slots[name], kind, n) for name, kind, n in assignments(data)]
+    return constructor.creation(image.runtime, data["constructor"]["inputs"], fields)
 
 
 def certificate(data, image, init, *, closed="decide +kernel"):

@@ -1,0 +1,71 @@
+"""Emit a nonpayable fixed-ABI constructor. Append one word per input before CREATE."""
+
+
+def push(n: int, width=None) -> bytes:
+    """Use PUSH0 for zero and optionally reserve an explicit operand width."""
+    if type(n) is not int or not 0 <= n < 2**256:
+        raise ValueError("expected an unsigned EVM word")
+    if width is None:
+        width = (n.bit_length()+7)//8
+    if not 0 <= width <= 32 or n.bit_length() > 8*width:
+        raise ValueError("value does not fit PUSH width")
+    return bytes([0x5f+width]) + n.to_bytes(width, "big")
+
+
+def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, int]],
+             *, nonzero=(), deadline=None) -> bytes:
+    """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
+
+    Validate every address, including unused inputs, before the first SSTORE.
+    Optional nonzero checks use argument indices. A deadline (slot, delay)
+    stores the block timestamp plus delay only if that sum fits in a word.
+    """
+    if any(ty not in ("uint", "address") for ty in types):
+        raise ValueError("unsupported constructor input type")
+    size = len(runtime)
+    copied = size + 32*len(types)
+
+    def load(index):
+        if type(index) is not int or not 0 <= index < len(types):
+            raise ValueError("constructor argument index out of range")
+        return push(size+32*index, 2) + b"\x51"
+
+    # PC 11 is the common empty REVERT handler.
+    guards = b"".join(load(i) + bytes.fromhex("60a01c600b57")
+                      for i, ty in enumerate(types) if ty == "address")
+    guards += b"".join(load(i) + bytes.fromhex("15600b57") for i in nonzero)
+    stores = bytearray()
+    seen = set()
+
+    def store(slot):
+        if slot in seen:
+            raise ValueError("constructor assigns a slot twice")
+        seen.add(slot)
+        return push(slot) + b"\x55"
+
+    if deadline is not None:
+        slot, delay = deadline
+        # Keep the sum on the stack and branch if timestamp > sum.
+        stores += b"\x42\x80" + push(delay) + bytes.fromhex("01809111600b57") + store(slot)
+    for slot, kind, n in bindings:
+        if kind == "arg":
+            stores += load(n)
+        elif kind == "sender":
+            stores += b"\x33"
+        elif kind in ("lit", "addr"):
+            if kind == "addr" and n >= 2**160:
+                raise ValueError("address literal out of range")
+            stores += push(n)
+        else:
+            raise ValueError("unsupported constructor binding")
+        stores += store(slot)
+
+    offset = 24 + len(guards) + len(stores) + 5
+    if offset + copied > 49152:
+        raise ValueError("creation code and ABI arguments exceed EIP-3860 size limit")
+    head = push(offset + copied, 2) + bytes.fromhex("3818341715600f575b5f5ffd")
+    # Copy runtime and argument suffix in a single CODECOPY.
+    loader = b"\x5b" + push(copied, 2) + push(offset, 2) + b"\x5f\x39"
+    init = head + loader + guards + stores + push(size, 2) + b"\x5f\xf3"
+    assert len(init) == offset
+    return init + runtime

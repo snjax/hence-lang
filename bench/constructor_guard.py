@@ -1,0 +1,135 @@
+"""Check fixed-ABI builders on Cancun, including the exact price of every refusal."""
+import sys
+
+from run import MAX, chain, check_gas_schedule, toolchain, word
+
+sys.path.insert(0, str(toolchain.ROOT))
+from backend import constructor
+
+
+def expected(data, suffix, rt, types, bindings, required, deadline, now, sender, value):
+    """Compute storage and gas from the input plan, independently of the emitter."""
+    def push_price(n):
+        return 3 if n else 2
+
+    fee = 53000 + 2*((len(data)+31)//32) + sum(16 if x else 4 for x in data)
+    fee += 29
+    if value or len(suffix) != len(types)*32:
+        return None, fee + 5
+    args = [int.from_bytes(suffix[i:i+32], "big") for i in range(0, len(suffix), 32)]
+    words = (len(rt)+len(suffix)+31)//32
+    fee += 12 + 6*words + words**2//512
+    for ty, n in zip(types, args, strict=True):
+        if ty == "address":
+            fee += 25
+            if n >= 2**160:
+                return None, fee + 5
+    for i in required:
+        fee += 22
+        if not args[i]:
+            return None, fee + 5
+    slots = {}
+    if deadline:
+        slot, delay = deadline
+        fee += 30 + push_price(delay)
+        if now + delay > MAX:
+            return None, fee + 5
+        slots[slot] = now + delay
+    for slot, kind, n in bindings:
+        if kind == "arg":
+            slots[slot] = args[n]
+            fee += 6
+        elif kind == "sender":
+            slots[slot] = sender
+            fee += 2
+        else:
+            slots[slot] = n
+            fee += push_price(n)
+    fee += sum(push_price(k) + (22100 if v else 2200) for k, v in slots.items())
+    return slots, fee + 5 + 200*len(rt)
+
+
+def deploy(rpc, init, rt, types, bindings, required, deadline, args,
+           *, value=0, short=False, now=None):
+    sender = rpc.call("eth_accounts")[1]
+    if now is None:
+        now = int(rpc.call("eth_getBlockByNumber", "latest", False)["timestamp"], 16) + 10
+    rpc.call("evm_setNextBlockTimestamp", now)
+    data = init + args
+    slots, gas = expected(data, args, rt, types, bindings, required, deadline,
+                          now, int(sender, 16), value)
+    tx = {"from": sender, "data": "0x"+data.hex(), "gas": hex(gas-short), "value": hex(value)}
+    receipt = rpc.send(tx)
+    stamp = rpc.call("eth_getBlockByNumber", receipt["blockNumber"], False)["timestamp"]
+    assert int(stamp, 16) == now
+    ok = slots is not None and not short
+    assert int(receipt["status"], 16) == ok and not receipt["logs"], receipt
+    assert int(receipt["gasUsed"], 16) == gas-short, (gas-short, receipt)
+    addr = receipt["contractAddress"]
+    if ok:
+        assert rpc.call("eth_getCode", addr, "latest") == "0x"+rt.hex()
+        for k, v in slots.items():
+            assert int(rpc.call("eth_getStorageAt", addr, hex(k), "latest"), 16) == v
+    elif addr:
+        assert rpc.call("eth_getCode", addr, "latest") == "0x"
+    return addr, gas
+
+
+def invalid_plans():
+    for types, fields, opts in (
+            (["int"], [], {}),
+            ([], [(0, "arg", 0)], {}),
+            ([], [(0, "addr", 2**160)], {}),
+            ([], [(0, "unknown", 0)], {}),
+            (["uint"], [], {"nonzero": (1,)}),
+            (["uint"], [], {"nonzero": (-1,)}),
+            ([], [(7, "sender", 0)], {"deadline": (7, 1)}),
+            ([], [], {"deadline": (0, MAX+1)})):
+        try:
+            constructor.creation(b"", types, fields, **opts)
+        except ValueError:
+            continue
+        raise AssertionError((types, fields, opts))
+
+
+def check(rpc):
+    # Non-aligned runtime, sparse slots, the last address unused, one input reused.
+    rt = b"\x00"*257
+    types = ["address", "uint", "address", "address"]
+    fields = [(0, "arg", 1), (1, "arg", 0), (8, "arg", 1), (12, "arg", 2),
+              (2**80, "sender", 0), (5, "lit", MAX), (3, "addr", 0)]
+    good = word(0) + word(MAX) + word(2**160-1) + word(0)
+    count = 0
+
+    def run(args=good, *, required=(), deadline=None, **kw):
+        nonlocal count
+        init = constructor.creation(rt, types, fields, nonzero=required, deadline=deadline)
+        count += 1
+        return deploy(rpc, init, rt, types, fields, required, deadline, args, **kw)
+
+    run(bytes(len(good)))
+    run(required=(1, 2))
+    run(deadline=(9, 0))
+    run(deadline=(9, 60*86400))
+    opts = dict(required=(2, 1), deadline=(MAX, 60*86400))
+    run(**opts)
+    run(short=True, **opts)
+    run(value=1, **opts)
+    for args in (good[:-1], good+b"\x00", good[:32]+word(0)+good[64:],
+                 good[:64]+word(0)+good[96:], good[:96]+word(2**160),
+                 bytes(96)+word(MAX)):
+        run(args, **opts)
+    for delta in (0, 1):
+        now = int(rpc.call("eth_getBlockByNumber", "latest", False)["timestamp"], 16) + 10
+        run(deadline=(9, MAX-now+delta), now=now)
+    print(f"Checked {count} constructor receipts including exact gas, deadlines and argument guards")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Enable Python assertions")
+    invalid_plans()
+    toolchain.activate()
+    with chain.anvil() as rpc:
+        check_gas_schedule(rpc)
+        check(rpc)
