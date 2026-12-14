@@ -17,6 +17,7 @@ ROOTS = [
     "Upgrade.Proxy.acceptResult", "Upgrade.Proxy.rejectResult", "Upgrade.Proxy.run",
     "Upgrade.Proxy.secondDeployment", "Upgrade.Proxy.proxyDeployment", "Upgrade.Proxy.launched",
     "Upgrade.rights", "Upgrade.afterUpgrade", "Upgrade.profile", "Upgrade.available",
+    "Upgrade.Proxy.success", "Upgrade.Proxy.Ready.rollback", "Upgrade.Proxy.Ready.available",
 ]
 
 
