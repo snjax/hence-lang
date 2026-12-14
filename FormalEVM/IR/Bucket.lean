@@ -128,16 +128,26 @@ private theorem exactGroup (p : Plan) (i : Input) :
   funext m
   by_cases eq : sig i = m.tag <;> simp [eq]
 
-/-- Complete first-stage path over the final bytes and actual jump destinations.
-    No body semantics, address checks or callvalue conditions are assumed. -/
-theorem route (i : Input) (ok : check c p = true) :
+/-- Only selection and the jump into the next block. A zero-padded
+    short selector may reach a live arm. The second stage must reject
+    that case before interpreting any arguments or executing a body. -/
+def prefixOK (c : Bytes) (p : Plan) :=
+  head c p.mode && validMiss c p && (List.range 32).all (validGroup c p)
+
+theorem routePrefix (i : Input) (ok : prefixOK c p = true) :
     Path c i {} (cost p i) ⟨target p i,[sig i],[]⟩ := by
-  simp only [check,Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨a,b⟩,groups⟩,_⟩,_⟩ := ok
+  simp only [prefixOK,Bool.and_eq_true] at ok
+  obtain ⟨⟨a,b⟩,groups⟩ := ok
   have arm := List.all_eq_true.mp groups _ (List.mem_range.mpr (bound i a))
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp arm).1
   have tail := follow (i := i) b arm
   rw [exactGroup] at tail
   exact (arrive a dest).trans tail
+
+/-- Complete first-stage path over the final bytes and actual jump destinations.
+    No body semantics, address checks or callvalue conditions are assumed. -/
+theorem route (i : Input) (ok : check c p = true) :
+    Path c i {} (cost p i) ⟨target p i,[sig i],[]⟩ := by
+  exact routePrefix i (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
 
 end FormalEVM.IR.Bucket

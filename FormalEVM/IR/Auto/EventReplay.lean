@@ -1,4 +1,7 @@
+import Lean.Util.ForEachExpr
+import Lean.Elab.Tactic.Basic
 import FormalEVM.IR.Auto.Eventful
+import FormalEVM.IR.Auto.GuardArithmetic
 import FormalEVM.IR.Auto.ActionTable
 
 namespace FormalEVM.IR.Auto.FrameProof
@@ -30,11 +33,34 @@ theorem Eventful.accepted {σ : Type} {events : List Event} {encode : σ → Lis
       rintro ⟨rfl,h⟩
       exact ⟨b,ls,rfl,h⟩
 
-/-- Discharge layout, ABI-width and overlay obligations, after symbolic simplification. -/
+open Lean Elab Tactic in
+elab "event_accepts" : tactic => do
+  let some (_,lhs,_) := (← getMainTarget).eq? | failure
+  unless lhs.isAppOf ``DSL.Fixed.accepts do failure
+
+/-- Evaluate only the closed list of types. Calldata and timestamp expressions
+are open, so their bounds come from the admission and overflow checks. -/
+macro "check_payload" : tactic => `(tactic|
+  (event_accepts
+   conv => lhs; arg 1; cbv
+   simp only [DSL.Fixed.accepts,Atom.accepts,Bool.and_eq_true,decide_eq_true_eq]
+   try simp only [EVM.modulus,Nat.reducePow] at *
+   first | (simp only [*, true_and, and_true]; done) | omega))
+
 macro "finish_events" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
-   all_goals first | decide +kernel | rfl |
+   all_goals first | check_payload | decide +kernel | rfl |
     (repeat' first | rfl | apply And.intro | apply Bool.and_eq_true_iff.mpr | apply decide_eq_true | omega)))
+
+macro "normalize_events" "[" rules:ident,* "]" : tactic => `(tactic|
+  simp (config := { contextual := true }) [FrameProof.Flow.eval, WP.Op.exec,
+        Emit.eval, Emit.evalFrom, EmitOp.eval, recordLog, Eventful.accepted, Eventful.reverted,
+        Eventful.succeeded, Eventful.encodeLog, Eventful.legal, Eventful.select,
+        World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
+        Storage.State.touch, stored, logs, storeOverlay, cover, Nat.pos_iff_ne_zero, -Nat.not_lt, ← Nat.not_lt, -List.all_eq_true, Log.valid, Atom.accepts, Field.layout,
+        Endpoint.admit, action, Header.accepts, Header.layout, DSL.Fixed.accepts,
+        applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
+        Surface.params, Surface.message, overlay, *, $[$rules:ident],*])
 
 macro "replay_events" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat
@@ -43,15 +69,89 @@ macro "replay_events" "[" rules:ident,* "]" : tactic => `(tactic|
       obtain ⟨fits,bounds⟩ := ready
       rw [expand fits]
       try simp only [$[$rules:ident],*] at bounds
-      simp (config := { contextual := true }) [FrameProof.Flow.eval, WP.Op.exec,
-        Emit.eval, Emit.evalFrom, EmitOp.eval, recordLog, Eventful.accepted, Eventful.reverted,
-        Eventful.succeeded, Eventful.encodeLog, Eventful.legal, Eventful.select,
-        World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
-        Storage.State.touch, stored, logs, storeOverlay, cover, Nat.pos_iff_ne_zero, -Nat.not_lt, ← Nat.not_lt, -List.all_eq_true, Log.valid, Atom.accepts, Field.layout,
-        Endpoint.admit, action, Header.accepts, Header.layout, DSL.Fixed.accepts,
-        applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
-        Surface.params, Surface.message, overlay, $[$rules:ident],*]
+      normalize_events [$[$rules:ident],*]
       finish_events
+   exact True.intro))
+
+def arguments (h : Header) (word : Nat → Nat) :=
+  (List.range h.layout.length).map fun n => word (4+32*n)
+
+def expectation {σ : Type} (events : List Event) (encode : σ → List Nat)
+    (d : Endpoint σ) (a : σ) (ctx : Context) (word : Nat → Nat) (s : Storage.State) : LocalPost :=
+  fun rev t =>
+    let out := d.admit a ctx (arguments d.header word)
+    if rev then t = s ∧ out = .fail else Eventful.succeeded events encode ctx.self s t out
+
+/-- Prove each path over a function of symbolic calldata offsets. Only this
+lemma specializes that function to the recursive big-endian EVM reader. -/
+theorem symbolic {σ : Type} {events : List Event} {encode : σ → List Nat}
+    {d : Endpoint σ} {a : σ} {ctx : Context} {i : Input} {s : Storage.State}
+    {e : Storage.Env} {time : Nat} {flow : FrameProof.Flow}
+    (valid : WidthGuard.accepted d.header i = true)
+    (step : ∀ w : Nat → Nat, d.header.accepts (arguments d.header w) = true →
+      flow.eval w i e time s (expectation events encode d a ctx w s) [] s) :
+    flow.eval (WP.words i) i e time s (Eventful.Agrees events encode d a ctx i s) [] s := by
+  have eq : Eventful.Agrees events encode d a ctx i s =
+      expectation events encode d a ctx (WP.words i) s := by
+    funext rev t
+    apply propext
+    cases rev
+    · exact Eventful.accepted
+    · exact Eventful.reverted
+  rw [eq]
+  exact step _ valid
+
+/- Match closed addends to immediates before simplifying the path. Generalize
+both sides separately, so the kernel never has to compare an open addition
+to its numeral expansion under each branch. Even a wrong hint must provide
+a proof of equality, and the generalized path must work for any word. -/
+open Lean Elab Meta Tactic in
+elab "factor_words" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  let found ← IO.mkRef (#[] : Array Expr)
+  let pushes ← IO.mkRef (#[] : Array Expr)
+  target.forEach fun e => do
+    if e.isAppOfArity ``DSL.Checked.add 2 then
+      for x in e.getAppArgs do
+        if !x.hasLooseBVars && !x.hasFVar then found.modify (·.push x)
+    if e.isAppOfArity ``WP.Op.push 2 then pushes.modify (·.push e.appArg!)
+  for x in (← found.get) do
+    for lit in (← pushes.get) do
+      let some n ← getNatValue? lit | continue
+      if n < 256 || n ≥ 2^256 || !(← isDefEq x lit) then continue
+      let scalar ← Term.exprToSyntax x
+      let value := Syntax.mkNumLit (toString n)
+      if (← getNatValue? x).isSome then
+        evalTactic (← `(tactic|
+          (have bound : $value < 2^256 := by decide
+           generalize $value = k at bound ⊢)))
+      else
+        evalTactic (← `(tactic|
+          (have bound : $value < 2^256 := by decide
+           have same : $scalar = $value := by decide
+           generalize $value = k at bound same ⊢
+           generalize $scalar = y at same ⊢
+           subst y)))
+      break
+
+/-- Pair fixed-width calldata checks with rollback, storage and events for every
+method. No source-specific sequence of branches or program counters is supplied. -/
+macro "replay_guarded" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat
+    apply addWrite
+    · factor_words
+      constructor
+      · check_widths []
+      intro j f a s fits input
+      apply symbolic input
+      intro w accepted
+      rw [expand fits]
+      simp [action,Header.accepts,Header.layout,Field.layout,
+        arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
+      as_aux_lemma =>
+        normalize_events [Field.decode,Atom.decode,List.range_succ,
+          carry,unwrapped,timeBound,checkedAdd,guardThenFail,expectation,arguments,accepted,$[$rules:ident],*]
+        finish_events
    exact True.intro))
 
 end FormalEVM.IR.Auto.FrameProof

@@ -140,7 +140,7 @@ def body_offset(mode, tag, method, *, last=False):
         return 9
     if mode in ("compact", "fused"):
         return 7 if method["inputs"] else 0
-    if mode == "linear" and tag % 256 == 0:
+    if tag % 256 == 0:
         return 12
     return 11 if method["inputs"] else 6
 
