@@ -1,0 +1,79 @@
+import FormalEVM.DSL.Exchange.Trade.Terms
+import FormalEVM.DSL.Exchange.Liquidity.Branch
+
+namespace FormalEVM.DSL.Exchange.Full.Trade
+open Liquidity
+open Service (Answer Action)
+
+/-- Values already bound by the service program do not change when
+    additional replies arrive from the token or a peer exchange. -/
+def Eval (c : Context) (vs : List Nat) (e : Expr) (n : Nat) : Prop :=
+  ∀ tail, e.eval {c with responses := vs ++ tail} = some n
+
+variable {c : Context} {vs : List Nat} {v : Expr} {q : Nat}
+
+theorem Eval.now (h : Eval c vs v q) : v.eval {c with responses := vs} = some q := by
+  simpa using h []
+
+theorem Eval.append (h : Eval c vs v q) (tail : List Nat) : Eval c (vs ++ tail) v q := by
+  intro more
+  simpa using h (tail ++ more)
+
+theorem Eval.output {t : Ty} (h : Eval c vs v q) (fit : t.fits q = true) (scalar : t ≠ .string) :
+    v.output t {c with responses := vs} = some q := by
+  simp [Expr.output, h.now,fit,scalar]
+
+variable {a : Ambient} {s : State} {rs : List Answer} {tr : Trace}
+    {xs : List Action} {ts : List Ty} {ys : List Expr}
+
+def priceThen (s : State) (rs : List Answer) (tr : Trace) (k : Nat → Verdict) :
+    Result → Verdict
+  | .success p => k p
+  | .failure _ => stop s rs tr
+
+set_option maxHeartbeats 2000000 in
+theorem priceBlock (e : Exact) {x y n : Expr} {u w amount : Nat}
+    (pre : Ambient.Clean s)
+    (hx : Eval c vs x u) (hy : Eval c vs y w) (hn : Eval c vs n amount)
+    (k : Nat → Verdict)
+    (next : ∀ p, p < 2^256 → Eval c vs (Build.result e x y n) p →
+      Matches a s (run c (live rs tr vs) xs ts ys) (k p)) :
+    Matches a s (run c (live rs tr vs) (Build.arithmetic e x y n xs) ts ys)
+      (priceThen s rs tr k (price e u w amount)) := by
+  cases e with
+  | input =>
+    simp [Build.arithmetic,Term.fits,run_check,run_demand,Build.result,Build.top,Build.bottom,
+      Expr.eval,hx.now,hy.now,hn.now,price]
+    by_cases H : 0 < u ∧ 0 < w ∧ amount * 997 * w < 2^256 ∧ u * 1000 + amount * 997 < 2^256
+    · obtain ⟨hu,hw,top,bottom⟩ := H
+      have nz : u * 1000 ≠ 0 := by omega
+      simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt hw,top,bottom,nz,priceThen]
+      apply next _ (Nat.lt_of_le_of_lt (Nat.div_le_self ..) top)
+      intro tail
+      simp [Build.result,Build.top,Build.bottom,Expr.eval,hx tail,hy tail,hn tail,nz]
+    · rw [ite_eq_right H]
+      repeat' first | exact Matches.done pre _ _ _ _ | omega | split
+  | output =>
+    simp [Build.arithmetic,Term.fits,run_check,run_demand,Build.result,Build.top,Build.bottom,
+      Expr.eval,hx.now,hy.now,hn.now,price]
+    by_cases H : 0 < u ∧ amount < w ∧ u * amount * 1000 < 2^256 ∧ (w - amount) * 997 < 2^256
+    · obtain ⟨hu,hw,top,bottom⟩ := H
+      have gt : 1 < (w - amount) * 997 := by omega
+      have nz := Nat.ne_of_gt (Nat.zero_lt_of_lt gt)
+      have fit : u * amount * 1000 / ((w - amount)*997) + 1 < 2^256 := by
+        by_cases z : u * amount * 1000 = 0
+        · simp [z]
+        have := Nat.div_lt_self (Nat.pos_of_ne_zero z) gt
+        omega
+      simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt (Nat.zero_lt_of_lt hw),Nat.le_of_lt hw,top,bottom,nz,priceThen]
+      apply next _ fit
+      intro tail
+      simp [Build.result,Build.top,Build.bottom,Expr.eval,hx tail,hy tail,hn tail,Nat.le_of_lt hw,nz]
+    · rw [ite_eq_right H]
+      by_cases lt : amount < w
+      · simp [lt,Nat.le_of_lt lt]
+        repeat' first | exact Matches.done pre _ _ _ _ | omega | split
+      · simp [lt]
+        exact Matches.done pre _ _ _ _
+
+end FormalEVM.DSL.Exchange.Full.Trade
