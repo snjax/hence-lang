@@ -28,6 +28,36 @@ theorem arithmeticMul (x y : Nat) (xs : List Nat) (bad : Prop) (next : List Nat 
       (¬ y*x < modulus → bad) ∧ (y*x < modulus → next ((y*x)::xs)) := by
   by_cases h : y*x < modulus <;> simp [Arithmetic.eval,DSL.Checked.Bin.eval,DSL.Checked.mul,← show modulus = 2^256 from rfl,Nat.mul_comm x y,h]
 
+theorem arithmeticDiv (x y : Nat) (xs : List Nat) (bad : Prop) (next : List Nat → Prop) :
+    Arithmetic.eval .div x y xs bad next ↔
+      x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024 ∧
+      (y = 0 → bad) ∧ (y ≠ 0 → next ((x/y)::xs)) := by
+  by_cases h : y = 0
+  · simp [Arithmetic.eval,DSL.Checked.Bin.eval,DSL.Checked.div,h]
+  · simp (config := {contextual := true}) [Arithmetic.eval,DSL.Checked.Bin.eval,DSL.Checked.div,h,
+      show x < modulus → x / y < modulus from fun hx => Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hx]
+
+theorem arithmeticSub (x y : Nat) (xs : List Nat) (bad : Prop) (next : List Nat → Prop) :
+    Arithmetic.eval .sub x y xs bad next ↔
+      x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024 ∧
+      (¬ y ≤ x → bad) ∧ (y ≤ x → next ((x-y)::xs)) := by
+  by_cases h : y ≤ x
+  · simp (config := {contextual := true}) [Arithmetic.eval,DSL.Checked.Bin.eval,DSL.Checked.sub,h,
+      show x < modulus → x - y < modulus from fun hx => Nat.lt_of_le_of_lt (Nat.sub_le _ _) hx]
+  · simp [Arithmetic.eval,DSL.Checked.Bin.eval,DSL.Checked.sub,h]
+
+theorem checkedBind {α β : Type} (p : Prop) [Decidable p] (x : Option α) (f : α → Option β) :
+    (if p then x else none).bind f = if p then x.bind f else none := by split <;> rfl
+
+theorem refusedBind {α β : Type} (p : Prop) [Decidable p] (x : Option α) (f : α → Option β) :
+    (if p then none else x).bind f = if p then none else x.bind f := by split <;> rfl
+
+theorem quotientBound {x y : Nat} (h : x < 2^256) : x/y < 2^256 :=
+  Nat.lt_of_le_of_lt (Nat.div_le_self _ _) h
+
+/-- Decimal scale factors reduce without expanding binary ABI bounds. -/
+theorem decimalStep (n : Nat) : (10:Nat)^(n+1) = 10^n * 10 := Nat.pow_succ _ _
+
 macro "replay_calculations" "[" rules:ident,* "]" : tactic => `(tactic|
   (apply addWrite
    · factor_words

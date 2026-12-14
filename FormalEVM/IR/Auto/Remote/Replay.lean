@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Remote.Split
 import FormalEVM.IR.Auto.Remote.Table
 import FormalEVM.IR.Auto.Remote.Consequences
-import FormalEVM.IR.Auto.KernelReplay
+import FormalEVM.IR.Auto.Calculations
 import FormalEVM.IR.Auto.StackSimp
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote
@@ -28,7 +28,7 @@ theorem subBound {x y : Nat} (hx : x < 2^256) : x-y < 2^256 :=
   Nat.lt_of_le_of_lt (Nat.sub_le x y) hx
 
 macro "remote_simp" "[" rules:ident,* "]" : tactic => `(tactic|
-  (simp (config := {contextual := true}) [Models, program, Agrees,
+  (simp (config := {contextual := true, implicitDefEqProofs := false, maxSteps := 300000}) [Models, program, Agrees,
     -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
     List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, asks, payload,
     World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
@@ -48,9 +48,13 @@ set_option maxRecDepth 64000 in
 theorem tokenBalanceTag : 0x70a08231 =
     EVM.methodID (⟨"balanceOf",[.scalar .address],[.scalar .uint],true⟩ : Header).canonical := by decide +kernel
 
+set_option maxRecDepth 64000 in
+theorem tokenSupplyTag : 0x18160ddd =
+    EVM.methodID (⟨"totalSupply",[],[.scalar .uint],true⟩ : Header).canonical := by decide +kernel
+
 macro "finish_remote" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
-   all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | rfl | decide +kernel | omega))
+   all_goals first | omega | (exact acceptedAddress _) | (exact tokenBalanceTag) | (exact tokenSupplyTag) | rfl | decide +kernel))
 
 theorem splitIndex {P : Nat → Prop} {n : Nat}
     (last : P n) (others : ∀ k, k < n → P k) : ∀ k, k < n+1 → P k := by
@@ -85,7 +89,7 @@ theorem guardDomain {P Q : Nat → Prop} {k : Nat}
 
 /-- Decode the DSL and reduce the machine independently. This avoids
     re-expanding the program beneath every opcode and call continuation. -/
-macro "one_remote" "[" rules:ident,* "]" : tactic => `(tactic|
+macro "one_remote" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : tactic => `(tactic|
   (refine ⟨rfl,?_⟩
    intro j f a s ready
    obtain ⟨fits,bounds⟩ := ready
@@ -96,12 +100,12 @@ macro "one_remote" "[" rules:ident,* "]" : tactic => `(tactic|
         Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
    intro data bound
    generalize hp : transition _ _ _ _ _ = prog
-   simp [↓askStep, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
+   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [↓askStep, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
       List.getElem?_cons_zero, List.getElem?_cons_succ,
       World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
       Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, query,
       $[$rules:ident],*]
-   simp [transition, fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
+   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [transition, fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
        applyArgs, List.range_succ, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind, -Nat.reducePow,
        $[$rules:ident],*] at hp
    subst prog
@@ -115,12 +119,23 @@ macro "one_remote" "[" rules:ident,* "]" : tactic => `(tactic|
        intro i h
        simp [show ¬i < _ from Nat.not_lt.mpr h, DSL.Fixed.Flow.bind]
      repeat' first | refine emptyIndex | refine splitIndex ?_ ?_
-   all_goals remote_simp [bound,bounds,$[$rules:ident],*]
+   all_goals remote_simp [bound,bounds,$[$rules:ident],*, $[$semRules:ident],*]
    all_goals finish_remote))
 
 /-- Prove the semantics of all lifted query and action rows. -/
 macro "replay_remote" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat' apply addWrite
-   all_goals first | exact True.intro | one_remote [$[$rules:ident],*]))
+   all_goals first | exact True.intro | one_remote [$[$rules:ident],*] model []))
+
+/-- Keep the optional arithmetic in the DSL folded until each machine
+    guard is in scope. Failure propagates through independent pure binds,
+    even when the compiler evaluates operands in a different order. -/
+macro "replay_remote_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro |
+     one_remote [Kernel.eval, arithmeticMul, arithmeticDiv, arithmeticAdd, arithmeticSub,
+       timeBound,modulus,Checked.words_cons,Checked.words_nil,$[$rules:ident],*]
+       model [DSL.Checked.mul,DSL.Checked.div,DSL.Checked.add,Option.bind_eq_bind,
+         checkedBind,refusedBind,quotientBound,decimalStep,$[$semRules:ident],*]))
 
 end FormalEVM.IR.Auto.FrameProof.Remote
