@@ -176,12 +176,14 @@ def verify(path, paths, dirs, packages, token=False):
         links = ["TokenLink", "TokenLiteral", "TokenState", "TokenCreate", "Static", "StaticStep",
                  "Message", "TokenMessage", "TokenCall", "TokenSite",
                  "TokenCheck", "TokenGate", "TokenAfter", "TokenPass", "TokenPrepare",
-                 "TokenIntervals", "TokenResume", "TokenPair"]
+                 "TokenIntervals", "TokenResume", "TokenPair", "PoolEntry", "PoolRouter",
+                 "PoolDispatch"]
         for module in links:
             build(module, (HERE / (module + ".lean")).read_text())
         v1 = bytes.fromhex((ROOT / "backend/v1.runtime.hex").read_text().strip().removeprefix("0x"))
         print(f"V1 runtime ({len(v1)} bytes) sha256 {hashlib.sha256(v1).hexdigest()}", flush=True)
         build("V1Literal", f"""import TokenPair
+import PoolDispatch
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
@@ -198,7 +200,9 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.Ready.passes", "ERC20.Pool.Ready.fails",
                       "ERC20.Pool.Ready.accepted", "ERC20.Pool.Ready.rejected",
                       "ERC20.Pool.Link.seed", "ERC20.Pool.Link.trade",
-                      "ERC20.Pool.Ready.secondCall", "ERC20.Pool.Ready.pair"})
+                      "ERC20.Pool.Ready.secondCall", "ERC20.Pool.Ready.pair",
+                      "ERC20.Pool.guarded", "ERC20.Pool.blocked", "ERC20.Pool.decoded",
+                      "ERC20.Pool.malformed", "ERC20.Pool.dispatch"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name

@@ -81,6 +81,27 @@ theorem branch (hit : code[pc]? = some 0x57) (valid : Destination code d)
     rw [ite_eq_left valid.valid]
     split <;> rfl
 
+theorem jumpTransition (hit : code[pc]? = some 0x56) (valid : Destination code d)
+    (height : st.length ≤ 1024) :
+    Transition code i ⟨pc,d::st,m⟩ 8 ⟨d,st,m⟩ := by
+  intro s ready
+  obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
+  obtain ⟨x,t,hx,addr,rest⟩ := map_cons stack
+  have op : (image s)[(frame s).pc]? = some 0x56 := by
+    rw [ready.installed,ready.projected]; exact hit
+  let out := {advance s 8 t with machineState.pc := x}
+  refine ⟨out,?_,⟨ready.installed,ready.args,?_,ready.active,ready.size,ready.bound⟩,
+    Ethereum.Sat256.subNat_toNat _ _,rfl,rfl,rfl⟩
+  · rw [refStep,Ethereum.EVM.step_jump s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),hx]
+    have len : ¬ (x::t).length - 1 + 0 > 1024 := by
+      rw [← rest, List.length_map] at height
+      simp only [List.length_cons]; omega
+    dsimp only
+    rw [ite_eq_right (not_not.mpr (accepts ready.installed valid addr)),ite_eq_right len]
+    rfl
+  · simp only [frame,out,advance,rest,mem,addr]
+
+
 theorem jump (hit : code[pc]? = some 0x56) (valid : Destination code d)
     (height : st.length ≤ 1024)
     (taken : Complete code i ⟨d,st,m⟩) : Complete code i ⟨pc,d::st,m⟩ := by
@@ -88,22 +109,6 @@ theorem jump (hit : code[pc]? = some 0x56) (valid : Destination code d)
   · unfold step; rw [hit]
     change (if d ∈ jumpdests code then Action.next 8 ⟨d,st,m⟩ else .exception) = _
     exact ite_eq_left valid.valid
-  · intro _ _ s ready
-    obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
-    obtain ⟨x,t,hx,addr,rest⟩ := map_cons stack
-    have op : (image s)[(frame s).pc]? = some 0x56 := by
-      rw [ready.installed,ready.projected]; exact hit
-    let out := {advance s 8 t with machineState.pc := x}
-    refine ⟨out,?_,⟨ready.installed,ready.args,?_,ready.active,ready.size,ready.bound⟩,
-      Ethereum.Sat256.subNat_toNat _ _,rfl,rfl,rfl⟩
-    · rw [refStep,Ethereum.EVM.step_jump s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),hx]
-      have len : ¬ (x::t).length - 1 + 0 > 1024 := by
-        rw [← rest, List.length_map] at height
-        simp only [List.length_cons]; omega
-      dsimp only
-      rw [ite_eq_right (not_not.mpr (accepts ready.installed valid addr)),ite_eq_right len]
-      rfl
-    · simp only [frame,out,advance,rest,mem,addr]
-
+  · intros; exact jumpTransition hit valid height
 
 end FormalEVM.Bridge.Pure
