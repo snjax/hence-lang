@@ -41,7 +41,7 @@ def fixed_entry(methods, pcs, family, *, route="route", router="router", prove_r
     widths = [4+32*n for _,n,_ in methods.values()]
     physical = ",\n    ".join(f"⟨⟨{tag}, {pc}⟩, {w}⟩" for pc,(tag,_,_),w in
                                sorted(zip(pcs,methods.values(),widths,strict=True)))
-    proof = (f"theorem {router} : GatedBucket.check code {route} = true := by decide +kernel\n\n"
+    proof = (f"theorem {router} : GatedBucket.check code {route} = true := by verify_gated_router destinations\n\n"
              if prove_route else "")
     return f"""def rows : List FixedEntry.Row := {route}.methods.zip {widths}
 
