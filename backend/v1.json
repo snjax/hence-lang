@@ -1,0 +1,148 @@
+{
+  "methods": {
+    "seed": {
+      "signature": "seed(uint256,uint256)",
+      "selector": 376045796,
+      "slot": 11,
+      "size": 68
+    },
+    "reservesA": {
+      "signature": "reservesA()",
+      "selector": 2670849493,
+      "slot": 15,
+      "size": 4
+    },
+    "reservesB": {
+      "signature": "reservesB()",
+      "selector": 2591682609,
+      "slot": 13,
+      "size": 4
+    },
+    "totalShares": {
+      "signature": "totalShares()",
+      "selector": 983101241,
+      "slot": 29,
+      "size": 4
+    },
+    "balanceOf": {
+      "signature": "balanceOf(address)",
+      "selector": 1889567281,
+      "slot": 24,
+      "size": 36
+    },
+    "swapA": {
+      "signature": "swapA(uint256,uint256)",
+      "selector": 2516304158,
+      "slot": 10,
+      "size": 68
+    },
+    "swapB": {
+      "signature": "swapB(uint256,uint256)",
+      "selector": 563914728,
+      "slot": 16,
+      "size": 68
+    },
+    "buyA": {
+      "signature": "buyA(uint256,uint256)",
+      "selector": 3513685931,
+      "slot": 8,
+      "size": 68
+    },
+    "buyB": {
+      "signature": "buyB(uint256,uint256)",
+      "selector": 3195023630,
+      "slot": 31,
+      "size": 68
+    }
+  },
+  "table": [
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "buyA",
+    "reject",
+    "swapA",
+    "seed",
+    "reject",
+    "reservesB",
+    "reject",
+    "reservesA",
+    "swapB",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "balanceOf",
+    "reject",
+    "reject",
+    "reject",
+    "reject",
+    "totalShares",
+    "reject",
+    "buyB"
+  ],
+  "labels": {
+    "reject": 58,
+    "balanceOf": 62,
+    "balanceOf.body": 77,
+    "totalShares": 98,
+    "totalShares.body": 108,
+    "shares": 108,
+    "reservesB": 124,
+    "reservesB.body": 134,
+    "reservesA": 142,
+    "reservesA.body": 152,
+    "reply": 160,
+    "swapA": 168,
+    "swapA.body": 183,
+    "swapB": 190,
+    "swapB.body": 205,
+    "buyB": 212,
+    "buyB.body": 227,
+    "buyA": 236,
+    "buyA.body": 251,
+    "seed": 260,
+    "seed.body": 275,
+    "seed.lock": 298,
+    "seedA.call": 331,
+    "seedA.ok": 347,
+    "seedB.call": 371,
+    "seedB.ok": 387,
+    "seed.release": 454,
+    "quote": 456,
+    "ordered": 479,
+    "net": 512,
+    "clamp": 545,
+    "buy": 556,
+    "settle": 596,
+    "trade.lock": 600,
+    "collect.call": 630,
+    "collect.ok": 646,
+    "send.call": 670,
+    "send.ok": 686,
+    "pack": 744,
+    "trade.release": 754
+  },
+  "pool": 256,
+  "assets": [
+    30,
+    40
+  ],
+  "supply": 1000000000000000000000000,
+  "quote_cap": 2923003274661805836407369665432566039311865085952,
+  "shift": 25,
+  "constructor": {
+    "reject": 14,
+    "runtime": 18
+  },
+  "runtime_sha256": "cb54f748cdf6706f669f0d0bf0342437cab8e2c71fa9df222710726226bee7d5",
+  "creation_sha256": "de93ed2bc414b750b6662df9076a6535bc4c89b7c22a54756167de47c90e00d3"
+}
