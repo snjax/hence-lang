@@ -1,0 +1,25 @@
+contract TreasuryV2 {
+  state previous: address
+  state vault: address
+  state admin: address
+  state founder: address
+  state rate, funds: Nat
+
+  constructor(recipient: address, initial: address, amount: Nat, fee: Nat) {
+    previous = recipient
+    vault = recipient
+    admin = initial
+    founder = msg.sender
+    rate = fee
+    funds = amount
+  }
+
+  external view balance() = funds
+  external view treasury() = vault
+  external view former() = previous
+  external redirect(next: address) {
+    require msg.sender == admin
+    previous = vault
+    vault = next
+  }
+}

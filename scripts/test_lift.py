@@ -61,6 +61,43 @@ end {name}
 """
 
 
+def check_write(code, start, offset, replacement, idx, name, key):
+    """Even a newly inferred trace which fits the new bytes must preserve the DSL."""
+    changed = bytearray(code)
+    changed[start + offset] = replacement
+    before = lift.trace(code, start, effects=True)
+    after = lift.trace(changed, start, effects=True)
+    assert before != after
+    comparisons = 'IR.Checked.Plain.word,Proof.flag_zero,' if '(.binary .lt)' in after else ''
+    return f"""
+namespace {name}
+open IR.Auto.FrameProof DSL.Fixed
+def original : IR.Auto.FrameProof.Flow := {before}
+def changed : IR.Auto.FrameProof.Flow := {after}
+def altered := code.set {start + offset} {replacement}
+example : original.check altered (jumpdests code) {start + 4} = false := by
+  rw [destinations]; decide +kernel
+example : changed.check altered (jumpdests code) {start + 4} = true := by
+  rw [destinations]; decide +kernel
+
+example : ¬ IR.Auto.FrameProof.Implements storage methods[{idx}] changed := by
+  let a : Pool := {{owner := 1, coins := zeros, token := 2, fee := 7, adminFee := 3,
+                   initialA := 2, futureA := 2, feeDeadline := 23, ownerDeadline := 9, killDeadline := 12}}
+  let s : Storage.State := {{current := overlay (storage a) (fun _ => 0)}}
+  have rep : Fits storage a s := by simp [Fits,s,cover]
+  intro h
+  have eq := h {{ledger := {{state := {{}}}}}} ⟨0,0,1,0,[],0,false⟩ a s rep
+  simp [changed,IR.Auto.FrameProof.Flow.eval, Op.exec,World.Execution.context,
+    {comparisons}Storage.State.touch,
+    stored,IR.Auto.FrameProof.logs,storeOverlay,cover,IR.Auto.FrameProof.Agrees,
+    methods,Endpoint.admit,action,Header.accepts,Header.layout,DSL.Fixed.accepts,
+    applyArgs,DSL.Fixed.require,Bind.bind,Pure.pure,DSL.Fixed.Flow.bind,commit,
+    params,message,storage,a,s,overlay,zeros] at eq
+  exact (by decide : {key[1]} ≠ {key[2]}) (congrFun eq {key[0]})
+end {name}
+"""
+
+
 def main():
     code, labels, _ = three_pool.runtime()
     for raw in ("005b", "600056", "61ff", "57", "3356"):
@@ -69,7 +106,8 @@ def main():
         except ValueError:
             continue
         raise AssertionError(f"unexpected partial lift of {raw}")
-    src = """import FormalEVM.ThreePool.Reads
+    src = """import FormalEVM.ThreePool.Writes
+import FormalEVM.ThreePool.Reads
 namespace FormalEVM.ThreePool
 open EVM IR.Auto.WP IR.Auto.Surface DSL.ThreePool
 set_option maxRecDepth 64000
@@ -79,13 +117,18 @@ set_option maxHeartbeats 340000
                  'scalar "fee" 6 .uint (·.fee)', 'scalar "fee" 7 .uint (·.fee)')
     src += check(code, labels["coins.body"], 2, "WrongSize",
                  'array "coins" 0 3 .address (·.coins.get)', 'array "coins" 0 2 .address (·.coins.get)')
+    src += "set_option maxHeartbeats 2000000\n"
+    src += check_write(code, labels["revert_new_parameters.body"], 14, 15, 15,
+                       "WrongDeadline", (14, 23, 0))
+    src += check_write(code, labels["kill_me.body"], 22, 0, 22,
+                       "WrongBit", (19, 0, 1))
     src += "end FormalEVM.ThreePool\n"
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         f = Path(tmp) / "Changed.lean"
         f.write_text(src)
         subprocess.run(["lean", "--trust=0", f], check=True, cwd=ROOT,
                        env=dict(os.environ, LEAN_PATH=str(ROOT/".lake/build/lib/lean")))
-    print("Checked original and changed traces, two replaced policies and five invalid lifts.")
+    print("Lean rejected four changed semantics after re-lifting. Five malformed lifts refused.")
 
 
 if __name__ == "__main__":

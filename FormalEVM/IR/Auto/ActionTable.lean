@@ -9,8 +9,8 @@ set_option maxRecDepth 24000
 
 variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header} {rows : List FixedEntry.Row}
     {d : Endpoint σ} {ds : List (Endpoint σ)} {labels tags indices : List Nat}
-    {ts : List FrameProof.Flow} {t : FrameProof.Flow}
-    {P : Endpoint σ → FrameProof.Flow → Prop} {Q : Endpoint σ → Prop}
+    {α : Type} {ts : List α} {t : α}
+    {P : Endpoint σ → α → Prop} {Q : Endpoint σ → Prop}
 
 def pick (xs : List α) (indices : List Nat) : List α := indices.filterMap fun k => xs[k]?
 
@@ -23,15 +23,20 @@ theorem pick_subset (xs : List α) : pick xs indices ⊆ xs := by
   obtain ⟨k,_,eq⟩ := List.mem_filterMap.mp mem
   exact List.mem_of_getElem? eq
 
-def verify (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
-    List (Endpoint σ) → List Nat → List FrameProof.Flow → Bool
+abbrev Validator (α : Type) := Bytes → Bucket.Plan → List Nat → Nat → Nat → α → Bool
+
+def verifyWith (validate : Validator α) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
+    List (Endpoint σ) → List Nat → List α → Bool
   | [], [], [] => true
   | d::ds, tag::tags, t::ts =>
-    check c p labels tag d.header.size t && verify c p labels ds tags ts
+    validate c p labels tag d.header.size t && verifyWith validate c p labels ds tags ts
   | _, _, _ => false
 
-def obligations (P : Endpoint σ → FrameProof.Flow → Prop) :
-    List (Endpoint σ) → List FrameProof.Flow → Prop
+abbrev verify (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (ds : List (Endpoint σ)) :=
+  verifyWith check c p labels ds
+
+def obligations (P : Endpoint σ → α → Prop) :
+    List (Endpoint σ) → List α → Prop
   | [], [] => True
   | d::ds, t::ts => P d t ∧ obligations P ds ts
   | _, _ => False
@@ -41,17 +46,17 @@ theorem addWrite (head : P d t) (tail : obligations P ds ts) :
 
 /-- A single ABI binding for a group of arbitrary methods. Every requested
 index must be present. Truncating either manifest is rejected. -/
-theorem certify
+theorem certifyWith (validate : Validator α)
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (count : (pick ds indices).length = indices.length)
-    (bytes : verify c p labels (pick ds indices) (pick tags indices) ts = true)
+    (bytes : verifyWith validate c p labels (pick ds indices) (pick tags indices) ts = true)
     (proofs : obligations P (pick ds indices) ts)
-    (one : ∀ {d : Endpoint σ} {tag : Nat} {t : FrameProof.Flow},
+    (one : ∀ {d : Endpoint σ} {tag : Nat} {t : α},
       FixedEntry.Checked c p (ds.map Endpoint.header) rows →
       d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
-      FixedEntry.tag d.header = tag → check c p labels tag d.header.size t = true →
+      FixedEntry.tag d.header = tag → validate c p labels tag d.header.size t = true →
       P d t → Q d) :
     (pick ds indices).length = indices.length ∧ ∀ d ∈ pick ds indices, Q d := by
   refine ⟨count,?_⟩
@@ -64,12 +69,27 @@ theorem certify
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      simp only [List.map_cons,verify,Bool.and_eq_true] at bytes
+      simp only [List.map_cons,verifyWith,Bool.and_eq_true] at bytes
       obtain ⟨head,tail⟩ := proofs
       intro e h
       rcases List.mem_cons.mp h with rfl|later
       · exact one ok (List.mem_map_of_mem (member List.mem_cons_self)) scan rfl bytes.1 head
       exact ih (fun _ h => member (List.mem_cons_of_mem _ h)) bytes.2 tail _ later
+
+theorem certify {ts : List FrameProof.Flow} {P : Endpoint σ → FrameProof.Flow → Prop}
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (count : (pick ds indices).length = indices.length)
+    (bytes : verify c p labels (pick ds indices) (pick tags indices) ts = true)
+    (proofs : obligations P (pick ds indices) ts)
+    (one : ∀ {d : Endpoint σ} {tag : Nat} {t : FrameProof.Flow},
+      FixedEntry.Checked c p (ds.map Endpoint.header) rows →
+      d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
+      FixedEntry.tag d.header = tag → check c p labels tag d.header.size t = true →
+      P d t → Q d) :
+    (pick ds indices).length = indices.length ∧ ∀ d ∈ pick ds indices, Q d :=
+  certifyWith check ok scan wire count bytes proofs one
 
 def assign (initial : Nat → Nat) (k v x : Nat) := if x = k then v else initial x
 
