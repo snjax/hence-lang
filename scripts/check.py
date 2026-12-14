@@ -20,6 +20,7 @@ OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Property.Claim.histories", "IR.Auto.Verified.histories", "IR.Checked.Prepared.certify",
     "IR.Auto.Compatible.migrate", "IR.Auto.Verified.fresh",
+    "IR.Auto.Grouped.runtime", "IR.Auto.Grouped.route",
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
     "IR.Auto.Parameterized.installed", "IR.Auto.Parameterized.progress", "IR.Auto.Parameter.run",
     "IR.Auto.Genesis.run", "IR.Auto.Genesis.fresh", "IR.Checked.Update.Certified.refines",
