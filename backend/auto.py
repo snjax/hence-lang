@@ -338,7 +338,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         heads, exits = set(), []
         plan = auto_stack.plan(slots, order, implicit, writes, answers, denied, reject, heads,
                                fields=fields, reasons=reasons, edges=exits, entry=entry,
-                               facts=m.get("path_conditions", ()))
+                               facts=m.get("path_conditions", ()), derived=derived)
         return plan, heads, exits
 
     planned, heads, edges = candidate(checks)

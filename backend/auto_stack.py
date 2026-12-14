@@ -226,22 +226,35 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
 
 
 def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=(),
-         reasons=None, edges=None, entry=(), facts=()):
+         reasons=None, edges=None, entry=(), facts=(), derived=None):
     """Leave the entire suffix in consumption order, with logs above the return.
 
     A field expression depends on entry storage even when its event is
     declared after a write. Its leaves stay in parts[j] until the suffix,
     preventing both a late reread of a changed slot and an early store to it.
     """
-    tests = tuple((condition(x), x in implicit) for x in checks + implicit)
+    def physical(term):
+        # Layout expressions refer only to physical slots. Expose their
+        # shared leaves to both load reuse and the old-value liveness check.
+        if not derived:
+            return term
+        if term[0] == "scalar":
+            return derived.get(term[1], term)
+        if len(term) == 3:
+            return term[0], physical(term[1]), physical(term[2])
+        return term
+
+    tests = tuple((condition(physical(x)), x in implicit) for x in checks + implicit)
     # CALLER is supported for event fields. The generic path handles other
     # uses (including guards with typed addresses) and large payloads.
     if any(("sender", None) in nodes(x) for x in (*checks, *implicit, *writes.values(), *answers)):
         return None
     typed = {i: reasons[x] for i, x in enumerate(checks) if reasons and reasons.get(x)}
     known = (*facts, *checks)
-    seq = search(tuple(slots.items()), tests, tuple((k, fold(v, known)) for k, v in writes.items()),
-                 tuple(fold(v, known) for v in (*fields, *answers)), frozenset(typed), entry)
+    seq = search(tuple(slots.items()), tests,
+                 tuple((k, physical(fold(v, known))) for k, v in writes.items()),
+                 tuple(physical(fold(v, known)) for v in (*fields, *answers)),
+                 frozenset(typed), tuple(map(physical, entry)))
     if seq is None:
         return None
     code = bytearray()
