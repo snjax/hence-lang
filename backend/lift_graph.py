@@ -48,8 +48,8 @@ class Graph:
     def lean(self, profile):
         """Produce a let-shared trace where an existing Lean trace type fits.
 
-        Unsupported operations fail explicitly. In particular, a memoryful
-        arithmetic graph is not silently coerced to a pure Query.
+        Unsupported operations fail explicitly. In particular, Query has
+        no scratch memory and cannot make an external call.
         """
         if profile not in ("Query", "Remote", "Remote.Sequence"):
             raise ValueError(f"unknown trace profile {profile!r}")
@@ -85,7 +85,7 @@ class Graph:
                     args = ("." + args[0], args[1])
                 elif name == "move" and profile == "Remote.Sequence":
                     pass
-                elif name == "reply" and profile == "Remote":
+                elif name in ("reply", "mload", "mul", "shl") and profile == "Remote":
                     pass
                 elif name not in ("branch", "word", "invoke", "self", "done", "revert"):
                     raise ValueError(f"unsupported {profile} step {name} at pc {op.pc}")
@@ -96,7 +96,9 @@ class Graph:
                 shared.append(f"let g{i} : {profile}.Trace := {term}")
                 term = f"g{i}"
             exprs.append(term)
-        return "\n  ".join(shared + [exprs[-1]])
+        if not shared:
+            return exprs[-1]
+        return "(" + "; ".join(shared + [exprs[-1]]) + ")"
 
 
 def lift(code, start, *, kernels=None, effects=False, arithmetic=True, fuel=4096):
