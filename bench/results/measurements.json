@@ -4236,31 +4236,31 @@
       "results": [
         {
           "settings": ["candidate"],
-          "creation_bytes": 1470,
-          "runtime_bytes": 1452,
-          "creation_sha256": "51d6f5ce716c93268dd84a9d77364e3538e3a75cc94ef28b8b50df7304a80c47",
-          "runtime_sha256": "0687ed06e8131be4fe31c4fcdd7b57151364417af2f3cdb0403c6f0bac0804ac",
+          "creation_bytes": 1420,
+          "runtime_bytes": 1402,
+          "creation_sha256": "f7d87a2587e76678b2260e0696cac0a4a9ea220f48e1bb467c4ec2ae13e9b4a2",
+          "runtime_sha256": "47a324f27ed1ed10111368305642ed730e84ee3b19aa61484a908586ed4dca7d",
           "totals": {
-            "writes": 1037943,
+            "writes": 1038175,
             "reads": 117715,
-            "failures": 725112
+            "failures": 725125
           },
-          "deploy": 367131,
+          "deploy": 356316,
           "writes": {
             "seed": 158432,
             "swapA": 61240,
             "swapB": 61222,
             "buyB": 61191,
             "buyA": 61197,
-            "remove.oneSided": 58596,
-            "provide.new": 90470,
-            "provide.existing": 73370,
+            "remove.oneSided": 58640,
+            "provide.new": 90502,
+            "provide.existing": 73402,
             "transfer.zero": 23642,
             "transfer.self": 25811,
             "transfer": 33744,
-            "remove.partial": 68800,
-            "remove.exit": 64000,
-            "remove.last": 55040,
+            "remove.partial": 68844,
+            "remove.exit": 64044,
+            "remove.last": 55076,
             "reseed": 141188
           },
           "reads": {
@@ -4297,7 +4297,7 @@
             "transfer.pool": 21612,
             "transfer.dirty": 21586,
             "transfer.selfExcess": 23998,
-            "provide.second": 51457
+            "provide.second": 51470
           }
         },
         {
