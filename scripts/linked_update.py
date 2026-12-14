@@ -1,7 +1,7 @@
 """Specialize one checked source method in a live multi-method image.
 
 The proof covers the runtime table, get_dy, 14 getters, eight local actions,
-A, ramp_A and stop_ramp_A. Other bodies and creation are out of scope.
+A, ramp_A, stop_ramp_A and two external-read paths. Other bodies and creation are out of scope.
 """
 import argparse
 from pathlib import Path
@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import checked
 import checked_update
 import verify
-from backend import bucket, checked_bucket, generate, lift, lift_kernel, pipeline, regions, three_pool
+from backend import bucket, checked_bucket, generate, lift, lift_kernel, lift_remote, pipeline, regions, three_pool
 
 FILES = ("runtime.hex", "plan.json", "Certificate.lean", "abi.json")
 
@@ -25,7 +25,7 @@ def build():
                     "FormalEVM.IR.Auto.Projection", "FormalEVM.ThreePool.KernelBindings",
                     "FormalEVM.IR.Auto.OffsetFlow", "FormalEVM.IR.Auto.Calculations",
                     "FormalEVM.IR.Auto.OffsetQuery", "FormalEVM.ThreePool.Math.Ramp",
-                    "FormalEVM.IR.Checked.Update.Record"],
+                    "FormalEVM.IR.Checked.Update.Record", "FormalEVM.ThreePool.RemoteBindings"],
                    cwd=checked.ROOT, check=True)
 
 
@@ -95,6 +95,8 @@ def hints(rt, methods, pcs):
     writes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in actions)
     changes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in events)
     proposals = ",\n    ".join(lift.guarded(rt, bodies[n]) for n in scheduled)
+    surplus = lift_remote.trace(rt, bodies["admin_balances"])
+    donation = lift_remote.trace(rt, bodies["donate_admin_fees"], effects=True)
     return f"""def reads : List Auto.WP.Trace := [
     {reads}]
 
@@ -107,7 +109,19 @@ def changes : List Auto.FrameProof.Flow := [
 def proposals : List Auto.FrameProof.WidthGuard.Trace := [
     {proposals}]
 
-{amplification(rt, bodies)}"""
+def surplusBody : Auto.FrameProof.Remote.Trace := {surplus}
+
+def donationBody : Auto.FrameProof.Remote.Trace := {donation}
+
+{amplification(rt, bodies)}
+
+open DSL.ThreePool ThreePool in
+theorem remotes : ThreePool.remoteSet code route := by
+  apply ThreePool.remoteSetOf [(true,surplusBody),(false,donationBody)] entries destinations
+  · verify_remote_paths
+  replay_remote [surplusBody, donationBody, ThreePool.storage, ThreePool.remoteWords,
+    DSL.ThreePool.Math.Triple.Fits, DSL.ThreePool.Math.Triple.get, Pool.surplus,
+    Pool.funds, Assets.read, Assets.balanceOf, each, DSL.ThreePool.commit]"""
 
 
 def documents(source, layout, package):
@@ -134,6 +148,7 @@ def documents(source, layout, package):
     imports = """import FormalEVM.IR.Checked.Update.Gated
 import FormalEVM.ThreePool.EventBindings
 import FormalEVM.ThreePool.ProposalBindings
+import FormalEVM.ThreePool.RemoteBindings
 import FormalEVM.ThreePool.KernelBindings
 import FormalEVM.IR.Auto.Projection
 import FormalEVM.IR.Checked.Update.Record
@@ -157,7 +172,8 @@ def route : Bucket.Plan := {{
     Auto.Surface.Projection ThreePool.fields ThreePool.storage ∧
     ThreePool.readSet code route ∧ ThreePool.writeSet code route ∧
     ThreePool.eventSet code route ∧ ThreePool.proposalSet code route ∧
-    ThreePool.ampQuery code route ∧ ThreePool.ampAction code route ∧ ThreePool.ampChange code route"""
+    ThreePool.ampQuery code route ∧ ThreePool.ampAction code route ∧ ThreePool.ampChange code route ∧
+    ThreePool.remoteSet code route"""
     cert = imports + """import FormalEVM.IR.Checked.Gates
 import FormalEVM.IR.Checked.Dispatch
 import FormalEVM.IR.Auto.OffsetFlow
@@ -195,7 +211,7 @@ theorem certified : {goal} :=
   ⟨Checked.Update.Gated.certify entries (Bool.and_eq_true_iff.mp sourceAndLayout).1,
    Checked.Update.Record.bind ThreePool.slotCount (Bool.and_eq_true_iff.mp sourceAndLayout).2,
    (by verify_projection ThreePool.fields), publicReads, localWrites, applyEvents, proposalEvents,
-   amplification, freeze, reschedule⟩
+   amplification, freeze, reschedule, remotes⟩
 end FormalEVM.Certificate
 """
     expected = imports + "import FormalEVM.DSL.Fixed.Json\nnamespace FormalEVM.Request\n" + data + f"""
@@ -250,6 +266,9 @@ def controls(folder, package, source):
     product = dict(lift.ARITHMETIC)["mul"]
     start = fields["pcs"][list(methods).index("ramp_A")] + 11
     mul = rt.index(product, start) + product.index(0x02)
+    # Two sites exercise the shared static read helper and transient lock.
+    static = rt.index(bytes.fromhex("5afa1560")) + 1
+    lock = fields["pcs"][list(methods).index("donate_admin_fees")] + 6 + 3
     # Keep distinct in-range keys. A wrong binding of names must fail even
     # if the resulting layout would be usable by a standalone solver.
     keys = fields["plan"]["keys"]
@@ -280,6 +299,10 @@ def controls(folder, package, source):
         f"example : Auto.FrameProof.verify (code.set {mul} 1) route (EVM.jumpdests code) "
         "(pick methods ThreePool.changeA) (pick ThreePool.tags ThreePool.changeA) ampChanges = false := by "
         "rw [destinations]; verify_write_paths",
+        *[f"example : Auto.FrameProof.verifyWith Remote.validate (code.set {off} 0) route "
+          "(EVM.jumpdests code) (pick methods ThreePool.remoteRows) (pick ThreePool.tags ThreePool.remoteRows) "
+          "[(true,surplusBody),(false,donationBody)] = false := by rw [destinations]; verify_remote_paths"
+          for off in (static, lock)],
         f"example : ThreePool.Math.checkRamp (code.set {routine} 0) {routine} {live} {up} {fail} "
         "= false := by decide +kernel",
         "end FormalEVM.Certificate", ""]
@@ -287,7 +310,7 @@ def controls(folder, package, source):
     test.write_text("\n".join(lines))
     subprocess.run(["lean", "--trust=0", test], check=True, cwd=checked.ROOT,
                    env=verify.environment(folder))
-    print(f"Kernel rejected {10 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
+    print(f"Kernel rejected {12 + len(invalid)} changes to the gate, quote, layout, reads and actions.")
 
 
 def check(source, layout, package, *, negative=False):
@@ -330,7 +353,7 @@ def main():
         for k,v in package.items():
             (args.out/k).write_text(v)
     print("Kernel replay passed for the table, get_dy, 14 reads, eight actions, A, ramp_A,"
-          " stop_ramp_A in",
+          " stop_ramp_A and two external reads in",
           len(bytes.fromhex(package["runtime.hex"])), "bytes.")
 
 

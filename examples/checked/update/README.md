@@ -101,9 +101,9 @@ The linker inserts the generated method before resolving jump labels.
 The verifier rebuilds the Lean statement from source bytes, runtime bytes,
 the approved field keys and an untrusted plan. It checks the resulting ABI,
 proof dependencies and replay with `leanchecker`. The optional `--controls`
-for PoolView include fifteen changes targeting the gate, quote entry and return,
+for PoolView include seventeen changes targeting the gate, quote entry and return,
 the inferred checks, a permutation of valid slot keys, read and write paths,
-address width, the ramp routine and all three callers.
+address width, the shared static read, the donation lock, the ramp routine and all three callers.
 Each check proves rejection by the corresponding validator. The statement
 `IR.Checked.Update.Gated.Certified` covers the transient lock, the routing
 table and the value and length guards for all 38 selectors. For `get_dy`
@@ -129,7 +129,7 @@ The exact path proof checks both the comparison and the branch destination.
 
 ### Scope
 
-The certificate covers 26 method bodies in this image. The verifier lifts
+The certificate covers 28 method bodies in this image. The verifier lifts
 the selected paths from the final runtime, including the shared time-dependent
 calculation, and checks their exact offsets against the ABI table.
 
@@ -140,10 +140,11 @@ calculation, and checks their exact offsets against the ABI table.
 | Local writes | `revert_new_parameters`, `revert_transfer_ownership`, `kill_me`, `unkill_me` | The stored record must match the DSL state. Successful writes preserve slots outside the record. |
 | Proposals | `commit_new_fee`, `commit_transfer_ownership` | Checks argument width before acquiring the transient lock, then proves state transitions and encoded logs. |
 | Applying changes | `apply_new_fee`, `apply_transfer_ownership` | The two queued fees must fit words and the queued owner must fit an address. Both event encodings are checked. |
+| External reads | `admin_balances`, `donate_admin_fees` | Coin addresses and balances must fit their ABI types. The proof follows actual static child calls. Delegated writes require the transient gate in the storage owner's code. |
 | Amplification | `A`, `ramp_A`, `stop_ramp_A` | All three methods use the same certified routine. The two amplification values and two timestamps in storage must fit words. |
 
 These claims use an installed runtime at a non-precompile address. Each
-action relies on the declared storage representation. The 12 other bodies
+action relies on the declared storage representation. The 10 other bodies
 and creation procedure are outside this certificate. Rechecking a changed
 image can succeed if only unconstrained bytes changed. The [measurement table](../../../bench/results/gated_update.tsv)
 pins the default generated image. Its Anvil test deploys with eight constructor
