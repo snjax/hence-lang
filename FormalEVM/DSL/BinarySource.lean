@@ -10,6 +10,7 @@ private def push (word : List Char) (ts : List String) : List String :=
 
 private def lex : List Nat → List Char → List String → Except String (List String)
   | [], word, ts => .ok (push word ts).reverse
+  | 33 :: 61 :: bs, word, ts => lex bs [] ("!=" :: push word ts)
   | 60 :: 61 :: bs, word, ts => lex bs [] ("<=" :: push word ts)
   | b :: bs, word, ts => do
     if b == 9 || b == 10 || b == 13 || b == 32 then

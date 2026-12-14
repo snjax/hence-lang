@@ -17,13 +17,14 @@ def shift : Expr → Expr
   | .arg (i+1) => .arg (i+2)
   | .lit x => .lit x
   | .bin b x y => .bin b (shift x) (shift y)
+  | .test b x y => .test b (shift x) (shift y)
 
 theorem shift_eval (e : Expr) (v k : Nat) (xs : List Nat) :
     (shift e).eval (v::k::xs) = e.eval (v::xs) := by
   induction e with
   | arg n => cases n <;> rfl
   | lit _ => rfl
-  | bin b x y ix iy => simp only [shift, Expr.eval, ix, iy]
+  | bin b x y ix iy | test b x y ix iy => simp only [shift, Expr.eval, ix, iy]
 
 def keep (n : Nat) (e : Expr) (plan : List Step) : Bool :=
   acceptsTo (shift e) (inputs (n+2)) plan (inputs (n+2))

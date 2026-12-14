@@ -12,6 +12,8 @@ def ast : Checked.Expr → Lean.Json
   | .arg i => .arr #["arg", Lean.toJson i]
   | .lit n => .arr #["lit", Lean.toJson n]
   | .bin op x y => .arr #[Lean.toJson (operation op), ast x, ast y]
+  | .test .eq x y => .arr #["eq", ast x, ast y]
+  | .test .lt x y => .arr #["lt", ast x, ast y]
 
 /-- Untrusted compiler input. The proof re-parses the original byte list. -/
 def describe (s : Checked.Prepared) : Lean.Json :=

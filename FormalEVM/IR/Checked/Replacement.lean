@@ -12,6 +12,7 @@ def rename (order : List Nat) : Expr → Expr
   | .arg j => .arg (order[j]?.getD order.length)
   | .lit n => .lit n
   | .bin b x y => .bin b (rename order x) (rename order y)
+  | .test b x y => .test b (rename order x) (rename order y)
 
 def Reads (order formal physical : List Nat) : Prop :=
   ∀ j : Nat, formal[j]? = physical[order[j]?.getD order.length]?
@@ -21,7 +22,7 @@ theorem rename_eval {args xs order : List Nat} (h : Reads order args xs) (e : Ex
   induction e with
   | arg n => exact (h n).symm
   | lit n => rfl
-  | bin b x y hx hy => simp only [rename, Expr.eval, hx, hy]
+  | bin b x y hx hy | test b x y hx hy => simp only [rename, Expr.eval, hx, hy]
 
 /-- Use opcodes in their given operand order. Execution equality below
     explicitly requires that conversion preserved all reference operations. -/
@@ -34,6 +35,8 @@ def witness (ops : List Op) : List Step :=
     | .literal w n => .const w n
     | .bin b => .calc b false
     | .raw .div => .quotient
+    | .raw .eq => .test .eq
+    | .raw .lt => .test .lt
     | _ => .pop
 
 /-- Reuse the reference schedule's denotation to establish the meaning of

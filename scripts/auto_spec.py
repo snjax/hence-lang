@@ -36,6 +36,11 @@ def error(name, ts):
     return f"⟨{quote(name)}, {types(ts)}⟩"
 
 
+def event(decl):
+    flags = seq(str(i).lower() for i in decl["indexed"])
+    return f"⟨{quote(decl['name'])}, {types(decl['inputs'])}, {flags}⟩"
+
+
 def notice(n):
     return f"⟨{quote(n.name)}, {types(n.inputs)}, {seq(map(term, n.args))}⟩"
 
@@ -44,6 +49,8 @@ def clauses(rs):
     def rule(op, name, x):
         if op == "unknown":
             t = f".write (.scalar {quote(name)}) .unknown"
+        elif op == "emit":
+            t = f".emit {notice(name)}"
         elif op == "check":
             t = f".check {term(x)}"
         elif op == "require":
@@ -74,6 +81,8 @@ def model(d):
     meth = seq(f"m{j}" for j in ids)
     errors = seq(error(e["name"], e["inputs"]) for e in d["errors"])
     extra = f", errors := {errors}" if d["errors"] else ""
+    if d["events"]:
+        extra += f", events := {seq(map(event, d['events']))}"
     yield f"""def spec : Contract :=
   {{name := {quote(d['name'])}, scalars := {seq(map(quote, d['scalars']))}, invariants := {seq(inv)},
    creation := {clauses(d['creation'])}, methods := {meth}{extra}}}

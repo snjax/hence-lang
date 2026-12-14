@@ -47,7 +47,7 @@ theorem Verified.fresh (v : Verified raw d l xs init rt) {sender addr value gas 
 physical reserve. This is stronger than a fact about decoded field values. -/
 theorem Runtime.ready (v : Runtime d l rt) (i : Input) {e : Storage.Env} (gas : Nat)
     (valid : e.Valid) (ok : Ready d l s) : Ready d l (Storage.run rt i e gas s).2 := by
-  rcases v i e s valid ok.1 with bad | ⟨m,_,_,_,r,u,_,good,run,frame⟩
+  rcases v i e s valid ok.1 with bad | ⟨m,_,_,_,r,u,_,_,_,good,run,frame,_⟩
   · rcases outcomes bad.2 gas with h|h <;> rw [h] <;> exact ok
   · rcases settled run gas with h|h
     · rw [h]; exact ok

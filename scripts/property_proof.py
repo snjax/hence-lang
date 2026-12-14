@@ -52,13 +52,13 @@ def obligation(j, method, fields):
     updates, steps, facts = [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
     for op, name, tree in rules(method["body"]):
-        if op in ("require", "check"):
+        if op in ("require", "check", "emit"):
             if op == "require" and tree[0] in ("lt", "le", "ne", "eq"):
                 _, a = project(tree[1], {})
                 _, b = project(tree[2], {})
                 fact = "guards" + ".2"*len(steps) + ".1"
                 facts.append(f"have pre{len(facts)} := Projects.{tree[0]} {a} {b} {fact}")
-            steps.append("apply Writes." + ("guard" if op == "require" else "check"))
+            steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
         if op == "unknown":
             updates.append(f".unknown {key(name)}")
