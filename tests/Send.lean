@@ -1,5 +1,5 @@
 import FormalEVM.World.CallLink
-import FormalEVM.World.Send
+import FormalEVM.Exchange.Payment
 
 open FormalEVM.World FormalEVM.World.Calls FormalEVM.World.Execution
 #print axioms Stipend.effects
@@ -9,6 +9,10 @@ open FormalEVM.World FormalEVM.World.Calls FormalEVM.World.Execution
 #print axioms Send.conserved
 #print axioms Send.storage
 #print axioms Send.logs
+#print axioms FormalEVM.Exchange.Payment.child
+#print axioms FormalEVM.Exchange.Payment.entered
+#print axioms FormalEVM.Exchange.Payment.declined
+#print axioms FormalEVM.Exchange.Payment.forbidden
 
 namespace SendTest
 private def payer : Address := 100
