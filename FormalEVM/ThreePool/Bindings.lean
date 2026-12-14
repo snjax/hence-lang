@@ -61,7 +61,7 @@ def writeSet (c : Bytes) (p : Bucket.Plan) : Prop :=
 
 def tags := Examples.ThreePoolRouter.plan.methods.map Bucket.Method.tag
 
-private theorem allTags : methods.map (fun d => FixedEntry.tag d.header) = tags :=
+theorem allTags : methods.map (fun d => FixedEntry.tag d.header) = tags :=
   Surface.bindMaps (get := DSL.Fixed.Endpoint.header)
     (key := DSL.Fixed.Header.canonical) (xs := methods) Examples.ThreePoolRouter.wired (by decide +kernel)
 
