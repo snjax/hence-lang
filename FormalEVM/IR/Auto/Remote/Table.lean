@@ -42,6 +42,8 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .kernel k ret tail, pc => k.check c labels pc ret && fast c labels tail ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
       fast c labels tail (Arithmetic.nextPC pc reject binOp)
+  | .mul tail, pc => test c pc [.op 2] && fast c labels tail (pc+1)
+  | .shl tail, pc => test c pc [.op 27] && fast c labels tail (pc+1)
   | .reply, pc => test c pc [.op 243]
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
