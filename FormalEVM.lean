@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.Meaning
 import FormalEVM.Proof.ViewRouter.Version
 import FormalEVM.ThreePool.All
 import FormalEVM.ThreePool.Deposit
