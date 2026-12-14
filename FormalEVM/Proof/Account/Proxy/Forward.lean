@@ -36,8 +36,8 @@ theorem Ready.forward (r : Ready d f.owner old fresh slot j z)
   · generalize (executeCode d j f _).1 = result at bounded ⊢
     cases bounded with
     | exception => exact .exception
-    | revert => exact .revert
-    | success small => exact .success small
+    | revert => exact .revert (Nat.zero_le _)
+    | success small => exact .success (Nat.le_trans small d.width_ge)
 
 private theorem deniedEffect (r : Ready d f.owner old fresh slot j z) (left : Nat)
     (obs : List Observation) :
@@ -83,6 +83,10 @@ theorem Ready.forwarded (r : Ready d f.owner old fresh slot j z)
         · rw [ite_eq_left same,same]
           exact frame _ (hn.resolve_left (not_not_intro same))
         · rw [ite_eq_right same]
-    · exact deniedEffect r _ _
+    · have bound := law.bounded
+      rw [halt] at bound
+      cases bound
+      simp only [settled,ite_self]
+      exact deniedEffect r _ _
 
 end FormalEVM.Proof.Account.Proxy
