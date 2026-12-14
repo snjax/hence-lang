@@ -21,7 +21,7 @@ def image(hints):
 def stress(pool, init, code):
     with isolated(pool.rpc):
         pool.suite(init, code)
-    pool.rpc.call("anvil_setCode", POOL, "0x" + code.hex())
+    pool.install(POOL, code)
     pool.tokens(POOL, UNIT)
     lots = 10**8
     pool.seed(lots)

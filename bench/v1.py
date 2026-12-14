@@ -91,18 +91,25 @@ class Chain:
         assert self.rpc.call("eth_getCode", addr, "latest") == "0x" + runtime.hex()
         return addr, amount(receipt)
 
+    def install(self, target, code):
+        expected = "0x" + code.hex()
+        self.rpc.call("anvil_setCode", target, expected)
+        assert self.rpc.call("eth_getCode", target, "latest") == expected, target
+
     def tokens(self, pool, assets):
         # Install the certified fixed-supply layout at the addresses used by the DSL.
-        code = (BACKEND / "token.runtime.hex").read_text().strip()
+        code = hexfile(BACKEND / "token.runtime.hex")
         key = self.rpc.keccak(bytes.fromhex(words(self.owner, 0)[2:]))
         for token in assets:
-            self.rpc.call("anvil_setCode", token, code)
+            self.install(token, code)
             self.rpc.call("anvil_setStorageAt", token, key, words(SUPPLY))
+            assert self.rpc.call("eth_getStorageAt", token, key, "latest") == words(SUPPLY)
             self.approve(token, pool, MAX)
 
     def approve(self, asset, pool, limit):
         tx = self.tx(asset, self.data("approve", pool, limit))
         assert self.rpc.send(tx)["status"] == "0x1"
+        self.views([(asset, "allowance", (self.owner, pool), limit)])
 
     def call(self, target, name, *args, value=0, reply="0x", success=True):
         tx = self.tx(target, self.data(name, *args), value)
@@ -112,8 +119,61 @@ class Chain:
         rc = self.rpc.send(tx)
         assert rc["status"] == hex(int(success)), (tx, rc)
         trace = self.rpc.call("debug_traceTransaction", rc["transactionHash"], {"tracer": "callTracer"})
-        assert trace.get("output", "0x") == reply and ("error" not in trace) == success, trace
+        assert trace.get("output", "0x") == reply, trace
+        assert trace.get("error") == (None if success else "execution reverted"), trace
         return rc, trace.get("calls", [])
+
+    def pull_error(self, asset, n):
+        # No two pulls in these profiles use the same token. After rollback its
+        # allowance and balance are exactly the inputs to the failed pull.
+        def read(name, *args):
+            ok, result = self.rpc.query(self.tx(asset, self.data(name, *args)))
+            assert ok
+            return int(result, 16)
+
+        limit = read("allowance", self.owner, self.pool)
+        if limit < n:
+            selector = self.rpc.keccak(b"ERC20InsufficientAllowance(address,uint256,uint256)")[:10]
+            return selector + words(self.pool, limit, n)[2:]
+        balance = read("balanceOf", self.owner)
+        assert balance < n
+        selector = self.rpc.keccak(b"ERC20InsufficientBalance(address,uint256,uint256)")[:10]
+        return selector + words(self.owner, balance, n)[2:]
+
+    def nested(self, calls, steps):
+        assert len(calls) == len(steps), (calls, steps)
+        for actual, (asset, pull, n, ok) in zip(calls, steps):
+            data = (self.data("transferFrom", self.owner, self.pool, n) if pull
+                    else self.data("transfer", self.owner, n))
+            assert actual["type"] == "CALL" and actual["from"] == self.pool and actual["to"] == asset, actual
+            assert int(actual.get("value", "0x0"), 16) == 0 and not actual.get("calls")
+            assert actual["input"] == data, actual
+            assert actual.get("error") == (None if ok else "execution reverted"), actual
+            assert ok or pull
+            assert actual["output"] == (words(1) if ok else self.pull_error(asset, n)), actual
+
+    def closed_reads(self, assets, seed_args, shares, swap_name, dx, paid):
+        # Local mock token. Read totalShares() on CALLER via STATICCALL with
+        # the four bytes at [28,32), discard the result, and return true.
+        selector = self.data("totalShares")
+        observer = bytes.fromhex("63" + selector[2:] + "5f525f5f6004601c335afa5060015f5260205ff3")
+        with isolated(self.rpc):
+            for token in assets:
+                self.install(token, observer)
+            for method, args, reply, tokens in [
+                ("seed", seed_args, "0x", assets),
+                (swap_name, (dx, paid), words(paid), assets[:2]),
+            ]:
+                _, calls = self.call(self.pool, method, *args, reply=reply)
+                assert [c["to"] for c in calls] == tokens
+                for token, outer in zip(tokens, calls):
+                    assert outer["type"] == "CALL" and outer["output"] == words(1)
+                    inner, = outer["calls"]
+                    assert inner["type"] == "STATICCALL" and inner["from"] == token, inner
+                    assert inner["to"] == self.pool and inner["input"] == selector, inner
+                    assert inner.get("error") == "execution reverted", inner
+                    assert inner.get("output", "0x") == "0x" and not inner.get("calls"), inner
+                self.views([(self.pool, "totalShares", (), shares)])
 
     def views(self, queries):
         self.rpc.check([("eth_call", [self.tx(to, self.data(name, *args)), "latest"], words(result))
@@ -145,6 +205,8 @@ class Chain:
 
 
 class Profile(Chain):
+    pool = POOL
+
     def state(self, a=0, b=0, shares=0, allowanceB=MAX, allowanceA=MAX):
         checks = [(POOL, "reservesA", (), a), (POOL, "reservesB", (), b),
                   (POOL, "totalShares", (), shares), (POOL, "balanceOf", (self.owner,), shares),
@@ -154,16 +216,6 @@ class Profile(Chain):
                            (asset, "balanceOf", (self.owner,), SUPPLY-funds),
                            (asset, "allowance", (self.owner, POOL), limit)])
         self.views(checks)
-
-    def nested(self, calls, steps):
-        assert len(calls) == len(steps), (calls, steps)
-        for actual, (asset, pull, n, ok) in zip(calls, steps):
-            data = self.data("transferFrom", self.owner, POOL, n) if pull else self.data("transfer", self.owner, n)
-            assert actual["type"] == "CALL" and actual["from"] == POOL and actual["to"] == asset, actual
-            assert int(actual.get("value", "0x0"), 16) == 0 and not actual.get("calls")
-            assert actual["input"] == data and ("error" not in actual) == ok, actual
-            if ok:
-                assert actual["output"] == words(1)
 
     def action(self, name, n, limit, dx, dy, forward=True):
         seed = name == "seed"
@@ -186,11 +238,12 @@ class Profile(Chain):
 
     def suite(self, init, runtime):
         _, deploy = self.deploy(init, runtime)
-        self.rpc.call("anvil_setCode", POOL, "0x" + runtime.hex())
+        self.install(POOL, runtime)
         self.tokens(POOL, [A, B])
         self.state()
         a = shares = 20 * ETH
         b = 37 * ETH
+        self.closed_reads([A, B], (a, b), shares, "swapA", ETH, quote(a, b, ETH, False))
         self.check_abi("seed", a, b)
         failures = {"empty": self.fail("swapA", 1, 1), "zero": self.fail("seed", a, 0)}
         self.approve(B, POOL, 0)
