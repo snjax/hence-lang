@@ -63,7 +63,7 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
-def check(source, package, folder):
+def check(source, package, folder, *, make_obligation=obligation):
     env = dict(os.environ, LEAN_PATH=os.pathsep.join(
         [str(folder), str(ROOT / ".lake/build/lib/lean")]))
     init, runtime, fragment = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
@@ -71,8 +71,8 @@ def check(source, package, folder):
     if not init or not runtime or not fragment:
         raise ValueError("Empty code")
     (folder / "Certificate.lean").write_text(package["Certificate.lean"])
-    expected, binding = obligation(source, init, runtime, fragment,
-                                   json.loads(package["meter.json"], object_pairs_hook=unique))
+    meter = json.loads(package["meter.json"], object_pairs_hook=unique)
+    expected, binding = make_obligation(source, init, runtime, fragment, meter)
     (folder / "Expected.lean").write_text(expected)
     (folder / "Request.lean").write_text(binding)
     modules = ["Expected", "Certificate", "Request"]
