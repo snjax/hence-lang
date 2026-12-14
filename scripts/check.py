@@ -13,6 +13,10 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
+    "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
+    "DSL.Examples.StableMath.no_dilution", "DSL.Examples.Stable.swap_success_iff",
+    "DSL.Examples.Stable.Priced.level",
     "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
     "Token.Creation.attached", "Token.Creation.cell", "Token.Creation.complete",
     "Token.binding", "Token.complete", "Token.unambiguous", "Token.decoded",
@@ -47,6 +51,8 @@ def audit(tmp):
     for name, kind in [("code","runtime"), ("init","creation")]:
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
+    runtime = literal(ROOT / "backend/token.runtime.hex")
+    lines.append(f"example : Token.Implements {runtime} := Token.certified")
     for name in ROOTS:
         lines.append(f"#print axioms FormalEVM.{name}")
     src.write_text("\n".join(lines) + "\n")
