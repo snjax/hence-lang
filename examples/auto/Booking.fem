@@ -1,0 +1,24 @@
+contract Booking {
+  state held: Nat
+  invariant held <= 10000
+
+  error ZeroAmount()
+  error NoRoom(address, Nat, Nat)
+  error Shortfall(Nat)
+
+  external view available() = 10000 - held
+
+  external book(amount: Nat) {
+    let free = 10000 - held
+    require 0 < amount else ZeroAmount()
+    require amount <= free else NoRoom(msg.sender, amount, free)
+    held += amount
+    return held + amount
+  }
+
+  external cancel(amount: Nat) {
+    require 0 < amount else ZeroAmount()
+    require amount <= held else Shortfall(amount - held)
+    held -= amount
+  }
+}

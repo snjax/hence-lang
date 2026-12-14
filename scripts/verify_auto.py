@@ -18,7 +18,8 @@ def parse(raw):
     if not 0 < len(raw) <= 16384:
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.IR.Auto.Deploy", "FormalEVM.IR.Auto.Compact", "FormalEVM.DSL.Source.Json")
+    run(ROOT, "build", "FormalEVM.IR.Auto.Deploy", "FormalEVM.IR.Auto.Compact",
+        "FormalEVM.IR.Auto.Payload", "FormalEVM.DSL.Source.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
         path.write_bytes(raw)
