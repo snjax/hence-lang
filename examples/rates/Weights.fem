@@ -1,0 +1,4 @@
+contract Weights {
+  external pure share(x: Nat, y: Nat) = x * 997 / 1000 + y * 3 / 1000
+  external pure rebate(x: Nat, y: Nat) = x * 997 / 1000 + y * 4 / 1000
+}

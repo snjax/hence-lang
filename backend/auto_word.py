@@ -209,8 +209,8 @@ def quotient(t, premises):
     sum to at most 2*floor(MAX/d) and the carry numerator to 2*(d-1).
     Preserve the direct ADD/DIV if the premises already imply it is safe.
     """
-    if t[0] == "add":
-        return "add", quotient(t[1], premises), quotient(t[2], premises)
+    if t[0] in ("add", "sub", "lt", "le", "eq", "ne"):
+        return t[0], quotient(t[1], premises), quotient(t[2], premises)
     if t[0] != "div" or t[1][0] not in ("add", "mul"):
         return t
     _, total, d = t

@@ -6,7 +6,7 @@ may be stored once their old values are dead. The validator proves all word
 bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
 from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes, auto_word
 from backend.generate import OPS, push
@@ -398,6 +398,31 @@ def decision(tree, inputs, slots, derived, fast_guards, entry):
     return bytes(buf), tuple(stack[1:])
 
 
+def lower_tests(reasons, implicit, prior):
+    """Split each fraction under facts established *before* that guard.
+
+    The failing predicate cannot justify its own operands or typed payload.
+    Never collapse distinct branches through normalization.
+    """
+    known = list(prior)
+    explicit, sensitive = {}, []
+    for test, why in reasons.items():
+        key = auto_word.quotient(test, known)
+        if key in explicit:
+            return reasons, implicit
+        if why:
+            why = replace(why, args=tuple(auto_word.quotient(t, known) for t in why.args))
+        explicit[key] = why
+        known.append(test)
+    for test in implicit:
+        key = auto_word.quotient(test, known)
+        if key in explicit or key in sensitive:
+            return reasons, implicit
+        sensitive.append(key)
+        known.append(test)
+    return explicit, sensitive
+
+
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
              failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=()):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
@@ -460,7 +485,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     # then indexed topics, in declaration order under the pending writes.
     fields = [arg for mask, _, args in emissions for indexed in (False, True)
               for flag, arg in zip(mask, args) if flag == indexed]
-    premises = (*invariants, *m.get("path_conditions", ()), *checks, *implicit)
+    prior = (*invariants, *m.get("path_conditions", ()))
+    premises = (*prior, *checks, *implicit)
+    reasons, implicit = lower_tests(reasons, implicit, prior)
+    checks = list(reasons)
     answers = [auto_word.quotient(t, premises) for t in answers]
     writes = {k: auto_word.quotient(t, premises) for k, t in writes.items()}
     fields = [auto_word.quotient(t, premises) for t in fields]

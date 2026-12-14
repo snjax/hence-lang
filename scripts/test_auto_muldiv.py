@@ -10,12 +10,16 @@ from test_auto import ROOT, WORK, auto, checked_image, literal, parse, trial
 from test_auto_quotient import wrong_carry
 from test_auto_word import MAX, measure
 from verify_auto import audit
+from backend.auto import lower_tests
 from backend.auto_word import checks, quotient
+from scripts.auto_ast import Notice
 
 PRORATA = (ROOT / "examples/ProRata.fem").read_bytes()
 RATES = (ROOT / "examples/rates/Rates.fem").read_bytes()
 FRACTION = (ROOT / "examples/rates/Fraction.fem").read_bytes()
 POLICY = (ROOT / "examples/rates/Policy.fem").read_bytes()
+GUARDED = (ROOT / "examples/rates/Guarded.fem").read_bytes()
+WEIGHTS = (ROOT / "examples/rates/Weights.fem").read_bytes()
 BATCH = b"""contract Batch {
   state gross: Nat
   error Denied(Nat)
@@ -46,6 +50,26 @@ def rates(data):
         for x in [0, 1, 999, 1000, 1001, MAX//k, MAX//k+1, cap, cap+1, MAX]:
             n = (x*k+b)//1000
             yield name, [x], n if n <= MAX else None, {}
+
+
+def guarded(data):
+    tag, = data["errorTags"]
+    for x in [0, 1, 1000, MAX//997+1, MAX]:
+        price = x*997//1000
+        failure = f'0x{tag:08x}{price:064x}'
+        for limit in [0, price, price+1]:
+            yield 'settle', [x, limit], price if price >= limit else failure, {}
+
+
+def weights(data):
+    for method, weight in [('share', 3), ('rebate', 4)]:
+        for x in [0, 1000, MAX//997+1, MAX]:
+            net = x*997//1000
+            # Inputs on either side of the precise output threshold.
+            cap = min(MAX, ((MAX-net+1)*1000-1)//weight)
+            for y in [0, 1000, cap, min(MAX, cap+1), MAX]:
+                out = net + y*weight//1000
+                yield method, [x, y], out if out <= MAX else None, {}
 
 
 def batch(data):
@@ -117,6 +141,20 @@ def decisions():
     variable = ("div", ("mul", x, k), d)
     assert quotient(variable, []) == variable
     assert quotient(variable, [("le", k, d)]) != variable
+    # Keep the failed check's operands and payload independent of its
+    # own success. A later guard can use the bound it established.
+    bound, limit = ("le", k, d), ("le", variable, x)
+    why = Notice("Rate", ("uint",), (variable,))
+    split = quotient(variable, [bound])
+    lowered, tail = lower_tests({bound: why, limit: why}, [], ())
+    price = ("le", split, x)
+    assert list(lowered) == [bound, price] and not tail
+    assert lowered[bound] == why and lowered[price].args == (split,)
+    # Two syntactically distinct tests can normalize to the same key.
+    # Never overwrite the first error or merge pre/post static gates.
+    explicit = {limit: why, price: None}
+    assert lower_tests(explicit, [], (bound,)) == (explicit, [])
+    assert lower_tests({limit: why}, [price], (bound,)) == ({limit: why}, [price])
     total = ("arg", 2)
     dynamic = ("div", ("mul", x, k), total)
     known = ("le", k, total)
@@ -140,9 +178,17 @@ def main(linked, gas):
             trial(base / 'bad', 'Fee with quotient replacing remainder',
                   b'contract Bad { external pure net(x: Nat) = x * 997 / 1000 }',
                   fault=wrong_carry, reject=True)
+            # Change the rate and use that same quote for two more effects.
+            booking = (GUARDED.replace(b'997', b'975')
+                       .replace(b'contract Guarded {',
+                                b'contract Booking {\n  state paid: Nat\n  event Quoted(indexed address, Nat)')
+                       .replace(b'return price',
+                                b'paid = price\n    emit Quoted(msg.sender, price)\n    return price'))
+            trial(base / 'booking', 'Price to storage and event', booking)
         for name, raw, calls in [('Rates', RATES, rates), ('Batch', BATCH, batch),
                                  ('Wad', WAD, wad), ('Policy', POLICY, policy),
-                                 ('Fraction', FRACTION, fraction), ('ProRata', PRORATA, prorata)]:
+                                 ('Fraction', FRACTION, fraction), ('ProRata', PRORATA, prorata),
+                                 ('Guarded', GUARDED, guarded), ('Weights', WEIGHTS, weights)]:
             data = parse(raw)
             folder = base / name
             folder.mkdir()

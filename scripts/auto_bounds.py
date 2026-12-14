@@ -164,8 +164,15 @@ class Hints:
                     continue
                 x, d = self.div_args[q]
                 r = f"({x}%{d})"
-                if (d.isdigit() and k.isdigit()) or r not in self.terms:
+                if r not in self.terms:
                     continue
+                if d.isdigit() and k.isdigit():
+                    # Isolate one integral floor before linear elimination
+                    # combines several independent pairs of remainders.
+                    yield f"have join{pc} : ({x}*{k})/{d} = ({r}*{k})/{d} + {q}*{k} := by omega"
+                    yield f"have fullDivComm{pc} := congrArg (fun n => n/{d}) (Nat.mul_comm {x} {k})"
+                    yield f"have remDivComm{pc} := congrArg (fun n => n/{d}) (Nat.mul_comm {r} {k})"
+                    return
                 yield f"have pieces{pc} := congrArg (fun n => n * {k}) (Nat.mod_add_div {x} {d})"
                 yield f"simp only [Nat.add_mul, Nat.mul_assoc] at pieces{pc}"
                 yield f"try have scaled{pc} := Nat.mul_le_mul_left {x} (show {k} ≤ {d} by omega)"

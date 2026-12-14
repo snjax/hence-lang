@@ -827,6 +827,9 @@ def discharge(j, kind, indent, hints, slots, factors):
     if hints.errors or hints.events:
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
         yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+    if kind == "typed" and hints.quotients:
+        # A typed payload can carry a sum of partial quotients.
+        yield indent + "all_goals try omega"
     if kind in ("view", "write"):
         # Commuted stack operands can sit underneath a floor. Normalize
         # structurally before solving linear goals. Generalizing such floors
