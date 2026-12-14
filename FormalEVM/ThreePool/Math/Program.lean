@@ -1,5 +1,5 @@
 import FormalEVM.ThreePool.Math.Checked
-import FormalEVM.ThreePool.Math.Stack
+import FormalEVM.ThreePool.Math.Plain
 
 /-! A straight line of checked natural operations. Static validation checks
     the actual bytes at a relocatable entry PC and tracks stack depth through
@@ -25,14 +25,17 @@ theorem Words.set {xs : List Nat} {x : Nat} (h : Words xs) (w : x < modulus) (n 
 
 inductive Op where
   | push (n : Nat) | dup (k : Nat) | swap (k : Nat) | pop | bin (op : Bin)
+  | raw (op : Plain) | literal (width x : Nat)
   deriving Repr
 
 def Op.depth (n : Nat) : Op → Nat
-  | .push _ | .dup _ => n+1
+  | .push _ | .dup _ | .literal .. => n+1
   | .swap _ => n
-  | .pop | .bin _ => n-1
+  | .pop | .bin _ | .raw _ => n-1
 
 def Op.check (c : Bytes) (reject pc n : Nat) : Op → Bool
+  | .raw op => decide (2 ≤ n) && sees c pc [.op op.code]
+  | .literal k x => decide (1 ≤ k ∧ k ≤ 32 ∧ x < modulus) && sees c pc [.lit k x]
   | .push x => decide (x < modulus) && sees c pc [.lit (size x) x]
   | .dup k => decide (k ≤ 16 ∧ k-1 < n) && sees c pc [.op (k-1+128)]
   | .swap k => decide ((1 ≤ k ∧ k ≤ 16) ∧ k < n) && sees c pc [.op (k+143)]
@@ -41,18 +44,21 @@ def Op.check (c : Bytes) (reject pc n : Nat) : Op → Bool
       sees c (pc+op.ops.length) [.lit (size reject) reject,.op 0x57]
 
 def Op.next (reject pc : Nat) : Op → Nat
+  | .literal k _ => pc+1+k
   | .push x => pc+1+size x
   | .bin op => pc+op.ops.length+1+size reject+1
   | _ => pc+1
 
 def Op.fee (reject : Nat) : Op → Nat
+  | .raw op => op.fee
   | .push x => pushFee x
   | .pop => 2
   | .bin op => op.gas + (pushFee reject+10)
   | _ => 3
 
 def Op.run {α : Type} : Op → List Nat → (List Nat → Option α) → Option α
-  | .push x, xs, k => k (x::xs)
+  | .raw op, x::y::xs, k => k (op.word x y::xs)
+  | .literal _ x, xs, k | .push x, xs, k => k (x::xs)
   | .dup n, xs, k => k (xs[n-1]?.getD 0::xs)
   | .swap n, x::xs, k => k (((x::xs)[n]?.getD 0::xs).set n x)
   | .pop, _::xs, k => k xs
@@ -106,6 +112,21 @@ theorem Op.path (op : Op) (valid : reject ∈ jumpdests c)
     (check : op.check c reject pc xs.length = true) :
     Runs c i m tail reject pc xs (op.next reject pc) (op.fee reject) (op.exec xs) := by
   cases op with
+  | literal k x =>
+    simp only [Op.check,sees,Bool.and_eq_true,decide_eq_true_eq] at check
+    obtain ⟨⟨wk,mk,wx⟩,⟨a,b⟩,_⟩ := check
+    refine ⟨words_cons.mpr ⟨wx,w⟩,Path.cons (pushWide ⟨wk,mk⟩ a b) ?_ (.refl _)⟩
+    simp; omega
+  | raw op =>
+    simp only [Op.check,sees,Bool.and_eq_true,decide_eq_true_eq] at check
+    obtain ⟨len,a,_⟩ := check
+    obtain _|⟨x,_|⟨y,zs⟩⟩ := xs <;> try simp at len
+    simp only [words_cons] at w
+    refine ⟨words_cons.mpr ⟨op.fit w.1 y,w.2.2⟩,Path.cons (op.step x y a) ?_ (.refl _)⟩
+    simp at room ⊢
+    constructor
+    · cases op <;> decide
+    · omega
   | push x =>
     simp only [Op.check,sees,Bool.and_eq_true,decide_eq_true_eq] at check
     obtain ⟨wx,⟨a,b⟩,_⟩ := check
