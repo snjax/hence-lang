@@ -30,7 +30,9 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False):
     head_size = 9 + 10*n - int(fused) + 5*int(fold_size)
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
-    reject = tail + (4 if denied else 0)
+    if type(denied) is bool:
+        denied = bytes.fromhex("5b5f5fa0") if denied else b""
+    reject = tail + len(denied)
     if reject > 255:
         raise ValueError("compact rejection offset exceeds one byte")
     rt = bytearray(head_size)
@@ -45,8 +47,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False):
     handler(last)
     if len(rt) != tail:
         raise ValueError("compact handler depends on immediate width")
-    if denied:
-        rt.extend(bytes.fromhex("5b5f5f55"))
+    rt.extend(denied)
     rt.extend(bytes.fromhex("5b5f5ffd"))
     for k in order[:-1]:
         if len(rt) > 255:
