@@ -113,7 +113,7 @@ private theorem plain {out : DSL.Outcome} {nextState : DSL.State} {amount limit 
     simp only [debit,credit,Bool.toNat,ite_true]
     exact DSL.Examples.V1.buy_iff d h.pool.valid.1 addr other wire tol positive hx hy enough
 
-/-- For either pricing direction, the amounts placed on the stack at PC 600
+/-- For either pricing direction, the amounts placed on the stack at PC 602
     suffice to specify the entire DSL outcome after two successful calls. -/
 theorem success_iff {out : DSL.Outcome} {nextState : DSL.State}
     (h : Custody s a b) (owner : f.owner.val = 256)

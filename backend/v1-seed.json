@@ -4,8 +4,9 @@
   "imports": ["FormalEVM.V1.Code", "FormalEVM.Proof.Blocks"],
   "fragments": [
     ["slot", 275, 277, ""],
-    ["amounts", 278, 289, "issued"],
-    ["pool", 290, 295, "self sender bad"],
-    ["lock", 295, 298, ""]
+    ["issued", 278, 281, "supply"],
+    ["amounts", 281, 291, ""],
+    ["pool", 292, 297, "self sender bad"],
+    ["lock", 297, 300, ""]
   ]
 }

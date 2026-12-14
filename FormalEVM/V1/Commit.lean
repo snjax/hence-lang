@@ -8,8 +8,8 @@ open EVM DSL.Examples.V1
 set_option maxRecDepth 12000
 set_option maxHeartbeats 1200000
 
-theorem seedBinding : read 32 (code.drop 416) = seedTopic := by decide +kernel
-theorem swapBinding : read 32 (code.drop 693) = swapTopic := by decide +kernel
+theorem seedBinding : read 32 (code.drop 418) = seedTopic := by decide +kernel
+theorem swapBinding : read 32 (code.drop 695) = swapTopic := by decide +kernel
 attribute [local irreducible] seedTopic swapTopic
 
 def appendLog (s : Storage.State) (event : Storage.Log) :=
@@ -18,22 +18,22 @@ def appendLog (s : Storage.State) (event : Storage.Log) :=
 variable (i : Input) (e : Storage.Env) (s : Storage.State)
 
 theorem logSeed (w : e.static = false) (a b : Nat) :
-    Storage.Plain code i e ⟨414,[],seedMem e.self a b⟩ s (10 + 1637 + 4)
-      ⟨454,[0,0],seedMem e.self a b⟩ (appendLog s (seedLog e.self e.caller a b)) := by
+    Storage.Plain code i e ⟨416,[],seedMem e.self a b⟩ s (10 + 1637 + 4)
+      ⟨456,[0,0],seedMem e.self a b⟩ (appendLog s (seedLog e.self e.caller a b)) := by
   let m := seedMem e.self a b
   have len : m.length = 128 := by simp [m,seedMem]
   have topics := seedTopics i e s m
   rw [seedBinding] at topics
-  refine Storage.join (Storage.join topics (Storage.one (g := 1637) (b := ⟨452,[],m⟩)
+  refine Storage.join (Storage.join topics (Storage.one (g := 1637) (b := ⟨454,[],m⟩)
     (t := appendLog s (seedLog e.self e.caller a b)) ?_ (by simp))) (seedUnlock i e _ m)
-  change Storage.extra 0xa2 e ⟨451,[0,64,seedTopic,e.caller],m⟩ s = _
+  change Storage.extra 0xa2 e ⟨453,[0,64,seedTopic,e.caller],m⟩ s = _
   simp only [Storage.extra,w,expand,Storage.extend,len]
   rfl
 
 theorem logTrade (w : e.static = false) (x y dx dy asset mode : Nat) :
     Storage.Plain code i e
-      ⟨686,[dx,dy,x,y,asset,mode],write 32 1 ++ write 32 e.caller ++ write 32 dy ++ write 32 dx⟩
-      s (23 + 2012) ⟨730,[dx,dy,x,y,asset,mode],tradeMem dx dy⟩
+      ⟨688,[dx,dy,x,y,asset,mode],write 32 1 ++ write 32 e.caller ++ write 32 dy ++ write 32 dx⟩
+      s (23 + 2012) ⟨732,[dx,dy,x,y,asset,mode],tradeMem dx dy⟩
       (appendLog s (swapLog e.self e.caller asset dx dy)) := by
   let m := tradeMem dx dy
   have len : m.length = 128 := by simp [m,tradeMem]
@@ -41,7 +41,7 @@ theorem logTrade (w : e.static = false) (x y dx dy asset mode : Nat) :
   rw [swapBinding] at h
   refine Storage.join h (Storage.one ?_ (by simp))
   change Storage.extra 0xa3 e
-    ⟨729,[32,64,swapTopic,e.caller,asset,dx,dy,x,y,asset,mode],m⟩ s = _
+    ⟨731,[32,64,swapTopic,e.caller,asset,dx,dy,x,y,asset,mode],m⟩ s = _
   simp only [Storage.extra,w,expand,Storage.extend,len]
   rfl
 
@@ -58,10 +58,10 @@ def seeded (a b : Nat) :=
   let after := ((s.store e 0 v).store e 1 v).store e 2 e.caller
   appendLog after (seedLog e.self e.caller a b)
 
-def seedStart := EVM.Frame.mk 387 []
+def seedStart := EVM.Frame.mk 389 []
   (write 32 1 ++ write 32 e.caller ++ write 32 e.self ++ write 32 (arg i 36))
 
-def seedEnd := EVM.Frame.mk 454 [0,0] (seedMem e.self (arg i 4) (arg i 36))
+def seedEnd := EVM.Frame.mk 456 [0,0] (seedMem e.self (arg i 4) (arg i 36))
 
 theorem seed (w : e.static = false) (ha : arg i 4 < 2^128) (hb : arg i 36 < 2^128) :
     Storage.Measured code i e (seedStart i e) s (seedFee e s (packedReserves (arg i 4) (arg i 36)))
@@ -88,10 +88,10 @@ def tradeFee (d : Direction) (x y dx dy : Nat) :=
   ((Meter.fixed (23 + 2012 + packCost d)).seq (.put s e 0 v)).seq (.fixed 6)
 
 def tradeStart (d : Direction) (buy : Bool) (x y dx dy : Nat) :=
-  EVM.Frame.mk 686 [dx,dy,x,y,d.inAsset,buy.toNat]
+  EVM.Frame.mk 688 [dx,dy,x,y,d.inAsset,buy.toNat]
     (write 32 1 ++ write 32 e.caller ++ write 32 dy ++ write 32 dx)
 
-def tradeEnd (buy : Bool) (dx dy : Nat) := EVM.Frame.mk 754 [0,0,buy.toNat] (tradeMem dx dy)
+def tradeEnd (buy : Bool) (dx dy : Nat) := EVM.Frame.mk 756 [0,0,buy.toNat] (tradeMem dx dy)
 
 variable {x y dx dy : Nat}
 

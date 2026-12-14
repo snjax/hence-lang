@@ -33,7 +33,7 @@ theorem creation (i : Input) (gas : Nat) :
       constant_returns (n := 4) (by decide +kernel) i
     exact (first.trans (.cons edge (by simp) (.refl _))).returns tail
 
-theorem deployment : Proof.Deployment.Price DSL.Examples.V1 init code 65494 218670 := by
+theorem deployment : Proof.Deployment.Price DSL.Examples.V1 init code 65538 219114 := by
   refine Proof.Deployment.ofBoot ?_ creation (by decide +kernel)
   intro sender addr out s
   have lt : sender < 2^160 := by simpa [DSL.Ty.fits] using addr

@@ -22,7 +22,7 @@ variable {p : Process} {d : Direction} {mode x y : Nat}
     revert destination on rejection. Includes the storage access and gas
     exhaustion at every intermediate opcode. -/
 theorem route (installed : image p = code)
-    (cpu : p.cpu = ⟨456,[d.inAsset,mode],[]⟩)
+    (cpu : p.cpu = ⟨458,[d.inAsset,mode],[]⟩)
     (slot : p.journal.ledger.state.current p.env.owner 0 = reserves d x y)
     (bx : x ≤ 10^24) (by' : y ≤ 10^24) :
     (priceCost p d mode x y ≤ p.env.gas → Path p (afterPrice p d mode x y)) ∧

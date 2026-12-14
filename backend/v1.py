@@ -81,7 +81,9 @@ def runtime():
         emit(f"{flag} {token} @quote JUMP")
 
     method("seed")
-    emit("1 SLOAD 4 LOAD ISZERO OR 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
+    # An issued pool can reject a second seed before loading either amount.
+    emit("1 SLOAD @reject JUMPI")
+    emit("4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
     emit("1 0 seed.lock: TSTORE")
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
     call("seedA", 100, A)
