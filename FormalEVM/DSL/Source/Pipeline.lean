@@ -68,6 +68,10 @@ def guarded (checks : Checks) (e : Checked.Expr) : Except String Checked.Expr :=
 private def binding (env : Bindings) (ts : List String) :
     Except String (Checked.Expr × List String) := do
   let keys := env.map Prod.fst
+  if let "less"::"("::tokens := ts then
+    let (x,","::ys) ← expression keys tokens | throw "expected comparison arguments"
+    let (y,")"::rest) ← expression keys ys | throw "expected closing parenthesis"
+    return (.test .lt x y,rest)
   let "pick"::"("::tokens := ts | return ← expression keys ts
   let (i,","::as) ← expression keys tokens | throw "expected index and three alternatives"
   let (a,","::bs) ← expression keys as | throw "expected first alternative"
