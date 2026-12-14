@@ -107,7 +107,7 @@ def main():
         run("lake", "build", *("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
         run("lake", "env", "lean", "--trust=0", probe)
     print("timed constructor and seven byte mutations checked", flush=True)
-    for script in ("test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py"):
+    for script in ("test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     if args.linked:
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")
