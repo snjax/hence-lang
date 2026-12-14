@@ -107,7 +107,7 @@ def main():
     args = parser.parse_args()
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Range", "FormalEVM.IR.Formula",
+    subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
                     "FormalEVM.DSL.Syntax"], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
         package = checked(args.source.read_text(), Path(tmp))

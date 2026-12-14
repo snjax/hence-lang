@@ -1,0 +1,3 @@
+contract Delta {
+  external pure quote(x: Nat, y: Nat) = y - (x / y)
+}

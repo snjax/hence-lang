@@ -12,17 +12,49 @@ structure Plan where
   high : Nat
   checked : Bool
   hint : String
+  -- A checked intermediate needs a proof before the ABI result bound.
+  nested : Option String
+
+def Plan.asOperand (u : Plan) : Option String :=
+  if u.checked then u.nested else some s!"(Guarded.plain {u.hint})"
+
+def guarded (ops : Block) (proof : String) : Plan :=
+  ⟨ops,0,modulus-1,true,s!"(Guarded.finish {proof})",some proof⟩
 
 def input (n : Nat) : Plan :=
-  ⟨[.arg n],0,modulus-1,false,if n = 0 then "(InRange.left i)" else "(InRange.right i)"⟩
+  ⟨[.arg n],0,modulus-1,false,if n = 0 then "(InRange.left i)" else "(InRange.right i)",none⟩
 
 def pair (a b : Block) :=
   if a == b && (emit a).length > 1 then a ++ [.dup 1] else a ++ b
 
+/-- Place both operands on top of their combined validity flag.
+    Omit zero flags instead of charging for a PUSH0 and an OR. -/
+def operands (top next : Plan) : Block :=
+  if !top.checked then next.ops ++ [.swap 1] ++ top.ops
+  else if !next.checked then top.ops ++ [.swap 1] ++ next.ops ++ [.swap 1]
+  else top.ops ++ next.ops ++ [.swap 1,.swap 2,.or,.swap 2]
+
+def propagate (op : Arithmetic) (u v : Plan) : Option Plan := do
+  let p ← u.asOperand
+  let q ← v.asOperand
+  let values := if op == .plus then operands v u else operands u v
+  let test := if op == .ratio then [.dup 2,.swap 1,.div,.swap 1,.iszero]
+    else (arithmetic op).drop 2
+  let ops := values ++ test ++ [.swap 1,.swap 2,.or]
+  match op with
+  | .minus => return guarded ops s!"(Guarded.sub {p} {q})"
+  | .ratio =>
+    if !v.checked && 0 < v.low then
+      return guarded (values ++ [.div,.swap 1]) s!"(Guarded.divPos {p} {v.hint} (by decide +kernel))"
+    return guarded ops s!"(Guarded.div {p} {q})"
+  | .plus => return ⟨ops,0,modulus-1,true,s!"(Guarded.add {p} {q})",none⟩
+  | .times => return ⟨values ++ test ++ [.dup 5,.or],0,modulus-1,true,
+      s!"(Guarded.mul {p} {q})",none⟩
+
 def combine (op : Arithmetic) (u v : Plan) : Option Plan := do
   -- An intermediate value may legitimately exceed the ABI range and
   -- shrink later. An early revert would change the source relation.
-  guard (!u.checked && !v.checked)
+  if u.checked || v.checked then return ← propagate op u v
   let (name,guardName,word,bounded,lo,hi) := match op with
     | .plus => ("add","checkedAdd",Op.add,true,u.low+v.low,u.high+v.high)
     | .minus => ("sub","checkedSub",Op.sub,decide (v.high ≤ u.low),u.low-v.high,u.high-v.low)
@@ -30,7 +62,7 @@ def combine (op : Arithmetic) (u v : Plan) : Option Plan := do
     | .ratio => ("div","checkedDiv",Op.div,decide (0 < v.low),u.low/v.high,u.high/v.low)
   if bounded && hi < modulus then
     return ⟨pair v.ops u.ops ++ [word],lo,hi,false,
-      s!"(InRange.{name} {u.hint} {v.hint} (by decide +kernel))"⟩
+      s!"(InRange.{name} {u.hint} {v.hint} (by decide +kernel))",none⟩
   -- DIV preserves its divisor before computing the numerator. Substitute
   -- both operands at the template's actual load sites.
   let checkedOps := (arithmetic op).flatMap fun instr =>
@@ -39,12 +71,15 @@ def combine (op : Arithmetic) (u v : Plan) : Option Plan := do
     | .arg 1 => v.ops
     | other => [other]
   return ⟨checkedOps,0,modulus-1,true,
-    s!"(InRange.{guardName} {u.hint} {v.hint})"⟩
+    s!"(InRange.{guardName} {u.hint} {v.hint})",
+    if op == .minus || op == .ratio then
+      some s!"(Guarded.{name} (Guarded.plain {u.hint}) (Guarded.plain {v.hint}))"
+    else none⟩
 
 def scaled (u : Plan) (k d : Nat) : Option Plan := do
   if u.high*k < modulus then
-    let coefficient : Plan := ⟨[.push k],k,k,false,s!"(InRange.lit i {k} (by decide +kernel))"⟩
-    let divisor : Plan := ⟨[.push d],d,d,false,s!"(InRange.lit i {d} (by decide +kernel))"⟩
+    let coefficient : Plan := ⟨[.push k],k,k,false,s!"(InRange.lit i {k} (by decide +kernel))",none⟩
+    let divisor : Plan := ⟨[.push d],d,d,false,s!"(InRange.lit i {d} (by decide +kernel))",none⟩
     guard (k < modulus && d < modulus)
     return ← combine .ratio (← combine .times u coefficient) divisor
   guard (!u.checked && 0 < d && d < modulus && k < modulus &&
@@ -52,14 +87,14 @@ def scaled (u : Plan) (k d : Nat) : Option Plan := do
   let ops := u.ops ++ [.push d,.dup 1,.dup 3,.div,.push k,.mul,.swap 2,
     .mod,.push k,.mul,.push d,.swap 1,.div,.add]
   return ⟨ops,u.low*k/d,u.high*k/d,false,
-    s!"(InRange.scale {u.hint} {k} {d} (by decide +kernel))"⟩
+    s!"(InRange.scale {u.hint} {k} {d} (by decide +kernel))",none⟩
 
 def plan : DSL.Expr → Option Plan
   | .arg 0 => some (input 0)
   | .arg 1 => some (input 1)
   | .lit n => do
     guard (n < modulus)
-    return ⟨[.push n],n,n,false,s!"(InRange.lit i {n} (by decide +kernel))"⟩
+    return ⟨[.push n],n,n,false,s!"(InRange.lit i {n} (by decide +kernel))",none⟩
   | .add a b => do combine .plus (← plan a) (← plan b)
   | .sub a b => do combine .minus (← plan a) (← plan b)
   | .mul a b => do combine .times (← plan a) (← plan b)
