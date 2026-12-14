@@ -53,6 +53,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Flash.complete", "Flash.binding", "Flash.unique", "Flash.active_iff",
     "Flash.enter", "Flash.rejected", "Flash.lockedBeforeEffects", "Flash.duringFlash",
     "Flash.noRead", "Flash.noDirectRepay", "Flash.denyAll",
+    "Flash.Repay.packet", "Flash.Repay.collect", "Flash.Site.inspect", "Flash.revertEmpty",
     "World.Examples.Flash.guarded", "World.Examples.ExternalAdd.inline_block",
     "World.Examples.ExternalAdd.receipt", "World.Examples.ExternalAdd.linked",
 ]
@@ -185,6 +186,7 @@ def main():
     run(sys.executable, "scripts/segments.py", "--check")
     segments = {
         "scripts/flash_entry": "Flash/EntryPaths",
+        "scripts/flash_calls": "Flash/CallPaths",
         "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
         "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
         "scripts/stable_setup": "Stable/SetupPaths",
@@ -212,6 +214,7 @@ def main():
                 (out / name).write_text(data)
         for example in sorted((ROOT / "tests/formula").glob("*.fem")):
             checked(example.read_text(), tmp)
+        run(sys.executable, "bench/report.py", "--offline")
         mutation(tmp)
         replay(tmp, sources)
 

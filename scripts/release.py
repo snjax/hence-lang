@@ -112,6 +112,8 @@ def main():
         unpacked.mkdir()
         subprocess.run(["tar", "-xzf", archive, "-C", unpacked], check=True)
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=unpacked / name, check=True)
+        subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
+                       cwd=unpacked / name, check=True)
         dist = WORK / "releases"
         dist.mkdir(exist_ok=True)
         result = dist / archive.name

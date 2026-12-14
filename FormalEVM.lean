@@ -1,5 +1,8 @@
 import FormalEVM.Upgrade.Third.Extension
+import FormalEVM.Upgrade.Third.Scenario
 import FormalEVM.Flash.Guard
+import FormalEVM.Flash.Collect
+import FormalEVM.Flash.Response
 import FormalEVM.Stable.Properties
 import FormalEVM.Stable.Margins
 import FormalEVM.V1.Properties
