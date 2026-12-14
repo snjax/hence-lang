@@ -1,6 +1,6 @@
-import FormalEVM.Proof.Account.Proxy.Code
+import FormalEVM.EVM.Machine
 
-namespace FormalEVM.Proof.Account.Proxy
+namespace FormalEVM.Proof.Steps
 open EVM
 set_option maxRecDepth 8000
 set_option maxHeartbeats 350000
@@ -31,4 +31,4 @@ theorem conditional {x : Nat} (op : (code[pc]?.getD 0).toNat = 0x57)
   simp only [step,op,ite_eq_left dst]
   split <;> rfl
 
-end FormalEVM.Proof.Account.Proxy
+end FormalEVM.Proof.Steps

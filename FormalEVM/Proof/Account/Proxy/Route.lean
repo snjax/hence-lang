@@ -1,6 +1,8 @@
-import FormalEVM.Proof.Account.Proxy.Steps
+import FormalEVM.Proof.Steps
+import FormalEVM.Proof.Account.Proxy.Code
 
 namespace FormalEVM.Proof.Account.Proxy
+open Steps
 open EVM
 set_option maxRecDepth 9000
 set_option maxHeartbeats 550000

@@ -1,7 +1,7 @@
 import FormalEVM.Proof.LibraryCall
 import FormalEVM.Proof.MemOps
 import FormalEVM.Proof.LibraryPaths
-import FormalEVM.Proof.Account.Proxy.Steps
+import FormalEVM.Proof.Steps
 import FormalEVM.World.Straight
 
 /-! Client of a single pure method from a separately installed library.
@@ -9,7 +9,7 @@ import FormalEVM.World.Straight
     rejected locally, without observable calls. -/
 namespace FormalEVM.Proof.LibraryClient
 open World World.Execution
-open Account.Proxy (push1 push4 push20 conditional)
+open Steps (push1 push4 push20 conditional)
 set_option maxRecDepth 9000
 set_option maxHeartbeats 900000
 

@@ -2,6 +2,7 @@ import FormalEVM.Proof.Account.Proxy.Route
 import FormalEVM.Proof.Blocks
 
 namespace FormalEVM.Proof.Account.Proxy
+open Steps
 open World World.Calls World.Execution
 set_option maxRecDepth 9000
 set_option maxHeartbeats 1200000

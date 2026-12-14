@@ -232,6 +232,7 @@ import FormalEVM.Token.TransferFrom
 import FormalEVM.Token.QueryReceipt
 import FormalEVM.Token.Approve
 import FormalEVM.Proof.Deployment
+import FormalEVM.Proof.DemoPrices
 import FormalEVM.Token.Deployment
 import FormalEVM.DSL.Examples.Stable
 import FormalEVM.DSL.Examples.StableAccounting

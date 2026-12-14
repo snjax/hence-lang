@@ -1,11 +1,8 @@
 import FormalEVM.EVM.Deployment
-import FormalEVM.Certificates.Add
-import FormalEVM.Certificates.Sub
-import FormalEVM.Certificates.Mul
-import FormalEVM.Certificates.Div
+import FormalEVM.Proof.Binary
 
 namespace FormalEVM.Proof.Deployment
-open EVM EVM.Deployment Certificates
+open EVM EVM.Deployment
 set_option maxRecDepth 12000
 
 /-- Exact totals for any access list. An empty list gives the two supplied
@@ -60,17 +57,5 @@ theorem derived {c : DSL.Contract} {init rt : Bytes} {name : String}
     (prices : init.length ≤ 49152 ∧ validCode rt = true ∧ base init = intrinsic ∧
       intrinsic + cost + deposit rt = paid) : Price c init rt intrinsic paid :=
   ofBoot cert.initSpec cert.deploy prices
-
-theorem add : Price Examples.Add Add.init Add.rt 53964 62607 :=
-  derived Add.certified (by decide +kernel)
-
-theorem sub : Price Examples.Sub Sub.init Sub.rt 53996 63039 :=
-  derived Sub.certified (by decide +kernel)
-
-theorem mul : Price Examples.Mul Mul.init Mul.rt 54078 64121 :=
-  derived Mul.certified (by decide +kernel)
-
-theorem div : Price Examples.Div Div.init Div.rt 53948 62391 :=
-  derived Div.certified (by decide +kernel)
 
 end FormalEVM.Proof.Deployment

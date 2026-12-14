@@ -6,7 +6,7 @@ import FormalEVM.World.Metered
     The other dependency modes can further restrict the remote outcome. -/
 namespace FormalEVM.Proof.OracleClient
 open World World.Execution LibraryClient
-open Account.Proxy (push1 conditional)
+open Steps (push1 conditional)
 set_option maxRecDepth 9000
 set_option maxHeartbeats 900000
 
