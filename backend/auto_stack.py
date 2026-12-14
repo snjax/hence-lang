@@ -14,6 +14,7 @@ from backend.generate import push
 
 BUDGET = 32768
 LIMIT = 5
+MAX_OUTPUTS = 8
 ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5)}
 # Condition for throwing, with arguments in either stack order.
 FAIL = {"le": (b"\x11", b"\x10"), "ne": (b"\x14", b"\x14"),
@@ -57,24 +58,28 @@ def score(data, gas):
 
 
 @lru_cache(maxsize=64)
-def search(layout, tests, writes, answer):
+def search(layout, tests, writes, answer, typed):
     """Return interleaved instruction bytes and guard markers, or fall back."""
-    if len(writes) > 3 or len(tests) > 4 or len(answer) > LIMIT:
+    if len(writes) > 3 or len(tests) > 4 or len(answer) > MAX_OUTPUTS:
         return None
-    split = _search(layout, tests, writes, answer, False)
-    if not any(not a[1] and not b[1] for a, b in zip(tests, tests[1:])):
+    split = _search(layout, tests, writes, answer, typed, False)
+    if not any(not a[1] and not b[1] and i not in typed and i+1 not in typed
+               for i, (a, b) in enumerate(zip(tests, tests[1:]))):
         return split[2] if split else None
     # Compute a split baseline independently. Adding choices to the bounded
     # search may exhaust its budget or change which candidate it finds first.
     # Compare successful paths by actual emitted cost including branches.
-    fused = _search(layout, tests, writes, answer, True)
+    fused = _search(layout, tests, writes, answer, typed, True)
     feasible = [r for r in (split, fused) if r is not None]
     return min(feasible, key=lambda r: r[:2])[2] if feasible else None
 
 
-def _search(layout, tests, writes, answer, allow_join):
+def _search(layout, tests, writes, answer, typed, allow_join):
     slots = dict(layout)
     done = len(tests)
+    # Large logs can keep more than LIMIT words alive immediately before
+    # SSTORE. Widen this terminal stage only, bounded by MAX_OUTPUTS.
+    width = min(MAX_OUTPUTS, max(LIMIT, len(answer) + len(writes)))
     # Stages start with linear guards. At done + mask, bit k records
     # whether write k has already consumed its value from the stack.
     pending = [tuple(w for n, w in enumerate(writes) if not (mask >> n) & 1)
@@ -137,7 +142,8 @@ def _search(layout, tests, writes, answer, allow_join):
     # Two empty failures can share JUMPI. Keep the earlier flag live if
     # doing so is cheaper than a second branch. A later test may not demand
     # an additional cold read on the first test's rejection path.
-    join = [allow_join and i+1 < done and not tests[i][1] and not tests[i+1][1]
+    join = [allow_join and i+1 < done and i not in typed and i+1 not in typed
+            and not tests[i][1] and not tests[i+1][1]
             and not any(t[0] == "scalar" and t not in parts[i] for t in parts[i+1])
             for i in range(done)]
     jump, merge = score(b"\x60\x01\x57", 13), score(b"\x17", 3)
@@ -179,18 +185,18 @@ def _search(layout, tests, writes, answer, allow_join):
                 pending = ("guard", i-1)
                 if pending in s:
                     if s[2] == pending:
-                        offer(paid+jump+merge, i+1, s[3:], path + (cond, b"\x17", (False, None)), penalty)
+                        offer(paid+jump+merge, i+1, s[3:], path + (cond, b"\x17", (i, s[3:])), penalty)
                 else:
-                    offer(paid+jump, i+1, s[2:], path + (cond, (debit, warm)),
+                    offer(paid+jump, i+1, s[2:], path + (cond, (i, s[2:])),
                           penalty + (debit and warm is None))
                     if join[i]:
                         offer(paid, i+1, (("guard", i),) + s[2:], path + (cond,), penalty+1)
-        if len(s) < LIMIT + int(("guard", i-1) in s):
+        if len(s) < (width if i >= done else LIMIT + int(("guard", i-1) in s)):
             for x, op in loads[i]:
                 if x not in s or (costs[x] < 5 and s.count(x) < remaining[i][x]):
                     offer(paid + costs[x], i, (x,) + s, path + (op,), penalty)
             for n, x in enumerate(s):
-                if s.index(x) == n and s.count(x) < min(3, remaining[i][x]):
+                if s.index(x) == n and s.count(x) < min(max(3, len(answer)), remaining[i][x]):
                     offer(paid + 5, i, (x,) + s, path + (bytes([0x80+n]),), penalty)
         for n in range(1, len(s)):
             if s[n] != s[0]:
@@ -206,7 +212,8 @@ def _search(layout, tests, writes, answer, allow_join):
     return None
 
 
-def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=()):
+def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=(),
+         reasons=None, edges=None):
     """Leave the entire suffix in consumption order, with logs above the return.
 
     A field expression depends on entry storage even when its event is
@@ -218,8 +225,9 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     # uses (including guards with typed addresses) and large payloads.
     if any(("sender", None) in nodes(x) for x in (*checks, *implicit, *writes.values(), *answers)):
         return None
+    typed = {i: reasons[x] for i, x in enumerate(checks) if reasons and reasons.get(x)}
     seq = search(tuple(slots.items()), tests, tuple((k, fold(v, checks)) for k, v in writes.items()),
-                 tuple(fold(v, checks) for v in (*fields, *answers)))
+                 tuple(fold(v, checks) for v in (*fields, *answers)), frozenset(typed))
     if seq is None:
         return None
     code = bytearray()
@@ -227,9 +235,16 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
         if isinstance(op, bytes):
             code.extend(op)
         else:
-            debit, warm = op
+            i, live = op
+            _, debit = tests[i]
             if debit and debit_heads is not None:
-                debit_heads.add(warm)
-            code.extend(push(denied if debit else reject))
+                debit_heads.add(slots[live[0][1]] if live and live[0][0] == "scalar" else None)
+            if i in typed:
+                # Error encoders see the stack at the taken JUMPI. Use the
+                # same relocation mechanism as the simple scheduler.
+                edges.append((len(code)+1, list(live), typed[i]))
+                code.extend(push(256))
+            else:
+                code.extend(push(denied if debit else reject))
             code.append(0x57)
     return bytes(code)

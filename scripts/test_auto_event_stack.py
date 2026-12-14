@@ -32,6 +32,16 @@ contract PriceChange {
 }
 """
 
+TYPED = VOLUME.replace(b"external add(", b"error Full(Nat)\n  external add(").replace(
+    b"10000 - total", b"10000 - total else Full(total)")
+
+
+def wrong_error_argument(image):
+    # The A* plan shares [amount,total] across the branch. DUP2 feeds
+    # the stored total into Full. DUP1 instead reports the requested amount.
+    assert image.runtime.count(bytes.fromhex("5b8163")) == 1
+    image.runtime = image.runtime.replace(bytes.fromhex("5b8163"), bytes.fromhex("5b8063"))
+
 
 def new_for_old(image):
     # Before CALLER, SWAP3 moves the entry value over three copies of
@@ -65,3 +75,7 @@ if __name__ == "__main__":
         assert other.reject == changed.reject
         image = trial(folder / "fee", "Read an independent event field after SSTORE", INDEPENDENT)
         assert bytes.fromhex("5f55600154") in image.runtime
+        image = trial(folder / "typed", "Share the live stack with a typed error", TYPED)
+        assert image.runtime.count(bytes.fromhex("600435")) == 1
+        trial(folder / "wrong-payload", "Wrong live word on rejection", TYPED,
+              reject=True, reason="unsolved goals", fault=wrong_error_argument)
