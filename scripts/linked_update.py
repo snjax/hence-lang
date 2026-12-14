@@ -23,6 +23,7 @@ def build():
                     "FormalEVM.IR.Checked.Dispatch", "FormalEVM.DSL.Fixed.Json",
                     "FormalEVM.ThreePool.EventBindings", "FormalEVM.ThreePool.ProposalBindings",
                     "FormalEVM.IR.Auto.Projection", "FormalEVM.ThreePool.KernelBindings",
+                    "FormalEVM.IR.Auto.OffsetFlow",
                     "FormalEVM.IR.Auto.OffsetQuery", "FormalEVM.ThreePool.Math.Ramp",
                     "FormalEVM.IR.Checked.Update.Record"],
                    cwd=checked.ROOT, check=True)
@@ -152,6 +153,7 @@ def route : Bucket.Plan := {{
     ThreePool.ampQuery code route ∧ ThreePool.ampAction code route"""
     cert = imports + """import FormalEVM.IR.Checked.Gates
 import FormalEVM.IR.Checked.Dispatch
+import FormalEVM.IR.Auto.OffsetFlow
 import FormalEVM.IR.Auto.OffsetQuery
 import FormalEVM.ThreePool.Math.Ramp
 namespace FormalEVM.Certificate
