@@ -32,10 +32,15 @@ optimizer.
 
 ```sh
 at=0x0000000000000000000000000000000000000200
-python3 scripts/static_forward.py examples/static/Supply.fem --at "$at" --out .work/Supply
-python3 scripts/static_forward.py examples/static/Estimated.fem --at "$at" --out .work/Estimated
-python3 scripts/static_forward.py examples/static/Weighted.fem --at "$at" \
-    --peer examples/checked/Ratio.fem --out .work/Weighted
+python3 scripts/fem.py explain examples/static/Weighted.fem
+python3 scripts/fem.py build examples/static/Supply.fem .work/Supply --at "$at"
+python3 scripts/fem.py build examples/static/Estimated.fem .work/Estimated --at "$at"
+python3 scripts/fem.py build examples/static/Weighted.fem .work/Weighted --at "$at" \
+    --peer examples/checked/Ratio.fem
+python3 scripts/fem.py verify examples/static/Weighted.fem .work/Weighted --at "$at" \
+    --peer examples/checked/Ratio.fem
+
+# Optional negative controls against the same delivery
 python3 scripts/static_forward.py examples/static/Weighted.fem --at "$at" \
     --peer examples/checked/Ratio.fem --verify .work/Weighted --controls
 ```

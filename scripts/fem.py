@@ -14,6 +14,7 @@ ENGINES = {
     "solver": "checked arithmetic with bounded iteration",
     "inventory": "conserved balances in named slots",
     "ledger": "balances and allowances indexed by account",
+    "static": "one view forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar compilation",
     "bundle": "explicit CREATE plan and linked calls",
 }
@@ -23,7 +24,7 @@ def discover(source: Path):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
     run(ROOT, "build", "FormalEVM.DSL.Source.CheckedUpdate", "FormalEVM.DSL.Inventory.Source",
-        "FormalEVM.DSL.Ledger.Core", "FormalEVM.DSL.Source.Factory")
+        "FormalEVM.DSL.Ledger.Core", "FormalEVM.DSL.Source.Factory", "FormalEVM.DSL.StaticForward")
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
     if "error" in info:
         raise ValueError("The contract did not parse.\n"
@@ -34,6 +35,7 @@ def discover(source: Path):
                          f"  Pipeline  {info['pipeline']}\n"
                          f"  Update  {info['update']}\n"
                          f"  Inventory  {info['inventory']}\n"
+                         f"  Static  {info['static']}\n"
                          "For a deployment manifest, pass --engine bundle.")
     return info
 
@@ -84,7 +86,9 @@ def checked_package(source, folder, verify, *, engine, layout=None):
         print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
 
 
-def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None):
+def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None, at=None, peer=None):
+    if (at is not None or peer is not None) and engine != "static":
+        raise ValueError("--at and --peer require a forwarded view (static)")
     if layout is not None and engine != "update":
         raise ValueError("--layout requires a checked state method (update)")
     if layout_from and engine != "auto":
@@ -93,6 +97,11 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
         raise ValueError("--smt requires a scalar contract (auto)")
     if engine in ("checked", "solver", "prepared", "pipeline", "update"):
         checked_package(source, folder, verify, engine=engine, layout=layout)
+    elif engine == "static":
+        if at is None:
+            raise ValueError("specify the approved external address with --at 0x...")
+        import static_forward
+        static_forward.execute(source, folder, at, peer, verify_only=verify)
     elif engine == "ledger":
         if verify:
             from verify_ledger import verify as replay
@@ -145,6 +154,11 @@ def perform(args, source):
               f"Contract  {info['name']}\n"
               f"Methods  {', '.join(info['methods'])}", flush=True)
         if args.command == "explain":
+            if engine == "static":
+                print(f"Arguments  {info['arity']} uint256\nPeer  {info['peer']} (--at required)")
+                hint = {"abi":"ABI only", "assumed":"conditional result requires a promise",
+                        "certified":"checked bytecode (--peer source.fem required)"}
+                print(f"Evidence  {hint[info['mode']]}")
             if engine == "update":
                 print(f"Fields  {', '.join(info['fields'])}")
                 print(f"Writes  {', '.join(info['writes']) or 'none'}")
@@ -166,14 +180,15 @@ def perform(args, source):
         if (folder.is_symlink() or not folder.is_dir() or
                 any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
             raise ValueError("expected a package directory of regular files")
-        process(engine, source, folder, True, layout=layout)
+        process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
         folder.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
-            process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from, layout=layout)
+            process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
+                    layout=layout, at=args.at, peer=args.peer)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -195,6 +210,8 @@ def main():
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
+            cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
+            cmd.add_argument("--peer", type=Path, help="approved checked source for via ... certified")
         if name == "build":
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
