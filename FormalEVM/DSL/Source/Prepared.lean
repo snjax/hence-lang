@@ -22,9 +22,9 @@ end FormalEVM.DSL.Checked
 namespace FormalEVM.DSL.Source.Prepared
 open Checked (expression)
 
-private abbrev Bindings := List (String × Checked.Expr)
+abbrev Bindings := List (String × Checked.Expr)
 
-private def substitute (env : Bindings) : Checked.Expr → Except String Checked.Expr
+def substitute (env : Bindings) : Checked.Expr → Except String Checked.Expr
   | .arg k => do
     let some (_,e) := env[k]? | throw "unknown local"
     return e
@@ -32,11 +32,11 @@ private def substitute (env : Bindings) : Checked.Expr → Except String Checked
   | .bin op x y => do
     return .bin op (← substitute env x) (← substitute env y)
 
-private def size : Checked.Expr → Nat
+def size : Checked.Expr → Nat
   | .bin _ x y => size x + size y + 1
   | _ => 1
 
-private def name (s : String) : Bool :=
+def name (s : String) : Bool :=
   BinarySource.identifier s && !["let","return","iterate","checked"].contains s
 
 private def locals : Nat → Bindings → List String → Except String (Bindings × List String)
