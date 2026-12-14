@@ -12,6 +12,7 @@ declare_syntax_cat fEventArg
 declare_syntax_cat fCall
 declare_syntax_cat fEvidence
 
+scoped syntax "boundary" ident "<=" fExp "{" fExp "}" : fExp
 syntax ident : fExp
 syntax num : fExp
 syntax str : fExp
@@ -90,6 +91,7 @@ private structure Env where
   transitions : List Transition := []
   guards : Array Term := #[]
   calls : Nat := 0
+  arity : Nat := 0
 
 private def typ (s : Env) (x : Ident) : MacroM Ty := do
   if x.getId == `Nat then return .uint
@@ -138,6 +140,12 @@ private def bin (x y : Value) (ref : Lean.Syntax) (ty out : Ty)
 
 private partial def expr (s : Env) (e : E) : MacroM Value := do
   match e with
+  | `(fExp| boundary $i:ident <= $upper:fExp { $p:fExp }) =>
+    let bound ← checkTy upper (← expr s upper) .uint
+    let index := number s.arity
+    let localEnv ← bind {s with arity := s.arity + 1} i ⟨.uint, ← `(Expr.arg $index)⟩
+    let test ← checkTy p (← expr localEnv p) .bool
+    return ⟨.uint, ← `(Expr.boundary $index $bound $test)⟩
   | `(fExp| ($x:fExp)) => expr s x
   | `(fExp| $n:num) => return ⟨.uint, ← `(Expr.lit $n)⟩
   | `(fExp| $v:str) => return ⟨.string, ← `(Expr.text $v)⟩
@@ -219,7 +227,7 @@ private def simple (s : Env) (x : R) : MacroM Term := do
 
 private def arguments (s : Env) (args : Array Arg) (values : Option (Array Value) := none) :
     MacroM (Env × Array Term) := do
-  let mut env := s
+  let mut env := if values.isSome then s else {s with arity := args.size}
   let mut inputs := #[]
   for arg in args, i in [0:args.size] do
     let `(fArg| $n:ident : $t:ident) := arg | Macro.throwUnsupported
@@ -367,7 +375,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       let f := string (Name.mkSimple path.getId.getString!)
       invariants := invariants.push (← `(Invariant.sum $f $((← expr s e).code)))
     | `(fItem| invariant each $x:ident, $p:fExp) =>
-      let t ← bind s x ⟨.address, ← `(Expr.arg 0)⟩
+      let t ← bind {s with arity := 1} x ⟨.address, ← `(Expr.arg 0)⟩
       invariants := invariants.push (← `(Invariant.every $(← predicate t p)))
     | `(fItem| invariant $p:fExp) =>
       invariants := invariants.push (← `(Invariant.holds $(← predicate s p)))
