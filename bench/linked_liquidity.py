@@ -12,6 +12,7 @@ ANVIL = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
 
 
 def run(folder):
+    name, = [p for p in ("liquidity", "v1") if (folder / (p + ".creation.hex")).exists()]
     manifest = json.loads((folder / "manifest.json").read_text())
     assert manifest["create"] == {"sender": ANVIL, "nonce": 0, "order": ["assetA", "assetB", "pool"]}
     a, b, pool = [manifest["addresses"][key] for key in manifest["create"]["order"]]
@@ -32,7 +33,7 @@ def run(folder):
             assert rpc.call("eth_getCode", token, "latest") == "0x" + image("token.runtime").hex()
             assert chain.logs(receipt) == [h.event(token, "Transfer", [0, ANVIL], SUPPLY)]
             assert amount(receipt) == 231713
-        created, gas = h.deploy(image("liquidity.creation"), image("liquidity.runtime"))
+        created, gas = h.deploy(image(name + ".creation"), image(name + ".runtime"))
         assert created == pool and gas == manifest["pool_deploy_gas_empty_access_list"]
 
         def state(x, y, shares, other=0, extra=0):
@@ -63,11 +64,15 @@ def run(folder):
         change("seed", None, x, y)
         h.send(pool, 17, asset=a)
         state(x, y, x, extra=17)
-        change("provide", x, x, y)
-        h.send(h.other, x, asset=pool)
-        state(2*x, 2*y, 2*x, x, extra=17)
-        with h.second():
-            change("remove", x, x, y)
+        if name == "liquidity":
+            change("provide", x, x, y)
+            h.send(h.other, x, asset=pool)
+            state(2*x, 2*y, 2*x, x, extra=17)
+            with h.second():
+                change("remove", x, x, y)
+        else:
+            rc, calls = h.call(pool, "seed", 13, 21, success=False)
+            assert not calls and not rc["logs"]
         state(x, y, x, extra=17)
         shares = x
         for method, n, limit, dx, dy, forward, x, y in trades(x, y):
@@ -76,11 +81,13 @@ def run(folder):
             h.nested(calls, [(paid, True, dx, True), (sent, False, dy, True)])
             assert chain.logs(rc)[-1] == h.event(pool, "Swap", [h.owner, paid], dx, dy)
             state(x, y, shares, extra=17)
-        change("remove", shares, x, y)
-        state(0, 0, 0, extra=17)
-        change("seed", None, 13, 21)
-        state(13, 21, 13, extra=17)
-        print(f"Three consecutive CREATEs, {gas} pool deployment gas, all twelve LP methods passed")
+        if name == "liquidity":
+            change("remove", shares, x, y)
+            state(0, 0, 0, extra=17)
+            change("seed", None, 13, 21)
+            state(13, 21, 13, extra=17)
+        count = 12 if name == "liquidity" else 9
+        print(f"Three consecutive CREATEs, {gas} pool deployment gas, all {count} {name} methods passed")
 
 
 if __name__ == "__main__":

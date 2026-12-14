@@ -1,4 +1,4 @@
-# Linking a verified two-token Liquidity pool
+# Linking verified two-token pools
 
 Use the pool specification in [Liquidity.lean](../../FormalEVM/DSL/Examples/Liquidity.lean)
 and bind its three named endpoints in [Linked.fem](Linked.fem). The fixed-supply
@@ -45,6 +45,26 @@ transfer, a direct donation, two LPs and a new epoch after full redemption.
 For this sender and nonce the pool uses 401516 deployment gas and each
 token uses 231713. Deployment gas can change with the addresses.
 
+## V1 profile
+
+[V1.lean](../../FormalEVM/DSL/Examples/V1.lean) has a single initial LP,
+four views and four trades. Shares remain with the original provider.
+The [V1 link](V1.fem) selects this profile. Without a file, choose
+`--profile V1` to derive the three addresses from the creator.
+
+```sh
+sender=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+python3 scripts/link.py --profile V1 --sender "$sender" --output .work/PairV1
+python3 scripts/verify_link.py examples/pools/V1.fem --sender "$sender" --output .work/PairV1
+python3 bench/linked_liquidity.py .work/PairV1
+```
+
+This run checks all nine methods including rejection of a second seed.
+V1 deployment costs 256096 gas with these endpoints. The linker uses
+the shortest push for each literal address and for the XOR of the two
+token addresses, then adjusts entry alignment, jump locations, creation
+and each affected execution proof.
+
 ## Certificate and boundary
 
 The default output directory is `.work/PoolLink`. It contains the link,
@@ -61,7 +81,8 @@ of calls. The final ledger still contains all three runtimes at the
 requested addresses. Changes to immediates, byte offsets, jump tables and
 gas are checked in Lean for each supplied image. The optional theorem
 `FormalEVM.Liquidity.sequential` connects that trace to the CREATE addresses
-at the requested creator nonces.
+at the requested creator nonces. For V1 these two roots are
+`FormalEVM.V1.delivered` and `FormalEVM.V1.sequential`.
 
 The model starts with fresh, separately deployed accounts. Transaction
 signatures, sender funding, admission to the chain and occupancy of the
