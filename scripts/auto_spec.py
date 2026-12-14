@@ -62,7 +62,7 @@ def clauses(rs):
     return seq(rule(*r) for r in rules(rs))
 
 
-def model(d):
+def model(d, constructor=None):
     ms = d["methods"]
     for j, m in enumerate(ms):
         if m["output"] not in ("unit", "uint", "bool", "address") or m["mutability"] not in ("view", "nonpayable", "pure"):
@@ -87,6 +87,12 @@ def model(d):
         extra += f", events := {seq(map(event, d['events']))}"
     yield f"""def spec : Contract :=
   {{name := {quote(d['name'])}, scalars := {seq(map(quote, d['scalars']))}, invariants := {seq(inv)},
-   creation := {clauses(d['creation'])}, methods := {meth}{extra}}}
+   creation := {clauses(d['creation'])}, methods := {meth}{extra}}}"""
+    if constructor is None:
+        yield "\ntheorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by decide +kernel⟩"
+    else:
+        yield f"""def ctor : Method :=
+  {{name := "constructor", inputs := {types(constructor['inputs'])}, output := .unit,
+   mutability := .nonpayable, body := {clauses(constructor['body'])}}}
 
-theorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by decide +kernel⟩"""
+theorem parsed : Source.Factory.Translation source ⟨⟨spec,[]⟩,ctor⟩ := ⟨by decide +kernel⟩"""

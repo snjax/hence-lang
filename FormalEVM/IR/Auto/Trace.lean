@@ -54,10 +54,10 @@ def Op.exec (data : Nat → Nat) (i : Input) (e : Storage.Env) : Op → List Nat
 variable {c : Bytes} {i : Input} {e : Storage.Env} {o : Frame} {pc : Nat}
   {s t u : Storage.State} {Q : Post} {K : Goal} {xs ys : List Nat}
 
-theorem Op.simulate {op : Op} (ok : Region.sees c pc [op.insn] = true)
+theorem Op.simulateAt (m : Bytes) {op : Op} (ok : Region.sees c pc [op.insn] = true)
     (run : op.exec (words i) i e xs t = some (ys,u)) :
-    ∃ cost, 0 < cost ∧ Storage.step c i e ⟨pc,xs,[]⟩ t =
-      .next cost 0 ⟨pc+op.bytes,ys,[]⟩ u := by
+    ∃ cost, 0 < cost ∧ Storage.step c i e ⟨pc,xs,m⟩ t =
+      .next cost 0 ⟨pc+op.bytes,ys,m⟩ u := by
   cases op <;> simp only [insn,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   case push w x =>
     simp only [exec] at run
@@ -92,6 +92,12 @@ theorem Op.simulate {op : Op} (ok : Region.sees c pc [op.insn] = true)
     | exact ⟨2,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
     | exact ⟨3,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
 
+
+theorem Op.simulate {op : Op} (ok : Region.sees c pc [op.insn] = true)
+    (run : op.exec (words i) i e xs t = some (ys,u)) :
+    ∃ cost, 0 < cost ∧ Storage.step c i e ⟨pc,xs,[]⟩ t =
+      .next cost 0 ⟨pc+op.bytes,ys,[]⟩ u :=
+  Op.simulateAt [] ok run
 
 inductive Trace where
   | next (op : Op) (tail : Trace)

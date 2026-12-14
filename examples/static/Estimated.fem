@@ -1,0 +1,4 @@
+contract Estimated {
+  external view portion(quantity: Nat, basisPoints: Nat) via Split
+    assume result = quantity * basisPoints / 10000
+}

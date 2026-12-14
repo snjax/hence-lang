@@ -1,0 +1,19 @@
+contract GuardianV2 {
+  state previous: address
+  state admin: address
+  event Reassigned(indexed address, indexed address)
+  error Unauthorized(address)
+
+  constructor(initial: address) { admin = initial }
+
+  external view owner() = admin
+  external view former() = previous
+
+  external nominate(next: address) {
+    require msg.sender == admin else Unauthorized(msg.sender)
+    require next != zero
+    previous = admin
+    admin = next
+    emit Reassigned(admin, next)
+  }
+}

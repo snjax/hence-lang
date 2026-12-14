@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts/fem.py"
 SAMPLES = {
     "checked": ROOT / "examples/checked/Square.fem",
+    "static": ROOT / "examples/static/Weighted.fem",
     "solver": ROOT / "examples/checked/solvers/Root.fem",
     "update": ROOT / "examples/checked/update/Clock.fem",
     "pipeline": ROOT / "examples/checked/pipeline/Distance.fem",
@@ -56,7 +57,22 @@ def exercise(root, engine, source, *, explain_only=False):
         layout = work / "slots.json"
         layout.write_bytes(source.with_suffix(".layout.json").read_bytes())
         options = ["--engine", "update", "--layout", layout.name]
+    elif engine == "static":
+        target = "0x" + "0200".zfill(40)
+        peer = work / "other name.fem"
+        peer.write_bytes((ROOT / "examples/checked/Ratio.fem").read_bytes())
+        options = ["--at", target, "--peer", peer.name]
+        run(work, "build", src, out, success=False, contains="--at")
+        run(work, "build", src, out, *options[:2], success=False, contains="--peer")
     report = run(work, "build", src, out, *options, contains="Verified  ")
+    if engine == "static":
+        # Neither the address nor the source of the peer may come from the delivery.
+        run(work, "verify", src, out, "--at", target[:-1] + "1", "--peer", peer.name,
+            success=False, contains="unexpected address")
+        approved = peer.read_bytes()
+        peer.write_bytes(approved + b"\n")
+        run(work, "verify", src, out, *options, success=False)
+        peer.write_bytes(approved)
     if engine == "update":
         if "Stages  1" not in report:
             raise AssertionError(report)
@@ -107,6 +123,16 @@ def main():
         run(root, "build", bad, "invalid", success=False, contains="did not parse")
         if (root / "invalid").exists():
             raise AssertionError("published a failed build")
+        if not args.engine or "static" in args.engine:
+            samples = SAMPLES["static"].parent
+            run(root, "explain", samples / "Supply.fem", contains="Evidence  ABI only")
+            run(root, "explain", samples / "Estimated.fem", contains="Evidence  conditional")
+            params = ", ".join(f"x{i}: Nat" for i in range(7))
+            bad.write_text(f"contract Limit {{ external view f({params}) via Peer }}")
+            run(root, "explain", bad, contains="Arguments  7 uint256")
+            for xs in (params + ", y: Nat", "x: Nat, x: Nat", "x: address"):
+                bad.write_text(f"contract Limit {{ external view f({xs}) via Peer }}")
+                run(root, "explain", bad, success=False, contains="did not parse")
         if not args.engine or "solver" in args.engine:
             for name, limit, epsilon in (("Root", 64, 1), ("Band", 4, 513), ("Exact", 255, 0)):
                 run(root, "explain", SAMPLES["solver"].with_name(f"{name}.fem"),

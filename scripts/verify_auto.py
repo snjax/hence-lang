@@ -18,8 +18,8 @@ def parse(raw):
     if not 0 < len(raw) <= 16384:
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.IR.Auto.Deploy", "FormalEVM.IR.Auto.Compact",
-        "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Json")
+    run(ROOT, "build", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Compact",
+        "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Factory")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
         path.write_bytes(raw)
@@ -62,25 +62,35 @@ def checked_image(package, parsed):
 def certify(raw, init, runtime, abi, proof):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
-    expected = f"""import FormalEVM.IR.Auto.Deploy
+    if any(x["type"] == "constructor" for x in json.loads(abi)):
+        dependency = "Parameter"
+        parser = "DSL.Source.Factory.parse"
+        claim = "∃ d entry l k bits, IR.Auto.Parameterized raw d entry l k bits"
+        fields = "Generated.ctor, Generated.layout, _, _"
+    else:
+        dependency = "Deploy"
+        parser = "DSL.Source.parse"
+        claim = "∃ d l xs, IR.Auto.Verified raw d l xs"
+        fields = "Generated.layout, Generated.assignments"
+    expected = f"""import FormalEVM.IR.Auto.{dependency}
 import FormalEVM.DSL.Source.Json
 namespace FormalEVM.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def Delivery : Prop :=
-  ∃ d l xs, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)}
-#eval match DSL.Source.parse raw with
+  {claim} {list(init)} {list(runtime)}
+#eval match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
 end FormalEVM.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace FormalEVM.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
-  ⟨Generated.spec, Generated.layout, Generated.assignments, Generated.verified⟩
+  ⟨Generated.spec, {fields}, Generated.verified⟩
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -116,7 +126,8 @@ def evidence(package, raw, parsed, *, create=False):
 def audit(package, raw, parsed, *, create=False):
     init, runtime, proof, manifest = evidence(package, raw, parsed, create=create)
     name = parsed["ast"]["contract"]["name"]
-    print(f"Checking {name}, {len(init)} creation and {len(runtime)} runtime bytes", flush=True)
+    suffix = " + 32 argument" if "constructor" in parsed else ""
+    print(f"Checking {name}, {len(init)}{suffix} creation and {len(runtime)} runtime bytes", flush=True)
     certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof)
     if create:
         (package / "manifest.json").write_bytes(manifest)

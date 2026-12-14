@@ -17,6 +17,18 @@ class Artifact:
     proof: str
     slots: dict
 
+    @property
+    def parameterized(self):
+        return any(x["type"] == "constructor" for x in self.abi)
+
+    @property
+    def parser(self):
+        return "DSL.Source.Factory.parse" if self.parameterized else "DSL.Source.parse"
+
+    @property
+    def introduction(self):
+        return ".parameter" if self.parameterized else ".fixed"
+
     @classmethod
     def read(cls, source, package):
         raw = source.read_bytes()
@@ -26,10 +38,19 @@ class Artifact:
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), slots)
 
 
+def interface(a, b):
+    flags = " ".join(str(x.parameterized).lower() for x in (a, b))
+    return "FormalEVM.IR.Auto.Version", "ReplacementFor " + flags
+
+
 def assemble(a, b):
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
-    imports = {"import FormalEVM.IR.Auto.Upgrade"}
+    module, claim = interface(a, b)
+    imports = {"import " + module}
+    witness = f"""⟨Earlier.spec, Earlier.layout, Later.spec, Later.layout,
+    {a.introduction} Earlier.verified, {b.introduction} Later.verified,
+    stableEarlier, stableLater, compatible⟩"""
     code = []
     for name, item in (("Earlier", a), ("Later", b)):
         prefix, body = item.proof.split("namespace FormalEVM.Generated\n", 1)
@@ -60,10 +81,15 @@ theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.lay
   · exact fun k h => zero k (fun old => h (subset _ old))
   · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> omega
 
-theorem verified : Replacement Earlier.source Earlier.creation Earlier.code
+theorem stableEarlier : Durable Earlier.layout := by
+  simp [Durable, Earlier.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
+
+theorem stableLater : Durable Later.layout := by
+  simp [Durable, Later.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
+
+theorem verified : {claim} Earlier.source Earlier.creation Earlier.code
     Later.source Later.creation Later.code :=
-  ⟨Earlier.spec, Earlier.layout, Earlier.assignments, Later.spec, Later.layout, Later.assignments,
-    Earlier.verified, Later.verified, compatible⟩
+  {witness}
 
 end FormalEVM.AutoUpgrade
 """
@@ -71,16 +97,17 @@ end FormalEVM.AutoUpgrade
 
 
 def certify(a, b, proof):
-    expected = f"""import FormalEVM.IR.Auto.Upgrade
+    module, claim = interface(a, b)
+    expected = f"""import {module}
 import FormalEVM.DSL.Source.Json
 namespace FormalEVM.Request
 set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
 def Delivery : Prop :=
-  IR.Auto.Replacement firstSource {list(a.creation)} {list(a.runtime)}
+  IR.Auto.{claim} firstSource {list(a.creation)} {list(a.runtime)}
     secondSource {list(b.creation)} {list(b.runtime)}
-#eval match DSL.Source.parse firstSource, DSL.Source.parse secondSource with
+#eval match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
 end FormalEVM.Request
@@ -103,7 +130,7 @@ def upgrade(old, first, new, second, out=None):
     if out is not None and (out.exists() or out.is_symlink()):
         raise FileExistsError(out)
     a, b = Artifact.read(old, first), Artifact.read(new, second)
-    checker.run(checker.ROOT, "build", "FormalEVM.IR.Auto.Upgrade")
+    checker.run(checker.ROOT, "build", interface(a, b)[0])
     proof = assemble(a, b)
     print("Checking both code images and storage compatibility", flush=True)
     certify(a, b, proof)

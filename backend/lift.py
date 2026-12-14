@@ -18,7 +18,12 @@ OPS = {
 }
 
 
-def trace(code, start, *, fuel=256):
+ACQUIRE = bytes.fromhex("60015f5d")
+RELEASE = bytes.fromhex("5f5f5d00")
+EFFECTS = {0x55: ("store", 2, 0), 0x42: ("clock", 0, 1), 0x18: ("xor", 2, 1)}
+
+
+def trace(code, start, *, fuel=256, effects=False):
     """Follow constant jumps, including chained return addresses on stack."""
     left = fuel
 
@@ -28,7 +33,9 @@ def trace(code, start, *, fuel=256):
         if left < 0 or pc in visited or not 0 <= pc < len(code):
             raise ValueError(f"no finite lift at pc {pc}")
         seen = visited | {pc}
-        if code.startswith(RETURN_WORD, pc):
+        if effects and code.startswith(RELEASE, pc):
+            return ".done"
+        if not effects and code.startswith(RETURN_WORD, pc):
             return ".word"
         if code.startswith(REJECT, pc):
             return ".revert"
@@ -49,6 +56,12 @@ def trace(code, start, *, fuel=256):
             no = walk(pc + 1, stack[:-2], seen)
             yes = walk(dest, stack[:-2], seen)
             return f"(.branch {dest} {no} {yes})"
+        elif effects and op in EFFECTS:
+            name, pop, push = EFFECTS[op]
+            if len(stack) < pop:
+                raise ValueError(f"underflow at pc {pc}")
+            out = stack[:len(stack)-pop] + (None,) * push
+            return f"(.{name} {walk(pc + 1, out, seen)})"
         elif op in OPS:
             name, pop, push = OPS[op]
             if len(stack) < pop:
@@ -59,6 +72,10 @@ def trace(code, start, *, fuel=256):
             raise ValueError(f"unsupported opcode {op:#x} at pc {pc}")
         return f"(.next {name} {walk(nxt, out, seen)})"
 
+    if effects:
+        if not code.startswith(ACQUIRE, start):
+            raise ValueError("expected transient acquire")
+        start += len(ACQUIRE)
     return walk(start, (), frozenset())
 
 
@@ -71,6 +88,21 @@ namespace {namespace}
 open IR.Auto.WP
 
 def reads : List Trace :=
+  [{paths}]
+
+end {namespace}
+"""
+
+
+def effects_module(namespace, code, starts):
+    paths = ",\n   ".join(trace(code, pc, effects=True) for pc in starts)
+    return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
+import FormalEVM.IR.Auto.Flow
+
+namespace {namespace}
+open IR.Auto.FrameProof
+
+def writes : List Flow :=
   [{paths}]
 
 end {namespace}
