@@ -51,6 +51,40 @@ def proven(check, guards):
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
 
+def infer(items, writes, invariants, checks):
+    """Solve postconditions over the final field and entry-only parameters.
+
+    Allocate symbols outside the source name space for captured terms.
+    These symbols have fixed expressions in the solver, never storage keys.
+    A local constraint is only a postcondition, so unlike a global invariant
+    it cannot be subtracted from a supposed copy in the initial state.
+    """
+    snapshots, predicates = {}, []
+    for op, name, data in items:
+        if op != "constrain":
+            continue
+        captures, test = data
+        refs = [("scalar", name)]
+        for cap in captures:
+            key = snapshots.setdefault(cap, f"${len(snapshots)}")
+            refs.append(("scalar", key))
+
+        def instantiate(term):
+            if term[0] == "arg":
+                return refs[term[1]]
+            if term[0] == "lit":
+                return term
+            if len(term) != 3:
+                raise ValueError("expected numeric condition on inferred value")
+            return term[0], instantiate(term[1]), instantiate(term[2])
+
+        predicates.append(instantiate(test))
+    if not predicates:
+        return auto_affine.solve(writes, invariants, checks)
+    fixed = {k: t for t, k in snapshots.items()}
+    return auto_affine.absolute({**writes, **fixed}, [*invariants, *predicates], checks)
+
+
 def project(spec, invariants, pinned):
     fixed = set(dict(initial(spec))) | set(pinned) | set(spec["addresses"])
     groups = []
@@ -67,7 +101,7 @@ def project(spec, invariants, pinned):
             groups.append(writes)
         if not guarded and any(op == "unknown" for op, _, _ in items):
             try:
-                auto_affine.solve(simultaneous(items)[1], invariants, preconditions(items))
+                infer(items, simultaneous(items)[1], invariants, preconditions(items))
             except ValueError:
                 # Do not start rounding updates which previously lacked a
                 # whole-number witness. The actual synthesis must still pass.
@@ -176,7 +210,7 @@ def conditions(m, invariants, skip=None):
             if op == "emit":
                 for arg in key.args:
                     defined(arg)
-            elif x is not None:
+            elif op != "constrain" and x is not None:
                 defined(x)
     costs, writes = simultaneous(items)
     for cost in costs:
@@ -293,7 +327,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 raise ValueError("invalid event fields")
             emissions.append((mask, tag, name.args))
     if any(x is None and name not in derived for name, x in writes.items()):
-        writes.update(auto_affine.solve(writes, invariants, checks))
+        writes.update(infer(rules(m["body"]), writes, invariants, checks))
     for name in derived:
         writes.pop(name, None)
     code, stack, emit, compute = expressions(slots, derived, entry)

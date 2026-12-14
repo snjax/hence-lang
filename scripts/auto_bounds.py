@@ -61,6 +61,7 @@ class Hints:
     def __init__(self, contract, method, slots, argument):
         self.env = limits(contract, method)
         self.inferred = any(op == "unknown" for op, _, _ in rules(method["body"]))
+        self.constrained = any(op == "constrain" for op, _, _ in rules(method["body"]))
         self.terms = {f"(s.current {i})": ("scalar", k) for k, i in slots.items()}
         for n in range(len(method["inputs"])):
             self.terms[argument(n)] = ("arg", n)

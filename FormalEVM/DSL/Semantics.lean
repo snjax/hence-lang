@@ -75,6 +75,7 @@ def Frame.fail (f : Frame) (why : Failure := .empty) : Frame :=
 /-- Expressions read only the entry snapshot of the phase. -/
 def Change.update (c : Context) (k : Key) : Change → Option Update
   | .unknown => some (.unknown k)
+  | .constrain caps p => (caps.mapM (fun e : Expr => e.eval c)).map fun ns => .constrain k ns p
   | .assign e => (e.eval c).map (.assign k)
   | .debit e => (e.eval c).map (.debit k)
   | .credit e => (e.eval c).map (.credit k)

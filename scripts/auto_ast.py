@@ -109,7 +109,10 @@ def rules(body):
                 yield "unknown", name, None
                 continue
             effect, v = node(d["effect"])
-            yield effect, name, expr(v["value"])
+            if effect == "constrain":
+                yield effect, name, (tuple(map(expr, v["captures"])), expr(v["predicate"]))
+            else:
+                yield effect, name, expr(v["value"])
         elif op == "require":
             why = None if d["reason"] is None else Notice.read(d["reason"])
             yield op, why, expr(d["condition"])

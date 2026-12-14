@@ -49,6 +49,9 @@ def clauses(rs):
     def rule(guards, op, name, x):
         if op == "unknown":
             t = f".write (.scalar {quote(name)}) .unknown"
+        elif op == "constrain":
+            caps, predicate = x
+            t = f".write (.scalar {quote(name)}) (.constrain {seq(map(term, caps))} {term(predicate)})"
         elif op == "emit":
             t = f".emit {notice(name)}"
         elif op == "check":

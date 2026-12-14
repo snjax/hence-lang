@@ -113,6 +113,22 @@ private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Cl
     | _ => throw "expected =, += or -="
   return (.write place.expr change,rest)
 
+/-- In `x = ? { ... }` only x is a candidate result. Every other scalar
+    name denotes the same entry expression as in the enclosing scope. -/
+private def constraints (types : Catalog) (inner : Bindings) (target : Expr)
+    (caps : List Expr) : Nat → Tokens → Parsing (List Rule × Tokens)
+  | 0, _ => throw "too many conditions for one unknown"
+  | n+1, ts => do
+    let (test,rest) ← conditionP types inner ts
+    for cap in caps do Work.expression cap
+    let rule : Rule := ⟨[], .write target (.constrain caps test)⟩
+    match rest with
+    | "}" :: more => return ([rule],more)
+    | "&&" :: more =>
+      let (others,tail) ← constraints types inner target caps n more
+      return (rule :: others,tail)
+    | _ => throw "expected && or } after unknown condition"
+
 def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Parsing (List Rule × Bindings × Nat × Tokens) := do
   match ts with
@@ -141,6 +157,16 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
     return ([⟨[],.check v.expr⟩],← bindLocal types env x v,calls,rest)
   | _ =>
     let (w,rest) ← write types env ts
+    if let (.write place .unknown, "{" :: more) := (w,rest) then
+      let name :: "=" :: "?" :: _ := ts | throw "expected a scalar unknown"
+      let .nat := (← resolve env name).kind | throw "expected a Nat unknown"
+      let ids := more.takeWhile (· != "}")
+      let captures := env.filter (fun (k,v) => k != name && v.kind == .nat && ids.contains k)
+      unless captures.length ≤ 64 do throw "too many captures in unknown condition"
+      let inner : Bindings := (name,⟨.nat,.arg 0,false⟩) ::
+        captures.zipIdx.map (fun ((k,_),i) => (k,⟨.nat,.arg (i+1),false⟩))
+      let (rules,tail) ← constraints types inner place (captures.map (·.2.expr)) 16 more
+      return (⟨[],w⟩ :: rules,env,calls,tail)
     return ([⟨[],w⟩],env,calls,rest)
 
 private def invocation (defs : List Transition) : Tokens → Option (Option String × String × Tokens)

@@ -263,6 +263,27 @@ theorem assign (h : Projects c a x) :
   obtain ⟨n, hn, rfl⟩ := hu
   rw [h n hn]
 
+/-- Project only successfully evaluated entry snapshots, keeping partial
+    arithmetic outside the post-state predicate. -/
+def captures (c : Context) (es : List Expr) (ns : List Nat) : Prop :=
+  ∀ vs, es.mapM (fun e : Expr => e.eval c) = some vs → vs = ns
+
+theorem captures_nil : captures c [] [] := by simp [captures]
+
+theorem captures_cons {es : List Expr} {ns : List Nat} (h : Projects c a x) (tail : captures c es ns) :
+    captures c (a :: es) (x :: ns) := by
+  intro vs hv
+  cases h₁ : a.eval c <;> cases h₂ : es.mapM (fun e : Expr => e.eval c) <;>
+    simp [List.mapM_cons,h₁,h₂] at hv
+  rw [← hv, h _ h₁, tail _ h₂]
+
+theorem constrain {es : List Expr} {ns : List Nat} {p : Expr} (h : captures c es ns) :
+    ∀ u, Change.update c k (.constrain es p) = some u → u = .constrain k ns p := by
+  intro u hu
+  simp [Change.update] at hu
+  obtain ⟨vs, hv, rfl⟩ := hu
+  rw [h vs hv]
+
 theorem unknown : ∀ u, Change.update c k .unknown = some u → u = .unknown k := by
   simp [Change.update]
 

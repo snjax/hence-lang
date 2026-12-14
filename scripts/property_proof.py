@@ -117,6 +117,7 @@ def obligation(j, method, fields, tactics):
 
 def branch(j, method, fields, tactics, known, branches):
     quotients = {}
+    constrained = False
     updates, steps, facts = [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
 
@@ -148,6 +149,16 @@ def branch(j, method, fields, tactics, known, branches):
             steps.append("apply Writes.write Projects.unknown")
             expressions[name][0] = None
             continue
+        if op == "constrain":
+            constrained = True
+            caps, test = tree
+            terms = [project(cap, quotients) for cap in caps]
+            proof = "Projects.captures_nil"
+            for _, member in reversed(terms):
+                proof = f"(Projects.captures_cons {member} {proof})"
+            updates.append(f".constrain {key(name)} {seq(v for v, _ in terms)} {term(test)}")
+            steps.append(f"apply Writes.write (Projects.constrain {proof})")
+            continue
         rhs, proof = project(tree, quotients)
         updates.append(f".{op} {key(name)} {rhs}")
         steps.append(f"apply Writes.write (Projects.{op} {proof})")
@@ -171,7 +182,8 @@ def branch(j, method, fields, tactics, known, branches):
         yield f"    have eq{i} := h {key(name)}"
     eqs = " ".join("eq" + str(i) for i in range(len(fields)))
     if eqs:
-        yield f"    simp [equation, Update.target, Equation.holds] at {eqs}"
+        pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if constrained else ""
+        yield f"    simp [equation, Update.target, Equation.holds{pure}] at {eqs}"
     yield """    simp [spec,Contract.invariant,Invariant.holdsAt,Expr.eval,bind,Option.bind,pure] at inv post
     simp [Ordered,ordering,Order.holds,measure,Expr.eval,bind,Option.bind,pure]"""
     replacements = []
@@ -192,6 +204,8 @@ def branch(j, method, fields, tactics, known, branches):
         if any(base is None for base, _, _ in expressions.values()):
             yield rewrite + " at post"
         yield rewrite
+    if constrained:
+        yield f"    try simp only [Nat.mul_comm, Nat.add_comm] at {eqs} ⊢"
     if quotients:
         atoms = {f"field{i}": f"ctx.read {key(name)}" for i, name in enumerate(fields)}
         for i in range(len(method["inputs"])):
