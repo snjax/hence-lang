@@ -47,9 +47,9 @@ theorem childCode {image : Bytes}
     (congrArg (project (ticket d j f).entry) owner).trans st
   exact sameRun d j f image (ticket d j f) selected arg env amount st'
 
-inductive Answer : EVM.Result → Prop where
-  | exception : Answer .exception
-  | revert {left} : Answer (.done true [] left)
-  | success {left data} (small : List.length data ≤ 32) : Answer (.done false data left)
+inductive Answer (d : Config) : EVM.Result → Prop where
+  | exception : Answer d .exception
+  | revert {left data} (small : List.length data ≤ d.width) : Answer d (.done true data left)
+  | success {left data} (small : List.length data ≤ d.width) : Answer d (.done false data left)
 
 end FormalEVM.Proof.Account.Proxy

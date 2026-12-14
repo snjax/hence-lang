@@ -49,12 +49,22 @@ class Config:
             raise ValueError(proc.stdout + proc.stderr)
         return Config(sender, nonce, sender if admin is None else admin, *map(int, proc.stdout.splitlines()))
 
-    def images(self):
+    def runtime(self, wide=False):
+        """The wide proxy bubbles success or revert payloads of up to 100 bytes."""
+        if type(wide) is not bool:
+            raise ValueError("Expected a boolean proxy mode")
+        width, failure = (100, 119) if wide else (32, 79)
         delta = (self.second - self.first) % 2**160
-        code = (bytes.fromhex("5f3560e01c63d55ec69714605357365f5f3760205f365f5f195473") +
-                delta.to_bytes(20) + bytes.fromhex("0273") + self.first.to_bytes(20) +
-                bytes.fromhex("015af415604f573d5ff35b5f5ffd5b3373") + self.admin.to_bytes(20) +
-                bytes.fromhex("14153417604f5760015f195500"))
+        return (bytes.fromhex("5f3560e01c63d55ec69714605357365f5f3760") + bytes([width]) +
+                bytes.fromhex("5f365f5f195473") + delta.to_bytes(20) +
+                bytes.fromhex("0273") + self.first.to_bytes(20) +
+                bytes.fromhex("015af41560") + bytes([failure]) +
+                bytes.fromhex("573d5ff35b5f5ffd5b3373") + self.admin.to_bytes(20) +
+                bytes.fromhex("14153417604f5760015f195500") +
+                (bytes.fromhex("5b3d5ffd") if wide else b""))
+
+    def images(self):
+        code = self.runtime()
         return bytes.fromhex("34600d5760778060115f395ff35b5f5ffd") + code, code
 
 

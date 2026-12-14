@@ -7,7 +7,7 @@ set_option maxHeartbeats 650000
 
 def message (d : Config) (j : State) (f : Frame) : Message :=
   ⟨.delegateCall,Fin.ofNat _ (d.word ((localState j f).current tag)),
-    f.gas - prepareFee j f,0,f.data.length,0,32,[]⟩
+    f.gas - prepareFee j f,0,f.data.length,0,d.width,[]⟩
 
 def fee (d : Config) (j : State) (f : Frame) := overhead (before d j f) (message d j f)
 
