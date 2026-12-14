@@ -174,8 +174,9 @@ def paired(limits, keys):
 
 def complete(rows, targets, invariants, writes=None):
     """Add pivots from narrow intervals. After eliminating the other goals,
-    d*q = F - r with lo <= r < lo + d implies q = (F-lo)/d over Nat.
-    The original row recovers r and any other dependent outputs. No new
+    lo <= r <= hi < lo + d turns d*q = F - r into q = (F-lo)/d over Nat,
+    and d*q = F + r into q = (F+hi)/d. In both cases the remainder after
+    division is between zero and d-1. The original row recovers r. No new
     premise is passed to the checker. F must contain only known inputs."""
     keys = set(targets)
     if len(eliminate(rows, targets)) == len(targets):
@@ -190,13 +191,13 @@ def complete(rows, targets, invariants, writes=None):
         hi = -upper
         for q, eq in eliminate(rows, [k for k in targets if k != r]).items():
             factor = eq.get(r)
-            if not factor or factor.numerator != -1 or keys.intersection(eq) != {r}:
+            if not factor or abs(factor.numerator) != 1 or keys.intersection(eq) != {r}:
                 continue
             d = factor.denominator
             if not (1 < d <= MAX and lo <= hi < lo + d):
                 continue
             numerator = {k: n * d for k, n in eq.items() if k != r}
-            combine(numerator, -lo, {UNIT: 1})
+            combine(numerator, -lo if factor < 0 else hi, {UNIT: 1})
             if not integral(numerator):
                 continue
             term = ("div", render(numerator), ("lit", d))
@@ -245,8 +246,13 @@ def solve(writes, invariants, guards=()):
     result = {}
     for goal in goals:
         name = goal[1]
+        change = discharge(reduced[goal], guards)
+        if not integral(change):
+            # Replacing a total outright can leave old_total/d in the
+            # delta system. Solve on post-values before giving up.
+            return absolute(writes, invariants, guards)
         row = {("scalar", name): 1}
-        combine(row, 1, discharge(reduced[goal], guards))
+        combine(row, 1, change)
         result[name] = render(row)
     return result
 

@@ -24,12 +24,25 @@ def reject_ambiguous():
         raise AssertionError("accepted unsupported layout denominator")
 
 
+def source(name):
+    if name == "Capacity":
+        return (sample("affine/Batches").replace(b"Batches", b"Capacity")
+                .replace(b"size + loose == received", b"size == received + loose")
+                .replace(b"loose", b"spare"))
+    if name == "Replace":
+        return (sample("affine/Sharing").replace(b"Sharing", b"Replace")
+                .replace(b"received += count", b"received = count")
+                .replace(b"10000 - received", b"10000"))
+    return sample("affine/" + name)
+
+
 def scenarios(name):
-    if name == "Sharing":
+    shares = name in ("Sharing", "Replace")
+    if shares:
         method, first, second = "distribute", "accrued", "proceeds"
         accepted = [0, 3, 6, 9990]
         limit, d = 10000, 3
-    elif name == "Batches":
+    elif name in ("Batches", "Capacity"):
         method, first, second = "deliver", "packed", "remaining"
         accepted = [0, 6, 1, 15, 9978]
         limit, d = 10000, 7
@@ -39,13 +52,17 @@ def scenarios(name):
         limit, d = 5000, 11
     total = 0
     for n in [*accepted, 1, 2**256 - 1]:
-        ok = n <= limit - total and (name != "Sharing" or n % d == 0)
+        next_value = n if name == "Replace" else total + n
+        ok = next_value <= limit and (not shares or n % d == 0)
         if ok:
-            total += n
+            total = next_value
         q, r = divmod(total, d)
-        if name == "Sharing":
+        if shares:
             r = total - q
             state = dict(received=total, fee=q, net=r)
+        elif name == "Capacity":
+            q, r = -(-total // d), -total % d
+            state = dict(received=total, boxes=q, spare=r)
         elif name == "Batches":
             state = dict(received=total, boxes=q, loose=r)
         else:
@@ -79,27 +96,36 @@ def corrupt(image):
     image.runtime = image.runtime[:index + 1] + bytes([6]) + image.runtime[index + 2:]
 
 
+def layouts(base, name, linked, gas):
+    raw = source(name)
+    parsed = parse(raw)
+    pins = compile_ast(parsed, compact=False).slots
+    # Force physical writes in edits even when the optimizer could
+    # eliminate the outputs. Check both modes on the three sources.
+    edit = name in ("Capacity", "Replace")
+    if edit:
+        assert list(compile_ast(parsed).slots) == ["received"]
+    for forced in ((True,) if edit else (False, True)):
+        folder = base / (name + ("Full" if forced else "Compact"))
+        folder.mkdir()
+        auto.prepare(folder, raw, parsed, pinned=pins if forced else None)
+        image = checked_image(folder, parsed)
+        assert image.slots == (pins if forced else {next(iter(pins)): 0})
+        assert set(image.derived) == set(pins) - set(image.slots)
+        print(folder.name, len(image.runtime), "runtime bytes", flush=True)
+        if gas:
+            measure(name, raw, parsed, image, literal(folder, "creation.hex", 49152))
+        if linked:
+            audit(folder, raw, parsed, create=True)
+
+
 def main(linked, gas):
     WORK.mkdir(exist_ok=True)
     reject_ambiguous()
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
-        for name in ("Batches", "Sharing", "Tranches"):
-            raw = sample("affine/" + name)
-            parsed = parse(raw)
-            pins = compile_ast(parsed, compact=False).slots
-            for forced in [False, True]:
-                folder = base / (name + ("Full" if forced else "Compact"))
-                folder.mkdir()
-                auto.prepare(folder, raw, parsed, pinned=pins if forced else None)
-                image = checked_image(folder, parsed)
-                assert image.slots == (pins if forced else {next(iter(pins)): 0})
-                assert set(image.derived) == set(pins) - set(image.slots)
-                print(folder.name, len(image.runtime), "runtime bytes", flush=True)
-                if gas:
-                    measure(name, raw, parsed, image, literal(folder, "creation.hex", 49152))
-                if linked:
-                    audit(folder, raw, parsed, create=True)
+        for name in ("Batches", "Sharing", "Tranches", "Capacity", "Replace"):
+            layouts(base, name, linked, gas)
         if linked:
             raw = sample("affine/Batches")
             trial(base/"fault", "Wrong literal in runtime DIV", raw, fault=corrupt, reject=True)
