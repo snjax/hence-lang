@@ -1,0 +1,19 @@
+import "std/uint";
+
+storage is record { held : uint; }
+deploy() is {}
+
+external view function available() : uint is Uint.wrappingSub(10000, storage.held)
+
+external function book(const amount : uint) : uint raises forwarded is {
+  const x : uint := storage.held;
+  if amount > Uint.wrappingSub(10000, x) then { const err : bytes := 0x; forward err; }
+  const n : uint := Uint.wrappingAdd(x, amount);
+  storage.held := n;
+} with n
+
+external function cancel(const amount : uint) raises forwarded is {
+  const x : uint := storage.held;
+  storage.held := Uint.wrappingSub(x, amount);
+  if amount > x then { const err : bytes := 0x; forward err; }
+}

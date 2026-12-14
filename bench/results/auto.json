@@ -1,0 +1,980 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "Allocation": {
+    "source_sha256": {
+      "examples/auto/Allocation.fem": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
+      "bench/Allocation.sol": "1755f8e88bcd1b7c86eb518bd431c1e7611ee3d4ea6f74eb1517f91773e87790",
+      "bench/Allocation.lithe": "14141781f1fc5345e639ed3e44584415cc591fa9a42dba58c86bad287a371338"
+    },
+    "initial": {
+      "free": 10000,
+      "reserved": 0,
+      "fees": 0
+    },
+    "cases": {
+      "initial": {
+        "input": "0x48a0d754",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+        "static": "return",
+        "state": {
+          "free": 10000,
+          "reserved": 0,
+          "fees": 0
+        }
+      },
+      "first": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000004b0000000000000000000000000000000000000000000000000000000000000001e",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8770,
+          "reserved": 1200,
+          "fees": 30
+        }
+      },
+      "again": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000002bc0000000000000000000000000000000000000000000000000000000000000003",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8067,
+          "reserved": 1900,
+          "fees": 33
+        }
+      },
+      "zero": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8067,
+          "reserved": 1900,
+          "fees": 33
+        }
+      },
+      "feeOnly": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001ff00",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "maxAmount": {
+        "input": "0x172cfa4cffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "maxFee": {
+        "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "excessFee": {
+        "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000001f820000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 8066,
+          "reserved": 1900,
+          "fees": 34
+        }
+      },
+      "all": {
+        "input": "0x172cfa4c0000000000000000000000000000000000000000000000000000000000001f810000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "empty": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "final": {
+        "input": "0x48a0d754dead",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "static": "return",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "allocate.short": {
+        "input": "0x172cfa4c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "allocate.value": {
+        "input": "0x172cfa4c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "allocate.unknown": {
+        "input": "0x172cfa4d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "available.short": {
+        "input": "0x48a0d7",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "available.value": {
+        "input": "0x48a0d754",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "available.unknown": {
+        "input": "0x48a0d755",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      },
+      "noSelector": {
+        "input": "0x",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "free": 0,
+          "reserved": 9965,
+          "fees": 35
+        }
+      }
+    },
+    "measurements": [
+      {
+        "labels": [
+          "auto"
+        ],
+        "slots": {
+          "fees": 2,
+          "free": 0,
+          "reserved": 1
+        },
+        "init_bytes": 186,
+        "runtime_bytes": 163,
+        "init_sha256": "26175fef6bcd53e22df30f8dbabf4481d44281c8a532cb2d8c82cd7339f6872e",
+        "runtime_sha256": "c1e6c535c99047cfeea0ca9ce4b6e287a7c0c7d79ceefc3a92dc8d9a10d74210",
+        "deploy_value": 55950,
+        "deploy": 110704,
+        "gas": {
+          "initial": 23260,
+          "first": 70957,
+          "again": 36757,
+          "zero": 28321,
+          "feeOnly": 33953,
+          "maxAmount": 23937,
+          "maxFee": 24070,
+          "excessFee": 23710,
+          "all": 31957,
+          "empty": 23553,
+          "final": 23292,
+          "allocate.short": 21413,
+          "allocate.value": 21417,
+          "allocate.unknown": 21399,
+          "available.short": 21127,
+          "available.value": 21150,
+          "available.unknown": 21143,
+          "noSelector": 21045
+        }
+      },
+      {
+        "labels": [
+          "solc/viaIR/1",
+          "solc/viaIR/200"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1,
+          "fees": 2
+        },
+        "init_bytes": 162,
+        "runtime_bytes": 133,
+        "init_sha256": "aab741d7eea15a312c72fc17c3203bd8e0a405421f86bd66db673fdf3151e2ca",
+        "runtime_sha256": "3827bd3d5af88caad93b4f9c366568250a9591d473d1ed91bb437a8188689a9f",
+        "deploy_value": 55646,
+        "deploy": 104396,
+        "gas": {
+          "initial": 23324,
+          "first": 70782,
+          "again": 36582,
+          "zero": 28146,
+          "feeOnly": 33778,
+          "maxAmount": 23983,
+          "maxFee": 24014,
+          "excessFee": 23654,
+          "all": 31782,
+          "empty": 23599,
+          "final": 23356,
+          "allocate.short": 21444,
+          "allocate.value": 21418,
+          "allocate.unknown": 21420,
+          "available.short": 21095,
+          "available.value": 21181,
+          "available.unknown": 21164,
+          "noSelector": 21047
+        }
+      },
+      {
+        "labels": [
+          "solc/legacy/1",
+          "solc/legacy/200",
+          "solc/legacy/10000",
+          "solc/legacy/1000000"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1,
+          "fees": 2
+        },
+        "init_bytes": 204,
+        "runtime_bytes": 173,
+        "init_sha256": "6a8378c9e276f29a3df186b8fc4531482b7182d5b2f11f873b99e81e118ae562",
+        "runtime_sha256": "54c5e19f15c6e3cdf3dfc097924ee259eb513ca927cc0579ecc568213c7ec067",
+        "deploy_value": 78414,
+        "deploy": 113056,
+        "gas": {
+          "initial": 23330,
+          "first": 70888,
+          "again": 36688,
+          "zero": 28252,
+          "feeOnly": 33884,
+          "maxAmount": 24057,
+          "maxFee": 24092,
+          "excessFee": 23732,
+          "all": 31888,
+          "empty": 23673,
+          "final": 23362,
+          "allocate.short": 21475,
+          "allocate.value": 21363,
+          "allocate.unknown": 21443,
+          "available.short": 21116,
+          "available.value": 21107,
+          "available.unknown": 21187,
+          "noSelector": 21068
+        }
+      },
+      {
+        "labels": [
+          "solar/gas/1",
+          "solar/size/1",
+          "solar/gas/200",
+          "solar/size/200",
+          "solar/gas/10000",
+          "solar/size/10000",
+          "solar/gas/1000000",
+          "solar/size/1000000"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1,
+          "fees": 2
+        },
+        "init_bytes": 116,
+        "runtime_bytes": 94,
+        "init_sha256": "562b646a3e33fff4eb4aea6b637c040d52afabf8d311e92c6fc4c8e9a1a10319",
+        "runtime_sha256": "c3c4a1af89cba57e5fe1de26f54d446590f5c230800936cffbc07e9563795afd",
+        "deploy_value": 54884,
+        "deploy": 95818,
+        "gas": {
+          "initial": 23250,
+          "first": 70724,
+          "again": 36524,
+          "zero": 28088,
+          "feeOnly": 33720,
+          "maxAmount": 23954,
+          "maxFee": 23954,
+          "excessFee": 23594,
+          "all": 31724,
+          "empty": 23570,
+          "final": 23282,
+          "allocate.short": 21391,
+          "allocate.value": 21340,
+          "allocate.unknown": 21395,
+          "available.short": 21123,
+          "available.value": 21084,
+          "available.unknown": 21139,
+          "noSelector": 21075
+        }
+      },
+      {
+        "labels": [
+          "solc/viaIR/10000",
+          "solc/viaIR/1000000"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1,
+          "fees": 2
+        },
+        "init_bytes": 222,
+        "runtime_bytes": 193,
+        "init_sha256": "3f63ece21648ab2413a01b31a55f2b4f36b1ecccb94233179dd4f4b84d32595a",
+        "runtime_sha256": "4a1ead6303e74e9f9fc6d983753925ae90ef53dec462d0d3e285a09c4dd221ad",
+        "deploy_value": 56608,
+        "deploy": 117370,
+        "gas": {
+          "initial": 23321,
+          "first": 70779,
+          "again": 36579,
+          "zero": 28143,
+          "feeOnly": 33775,
+          "maxAmount": 23980,
+          "maxFee": 24011,
+          "excessFee": 23651,
+          "all": 31779,
+          "empty": 23596,
+          "final": 23353,
+          "allocate.short": 21441,
+          "allocate.value": 21418,
+          "allocate.unknown": 21420,
+          "available.short": 21095,
+          "available.value": 21181,
+          "available.unknown": 21164,
+          "noSelector": 21047
+        }
+      },
+      {
+        "labels": [
+          "lithe/prague"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1,
+          "fees": 2
+        },
+        "init_bytes": 134,
+        "runtime_bytes": 107,
+        "init_sha256": "e6bf18b12ddbb4021494bfa4fb36e29fca9e586355589e611d076102505d739a",
+        "runtime_sha256": "44b0b975f845ba187221d71336bb4fb37ee04bd837da3cbcfe9333ff4eee6e68",
+        "deploy_value": 55150,
+        "deploy": 98743,
+        "gas": {
+          "initial": 23250,
+          "first": 70734,
+          "again": 36534,
+          "zero": 28098,
+          "feeOnly": 33730,
+          "maxAmount": 23919,
+          "maxFee": 23956,
+          "excessFee": 23596,
+          "all": 31734,
+          "empty": 23535,
+          "final": 23282,
+          "allocate.short": 21391,
+          "allocate.value": 21351,
+          "allocate.unknown": 21395,
+          "available.short": 21123,
+          "available.value": 21095,
+          "available.unknown": 21139,
+          "noSelector": 21075
+        }
+      }
+    ]
+  },
+  "Reserve": {
+    "source_sha256": {
+      "examples/auto/Reserve.fem": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
+      "bench/Reserve.sol": "11f1fb0ed5cd5405e4d72ecde060c3196e9798ae5c646e4efce52edb2253f1ab",
+      "bench/Reserve.lithe": "6fa33b99c7fc7a1df30928ee3e32338d53758b82521c634879cad00fcb66a215"
+    },
+    "initial": {
+      "held": 0
+    },
+    "cases": {
+      "initial": {
+        "input": "0x48a0d754",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+        "static": "return",
+        "state": {
+          "held": 0
+        }
+      },
+      "first": {
+        "input": "0x1116fd0400000000000000000000000000000000000000000000000000000000000004b0",
+        "value": 0,
+        "status": true,
+        "output": "0x00000000000000000000000000000000000000000000000000000000000004b0",
+        "static": "staticViolation",
+        "state": {
+          "held": 1200
+        }
+      },
+      "again": {
+        "input": "0x1116fd0400000000000000000000000000000000000000000000000000000000000002bc",
+        "value": 0,
+        "status": true,
+        "output": "0x000000000000000000000000000000000000000000000000000000000000076c",
+        "static": "staticViolation",
+        "state": {
+          "held": 1900
+        }
+      },
+      "zero": {
+        "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": true,
+        "output": "0x000000000000000000000000000000000000000000000000000000000000076c",
+        "static": "staticViolation",
+        "state": {
+          "held": 1900
+        }
+      },
+      "maxAmount": {
+        "input": "0x1116fd04ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 1900
+        }
+      },
+      "excessCancel": {
+        "input": "0x40e58ee5000000000000000000000000000000000000000000000000000000000000076d",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "held": 1900
+        }
+      },
+      "partial": {
+        "input": "0x40e58ee5000000000000000000000000000000000000000000000000000000000000006400fe",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "held": 1800
+        }
+      },
+      "all": {
+        "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000002008",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+        "static": "staticViolation",
+        "state": {
+          "held": 10000
+        }
+      },
+      "full": {
+        "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000000001",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 10000
+        }
+      },
+      "clear": {
+        "input": "0x40e58ee50000000000000000000000000000000000000000000000000000000000002710",
+        "value": 0,
+        "status": true,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "held": 0
+        }
+      },
+      "empty": {
+        "input": "0x40e58ee5ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "staticViolation",
+        "state": {
+          "held": 0
+        }
+      },
+      "final": {
+        "input": "0x48a0d754dead",
+        "value": 0,
+        "status": true,
+        "output": "0x0000000000000000000000000000000000000000000000000000000000002710",
+        "static": "return",
+        "state": {
+          "held": 0
+        }
+      },
+      "available.short": {
+        "input": "0x48a0d7",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      },
+      "available.value": {
+        "input": "0x48a0d754",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "held": 0
+        }
+      },
+      "available.unknown": {
+        "input": "0x48a0d755",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      },
+      "book.short": {
+        "input": "0x1116fd0400000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      },
+      "book.value": {
+        "input": "0x1116fd040000000000000000000000000000000000000000000000000000000000000000",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "held": 0
+        }
+      },
+      "book.unknown": {
+        "input": "0x1116fd050000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      },
+      "cancel.short": {
+        "input": "0x40e58ee500000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      },
+      "cancel.value": {
+        "input": "0x40e58ee50000000000000000000000000000000000000000000000000000000000000000",
+        "value": 1,
+        "status": false,
+        "output": "0x",
+        "static": null,
+        "state": {
+          "held": 0
+        }
+      },
+      "cancel.unknown": {
+        "input": "0x40e58ee40000000000000000000000000000000000000000000000000000000000000000",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      },
+      "noSelector": {
+        "input": "0x",
+        "value": 0,
+        "status": false,
+        "output": "0x",
+        "static": "revert",
+        "state": {
+          "held": 0
+        }
+      }
+    },
+    "measurements": [
+      {
+        "labels": [
+          "auto"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 211,
+        "runtime_bytes": 193,
+        "init_sha256": "ccc38a224a9d743d90e31eced31361b2be0b02d7293d8c950127490b1e1f7c42",
+        "runtime_sha256": "b27516484ece636b8e9b0c14e4bebe82397d3f44ec1b3616317070e3db3cc149",
+        "deploy_value": 56328,
+        "deploy": 94983,
+        "gas": {
+          "initial": 23266,
+          "first": 43567,
+          "again": 26467,
+          "zero": 23643,
+          "maxAmount": 23803,
+          "excessCancel": 26342,
+          "partial": 26453,
+          "all": 26467,
+          "full": 23431,
+          "clear": 21645,
+          "empty": 23902,
+          "final": 23298,
+          "available.short": 21127,
+          "available.value": 21150,
+          "available.unknown": 21143,
+          "book.short": 21285,
+          "book.value": 21289,
+          "book.unknown": 21271,
+          "cancel.short": 21285,
+          "cancel.value": 21289,
+          "cancel.unknown": 21271,
+          "noSelector": 21045
+        }
+      },
+      {
+        "labels": [
+          "solc/viaIR/1",
+          "solc/viaIR/200"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 189,
+        "runtime_bytes": 165,
+        "init_sha256": "1b9fd82e95588f2f459a96e0ebc4db9af1f15b5fdb3dbbc4357c74243d0ecddc",
+        "runtime_sha256": "554baeafdd5c38285566659511d5aff32bd0bf3f23f7037d01d642ff446cc3fd",
+        "deploy_value": 56066,
+        "deploy": 89117,
+        "gas": {
+          "initial": 23363,
+          "first": 43509,
+          "again": 26409,
+          "zero": 23585,
+          "maxAmount": 23849,
+          "excessCancel": 26409,
+          "partial": 26411,
+          "all": 26409,
+          "full": 23477,
+          "clear": 21603,
+          "empty": 43869,
+          "final": 23395,
+          "available.short": 21095,
+          "available.value": 21208,
+          "available.unknown": 21191,
+          "book.short": 21319,
+          "book.value": 21293,
+          "book.unknown": 21319,
+          "cancel.short": 21343,
+          "cancel.value": 21317,
+          "cancel.unknown": 21319,
+          "noSelector": 21047
+        }
+      },
+      {
+        "labels": [
+          "solc/legacy/1",
+          "solc/legacy/200",
+          "solc/legacy/10000",
+          "solc/legacy/1000000"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 225,
+        "runtime_bytes": 199,
+        "init_sha256": "d7b69fae34c1c1aab6049ec1a3c96d2db0fbc57d4b4452f0c60f6de680341e08",
+        "runtime_sha256": "ef74b7583aefdc46ed93ecb83713551b964b830424d6c7e1f3f123c8d644e685",
+        "deploy_value": 56647,
+        "deploy": 96495,
+        "gas": {
+          "initial": 23370,
+          "first": 43623,
+          "again": 26523,
+          "zero": 23699,
+          "maxAmount": 23907,
+          "excessCancel": 26475,
+          "partial": 26493,
+          "all": 26523,
+          "full": 23535,
+          "clear": 21685,
+          "empty": 43935,
+          "final": 23402,
+          "available.short": 21116,
+          "available.value": 21107,
+          "available.unknown": 21209,
+          "book.short": 21345,
+          "book.value": 21235,
+          "book.unknown": 21337,
+          "cancel.short": 21367,
+          "cancel.value": 21235,
+          "cancel.unknown": 21337,
+          "noSelector": 21068
+        }
+      },
+      {
+        "labels": [
+          "solar/gas/1",
+          "solar/size/1",
+          "solar/size/200",
+          "solar/size/10000",
+          "solar/size/1000000"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 125,
+        "runtime_bytes": 108,
+        "init_sha256": "5faa6bb4e9e6e2250d9deaef287b83a606c5539354073d86e68724be612d9d8a",
+        "runtime_sha256": "a408732ba4203626e8f83a4c79a8c2b5121e793d00fd4252667eff9da70368f2",
+        "deploy_value": 55028,
+        "deploy": 76663,
+        "gas": {
+          "initial": 23278,
+          "first": 43455,
+          "again": 26355,
+          "zero": 23531,
+          "maxAmount": 23787,
+          "excessCancel": 26348,
+          "partial": 26351,
+          "all": 26355,
+          "full": 23415,
+          "clear": 21543,
+          "empty": 43808,
+          "final": 23310,
+          "available.short": 21145,
+          "available.value": 21084,
+          "available.unknown": 21161,
+          "book.short": 21263,
+          "book.value": 21212,
+          "book.unknown": 21289,
+          "cancel.short": 21285,
+          "cancel.value": 21212,
+          "cancel.unknown": 21289,
+          "noSelector": 21097
+        }
+      },
+      {
+        "labels": [
+          "solar/gas/200",
+          "solar/gas/10000",
+          "solar/gas/1000000"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 127,
+        "runtime_bytes": 110,
+        "init_sha256": "093f2511b2b51ffec72a753073d49ffa705817a77c201a58836b3e4a53e468da",
+        "runtime_sha256": "bfd6585ff14da65a635150ec8736e0ed52a6b77ed41b9bc308e5d86a0eeea1dd",
+        "deploy_value": 55060,
+        "deploy": 77095,
+        "gas": {
+          "initial": 23277,
+          "first": 43443,
+          "again": 26343,
+          "zero": 23519,
+          "maxAmount": 23787,
+          "excessCancel": 26348,
+          "partial": 26351,
+          "all": 26343,
+          "full": 23415,
+          "clear": 21543,
+          "empty": 43808,
+          "final": 23309,
+          "available.short": 21145,
+          "available.value": 21084,
+          "available.unknown": 21161,
+          "book.short": 21263,
+          "book.value": 21212,
+          "book.unknown": 21289,
+          "cancel.short": 21285,
+          "cancel.value": 21212,
+          "cancel.unknown": 21289,
+          "noSelector": 21097
+        }
+      },
+      {
+        "labels": [
+          "solc/viaIR/10000",
+          "solc/viaIR/1000000"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 293,
+        "runtime_bytes": 267,
+        "init_sha256": "efd92e3642264a8ae4acfe89c98fbec218bdcb7b2a6a1da9868d29dc386eb9c9",
+        "runtime_sha256": "180f31d00c8ef0d237f7ecf46d2328b9cc38afb969ecd370c8eb57f83f0dd6b6",
+        "deploy_value": 57582,
+        "deploy": 111051,
+        "gas": {
+          "initial": 23360,
+          "first": 43506,
+          "again": 26406,
+          "zero": 23582,
+          "maxAmount": 23846,
+          "excessCancel": 26406,
+          "partial": 26408,
+          "all": 26406,
+          "full": 23474,
+          "clear": 21600,
+          "empty": 43866,
+          "final": 23392,
+          "available.short": 21095,
+          "available.value": 21208,
+          "available.unknown": 21191,
+          "book.short": 21316,
+          "book.value": 21293,
+          "book.unknown": 21319,
+          "cancel.short": 21340,
+          "cancel.value": 21317,
+          "cancel.unknown": 21319,
+          "noSelector": 21047
+        }
+      },
+      {
+        "labels": [
+          "lithe/prague"
+        ],
+        "slots": {
+          "held": 0
+        },
+        "init_bytes": 144,
+        "runtime_bytes": 122,
+        "init_sha256": "d5c8882783bfb9065fa3c88491268a5c44595e790d130b56a054407019f52bc8",
+        "runtime_sha256": "7e731a69c7c070b54476a4bf05ac4bd09bc6465c83764c55e88a5d8a95a7ddaf",
+        "deploy_value": 55310,
+        "deploy": 79798,
+        "gas": {
+          "initial": 23278,
+          "first": 43446,
+          "again": 26346,
+          "zero": 23522,
+          "maxAmount": 23785,
+          "excessCancel": 26352,
+          "partial": 26354,
+          "all": 26346,
+          "full": 23413,
+          "clear": 21546,
+          "empty": 43812,
+          "final": 23310,
+          "available.short": 21145,
+          "available.value": 21095,
+          "available.unknown": 21161,
+          "book.short": 21263,
+          "book.value": 21223,
+          "book.unknown": 21289,
+          "cancel.short": 21285,
+          "cancel.value": 21223,
+          "cancel.unknown": 21289,
+          "noSelector": 21097
+        }
+      }
+    ]
+  }
+}
