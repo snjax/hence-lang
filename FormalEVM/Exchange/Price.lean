@@ -50,50 +50,66 @@ private theorem push {xs : List Nat}
 private theorem test (q : Operands)
     (h : sees c pc [.lit (size dest) dest,.op 0x57] = true)
     (valid : dest ∈ jumpdests c) :
-    Path c i ⟨pc,[q.bad,q.a,q.b],m⟩ (pushFee dest+10)
+    Path.Below 6 c i ⟨pc,[q.bad,q.a,q.b],m⟩ (pushFee dest+10)
       ⟨if q.bad = 0 then pc+1+size dest+1 else dest,[q.a,q.b],m⟩ := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at h
   obtain ⟨⟨a,v⟩,b,_⟩ := h
-  refine Path.cons (push a v) (by simp [pushFee]; split <;> decide) ?_
-  exact Path.cons (Proof.Steps.conditional b valid) (by simp) (.refl _)
+  refine Path.Below.cons (push a v) (by simp [pushFee]; split <;> decide) ?_
+  exact Path.Below.cons (Proof.Steps.conditional b valid) (by simp) (.refl _)
 
 private theorem jump (x : Nat)
     (h : sees c pc [.lit (size dest) dest,.op 0x56] = true)
     (valid : dest ∈ jumpdests c) :
-    Path c i ⟨pc,[x],m⟩ (pushFee dest+8) ⟨dest,[x],m⟩ := by
+    Path.Below 6 c i ⟨pc,[x],m⟩ (pushFee dest+8) ⟨dest,[x],m⟩ := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at h
   obtain ⟨⟨a,v⟩,b,_⟩ := h
-  refine Path.cons (push a v) (by simp [pushFee]; split <;> decide) ?_
-  refine Path.first (g := 8) ?_ (by simp) (.refl _)
+  refine Path.Below.cons (push a v) (by simp [pushFee]; split <;> decide) ?_
+  refine Path.Below.first (g := 8) ?_ (by simp) (.refl _)
   simp only [step,b,ite_eq_left valid]
 
 private theorem divide (a b : Nat) (h : sees c pc (divideOps e) = true) :
-    Path c i ⟨pc,[a,b],m⟩ (divideFee e) ⟨pc+divideBytes e,[result e a b],m⟩ := by
+    Path.Below 6 c i ⟨pc,[a,b],m⟩ (divideFee e) ⟨pc+divideBytes e,[result e a b],m⟩ := by
   cases e <;> simp only [divideOps,sees,Bool.and_eq_true,decide_eq_true_eq] at h
-  · refine Path.first (g := 5) ?_ (by simp [divideFee]) (.refl _)
+  · refine Path.Below.first (g := 5) ?_ (by simp [divideFee]) (.refl _)
     simp only [step,h.1]; rfl
   · obtain ⟨d,⟨a',v⟩,j,_⟩ := h
-    refine Path.first (g := 5) (b := ⟨pc+1,[a/b],m⟩) ?_ (by simp [divideFee]) ?_
+    refine Path.Below.first (g := 5) (b := ⟨pc+1,[a/b],m⟩) ?_ (by simp [divideFee]) ?_
     · simp only [step,d]
-    refine Path.first (Proof.Steps.push1 a' v) (by simp [divideFee]) ?_
-    refine Path.first (g := 3) ?_ (by simp [divideFee]) (.refl _)
+    refine Path.Below.first (Proof.Steps.push1 a' v) (by simp [divideFee]) ?_
+    refine Path.Below.first (g := 3) ?_ (by simp [divideFee]) (.refl _)
     simp only [step,j]; rfl
 
 /-- One relocatable bytecode theorem covers both price directions. The path
     includes the initial JUMPDEST and excludes the destination instruction. -/
-theorem run (ok : check c pc reject reply e = true) (i : Input) (m : Bytes) (x y n : Nat)
-    (_wx : x < modulus) (wy : y < modulus) (_wn : n < modulus) (pos : 0 < n) :
-    Path c i ⟨pc,[x,y,n],m⟩ (fee reject reply e (price e x y n))
+theorem bounded (ok : check c pc reject reply e = true) (i : Input) (m : Bytes) (x y n : Nat)
+    (wy : y < modulus) (pos : 0 < n ∨ e = .output ∧ 0 < x) :
+    Path.Below 6 c i ⟨pc,[x,y,n],m⟩ (fee reject reply e (price e x y n))
       (landing reject reply m (evaluate e x y n) (price e x y n)) := by
   simp only [check,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨_,bad,good,_⟩,ops⟩,gate⟩,ratio⟩,exit⟩ := ok
   let q := evaluate e x y n
-  have p := (prefixPath e i m x y n ops).trans (test q gate bad)
-  rw [correct e x y n wy pos]
+  have p := (boundedPrefix e i m x y n ops).trans (test q gate bad)
+  rw [correctPeer e x y n wy pos]
   by_cases accepts : q.bad = 0
   · rw [ite_eq_left accepts] at p ⊢
     exact p.trans ((divide q.a q.b ratio).trans (jump _ exit good))
   · rw [ite_eq_right accepts] at p ⊢
     exact p
+
+/-- The two routines each peak at six words, including their three arguments.
+    The saved stack survives both the success and the rejection branch. -/
+theorem runTail (ok : check c pc reject reply e = true) (i : Input) (m : Bytes)
+    (tail : List Nat) (room : tail.length + 6 ≤ 1024) (x y n : Nat)
+    (_wx : x < modulus) (wy : y < modulus) (_wn : n < modulus)
+    (pos : 0 < n ∨ e = .output ∧ 0 < x) :
+    Path c i ⟨pc,x::y::n::tail,m⟩ (fee reject reply e (price e x y n))
+      ((landing reject reply m (evaluate e x y n) (price e x y n)).withTail tail) :=
+  (bounded ok i m x y n wy pos).append tail room
+
+theorem run (ok : check c pc reject reply e = true) (i : Input) (m : Bytes) (x y n : Nat)
+    (_wx : x < modulus) (wy : y < modulus) (_wn : n < modulus) (pos : 0 < n) :
+    Path c i ⟨pc,[x,y,n],m⟩ (fee reject reply e (price e x y n))
+      (landing reject reply m (evaluate e x y n) (price e x y n)) :=
+  (bounded ok i m x y n wy (.inl pos)).path (by decide)
 
 end FormalEVM.Exchange.Price
