@@ -1,6 +1,7 @@
 """Execute the flash profile against a local Cancun EVM and the token image."""
 import sys
 
+from run import intrinsic
 from v1 import A, BACKEND, POOL, Chain, chain, check_gas_schedule, hexfile, words
 import toolchain
 
@@ -81,7 +82,12 @@ def check(rpc):
     assert ["error" in visit for visit in calls[2]["calls"]] == [True, False, True]
     c.views([(A, "balanceOf", [POOL], 101), (A, "balanceOf", [BORROWER], 4),
              (A, "allowance", [BORROWER, POOL], 31)])
+    # Exercise the exact sufficient execution budget in Flash.Client.progress.
+    data = c.data("loan", BORROWER, 30)
+    cap = 165_000 + intrinsic(bytes.fromhex(data[2:]))
+    assert rpc.query(dict(c.tx(POOL, data), gas=hex(cap))) == (True, words(1))
     receipt, calls = c.call(POOL, "loan", BORROWER, 30, reply=words(1))
+    assert int(receipt["gasUsed"], 16) <= cap
     probe, principal, fee = calls[2]["calls"]
     assert probe["type"] == "STATICCALL" and probe["input"] == c.data("feesPaid")
     assert "error" in probe and not probe.get("output")
