@@ -1,3 +1,4 @@
+import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Flash.Guard
 import FormalEVM.Stable.Properties
 import FormalEVM.Stable.Margins

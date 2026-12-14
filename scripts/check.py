@@ -205,7 +205,11 @@ def main():
         audit(tmp)
         from formula import checked
         for example in sorted((ROOT / "examples").glob("*.fem")):
-            checked(example.read_text(), tmp)
+            package = checked(example.read_text(), tmp)
+            out = WORK / example.stem
+            out.mkdir(exist_ok=True)
+            for name, data in package.items():
+                (out / name).write_text(data)
         mutation(tmp)
         replay(tmp, sources)
 
