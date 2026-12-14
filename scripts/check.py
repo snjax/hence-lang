@@ -40,6 +40,12 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Account.Migration.intact", "Proof.Account.Migration.linked", "Proof.Account.Migration.reached",
     "Proof.Account.Migration.replay", "Proof.Account.Migration.resume", "Proof.Account.Audit.migrate",
     "Proof.Account.Package.upgrade", "Proof.Account.Package.sameHistories", "Proof.Account.Package.sameReturn",
+    "Proof.Account.pair", "Proof.Account.Pair.preserve", "Proof.Account.Pair.streams",
+    "Proof.Account.Pair.forward", "Proof.Account.Pair.backward", "Proof.Account.Pair.reverse",
+    "Flash.Allowance.execute", "Flash.Allowance.bootstrap", "Flash.Allowance.price",
+    "Flash.Allowance.totalBound", "Flash.Allowance.setup",
+    "Flash.Allowance.history", "Flash.Allowance.Receipt.summary",
+    "Flash.Allowance.replay", "Flash.Allowance.certify",
     "Proof.Account.Linked.replay", "Proof.Account.Package.reachable",
     "Proof.Account.run", "Proof.Account.Deferred.run",
     "Proof.Cell.plainPrecise", "Proof.Cell.bounded", "Proof.Cell.Package.exits",
@@ -371,8 +377,10 @@ def check_imports(sources):
 
 
 def cell_suite():
+    import account_upgrade
     import check_cells
     check_cells.suite()
+    account_upgrade.suite()
     run(sys.executable, "bench/report_cell.py", "--offline")
     run(sys.executable, "bench/deferred.py", "--offline")
     run(sys.executable, "bench/accounts.py", "--offline", "--require-win")
