@@ -76,23 +76,26 @@ macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
        DSL.Fixed.query, Sparse.put_nil_next, extend_cons_next, extend_cons_zero,
        extend_nil_next, extend_nil_zero, shortIndex, $[$rules:ident],*]))
 
-macro "sequence_read" : tactic => `(tactic|
+macro "sequence_read" "[" rules:ident,* "]" : tactic => `(tactic|
   (refine pairedAsk ?_ rfl rfl ?_
-   · simp [readOK,operands,Token.words,Header.layout,encoded, *, -Nat.reducePow]
+   · simp [readOK,operands,Token.words,Header.layout,encoded, *, -Nat.reducePow, $[$rules:ident],*]
      finish_sequence
    intro n hn warm
    simp only [DSL.Fixed.Flow.bind,hn,ite_true]))
 
 /-- Require agreement at every potentially failing arithmetic edge. Continue
 with fresh arbitrary successful words, even across interleaved scalar reads. -/
-macro "sequence_align" : tactic => `(tactic|
+macro "sequence_align" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat' first
    | (refine paired ?_ ?_ ?_)
    | (intro z h; unfold modulus at h)
-   | sequence_read
+   | sequence_read [$[$rules:ident],*]
    all_goals try simp [*,reducedWord,-Nat.reducePow,DSL.Checked.Bin.eval,
-     mulComm,Checked.words_cons,Checked.words_nil,modulus,timeBound,quotientBound,Nat.mod_eq_of_lt]
+     mulComm,Checked.words_cons,Checked.words_nil,modulus,timeBound,quotientBound,Nat.mod_eq_of_lt, $[$rules:ident],*]
    all_goals try decide +kernel
    all_goals try rfl))
+
+macro "sequence_align" : tactic => `(tactic| sequence_align [])
+macro "sequence_read" : tactic => `(tactic| sequence_read [])
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
