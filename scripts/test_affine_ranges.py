@@ -8,6 +8,26 @@ from test_auto import WORK, auto, checked_image, literal, parse, sample, trial
 from test_auto_branches import ops
 from test_affine import compile_ast, fail
 from verify_auto import audit, obj
+from backend.auto_stack import condition, remainder
+from auto_proof import opcodes, starts_pair
+
+
+def remainders():
+    assert 6 not in opcodes(bytes.fromhex("60065f"))
+    assert starts_pair(bytes.fromhex("6003810617"), 0)
+    assert starts_pair(bytes.fromhex("6003811117"), 0, modulo=True)
+    assert not starts_pair(bytes.fromhex("6003146003811117"), 0, modulo=True)
+    x, y, d = ("arg", 0), ("arg", 1), ("lit", 257)
+    rem = "mod", x, d
+    for a, b in ((d, ("div", x, d)), (("div", x, d), d)):
+        prod = "mul", a, b
+        assert remainder(x, prod) == rem
+        assert condition(("eq", x, prod)) == ("zero", rem)
+        assert condition(("ne", prod, x)) == ("nonzero", rem)
+    for divisor in (y, ("lit", 0), ("lit", 2**256)):
+        assert remainder(x, ("mul", divisor, ("div", x, divisor))) is None
+    assert remainder(x, ("mul", d, ("div", y, d))) is None
+    assert remainder(x, ("mul", d, ("div", x, ("lit", 256)))) is None
 
 
 def reject_ambiguous():
@@ -98,6 +118,12 @@ def corrupt(image):
     image.runtime = image.runtime[:index + 1] + bytes([6]) + image.runtime[index + 2:]
 
 
+def corrupt_remainder(image):
+    # DIV has the same stack effect and gas as MOD, but a different value.
+    mod, = [p for p, op in ops(image.runtime, 0) if op == 6]
+    image.runtime = image.runtime[:mod] + bytes([4]) + image.runtime[mod+1:]
+
+
 def layouts(base, name, linked, gas):
     raw = source(name)
     parsed = parse(raw)
@@ -115,6 +141,8 @@ def layouts(base, name, linked, gas):
         assert image.slots == (pins if forced else {next(iter(pins)): 0})
         assert set(image.derived) == set(pins) - set(image.slots)
         if not forced:
+            if name in ("Batches", "Sharing", "Tranches"):
+                assert sum(op == 6 for _, op in ops(image.runtime, 0)) == 1, name
             # The decoder and the surrounding getter may share a leaf.
             # Count only real opcodes, stopping at each getter's RETURN.
             for start in image.starts[1:]:
@@ -133,6 +161,7 @@ def layouts(base, name, linked, gas):
 
 def main(linked, gas):
     WORK.mkdir(exist_ok=True)
+    remainders()
     reject_ambiguous()
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
@@ -141,12 +170,33 @@ def main(linked, gas):
         if linked:
             raw = sample("affine/Batches")
             trial(base/"fault", "Wrong literal in runtime DIV", raw, fault=corrupt, reject=True)
+            trial(base/"mod", "Substituted DIV for MOD", raw, fault=corrupt_remainder, reject=True)
             trial(base/"narrow", "Residue 6 has no representation",
                   raw.replace(b"loose < size", b"loose < 6"), reject=True)
             trial(base/"edit", "Changed divisor and output name",
                   raw.replace(b"size = 7", b"size = 13").replace(b"boxes", b"packages"))
-            trial(base/"flip", "Reversed divisibility test",
-                  sample("affine/Sharing").replace(b"count / 3 * 3 == count", b"count == count / 3 * 3"))
+            trial(base/"wide", "Reordered remainder with a two-byte divisor",
+                  sample("affine/Tranches").replace(b"width = 11", b"width = 257")
+                  .replace(b"issued - tranches * width", b"issued - width * tranches"))
+            reverse = sample("affine/Sharing").replace(b"count / 3 * 3 == count", b"count == count / 3 * 3")
+            trial(base/"flip", "Reversed divisibility test", reverse)
+            bound = b"    require count <= 10000 - received\n"
+            # Check both sides of OR. The second test must avoid SLOAD so
+            # it can be evaluated even if divisibility already failed.
+            first = trial(base/"first", "First modulo under OR",
+                          reverse.replace(bound, b"").replace(
+                              b"    received +=", b"    require count <= 9999\n" + bound + b"    received +="))
+            body = list(opcodes(first.runtime, first.starts[0]))
+            assert body.index(6) < body.index(0x17)
+            trial(base/"nonzero", "Nonzero modulo via ISZERO", b"""contract Residue {
+  state amount: Nat
+  external set(x: Nat) {
+    require x / 5 * 5 != x
+    amount = x
+  }
+  external view get() = amount
+}
+""")
 
 
 if __name__ == "__main__":
