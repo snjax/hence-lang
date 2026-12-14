@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from audit import check_source
 from report import check_report, snapshot
 from run import (MAX, OPERATIONS, cases, chain, check_gas_schedule, execute, hexfile,
                  intrinsic, isolated, oracle, toolchain, word)
@@ -103,7 +104,7 @@ def files(folder, source):
     assert abi == [dict(type="function", name=key, inputs=[arg, arg], outputs=[arg],
                         stateMutability="pure") for key in METHODS]
     certificate = (folder / "Certificate.lean").read_text()
-    assert source.read_text().strip() in certificate
+    check_source("PoolMath", certificate, source.read_bytes())
     for name, image in (("init", creation), ("rt", runtime)):
         assert f"def {name} : Bytes := {list(image)}\n" in certificate
     paths = [source, toolchain.HERE / "PoolMath.sol", toolchain.HERE / "PoolMath.lithe",
