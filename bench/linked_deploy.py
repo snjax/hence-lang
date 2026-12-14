@@ -14,7 +14,7 @@ def net_permille(manifest, name):
     if "netPermille" not in project:
         return 997
     n = project["netPermille"]
-    assert name == "V1" and type(n) is int and 343 <= n < 1000 and project["feePermille"] == 1000-n
+    assert name in ("V1", "Liquidity") and type(n) is int and 343 <= n < 1000 and project["feePermille"] == 1000-n
     return n
 
 

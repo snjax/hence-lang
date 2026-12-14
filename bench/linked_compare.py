@@ -30,7 +30,7 @@ def sources(package, folder):
                 before, after = f"0x{old:040x}", value
             assert program.count(before) == 1, (filename, before)
             program = program.replace(before, after)
-        if package.name == "V1" and package.net_permille != 997:
+        if package.name in ("V1", "Liquidity") and package.net_permille != 997:
             # Use only the two pricing factors. Leave unrelated constants untouched.
             formulas = (("997 * (y - dy)", "997 * (dx >> 161") if suffix == "sol" else
                         ("Uint.wrappingMul(997, capped)", "Uint.wrappingMul(997, Uint.wrappingSub(y, dy))"))
