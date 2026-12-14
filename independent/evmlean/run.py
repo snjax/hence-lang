@@ -173,13 +173,25 @@ def verify(path, paths, dirs, packages, token=False):
             print(f"Token {part} ({len(raw)} bytes) sha256 {hashlib.sha256(raw).hexdigest()}",
                   flush=True)
         build("TokenBytes", token_proofs(ROOT / "backend"))
-        links = ["TokenLink", "TokenLiteral", "TokenState", "TokenCreate"]
+        links = ["TokenLink", "TokenLiteral", "TokenState", "TokenCreate", "Static", "StaticStep",
+                 "Message", "TokenMessage", "TokenCall", "TokenSite"]
         for module in links:
             build(module, (HERE / (module + ".lean")).read_text())
-        generated.extend([*TOKEN, "TokenBytes", *links])
+        v1 = bytes.fromhex((ROOT / "backend/v1.runtime.hex").read_text().strip().removeprefix("0x"))
+        print(f"V1 runtime ({len(v1)} bytes) sha256 {hashlib.sha256(v1).hexdigest()}", flush=True)
+        build("V1Literal", f"""import TokenSite
+set_option maxRecDepth 4096
+theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
+""")
+        generated.extend([*TOKEN, "TokenBytes", *links, "V1Literal"])
         roots.update({"Keccak.agrees", "Keccak.abi", "Keccak.verified", "Slots.Token.Runtime.equivalent",
                       "Slots.Token.Creation.equivalent", "ERC20.classified", "ERC20.initializes",
-                      "ERC20.effective", "ERC20.activate"})
+                      "ERC20.effective", "ERC20.activate", "Slots.Message.execute",
+                      "ERC20.message", "ERC20.call", "ERC20.staticcall", "ERC20.staticBalance",
+                      "ERC20.Pool.Ready.gasStep", "ERC20.Pool.Ready.callStep",
+                      "ERC20.Pool.Ready.dispatch", "ERC20.Pool.Ready.isolated",
+                      "ERC20.Pool.Ready.span", "ERC20.Pool.Ready.entered",
+                      "ERC20.Pool.Ready.moves", "ERC20.Pool.Ready.refused"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
@@ -210,13 +222,13 @@ def verify(path, paths, dirs, packages, token=False):
             generated.extend(["DSL" + name, "Linked" + name])
             roots.add(f"Pure.{name}.linked")
             roots.add(f"Pure.{name}.classified")
-    audit = "".join(f"import {m}\n" for m in generated) + (HERE / "Audit.lean").read_text()
+    audit = "".join(f"import {m}\n" for m in dict.fromkeys(generated)) + (HERE / "Audit.lean").read_text()
     audit += "".join(f"#print axioms FormalEVM.Bridge.{r}\n" for r in sorted(roots - ROOTS))
     check_report(build("Audit", audit), roots)
     checker = Path(run(*lean, "--print-prefix", cwd=path, capture=True)) / "bin/leanchecker"
     # Keep imports in one process per module. Concurrent olean replays of
     # these large imports can crash the 4.36.0 checker on some systems.
-    for module in [*BRIDGE, *generated]:
+    for module in dict.fromkeys([*BRIDGE, *generated]):
         run(checker, "-v", module, cwd=path, env={**env, "LEAN_NUM_THREADS": "1"})
 
 
