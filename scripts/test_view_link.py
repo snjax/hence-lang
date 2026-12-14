@@ -37,7 +37,7 @@ def wide(work):
     print("Replayed binary and seven-argument views from a second scalar peer.", flush=True)
 
 
-def bad_binding(source, client, package):
+def bad_binding(source, client, package, *, kind=None):
     """A valid proof for different peer bytes must fail at the delivery theorem."""
     import checked
     import verify
@@ -47,10 +47,15 @@ def bad_binding(source, client, package):
         return bytes.fromhex((package / key).read_text().strip().removeprefix("0x"))
 
     meter = json.loads((package / "meter.json").read_text())
+    boot, runtime = image("peer-creation.hex"), image("peer-runtime.hex")
+    if kind is None:
+        runtime += bytes([0])
+    else:
+        boot += bytes([0])
     _, expected, binding = view_link.documents(
         client.read_bytes(), FIRST, image("creation.hex"), image("runtime.hex"),
         meter["creationIntrinsic"], meter["deployment"], source.read_bytes(),
-        image("peer-creation.hex"), image("peer-runtime.hex") + bytes([0]), b"")
+        boot, runtime, b"", kind)
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         try:
             verify.replay({"Certificate.lean": (package / "Certificate.lean").read_text()},
@@ -59,7 +64,7 @@ def bad_binding(source, client, package):
             if "Request.lean" not in str(ex) or "StaticViews.paired" not in str(ex):
                 raise
         else:
-            raise AssertionError("kernel accepted a peer runtime with one extra byte")
+            raise AssertionError("kernel accepted a peer image with one extra byte")
     print("Kernel rejected a valid proof bound to a different supplied peer image.", flush=True)
 
 
