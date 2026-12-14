@@ -1,4 +1,4 @@
-"""Recheck one-slot bytecode, gas, arithmetic and ABI against an independent Lean DSL source."""
+"""Recheck scalar or per-account bytecode, gas, arithmetic and ABI against an independent Lean DSL source."""
 import argparse
 from pathlib import Path
 import re
@@ -14,7 +14,19 @@ def contract(source):
     return match[1]
 
 
+def interface(root):
+    if root.startswith("Proof.Account"):
+        return "Account", "Backend", "(address)"
+    return "Cell", "Certified", "()"
+
+
 def profile(layout):
+    if layout in ("account-plain", "account-checked"):
+        flag = " true" if layout == "account-plain" else " false"
+        return "Proof.Account", flag, "Proof.InlineResult" + flag
+    if layout in ("account-mixed", "account-deferred"):
+        flag = " true" if layout == "account-mixed" else " false"
+        return "Proof.Account.Deferred", flag, "Proof.Cell.Deferred.InlineLast" + flag
     if layout == "standard":
         return "Proof.Cell", "", "Proof.Inline"
     if layout in ("plain", "checked"):
@@ -38,9 +50,21 @@ def obligation(source, init, runtime, fragment, meter):
     schedule = f"({root}.prices{flag})" if flag else "Proof.Cell.standard"
     name = contract(source)
     read, update = meter["readSelector"], meter["updateSelector"]
+    model, module, wire = interface(root)
+    if model == "Account":
+        state, target = "fields", f"Proof.Account.Refines {name} key {list(runtime)}"
+        exits = "FormalEVM.Proof.Account.Package.exits certified"
+    else:
+        state, target = "scalars", f"Proof.Cell.Strict {name} {list(runtime)} key"
+        exits = """FormalEVM.Proof.Cell.Package.exits certified (by
+    first
+    | exact .inr rfl
+    | exact .inl (FormalEVM.DSL.Cell.guardedPrecise shape)
+    | exact .inl (FormalEVM.Proof.Cell.plainPrecise (m := method) shape inlined)
+    | exact .inl precision)"""
     expected = f"""import FormalEVM.DSL.Syntax
 import FormalEVM.DSL.Json
-import FormalEVM.{root}.Certified
+import FormalEVM.{root}.{module}
 import FormalEVM.Proof.Cell.Automatic
 
 namespace FormalEVM.Request
@@ -52,13 +76,13 @@ set_option maxRecDepth 8000
 def Delivery : Prop :=
   {root}.Certified{flag} {name} {list(init)} {list(runtime)}
     {meter["creationIntrinsic"]} {meter["deployment"]} {meter["inlineGas"]} ∧
-  (∃ key, {name}.scalars = [key] ∧ Proof.Cell.Strict {name} {list(runtime)} key
+  (∃ key, {name}.{state} = [key] ∧ {target}
     (22113+{schedule}.updateCost+{meter["inlineGas"]})) ∧
   (∀ i gas, EVM.run {list(init)} i gas = (Proof.boot {list(runtime)} {meter["creationFrame"]} i).settle gas) ∧
   ∃ slot viewName updateName, ∃ m : DSL.Method, ∃ guarded,
-    DSL.Cell.Shape {name} slot viewName updateName m.result guarded ∧
+    DSL.{model}.Shape {name} slot viewName updateName m.result guarded ∧
     {inline} m {list(fragment)} {meter["inlineGas"]} {meter["inlinePeak"]} ∧
-    EVM.methodID (viewName ++ "()") = {read} ∧
+    EVM.methodID (viewName ++ "{wire}") = {read} ∧
     EVM.methodID (updateName ++ "(uint256)") = {update} ∧
     {root}.runtime{flag} {read} {update} {list(fragment)} = {list(runtime)}
 
@@ -71,12 +95,7 @@ open FormalEVM.Certificates.{name}
 set_option maxRecDepth 8000
 
 theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
-  have exits := FormalEVM.Proof.Cell.Package.exits certified (by
-    first
-    | exact .inr rfl
-    | exact .inl (FormalEVM.DSL.Cell.guardedPrecise shape)
-    | exact .inl (FormalEVM.Proof.Cell.plainPrecise (m := method) shape inlined)
-    | exact .inl precision)
+  have exits := {exits}
   exact ⟨certified, exits, creation, slot, viewName, updateName, method, guarded, shape, inlined,
     readID, updateID, by decide +kernel⟩
 
@@ -97,7 +116,7 @@ def main():
     verify.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         check(args.source.read_text(), verify.read(args.package), Path(tmp))
-    print("Verified one-slot source, ABI, initcode, runtime, inline bytes and prices. "
+    print("Verified scalar or per-account source, ABI, initcode, runtime, inline bytes and prices. "
           "Replayed Expected, Certificate and Request.")
 
 

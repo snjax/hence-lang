@@ -188,9 +188,10 @@ def main():
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=unpacked / name, check=True)
         subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
                        cwd=unpacked / name, check=True)
-        if (unpacked / name / "bench/report_cell.py").is_file():
-            subprocess.run([sys.executable, "bench/report_cell.py", "--offline", "--artifacts", "artifacts"],
-                           cwd=unpacked / name, check=True)
+        for report in ("bench/report_cell.py", "bench/deferred.py", "bench/accounts.py"):
+            if (unpacked / name / report).is_file():
+                subprocess.run([sys.executable, report, "--offline", "--artifacts", "artifacts"],
+                               cwd=unpacked / name, check=True)
         dist = WORK / "releases"
         dist.mkdir(exist_ok=True)
         result = dist / archive.name

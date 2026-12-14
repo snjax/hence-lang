@@ -41,7 +41,7 @@ def package(name, artifacts, examples):
     layout, cert, inline, fee, peak = {
         "Sum": ("deferred", "Deferred.Certified true false", "InlineLast false", 15, 3),
         "CheckedSum": ("checked", "Tight.Certified false", "Inline", 15, 3),
-        "Mixed": ("mixed", "Deferred.Certified true true", "InlineLast true", 54, 6),
+        "Mixed": ("mixed", "Deferred.Certified true true", "InlineLast true", 35, 4),
     }[name]
     base = 32000 + intrinsic(init) + 2 * ((len(init) + 31) // 32)
     deploy = base + 49 + 200 * len(rt)

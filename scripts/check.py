@@ -27,6 +27,16 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Stable.Cycle.Volume.checkedLifetime", "Stable.Cycle.Volume.noRoundTrip", "Stable.Cycle.Volume.exactAmounts", "Stable.Cycle.Volume.count",
     "Stable.Cycle.checkedLifetime", "Stable.Cycle.noRoundTrip", "Stable.Cycle.interval",
     "Stable.Cycle.decode_swap", "Stable.Cycle.decode_seed",
+    "DSL.Account.meanPrecise", "DSL.Account.reachable", "DSL.Account.reachableMean", "DSL.Account.reachableSum",
+    "DSL.Account.Committed.reorder", "DSL.Account.Committed.sum", "DSL.Account.Committed.permuteSum",
+    "DSL.Account.Committed.tight", "DSL.Account.Committed.error", "Proof.Account.package",
+    "Proof.Account.Refines.strict", "Proof.Account.Linked.history", "Proof.Account.Linked.audit",
+    "Proof.Account.Package.history", "Proof.Account.Timeline.committed", "Proof.Account.Timeline.outside",
+    "Proof.Account.Package.proofs", "Proof.Account.Audit.sum", "Proof.Account.Audit.error",
+    "Proof.Account.Timeline.outputs", "Proof.Account.Audit.meanOutputs", "Proof.Account.certify",
+    "Proof.Account.Deferred.certify", "Proof.Account.Package.exits", "Proof.Account.dispatch",
+    "Proof.Account.Linked.replay", "Proof.Account.Package.reachable",
+    "Proof.Account.run", "Proof.Account.Deferred.run",
     "Proof.Cell.plainPrecise", "Proof.Cell.bounded", "Proof.Cell.Package.exits",
     "Proof.Cell.Deferred.run", "Proof.Cell.Deferred.certify", "Proof.Cell.Deferred.stored",
     "Flash.Anvil.protectedDeployment", "Flash.LenderGuard.series", "Flash.Client.inactiveAt",
@@ -445,6 +455,8 @@ def checks(args):
                                  "--stable") if args.bundle else None
             formula_suite(tmp)
             run(sys.executable, "bench/report.py", "--offline")
+            run(sys.executable, "bench/quota.py", "--offline")
+            run(sys.executable, "bench/flash_compare.py", "--offline")
             mutation(tmp)
             if bundle:
                 bundle.result()

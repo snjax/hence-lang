@@ -91,9 +91,10 @@ def verify(bundle, ref):
         compare("Rebuilt release", files, release.inventory(source))
         subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
                        cwd=source, check=True)
-        if (source / "bench/report_cell.py").is_file():
-            subprocess.run([sys.executable, "bench/report_cell.py", "--offline", "--artifacts", "artifacts"],
-                           cwd=source, check=True)
+        for report in ("bench/report_cell.py", "bench/deferred.py", "bench/accounts.py"):
+            if (source / report).is_file():
+                subprocess.run([sys.executable, report, "--offline", "--artifacts", "artifacts"],
+                               cwd=source, check=True)
         compare("Release changed during verification", snapshot(bundle), files)
     print(f"Verified {revision} including Lean replay, bytecode, ABI and benchmark tables")
 

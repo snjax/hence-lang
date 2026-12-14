@@ -1,6 +1,71 @@
 """Candidate stack fragment and relocation proof for a two-word arithmetic body."""
 
 
+from functools import lru_cache
+from heapq import heappush, heappop
+
+
+def schedule(graph, goal, gas, size, peak):
+    """Bounded A* over symbolic stack states. Only reconstruct DAG nodes
+    already present in the source plan. No equivalence of expressions or
+    algebraic identity needs to be trusted here."""
+    if not graph or len(graph) > 10:
+        return None
+    # Deterministic node IDs also keep the queue compact.
+    nodes = dict.fromkeys(["a", "b", *graph])
+    ids = {name: i for i, name in enumerate(nodes)}
+    desired = tuple(ids[name] for name in goal)
+    rules = [(tuple(ids[v] for v in args), ids[name], data, fee)
+             for name, (args, data, fee) in graph.items()]
+
+    @lru_cache(maxsize=4096)
+    def remaining(available):
+        # Lower bound paid once per missing node, even if it has several uses.
+        need = set(desired) - available
+        cost = 0
+        for args, dst, _, fee in reversed(rules):
+            if dst in need:
+                cost += fee
+                need.remove(dst)
+                need.update(a for a in args if a not in available)
+        return gas if need else cost
+
+    def steps(s):
+        if s:
+            yield s[1:], b"\x50", 2
+            for i in range(1, len(s)):
+                if s[i] != s[0]:
+                    yield (s[i],) + s[1:i] + (s[0],) + s[i+1:], bytes([0x8f+i]), 3
+        if len(s) < min(5, peak):
+            for i, item in enumerate(s):
+                if item not in s[:i]:
+                    yield (item,) + s, bytes([0x80+i]), 3
+        for args, dst, data, fee in rules:
+            if s[:len(args)] == args and len(s) - len(args) < min(5, peak):
+                yield (dst,) + s[len(args):], data, fee
+
+    todo = [(0, 0, b"", (0, 1))]
+    best = {(0, 1): (0, 0)}
+    for _ in range(12000):
+        if not todo:
+            break
+        _, used, code, s = heappop(todo)
+        if best[s] != (used, len(code)):
+            continue
+        if s == desired:
+            return code
+        for t, data, fee in steps(s):
+            key = (used + fee, len(code) + len(data))
+            if key >= best.get(t, (gas, size)) or key[1] > size:
+                continue
+            estimate = key[0] + remaining(frozenset(t))
+            if estimate > gas:
+                continue
+            best[t] = key
+            heappush(todo, (estimate, key[0], code + data, t))
+    return None
+
+
 def decode(data):
     """Parse at instruction boundaries. Never match bytes inside PUSH data."""
     pc = 0
@@ -25,10 +90,11 @@ def binary(op, x, y):
             24: f"({x} ^^^ {y})", 28: f"({y} >>> {x})"}[op]
 
 
-def render(name, body, plain, hint, *, tight=False, deferred=None):
+def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=False):
     ops = list(decode(body))
     code, lines, stack = bytearray(), [], ["a", "b"]
     paid, peak = 0, 2
+    graph = {}
 
     def emit(data):
         nonlocal paid, peak
@@ -36,6 +102,7 @@ def render(name, body, plain, hint, *, tight=False, deferred=None):
         start = len(code)
         code.extend(data)
         fee = {2: 5, 4: 5, 6: 5, 0x50: 2, 0x5f: 2}.get(op, 3)
+        args = ()
         if 0x5f <= op <= 0x7f:
             stack.insert(0, str(int.from_bytes(data[1:], "big")))
         elif 0x80 <= op <= 0x8f:
@@ -46,9 +113,13 @@ def render(name, body, plain, hint, *, tight=False, deferred=None):
         elif op == 0x50:
             stack.pop(0)
         elif op == 0x15:
+            args = stack[:1]
             stack[0] = f"(flag ({stack[0]} = 0))"
         else:
+            args = stack[:2]
             stack.insert(0, binary(op, stack.pop(0), stack.pop(0)))
+        if args or 0x5f <= op <= 0x7f:
+            graph.setdefault(stack[0], (args, data, fee))
         peak = max(peak, len(stack))
         paid += fee
         values = "::".join(stack + ["stk"])
@@ -99,6 +170,14 @@ def render(name, body, plain, hint, *, tight=False, deferred=None):
             emit(b"\x50")
         if not single and scratch % 2:
             emit(b"\x90")
+    if optimize:
+        improved = schedule(graph, stack, paid, len(code), peak)
+        if improved is not None:
+            goal = stack
+            code, lines, stack, paid, peak = bytearray(), [], ["a", "b"], 0, 2
+            for instr in decode(improved):
+                emit(instr)
+            assert stack == goal
     witness = ", ".join(stack)
     spec = "InlinePlain" if single else "Inline"
     proof, extra, tail, open_more = "Correct method.result (x i) (y i) _ _", "", "", ""
@@ -108,7 +187,8 @@ def render(name, body, plain, hint, *, tight=False, deferred=None):
         witness = witness if deferred else "0, " + witness
         proof = "Residue (x i) (y i) method.result _ _ _"
         extra = "by simp, "
-        tail = "\n    simp only [flags, Bool.false_eq_true, ite_false, ite_true]"
+        tail = ("\n    simp only [flags, ite_true]" if deferred else
+                "\n    simp only [flags, Bool.false_eq_true, ite_false]")
     return bytes(code), paid, peak, f"""
 namespace FormalEVM.Certificates.{name}
 open EVM Proof{open_more}

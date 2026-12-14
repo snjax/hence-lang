@@ -8,9 +8,9 @@ open EVM Proof.Cell
 set_option maxRecDepth 10000
 
 theorem pinned : Proof.Cell.Deferred.Certified true true Request.Mixed
-    @INIT@ @RUNTIME@ 54640 71689 54 := certified
+    @INIT@ @RUNTIME@ 54526 70175 35 := certified
 
-theorem strictExit : Strict Request.Mixed rt "total" 22275 := by
+theorem strictExit : Strict Request.Mixed rt "total" 22256 := by
   obtain ⟨key,eq,ok⟩ := Package.exits certified (.inr rfl)
   change ["total"] = [key] at eq
   have := (List.cons.inj eq).1
@@ -29,7 +29,7 @@ theorem lifetime {creator account value budget used : Nat}
     (addr : ∀ i ∈ calls, i.env.caller < 2^160)
     (run : series code s calls = (rs,final)) :
     value = 0 ∧ code = rt ∧ s = Deployment.initial account access ∧
-      used = 71689 + Deployment.accessFee access ∧
+      used = 70175 + Deployment.accessFee access ∧
       (inputs "update" calls rs).foldl
         (DSL.Cell.accumulate (.add (.arg 1) (.div (.arg 0) (.arg 1)))) (some 0) = some (final.current 0) ∧ final.current 0 < modulus ∧
       (∀ k, k ≠ 0 → final.current k = s.current k) := by
@@ -50,7 +50,7 @@ private def boundary (static : Bool) (arg : Nat) : Result :=
 set_option maxHeartbeats 3000000 in
 theorem boundaryExit :
     boundary true (modulus-1) = .exception ∧
-    boundary false (modulus-1) = .done true [] 24833 ∧
-    boundary true 0 = .done true [] 27751 := by decide +kernel
+    boundary false (modulus-1) = .done true [] 24852 ∧
+    boundary true 0 = .done true [] 27770 := by decide +kernel
 
 end FormalEVM.Certificates.Mixed
