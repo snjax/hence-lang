@@ -465,6 +465,9 @@ end {ns}
                   "SingleWriteHints": remote_trace("remove_liquidity_one_coin", "singleWriteBody", effects=True)}
     remote_hints["TradeHints"] = remote_trace("exchange", "tradeBody", effects=True,
                                              extra={labels["gross"]: ("tradeKernel",7)})
+    for module, method, body in (("DepositHints", "add_liquidity", "depositBody"),
+                                 ("ImbalanceHints", "remove_liquidity_imbalance", "imbalanceBody")):
+        remote_hints[module] = remote_trace(method, body, effects=True)
     chains = f"""-- Generated from the final bytes by backend/lift_chain.py.
 import FormalEVM.IR.Auto.Chain
 import {ns}.KernelHints
