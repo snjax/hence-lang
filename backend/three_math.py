@@ -5,10 +5,12 @@ import re
 
 if __package__:
     from .checked import ADVANCE, GUARDS, Iteration, checked, compile_loop
-    from .generate import Image
+    from .generate import Image, jumpdests
+    from .regions import image as linked_image
 else:
     from checked import ADVANCE, GUARDS, Iteration, checked, compile_loop
-    from generate import Image
+    from generate import Image, jumpdests
+    from regions import image as linked_image
 
 
 SUM = "DUP2 DUP2 ADD! DUP4 SWAP1 ADD!"
@@ -120,7 +122,8 @@ def emit_quote(image, *, reject="reject", d="getD", y="solveY"):
     """, reject))
 
 
-def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=False, updates=None):
+def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=False,
+            updates=None, runtime=None):
     """Bind both checkers to the final byte array under namespace.code."""
     if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
         raise ValueError("expected a FormalEVM module namespace")
@@ -128,19 +131,28 @@ def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=
     if any(type(n) is not int or not 0 <= n < 24576 for n in (pc, start, out, bad)):
         raise ValueError("invalid solver location")
     check = "verify_regions destinations" + (" from regionStart" if window else "") + " using"
+    code_import = f"import {namespace}.Code"
+    embedded = ""
+    if runtime is not None:
+        if not isinstance(runtime, bytes):
+            raise ValueError("expected a linked byte string")
+        code_import = ""
+        embedded = (linked_image(runtime, min(pc, out)) if window else
+                    f"def code : EVM.Bytes := {list(runtime)}\n\n")
+        embedded += f"theorem destinations : EVM.jumpdests code = {jumpdests(runtime)} := by decide +kernel\n\n"
     if updates is not None:
         inv, new_y = updates
         defs = ("Auto.test, IR.Checked.Loop.check, IR.Checked.label, IR.Checked.Within.advance, "
                 "IR.Checked.Within.check, IR.Checked.finish")
         return f"""import FormalEVM.ThreePool.Math.Auto
-import {namespace}.Code
+{code_import}
 
 namespace {namespace}
 open FormalEVM.ThreePool.Math
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 
-def invUpdate : IR.Checked.Loop.Update := {inv.lean()}
+{embedded}def invUpdate : IR.Checked.Loop.Update := {inv.lean()}
 def outUpdate : IR.Checked.Loop.Update := {new_y.lean()}
 
 theorem checkInv : checkD code {pc} {start} {bad} (Auto.test invUpdate) = true := by
@@ -155,14 +167,14 @@ end {namespace}
 """
     return f"""import FormalEVM.IR.Checked.Cursor
 import FormalEVM.ThreePool.Math
-import {namespace}.Code
+{code_import}
 
 namespace {namespace}
 open FormalEVM.ThreePool.Math
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 
-theorem checkInv : checkD code {pc} {start} {bad} = true := by
+{embedded}theorem checkInv : checkD code {pc} {start} {bad} = true := by
   {check} checkD, initD, loop, advance
 theorem checkOut : checkY code {out} {bad} = true := by
   {check} checkY, loop, advance

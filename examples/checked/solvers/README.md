@@ -64,3 +64,28 @@ The [measurements](../../../bench/results/solvers.tsv) compare the direct and op
 | Band | difference 513, one update | 100 → 100 | 74887 → 74887 | 240 → 240 |
 
 `Invariant` and `Reserve` use the D and y integer iterations from the [three-coin model](../../../FormalEVM/DSL/ThreePool/Math.lean). The seed comes first. For D the usual seed is the sum S of normalized reserves. The next three arguments are three times each normalized reserve, `u = 3*A*S` and `v = 3*A - 1`. For y, the caller supplies the coefficients b, c and D. The certificates cover arbitrary supplied words. Preparing those coefficients and executing the surrounding pool operations remain separate obligations. `Cycle` demonstrates returning the last value of an oscillating sequence.
+
+## Replace an existing loop and keep its callers
+
+```sh
+python3 scripts/test_three_solver.py --out .work/Relinked
+python3 scripts/test_three_solver.py --baseline --out .work/RelinkedBase
+python3 bench/three_math.py --auto
+```
+
+The first command rebuilds the three-coin runtime with the updates from [Invariant.fem](Invariant.fem) and [Reserve.fem](Reserve.fem). The second disables schedule search. Both rerun Lean with zero trust and replay the generated module through `leanchecker`. The output directory contains the candidate `runtime.hex` and `Relinked.lean` with its exact bytes. To try an edit, pass `--invariant FILE` or `--reserve FILE`.
+
+[IR.Checked.Replacement](../../../FormalEVM/IR/Checked/Replacement.lean) maps source parameters to the stack left by a caller. For example, D receives `d,u,v,a,b,c` instead of the order in its source. The compiler may change operand order, share intermediates and relocate jumps. Lean checks the final schedule, the stopping rule, the stack preserved for subsequent iterations and the actual byte ranges. The [three-coin binding](../../../FormalEVM/ThreePool/Math/Auto.lean) reuses an existing proof of each update's mathematical meaning. Its reference schedule serves only to identify the recurrence. It does not constrain the deployed instruction sequence. Changing the coefficient from 3 to 2 produces a valid standalone update which fails the check against that recurrence. Other controls change an opcode, a proposed schedule, the count, the tolerance and the parameter mapping.
+
+The optimized image occupies 8586 bytes. The hand-scheduled candidate uses 8596 bytes and the direct compiler uses 8657. D starts at PC 7941, y moved from 8299 to 8293, and both can revert at 56. The certificate covers coefficient preparation, recurrence, checked failures and exact gas in both routines at those positions. It requires word inputs, room for 25 stack words above the caller's suffix and a valid return destination. The file proves the shared rejection handler separately. Entry from public methods, the rest of the pool, deployment and economic properties are outside this certificate.
+
+The last command isolates the two routines in a test wrapper on Anvil Cancun, using code installation without a deployment transaction. The wrapper carries a sentinel on the caller's stack. It checks 202 inputs in each version against independent integer calculations and the Lean gas function. The linked offsets in this small wrapper need wider jumps to the rejection handler. Its fragment sizes and absolute gas prices apply to this harness only.
+
+| Routine and outcome | Cases | Cheaper | Equal | Costlier | Change in fragment gas |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D success | 36 | 35 | 1 | 0 | −4335 to 0 |
+| D revert | 65 | 3 | 62 | 0 | −17 to 0 |
+| y success | 58 | 58 | 0 | 0 | −144 to −12 |
+| y revert | 43 | 0 | 42 | 1 | 0 to +118 |
+
+Search scores successful execution. An alternative evaluation order can reach a failing operation later, as one y case shows.
