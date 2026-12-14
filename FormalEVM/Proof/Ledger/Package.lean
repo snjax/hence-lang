@@ -17,6 +17,7 @@ structure Package (raw : List Nat) (d : Scheme) (initcode rt : Bytes) : Prop whe
     DSL.LP.Valid (initial d sender) ∧ d.Fixed (initial d sender) ∧
     ∀ live, LP.Represents live (post d sender addr access) (initial d sender)
   runtime : Runtime d rt
+  unique : ∀ i m n, IR.Ledger.Accepts d i m → IR.Ledger.Accepts d i n → m = n
 
 theorem certify {raw : List Nat} {d : Scheme} {initcode rt : Bytes}
     (r : IR.Ledger.Table) (client : Bytes)
@@ -27,7 +28,8 @@ theorem certify {raw : List Nat} {d : Scheme} {initcode rt : Bytes}
     (init : boot d initcode rt = true) : Package raw d initcode rt :=
   ⟨⟨⟨src⟩,ok⟩,fun _ who => deploy init who,
     fun _ who _ _ => ⟨fun _ _ => initializes ok who,initial_valid ok _,initial_fixed _ _,
-      fun _ => represented d who _ _ _⟩,bytes.symm ▸ runtime ok body⟩
+      fun _ => represented d who _ _ _⟩,bytes.symm ▸ runtime ok body,
+    fun _ _ _ => IR.Ledger.Table.unique body⟩
 
 theorem Package.installed {raw : List Nat} {d : Scheme} {initcode rt : Bytes}
     (cert : Package raw d initcode rt) {sender addr gas : Nat} {access : Deployment.AccessList}

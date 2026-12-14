@@ -247,6 +247,19 @@ def reject_image(raw, plan, bad, label, check="decide (table.check scheme client
     print(f"Lean rejected the modified {label} with a matching new creation image")
 
 
+def journal_test():
+    run(ROOT, "build", "FormalEVM.Proof.Ledger.History", "FormalEVM.DSL.Ledger.Series")
+    report = run(ROOT, "env", "lean", "--trust=0", "tests/LedgerJournal.lean")
+    check_roots(report, (
+        "FormalEVM.DSL.Ledger.Journal.explains",
+        "FormalEVM.DSL.Ledger.Journal.Series.fromGenesis",
+        "FormalEVM.Proof.Ledger.history",
+        "FormalEVM.Proof.Ledger.Package.accounting",
+        "FormalEVM.Proof.Ledger.Package.observed",
+    ))
+    print("Ledger balances checked against receipts without assuming disjoint allowance keys")
+
+
 def proof_test(parsed, panel, split):
     plan, rt = ledger.assemble(parsed)
     pc = plan["offsets"]["pay"] + 14
@@ -280,5 +293,6 @@ if __name__ == "__main__":
         rejection_tests(Path(tmp), parsed)
         policies = policy_tests(Path(tmp))
     if args.proof:
+        journal_test()
         proof_test(parsed, panel, split)
         policy_proofs(policies)
