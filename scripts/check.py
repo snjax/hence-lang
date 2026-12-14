@@ -24,6 +24,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
     "Flash.Anvil.scenario", "Flash.Anvil.Replay.final", "Flash.Anvil.history", "Flash.Anvil.future",
     "World.Execution.step_timestamp", "World.Execution.step_selfbalance",
+    "IR.Bucket.gated", "IR.Bucket.cost_bound", "IR.Bucket.selected", "IR.Bucket.unique",
+    "IR.Bucket.short", "IR.Bucket.denied", "IR.Bucket.empty", "Examples.ExchangeRouter.dispatch",
+    "Examples.ThreePoolRouter.dispatch", "Examples.ExchangeRouter.wired", "Examples.ThreePoolRouter.wired",
+    "DSL.Exchange.quote_iff", "DSL.Exchange.quote_ambient", "DSL.Exchange.quote_exec",
+    "DSL.Exchange.arithmetic", "DSL.Exchange.factoryAddress_iff", "DSL.Exchange.tokenAddress_iff",
     "DSL.Exchange.setup_iff", "DSL.Exchange.no_second_setup", "DSL.Exchange.installed_ledger",
     "DSL.Exchange.transfer_iff", "DSL.Exchange.transferFrom_iff", "DSL.Exchange.approve_iff",
     "DSL.Exchange.view_iff", "DSL.Exchange.view_live_iff",
@@ -478,6 +483,7 @@ def checks(args):
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/lp.py", "--check")
+    run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")

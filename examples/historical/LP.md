@@ -54,3 +54,37 @@ The profile adapters also handle deployment plans, flash callback windows,
 and the inferred Inventory invariant. A successful parse alone makes no
 claim about a backend or the existence of a unique result for a general
 system of equations.
+
+## Setup and quotes
+
+[Exchange.fem](Exchange.fem) extends the LP declaration with one-time
+setup, two address getters and the four historical price methods. The
+`except` clause replaces only the three metadata getters. Each has a
+zero value until setup. The metadata invariant determines their precise
+post-setup values. The base source is checked independently and is also
+an input to `Exchange.translated`.
+
+A quote requires a positive amount and consumes one reply from
+`token.balanceOf(self)`. The ABI alone describes this dependency. A proof
+against a particular token must additionally justify the observed reply.
+An amount of zero rejects before the query. Both quote directions check
+the original word bounds on products and sums. Exact output rounds by
+adding one even when the division is exact.
+
+The execution adapter supplies the current address, balance including
+incoming value, value and timestamp through `Ambient.inject`. The frame
+extends just the state observed for this call. `Ambient.admits` requires
+canonical zeroes in the four reserved locations in persistent state
+and unchanged environment values throughout the admission relation.
+The layer for decoded methods assumes the adapter enforces payability
+and ABI validity before entry.
+
+Run the checks for the 16-method base model with these commands.
+
+```sh
+lake build FormalEVM.DSL.Exchange.Source FormalEVM.DSL.Exchange.Setup \
+  FormalEVM.DSL.Exchange.Ledger FormalEVM.DSL.Exchange.Quote
+lake env lean --trust=0 --run tests/Exchange.lean
+lake env leanchecker -v FormalEVM.DSL.Exchange.Source FormalEVM.DSL.Exchange.Setup \
+  FormalEVM.DSL.Exchange.Ledger FormalEVM.DSL.Exchange.Quote
+```
