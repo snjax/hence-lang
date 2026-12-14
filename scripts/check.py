@@ -16,6 +16,11 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Proof.Cell.certify", "Proof.Cell.closed", "Proof.Cell.live",
+    "DSL.Examples.Sample.history", "DSL.Examples.Sample.executable",
+    "DSL.Examples.Sample.errors", "DSL.Examples.Sample.sharpness",
+    "DSL.Examples.CheckedSum.History.exact", "DSL.Examples.CheckedSum.result",
+    "Flash.exactHistory", "Flash.physicalHistory", "Flash.Creation.bootstrap", "Flash.Creation.noLoans",
     "Flash.history",
     "Flash.Implements.borrowerEntry", "Flash.Implements.borrowerSuccess", "Flash.Implements.lenderSuccess",
     "Liquidity.HistoryWorld.activity", "Liquidity.HistoryWorld.redeem", "Liquidity.Creation.reconcile",
@@ -186,6 +191,21 @@ def audit(tmp):
 
 
 def mutation(tmp):
+    for name, before, after in [("Sample", "/ 2", "/ 3"), ("CheckedSum", "256 - 1", "256 - 2")]:
+        model = ROOT / f"FormalEVM/DSL/Examples/{name}.lean"
+        spec = ROOT / f"examples/cells/{name}.fem"
+        path = tmp / f"{name}.lean"
+        path.write_text(model.read_text().replace(f"../../../examples/cells/{name}.fem", spec.name))
+        source = spec.read_text()
+        (tmp / spec.name).write_text(source)
+        run("lake", "env", "lean", path)
+        if source.count(before) != 1:
+            raise SystemExit(f"Stale {name} mutation")
+        (tmp / spec.name).write_text(source.replace(before, after))
+        test = subprocess.run(["lake", "env", "lean", path], text=True, capture_output=True)
+        if test.returncode == 0 or "decide" not in test.stdout or "false" not in test.stdout:
+            raise SystemExit(f"Unexpected {name} mutation result: {test.stdout} {test.stderr}")
+        print(f"{name} rejects a changed arithmetic specification", flush=True)
     # Keep the original path theorem but change the ADD opcode to STOP.
     # Remove the compiler-equality test so it cannot mask a vacuous path proof.
     lines = (ROOT / "FormalEVM/Certificates/Add.lean").read_text().splitlines()
@@ -244,6 +264,12 @@ def check_imports(sources):
         raise SystemExit(f"Not imported by FormalEVM.lean: {missing}")
 
 
+def cell_suite():
+    for path in sorted((ROOT / "examples/cells").glob("*.fem")):
+        run(sys.executable, "scripts/cell.py", path)
+        run(sys.executable, "scripts/test_cell.py", path, WORK / path.stem)
+
+
 def formula_suite(tmp):
     from formula import checked
 
@@ -263,7 +289,7 @@ def formula_suite(tmp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", action="store_true", help="also compile and replay the 18/6/6 asset package")
+    parser.add_argument("--bundle", action="store_true", help="include the asset bundle, LP history, and stateful compiler examples")
     args = parser.parse_args()
     os.chdir(ROOT)
     WORK.mkdir(exist_ok=True)
@@ -280,6 +306,7 @@ def main():
     run(sys.executable, "backend/flash.py")
     run(sys.executable, "scripts/test_fixed.py")
     run(sys.executable, "scripts/test_release.py")
+    run(sys.executable, "scripts/test_liquidity_trace.py")
     upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/pool.py", "--check")
@@ -311,7 +338,10 @@ def main():
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
         audit(tmp)
-        with ThreadPoolExecutor(max_workers=1) as jobs:
+        with ThreadPoolExecutor(max_workers=3) as jobs:
+            cells = jobs.submit(cell_suite) if args.bundle else None
+            trace = jobs.submit(run, sys.executable, "scripts/liquidity_trace.py",
+                                "examples/liquidity/traders.json") if args.bundle else None
             bundle = jobs.submit(run, sys.executable, "scripts/fixed.py", "examples/tokens/StableB.fem",
                                  "--stable") if args.bundle else None
             formula_suite(tmp)
@@ -320,6 +350,8 @@ def main():
             replay(tmp, sources)
             if bundle:
                 bundle.result()
+                trace.result()
+                cells.result()
 
 
 if __name__ == "__main__":

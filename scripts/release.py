@@ -39,6 +39,7 @@ def export(source, target, revision, evidence):
         name = path.name.split(".")[0]
         entries[name] = (path, path.with_name(name + ".runtime.hex"))
     images = {}
+    shutil.copytree(source / ".work/LiquidityTrace", target / "LiquidityTrace")
     name = "FixedStableB"
     dest = target / name
     shutil.copytree(source / ".work" / name, dest)
@@ -53,13 +54,13 @@ def export(source, target, revision, evidence):
             raise ValueError(f"Incorrect {name} {label}")
         info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}/{label}.hex"}
     images[name] = info
-    for path in sorted((source / "examples").glob("*.fem")):
+    for path in sorted([*(source / "examples").glob("*.fem"), *(source / "examples/cells").glob("*.fem")]):
         folder = source / ".work" / path.stem
         dest = target / path.stem
         dest.mkdir()
         for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json", "meter.json"):
             shutil.copyfile(folder / filename, dest / filename)
-        info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": f"examples/{path.name}"}
+        info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": path.relative_to(source).as_posix()}
         for label in ("creation", "runtime", "inline"):
             raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
             if not raw:
@@ -86,6 +87,8 @@ def export(source, target, revision, evidence):
     dump(target / "manifest.json", {
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
         "scope": "Cancun subset. See README.md for assumptions and coverage by artifact.",
+        "traces": {"LiquidityTrace": {"source": "examples/liquidity/traders.json",
+                   "proof": "LiquidityTrace/LiquidityTrace.lean", "results": "LiquidityTrace/receipts.json"}},
         "images": images, "checks": evidence,
     })
 
