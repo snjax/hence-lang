@@ -44,7 +44,7 @@ def previous(package):
     return plan["slots"]
 
 
-def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True):
+def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True, trust=None):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -55,7 +55,7 @@ def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_g
         package = Path(tmp) / "auto"
         package.mkdir()
         prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards)
-        checker.audit(package, raw, parsed, create=True)
+        checker.audit(package, raw, parsed, create=True, trust=trust)
         package.rename(out)
     return out
 

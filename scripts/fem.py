@@ -87,7 +87,9 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
-            at=None, peer=None, router=None):
+            at=None, peer=None, router=None, trust=None):
+    if trust and engine != "auto":
+        raise ValueError("--trust requires a scalar contract (auto)")
     if router is not None and engine != "auto":
         raise ValueError("--router requires a scalar contract (auto)")
     if (at is not None or peer is not None) and engine != "static":
@@ -124,10 +126,10 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     elif engine == "auto":
         if verify:
             from verify_auto import verify as replay
-            replay(source, folder)
+            replay(source, folder, trust=trust)
         else:
             from auto import build, previous
-            build(source, folder, smt=smt, pinned=previous(layout_from), router=router)
+            build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust)
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -188,9 +190,9 @@ def perform(args, source):
                 "layout", "layout_from", "smt", "at", "peer", "router")):
             raise ValueError("--workload requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
-        auto_tune.run(source, folder, args.workload, verify=args.command == "verify")
+        auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust)
     elif args.command == "verify":
-        process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer)
+        process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer, trust=args.trust)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
@@ -198,7 +200,7 @@ def perform(args, source):
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
-                    layout=layout, at=args.at, peer=args.peer, router=args.router)
+                    layout=layout, at=args.at, peer=args.peer, router=args.router, trust=args.trust)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -219,6 +221,8 @@ def main():
         cmd.add_argument("source", type=Path, help=".fem source or explicit bundle manifest")
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
+            cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
+                             help="auto only: enable native Lean evaluation and optionally trust one SMT solver")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")

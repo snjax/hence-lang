@@ -164,7 +164,7 @@ def explain(report):
     print(f"Weighted total    {base['total']} -> {best['total']} gas, saving {base['total']-best['total']}", flush=True)
 
 
-def run(source: Path, folder: Path, workload: Path, *, verify):
+def run(source: Path, folder: Path, workload: Path, *, verify, trust=None):
     raw, profile = source.read_bytes(), workload.read_bytes()
     record = folder.with_name(folder.name+".gas.json")
     if verify:
@@ -186,11 +186,11 @@ def run(source: Path, folder: Path, workload: Path, *, verify):
             for name in ("creation.hex", "runtime.hex", "plan.json", "source.fem", "abi.json"):
                 if (folder / name).read_bytes() != (winner / name).read_bytes():
                     raise ValueError(f"selection does not match delivered {name}")
-            checker.audit(folder, raw, parsed)
+            checker.audit(folder, raw, parsed, trust=trust)
         else:
             # No proof is inferred from sampling. Only publish the selected image
             # after the same independent bytecode replay as an ordinary package.
-            checker.audit(winner, raw, parsed, create=True)
+            checker.audit(winner, raw, parsed, create=True, trust=trust)
             tmp = Path(work) / "report"
             tmp.write_bytes(data)
             winner.rename(folder)

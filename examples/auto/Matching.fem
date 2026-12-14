@@ -1,0 +1,11 @@
+contract Matching {
+  state score: Nat
+  invariant score <= 2500
+
+  external allocate(left: Nat, right: Nat) {
+    require left <= 100
+    require right <= 100
+    require left + right <= 100
+    score = left * right
+  }
+}

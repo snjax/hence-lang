@@ -1,0 +1,15 @@
+contract Claim {
+  state reserve: Nat
+  event Sent(Nat)
+  error Insufficient(Nat)
+  constructor() { reserve = 10000 }
+  external redeem(amount: Nat, pay: bool) {
+    if amount != 0 {
+      if pay == true {
+        require amount <= reserve else Insufficient(amount)
+        reserve -= amount
+        emit Sent(amount)
+      }
+    }
+  }
+}

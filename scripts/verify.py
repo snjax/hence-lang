@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import binary_source
@@ -183,8 +184,10 @@ def check(source, package, folder, *, make_obligation=obligation):
     return replay(package, folder, expected, binding)
 
 
-def replay(package, folder, expected, binding):
+def replay(package, folder, expected, binding, *, trust_audit=None):
     env = environment(folder)
+    if trust_audit is not None:
+        env["FEM_SOLVER_PYTHON"] = sys.executable
     (folder / "Certificate.lean").write_text(package["Certificate.lean"])
     (folder / "Expected.lean").write_text(expected)
     (folder / "Request.lean").write_text(binding)
@@ -195,11 +198,18 @@ def replay(package, folder, expected, binding):
                               env=env, cwd=ROOT, capture_output=True, text=True)
         if proc.returncode:
             raise SystemExit(proc.stdout + proc.stderr)
+        if module == "Certificate":
+            certificate = proc.stdout
         if module == "Expected":
             emitted = re.findall(r"^ABI (.*)$", proc.stdout, re.M)
     match = re.findall(r"^'FormalEVM.Request.delivered' depends on axioms: \[([^\]]*)\]$",
                        proc.stdout, re.M)
-    if len(match) != 1 or set(match[0].split(", ")) - ALLOWED:
+    if len(match) != 1:
+        raise SystemExit("Missing or ambiguous axiom report in delivery proof")
+    used = {name.strip() for name in match[0].split(",")}
+    if trust_audit is not None:
+        trust_audit.collect(used, certificate, proc.stdout)
+    elif used - ALLOWED:
         raise SystemExit("Unexpected axioms in delivery proof\n" + proc.stdout)
     if len(emitted) != 1:
         raise SystemExit("Missing or ambiguous ABI")

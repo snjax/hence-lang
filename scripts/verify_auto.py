@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_parameter
+import auto_trust
 from auto_ast import Image, body_offset, formula
 from auto_proof import generate
 from verify import replay
@@ -62,7 +63,7 @@ def checked_image(package, parsed):
                  starts, {k: formula(v, slots) for k, v in derived.items()})
 
 
-def certify(raw, init, runtime, abi, proof, *, batch=False):
+def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
     if batch:
@@ -102,14 +103,21 @@ theorem delivered : Delivery :=
 #print axioms delivered
 end FormalEVM.Request
 """
+    audit = None
+    if trust is not None:
+        audit = auto_trust.Audit(trust)
+        binding = ("import Lean\n" + binding.replace("#print axioms delivered", "") +
+                   "#print axioms FormalEVM.Request.delivered\n" + auto_trust.REPORT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        replay({"Certificate.lean": proof.decode(), "abi.json": abi}, Path(tmp), expected, binding)
+        replay({"Certificate.lean": proof.decode(), "abi.json": abi}, Path(tmp), expected, binding, trust_audit=audit)
+    return audit.report if audit else None
 
 
-def evidence(package, raw, parsed, *, create=False):
+def evidence(package, raw, parsed, *, create=False, trust=None):
     """Check the envelope and reconstruct a proof. Callers must replay it."""
+    extra = {"trust.json"} if trust else set()
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
-                       != {*FILES, "manifest.json"} or
+                       != {*FILES, *extra, "manifest.json"} or
                        any(f.is_symlink() or not f.is_file() for f in package.iterdir())):
         raise ValueError("unexpected package contents")
     if (package / "source.fem").read_bytes() != raw:
@@ -117,7 +125,8 @@ def evidence(package, raw, parsed, *, create=False):
     image = checked_image(package, parsed)
     init = literal(package, "creation.hex", 49152)
     try:
-        proof = ("\n".join(generate(raw, parsed, image, init)) + "\n").encode()
+        parts = auto_trust.render(generate(raw, parsed, image, init), trust)
+        proof = ("\n".join(parts) + "\n").encode()
     except (IndexError, KeyError, UnboundLocalError) as ex:
         raise ValueError("unsupported code path in candidate") from ex
     main = package / "AutoProof.lean"
@@ -126,26 +135,39 @@ def evidence(package, raw, parsed, *, create=False):
     elif main.read_bytes() != proof:
         raise ValueError("proof differs from required statement")
     manifest = obj({f: hashlib.sha256((package / f).read_bytes()).hexdigest() for f in FILES})
-    if not create and (package / "manifest.json").read_bytes() != manifest:
+    if not create and not trust and (package / "manifest.json").read_bytes() != manifest:
         raise ValueError("stale manifest")
     return init, image.runtime, proof, manifest
 
 
-def audit(package, raw, parsed, *, create=False):
-    init, runtime, proof, manifest = evidence(package, raw, parsed, create=create)
+def audit(package, raw, parsed, *, create=False, trust=None):
+    if trust in ("z3", "cvc5"):
+        run(ROOT, "build", "FormalEVM.Automation.Solver")
+    init, runtime, proof, manifest = evidence(package, raw, parsed, create=create, trust=trust)
     name = parsed["ast"]["contract"]["name"]
     suffix = f" + {32*len(parsed['constructor']['inputs'])} argument" if "constructor" in parsed else ""
     print(f"Checking {name}, {len(init)}{suffix} creation and {len(runtime)} runtime bytes", flush=True)
-    certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof,
-            batch=auto_parameter.batch(parsed))
+    report = certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof,
+                     batch=auto_parameter.batch(parsed), trust=trust)
+    if trust:
+        encoded = obj(report)
+        manifest = obj({**json.loads(manifest), "trust.json": hashlib.sha256(encoded).hexdigest()})
+        if create:
+            (package / "trust.json").write_bytes(encoded)
+        elif ((package / "trust.json").read_bytes() != encoded or
+              (package / "manifest.json").read_bytes() != manifest):
+            raise ValueError("trust report or manifest differs from fresh replay")
+        from collections import Counter
+        counts = Counter(row["provider"] for row in report["additional"])
+        print(f"Trusted facts  {dict(counts)}  see trust.json", flush=True)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)
 
 
-def verify(source: Path, bundle: Path):
+def verify(source: Path, bundle: Path, *, trust=None):
     raw = Path(source).read_bytes()
-    audit(Path(bundle), raw, parse(raw))
+    audit(Path(bundle), raw, parse(raw), trust=trust)
 
 
 if __name__ == "__main__":
