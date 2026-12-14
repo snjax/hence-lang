@@ -113,8 +113,15 @@ def rate(t, bounds):
     _, x, k = body
     if x[0] == "lit":
         x, k = k, x
-    if k[0] == "lit" and 0 < k[1] <= MAX and upper(x, bounds) <= MAX and (d[1]-1)*k[1]+b <= MAX:
-        return x, k, b, d
+    for value, multiplier in ((x, k), (k, x)):
+        n = upper(multiplier, bounds)
+        if multiplier[0] == "lit":
+            if not 0 < multiplier[1] <= MAX:
+                continue
+        elif n > d[1] or b >= d[1]:
+            continue
+        if upper(value, bounds) <= MAX and (d[1]-1)*n+b <= MAX:
+            return value, multiplier, b, d
 
 
 def checks(result, premises):
@@ -125,6 +132,8 @@ def checks(result, premises):
     def descend(t):
         if t[0] == "div" and (terms := rate(t, bounds)):
             x, k, b, d = terms
+            if k[0] != "lit":
+                return  # k <= d and b < d imply floor((x*k+b)/d) <= x.
             cap = ((MAX+1)*d[1] - 1 - b) // k[1]
             if upper(x, bounds) > cap:
                 yield "le", x, ("lit", cap)

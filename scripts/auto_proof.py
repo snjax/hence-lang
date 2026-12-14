@@ -484,6 +484,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             if not y.isdigit() or int(y) == 0:
                 raise ValueError("MOD expects a positive literal divisor")
             stack[:2] = [f"({x}%{y})"]
+            hints.terms[stack[0]] = "mod", hints.lookup(x), hints.lookup(y)
             yield f"  have {hyp} := tickMod {path} (by rfl) (by decide) (by simp)"
             cost = None
         elif op == 2 and stack[0].startswith("(flag "):

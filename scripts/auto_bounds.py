@@ -57,6 +57,8 @@ def upper(t, env):
         return min(a*b, bound)
     if op == "add":
         return min(a+b, bound)
+    if op == "mod" and ys[0][0] == "lit" and b:
+        return min(a, b-1, bound)
     if op == "div" and ys[0][0] == "lit" and b:
         return min(a // b, bound)
     if op == "sub" and ys[0][0] == "lit":
@@ -80,6 +82,7 @@ class Hints:
             self.terms[argument(n)] = ("arg", n)
         self.products = {}
         self.quotients = {}
+        self.div_args = {}
         self.stored = {}
         self.seen = set()
 
@@ -94,6 +97,8 @@ class Hints:
         if out in self.seen:
             return
         self.seen.add(out)
+        if op == 1:
+            yield from self.scaled(pc, x, y)
         if op == 2:
             self.products[out] = x, y
             if not (x.isdigit() or y.isdigit()):
@@ -107,6 +112,7 @@ class Hints:
             yield f"have less{pc} := Nat.sub_le {x} {y}"
         if op == 4:
             self.quotients[pc] = x, y
+            self.div_args[out] = x, y
             yield f"have nonneg{pc} := Nat.zero_le {out}"
             yield f"have div{pc} := Nat.div_le_self {x} {y}"
             if not y.isdigit():
@@ -133,6 +139,29 @@ class Hints:
                 yield (f"try have flipped{pc} : {out} < {p} := by "
                        f"rw [Nat.mul_comm {p} {q}]; exact Nat.div_lt_of_lt_mul "
                        "(Nat.mul_lt_mul_of_pos_right (by omega) (by omega))")
+
+    def scaled(self, pc, left, right):
+        """Expose the linear relation between a scaled quotient, its
+        scaled residue and their original numerator. Only facts derived
+        from the executed operands are handed to the arithmetic tactic."""
+        for part in (left, right):
+            if part not in self.products:
+                continue
+            a, b = self.products[part]
+            for q, k in ((a, b), (b, a)):
+                if q not in self.div_args or k.isdigit():
+                    continue
+                x, d = self.div_args[q]
+                r = f"({x}%{d})"
+                if not d.isdigit() or r not in self.terms:
+                    continue
+                yield f"have pieces{pc} := congrArg (fun n => n * {k}) (Nat.mod_add_div {x} {d})"
+                yield f"simp only [Nat.add_mul, Nat.mul_assoc] at pieces{pc}"
+                yield f"try have scaled{pc} := Nat.mul_le_mul_left {x} (show {k} ≤ {d} by omega)"
+                yield f"have fullComm{pc} := Nat.mul_comm {x} {k}"
+                yield f"have partComm{pc} := Nat.mul_comm {q} {k}"
+                yield f"have remComm{pc} := Nat.mul_comm {r} {k}"
+                return
 
     def decoded(self, image):
         """DIV can disappear from a write when its output is derived. Rebuild

@@ -13,6 +13,7 @@ from verify_auto import audit
 from backend.auto_word import checks, quotient
 
 RATES = (ROOT / "examples/rates/Rates.fem").read_bytes()
+POLICY = (ROOT / "examples/rates/Policy.fem").read_bytes()
 BATCH = b"""contract Batch {
   state gross: Nat
   error Denied(Nat)
@@ -59,6 +60,21 @@ def wad(data):
         yield 'net', [x], x*k//10**18, {}
 
 
+def policy(data):
+    denied, = data["errorTags"]
+    old = 0
+    for k in [0, 1, 9970, 10001, 9999, 10000, MAX]:
+        result = f'0x{denied:08x}{k:064x}'
+        if k <= 10000:
+            old = result = k
+        yield 'set', [k], result, {'rate': old}
+        for x in [0, 1, 10000, MAX-1, MAX]:
+            n = (x*old+9999)//10000
+            yield 'net', [x], x*old//10000, {'rate': old}
+            yield 'ceil', [x], n, {'rate': old}
+            yield 'quote', [x, k], n if k <= 10000 else result, {'rate': old}
+
+
 def decisions():
     x, d = ("arg", 0), ("lit", 1000)
     ratio = ("div", ("mul", x, ("lit", 997)), d)
@@ -69,6 +85,10 @@ def decisions():
     # outside the split rule and leave verification to the normal path.
     unsafe = ("div", ("mul", x, ("lit", MAX)), d)
     assert quotient(unsafe, []) == unsafe
+    k = ("arg", 1)
+    variable = ("div", ("mul", x, k), d)
+    assert quotient(variable, []) == variable
+    assert quotient(variable, [("le", k, d)]) != variable
     large = ("div", ("mul", x, ("lit", 1001)), d)
     cap = ((MAX+1)*1000-1)//1001
     assert list(checks(large, [])) == [("le", x, ("lit", cap))]
@@ -84,7 +104,8 @@ def main(linked, gas):
             trial(base / 'bad', 'Fee with quotient replacing remainder',
                   b'contract Bad { external pure net(x: Nat) = x * 997 / 1000 }',
                   fault=wrong_carry, reject=True)
-        for name, raw, calls in [('Rates', RATES, rates), ('Batch', BATCH, batch), ('Wad', WAD, wad)]:
+        for name, raw, calls in [('Rates', RATES, rates), ('Batch', BATCH, batch),
+                                 ('Wad', WAD, wad), ('Policy', POLICY, policy)]:
             data = parse(raw)
             folder = base / name
             folder.mkdir()
