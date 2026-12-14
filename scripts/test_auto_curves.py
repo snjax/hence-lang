@@ -1,0 +1,104 @@
+"""Synthesis and end-to-end checks for variable-divisor post-state intervals."""
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from test_affine import fail
+from test_affine_ranges import measure
+from test_auto import WORK, auto, checked_image, literal, parse, sample, trial
+from verify_auto import audit
+
+CAP = 2**112 - 1
+TARGET = 5_000_000_000_000
+
+
+def reject_ambiguous():
+    raw = sample("curves/Boundary")
+    for edit in [raw.replace(b"invariant target <= x * y", b""),
+                 raw.replace(b"x * y < target + x", b"x * y <= target + x"),
+                 raw.replace(b"x * y < target + x", b"x * y < target + y"),
+                 raw.replace(b"x * y", b"y * y")]:
+        fail(edit, "no independent")
+    rate = sample("curves/Rate")
+    fail(rate.replace(b"rate + 1", b"rate + 2"), "no independent")
+
+
+def source(name):
+    if name == "Offset":
+        # The divisor is now an affine expression, not just a field.
+        return (sample("curves/Rate").replace(b"Rate", b"Offset")
+                .replace(b"units * rate", b"rate * (units + 3)")
+                .replace(b"(rate + 1) * units", b"(units + 3) * (1 + rate)")
+                .replace(b"units", b"points"))
+    return sample("curves/" + name)
+
+
+def scenarios(name):
+    if name in ("Rate", "Offset"):
+        budget, units = 0, 1
+        for amount, count in [(0, 0), (5, 1), (3, 2), (9, 1), (2**256-1, 1), (0, 2**256-1),
+                              (CAP - 17, 0), (1, 0), (0, CAP - 5), (0, 1)]:
+            ok = budget + amount <= CAP and units + count <= CAP
+            if ok:
+                budget += amount
+                units += count
+            rate = budget // (units + (3 if name == "Offset" else 0))
+            state = {"budget": budget, "points" if name == "Offset" else "units": units, "rate": rate}
+            yield "add", [amount, count], "success" if ok else "revert", None, state
+            yield "price", [], "success", rate, state
+        return
+    x, y, target = 1_000_000, 5_000_000, TARGET
+    moving = name == "ProductBand"
+    for amount in [0, 1_000_000, 1, 7, 113, 2**256 - 1, CAP - 2_000_121, 1, 0]:
+        ok = amount <= CAP - x
+        if ok:
+            if moving:
+                target = x * y
+            x += amount
+            y = -(-target // x)
+        state = {"x": x, "y": y}
+        if moving:
+            state["k"] = target
+        yield "sell" if moving else "increase", [amount], "success" if ok else "revert", None, state
+        yield "reserve", [], "success", y, state
+
+
+def corrupt(image):
+    # Add one to the numerator. Division now rounds *exact* prices up too.
+    before = (TARGET - 1).to_bytes(6, "big")
+    assert image.runtime.count(before) == 1
+    image.runtime = image.runtime.replace(before, TARGET.to_bytes(6, "big"))
+
+
+def main(linked, gas):
+    WORK.mkdir(exist_ok=True)
+    reject_ambiguous()
+    with TemporaryDirectory(dir=WORK) as tmp:
+        base = Path(tmp)
+        for name in ("ProductBand", "Boundary", "Rate", "Offset"):
+            raw = source(name)
+            parsed = parse(raw)
+            folder = base / name
+            folder.mkdir()
+            auto.prepare(folder, raw, parsed)
+            image = checked_image(folder, parsed)
+            assert not image.derived
+            init = literal(folder, "creation.hex", 49152)
+            print(name, len(init), "creation bytes,", len(image.runtime), "runtime bytes", flush=True)
+            if gas:
+                measure(name, raw, parsed, image, init, scenarios)
+            if linked:
+                audit(folder, raw, parsed, create=True)
+        if linked:
+            trial(base/"fault", "Incorrect rounding in deployed bytes",
+                  source("Boundary"), fault=corrupt, reject=True)
+            trial(base/"zero", "Allowed post-state divisor of zero",
+                  source("Rate").replace(b"units += count", b"units = count"), reject=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linked", action="store_true", help="check packages and mutations with Lean")
+    parser.add_argument("--gas", action="store_true", help="compare exact states and results on Anvil")
+    args = parser.parse_args()
+    main(args.linked, args.gas)

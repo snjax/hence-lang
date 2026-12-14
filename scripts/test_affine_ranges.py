@@ -72,10 +72,10 @@ def scenarios(name):
         yield second, [], "success", r, state
 
 
-def measure(name, raw, parsed, image, init):
+def measure(name, raw, parsed, image, init, cases=scenarios):
     import auto_tune
     import auto_workload
-    tests = list(scenarios(name))
+    tests = list(cases(name))
     calls = [dict(name=f"m{i}", method=m, args=a) for i, (m, a, *_) in enumerate(tests)]
     with auto_tune.sandbox() as (rpc, _, _):
         users = rpc.call("eth_accounts")[:10]

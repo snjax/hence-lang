@@ -60,6 +60,7 @@ class Hints:
     """Track the provenance of actual stack operands, without using the code generator."""
     def __init__(self, contract, method, slots, argument):
         self.env = limits(contract, method)
+        self.inferred = any(op == "unknown" for op, _, _ in rules(method["body"]))
         self.terms = {f"(s.current {i})": ("scalar", k) for k, i in slots.items()}
         for n in range(len(method["inputs"])):
             self.terms[argument(n)] = ("arg", n)
@@ -81,6 +82,8 @@ class Hints:
         if op == 2:
             self.products[out] = x, y
             if not (x.isdigit() or y.isdigit()):
+                if self.inferred:
+                    yield f"try have pos{pc} : 0 < {out} := Nat.mul_pos (by omega) (by omega)"
                 a, b = upper(t, self.env), upper(u, self.env)
                 if a*b <= MAX:
                     yield (f"try have mul{pc} : {out} ≤ {a} * {b} := "
@@ -93,6 +96,8 @@ class Hints:
             yield f"have div{pc} := Nat.div_le_self {x} {y}"
             if not y.isdigit():
                 yield f"try have nz{pc} : {y} ≠ 0 := by omega"
+                if self.inferred:
+                    yield from self.rounded(pc, x, y, out)
             if x in self.products and not self.linear_division():
                 p, q = self.products[x]
                 yield (f"try have ratio{pc} : {out} < {q} := "
@@ -109,6 +114,30 @@ class Hints:
                 and all(y.isdigit() and int(y) > 0 for _, y in self.quotients.values())
                 and all(x.isdigit() or y.isdigit() for x, y in self.products.values()))
 
+    def rounded(self, pc, numerator, denominator, out):
+        """When a known product is rescaled, try bounding the quotient by the
+        factor not present in the divisor. Lean checks the strict inequality
+        before the bound may be used for a word or postcondition."""
+        def terms(t):
+            yield t
+            if len(t) == 3:
+                yield from terms(t[1])
+                yield from terms(t[2])
+
+        top, bottom = set(terms(self.lookup(numerator))), set(terms(self.lookup(denominator)))
+        for i, (term, (a, b)) in enumerate(self.products.items()):
+            if self.lookup(term) not in top:
+                continue
+            if self.lookup(a) in bottom:
+                bound = b
+            elif self.lookup(b) in bottom:
+                bound = a
+            else:
+                continue
+            yield (f"try have rounded{pc}_{i} : {out} < {bound} + 1 := by "
+                   "apply Nat.div_lt_of_lt_mul; "
+                   "simp only [Nat.mul_add, Nat.add_mul, Nat.mul_one, Nat.one_mul, Nat.mul_comm]; omega")
+
     def polynomial(self, slots):
         """Recover constraints lost by treating all products as independent.
 
@@ -117,14 +146,17 @@ class Hints:
         end up on the outside of each monomial, where omega recognizes them.
         """
         fields = {f"field{slot}": f"s.current {slot}" for slot in slots}
-        yield from polynomial(self.quotients, fields, ["inv"])
+        yield from polynomial(self.quotients, fields, ["inv"], both=self.inferred)
 
 
-def polynomial(quotients, atoms, premises):
+def polynomial(quotients, atoms, premises, *, both=False):
     """Prove a Nat polynomial bound with a floor lemma for each quotient."""
     for pc, (x, y) in quotients.items():
         yield f"have floor{pc} := Nat.div_mul_le_self {x} {y}"
-    at = " ".join([*premises, *(f"floor{pc}" for pc in quotients), "⊢"])
+        if both and not y.isdigit():
+            yield f"have ceil{pc} := Nat.lt_mul_div_succ {x} (b := {y})"
+    at = " ".join([*premises, *(f"floor{pc}" for pc in quotients),
+                   *(f"ceil{pc}" for pc, (_, y) in quotients.items() if both and not y.isdigit()), "⊢"])
     for pc, (x, y) in reversed(quotients.items()):
         yield f"generalize ({x}/{y}) = quotient{pc} at {at}"
     for label, atom in atoms.items():

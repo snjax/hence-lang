@@ -3,6 +3,8 @@ decoder and concrete instruction stream go to the independent checker."""
 from fractions import Fraction
 from math import lcm
 
+from backend import auto_quadratic
+
 UNIT = ("lit", 1)
 MAX = 2**256 - 1
 
@@ -206,6 +208,32 @@ def complete(rows, targets, invariants, writes=None):
     return rows
 
 
+def expression(poly, writes):
+    """Substitute only known post-values. Multiply entry expressions as
+    written, without multiplying out the terms of each proposed update."""
+    row = {}
+    for names, n in poly.items():
+        term = UNIT
+        for name in names:
+            value = writes.get(name, ("scalar", name))
+            if value is None:
+                return None
+            term = value if term == UNIT else ("mul", term, value)
+        expand(term, n, row)
+    return render(row)
+
+
+def quotient_rows(writes, invariants, goals):
+    constraints = list(auto_quadratic.constraints(invariants))
+    for key in goals:
+        for upper, coefficient in auto_quadratic.bands(constraints, key[1]):
+            n = expression(upper, writes)
+            d = expression(coefficient, writes)
+            if n is not None and d is not None:
+                yield {key: 1, ("div", n, d): -1}
+                break
+
+
 def absolute(writes, invariants, guards):
     """Resolve an underdetermined delta system using bounds on the final
     fields. Keep post-state variables distinct from all entry reads."""
@@ -213,6 +241,9 @@ def absolute(writes, invariants, guards):
     rows = [post(eq, writes) for eq in equations(invariants)]
     rows = complete(rows, goals, invariants, writes)
     reduced = eliminate(rows, goals)
+    if len(reduced) != len(goals):
+        rows.extend(quotient_rows(writes, invariants, goals))
+        reduced = eliminate(rows, goals)
     missing = [k[1] for k in goals if k not in reduced]
     if missing:
         raise ValueError("no independent affine equation for " + ", ".join(missing))

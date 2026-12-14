@@ -1,0 +1,20 @@
+contract Rate {
+  state budget, units, rate: Nat
+  const cap = 2^112 - 1
+  constructor() { units = 1 }
+  invariant 0 < units
+  invariant units <= cap
+  invariant budget <= cap
+  invariant units * rate <= budget
+  invariant budget < (rate + 1) * units
+
+  external add(amount: Nat, count: Nat) {
+    require amount <= cap - budget
+    require count <= cap - units
+    budget += amount
+    units += count
+    rate = ?
+  }
+
+  external view price() = rate
+}
