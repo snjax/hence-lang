@@ -41,7 +41,7 @@ contract Stable {
     require shares == 0
     require lots > 0
     require msg.sender != pool
-    let quantity = lots*scale
+    let quantity = scale*lots
     collect(coinA, quantity)
     collect(coinB, lots)
     collect(coinC, lots)
