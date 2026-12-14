@@ -1,0 +1,72 @@
+import FormalEVM.DSL.Checked
+import FormalEVM.DSL.BinarySource
+
+/-! Restricted grammar for a checked expression. Symbols resolve to the
+    position of the corresponding Nat in the method's formal parameters.
+    Existing pure source syntax continues to use BinarySource.parse. -/
+namespace FormalEVM.DSL.Checked
+
+structure Source where
+  contract : String
+  method : String
+  names : List String
+  result : Expr
+  deriving Repr
+
+private def binder (name : String) : Bool :=
+  BinarySource.identifier name && name != "checked"
+
+private def params : Nat → List String → List String → Except String (List String × List String)
+  | fuel+1, x::":"::"Nat"::sep::rest, names => do
+    unless binder x && !names.contains x do throw "expected a fresh parameter name"
+    let names := names ++ [x]
+    if sep == ")" then return (names,rest)
+    unless sep == "," do throw "expected , or )"
+    params fuel rest names
+  | _, _, _ => .error "expected a parameter of type Nat"
+
+private def op : String → Option (Nat × Bin)
+  | "+" => some (1,.add)
+  | "-" => some (1,.sub)
+  | "*" => some (2,.mul)
+  | "/" => some (2,.div)
+  | _ => none
+
+private def leaf (xs : List String) (t : String) : Except String Expr := do
+  if xs.contains t then return .arg (xs.idxOf t)
+  unless !t.isEmpty && t.toList.all Char.isDigit do throw "unknown parameter or expression"
+  let n := t.toList.foldl (fun n c => n*10 + (c.toNat - 48)) 0
+  unless n < 2^256 do throw "literal outside checked range"
+  return .lit n
+
+mutual
+private def parseTerm (xs : List String) (minPrec : Nat) :
+    Nat → List String → Except String (Expr × List String)
+  | 0, _ => .error "expression exceeds token budget"
+  | _+1, [] => .error "expected expression"
+  | fuel+1, t::ts => do
+    let (lhs,rest) ← if t == "(" then do
+        let (body, ")"::rest) ← parseTerm xs 1 fuel ts | throw "expected )"
+        pure (body,rest)
+      else pure (← leaf xs t,ts)
+    parseTail xs minPrec fuel lhs rest
+private def parseTail (xs : List String) (minPrec : Nat) :
+    Nat → Expr → List String → Except String (Expr × List String)
+  | 0, _, _ => .error "operator exceeds token budget"
+  | _+1, lhs, [] => .ok (lhs,[])
+  | fuel+1, lhs, t::ts => do
+    let some (prec,b) := op t | return (lhs,t::ts)
+    if prec < minPrec then return (lhs,t::ts)
+    let (rhs,rest) ← parseTerm xs (prec+1) fuel ts
+    parseTail xs minPrec fuel (.bin b lhs rhs) rest
+end
+
+def parse (raw : List Nat) : Except String Source := do
+  let (contract,ts) ← BinarySource.header raw
+  let "external"::"checked"::method::"("::rest := ts | throw "expected external checked method(...)"
+  unless binder method do throw "invalid method name"
+  let (names,"="::expr) ← params 16 rest [] | throw "expected ="
+  let (result,["}"]) ← parseTerm names 1 (2*expr.length + 2) expr | throw "expected end of contract"
+  return {contract,method,names,result}
+
+end FormalEVM.DSL.Checked

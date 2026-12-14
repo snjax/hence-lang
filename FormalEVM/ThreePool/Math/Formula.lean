@@ -1,9 +1,11 @@
-import FormalEVM.ThreePool.Math.Program
+import FormalEVM.DSL.ThreePool.Math
+import FormalEVM.IR.Checked.Program
 
 /-! These stack programs carry the five (respectively three) invariant
     parameters unchanged through Newton iterations. Each program is checked
     once for all inputs. Its execution cost may vary on a checked fault. -/
 namespace FormalEVM.ThreePool.Math
+open IR.Checked
 open EVM IR.Region
 open DSL.ThreePool.Math (dStep yStep iterate Triple getD solveY mulDiv)
 

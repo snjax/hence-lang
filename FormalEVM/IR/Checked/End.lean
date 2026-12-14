@@ -1,6 +1,6 @@
-import FormalEVM.ThreePool.Math.Return
+import FormalEVM.IR.Checked.Return
 
-namespace FormalEVM.ThreePool.Math
+namespace FormalEVM.IR.Checked
 open EVM IR.Region
 
 def finish (c : Bytes) (reject pc depth : Nat) (ops : List Op) : Bool :=
@@ -51,4 +51,4 @@ theorem label.path (ok : label c pc = true) (room : xs.length ≤ 1024) :
   simp only [label,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   exact destination ok.2.1 room
 
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

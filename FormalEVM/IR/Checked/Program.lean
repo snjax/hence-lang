@@ -1,11 +1,11 @@
-import FormalEVM.ThreePool.Math.Checked
-import FormalEVM.ThreePool.Math.Plain
-import FormalEVM.ThreePool.Math.Choose
+import FormalEVM.IR.Checked.Arithmetic
+import FormalEVM.IR.Checked.Plain
+import FormalEVM.IR.Checked.Choose
 
 /-! A straight line of checked natural operations. Static validation checks
     the actual bytes at a relocatable entry PC and tracks stack depth through
     all operations. The arithmetic guards are internal to this interpreter. -/
-namespace FormalEVM.ThreePool.Math
+namespace FormalEVM.IR.Checked
 open EVM IR.Region
 
 def Words (xs : List Nat) : Prop := ∀ x ∈ xs, x < modulus
@@ -145,7 +145,7 @@ theorem Op.path (op : Op) (valid : reject ∈ jumpdests c)
   | push x =>
     simp only [Op.check,sees,Bool.and_eq_true,decide_eq_true_eq] at check
     obtain ⟨wx,⟨a,b⟩,_⟩ := check
-    refine ⟨words_cons.mpr ⟨wx,w⟩,Path.cons (Math.push a b) ?_ (.refl _)⟩
+    refine ⟨words_cons.mpr ⟨wx,w⟩,Path.cons (Checked.push a b) ?_ (.refl _)⟩
     simp [pushFee]; split <;> omega
   | dup k =>
     simp only [Op.check,sees,Bool.and_eq_true,decide_eq_true_eq] at check
@@ -225,4 +225,4 @@ theorem path {ops : List Op} (valid : reject ∈ jumpdests c) (wide : tail.lengt
     exact ih ws rest
 
 end Ops
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

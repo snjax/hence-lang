@@ -4,6 +4,7 @@ import FormalEVM.ThreePool.Math.Loop
     All stack arguments are arbitrary words, including zero and the largest
     representable integer. The output equations use the Nat DSL directly. -/
 namespace FormalEVM.ThreePool.Math
+open IR.Checked
 open EVM IR.Region
 open DSL.ThreePool.Math (Triple iterate getD solveY)
 
