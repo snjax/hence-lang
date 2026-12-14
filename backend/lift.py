@@ -1,0 +1,77 @@
+"""Untrusted discovery of small acyclic EVM traces from *linked* bytecode.
+
+Only data, never the storage projection or a theorem, comes from this pass.
+Lean independently decodes the indicated regions and checks stack, jumps, gas
+and both outgoing edges of each conditional. All PC guesses are expendable.
+"""
+
+RETURN_WORD = bytes.fromhex("5f5260205ff3")
+REJECT = bytes.fromhex("5b5f5ffd")
+# operation, number of inputs, number of outputs
+OPS = {
+    0x01: ("(.binary .add)", 2, 1), 0x03: ("(.binary .sub)", 2, 1),
+    0x04: ("(.binary .div)", 2, 1), 0x10: ("(.binary .lt)", 2, 1),
+    0x11: ("(.binary .gt)", 2, 1), 0x14: ("(.binary .eq)", 2, 1),
+    0x15: (".iszero", 1, 1), 0x33: (".caller", 0, 1), 0x34: (".value", 0, 1),
+    0x35: (".input", 1, 1), 0x36: (".size", 0, 1), 0x50: (".pop", 1, 0),
+    0x54: (".load", 1, 1), 0x5b: (".label", 0, 0), 0x5f: (".zero", 0, 1),
+}
+
+
+def trace(code, start, *, fuel=256):
+    """Follow constant jumps, including chained return addresses on stack."""
+    left = fuel
+
+    def walk(pc, stack, visited):
+        nonlocal left
+        left -= 1
+        if left < 0 or pc in visited or not 0 <= pc < len(code):
+            raise ValueError(f"no finite lift at pc {pc}")
+        seen = visited | {pc}
+        if code.startswith(RETURN_WORD, pc):
+            return ".word"
+        if code.startswith(REJECT, pc):
+            return ".revert"
+        op = code[pc]
+        if 0x60 <= op <= 0x7f:
+            width = op - 0x5f
+            nxt = pc + 1 + width
+            if nxt > len(code):
+                raise ValueError(f"truncated PUSH at pc {pc}")
+            v = int.from_bytes(code[pc+1:nxt], "big")
+            name, out = f"(.push {width} {v})", stack + (v,)
+        elif op in (0x56, 0x57):
+            if len(stack) < op - 0x55 or stack[-1] is None:
+                raise ValueError(f"nonconstant jump or underflow at pc {pc}")
+            dest = stack[-1]
+            if op == 0x56:
+                return f"(.go {dest} {walk(dest, stack[:-1], seen)})"
+            no = walk(pc + 1, stack[:-2], seen)
+            yes = walk(dest, stack[:-2], seen)
+            return f"(.branch {dest} {no} {yes})"
+        elif op in OPS:
+            name, pop, push = OPS[op]
+            if len(stack) < pop:
+                raise ValueError(f"underflow at pc {pc}")
+            out = stack[:len(stack)-pop] + ((0 if op == 0x5f else None),) * push
+            nxt = pc + 1
+        else:
+            raise ValueError(f"unsupported opcode {op:#x} at pc {pc}")
+        return f"(.next {name} {walk(nxt, out, seen)})"
+
+    return walk(start, (), frozenset())
+
+
+def module(namespace, code, starts):
+    paths = ",\n   ".join(trace(code, pc) for pc in starts)
+    return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
+import FormalEVM.IR.Auto.Trace
+
+namespace {namespace}
+open IR.Auto.WP
+
+def reads : List Trace :=
+  [{paths}]
+
+end {namespace}
+"""

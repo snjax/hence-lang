@@ -1,0 +1,11 @@
+contract Pair {
+  state x: Nat
+  state y: Nat
+
+  external checked push(a: Nat) {
+    let sum = x + y
+    x = y + a
+    y = x
+    return x + sum
+  }
+}

@@ -39,7 +39,7 @@ def receipt (d : Scheme) (slot : String → Nat) (c rt : Bytes)
 
 variable {d : Scheme} {slot : String → Nat} {c rt : Bytes}
 
-private theorem branch (h : header c = true) (value : Nat) :
+theorem branch (h : header c = true) (value : Nat) :
     Path c ⟨[],value⟩ {} 15 ⟨if value = 0 then start c else destination c,[],[]⟩ := by
   simp only [header,Bool.and_eq_true,decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨a,p⟩,nz⟩,j⟩,r⟩ := h

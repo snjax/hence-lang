@@ -1,0 +1,24 @@
+contract Authority {
+  state admin: address
+  event Changed(indexed address, indexed address, bool)
+  error Denied(address)
+
+  external view owner() = admin
+
+  external claim() {
+    require admin == zero
+    require msg.sender != zero
+    admin = msg.sender
+    emit Changed(zero, msg.sender, true)
+  }
+
+  external rotate(next: address, approved: bool) {
+    require admin != zero
+    require msg.sender == admin else Denied(msg.sender)
+    require approved == true
+    require next != zero
+    admin = next
+    emit Changed(admin, next, approved)
+    return next
+  }
+}

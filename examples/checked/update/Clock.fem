@@ -1,0 +1,13 @@
+contract Clock {
+  state last: Nat
+  state total: Nat
+
+  external checked accrue(principal: Nat) {
+    let elapsed = block.timestamp - last
+    let seed = elapsed + principal
+    let mean = iterate(seed, 128, (seed + elapsed * principal / seed) / 2)
+    total = total + mean
+    last = block.timestamp
+    return total
+  }
+}

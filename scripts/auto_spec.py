@@ -65,10 +65,10 @@ def clauses(rs):
 def model(d):
     ms = d["methods"]
     for j, m in enumerate(ms):
-        if m["output"] not in ("unit", "uint") or m["mutability"] not in ("view", "nonpayable", "pure"):
+        if m["output"] not in ("unit", "uint", "bool", "address") or m["mutability"] not in ("view", "nonpayable", "pure"):
             raise ValueError("invalid mutability")
         yield f"""def m{j} : Method :=
-  {{name := {quote(m['name'])}, inputs := {seq(['.uint']*len(m['inputs']))}, output := .{m['output']},
+  {{name := {quote(m['name'])}, inputs := {types(m['inputs'])}, output := .{m['output']},
    mutability := .{m['mutability']}, body := {clauses(m['body'])},
    result := {term(expr(m['result']))}}}"""
     inv = []
@@ -81,6 +81,8 @@ def model(d):
     meth = seq(f"m{j}" for j in ids)
     errors = seq(error(e["name"], e["inputs"]) for e in d["errors"])
     extra = f", errors := {errors}" if d["errors"] else ""
+    if d["addresses"]:
+        extra += f", addresses := {seq(map(quote, d['addresses']))}"
     if d["events"]:
         extra += f", events := {seq(map(event, d['events']))}"
     yield f"""def spec : Contract :=

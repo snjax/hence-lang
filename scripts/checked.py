@@ -154,7 +154,17 @@ def pipeline_hint(text):
     return "⟨[" + ", ".join(links) + "], " + hint(dumps(fields["result"])) + "⟩"
 
 
-def documents(source, package, *, solver=False, prepared=False, pipeline=False):
+def update_hint(text):
+    fields = loads(text)
+    if not isinstance(fields, dict) or set(fields) != {"keys", "pipe"}:
+        raise ValueError("expected slot keys and a pipeline")
+    keys = fields["keys"]
+    if not isinstance(keys, list) or not all(type(i) is int and 0 <= i < 65536 for i in keys):
+        raise ValueError("invalid slot keys")
+    return f"⟨{keys}, {pipeline_hint(dumps(fields['pipe']))}⟩"
+
+
+def documents(source, package, *, solver=False, prepared=False, pipeline=False, update=False):
     module = "Solver" if solver else "Contract"
     profile = "Checked.Solver" if solver else "Checked"
     parser, plan_type = profile, "List IR.Checked.Step"
@@ -165,14 +175,18 @@ def documents(source, package, *, solver=False, prepared=False, pipeline=False):
     if pipeline:
         module, profile = "Pipeline.Contract", "Checked.Pipeline"
         parser, plan_type = "Source.Pipeline", "IR.Checked.Pipeline.Plan"
-    names = FEES[:-1] + ("stages",) if pipeline else fees(solver)
+    if update:
+        module, profile = "Update.Contract", "Checked.Update"
+        parser, plan_type = "Source.CheckedUpdate", "IR.Checked.Update.Plan"
+    names = FEES[:-1] + ("stages",) if pipeline or update else fees(solver)
     init, rt = [bytes.fromhex(package[f"{p}.hex"]) for p in ("creation", "runtime")]
     meter = loads(package["meter.json"])
     if (not isinstance(meter, dict) or set(meter) != set(names)
             or not all(type(n) is int and n >= 0 for n in meter.values())):
         raise ValueError("expected checked selector and prices")
     numbers = " ".join(str(meter[k]) for k in names)
-    plan = (pipeline_hint if pipeline else prepared_hint if prepared else hint)(package["plan.json"])
+    encode = update_hint if update else pipeline_hint if pipeline else prepared_hint if prepared else hint
+    plan = encode(package["plan.json"])
     cert = f"""import FormalEVM.IR.Checked.{module}
 
 namespace FormalEVM.Certificate
@@ -191,15 +205,17 @@ theorem certified : IR.{profile}.Certified source init rt {numbers} plan :=
 
 end FormalEVM.Certificate
 """
+    json_module = "FormalEVM.DSL.Fixed.Json" if update else "FormalEVM.DSL.Json"
+    export = "Lean.toJson [s.signature.json]" if update else "DSL.abiJson s.abi"
     expected = f"""import FormalEVM.IR.Checked.{module}
-import FormalEVM.DSL.Json
+import {json_module}
 namespace FormalEVM.Request
 {SETTINGS}
 def raw : List Nat := {list(source)}
 def Delivery : Prop := IR.{profile}.Certified raw {list(init)} {list(rt)} {numbers} {plan}
 #eval match DSL.{parser}.parse raw with
   | .error e => throw (IO.userError e)
-  | .ok s => IO.println ("ABI " ++ (DSL.abiJson s.abi).compress)
+  | .ok s => IO.println ("ABI " ++ ({export}).compress)
 end FormalEVM.Request
 """
     binding = """import Expected
@@ -229,8 +245,8 @@ def propose(source, details, *, optimize=True, budget=12000):
             "meter.json": dumps(meter), "plan.json": dumps(block.steps)}
 
 
-def check(source, package, *, solver=False, prepared=False, pipeline=False):
-    cert, expected, binding = documents(source, package, solver=solver, prepared=prepared, pipeline=pipeline)
+def check(source, package, *, solver=False, prepared=False, pipeline=False, update=False):
+    cert, expected, binding = documents(source, package, solver=solver, prepared=prepared, pipeline=pipeline, update=update)
     if package.get("Certificate.lean", cert) != cert:
         raise ValueError("certificate differs from the reconstructed statement or proof")
     package = dict(package, **{"Certificate.lean": cert})

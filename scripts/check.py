@@ -21,6 +21,12 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Property.Claim.histories", "IR.Auto.Verified.histories", "IR.Checked.Prepared.certify",
     "IR.Auto.Compatible.migrate", "IR.Auto.Verified.fresh",
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
+    "IR.Auto.Genesis.run", "IR.Auto.Genesis.fresh", "IR.Checked.Update.Certified.refines",
+    "Proof.StaticForward.exactRun", "Proof.StaticForward.unsupported",
+    "Proof.StaticForward.certify", "Proof.StaticForward.Standalone.assumed", "Proof.StaticForward.link",
+    "Proof.StaticForward.Refines.isolated", "IR.Checked.Update.Applied.abi",
+    "IR.Auto.Screen.clean", "IR.Auto.WP.Trace.sound", "IR.Auto.Surface.link", "ThreePool.publicReads",
+    "IR.Checked.Update.sound", "IR.Checked.Update.cut", "IR.Checked.Update.certify",
     "IR.Checked.Pipeline.execute", "IR.Checked.Pipeline.certify",
     "IR.Checked.Loop.execute", "IR.Checked.Solver.certify", "Proof.Ledger.runtime",
     "Proof.Ledger.Package.installed",
@@ -360,6 +366,8 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
+    lines.append("example : IR.Auto.Surface.Views ThreePool.code ThreePool.plan ThreePool.fields "
+                 "(DSL.ThreePool.methods.drop 24) := ThreePool.publicReads")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
         lines.append(f"set_option maxHeartbeats 16000000 in set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
@@ -603,6 +611,8 @@ def checks(args):
     run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/market.py", "--check")
     run(sys.executable, "backend/bucket.py", "--check")
+    run(sys.executable, "-B", "backend/three_pool.py", "--check")
+    run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")

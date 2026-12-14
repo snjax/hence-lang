@@ -1,0 +1,10 @@
+contract Settlement {
+  state reserve: Nat
+  constructor() { reserve = 10000 }
+
+  external settle(recycled: Nat, paid: Nat) {
+    reserve += recycled
+    reserve -= paid
+    reserve -= recycled
+  }
+}

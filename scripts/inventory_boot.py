@@ -24,6 +24,11 @@ def creation(plan: dict, slots: dict[str, int], runtime: bytes, *, reject: int |
         raise ValueError("expected the PC of an empty revert arm")
     body = bytearray()
     seen = set()
+    for name in plan.get("callers", ()):
+        if name in seen or name not in slots:
+            raise ValueError("duplicate or undeclared creator field")
+        seen.add(name)
+        body += b"\x33" + push(slots[name]) + b"\x55"
     for name, value in plan["initial"]:
         if name in seen or name not in slots:
             raise ValueError("duplicate or undeclared initializer")

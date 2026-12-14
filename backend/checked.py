@@ -274,6 +274,8 @@ class Graph:
 
         def rank(pair):
             (remaining, stack), (gas, _) = pair
+            if compact == "release":
+                return len(stack), sum(remaining), gas
             if compact:
                 # Prefer finishing an early subtree over starting many
                 # independent calculations. Every candidate at this depth

@@ -31,10 +31,10 @@ namespace FormalEVM.DSL.Source.Pipeline
 open Checked (expression)
 open Prepared (Bindings substitute size)
 
-private def fresh (keys : List String) (x : String) : Bool :=
+def fresh (keys : List String) (x : String) : Bool :=
   Prepared.name x && !["pick","require"].contains x && !keys.contains x
 
-private def args (names : List String) : Bindings :=
+def args (names : List String) : Bindings :=
   names.zip ((List.range names.length).map Checked.Expr.arg)
 
 private def iteration (env : Bindings) (input : List String) (tokens : List String) :
@@ -58,9 +58,9 @@ private def iteration (env : Bindings) (input : List String) (tokens : List Stri
 
 /-- Statements are pure. Guards restrict the next seed or final result.
     A failing precondition has the same empty revert as checked arithmetic. -/
-private abbrev Checks := List (Checked.Expr × Checked.Expr)
+abbrev Checks := List (Checked.Expr × Checked.Expr)
 
-private def guarded (checks : Checks) (e : Checked.Expr) : Except String Checked.Expr := do
+def guarded (checks : Checks) (e : Checked.Expr) : Except String Checked.Expr := do
   let g := checks.foldr (fun (x,y) z => Checked.Expr.distinct x y z) e
   unless size g ≤ 512 do throw "expanded expression exceeds 512 nodes"
   return g
@@ -68,6 +68,10 @@ private def guarded (checks : Checks) (e : Checked.Expr) : Except String Checked
 private def binding (env : Bindings) (ts : List String) :
     Except String (Checked.Expr × List String) := do
   let keys := env.map Prod.fst
+  if let "less"::"("::tokens := ts then
+    let (x,","::ys) ← expression keys tokens | throw "expected comparison arguments"
+    let (y,")"::rest) ← expression keys ys | throw "expected closing parenthesis"
+    return (.test .lt x y,rest)
   let "pick"::"("::tokens := ts | return ← expression keys ts
   let (i,","::as) ← expression keys tokens | throw "expected index and three alternatives"
   let (a,","::bs) ← expression keys as | throw "expected first alternative"
@@ -75,12 +79,14 @@ private def binding (env : Bindings) (ts : List String) :
   let (c,")"::rest) ← expression keys cs | throw "expected last alternative and )"
   return (.pick i a b c,rest)
 
-private def statements : Nat → List String → List String → Bindings → Checks → List String →
-    Except String (List Checked.Stage × Checked.Expr)
-  | _, _, _, env, checks, "return"::ts => do
-    let (e,["}","}"]) ← expression (env.map Prod.fst) ts | throw "expected end of method"
-    let result ← guarded checks (← substitute env e)
-    return ([],result)
+structure Body where
+  stages : List Checked.Stage
+  env : Bindings
+  checks : Checks
+  rest : List String
+
+def statements : Nat → List String → List String → Bindings → Checks → List String →
+    Except String Body
   | k+1, keys, input, env, checks, "require"::ts => do
     let names := env.map Prod.fst
     let (a,"!="::bs) ← expression names ts | throw "expected require a != b"
@@ -98,20 +104,23 @@ private def statements : Nat → List String → List String → Bindings → Ch
       -- Shadowing and reserved names are forbidden, even after its last use.
       let kept := env.filter fun b => rest.contains b.1
       let names := x :: kept.map Prod.fst
-      let (stages,result) ← statements k (x::keys) names (args names) [] rest
-      return (⟨solve,kept.map Prod.snd⟩::stages,result)
+      let next ← statements k (x::keys) names (args names) [] rest
+      return {next with stages := ⟨solve,kept.map Prod.snd⟩::next.stages}
     | _ =>
       let (e,rest) ← binding env ts
       unless rest.contains x do throw "unused checked local"
       let bound ← substitute env e
       unless size bound ≤ 512 do throw "expanded local exceeds 512 nodes"
       statements k (x::keys) input (env ++ [(x,bound)]) checks rest
-  | _,_,_,_,_,_ => .error "expected a let, require or return"
+  | _,_,_,env,checks,rest => .ok ⟨[],env,checks,rest⟩
 
 def parse (raw : List Nat) : Except String Checked.Pipeline := do
   let (contract,method,names,ts) ← Checked.head raw "{"
   unless names.all (fresh []) do throw "reserved parameter name"
-  let (stages,result) ← statements 64 names names (args names) [] ts
+  let ⟨stages,env,checks,"return"::rest⟩ ← statements 64 names names (args names) [] ts
+    | throw "expected a let, require or return"
+  let (e,["}","}"]) ← expression (env.map Prod.fst) rest | throw "expected end of method"
+  let result ← guarded checks (← substitute env e)
   unless !stages.isEmpty do throw "expected an iterate binding"
   return {contract,method,names,result,stages}
 

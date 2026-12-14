@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
-from auto_ast import initial
+from auto_ast import initial_plan
 from inventory_boot import creation
 import verify_auto as checker
 
@@ -18,7 +18,7 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None):
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
-    boot = dict(slots=list(image.slots), initial=initial(parsed["ast"]["contract"]))
+    boot = initial_plan(parsed["ast"]["contract"], image.slots)
     init = creation(boot, image.slots, image.runtime, reject=image.reject)
     (folder / "source.fem").write_bytes(raw)
     (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))

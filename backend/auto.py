@@ -49,7 +49,7 @@ def proven(check, guards):
 
 
 def project(spec, invariants, pinned):
-    fixed = set(dict(initial(spec))) | set(pinned)
+    fixed = set(dict(initial(spec))) | set(pinned) | set(spec["addresses"])
     groups = []
     choices = set()
     for m in spec["methods"]:
@@ -63,16 +63,61 @@ def project(spec, invariants, pinned):
     return auto_affine.project(invariants, fixed, groups, choices)
 
 
+def simultaneous(items):
+    """Plan the Nat equation for each target. A credit never funds a debit.
+
+    Compare each debit to the balance left after earlier debits. This works
+    even if their mathematical sum would itself overflow an EVM word. Equal
+    positive/negative terms cancel only in the final expression. Each guard
+    stays in the proof and every target still issues a store on static paths.
+    """
+    groups = {}
+    for op, name, term in items:
+        if op not in ("credit", "debit", "assign", "unknown"):
+            continue
+        bases, plus, minus = groups.setdefault(name, ([], [], []))
+        if op == "credit":
+            plus.append(term)
+        elif op == "debit":
+            minus.append(term)
+        else:
+            bases.append(term)
+    costs, writes = [], {}
+    for name, (bases, plus, minus) in groups.items():
+        if len(bases) > 1:
+            raise ValueError(f"multiple bases for {name}")
+        base = bases[0] if bases else ("scalar", name)
+        if base is None:
+            if plus or minus:
+                raise ValueError(f"cannot mix an inferred base and deltas for {name}")
+            writes[name] = None
+            continue
+        remaining = result = base
+        for debit in minus:
+            costs.append(("le", debit, remaining))
+            remaining = ("sub", remaining, debit)
+            if debit in plus:
+                plus.remove(debit)
+            else:
+                result = ("sub", result, debit)
+        for credit in plus:
+            result = ("add", result, credit)
+        writes[name] = result
+    return costs, writes
+
+
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
              failures=None, events=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
-    if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
-        raise ValueError("expected at most seven Nat arguments and an optional Nat return")
-    checks, costs, writes = [], [], {}
+    words = {"uint", "address", "bool"}
+    if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
+        raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
+    items = list(rules(m["body"]))
+    checks, writing = [], False
     reasons, edges, emissions = {}, [], []
-    for op, name, x in rules(m["body"]):
+    for op, name, x in items:
         if op == "require":
-            if writes or emissions:
+            if writing or emissions:
                 raise ValueError("put preconditions before writes and events")
             checks.append(x)
             reasons.setdefault(x, name)  # the first failure wins
@@ -83,15 +128,9 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             emissions.append((mask, tag, name.args))
         elif op == "check":
             continue  # a discarded let still needs proof that it is total
-        elif name in writes:
-            raise ValueError("combine repeated writes to a scalar")
-        elif op in ("assign", "unknown"):
-            writes[name] = x
         else:
-            start = ("scalar", name)
-            if op == "debit":
-                costs.append(("le", x, start))
-            writes[name] = ("sub" if op == "debit" else "add", start, x)
+            writing = True
+    costs, writes = simultaneous(items)
     if any(x is None and name not in derived for name, x in writes.items()):
         writes.update(auto_affine.solve(writes, invariants))
     for name in derived:
@@ -251,7 +290,8 @@ def prefix(tags, entries, mode):
 
 def allocate(spec, invariants, compact, pinned):
     """Keep physical slots by field name. This proposes a layout, not an upgrade proof."""
-    if not isinstance(pinned, dict) or not set(pinned) <= set(spec["scalars"]):
+    names = spec["scalars"] + spec["addresses"]
+    if not isinstance(pinned, dict) or not set(pinned) <= set(names):
         raise ValueError("an earlier physical field is missing")
     if (any(type(k) is not int or not 0 <= k < 256 for k in pinned.values())
             or len(set(pinned.values())) != len(pinned)):
@@ -259,7 +299,7 @@ def allocate(spec, invariants, compact, pinned):
     derived = project(spec, invariants, pinned) if compact else {}
     free = iter(i for i in range(256) if i not in pinned.values())
     slots = {}
-    for name in spec["scalars"]:
+    for name in names:
         if name in pinned:
             slots[name] = pinned[name]
         elif name not in derived:
@@ -292,7 +332,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     for m in spec["methods"]:
         items = list(rules(m["body"]))
         checks = tuple(x for op, _, x in items if op == "require")
-        costs = [("le", x, ("scalar", k)) for op, k, x in items if op == "debit"]
+        costs, _ = simultaneous(items)
         tests.append([t for t in dict.fromkeys(costs) if not proven(t, checks)
                       and not (skip(t, checks) if skip else smaller_share(t, (*invariants, *checks)))])
     # On overdraw, a static call must still fail exceptionally. Check for
@@ -312,9 +352,18 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     handlers = [[] for _ in methods]
 
     def body(k, denied, reject):
-        handlers[k].clear()
-        return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
-                        failures=handlers[k], events=events)
+        # A dirty input has priority over every user guard, even if the
+        # parameter is never read. No masking or normalization is permitted.
+        screen = bytearray()
+        for j, ty in enumerate(methods[k]["inputs"]):
+            if ty in ("address", "bool"):
+                width = 160 if ty == "address" else 1
+                screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
+        failures = []
+        code = schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
+                        failures=failures, events=events)
+        handlers[k] = [(len(screen) + pc, edge, reason) for pc, edge, reason in failures]
+        return bytes(screen) + code
 
     def linked(code, mode, entries, starts):
         # Legacy EVM code fetches STOP at end of code. Drop only the final
