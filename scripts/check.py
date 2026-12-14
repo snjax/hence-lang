@@ -23,6 +23,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
     "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
     "Flash.Anvil.scenario", "Flash.Anvil.Replay.final", "Flash.Anvil.history", "Flash.Anvil.future",
+    "Proof.Inventory.sized", "Proof.Inventory.Complement.compact", "Proof.Inventory.Split.classify",
     "Proof.Inventory.standard", "Proof.Inventory.certify", "Proof.Inventory.history",
     "Proof.Inventory.Complement.handler", "Proof.Inventory.Complement.installed",
     "DSL.Cell.Committed.fold", "DSL.Cell.Committed.sum", "DSL.Cell.Shape.effect",

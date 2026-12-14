@@ -1,3 +1,4 @@
+import FormalEVM.Proof.Inventory.Sized
 import FormalEVM.DSL.Inventory
 import FormalEVM.Proof.Inventory.Json
 import FormalEVM.Proof.Inventory.Certificate

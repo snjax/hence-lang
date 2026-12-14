@@ -69,9 +69,27 @@ def entry(m):
 def certificate(raw, plan, creation, runtime):
     methods = {m["name"]: entry(m) for m in plan["methods"]}
     rows = seq(methods[k] for k in plan["order"])
-    if plan["router"] != "standard":
+    fail = nat(plan["fail"])
+    rep = "direct scheme slot"
+    if plan["router"] == "standard":
+        module, theorem = "Certificate", "standard"
+        table = f"Table := ⟨{rows}, target, {fail}⟩"
+    elif plan["router"] == "sized":
+        module, theorem = "Sized", "sized"
+        order = plan["order"]
+        count = sum(m["op"] == "move" for m in plan["methods"])
+        if count >= len(order):
+            raise ValueError("No terminal read")
+        moves = seq(methods[k] for k in order[:count])
+        reads = seq(methods[k] for k in order[count:-1])
+        table = (f"Split := ⟨{moves}, {reads}, {methods[order[-1]]}, target, {fail}, "
+                 f"{16 + 10*count}, {nat(plan['offsets'][order[-1]] - 10)}⟩")
+        if "kept" in plan:
+            module, theorem = "Project", "Complement.compact"
+            rep = f"Complement.rep scheme {name(plan['kept'])}"
+    else:
         raise ValueError("Unsupported router")
-    return f"""import FormalEVM.Proof.Inventory.Certificate
+    return f"""import FormalEVM.Proof.Inventory.{module}
 set_option maxRecDepth 60000
 set_option maxHeartbeats 30000000
 
@@ -88,13 +106,13 @@ def slot (x : String) : Nat :=
   (({pairs(plan["layout"].items())} : List (String × Nat)).lookup x).getD 0
 def target (m : Entry) : Nat :=
   (({pairs(plan["offsets"].items())} : List (String × Nat)).lookup m.name).getD 0
-def table : Table := ⟨{rows}, target, {nat(plan["fail"])}⟩
+def table : {table}
 
 theorem decoded : Translation sourceBytes scheme :=
   ⟨by decide +kernel, by decide +kernel⟩
 
-theorem delivered : Certified sourceBytes scheme (direct scheme slot) creation runtime :=
-  standard (table := table) decoded (by decide +kernel) (by decide +kernel) (by decide +kernel)
+theorem delivered : Certified sourceBytes scheme ({rep}) creation runtime :=
+  {theorem} (table := table) decoded (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 #print axioms delivered
 end InventoryBundle
@@ -111,9 +129,13 @@ def check_plan(package, parsed):
     names = {m["name"] for m in parsed["methods"]}
     if sorted(plan["order"]) != sorted(names) or set(plan["offsets"]) != names:
         raise ValueError("Incomplete order or offset table")
-    if set(plan["layout"]) != set(parsed["slots"]):
+    if "kept" in plan:
+        if (plan["router"] != "sized" or len(parsed["slots"]) != 2 or
+                plan["kept"] not in parsed["slots"] or obj(plan["layout"]) != obj({plan["kept"]: 0})):
+            raise ValueError("Invalid complementary storage plan")
+    elif set(plan["layout"]) != set(parsed["slots"]):
         raise ValueError("Incomplete storage layout")
-    if set(plan) != set(parsed) | {"order", "offsets", "layout", "fail", "router"}:
+    if set(plan) - {"kept"} != set(parsed) | {"order", "offsets", "layout", "fail", "router"}:
         raise ValueError("Unexpected hints")
     return plan
 
