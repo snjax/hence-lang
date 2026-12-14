@@ -65,3 +65,5 @@ if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
     for name, (engine, source) in EXAMPLES.items():
         run(name, engine, source)
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "prove", EXAMPLES["AutoProduct"][1],
+                    "--nondecreasing", "x * y", "--package", WORK / "AutoProduct"], cwd=ROOT, check=True)

@@ -20,6 +20,7 @@ OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Property.Claim.histories", "IR.Auto.Verified.histories", "IR.Checked.Prepared.certify",
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
+    "IR.Checked.Pipeline.execute", "IR.Checked.Pipeline.certify",
     "IR.Checked.Loop.execute", "IR.Checked.Solver.certify", "Proof.Ledger.runtime",
     "Proof.Ledger.Package.installed",
     "DSL.Examples.Stable.Priced.separated", "DSL.Examples.Stable.Journal.noRoundTrip",
