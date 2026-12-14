@@ -141,8 +141,8 @@ Anvil checks. Neither `latest` nor `net` receives a result equation.
 
 ```sh
 python3 scripts/test_view_router.py
-# Optional deployment, gas, reply and all-width regressions
-python3 scripts/test_view_router.py --anvil --wide
+# Optional deployment, gas, reply, all-width and bytecode regressions
+python3 scripts/test_view_router.py --anvil --wide --controls
 ```
 
 ## Several views of the same certified library
