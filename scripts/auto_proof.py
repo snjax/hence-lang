@@ -107,8 +107,16 @@ def selected : KeyId → Method
         if image.mode == "fused":
             yield f"  consume := fun k => decide (k = .k{len(ms)-1})"
         if image.mode in ("compact", "fused"):
-            yield """  order := rows
+            if image.mask:
+                yield "  mask := true"
+            last = len(ms)-1
+            order = sorted(range(last), key=image.entries.__getitem__) + [last]
+            if order == list(range(len(ms))):
+                yield """  order := rows
   same := by intro k; rfl"""
+            else:
+                yield f"""  order := {seq(f'.k{j}' for j in order)}
+  same := by intro k; cases k <;> decide +kernel"""
         yield f"""  rows := rows
   entry := entry
   method := selected

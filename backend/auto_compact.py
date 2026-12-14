@@ -5,7 +5,7 @@ All offsets are indexed by source position, even after reordering.
 """
 
 
-def make(tags, arities, emit, *, denied=False, order=None, fused=False):
+def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -27,7 +27,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False):
     # Fused last arm consumes the selector instead of duplicating it.
     # XOR and the optional length predicate share the same conditional jump.
     fold_size = fused and arities[last] != 0
-    head_size = 9 + 10*n - int(fused) + 5*int(fold_size)
+    head_size = 9 - int(masked) + 10*n - int(fused) + 5*int(fold_size)
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
     if type(denied) is bool:
@@ -55,8 +55,12 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False):
         rt.append(0x5b)
         handler(k)
 
-    head = bytearray((0x34, 0x60, reject, 0x57))
-    head.extend(bytes.fromhex("5f3560e01c"))
+    if masked:
+        # CALLVALUE ISZERO MUL maps all payable requests to the absent tag 0.
+        head = bytearray.fromhex("5f3560e01c341502")
+    else:
+        head = bytearray((0x34, 0x60, reject, 0x57))
+        head.extend(bytes.fromhex("5f3560e01c"))
     for k in order:
         if not (fused and k == last):
             head.append(0x80)

@@ -295,8 +295,13 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
             return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k])
         try:
             mode = router or "fused"
+            # Prefer nonpayable writes before reads in the comparison chain.
+            # Preserve the final arm and index entries by source position.
+            last = len(tags) - 1
+            order = sorted(range(last), key=lambda k: methods[k]["mutability"] != "nonpayable")
             code, entries, starts = auto_compact.make(
-                tags, [len(m["inputs"]) for m in methods], body, denied=denial, fused=mode == "fused")
+                tags, [len(m["inputs"]) for m in methods], body, denied=denial,
+                order=order+[last], fused=mode == "fused", masked=mode == "fused")
             return Image(code, slots, mode, entries, starts, derived)
         except ValueError:
             if router is not None:
