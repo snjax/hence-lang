@@ -263,16 +263,30 @@ private def interaction (s : Env) (x : TSyntax `fCall) (ty : Ty) : MacroM Term :
     | _,_ => `(Policy.closed)
   rule s (← `(Clause.call (Interaction.mk $receiver $sig [$values,*] $dep $policy)))
 
+private abbrev Bindings := Array (Ident × Term)
+
+/-- Share expression syntax during elaboration. The generated let bindings
+    are ordinary reducible Lean terms, never storage or ABI parameters. -/
+private def shared (v : Value) (name : Ident) : MacroM (Value × (Ident × Term)) := do
+  let n ← withFreshMacroScope <| MonadQuotation.addMacroScope `dslExpression
+  let id := mkIdentFrom name n
+  return (⟨v.ty, id⟩,(id,v.code))
+
+private def wrap (lets : Bindings) (term : Term) : MacroM Term :=
+  lets.foldrM (fun (id,val) t => `(let $id:ident : Expr := $val; $t)) term
+
 /-- Bind parameters by value once, then expand only earlier declarations.
     A transition body cannot capture local names at its call site. -/
 private partial def block (env : Env) (xs : Array R) (ret : Option E) :
-    MacroM (Array Term × Option Value × Nat) := do
+    MacroM (Array Term × Option Value × Nat × Bindings) := do
   let mut s := env
+  let mut lets := #[]
   let mut rules : Array Term := #[]
   for x in xs do
     if let `(fRule| if $p:fExp { $nested:fRule* }) := x then
       let inner := {s with guards := s.guards.push (← predicate s p)}
-      let (rs,_,_) ← block inner nested none
+      let (rs,_,_,bindings) ← block inner nested none
+      lets := lets ++ bindings
       rules := rules ++ rs
       continue
     if let `(fRule| let $id:ident : $t:ident = $op:fCall) := x then
@@ -298,30 +312,36 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
         let above := (s.transitions.dropWhile (·.name != tr.name)).drop 1
         let locals := {s with bindings := s.constants, transitions := above}
         let (inner,_) ← arguments locals tr.args (some args)
-        let (rs,result,calls) ← block inner tr.rules tr.result
+        let (rs,result,calls,bindings) ← block inner tr.rules tr.result
+        lets := lets ++ bindings
         s := {s with calls}
         rules := rules ++ rs
         if let some name := id then
           let some v := result | Macro.throwErrorAt fn "this transition has no return value"
-          s ← bind s name v
-        if let some v := result then rules := rules.push (← rule s (← `(Clause.check $(v.code))))
+          let (ref,binding) ← shared v name
+          lets := lets.push binding
+          s ← bind s name ref
+          rules := rules.push (← rule s (← `(Clause.check $(ref.code))))
+        else if let some v := result then
+          rules := rules.push (← rule s (← `(Clause.check $(v.code))))
         continue
       if id.isNone then Macro.throwErrorAt fn "use an earlier internal transition here"
     if let `(fRule| let $id:ident = $v:fExp) := x then
-      let value ← expr s v
+      let (value,binding) ← shared (← expr s v) id
+      lets := lets.push binding
       rules := rules.push (← rule s (← `(Clause.check $(value.code))))
       s ← bind s id value
       continue
     rules := rules.push (← rule s (← simple s x))
-  return (rules, ← ret.mapM (expr s), s.calls)
+  return (rules, ← ret.mapM (expr s), s.calls, lets)
 
 private def endpoint (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
     (body : Array R) (ret : Option E) : MacroM Term := do
   let (inner, inputs) ← arguments s args
-  let (rules, result, _) ← block inner body ret
+  let (rules, result, _, lets) ← block inner body ret
   let v := result.getD ⟨.unit, ← `(Expr.lit 0)⟩
-  `(Method.mk (Signature.mk $(string id.getId) [$inputs,*] $(← tyTerm v.ty) $mode)
-    [$rules,*] $(v.code))
+  wrap lets (← `(Method.mk (Signature.mk $(string id.getId) [$inputs,*] $(← tyTerm v.ty) $mode)
+    [$rules,*] $(v.code)))
 
 private def method (s : Env) (m : Item) : MacroM Term := do
   match m with
@@ -397,7 +417,8 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       errors := errors.push (← `(ErrorDef.mk $(string n.getId) [$types,*]))
     | `(fItem| constructor() { $xs:fRule* }) =>
       if creation.isSome then Macro.throwErrorAt item "duplicate constructor"
-      creation := some (← block s xs none).1
+      let (rules,_,_,lets) ← block s xs none
+      creation := some (← wrap lets (← `([$rules,*])))
     | `(fItem| transition $n:ident($args,*) { $xs:fRule* $[return $v:fExp]? }) =>
       if s.transitions.any (·.name == n.getId) || s.relations.contains n.getId then
         Macro.throwErrorAt n "duplicate transition or relation"
@@ -405,7 +426,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       let _ ← block inner xs v
       s := {s with transitions := ⟨n.getId,args.getElems,xs,v⟩ :: s.transitions}
     | _ => methods := methods.push (← method s item)
-  let init := creation.getD #[]
+  let init := creation.getD (← `([]))
   let ev ← match api with
     | some a => `(Interface.events $a)
     | none => `([$events,*])
@@ -423,7 +444,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
     fields := [$fields,*]
     relations := [$relations,*]
     invariants := [$invariants,*]
-    creation := [$init,*]
+    creation := $init
     methods := [$methods,*]
     events := $ev
     errors := $er })
