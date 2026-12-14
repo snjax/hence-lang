@@ -1,4 +1,4 @@
-"""Replay Flash.Demo with a real CREATE and a separate fixed-address simulation."""
+"""Replay Flash.Anvil.scenario with a real CREATE and a separate fixed-address simulation."""
 import json
 import subprocess
 
@@ -10,18 +10,24 @@ FIXED = f"0x{20:040x}"
 
 
 def images():
-    """Read the exact images from the freshly built theorem's imports."""
-    module = "FormalEVM.Flash.GrantDemo"
+    """Read bytecode and actual CREATE transaction inputs from Lean."""
+    module = "FormalEVM.Flash.AnvilHistory"
     subprocess.run(["lake", "build", module], cwd=toolchain.ROOT, check=True)
     program = f"""import {module}
 open FormalEVM
 #eval IO.println (toString ([Flash.init, Flash.code, Token.init, Token.code,
   Flash.Grant.init, Flash.Client.code, EVM.write 20 Flash.Anvil.sender.val,
   EVM.write 20 (Flash.Anvil.third Flash.Anvil.sender).val].map (List.map UInt8.toNat)))
+#eval IO.println (toString (Flash.Anvil.script.map fun i =>
+  let f := i.frame
+  [f.sender.val, f.owner.val, f.codeAt.val, f.value, f.readOnly.toNat, f.gas]
+    ++ f.data.map UInt8.toNat))
 """
     raw = subprocess.check_output(["lake", "env", "lean", "--stdin"], input=program,
                                   text=True, cwd=toolchain.ROOT)
-    return tuple(map(bytes, json.loads(raw)))
+    binaries, frames = map(json.loads, raw.splitlines())
+    assert len(frames) == 6
+    return tuple(map(bytes, binaries)), frames
 
 
 def deploy(c, image, runtime, gas, limit):
@@ -100,7 +106,7 @@ def simulated(c, init, runtime):
     return FIXED
 
 
-def replay(rpc, raw, create):
+def replay(rpc, raw, frames, create):
     c = Chain(rpc)
     for sig in ["feesPaid()", "loan(address,uint256)", "onFlash(uint256,uint256)", "repay(uint256)"]:
         c.ids[sig.split("(")[0]] = rpc.keccak(sig.encode())[:10]
@@ -113,14 +119,30 @@ def replay(rpc, raw, create):
     if create is actual:
         assert addr == "0x" + raw[7].hex()
     c.views([(A, "allowance", [addr, POOL], 31)])
-    for target, n in [(POOL, 100), (addr, 5)]:
-        receipt, _ = c.call(A, "transfer", target, n, reply=words(1))
+
+    def send(index, target, data):
+        sender, owner, code, value, static, gas, *payload = frames[index]
+        assert [sender, owner, code, value, static] == [int(c.owner, 16), int(target, 16),
+                                                        int(target, 16), 0, 0]
+        packet = bytes.fromhex(data[2:])
+        if create is simulated and index > 0:
+            # After the first transfer, only the ABI recipient changes.
+            assert bytes(payload[4:36]) == raw[7].rjust(32, b"\x00")
+            payload[4:36] = bytes.fromhex(words(FIXED)[2:])
+        assert bytes(payload) == packet
+        tx = dict(c.tx(target, data), gas=hex(gas + intrinsic(packet)))
+        return rpc.send(tx)
+
+    for i, (target, n) in enumerate([(POOL, 100), (addr, 5)]):
+        receipt = send(i, A, c.data("transfer", target, n))
+        assert receipt["status"] == "0x1"
+        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+        assert trace["output"] == words(1) and not trace.get("error")
         assert chain.logs(receipt) == [c.event(A, "Transfer", [c.owner, target], n)]
-    for n, ok, allowance, fees in [(31, False, 31, 0), (10, True, 20, 1),
-                                   (19, True, 0, 2), (1, False, 0, 2)]:
-        data = c.data("loan", addr, n)
-        limit = 165000 + intrinsic(bytes.fromhex(data[2:]))
-        receipt = rpc.send(dict(c.tx(POOL, data), gas=hex(limit)))
+    c.views([(A, "balanceOf", [POOL], 100), (A, "balanceOf", [addr], 5)])
+    attempts = [(31, False, 31, 0), (10, True, 20, 1), (19, True, 0, 2), (1, False, 0, 2)]
+    for i, (n, ok, allowance, fees) in enumerate(attempts, start=2):
+        receipt = send(i, POOL, c.data("loan", addr, n))
         assert receipt["status"] == hex(int(ok))
         trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
         assert trace.get("output", "0x") == (words(1) if ok else "0x")
@@ -153,8 +175,8 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run Python with assertions enabled.")
     toolchain.activate()
-    raw = images()
+    raw, frames = images()
     for create in (actual, simulated):
         with chain.anvil() as rpc:
             check_gas_schedule(rpc)
-            replay(rpc, raw, create)
+            replay(rpc, raw, frames, create)
