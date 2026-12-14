@@ -48,9 +48,7 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
     method("reservesA")
     emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
 
-    for name, flag, token in [("swapA", 0, asset_a), ("swapB", 0, asset_b), ("buyB", 1, asset_a), ("buyA", 1, asset_b)]:
-        method(name)
-        emit(f"{flag} {token} @quote JUMP")
+    v1.emit_prices(emit, method, asset_a, asset_b)
 
     method("seed")
     emit("1 SLOAD @reject JUMPI 4 LOAD ISZERO 36 LOAD ISZERO OR @reject JUMPI @initial JUMP")
@@ -74,9 +72,9 @@ def runtime(pool=POOL, asset_a=A, asset_b=B):
     emit("initial: DEST CALLER ISZERO CALLER ADDRESS EQ OR @reject JUMPI")
     emit("1 0 seed.lock: TSTORE")
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
-    call("seedA", 100, asset_a)
+    call("seedA", 100, v1.seed_target(asset_a, asset_b, "A"))
     emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
-    call("seedB", 100, asset_b)
+    call("seedB", 100, v1.seed_target(asset_a, asset_b, "B"))
     emit("4 LOAD DUP1 0 STORE DUP1 36 LOAD DUP1 32 STORE 128 SHL OR")
     emit("0 SSTORE DUP1 1 SSTORE CALLER 2 ADD SSTORE")
     emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")

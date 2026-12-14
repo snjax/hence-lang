@@ -52,18 +52,138 @@ class Link:
             raise ValueError("expected three distinct addresses outside Cancun precompiles")
         return cls(*addresses, m[1])
 
+    @property
+    def shared(self):
+        return min(self.a, self.b) >= 2**152
+
+    @property
+    def mask(self):
+        # Ask Lean to prove the selected orientation at both uses. The chosen
+        # word and operation must match the supplied runtime bytes.
+        bits = self.a & ~self.b & 255
+        return bits & -bits if self.a > 255 else 0
+
+    def pc(self, original):
+        return original + sum(n for start, n in self.relocations() if start <= original)
+
+    def extra_destinations(self):
+        if not self.shared:
+            return {}
+        if self.v1:
+            return {"constA": 234, "constB": 278, "retA": self.pc(332)-1}
+        return {"constA": 220, "constB": 264, "retA": self.pc(812)-1, "retB": self.pc(852)-1}
+
     def relocations(self):
         # Each trade header is aligned to an even PC for the compact router.
         # Swap headers end on an even byte. Buy headers have one pad byte.
         a, b, xor = ((n.bit_length() - 1) // 8 for n in (self.a, self.b, self.a ^ self.b))
-        if self.v1:
-            return ((186, a + a % 2), (208, b + b % 2), (231, a - a % 2), (255, b - b % 2),
-                    (332, a), (372, b), (475, a), (670, xor), (740, a))
-        return ((176, a + a % 2), (198, b + b % 2), (222, a - a % 2), (246, b - b % 2),
-                (475, a), (670, xor), (740, a), (812, a), (852, b), (1077, a), (1112, b))
+        test = 0 if self.mask else a
+        widths = (a + a % 2, b + b % 2, a - a % 2, b - b % 2)
+        seed = (a, b)
+        if self.shared:
+            # Each swap loads a return PC and jumps to the continuation of
+            # the corresponding buy. constA fits one byte, constB two bytes.
+            widths = (0, 2, 20, 20)
+            seed = (5, b if self.v1 else 6)
+        headers = (186, 208, 231, 255) if self.v1 else (176, 198, 222, 246)
+        prices = ((475, test), (670, xor), (740, test))
+        return tuple(zip(headers, widths)) + (
+            ((332, seed[0]), (372, seed[1])) + prices if self.v1 else
+            prices + ((812, seed[0]), (852, seed[1]), (1077, a), (1112, b)))
 
-    def pc(self, original):
-        return original + sum(n for start, n in self.relocations() if start <= original)
+
+def mask_branch(text, link, part):
+    """JUMPI consumes a word. No flag normalization or extra gas is needed."""
+    title = "unpack" if part == "QuotePaths" else "changeReserves"
+    i = text.index("theorem " + title + " ")
+    j = text.index("\ntheorem ", i)
+    block = text[i:j]
+    word = f"({link.mask} &&& asset)"
+    block = block.replace(f",[{link.a},asset,", f",[{link.mask},asset,")
+    block = block.replace(f"flag ({link.a} = asset)", word)
+    block = re.sub(rf"if {link.a} = asset then (\d+) else (\d+)",
+                   lambda m: f"if {word} = 0 then {m[2]} else {m[1]}", block)
+    block = block.replace("Storage.branchFlag", "Storage.branchWord")
+    return text[:i] + block + text[j:]
+
+
+def seed_steps(link, side):
+    """Check the two concrete jumps and their stack/memory effect for any input."""
+    a = side == "A"
+    word = link.a if a else link.b
+    labels = link.extra_destinations()
+    const = labels["const" + side]
+    ret = labels["ret" + side]
+    end = ret + 1
+    second = ret - (3 if a else 4)
+    after = const + 22
+    stack = "0,28,100,0,32"
+    lines = []
+
+    def step(cost, pc, prefix, check="rfl"):
+        suffix = "" if link.v1 else " (t := s)"
+        name = ".first" if link.v1 else "Storage.first"
+        lines.append(f"  refine {name} (g := {cost}) (b := ⟨{pc},[{prefix},{stack}],m⟩){suffix}\n"
+                     f"    {check} (by simp) ?_")
+
+    def jump(pc, dst, prefix):
+        if link.v1:
+            check = (f"(by simp only [EVM.step, show (code[{pc}]?.getD 0).toNat = 0x56 by rfl,"
+                     f" ite_eq_left (show {dst} ∈ jumpdests code by rw [destinations]; decide)])")
+        else:
+            check = "(Storage.jump rfl (by rw [destinations]; decide))"
+        step(8, dst, prefix, check)
+
+    step(3, second, ret)
+    step(3, ret-1, f"{const},{ret}")
+    jump(ret-1, const, ret)
+    step(1, const+1, ret)
+    step(3, after, f"{word},{ret}",
+         f"(by rw [← show read 20 (code.drop {const+2}) = {word} by decide +kernel]; rfl)")
+    step(3, after+1, f"{ret},{word}")
+    jump(after+1, ret, word)
+    step(1, end, word)
+    if link.v1:
+        signature = "(i : Input) (m : Bytes) :\n    EVM.Path code i"
+        start_state, end_state, finish = "", "", "  exact .refl _"
+    else:
+        signature = "(i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes) :\n    Storage.Plain code i e"
+        start_state, end_state, finish = " s", " s", "  exact Storage.Path.refl _ _"
+    return (f"private theorem load{side} {signature} ⟨{second-3},[{stack}],m⟩{start_state} 30\n"
+            f"      ⟨{end},[{word},{stack}],m⟩{end_state} := by\n" +
+            "\n".join(lines + [finish]) + "\n\n")
+
+
+def shared_paths(text, link, part):
+    if part == "QuoteEntry":
+        return (text.replace("16 + buy.toNat", "if buy then 21 else 31")
+                .replace("independentPath code 4 ", "independentPath code (if buy then 6 else 8) "))
+    if part in ("Order", "Setup"):
+        text = text.replace(".seed => 40", ".seed => 67")
+        if link.v1:
+            return text
+        return text.replace(".seed => 22+2+40", ".seed => 22+2+67").replace(".seed => 36", ".seed => 63")
+    if part == "Live":
+        # A shared load takes 30 gas in place of 3. Budget the exact
+        # extra work once in V1 and twice in Liquidity.
+        extra = 27 if link.v1 else 54
+        text = text.replace("def reserve : Nat := 75000", f"def reserve : Nat := {75000+extra}")
+        if link.v1:
+            return text.replace("o.priceA ≤ 40", "o.priceA ≤ 67")
+        return text.replace("o.priceA ≤ 68", "o.priceA ≤ 91").replace("o.priceB ≤ 39", "o.priceB ≤ 63")
+    if part != "Prepare":
+        return text
+    for side, name, gas in (("A", "bodySeed", 40), ("B", "otherSeed", 36)):
+        if side == "B" and link.v1:
+            continue
+        i = text.index("theorem " + name + " ")
+        j = text.index("\n\n", i)
+        block = text[i:j]
+        block = block[:block.rindex("  refine ")]
+        block = block.replace(f" {gas}\n", f" {gas+27}\n", 1)
+        args = "i _" if link.v1 else "i e s _"
+        text = text[:i] + seed_steps(link, side) + block + f"  exact load{side} {args}" + text[j:]
+    return text
 
 
 def gas(init, runtime):
@@ -176,10 +296,16 @@ def specialize(module, src, link, init, runtime):
         return m[0]
 
     text = re.sub(r"--[^\n]*|/-[\s\S]*?-/|(?P<number>\b\d+\b)", substitute, src)
+    if link.shared:
+        text = shared_paths(text, link, part)
+    if link.mask and part in ("CommitPaths", "QuotePaths"):
+        text = mask_branch(text, link, part)
     if part in ("Prepare", "CommitPaths", "QuotePaths"):
         # Kernel computation of a concrete immediate is much cheaper than
         # asking the elaborator to unify a long read with a decimal literal.
         for end, extra in link.relocations()[4:]:
+            if link.shared and (end == 332 if link.v1 else end in (812, 852)):
+                continue
             pc = link.pc(end)
             pattern = rf"(refine (?:Storage)?\.first .*?⟨{pc},\[(\d+),[^\n]*\n    )rfl "
             def fast(m):
@@ -198,7 +324,8 @@ def code_source(link, init, runtime):
         raise ValueError("unexpected pool image lengths or init suffix")
     src = (ROOT / "FormalEVM" / link.profile / "Code.lean").read_text()
     dest = re.search(r"jumpdests code = (\[[0-9, ]+\])", src)[1]
-    src = src.replace(dest, str([link.pc(n) for n in json.loads(dest)]))
+    labels = [link.pc(n) for n in json.loads(dest)] + list(link.extra_destinations().values())
+    src = src.replace(dest, str(sorted(labels, reverse=True)))
     return (f"import FormalEVM.EVM.Machine\n\nnamespace FormalEVM.{link.profile}\n\n"
             f"def code : EVM.Bytes := {literal(runtime)}\n"
             f"def init : EVM.Bytes := {literal(init[:18])} ++ code\n\n"
