@@ -90,7 +90,7 @@ def binary(op, x, y):
             24: f"({x} ^^^ {y})", 28: f"({y} >>> {x})"}[op]
 
 
-def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=False):
+def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=False, compact_sub=False):
     ops = list(decode(body))
     code, lines, stack = bytearray(), [], ["a", "b"]
     paid, peak = 0, 2
@@ -141,6 +141,9 @@ def render(name, body, plain, hint, *, tight=False, deferred=None, optimize=Fals
         elif direct and tight and not plain and remaining == bytes.fromhex("8101809111"):
             ops = list(decode(bytes.fromhex("8101908110")))
             hint = hint.replace(".checkedAdd ", ".checkedAddRight ")
+        elif compact_sub and not direct and remaining == bytes.fromhex("80919003809110"):
+            ops = list(decode(bytes.fromhex("8181039111")))
+            hint = hint.replace(".checkedSub ", ".checkedSubInputs ")
         elif direct:
             emit(b"\x90")
     for v in ops:

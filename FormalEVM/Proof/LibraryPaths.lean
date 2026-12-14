@@ -44,8 +44,8 @@ def due (rs : List Row) (unknown : Nat) (i : Input) : Bill :=
   | some r => charge r i
   | none => ⟨unknown,true,[]⟩
 
-theorem invoice_allowed {rs : List Row} {unknown invalid : Nat} (ok : allowed i) :
-    invoice rs invalid unknown i = due rs unknown i := by
+theorem invoice_allowed {rs : List Row} {unknown invalid : Input → Nat} (ok : allowed i) :
+    invoice rs invalid unknown i = due rs (unknown i) i := by
   rw [invoice,ite_eq_left ok]
   rfl
 

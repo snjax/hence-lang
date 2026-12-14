@@ -101,6 +101,7 @@ import FormalEVM.Token.Fixed
 import FormalEVM.Proof.Library
 import FormalEVM.Proof.LibraryABI
 import FormalEVM.Proof.LibraryPaths
+import FormalEVM.Proof.LibraryHash
 import FormalEVM.DSL.Json
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
