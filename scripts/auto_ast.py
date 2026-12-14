@@ -168,7 +168,10 @@ def initial_plan(contract, slots, packing=()):
     # dynamic writes so the literal suffix can use the inventory checker.
     pairs = initial(contract)
     if packing:
-        from auto_pack import physical
+        if __package__:
+            from .auto_pack import physical
+        else:
+            from auto_pack import physical
         pairs = physical(pairs, packing)
     return dict(slots=list(slots), callers=[k for k, n in pairs if n is None],
                 initial=[(k, n) for k, n in pairs if n is not None])
