@@ -63,6 +63,21 @@ theorem put_inside {ws : List Nat} {k : Nat} (inside : k ≤ ws.length) (v : Nat
     rfl
   · rw [put,extend_eq (by omega),putWord,ite_eq_right last]
 
+@[simp] theorem put_nil_zero (v : Nat) : put [] 0 v = [v] := rfl
+
+@[simp] theorem put_cons_zero (w v : Nat) (ws : List Nat) :
+    put (w::ws) 0 v = v::ws := by
+  rw [put,extend_eq (by simp)]
+  rfl
+
+@[simp] theorem put_cons_next (w v k : Nat) (ws : List Nat) :
+    put (w::ws) (k+1) v = w :: put ws k v := by simp [put,extend]
+
+@[simp] theorem get_cons_zero (w : Nat) (ws : List Nat) : get (w::ws) 0 = w := rfl
+
+@[simp] theorem get_cons_next (w k : Nat) (ws : List Nat) :
+    get (w::ws) (k+1) = get ws k := by simp [get]
+
 private theorem zeros (k : Nat) : payload (List.replicate k 0) = List.replicate (32*k) 0 := by
   induction k with
   | zero => rfl

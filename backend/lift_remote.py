@@ -58,9 +58,17 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False):
             return f"(.invoke {bad} {ret} {walk(ret, stack[:-6] + (None,), seen)})"
         if op == 0x30:
             return f"(.self {walk(nxt, stack + (None,), seen)})"
+        if op == 0x51 and not mixed:
+            if not stack or stack[-1] is not None and stack[-1] % 32:
+                raise ValueError(f"expected aligned MLOAD at pc {pc}")
+            return f"(.mload {walk(nxt, stack[:-1] + (None,), seen)})"
         if op == 0x52:
-            if len(stack) < 2 or stack[-1] is None or stack[-1] % 32:
+            if len(stack) < 2 or stack[-1] is not None and stack[-1] % 32:
                 raise ValueError(f"expected aligned MSTORE at pc {pc}")
+            if stack[-1] is None:
+                if mixed:
+                    raise ValueError(f"dynamic MSTORE in mixed trace at pc {pc}")
+                return f"(.mstore {walk(nxt, stack[:-2], seen)})"
             return f"(.word {stack[-1] // 32} {walk(nxt, stack[:-2], seen)})"
         if 0x80 <= op <= 0x9f:
             out = list(stack)
