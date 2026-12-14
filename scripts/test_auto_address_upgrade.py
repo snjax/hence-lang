@@ -14,7 +14,8 @@ def compile_source(folder, raw, pinned=None):
     check = auto_upgrade.checker
     init, rt, proof, _ = check.evidence(folder, raw, parsed, create=True)
     slots = check.checked_image(folder, parsed).slots
-    return auto_upgrade.Artifact(raw, parsed["abi"], init, rt, proof.decode(), slots)
+    return auto_upgrade.Artifact(raw, parsed["abi"], init, rt, proof.decode(), slots,
+                                 auto.auto_parameter.batch(parsed))
 
 
 def exercise(base):
