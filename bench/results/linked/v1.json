@@ -1,0 +1,501 @@
+{
+  "profile": "V1",
+  "fork": "cancun",
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "addresses": {
+    "assetA": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "assetB": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+    "pool": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+  },
+  "linked_sha256": {
+    "v1.creation": "9b0cba9d0c4dd5a07b5e5680b6527bb0126f5ea4ef12f38286e73391aa58399c",
+    "v1.runtime": "eb2a2b02b7a4ebea51670655a25d48d6c67da89bdd82bedd4c83010be575443b",
+    "token.creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "token.runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "source_sha256": {
+    "V1.sol": "97f3ac844b60ae9347d1e94d9a8392c737e38446d1b6a8ff6e53a2bda10697e6",
+    "V1.lithe": "852c6eda87874b99c22d258d74dd76f6d56028bc0f84366c0cf81dcbf9a53565"
+  },
+  "results": [
+    {
+      "settings": [
+        "candidate"
+      ],
+      "creation_sha256": "9b0cba9d0c4dd5a07b5e5680b6527bb0126f5ea4ef12f38286e73391aa58399c",
+      "runtime_sha256": "eb2a2b02b7a4ebea51670655a25d48d6c67da89bdd82bedd4c83010be575443b",
+      "init_bytes": 956,
+      "runtime_bytes": 938,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 256096
+      },
+      "calls": {
+        "seed": 164254,
+        "swapA": 64169,
+        "swapB": 64151,
+        "buyB": 64120,
+        "buyA": 64126,
+        "reservesA": 23378,
+        "reservesB": 23383,
+        "totalShares": 23379,
+        "balanceOf": 25905,
+        "balanceOf.other": 23803
+      },
+      "reverts": {
+        "empty": 23741,
+        "zero": 23754,
+        "secondPull": 66266,
+        "repeatSeed": 23650,
+        "dust": 23882,
+        "noMinimum": 23827,
+        "reserve": 24243,
+        "swapA": 24023,
+        "swapB": 24002,
+        "buyB": 23991,
+        "buyA": 23994
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/1"
+      ],
+      "creation_sha256": "6e469604c8c4f84ad48043e3fd2a6196bcefc07222462252a26a2dd613cdb8e4",
+      "runtime_sha256": "cab773c204bfe8c34b13c72b5f03ae2dd05b84a62cf7e0ddc2931465834649d3",
+      "init_bytes": 2082,
+      "runtime_bytes": 2056,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 497692
+      },
+      "calls": {
+        "seed": 164589,
+        "swapA": 64625,
+        "swapB": 64486,
+        "buyB": 64657,
+        "buyA": 64715,
+        "reservesA": 23583,
+        "reservesB": 23546,
+        "totalShares": 23498,
+        "balanceOf": 26098,
+        "balanceOf.other": 23987
+      },
+      "reverts": {
+        "empty": 23903,
+        "zero": 23898,
+        "secondPull": 66569,
+        "repeatSeed": 23792,
+        "dust": 24021,
+        "noMinimum": 23994,
+        "reserve": 24503,
+        "swapA": 24241,
+        "swapB": 24141,
+        "buyB": 24303,
+        "buyA": 24326
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/1"
+      ],
+      "creation_sha256": "efd9268c0c4effd80a00ef76c7632311f104493b43c36f9db539aeed3a0ba890",
+      "runtime_sha256": "5a3d6dd6e01e6c69dab07849243ad3075c0ac085f44fd8222945b5d1d3499d68",
+      "init_bytes": 1597,
+      "runtime_bytes": 1569,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 392325
+      },
+      "calls": {
+        "seed": 164745,
+        "swapA": 65001,
+        "swapB": 64934,
+        "buyB": 65037,
+        "buyA": 65082,
+        "reservesA": 23609,
+        "reservesB": 23575,
+        "totalShares": 23522,
+        "balanceOf": 26190,
+        "balanceOf.other": 24099
+      },
+      "reverts": {
+        "empty": 24044,
+        "zero": 23924,
+        "secondPull": 66638,
+        "repeatSeed": 23844,
+        "dust": 24147,
+        "noMinimum": 24158,
+        "reserve": 24649,
+        "swapA": 24383,
+        "swapB": 24267,
+        "buyB": 24420,
+        "buyA": 24416
+      }
+    },
+    {
+      "settings": [
+        "solar/gas/1"
+      ],
+      "creation_sha256": "c5fb32e852638a994718407f5491c7f8b97b8f6402fb74309d86fb86b9c04220",
+      "runtime_sha256": "b5a3c6c70b354b18cc1fbb3175beadf069fd1c6cdc38e77c143994e98a9222ea",
+      "init_bytes": 915,
+      "runtime_bytes": 897,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 247280
+      },
+      "calls": {
+        "seed": 164468,
+        "swapA": 64572,
+        "swapB": 64470,
+        "buyB": 64617,
+        "buyA": 64627,
+        "reservesA": 23489,
+        "reservesB": 23471,
+        "totalShares": 23413,
+        "balanceOf": 25978,
+        "balanceOf.other": 23851
+      },
+      "reverts": {
+        "empty": 23911,
+        "zero": 23766,
+        "secondPull": 66471,
+        "repeatSeed": 23656,
+        "dust": 23987,
+        "noMinimum": 24014,
+        "reserve": 24514,
+        "swapA": 24206,
+        "swapB": 24107,
+        "buyB": 24261,
+        "buyA": 24274
+      }
+    },
+    {
+      "settings": [
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ],
+      "creation_sha256": "a2cd02749e09b613f7045ef9eedb5baedbb265d74a96e8de17858d8fdd7afc6b",
+      "runtime_sha256": "24fc66182ffebe824ac5641395898788f9f7a2ddeb8e4bbf653ed5186dd2a192",
+      "init_bytes": 903,
+      "runtime_bytes": 885,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 244682
+      },
+      "calls": {
+        "seed": 164468,
+        "swapA": 64575,
+        "swapB": 64504,
+        "buyB": 64620,
+        "buyA": 64661,
+        "reservesA": 23489,
+        "reservesB": 23471,
+        "totalShares": 23414,
+        "balanceOf": 25990,
+        "balanceOf.other": 23863
+      },
+      "reverts": {
+        "empty": 23911,
+        "zero": 23766,
+        "secondPull": 66471,
+        "repeatSeed": 23656,
+        "dust": 23987,
+        "noMinimum": 24014,
+        "reserve": 24514,
+        "swapA": 24206,
+        "swapB": 24107,
+        "buyB": 24261,
+        "buyA": 24274
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/200"
+      ],
+      "creation_sha256": "a92c6fc543e3db20054c0cc708e841aea61d9d1c689ef1f688c8dd56d5ab3e4f",
+      "runtime_sha256": "b049b13355a61ba9cc097cf344f35b28ecb8c1389cd183f2fe01bfa76623c65e",
+      "init_bytes": 2119,
+      "runtime_bytes": 2093,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 505992
+      },
+      "calls": {
+        "seed": 164522,
+        "swapA": 64538,
+        "swapB": 64399,
+        "buyB": 64570,
+        "buyA": 64628,
+        "reservesA": 23580,
+        "reservesB": 23546,
+        "totalShares": 23492,
+        "balanceOf": 26092,
+        "balanceOf.other": 23984
+      },
+      "reverts": {
+        "empty": 23903,
+        "zero": 23898,
+        "secondPull": 66511,
+        "repeatSeed": 23792,
+        "dust": 24021,
+        "noMinimum": 23994,
+        "reserve": 24503,
+        "swapA": 24241,
+        "swapB": 24141,
+        "buyB": 24303,
+        "buyA": 24326
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/200"
+      ],
+      "creation_sha256": "cfcbc1a527eb81dbae501ae3d0ac1a8616fb5daa6e157d6e43ee54420d71d50b",
+      "runtime_sha256": "994dff7f2e4b921abeece6a0feb83cb3aac02021fe802c9ed45bb3caf60d2cf6",
+      "init_bytes": 1621,
+      "runtime_bytes": 1593,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 397691
+      },
+      "calls": {
+        "seed": 164739,
+        "swapA": 64848,
+        "swapB": 64870,
+        "buyB": 64884,
+        "buyA": 64929,
+        "reservesA": 23543,
+        "reservesB": 23509,
+        "totalShares": 23545,
+        "balanceOf": 26213,
+        "balanceOf.other": 24122
+      },
+      "reverts": {
+        "empty": 23949,
+        "zero": 23947,
+        "secondPull": 66632,
+        "repeatSeed": 23867,
+        "dust": 24170,
+        "noMinimum": 24063,
+        "reserve": 24554,
+        "swapA": 24288,
+        "swapB": 24290,
+        "buyB": 24325,
+        "buyA": 24350
+      }
+    },
+    {
+      "settings": [
+        "solar/gas/200"
+      ],
+      "creation_sha256": "9246048151c754d472d3e21f2e12f3e4cdbf49a6eca345dd6de083e1308536ea",
+      "runtime_sha256": "e91e3edbfb47feb23e348de15cfbe7b962b721f0616920e5a6299d4525785fbf",
+      "init_bytes": 1023,
+      "runtime_bytes": 1005,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 270633
+      },
+      "calls": {
+        "seed": 164448,
+        "swapA": 64430,
+        "swapB": 64416,
+        "buyB": 64464,
+        "buyA": 64473,
+        "reservesA": 23421,
+        "reservesB": 23393,
+        "totalShares": 23423,
+        "balanceOf": 25989,
+        "balanceOf.other": 23874
+      },
+      "reverts": {
+        "empty": 23792,
+        "zero": 23789,
+        "secondPull": 66451,
+        "repeatSeed": 23679,
+        "dust": 23979,
+        "noMinimum": 23895,
+        "reserve": 24395,
+        "swapA": 24098,
+        "swapB": 24099,
+        "buyB": 24142,
+        "buyA": 24166
+      }
+    },
+    {
+      "settings": [
+        "solc/viaIR/10000",
+        "solc/viaIR/1000000"
+      ],
+      "creation_sha256": "edce70b804f5cf80bde3556b0dbdbc4158cca2a6d316536c825b0321e4068b6a",
+      "runtime_sha256": "37af08ea98ba6eb1b13e8f69f73da21c08401763a59692fecb4f4bb0a4da76ac",
+      "init_bytes": 2485,
+      "runtime_bytes": 2459,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 584083
+      },
+      "calls": {
+        "seed": 164513,
+        "swapA": 64494,
+        "swapB": 64355,
+        "buyB": 64526,
+        "buyA": 64584,
+        "reservesA": 23565,
+        "reservesB": 23543,
+        "totalShares": 23477,
+        "balanceOf": 26038,
+        "balanceOf.other": 23942
+      },
+      "reverts": {
+        "empty": 23888,
+        "zero": 23895,
+        "secondPull": 66508,
+        "repeatSeed": 23789,
+        "dust": 24006,
+        "noMinimum": 23979,
+        "reserve": 24488,
+        "swapA": 24226,
+        "swapB": 24126,
+        "buyB": 24288,
+        "buyA": 24311
+      }
+    },
+    {
+      "settings": [
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ],
+      "creation_sha256": "3d31644828c162be1a09e2355995337945c18159f2395f63c34bbbb8158214b2",
+      "runtime_sha256": "77754aed4efa7da925de2b10b2ff806f314beda945780568623b2e5244a53252",
+      "init_bytes": 1827,
+      "runtime_bytes": 1799,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 441441
+      },
+      "calls": {
+        "seed": 164724,
+        "swapA": 64808,
+        "swapB": 64807,
+        "buyB": 64799,
+        "buyA": 64844,
+        "reservesA": 23509,
+        "reservesB": 23532,
+        "totalShares": 23533,
+        "balanceOf": 26177,
+        "balanceOf.other": 24086
+      },
+      "reverts": {
+        "empty": 23945,
+        "zero": 23947,
+        "secondPull": 66632,
+        "repeatSeed": 23867,
+        "dust": 24143,
+        "noMinimum": 24059,
+        "reserve": 24505,
+        "swapA": 24284,
+        "swapB": 24263,
+        "buyB": 24276,
+        "buyA": 24301
+      }
+    },
+    {
+      "settings": [
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ],
+      "creation_sha256": "b7f2cb9a4ac745ec356cb14ed538903f4ab06c52d4b5191af343aa4427052b6a",
+      "runtime_sha256": "523d5d5c2307537e81568f716b22aa7a94501cb8fb4cdf9d1dd3e9513ef1fad0",
+      "init_bytes": 1106,
+      "runtime_bytes": 1088,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 288579
+      },
+      "calls": {
+        "seed": 164458,
+        "swapA": 64440,
+        "swapB": 64403,
+        "buyB": 64430,
+        "buyA": 64384,
+        "reservesA": 23388,
+        "reservesB": 23426,
+        "totalShares": 23389,
+        "balanceOf": 25955,
+        "balanceOf.other": 23840
+      },
+      "reverts": {
+        "empty": 23802,
+        "zero": 23799,
+        "secondPull": 66461,
+        "repeatSeed": 23689,
+        "dust": 23966,
+        "noMinimum": 23905,
+        "reserve": 24361,
+        "swapA": 24108,
+        "swapB": 24086,
+        "buyB": 24108,
+        "buyA": 24077
+      }
+    },
+    {
+      "settings": [
+        "lithe/prague"
+      ],
+      "creation_sha256": "e199fc4dfcdeb430a38928c5d564a9e68fe437e155ff81b292f4634ac908ccf1",
+      "runtime_sha256": "83956d4fb189cc97a1f6dba3f563308b86c6aed37936a827b6d30f72c2d84f63",
+      "init_bytes": 1370,
+      "runtime_bytes": 1346,
+      "deploy": {
+        "assetA": 231713,
+        "assetB": 231713,
+        "pool": 344423
+      },
+      "calls": {
+        "seed": 164368,
+        "swapA": 65013,
+        "swapB": 65043,
+        "buyB": 64998,
+        "buyA": 65052,
+        "reservesA": 23492,
+        "reservesB": 23518,
+        "totalShares": 23548,
+        "balanceOf": 26087,
+        "balanceOf.other": 23986
+      },
+      "reverts": {
+        "empty": 23873,
+        "zero": 23764,
+        "secondPull": 66310,
+        "repeatSeed": 23704,
+        "dust": 24096,
+        "noMinimum": 23991,
+        "reserve": 24424,
+        "swapA": 24195,
+        "swapB": 24216,
+        "buyB": 24188,
+        "buyA": 24233
+      }
+    }
+  ]
+}

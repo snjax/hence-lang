@@ -4,10 +4,12 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import linked_pair
 import linked_stable
+from liquidity import Liquidity
 from linked_deploy import Package
 from run import chain, check_gas_schedule, toolchain
-from v1 import digest
+from v1 import Profile as V1, digest
 
 COMPILERS = ("candidate", "solc", "solar", "lithe")
 
@@ -61,11 +63,14 @@ def run(folder):
         print(package.name, ", ".join(settings), flush=True)
         with chain.anvil() as rpc:
             check_gas_schedule(rpc)
-            assert package.name == "Stable"
-            h = linked_stable.Profile(rpc)
+            profile = {"Stable": linked_stable.Profile, "Liquidity": Liquidity, "V1": V1}
+            h = profile[package.name](rpc)
             assert h.selectors == identifiers
             gas = package.deploy(h, images)
-            calls, failures = linked_stable.history(h, package.addresses, extended=True)
+            if package.name == "Stable":
+                calls, failures = linked_stable.history(h, package.addresses, extended=True)
+            else:
+                calls, failures = linked_pair.history(h, package.addresses, lp=package.name == "Liquidity")
         creation, runtime = images
         results.append(dict(settings=settings, creation_sha256=digest(creation), runtime_sha256=digest(runtime),
                             init_bytes=len(creation), runtime_bytes=len(runtime), deploy=gas,

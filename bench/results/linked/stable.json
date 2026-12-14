@@ -8,10 +8,10 @@
     "anvil": "1.4.4+05794498"
   },
   "addresses": {
-    "pool": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
     "coinA": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
     "coinB": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
-    "coinC": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+    "coinC": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+    "pool": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9"
   },
   "linked_sha256": {
     "stable.creation": "7574c2ab9051be94350a6ee68b72706446b98a667ad6d77bbf5b23b4902cdc1c",

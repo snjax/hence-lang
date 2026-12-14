@@ -16,7 +16,7 @@ class Package:
                       if (folder / (name.lower() + ".creation.hex")).exists()]
         self.order = STABLE if self.name == "Stable" else PAIR
         assert manifest["create"] == {"sender": ANVIL, "nonce": 0, "order": self.order}
-        self.addresses = manifest["addresses"]
+        self.addresses = {key: manifest["addresses"][key] for key in self.order}
         self.price = manifest["pool_deploy_gas_empty_access_list"]
         self.hashes = {}
 
