@@ -163,10 +163,8 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
               for flag, arg in zip(mask, args) if flag == indexed]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
-    planned = None
-    if not any(reasons.values()):
-        planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject,
-                                  debit_heads, fields=fields)
+    planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads,
+                              fields=fields, reasons=reasons, edges=edges)
 
     def leaves(x):
         if x[0] in ("scalar", "arg"):
