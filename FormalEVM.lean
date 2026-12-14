@@ -1,7 +1,9 @@
+import FormalEVM.EVM.CreateAddress
+import FormalEVM.Proof.Account.Proxy.Code
 import FormalEVM.Liquidity.HistoryWorld.Attribution
 import FormalEVM.Upgrade.Third.Audit
 import FormalEVM.Proof.Account.Reachable
-import FormalEVM.Proof.Account.Compatible
+import FormalEVM.Proof.Account.Pair
 import FormalEVM.Proof.Account.Deferred.Backend
 import FormalEVM.DSL.Cell.Fold
 import FormalEVM.Stable.CycleVolume
@@ -102,6 +104,8 @@ import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
 import FormalEVM.Upgrade.Template
 import FormalEVM.Flash.Guard
+import FormalEVM.Flash.Allowance.Anvil
+import FormalEVM.Flash.Allowance.Cost
 import FormalEVM.Flash.Hook
 import FormalEVM.Flash.Asset
 import FormalEVM.Flash.LoanSpec

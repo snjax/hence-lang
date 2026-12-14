@@ -117,6 +117,46 @@ class Bundle(unittest.TestCase):
                         release.export_trace(self.root, Path(tmp), evidence)
                     self.write(key, files[name])
 
+    def test_migration_export(self):
+        names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
+        files = {n + ".lean": f"-- {n}\n" for n in names}
+        hashes = {n: release.sha(text.encode()) for n, text in files.items()}
+        evidence = ["Replayed SumUpgrade. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n, text in files.items():
+            self.write(".work/SumUpgrade/" + n, text)
+        for n in [None, *files]:
+            with self.subTest(name=n), tempfile.TemporaryDirectory() as tmp:
+                if n is None:
+                    info = release.export_upgrade(self.root, Path(tmp), evidence)
+                    self.assertEqual(info["theorem"], "FormalEVM.upgradeChecked")
+                    self.assertEqual((Path(tmp) / info["proof"]).read_text(), files["Upgrade.lean"])
+                else:
+                    key = ".work/SumUpgrade/" + n
+                    self.write(key, files[n] + " ")
+                    with self.assertRaisesRegex(ValueError, "Unexpected SumUpgrade proof"):
+                        release.export_upgrade(self.root, Path(tmp), evidence)
+                    self.write(key, files[n])
+        self.write(".work/SumUpgrade/Another.lean", "")
+        with self.assertRaisesRegex(ValueError, "Incomplete SumUpgrade proof"):
+            release.export_upgrade(self.root, self.root / "artifacts", evidence)
+
+    def test_flash_allowance_export(self):
+        files = {"creation.hex": "6001", "runtime.hex": "01", "scenario.json": "{}", "Certificate.lean": ""}
+        hashes = {n: release.sha(text.encode()) for n, text in files.items()}
+        evidence = ["Replayed FlashAllowance. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n, text in files.items():
+            self.write(".work/FlashAllowance/" + n, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            info = release.export_allowance(self.root, Path(tmp), evidence)
+            self.assertEqual(info["theorem"], "FormalEVM.Flash.Allowance.delivered")
+            self.assertEqual(info["creation"]["sha256"], release.sha(bytes.fromhex("6001")))
+            self.assertEqual(info["runtime"]["bytes"], 1)
+        for name in files:
+            self.write(".work/FlashAllowance/" + name, files[name] + " ")
+            with self.assertRaisesRegex(ValueError, "Unexpected FlashAllowance proof"):
+                release.export_allowance(self.root, self.root / "artifacts", evidence)
+            self.write(".work/FlashAllowance/" + name, files[name])
+
     def test_example_templates(self):
         self.write("examples/Price.fem", "")
         self.write("examples/tokens/Token.fem", "")

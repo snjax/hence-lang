@@ -40,7 +40,7 @@ def profile(layout):
     raise SystemExit("Unknown cell layout")
 
 
-def obligation(source, init, runtime, fragment, meter):
+def obligation(source, init, runtime, fragment, meter, *, namespace="Request", proofs="Certificates"):
     fields = {"readSelector", "updateSelector", "inlineGas", "inlinePeak",
               "creationIntrinsic", "creationFrame", "deployment"}
     if not isinstance(meter, dict) or set(meter) != fields | {"layout"} or not all(
@@ -67,7 +67,7 @@ import FormalEVM.DSL.Json
 import FormalEVM.{root}.{module}
 import FormalEVM.Proof.Cell.Automatic
 
-namespace FormalEVM.Request
+namespace FormalEVM.{namespace}
 open scoped FormalEVM.DSL.Syntax
 {source.strip()}
 
@@ -87,19 +87,19 @@ def Delivery : Prop :=
     {root}.runtime{flag} {read} {update} {list(fragment)} = {list(runtime)}
 
 #eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
-end FormalEVM.Request
+end FormalEVM.{namespace}
 """
     binding = f"""import Expected
 import Certificate
-open FormalEVM.Certificates.{name}
+open FormalEVM.{proofs}.{name}
 set_option maxRecDepth 8000
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
+theorem FormalEVM.{namespace}.delivered : FormalEVM.{namespace}.Delivery := by
   have exits := {exits}
   exact ⟨certified, exits, creation, slot, viewName, updateName, method, guarded, shape, inlined,
     readID, updateID, by decide +kernel⟩
 
-#print axioms FormalEVM.Request.delivered
+#print axioms FormalEVM.{namespace}.delivered
 """
     return expected, binding
 

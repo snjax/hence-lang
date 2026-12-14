@@ -49,6 +49,44 @@ def export_trace(source, target, evidence):
             **{key: "LiquidityTrace/" + name for key, name in files.items()}}
 
 
+def export_checked(source, target, evidence, label, files):
+    src = source / ".work" / label
+    if src.is_symlink() or {p.name for p in src.iterdir()} != files:
+        raise ValueError(f"Incomplete {label} proof")
+    if any(p.is_symlink() or not p.is_file() for p in src.iterdir()):
+        raise ValueError(f"Invalid {label} file")
+    data = {name: (src / name).read_bytes() for name in files}
+    digests = {name: sha(raw) for name, raw in data.items()}
+    if f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True) not in evidence:
+        raise ValueError(f"Unexpected {label} proof")
+    dest = target / label
+    dest.mkdir()
+    for name, raw in data.items():
+        (dest / name).write_bytes(raw)
+    return data
+
+
+def export_allowance(source, target, evidence):
+    label = "FlashAllowance"
+    files = {"creation.hex", "runtime.hex", "scenario.json", "Certificate.lean"}
+    data = export_checked(source, target, evidence, label, files)
+    info = {"source": "examples/flash/allowance.json", "abi": "FlashClient.abi.json",
+            "proof": label + "/Certificate.lean", "scenario": label + "/scenario.json",
+            "theorem": "FormalEVM.Flash.Allowance.delivered"}
+    for kind in ("creation", "runtime"):
+        path = kind + ".hex"
+        raw = bytes.fromhex(data[path].decode())
+        info[kind] = {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
+    return info
+
+
+def export_upgrade(source, target, evidence):
+    names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
+    export_checked(source, target, evidence, "SumUpgrade", {name + ".lean" for name in names})
+    return {"before": "SumAccount", "after": "CheckedAccount", "proof": "SumUpgrade/Upgrade.lean",
+            "theorem": "FormalEVM.upgradeChecked", "scope": "code rebinding at call boundaries"}
+
+
 def example_sources(source):
     examples = source / "examples"
     # Each stateful example ships a matching template for Consequences.lean.
@@ -124,7 +162,13 @@ def export(source, target, revision, evidence):
         if name == "flash_grant":
             info["coverage"] = "Flash.Grant.bootstrap at 20, approved 31 on token 30 for lender 256. Fixed constructor budget."
         images[name] = info
+    additions = {}
+    if (source / "scripts/allowance.py").is_file():
+        images["FlashAllowance"] = export_allowance(source, target, evidence)
+    if (source / "scripts/account_upgrade.py").is_file():
+        additions["migrations"] = {"SumUpgrade": export_upgrade(source, target, evidence)}
     dump(target / "manifest.json", {
+        **additions,
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
         "scope": "Cancun subset. See README.md for assumptions and coverage by artifact.",
         "traces": {"LiquidityTrace": trace},
