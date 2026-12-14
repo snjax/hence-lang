@@ -4,6 +4,7 @@ import FormalEVM.Upgrade.Rights
 
 namespace FormalEVM.Upgrade.Third
 open EVM World.Examples.Quota
+set_option maxHeartbeats 800000
 set_option maxRecDepth 5000
 
 inductive Request where
@@ -57,19 +58,19 @@ theorem unique {i : Input} {r t : Request} (a : Hits r i) (b : Hits t i) : r = t
 inductive Decision where
   | ok (r : Request)
   | invalid (fee : Nat)
+  | nonpayableRebase
   deriving DecidableEq, Repr
 
 def dispatch (i : Input) : Decision :=
-  if 4 ≤ i.data.length ∧ i.value = 0 then
-    if 269060821 = read 4 i.data then
-      if arg i 0 < 2^160 ∧ 36 ≤ i.data.length then .ok (.legacy .available) else .invalid 98
-    else if 1212101035 = read 4 i.data then
-      if i.data.length < 36 then .invalid 105 else .ok (.legacy .consume)
-    else if 2937324844 = read 4 i.data then .ok .rebase
-    else if 3260853814 = read 4 i.data then
-      if arg i 0 < 2^160 ∧ 36 ≤ i.data.length then .ok .report else .invalid 164
-    else .invalid 125
-  else .invalid 26
+  if 269060821 = read 4 i.data then
+    if arg i 0 < 2^160 ∧ i.value = 0 ∧ 36 ≤ i.data.length then .ok (.legacy .available) else .invalid 83
+  else if 1212101035 = read 4 i.data then
+    if i.value = 0 ∧ 36 ≤ i.data.length then .ok (.legacy .consume) else .invalid 83
+  else if 2937324844 = read 4 i.data then
+    if i.value = 0 then .ok .rebase else .nonpayableRebase
+  else if arg i 0 < 2^160 ∧ (i.value = 0 ∧ 36 ≤ i.data.length) ∧ 3260853814 = read 4 i.data
+    then .ok .report else .invalid 134
+
 
 def Request.live : Request → Prop
   | .legacy .setLimit | .legacy .upgrade => False
@@ -89,6 +90,7 @@ theorem rebase_iff (i : Input) : Hits .rebase i ↔
 
 theorem dispatch_iff (r : Request) (i : Input) :
     dispatch i = .ok r ↔ Hits r i ∧ r.live := by
+  have long := fullSelector (i:=i) (sig:=2937324844) (by decide)
   cases r with
   | legacy m =>
     rw [legacy_iff, ← Upgrade.dispatch_iff]
@@ -97,71 +99,71 @@ theorem dispatch_iff (r : Request) (i : Input) :
   | rebase => simp [rebase_iff,Request.live,dispatch]; grind
 
 def Located (i : Input) (e : Storage.Env) (s : Storage.State) : Decision → Prop
-  | .ok (.legacy .available) => Storage.Plain code i e {} s 98 ⟨74,[],[]⟩ s
-  | .ok (.legacy .consume) => Storage.Plain code i e {} s 105 ⟨106,[],[]⟩ s
-  | .ok .rebase => Storage.Plain code i e {} s 109 ⟨142,[1],[]⟩ s
-  | .ok .report => Storage.Plain code i e {} s 167 ⟨177,[1],[]⟩ s
+  | .ok (.legacy .available) => Storage.Plain code i e {} s 83 ⟨84,[arg i 0],[]⟩ s
+  | .ok (.legacy .consume) => Storage.Plain code i e {} s 83 ⟨35,[],[]⟩ s
+  | .ok .rebase => Storage.Plain code i e {} s 84 ⟨167,[1],[]⟩ s
+  | .ok .report => Storage.Plain code i e {} s 137 ⟨140,[1,arg i 0],[]⟩ s
   | .ok _ => False
   | .invalid fee => ∃ stk : List Nat, stk.length ≤ 2 ∧
       Storage.Plain code i e {} s fee ⟨reject,stk,[]⟩ s
 
-private theorem addressCheck (i : Input) :
-    ((read 32 (i.data.drop 4) >>> 160) ||| flag (i.data.length < 36)) = 0 ↔
-    arg i 0 < 2^160 ∧ 36 ≤ i.data.length := by
-  simp [arg, Nat.or_eq_zero_iff, Proof.flag_zero, Nat.shiftRight_eq_div_pow,
-    Nat.div_eq_zero_iff]
+  | .nonpayableRebase => ∃ fee t, Storage.Plain code i e {} s fee ⟨reject,[],[]⟩ t
 
 theorem locate (i : Input) (e : Storage.Env) (s : Storage.State) :
     Located i e s (dispatch i) := by
-  have p := Paths.nonpayable i e s
-  simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt] at p
+  have r := Paths.routeRead i e s
+  rw [List.drop_zero,selector,show read 4 (code.drop 7) = 269060821 by decide +kernel] at r
   unfold dispatch
-  split
-  case isFalse bad => rw [ite_eq_right bad] at p; exact ⟨[],by decide,p⟩
-  rename_i ok
-  rw [ite_eq_left ok] at p
-  have r := Storage.join p (Paths.routeRead i e s)
-  rw [List.drop_zero,selector,show read 4 (code.drop 16) = 269060821 by decide +kernel] at r
   split
   next ok =>
     rw [ite_eq_left ok] at r
     have t := Storage.join r (Paths.readEntry _ _ _ _)
-    simp only [addressCheck] at t
+    simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt,
+      Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff,show ¬(2:Nat)^160 = 0 by decide,
+      false_or,show read 32 (i.data.drop 4) = arg i 0 from rfl] at t
     split
-    next ok => rw [ite_eq_left ok] at t; exact t
-    next bad => rw [ite_eq_right bad] at t; exact ⟨[],by decide,t⟩
+    next yes => rw [ite_eq_left yes] at t; exact t
+    next bad => rw [ite_eq_right bad] at t; exact ⟨[arg i 0],by simp,t⟩
   rename_i bad
   rw [ite_eq_right bad] at r
-  have v := Storage.join r (Paths.routeSpend i e s _)
-  rw [show read 4 (code.drop 26) = 1212101035 by decide +kernel] at v
+  have v := Storage.join r (Paths.routeSpend _ _ _ _)
+  rw [show read 4 (code.drop 17) = 1212101035 by decide +kernel] at v
+  simp only [Proof.xor_zero] at v
   split
   next ok =>
     rw [ite_eq_left ok] at v
     have t := Storage.join v (Paths.spendEntry _ _ _ _)
+    simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt] at t
     split
-    next bad => rw [ite_eq_left bad] at t; exact ⟨[],by decide,t⟩
-    next ok => rw [ite_eq_right ok] at t; exact t
+    next yes => rw [ite_eq_left yes] at t; exact t
+    next bad => rw [ite_eq_right bad] at t; exact ⟨[],by decide,t⟩
   rename_i bad
   rw [ite_eq_right bad] at v
-  have a := Storage.join v (Paths.routeRebase i e s _)
-  rw [show read 4 (code.drop 36) = 2937324844 by decide +kernel] at a
-  split
-  next ok =>
-    rw [ite_eq_left ok] at a
-    exact Storage.join a (Paths.rebaseEntry _ _ _ _)
-  rename_i bad
-  rw [ite_eq_right bad] at a
-  have b := Storage.join a (Paths.routeReport i e s _)
-  rw [show read 4 (code.drop 46) = 3260853814 by decide +kernel] at b
+  have b := Storage.join v (Paths.more _ _ _ _)
+  rw [show read 4 (code.drop 105) = 2937324844 by decide +kernel] at b
   split
   next ok =>
     rw [ite_eq_left ok] at b
-    have t := Storage.join b (Paths.reportEntry _ _ _ _)
-    simp only [addressCheck] at t
+    have q := Storage.join (Storage.join b (Paths.rebaseEntry _ _ _ _)) (Paths.rebaseAdmin _ _ _)
     split
-    next ok => rw [ite_eq_left ok] at t; exact Storage.join t (Paths.reportAdmin _ _ _)
-    next bad => rw [ite_eq_right bad] at t; exact ⟨[],by decide,t⟩
-  next bad => rw [ite_eq_right bad] at b; exact ⟨[read 4 i.data],by simp,b⟩
+    · exact q
+    next bad =>
+      have d := Storage.join q (Storage.loadStep rfl (by simp))
+      have t := Storage.join d (Paths.rebaseCheck _ _ _ _)
+      rw [ite_eq_right (fun h => bad (Nat.or_eq_zero_iff.mp h).1)] at t
+      exact ⟨_,_,t⟩
+  rename_i bad
+  rw [ite_eq_right bad] at b
+  have t := Storage.join b (Paths.routeReport _ _ _ _)
+  rw [show read 4 (code.drop 114) = 3260853814 by decide +kernel] at t
+  simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt,Proof.xor_zero,
+    Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff,show ¬(2:Nat)^160 = 0 by decide,
+    false_or,show read 32 (i.data.drop 4) = arg i 0 from rfl] at t
+  split
+  next yes =>
+    rw [ite_eq_left yes] at t
+    exact Storage.join t (Paths.reportAdmin _ _ _ _)
+  next bad => rw [ite_eq_right bad] at t; exact ⟨[arg i 0],by simp,t⟩
 
 variable {i : Input} {e : Storage.Env} {st t : Storage.State}
   {fee : Nat} {stk : List Nat}
@@ -175,10 +177,10 @@ theorem rejected (small : stk.length ≤ 2)
     (p : Storage.Plain code i e {} st fee ⟨reject,stk,[]⟩ t) (gas : Nat) :
     Storage.run code i e gas st =
       if gas < fee+5 then (.exception,st) else (.done true [] (gas-(fee+5)),st) := by
-  have r : Storage.Plain code i e ⟨reject,stk,[]⟩ t 5 ⟨57,0::0::stk,[]⟩ t := by
-    refine Storage.first (g := 1) (b := ⟨55,stk,[]⟩) (t := t) rfl (by simp; omega) ?_
-    refine Storage.first (g := 2) (b := ⟨56,0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
-    refine Storage.first (g := 2) (b := ⟨57,0::0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
+  have r : Storage.Plain code i e ⟨reject,stk,[]⟩ t 5 ⟨189,0::0::stk,[]⟩ t := by
+    refine Storage.first (g := 1) (b := ⟨187,stk,[]⟩) (t := t) rfl (by simp; omega) ?_
+    refine Storage.first (g := 2) (b := ⟨188,0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
+    refine Storage.first (g := 2) (b := ⟨189,0::0::stk,[]⟩) (t := t) rfl (by simp; omega) ?_
     exact .refl _ _
   exact Storage.stop (r := true) (data := []) (Storage.join p r) rfl gas
 
@@ -190,6 +192,10 @@ theorem inactive (bad : ∀ r, Hits r i → ¬r.live) (e : Storage.Env) (st : St
   | ok r =>
     obtain ⟨hit,live⟩ := (dispatch_iff _ _).mp h
     exact False.elim (bad _ hit live)
+  | nonpayableRebase =>
+    rw [h] at run
+    obtain ⟨_,_,p⟩ := run
+    exact ⟨_,rejected (by simp) p⟩
   | invalid _ =>
     rw [h] at run
     obtain ⟨stk,small,p⟩ := run

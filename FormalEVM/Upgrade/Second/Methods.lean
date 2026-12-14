@@ -13,7 +13,7 @@ def Correct (i : Input) (e : Storage.Env) (st : Storage.State)
     ReceiptFor code i e st s m out t
 
 private theorem returned (i : Input) (e : Storage.Env) (st : Storage.State) (n : Nat) :
-    Storage.step code i e ⟨76,[0,32],write 32 n⟩ st = .halt 0 false (write 32 n) := by
+    Storage.step code i e ⟨95,[0,32],write 32 n⟩ st = .halt 0 false (write 32 n) := by
   apply Storage.step_halt
   change Action.halt (expand (write 32 n) 0 32) false (write 32 n) = _
   rw [expand,write_length]
@@ -22,35 +22,33 @@ private theorem returned (i : Input) (e : Storage.Env) (st : Storage.State) (n :
 theorem viewReceipt (valid : protocol.invariant s) (rep : Represents st s)
     (hit : Matches .available i) (env : e.Valid) : Correct i e st s .available := by
   let a : World.Address := ⟨arg i 0,FitsAddress hit (.inr rfl)⟩
-  have addr : read 32 (i.data.drop 4) = a.val := rfl
-  have start : Storage.Plain code i e {} st 98 ⟨54,[],[]⟩ st := by
+  have start : Storage.Plain code i e {} st 83 ⟨78,[arg i 0],[]⟩ st := by
     have p := locate i e st
     rw [(dispatch_iff _ _).mpr ⟨hit,.inl rfl⟩] at p
     exact p
-  have p := Storage.join start (Paths.readKey _ _ _)
-  rw [addr,ceiling a] at p
+  have p := Storage.join start (Paths.readKey _ _ _ _)
+  rw [ceiling a,spent a] at p
   have q := Storage.join p (Storage.loadStep rfl (by simp))
   have r := Storage.join q (Paths.readCounter _ _ _ _ _)
-  rw [spent a] at r
   have t := Storage.join r (Storage.loadStep rfl (by simp))
   have final := Storage.join t (Paths.readValue _ _ _ _ _)
-  have hi : st.current (slot (.ceiling a)).val = s (limit a.val) := rep.atCell (.ceiling a)
-  have lo : (st.touch (slot (.ceiling a)).val).current (slot (.spent a)).val =
+  have hi : (st.touch (slot (.spent a)).val).current (slot (.ceiling a)).val = s (limit a.val) := rep.atCell (.ceiling a)
+  have lo : st.current (slot (.spent a)).val =
       s (used a.val) := rep.atCell (.spent a)
-  rw [hi,lo,availableWord valid a] at final
+  rw [hi,lo,availableWord valid a,write_length] at final
   have value := (invariant.mp valid).2.1 _ a.isLt
   have fit : s (limit a.val) - s (used a.val) < modulus := by unfold modulus; omega
   have realizes : (viewPlan s a.val).realizes protocol s s :=
     ⟨fun _ => ⟨Nat.zero_le _,rfl⟩,valid⟩
   have stop := Storage.stop final (returned _ _ _ _)
   exact ⟨_,_,admit env valid (viewExec valid e hit) realizes,
-    .commit (post := (st.touch (slot (.ceiling a)).val).touch (slot (.spent a)).val)
+    .commit (post := (st.touch (slot (.spent a)).val).touch (slot (.ceiling a)).val)
       fit (Nat.le_refl _) ⟨rep.valid,rep.model⟩ rfl (fun _ _ => rfl) stop⟩
 
 theorem spendReceipt (valid : protocol.invariant s) (rep : Represents st s)
     (second : s version = 2) (hit : Matches .consume i) (env : e.Valid) : Correct i e st s .consume := by
   let a : World.Address := ⟨e.caller,env.1⟩
-  have q : Storage.Plain code i e {} st 105 ⟨86,[],[]⟩ st := by
+  have q : Storage.Plain code i e {} st 83 ⟨35,[],[]⟩ st := by
     have p := locate i e st
     rw [(dispatch_iff _ _).mpr ⟨hit,.inr rfl⟩] at p
     exact p
@@ -58,15 +56,14 @@ theorem spendReceipt (valid : protocol.invariant s) (rep : Represents st s)
   have t := Storage.join q (Paths.spendKey _ _ _)
   have key : (2 + ((e.caller+e.caller) % modulus)) % modulus =
       (slot (.ceiling a)).val := ceiling a
-  rw [key] at t
+  rw [key,spent a] at t
   have v := Storage.join t (Storage.loadStep rfl (by simp))
-  have u := Storage.join v (Paths.spendCounter _ _ _ _ _)
-  rw [spent a] at u
+  have u := Storage.join v (Paths.spendCounter _ _ _ _ _ _)
   have w := Storage.join u (Storage.loadStep rfl (by simp))
-  have guard := Storage.join w (Paths.spendFits _ _ _ _ _ _)
-  have hi : st.current (slot (.ceiling a)).val =
+  have guard := Storage.join w (Paths.spendFits _ _ _ _ _ _ _)
+  have hi : (st.touch (slot (.spent a)).val).current (slot (.ceiling a)).val =
       s (limit e.caller) := rep.atCell (.ceiling a)
-  have lo : (st.touch (slot (.ceiling a)).val).current
+  have lo : st.current
       (slot (.spent a)).val = s (used e.caller) := rep.atCell (.spent a)
   have exactSub : (s (limit e.caller) + modulus - s (used e.caller)) % modulus =
       s (limit e.caller) - s (used e.caller) := availableWord valid a
@@ -78,9 +75,9 @@ theorem spendReceipt (valid : protocol.invariant s) (rep : Represents st s)
   split at spec
   next ok =>
     rw [ite_eq_right (by omega)] at guard
-    have ready := Storage.join guard (Paths.spendWrite _ _ _ _ _)
+    have ready := guard
     have fit : s (used e.caller) + arg i 0 < modulus := by unfold modulus; omega
-    rw [amount,Nat.add_comm (arg i 0),Nat.mod_eq_of_lt fit] at ready
+    rw [Nat.mod_eq_of_lt fit] at ready
     cases mode : e.static with
     | true =>
       rw [ite_eq_left mode] at spec
@@ -88,7 +85,7 @@ theorem spendReceipt (valid : protocol.invariant s) (rep : Represents st s)
     | false =>
       rw [ite_eq_right (by simp [mode])] at spec
       have legal := spendInvariant valid ok
-      let prev := (st.touch (slot (.ceiling a)).val).touch (slot (.spent a)).val
+      let prev := (st.touch (slot (.spent a)).val).touch (slot (.ceiling a)).val
       have old : Represents prev s := ⟨rep.valid,rep.model⟩
       have post := old.write e (.spent a) _ fit
       refine ⟨_,_,admit env valid spec ⟨spendEquations _ _ _,legal⟩,

@@ -8,11 +8,11 @@ set_option maxRecDepth 6000
 variable {i : Input} {e : Storage.Env} {st : Storage.State}
 
 private theorem viewGas
-    (p : Storage.Plain code i e {} st 98 ⟨74,[],[]⟩ st)
-    (q : Storage.Plain Second.code i e {} st 98 ⟨54,[],[]⟩ st) (gas : Nat) :
+    (p : Storage.Plain code i e {} st 83 ⟨84,[arg i 0],[]⟩ st)
+    (q : Storage.Plain Second.code i e {} st 83 ⟨78,[arg i 0],[]⟩ st) (gas : Nat) :
     Storage.run code i e gas st = Storage.run Second.code i e gas st := by
-  have a := Storage.join p (Paths.readKey _ _ _)
-  have b := Storage.join q (Second.Paths.readKey _ _ _)
+  have a := Storage.join p (Paths.readKey _ _ _ _)
+  have b := Storage.join q (Second.Paths.readKey _ _ _ _)
   have a := Storage.join a (Storage.loadStep rfl (by simp))
   have b := Storage.join b (Storage.loadStep rfl (by simp))
   have a := Storage.join a (Paths.readCounter _ _ _ _ _)
@@ -21,14 +21,15 @@ private theorem viewGas
   have b := Storage.join b (Storage.loadStep rfl (by simp))
   have a := Storage.join a (Paths.readValue _ _ _ _ _)
   have b := Storage.join b (Second.Paths.readValue _ _ _ _ _)
+  rw [write_length] at a b
   have stop (t : Storage.State) (n : Nat) :
-      Storage.step code i e ⟨96,[0,32],write 32 n⟩ t = .halt 0 false (write 32 n) := by
+      Storage.step code i e ⟨101,[0,32],write 32 n⟩ t = .halt 0 false (write 32 n) := by
     apply Storage.step_halt
     change Action.halt (expand (write 32 n) 0 32) false (write 32 n) = _
     rw [expand,write_length]
     rfl
   have old (t : Storage.State) (n : Nat) :
-      Storage.step Second.code i e ⟨76,[0,32],write 32 n⟩ t = .halt 0 false (write 32 n) := by
+      Storage.step Second.code i e ⟨95,[0,32],write 32 n⟩ t = .halt 0 false (write 32 n) := by
     apply Storage.step_halt
     change Action.halt (expand (write 32 n) 0 32) false (write 32 n) = _
     rw [expand,write_length]
@@ -36,27 +37,25 @@ private theorem viewGas
   exact (Storage.stop a (stop _ _) gas).trans (Storage.stop b (old _ _) gas).symm
 
 private theorem spendGas
-    (p : Storage.Plain code i e {} st 105 ⟨106,[],[]⟩ st)
-    (q : Storage.Plain Second.code i e {} st 105 ⟨86,[],[]⟩ st) (gas : Nat) :
+    (p : Storage.Plain code i e {} st 83 ⟨35,[],[]⟩ st)
+    (q : Storage.Plain Second.code i e {} st 83 ⟨35,[],[]⟩ st) (gas : Nat) :
     Storage.run code i e gas st = Storage.run Second.code i e gas st := by
   have a := Storage.join p (Paths.spendKey _ _ _)
   have b := Storage.join q (Second.Paths.spendKey _ _ _)
   have a := Storage.join a (Storage.loadStep rfl (by simp))
   have b := Storage.join b (Storage.loadStep rfl (by simp))
-  have a := Storage.join a (Paths.spendCounter _ _ _ _ _)
-  have b := Storage.join b (Second.Paths.spendCounter _ _ _ _ _)
+  have a := Storage.join a (Paths.spendCounter _ _ _ _ _ _)
+  have b := Storage.join b (Second.Paths.spendCounter _ _ _ _ _ _)
   have a := Storage.join a (Storage.loadStep rfl (by simp))
   have b := Storage.join b (Storage.loadStep rfl (by simp))
-  have a := Storage.join a (Paths.spendFits _ _ _ _ _ _)
-  have b := Storage.join b (Second.Paths.spendFits _ _ _ _ _ _)
+  have a := Storage.join a (Paths.spendFits _ _ _ _ _ _ _)
+  have b := Storage.join b (Second.Paths.spendFits _ _ _ _ _ _ _)
   split at a
   next insufficient =>
     rw [ite_eq_left insufficient] at b
     exact (rejected (by simp) a gas).trans (Second.rejected (by simp) b gas).symm
   next enough =>
     rw [ite_eq_right enough] at b
-    have a := Storage.join a (Paths.spendWrite _ _ _ _ _)
-    have b := Storage.join b (Second.Paths.spendWrite _ _ _ _ _)
     cases w : e.static
     · exact (written a rfl rfl w gas).trans (written b rfl rfl w gas).symm
     · exact (noWrite a rfl w gas).trans (noWrite b rfl w gas).symm

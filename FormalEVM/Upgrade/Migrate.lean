@@ -48,9 +48,9 @@ theorem authCheck (reach : Reachable creator s) (rep : Represents st s) :
 
 theorem upgradeGuard (reach : Reachable creator s) (rep : Represents st s)
     (hit : Matches .upgrade i) (e : Storage.Env) :
-    Storage.Plain code i e {} st (checkFee 65 st)
-      ⟨if e.caller = creator.val ∧ s version = 1 then 74 else reject,[],[]⟩ (checked st) := by
-  have start : Storage.Plain code i e {} st 65 ⟨62,[1],[]⟩ st := located e st hit
+    Storage.Plain code i e {} st (checkFee 98 st)
+      ⟨if e.caller = creator.val ∧ s version = 1 then 109 else reject,[],[]⟩ (checked st) := by
+  have start : Storage.Plain code i e {} st 98 ⟨97,[1],[]⟩ st := located e st hit
   have p := Storage.join start (Storage.loadStep rfl (by simp))
   have q := Storage.join p (Paths.switchAuth _ _ _ _)
   have r := Storage.join q (Storage.loadStep rfl (by simp))
@@ -65,10 +65,10 @@ theorem upgradeRun (reach : Reachable creator s) (rep : Represents st s)
     Storage.run code i e gas st =
       if e.caller = creator.val ∧ s version = 1 then
         if e.static then (.exception,st)
-        else if gas < needed (checkFee 65 st+5) (checked st) e 0 2 then (.exception,st)
-        else (.done false [] (gas-paid (checkFee 65 st+5) (checked st) e 0 2),migrated st e)
-      else if gas < checkFee 65 st+5 then (.exception,st)
-      else (.done true [] (gas-(checkFee 65 st+5)),st) := by
+        else if gas < needed (checkFee 98 st+5) (checked st) e 0 2 then (.exception,st)
+        else (.done false [] (gas-paid (checkFee 98 st+5) (checked st) e 0 2),migrated st e)
+      else if gas < checkFee 98 st+5 then (.exception,st)
+      else (.done true [] (gas-(checkFee 98 st+5)),st) := by
   have guard := upgradeGuard reach rep hit e
   split
   next ok =>
@@ -86,8 +86,8 @@ theorem upgradeSuccess (reach : Reachable creator s) (rep : Represents st s)
     (data : Bytes) (post : Storage.State) :
     Storage.run code i e gas st = (.done false data left,post) ↔
       e.caller = creator.val ∧ s version = 1 ∧ e.static = false ∧
-      needed (checkFee 65 st+5) (checked st) e 0 2 ≤ gas ∧
-      data = [] ∧ left = gas - paid (checkFee 65 st+5) (checked st) e 0 2 ∧
+      needed (checkFee 98 st+5) (checked st) e 0 2 ≤ gas ∧
+      data = [] ∧ left = gas - paid (checkFee 98 st+5) (checked st) e 0 2 ∧
       post = migrated st e := by
   rw [upgradeRun reach rep hit]
   repeat' split

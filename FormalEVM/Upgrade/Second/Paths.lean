@@ -7,221 +7,190 @@ open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
-theorem nonpayable (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨0,[],[]⟩ s 26
-      ⟨if (flag (i.data.length < 4) ||| i.value) = 0 then 9 else 34,[],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨1,[i.value],[]⟩) (t := s)
+theorem common (i : Input) (e : Storage.Env) (s : Storage.State) :
+    Storage.Plain code i e ⟨0,[],[]⟩ s 13
+      ⟨6,[(i.value ||| flag (i.data.length < 36))],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨2,[36],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨3,[4,i.value],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨3,[i.data.length,36],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨4,[i.data.length,4,i.value],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨4,[flag (i.data.length < 36)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨5,[flag (i.data.length < 4),i.value],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨5,[i.value,flag (i.data.length < 36)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨6,[(flag (i.data.length < 4) ||| i.value)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨6,[(i.value ||| flag (i.data.length < 36))],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨8,[34,(flag (i.data.length < 4) ||| i.value)],[]⟩) (t := s)
+  exact Storage.Path.refl _ _
+
+theorem routeRead (i : Input) (e : Storage.Env) (s : Storage.State) (bad : Nat) :
+    Storage.Plain code i e ⟨6,[bad],[]⟩ s 33
+      ⟨if (read 4 (code.drop 13)) = ((read 32 (i.data.drop 0)) >>> 224) then 64 else 21,[((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨7,[0,bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (flag (i.data.length < 4) ||| i.value) = 0 then 9 else 34,[],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨8,[(read 32 (i.data.drop 0)),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨10,[224,(read 32 (i.data.drop 0)),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨11,[((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨12,[((read 32 (i.data.drop 0)) >>> 224),((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨17,[(read 4 (code.drop 13)),((read 32 (i.data.drop 0)) >>> 224),((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨18,[flag ((read 4 (code.drop 13)) = ((read 32 (i.data.drop 0)) >>> 224)),((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨20,[64,flag ((read 4 (code.drop 13)) = ((read 32 (i.data.drop 0)) >>> 224)),((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if (read 4 (code.drop 13)) = ((read 32 (i.data.drop 0)) >>> 224) then 64 else 21,[((read 32 (i.data.drop 0)) >>> 224),bad],[]⟩) (t := s)
+    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem routeSpend (i : Input) (e : Storage.Env) (s : Storage.State) (sig bad : Nat) :
+    Storage.Plain code i e ⟨21,[sig,bad],[]⟩ s 22
+      ⟨if ((read 4 (code.drop 23)) ^^^ sig) = 0 then 31 else 96,[sig,bad],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨22,[sig,sig,bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨27,[(read 4 (code.drop 23)),sig,sig,bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨28,[((read 4 (code.drop 23)) ^^^ sig),sig,bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨30,[96,((read 4 (code.drop 23)) ^^^ sig),sig,bad],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if ((read 4 (code.drop 23)) ^^^ sig) = 0 then 31 else 96,[sig,bad],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem routeRead (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨9,[],[]⟩ s 33
-      ⟨if (read 4 (code.drop 16)) = ((read 32 (i.data.drop 0)) >>> 224) then 38 else 24,[((read 32 (i.data.drop 0)) >>> 224)],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨10,[0],[]⟩) (t := s)
+theorem spendEntry (i : Input) (e : Storage.Env) (s : Storage.State) (sig bad : Nat) :
+    Storage.Plain code i e ⟨31,[sig,bad],[]⟩ s 15
+      ⟨if bad = 0 then 35 else 96,[],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨32,[bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨11,[(read 32 (i.data.drop 0))],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨34,[96,bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨13,[224,(read 32 (i.data.drop 0))],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨14,[((read 32 (i.data.drop 0)) >>> 224)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨15,[((read 32 (i.data.drop 0)) >>> 224),((read 32 (i.data.drop 0)) >>> 224)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨20,[(read 4 (code.drop 16)),((read 32 (i.data.drop 0)) >>> 224),((read 32 (i.data.drop 0)) >>> 224)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨21,[flag ((read 4 (code.drop 16)) = ((read 32 (i.data.drop 0)) >>> 224)),((read 32 (i.data.drop 0)) >>> 224)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨23,[38,flag ((read 4 (code.drop 16)) = ((read 32 (i.data.drop 0)) >>> 224)),((read 32 (i.data.drop 0)) >>> 224)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 4 (code.drop 16)) = ((read 32 (i.data.drop 0)) >>> 224) then 38 else 24,[((read 32 (i.data.drop 0)) >>> 224)],[]⟩) (t := s)
-    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem routeSpend (i : Input) (e : Storage.Env) (s : Storage.State) (sig : Nat) :
-    Storage.Plain code i e ⟨24,[sig],[]⟩ s 22
-      ⟨if (read 4 (code.drop 26)) = sig then 77 else 34,[sig],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨25,[sig,sig],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨30,[(read 4 (code.drop 26)),sig,sig],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨31,[flag ((read 4 (code.drop 26)) = sig),sig],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨33,[77,flag ((read 4 (code.drop 26)) = sig),sig],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 4 (code.drop 26)) = sig then 77 else 34,[sig],[]⟩) (t := s)
-    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem readEntry (i : Input) (e : Storage.Env) (s : Storage.State) (sig : Nat) :
-    Storage.Plain code i e ⟨38,[sig],[]⟩ s 39
-      ⟨if (((read 32 (i.data.drop 4)) >>> 160) ||| flag (i.data.length < 36)) = 0 then 54 else 34,[],[]⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨39,[sig],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨40,[],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨42,[36],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨43,[i.data.length,36],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨44,[flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨46,[4,flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨47,[(read 32 (i.data.drop 4)),flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨49,[160,(read 32 (i.data.drop 4)),flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨50,[((read 32 (i.data.drop 4)) >>> 160),flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨51,[(((read 32 (i.data.drop 4)) >>> 160) ||| flag (i.data.length < 36))],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨53,[34,(((read 32 (i.data.drop 4)) >>> 160) ||| flag (i.data.length < 36))],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (((read 32 (i.data.drop 4)) >>> 160) ||| flag (i.data.length < 36)) = 0 then 54 else 34,[],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if bad = 0 then 35 else 96,[],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem readKey (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨54,[],[]⟩ s 21
-      ⟨63,[((2 + (((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)) % modulus),((2 + (((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)) % modulus)],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨56,[4],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨57,[(read 32 (i.data.drop 4))],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨58,[(read 32 (i.data.drop 4)),(read 32 (i.data.drop 4))],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨59,[(((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨61,[2,(((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨62,[((2 + (((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)) % modulus)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨63,[((2 + (((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)) % modulus),((2 + (((read 32 (i.data.drop 4)) + (read 32 (i.data.drop 4))) % modulus)) % modulus)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem readCounter (i : Input) (e : Storage.Env) (s : Storage.State) (quota k : Nat) :
-    Storage.Plain code i e ⟨64,[quota,k],[]⟩ s 9
-      ⟨68,[((1 + k) % modulus),quota],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨65,[k,quota],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨67,[1,k,quota],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨68,[((1 + k) % modulus),quota],[]⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem readValue (i : Input) (e : Storage.Env) (s : Storage.State) (spent quota : Nat) :
-    Storage.Plain code i e ⟨69,[spent,quota],[]⟩ s 19
-      ⟨76,[0,32],write 32 ((quota + modulus - spent) % modulus)⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨70,[quota,spent],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨71,[((quota + modulus - spent) % modulus)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨72,[0,((quota + modulus - spent) % modulus)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨73,[],write 32 ((quota + modulus - spent) % modulus)⟩) (t := s)
-    (Storage.mstore (n := 0) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨75,[32],write 32 ((quota + modulus - spent) % modulus)⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨76,[0,32],write 32 ((quota + modulus - spent) % modulus)⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem spendEntry (i : Input) (e : Storage.Env) (s : Storage.State) (sig : Nat) :
-    Storage.Plain code i e ⟨77,[sig],[]⟩ s 24
-      ⟨if i.data.length < 36 then 34 else 86,[],[]⟩ s := by
-  refine Storage.first (g := 1) (b := ⟨78,[sig],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨79,[],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨81,[36],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨82,[i.data.length,36],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨83,[flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨85,[34,flag (i.data.length < 36)],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if i.data.length < 36 then 34 else 86,[],[]⟩) (t := s)
-    (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem spendKey (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨86,[],[]⟩ s 17
-      ⟨93,[((2 + ((e.caller + e.caller) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨87,[e.caller],[]⟩) (t := s)
+    Storage.Plain code i e ⟨35,[],[]⟩ s 26
+      ⟨46,[((1 + ((2 + ((e.caller + e.caller) % modulus)) % modulus)) % modulus),((1 + ((2 + ((e.caller + e.caller) % modulus)) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨36,[e.caller],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨88,[e.caller,e.caller],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨37,[e.caller,e.caller],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨89,[((e.caller + e.caller) % modulus)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨38,[((e.caller + e.caller) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨91,[2,((e.caller + e.caller) % modulus)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨40,[2,((e.caller + e.caller) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨92,[((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨41,[((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨93,[((2 + ((e.caller + e.caller) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨42,[((2 + ((e.caller + e.caller) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem spendCounter (i : Input) (e : Storage.Env) (s : Storage.State) (quota k : Nat) :
-    Storage.Plain code i e ⟨94,[quota,k],[]⟩ s 12
-      ⟨99,[((1 + k) % modulus),((1 + k) % modulus),quota],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨95,[k,quota],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨44,[1,((2 + ((e.caller + e.caller) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨97,[1,k,quota],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨45,[((1 + ((2 + ((e.caller + e.caller) % modulus)) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨98,[((1 + k) % modulus),quota],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨99,[((1 + k) % modulus),((1 + k) % modulus),quota],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨46,[((1 + ((2 + ((e.caller + e.caller) % modulus)) % modulus)) % modulus),((1 + ((2 + ((e.caller + e.caller) % modulus)) % modulus)) % modulus),((2 + ((e.caller + e.caller) % modulus)) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem spendFits (i : Input) (e : Storage.Env) (s : Storage.State) (spent k quota : Nat) :
-    Storage.Plain code i e ⟨100,[spent,k,quota],[]⟩ s 31
-      ⟨if (read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus) then 34 else 110,[k,spent],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨101,[spent,spent,k,quota],[]⟩) (t := s)
+theorem spendCounter (i : Input) (e : Storage.Env) (s : Storage.State) (spent k cap : Nat) :
+    Storage.Plain code i e ⟨47,[spent,k,cap],[]⟩ s 15
+      ⟨53,[cap,spent,k,((spent + (read 32 (i.data.drop 4))) % modulus)],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨49,[4,spent,k,cap],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨102,[quota,spent,k,spent],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨50,[(read 32 (i.data.drop 4)),spent,k,cap],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨103,[((quota + modulus - spent) % modulus),k,spent],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨51,[spent,(read 32 (i.data.drop 4)),spent,k,cap],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨105,[4,((quota + modulus - spent) % modulus),k,spent],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨52,[((spent + (read 32 (i.data.drop 4))) % modulus),spent,k,cap],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨106,[(read 32 (i.data.drop 4)),((quota + modulus - spent) % modulus),k,spent],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨53,[cap,spent,k,((spent + (read 32 (i.data.drop 4))) % modulus)],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨107,[flag ((read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus)),k,spent],[]⟩) (t := s)
+  exact Storage.Path.refl _ _
+
+theorem spendFits (i : Input) (e : Storage.Env) (s : Storage.State) (quota spent k total : Nat) :
+    Storage.Plain code i e ⟨54,[quota,spent,k,total],[]⟩ s 25
+      ⟨if (read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus) then 96 else 62,[k,total],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨55,[((quota + modulus - spent) % modulus),k,total],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨109,[34,flag ((read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus)),k,spent],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨57,[4,((quota + modulus - spent) % modulus),k,total],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus) then 34 else 110,[k,spent],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨58,[(read 32 (i.data.drop 4)),((quota + modulus - spent) % modulus),k,total],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨59,[flag ((read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus)),k,total],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨61,[96,flag ((read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus)),k,total],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if (read 32 (i.data.drop 4)) > ((quota + modulus - spent) % modulus) then 96 else 62,[k,total],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem spendWrite (i : Input) (e : Storage.Env) (s : Storage.State) (k spent : Nat) :
-    Storage.Plain code i e ⟨110,[k,spent],[]⟩ s 15
-      ⟨116,[k,(((read 32 (i.data.drop 4)) + spent) % modulus)],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨111,[spent,k],[]⟩) (t := s)
+theorem readEntry (i : Input) (e : Storage.Env) (s : Storage.State) (sig bad : Nat) :
+    Storage.Plain code i e ⟨64,[sig,bad],[]⟩ s 37
+      ⟨if (((read 32 (i.data.drop 4)) >>> 160) ||| bad) = 0 then 78 else 96,[(read 32 (i.data.drop 4))],[]⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨65,[sig,bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨113,[4,spent,k],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨66,[bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨114,[(read 32 (i.data.drop 4)),spent,k],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨68,[4,bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨115,[(((read 32 (i.data.drop 4)) + spent) % modulus),k],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨69,[(read 32 (i.data.drop 4)),bad],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨116,[k,(((read 32 (i.data.drop 4)) + spent) % modulus)],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨70,[bad,(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨71,[(read 32 (i.data.drop 4)),bad,(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨73,[160,(read 32 (i.data.drop 4)),bad,(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨74,[((read 32 (i.data.drop 4)) >>> 160),bad,(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨75,[(((read 32 (i.data.drop 4)) >>> 160) ||| bad),(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨77,[96,(((read 32 (i.data.drop 4)) >>> 160) ||| bad),(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 10) (b := ⟨if (((read 32 (i.data.drop 4)) >>> 160) ||| bad) = 0 then 78 else 96,[(read 32 (i.data.drop 4))],[]⟩) (t := s)
+    (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem readKey (i : Input) (e : Storage.Env) (s : Storage.State) (addr : Nat) :
+    Storage.Plain code i e ⟨78,[addr],[]⟩ s 21
+      ⟨87,[((1 + ((2 + ((addr + addr) % modulus)) % modulus)) % modulus),((2 + ((addr + addr) % modulus)) % modulus)],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨79,[addr,addr],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨80,[((addr + addr) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨82,[2,((addr + addr) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨83,[((2 + ((addr + addr) % modulus)) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨84,[((2 + ((addr + addr) % modulus)) % modulus),((2 + ((addr + addr) % modulus)) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨86,[1,((2 + ((addr + addr) % modulus)) % modulus),((2 + ((addr + addr) % modulus)) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨87,[((1 + ((2 + ((addr + addr) % modulus)) % modulus)) % modulus),((2 + ((addr + addr) % modulus)) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem readCounter (i : Input) (e : Storage.Env) (s : Storage.State) (spent k : Nat) :
+    Storage.Plain code i e ⟨88,[spent,k],[]⟩ s 3
+      ⟨89,[k,spent],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨89,[k,spent],[]⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem readValue (i : Input) (e : Storage.Env) (s : Storage.State) (quota spent : Nat) :
+    Storage.Plain code i e ⟨90,[quota,spent],[]⟩ s 15
+      ⟨95,[0,(32 * words (write 32 ((quota + modulus - spent) % modulus) : Bytes).length)],write 32 ((quota + modulus - spent) % modulus)⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨91,[((quota + modulus - spent) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨92,[0,((quota + modulus - spent) % modulus)],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 6) (b := ⟨93,[],write 32 ((quota + modulus - spent) % modulus)⟩) (t := s)
+    (Storage.mstore (n := 0) rfl (by simp) (by decide) rfl) (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨94,[(32 * words (write 32 ((quota + modulus - spent) % modulus) : Bytes).length)],write 32 ((quota + modulus - spent) % modulus)⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨95,[0,(32 * words (write 32 ((quota + modulus - spent) % modulus) : Bytes).length)],write 32 ((quota + modulus - spent) % modulus)⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 

@@ -26,9 +26,10 @@ private theorem mark (ok : e.caller = s admin) (bound : s admin < 2^160) :
 theorem rebaseProfile (h : Valid creator s b) (rep : Represents st (encode b s))
     (active : s version = 2) (hit : Hits .rebase i) (env : e.Valid) :
     Profile code creator s b i e st .rebase := by
-  have p : Storage.Plain code i e {} st 109 ⟨142,[1],[]⟩ st := located hit trivial e st
+  have p : Storage.Plain code i e {} st 84 ⟨167,[1],[]⟩ st := located hit trivial e st
   have q := Storage.join p (Storage.loadStep rfl (by simp))
   have guard := Storage.join q (Paths.rebaseCheck _ _ _ _)
+  rw [((rebase_iff _).mp hit).1,Nat.zero_or] at guard
   by_cases yes : b = false ∧ e.caller = s admin
   · rw [ite_eq_left ((auth rep env).mpr yes)] at guard
     obtain ⟨rfl,ok⟩ := yes
@@ -68,7 +69,7 @@ private theorem reportKey (a : World.Address) :
   simp [slot,Nat.two_mul]
 
 private theorem returned (i : Input) (e : Storage.Env) (st : Storage.State) (n : Nat) :
-    Storage.step code i e ⟨203,[0,32],write 32 n⟩ st = .halt 0 false (write 32 n) := by
+    Storage.step code i e ⟨162,[0,32],write 32 n⟩ st = .halt 0 false (write 32 n) := by
   apply Storage.step_halt
   change Action.halt (expand (write 32 n) 0 32) false (write 32 n) = _
   rw [expand,write_length]
@@ -76,18 +77,17 @@ private theorem returned (i : Input) (e : Storage.Env) (st : Storage.State) (n :
 
 theorem reportProfile (h : Valid creator s b) (rep : Represents st (encode b s))
     (hit : Hits .report i) (env : e.Valid) : Profile code creator s b i e st .report := by
-  have p : Storage.Plain code i e {} st 167 ⟨177,[1],[]⟩ st := located hit trivial e st
+  have p : Storage.Plain code i e {} st 137 ⟨140,[1,arg i 0],[]⟩ st := located hit trivial e st
   have q := Storage.join p (Storage.loadStep rfl (by simp))
-  have guard := Storage.join q (Paths.reportCheck _ _ _ _)
+  have guard := Storage.join q (Paths.reportCheck _ _ _ _ _)
   have valid := (history h.reach).1
   cases b
   · rw [ite_eq_left ((enabled valid rep).mpr rfl)] at guard
     exact .revert (by simp [Permitted]) (rejected (by simp) guard)
   · rw [ite_eq_right (fun eq => Bool.noConfusion ((enabled valid rep).mp eq))] at guard
     let a : World.Address := ⟨arg i 0,((report_iff _).mp hit).2.2.2⟩
-    have addr : read 32 (i.data.drop 4) = a.val := rfl
-    have key := Storage.join guard (Paths.reportKey _ _ _)
-    rw [addr,reportKey a] at key
+    have key := Storage.join guard (Paths.reportKey _ _ _ _)
+    rw [reportKey a] at key
     have load := Storage.join key (Storage.loadStep rfl (by simp))
     have finish := Storage.join load (Paths.reportValue _ _ _ _)
     have lo : (st.touch 1).current (slot (.spent a)).val = s (used a.val) :=
@@ -95,7 +95,7 @@ theorem reportProfile (h : Valid creator s b) (rep : Represents st (encode b s))
     have cap := (invariant.mp valid).2.1 _ a.isLt
     have usedBound := (invariant.mp valid).2.2.1 _ a.isLt
     have fit : s (used a.val)*1000 < modulus := by unfold modulus; omega
-    rw [lo,Nat.mul_comm 1000,Nat.mod_eq_of_lt fit] at finish
+    rw [lo,Nat.mul_comm 1000,Nat.mod_eq_of_lt fit,write_length] at finish
     exact .allow (post := (st.touch 1).touch (slot (.spent a)).val) (Nat.le_refl _)
       ⟨hit,rfl,reportV3 valid env a.isLt,h,⟨rep.valid,rep.model⟩,rfl,fun _ _ => rfl⟩
       (Storage.stop finish (returned _ _ _ _))
