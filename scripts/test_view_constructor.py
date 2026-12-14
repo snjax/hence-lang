@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from test_fem import ROOT, run
 from test_library_forward import FIRST
 from test_view_link import bad_binding
-from test_view_trust import receipt
+from trust_peer import receipt
 
 
 def exercise(work, kind):
