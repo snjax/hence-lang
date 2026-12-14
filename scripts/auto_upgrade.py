@@ -52,10 +52,10 @@ theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.lay
   obtain ⟨⟨valid,inv⟩,zero⟩ := ready
   have subset : ∀ k ∈ occupied Earlier.layout, k ∈ occupied Later.layout := by decide +kernel
 """ + hints + f"""
-  simp [Earlier.spec,Contract.invariant,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
+  simp [Earlier.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
     List.lookup,bind,Option.bind,pure] at inv
   refine ⟨⟨⟨valid,?_⟩,?_⟩,?_⟩
-  · simp [Later.spec,Contract.invariant,Invariant.holdsAt,Expr.eval,state,Later.layout,
+  · simp [Later.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Later.layout,
       List.lookup,bind,Option.bind,pure{facts}] <;> omega
   · exact fun k h => zero k (fun old => h (subset _ old))
   · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> omega
