@@ -1,0 +1,3 @@
+contract NextY {
+  external checked nextY(b: Nat, c: Nat, d: Nat, y: Nat) = (y * y + c) / (2 * y + b - d)
+}
