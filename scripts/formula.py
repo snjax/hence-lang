@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 import prove
 import verify
+import inline
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -41,6 +42,7 @@ def main : IO Unit := do
   IO.println ("SIG " ++ toString sig)
   IO.println ("MODE " ++ (if p.checked then "checked" else "plain"))
   IO.println ("PROOF " ++ p.hint)
+  IO.println ("BODY " ++ bytes (IR.emit p.ops))
   IO.println ("CODE " ++ bytes bundle.code)
   IO.println ("INIT " ++ bytes bundle.creation)
 """
@@ -62,7 +64,7 @@ def checked(body, folder):
     source = unit(body)
     proposal = folder / "Proposal.lean"
     proposal.write_text(producer(name, source))
-    values = dict(re.findall(r"^(METHOD|SIG|MODE|PROOF|CODE|INIT) (.+)$",
+    values = dict(re.findall(r"^(METHOD|SIG|MODE|PROOF|CODE|INIT|BODY) (.+)$",
                              lean("--run", proposal), re.M))
     key = values["METHOD"]
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
@@ -72,6 +74,8 @@ def checked(body, folder):
     plain = values["MODE"] == "plain"
     hint = ("InRange.finish " if plain else "") + values["PROOF"]
     proof = prove.render(name, key, sig, hint, runtime, init, source=source, plain=plain)
+    fragment, local = inline.render(name, bytes.fromhex(values["BODY"]), plain, hint)
+    proof = "import FormalEVM.Proof.Relocate\n" + proof + local
     root = f"FormalEVM.Certificates.{name}.certified"
     proof = proof.replace("import FormalEVM.Proof.Binary", "import FormalEVM.Proof.Deployment", 1)
     base = 53000 + 2*((len(init)+31)//32) + sum(4 if b == 0 else 16 for b in init)
@@ -88,10 +92,11 @@ end FormalEVM.Certificates.{name}
 #print axioms {root}
 #print axioms FormalEVM.Certificates.{name}.deployment
 """
-    package = {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n"}
+    package = {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n",
+               "inline.hex": fragment.hex()+"\n"}
     package["abi.json"] = verify.check(body, package, folder)
     print(f"{name}.{key} {sig}  init {len(init)} B  runtime {len(runtime)} B  "
-          f"deploy {price}  {values['MODE']}  {root}")
+          f"inline {len(fragment)} B  deploy {price}  {values['MODE']}  {root}")
     return package
 
 
@@ -104,7 +109,8 @@ def main():
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json"], check=True, cwd=ROOT)
+                    "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
+                    "FormalEVM.Proof.Relocate"], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
         package = checked(args.source.read_text(), Path(tmp))
         if not args.check:

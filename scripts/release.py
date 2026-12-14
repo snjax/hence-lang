@@ -39,14 +39,28 @@ def export(source, target, revision, evidence):
         name = path.name.split(".")[0]
         entries[name] = (path, path.with_name(name + ".runtime.hex"))
     images = {}
+    name = "FixedStableB"
+    dest = target / name
+    shutil.copytree(source / ".work" / name, dest)
+    info = {"abi": name + "/abi.json", "source": "examples/tokens/StableB.fem",
+            "checks": name + "/manifest.json"}
+    profile = json.loads((dest / "manifest.json").read_text())
+    if "FormalEVM.Stable.Creation.checkedStableB" not in profile["axioms"]:
+        raise ValueError("Missing 18/6/6 history theorem")
+    for label in ("creation", "runtime"):
+        raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
+        if not raw or sha(raw) != profile["sha256"][label]:
+            raise ValueError(f"Incorrect {name} {label}")
+        info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}/{label}.hex"}
+    images[name] = info
     for path in sorted((source / "examples").glob("*.fem")):
         folder = source / ".work" / path.stem
         dest = target / path.stem
         dest.mkdir()
-        for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "abi.json"):
+        for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json"):
             shutil.copyfile(folder / filename, dest / filename)
         info = {"abi": f"{path.stem}/abi.json", "source": f"examples/{path.name}"}
-        for label in ("creation", "runtime"):
+        for label in ("creation", "runtime", "inline"):
             raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
             if not raw:
                 raise ValueError(path)
@@ -74,7 +88,7 @@ def export(source, target, revision, evidence):
 
 def verify_source(source):
     evidence = []
-    with subprocess.Popen([sys.executable, "-u", "scripts/check.py"], cwd=source,
+    with subprocess.Popen([sys.executable, "-u", "scripts/check.py", "--bundle"], cwd=source,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
         for line in run.stdout:
             print(line, end="", flush=True)

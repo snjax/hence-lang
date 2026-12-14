@@ -12,7 +12,7 @@ WORK = ROOT / ".work"
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 
-def obligation(source, init, runtime):
+def obligation(source, init, runtime, fragment):
     match = re.search(r"^\s*contract\s+([A-Za-z][A-Za-z0-9_]*)\s*\{", source, re.M)
     if not match:
         raise ValueError("Expected a contract in the independent source file")
@@ -32,10 +32,12 @@ set_option maxRecDepth 8000
 -- Independently elaborate the requested contract, then bind both images
 -- read from disk. No result of the emitter occurs in the target type.
 theorem delivered :
-    ∃ name sig boot good bad method base price,
+    ∃ name sig boot good bad method base price gas peak,
       Proof.Binary {name} name sig {list(init)} {list(runtime)} boot good bad method ∧
-      Proof.Deployment.Price {name} {list(init)} {list(runtime)} base price :=
-  ⟨_,_,_,_,_,_,_,_, Certificates.{name}.certified, Certificates.{name}.deployment⟩
+      Proof.Deployment.Price {name} {list(init)} {list(runtime)} base price ∧
+      Proof.Inline method {list(fragment)} gas peak :=
+  ⟨_,_,_,_,_,_,_,_,_,_, Certificates.{name}.certified, Certificates.{name}.deployment,
+    Certificates.{name}.inlined⟩
 
 #print axioms FormalEVM.Request.delivered
 #eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
@@ -47,12 +49,12 @@ end FormalEVM.Request
 def check(source, package, folder):
     env = dict(os.environ, LEAN_PATH=os.pathsep.join(
         [str(folder), str(ROOT / ".lake/build/lib/lean")]))
-    init, runtime = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
-                     for k in ("creation", "runtime"))
-    if not init or not runtime:
+    init, runtime, fragment = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
+                               for k in ("creation", "runtime", "inline"))
+    if not init or not runtime or not fragment:
         raise ValueError("Empty code")
     (folder / "Certificate.lean").write_text(package["Certificate.lean"])
-    (folder / "Request.lean").write_text(obligation(source, init, runtime))
+    (folder / "Request.lean").write_text(obligation(source, init, runtime, fragment))
     for module in ("Certificate", "Request"):
         proc = subprocess.run(["lean", "--trust=0", f"--root={folder}", "-o",
                                folder / f"{module}.olean", folder / f"{module}.lean"],
@@ -79,7 +81,7 @@ def check(source, package, folder):
 
 def read(folder):
     return {file: (folder / file).read_text()
-            for file in ("creation.hex", "runtime.hex", "Certificate.lean", "abi.json")}
+            for file in ("creation.hex", "runtime.hex", "inline.hex", "Certificate.lean", "abi.json")}
 
 
 def main():
@@ -90,7 +92,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         check(args.source.read_text(), read(args.package), Path(tmp))
-    print("Verified source, ABI, initcode, runtime and deployment price. Replayed Certificate and Request.")
+    print("Verified source, ABI, initcode, runtime, inline bytes and deployment price. Replayed Certificate and Request.")
 
 
 if __name__ == "__main__":

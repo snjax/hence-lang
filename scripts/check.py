@@ -1,4 +1,6 @@
 """Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import upgrade
 from pathlib import Path
@@ -59,6 +61,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Flash.Repay.checked", "Flash.Outbound.begin", "Flash.Block.solvent", "Flash.Block.underpaid",
     "Flash.Loan.expose", "Flash.Loan.exposed", "Flash.Loan.closeGate", "Flash.Loan.sealedAgain",
     "Flash.Loan.execute", "Flash.Loan.query", "Flash.Loan.disburse",
+    "Proof.Inline.move", "Proof.Inline.tick", "Flash.Loan.fund",
     "Flash.Loan.specification", "Flash.Loan.commit", "Flash.Loan.overflow",
     "Flash.Loan.paid", "Flash.Loan.underpaid", "Proof.Binary.linked",
     "Flash.Outbound.executed", "Token.External.Profile.entered", "Token.External.Visit.profile",
@@ -179,7 +182,27 @@ def check_imports(sources):
         raise SystemExit(f"Not imported by FormalEVM.lean: {missing}")
 
 
+def formula_suite(tmp):
+    from formula import checked
+
+    def one(example):
+        with TemporaryDirectory(dir=tmp) as folder:
+            package = checked(example.read_text(), Path(folder))
+        if example.parent == ROOT / "examples":
+            out = WORK / example.stem
+            out.mkdir(exist_ok=True)
+            for name, data in package.items():
+                (out / name).write_text(data)
+
+    sources = sorted((ROOT / "examples").glob("*.fem")) + sorted((ROOT / "tests/formula").glob("*.fem"))
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        list(workers.map(one, sources))
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle", action="store_true", help="also compile and replay the 18/6/6 asset package")
+    args = parser.parse_args()
     os.chdir(ROOT)
     WORK.mkdir(exist_ok=True)
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
@@ -191,6 +214,7 @@ def main():
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/stable.py")
     run(sys.executable, "backend/flash.py")
+    run(sys.executable, "scripts/test_fixed.py")
     upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
@@ -217,18 +241,15 @@ def main():
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
         audit(tmp)
-        from formula import checked
-        for example in sorted((ROOT / "examples").glob("*.fem")):
-            package = checked(example.read_text(), tmp)
-            out = WORK / example.stem
-            out.mkdir(exist_ok=True)
-            for name, data in package.items():
-                (out / name).write_text(data)
-        for example in sorted((ROOT / "tests/formula").glob("*.fem")):
-            checked(example.read_text(), tmp)
-        run(sys.executable, "bench/report.py", "--offline")
-        mutation(tmp)
-        replay(tmp, sources)
+        with ThreadPoolExecutor(max_workers=1) as jobs:
+            bundle = jobs.submit(run, sys.executable, "scripts/fixed.py", "examples/tokens/StableB.fem",
+                                 "--stable") if args.bundle else None
+            formula_suite(tmp)
+            run(sys.executable, "bench/report.py", "--offline")
+            mutation(tmp)
+            replay(tmp, sources)
+            if bundle:
+                bundle.result()
 
 
 if __name__ == "__main__":
