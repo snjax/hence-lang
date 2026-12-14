@@ -1,4 +1,5 @@
 import FormalEVM.IR.Checked.Prepared.Json
+import FormalEVM.IR.Auto.Property
 import FormalEVM.IR.Checked.Prepared.Contract
 import FormalEVM.ThreePool.Math.Auto
 import FormalEVM.IR.Auto.Compact

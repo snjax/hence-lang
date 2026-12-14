@@ -85,7 +85,8 @@ end FormalEVM.Request
         replay({"Certificate.lean": proof.decode(), "abi.json": abi}, Path(tmp), expected, binding)
 
 
-def audit(package, raw, parsed, *, create=False):
+def evidence(package, raw, parsed, *, create=False):
+    """Check the envelope and reconstruct a proof. Callers must replay it."""
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
                        != {*FILES, "manifest.json"} or
                        any(f.is_symlink() or not f.is_file() for f in package.iterdir())):
@@ -106,9 +107,14 @@ def audit(package, raw, parsed, *, create=False):
     manifest = obj({f: hashlib.sha256((package / f).read_bytes()).hexdigest() for f in FILES})
     if not create and (package / "manifest.json").read_bytes() != manifest:
         raise ValueError("stale manifest")
+    return init, image.runtime, proof, manifest
+
+
+def audit(package, raw, parsed, *, create=False):
+    init, runtime, proof, manifest = evidence(package, raw, parsed, create=create)
     name = parsed["ast"]["contract"]["name"]
-    print(f"Checking {name}, {len(init)} creation and {len(image.runtime)} runtime bytes", flush=True)
-    certify(raw, init, image.runtime, (package / "abi.json").read_bytes(), proof)
+    print(f"Checking {name}, {len(init)} creation and {len(runtime)} runtime bytes", flush=True)
+    certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

@@ -14,6 +14,8 @@ EXAMPLES = {
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
     "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
     "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.fem"),
+    "PreparedReserve": ("prepared", "examples/checked/prepared/Reserve.fem"),
+    "LedgerSplit": ("ledger", "examples/ledgers/Split.fem"),
     "LedgerCredits": ("ledger", "examples/ledgers/Credits.fem"),
     "LedgerLiquidity": ("ledger", "examples/historical/LiquidityToken.fem"),
 }
@@ -21,13 +23,14 @@ PROOFS = {
     "auto": ("AutoProof.lean", "FormalEVM.Generated.verified"),
     "ledger": ("LedgerBundle.lean", "LedgerBundle.delivered"),
     "checked": ("Certificate.lean", "FormalEVM.Certificate.certified"),
+    "prepared": ("Certificate.lean", "FormalEVM.Certificate.certified"),
     "solver": ("Certificate.lean", "FormalEVM.Certificate.certified"),
 }
 
 
 def files(profile):
     common = {"creation.hex", "runtime.hex", "abi.json", "plan.json", PROOFS[profile][0]}
-    if profile in ("solver", "checked"):
+    if profile in ("solver", "checked", "prepared"):
         return common | {"meter.json"}
     return common | {"source.fem", "manifest.json"}
 
