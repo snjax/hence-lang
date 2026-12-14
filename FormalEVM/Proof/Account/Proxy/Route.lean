@@ -28,12 +28,12 @@ theorem routeOrdinary (d : Config) (i : Input) (ordinary : read 4 i.data ≠ Pro
     Path d.runtime i {} 30 ⟨14,[],[]⟩ := by
   have p := route d i
   rw [flag,ite_eq_right (Ne.symm ordinary)] at p
-  exact p.trans (extra := 10) (.first (g := 10) (conditional rfl (by rw [d.jumps]; decide)) (by simp) (.refl _))
+  exact p.trans (extra := 10) (.first (g := 10) (conditional rfl (by rw [d.jumps]; split <;> decide)) (by simp) (.refl _))
 
 theorem routeAdmin (d : Config) (i : Input) (hit : read 4 i.data = Proxy.selector) :
     Path d.runtime i {} 30 ⟨83,[],[]⟩ := by
   have p := route d i
   rw [flag,ite_eq_left hit.symm] at p
-  exact p.trans (extra := 10) (.first (g := 10) (conditional rfl (by rw [d.jumps]; decide)) (by simp) (.refl _))
+  exact p.trans (extra := 10) (.first (g := 10) (conditional rfl (by rw [d.jumps]; split <;> decide)) (by simp) (.refl _))
 
 end FormalEVM.Proof.Account.Proxy

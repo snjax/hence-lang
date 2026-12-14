@@ -75,7 +75,7 @@ open World Proof.Account.Proxy
 set_option maxRecDepth 24000
 set_option maxHeartbeats 3000000
 
-def route : Config := ⟨{admin}, {a}, {b}⟩
+def route : Config := ⟨{admin}, {a}, {b}, false⟩
 def creator : Address := {s}
 def target : Address := {c}
 
