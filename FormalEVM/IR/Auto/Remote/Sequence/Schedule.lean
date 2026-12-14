@@ -30,9 +30,32 @@ private def checkedOp (e : Expr) : Expr :=
     if op == Name.anonymous then e else mkApp2 (mkConst op) e.appFn!.appArg! e.appArg!
   else e
 
-private def sameOp (x y : Expr) : Bool :=
-  x == y || ((x.isAppOfArity ``DSL.Checked.mul 2 || x.isAppOfArity ``DSL.Checked.add 2) &&
-    mkApp2 x.getAppFn x.appArg! x.appFn!.appArg! == y)
+/-- A search hint only. Dropping a word reduction here cannot discharge
+the resulting equality. The replay still has to prove the operand fits. -/
+private partial def key (x : Expr) : Expr :=
+  let x := x.consumeMData
+  if x.isAppOfArity ``HMod.hMod 6 || x.isAppOfArity ``Nat.mod 2 then
+    key x.appFn!.appArg!
+  else x
+
+private partial def sameWord (x y : Expr) : MetaM Bool := do
+  let x := key x
+  let y := key y
+  if x == y then return true
+  if !x.hasFVar && !y.hasFVar then return ← isDefEq x y
+  if x.isAppOfArity ``HDiv.hDiv 6 && y.isAppOfArity ``HDiv.hDiv 6 then
+    return (← sameWord x.appFn!.appArg! y.appFn!.appArg!) && (← sameWord x.appArg! y.appArg!)
+  return false
+
+private def sameOp (x y : Expr) : MetaM Bool := do
+  if x.getAppFn != y.getAppFn || y.getAppNumArgs != 2 then return false
+  let a := x.appFn!.appArg!
+  let b := x.appArg!
+  let c := y.appFn!.appArg!
+  let d := y.appArg!
+  if (← sameWord a c) && (← sameWord b d) then return true
+  unless x.isAppOf ``DSL.Checked.mul || x.isAppOf ``DSL.Checked.add do return false
+  return (← sameWord a d) && (← sameWord b c)
 
 private def pullAt (want : Expr) : Expr → Nat → MetaM (Expr × Expr × Expr)
   | _, 0 => failure
@@ -44,7 +67,7 @@ private def pullAt (want : Expr) : Expr → Nat → MetaM (Expr × Expr × Expr)
       lift.getAppArgs[0]!.isConstOf ``Option do failure
     let op := lift.appArg!
     let k := term.appArg!
-    if sameOp want op then return (op,k,← mkEqRefl term)
+    if ← sameOp want op then return (op,k,← mkEqRefl term)
     withLocalDeclD `v (mkConst ``Nat) fun a => do
       let (selected,rest,h) ← pullAt want (mkApp k a).headBeta n
       if selected.containsFVar a.fvarId! then failure

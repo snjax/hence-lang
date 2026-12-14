@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Remote.Sequence.Linear
+import FormalEVM.IR.Auto.Remote.Sequence.Staged
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
 open DSL.Fixed
@@ -50,5 +50,28 @@ example (x y z : Nat) :
        DSL.Fixed.Flow.bind (liftM (DSL.Checked.add p y)) fun q =>
        DSL.Fixed.Flow.bind (liftM (DSL.Checked.sub x y)) fun r => .done (p,q,r)) := by
   sequence_align
+
+-- Machine code has folded the scale and reduced an input to a word.
+-- Scheduling still requires a proof that the reduction was exact.
+example (x y z : Nat) (hz : z < 2^256) :
+    edge True (DSL.Checked.Bin.eval .mul 1000000000000000000000000000000 (z % 2^256)) (fun p =>
+      edge True (DSL.Checked.Bin.eval .div x y) (fun r rest => rest = .done (r,p)))
+      (DSL.Fixed.Flow.bind (liftM (DSL.Checked.div x y)) fun r =>
+       DSL.Fixed.Flow.bind (liftM (DSL.Checked.mul z (10^12 * 10^18))) fun p =>
+       .done (r,p)) := by
+  sequence_schedule [hz]
+  rfl
+
+example (x y z : Nat) :
+    let goal := edge True (DSL.Checked.Bin.eval .mul 1000000000000000000000000000001 z) (fun p =>
+      edge True (DSL.Checked.Bin.eval .div x y) (fun r rest => rest = .done (r,p)))
+      (DSL.Fixed.Flow.bind (liftM (DSL.Checked.div x y)) fun r =>
+       DSL.Fixed.Flow.bind (liftM (DSL.Checked.mul z (10^12 * 10^18))) fun p =>
+       .done (r,p))
+    goal → goal := by
+  intro goal h
+  unfold goal at *
+  fail_if_success schedule_edge
+  exact h
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
