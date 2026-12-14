@@ -60,11 +60,12 @@ def runtime():
     method("transfer")
     emit(ADDRESS)
     emit("DUP1 ISZERO DUP2 ADDRESS EQ OR CALLER ISZERO OR @reject JUMPI")
-    emit("CALLER 2 ADD DUP1 SLOAD 36 LOAD DUP2 DUP2 GT @reject JUMPI")
-    # [recipient, source slot, units, amount]. Self-transfers still check solvency and emit.
-    emit("DUP1 ISZERO DUP5 CALLER EQ OR @lp.log JUMPI")
-    emit("SWAP1 SUB SWAP1 SSTORE DUP1 2 ADD DUP1 SLOAD 36 LOAD ADD SWAP1 SSTORE")
-    emit(f"lp.log: DEST 36 LOAD 0 STORE 4 LOAD CALLER {TRANSFER} 32 0 LOG3")
+    emit("36 LOAD DUP1 ISZERO @lp.log JUMPI")
+    emit("CALLER 2 ADD DUP1 SLOAD DUP1 DUP4 GT @reject JUMPI")
+    # [recipient, units, source slot, amount]. Self-transfers still check solvency and emit.
+    emit("SWAP2 DUP4 CALLER EQ @lp.log JUMPI")
+    emit("DUP1 SWAP3 SUB SWAP1 SSTORE DUP2 2 ADD DUP1 SLOAD DUP3 ADD SWAP1 SSTORE")
+    emit(f"lp.log: DEST 0 STORE 4 LOAD CALLER {TRANSFER} 32 0 LOG3")
     emit("1 0 STORE 32 0 RETURN")
     emit("ALIGN2")
     emit_trades(emit, call)
