@@ -174,9 +174,12 @@ cat .work/LimitsView/assumptions.json
 python3 scripts/test_view_link.py --anvil --controls --wide
 ```
 
-Client build and verification require the exact strict `auto` package and
-the approved source. Peers with constructor arguments or a native or SMT trust policy
-are outside this profile. The linker reconstructs the peer proof, checks
+Client build and verification require the exact `auto` package and
+the approved source. Strict kernel replay is the default. For a peer built
+with `--trust native`, `--trust z3` or `--trust cvc5`, pass that same option
+to both client commands. The linked `trust.json` reports the actual extra
+dependencies of the delivery theorem. A different policy fails verification.
+The linker reconstructs the peer proof, checks
 the supplied files against it and replays both contracts together. The
 delivery theorem pins both source files, both creation images, both
 runtime images and the target address. The peer manifest only checks file
@@ -200,6 +203,41 @@ verified layout, and its transaction-original words must fit in 256 bits.
 The peer creation theorem establishes `Good` on successful initialization.
 The client does no on-chain code hash check. Replacing the target code or
 using an incompatible storage layout invalidates the linked result claim.
+
+### Read state initialized from constructor arguments
+
+```sh
+at=0x5fbdb2315678afecb367f032d93f642f64180aa3
+peer=examples/auto/Initial.fem
+python3 scripts/fem.py build "$peer" .work/Initial
+cat > .work/Reader.fem <<'EOF'
+contract Reader {
+  external view heldNow() via Initial certified
+}
+EOF
+python3 scripts/fem.py build .work/Reader.fem .work/Reader --at "$at" \
+    --peer "$peer" --peer-package .work/Initial
+python3 scripts/fem.py verify .work/Reader.fem .work/Reader --at "$at" \
+    --peer "$peer" --peer-package .work/Initial
+```
+
+Deploy the peer by appending the constructor's ABI words to
+`peer-creation.hex`. Here `amount` takes one 32-byte unsigned word.
+The `constructor` entry in `assumptions.json` lists the word types and
+total argument length, also for mixed `address` and `Nat` constructors.
+Keep the original files unchanged for verification.
+
+`Proof.ViewRouter.Versioned.history` covers any successful creation
+at the target with a 160-bit sender, followed by any modeled peer
+transactions. If the observed storage matches the last persistent state
+in that history, the peer storage premise follows. The code and original
+word conditions above still apply. The proof covers all argument values.
+These commands do not verify a particular deployment on a chain.
+
+Run `python3 scripts/test_view_constructor.py` for strict and native
+replay, including rejection of altered creation bytes. Add `--anvil`
+after installing the benchmark tools to exercise deployments, malformed
+constructors, peer updates, reverts and the resulting nested reads.
 
 ## Several views of the same certified library
 
