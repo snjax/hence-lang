@@ -33,6 +33,15 @@ structure Linked (raw : List Nat) (a : Address) (init rt : Bytes) (base total : 
   ordinary : Calls.precompile a = false
   subset : (description raw).rows.all (matchesPeer d) = true
 
+/-- The call proof needs the runtime part of a peer certificate. The enclosing
+delivery still binds the source and the full deployment evidence. -/
+structure Link (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat)
+    (d : DSL.Contract) (l : Layout) (server : Bytes) : Prop where
+  client : Delivery raw a init rt base total true
+  runtime : IR.Auto.Runtime d l server
+  ordinary : Calls.precompile a = false
+  subset : (description raw).rows.all (matchesPeer d) = true
+
 variable {d : DSL.Contract} {s : Spec} {m : DSL.Method} {a : Address} {j : State} {f : Frame}
 
 private theorem indices (n off : Nat) (i : EVM.Input) :
@@ -94,7 +103,7 @@ structure Resolution (s : Spec) (a : Address) (j : State) (f actual : Frame)
 /-- For an eligible call the actual STATICCALL leads to a peer DSL execution
 with the same arguments and the router as caller. All gas budgets are covered.
 Requests that fail before entry do not require a fictional child invocation. -/
-theorem Linked.resolve (cert : Linked raw a init rt base total src boot server d l xs)
+theorem Link.resolve (cert : Link raw a init rt base total d l server)
     (native : Calls.precompile f.codeAt = false) (loaded : j.ledger.code f.codeAt = rt)
     (hit : Eligible (description raw) f s) (ready : Ready d l server j a) :
     Resolution s a j (charged (description raw) f) f d l server := by
@@ -115,7 +124,7 @@ theorem Linked.resolve (cert : Linked raw a init rt base total src boot server d
     have args : IR.StaticABI.args m (Pure.input t.child) = (ctx s q).args := childArgs ins
     have entered (sent : Requested s.arity (selector s) a j q) :
         Peer.Resolved d l server m t.entry t.child :=
-      Peer.resolve cert.peer.runtime cert.ordinary ready.installed
+      Peer.resolve cert.runtime cert.ordinary ready.installed
         ⟨f.owner.isLt,a.isLt,ready.original⟩ ready.state
         (by rw [name]; exact found) word (childDecodes name ins small sent)
     refine ⟨h,fun sent => ⟨m,found,name,childDecodes name ins small sent,args,entered sent⟩,?_,?_⟩
@@ -136,23 +145,38 @@ theorem Linked.resolve (cert : Linked raw a init rt base total src boot server d
       rw [name,args] at model
       exact ⟨n,fit,bytes,model⟩
 
-/-- The independent delivery statement includes the execution bridge. Only
-the eligible branch needs the installation and storage premises for the peer. -/
-def Paired (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat)
-    (src : List Nat) (boot server : Bytes) : Prop :=
-  ∃ d l xs, Linked raw a init rt base total src boot server d l xs ∧
-    ∀ (j : State) (f : Frame), Calls.precompile f.codeAt = false → j.ledger.code f.codeAt = rt →
-      (¬Surface.Single ((description raw).contract a.val) (Pure.input f) ∧ Surface.Refused j f) ∨
-      ∃ s, Eligible (description raw) f s ∧
-        (Ready d l server j a → Resolution s a j (charged (description raw) f) f d l server)
+/-- Only the eligible branch needs installation and storage premises for the peer. -/
+def Resolves (raw : List Nat) (a : Address) (rt : Bytes)
+    (d : DSL.Contract) (l : Layout) (server : Bytes) : Prop :=
+  ∀ (j : State) (f : Frame), Calls.precompile f.codeAt = false → j.ledger.code f.codeAt = rt →
+    (¬Surface.Single ((description raw).contract a.val) (Pure.input f) ∧ Surface.Refused j f) ∨
+    ∃ s, Eligible (description raw) f s ∧
+      (Ready d l server j a → Resolution s a j (charged (description raw) f) f d l server)
 
-theorem Linked.paired (cert : Linked raw a init rt base total src boot server d l xs) :
-    Paired raw a init rt base total src boot server := by
-  refine ⟨d,l,xs,cert,?_⟩
+theorem Link.execute (cert : Link raw a init rt base total d l server) :
+    Resolves raw a rt d l server := by
   intro j f native installed
   by_cases ok : Surface.Single ((description raw).contract a.val) (Pure.input f)
   · obtain ⟨s,hit⟩ := (cert.client.dispatch _).mp ok
     exact Or.inr ⟨s,hit,cert.resolve native installed hit⟩
   · exact Or.inl ⟨ok,cert.client.closed j f native installed ok⟩
+
+theorem Linked.link (cert : Linked raw a init rt base total src boot server d l xs) :
+    Link raw a init rt base total d l server :=
+  ⟨cert.client,cert.peer.runtime,cert.ordinary,cert.subset⟩
+
+theorem Linked.resolve (cert : Linked raw a init rt base total src boot server d l xs)
+    (native : Calls.precompile f.codeAt = false) (loaded : j.ledger.code f.codeAt = rt)
+    (hit : Eligible (description raw) f s) (ready : Ready d l server j a) :
+    Resolution s a j (charged (description raw) f) f d l server :=
+  cert.link.resolve native loaded hit ready
+
+def Paired (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat)
+    (src : List Nat) (boot server : Bytes) : Prop :=
+  ∃ d l xs, Linked raw a init rt base total src boot server d l xs ∧ Resolves raw a rt d l server
+
+theorem Linked.paired (cert : Linked raw a init rt base total src boot server d l xs) :
+    Paired raw a init rt base total src boot server :=
+  ⟨d,l,xs,cert,cert.link.execute⟩
 
 end FormalEVM.Proof.ViewRouter
