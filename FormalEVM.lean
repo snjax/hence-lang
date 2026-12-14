@@ -1,3 +1,8 @@
+import FormalEVM.DSL.Inventory
+import FormalEVM.Proof.Inventory.Json
+import FormalEVM.Proof.Inventory.Certificate
+import FormalEVM.Proof.Inventory.Complement.Handler
+import FormalEVM.Proof.Inventory.Complement.Boot
 import FormalEVM.DSL.TokenSource
 import FormalEVM.DSL.PoolSource
 import FormalEVM.DSL.FlashSource

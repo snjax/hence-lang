@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Inventory.Json
+import FormalEVM.Proof.Inventory.Json
 
 def main (paths : List String) : IO Unit := do
   for path in paths do
