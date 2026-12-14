@@ -34,3 +34,48 @@ def audit() -> str:
             data = bytes.fromhex((HERE / f"{artifact}.{kind}.hex").read_text())
             lines.append(f"example : {namespace}.{name} = {list(data)} := by decide +kernel")
     return "\n".join(lines)
+
+
+def linked(first: int, second: int, data: bytes) -> str:
+    """Render an independent Lean equality for a concrete deployment pair."""
+    if not (10 < first < 2**160 and 10 < second < 2**160 and first != second):
+        raise ValueError("Expected distinct non-precompile implementation addresses")
+    if len(data) != 93:
+        raise ValueError("Expected 93 bytes of Quota proxy creation code")
+    return f"""import FormalEVM.Upgrade.Proxy.Migration
+open FormalEVM.Upgrade.Proxy
+def targets : Addresses := ⟨{first}, {second}⟩
+example : targets.creation = {list(data)} := by decide +kernel
+example : targets.runtime = {list(data[25:])} := by decide +kernel
+"""
+
+
+def main():
+    import argparse
+    from tempfile import TemporaryDirectory
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--link", nargs=2, type=lambda a: int(a, 0), required=True,
+                        metavar=("V1", "V2"), help="Bind deployed Quota implementation addresses")
+    parser.add_argument("--image", type=Path, help="Check existing hexadecimal proxy initcode")
+    args = parser.parse_args()
+    first, second = args.link
+    if args.image:
+        data = bytes.fromhex(args.image.read_text().strip().removeprefix("0x"))
+    else:
+        data = bytes.fromhex(subprocess.check_output(
+            [sys.executable, HERE / "build.py", "--link", str(first), str(second)], text=True
+        ))
+    source = linked(first, second, data)
+    root = HERE.parents[1]
+    subprocess.run(["lake", "build", "FormalEVM.Upgrade.Proxy.Migration"],
+                   check=True, cwd=root, stdout=sys.stderr)
+    with TemporaryDirectory(dir=root / ".lake") as scratch:
+        path = Path(scratch) / "LinkedQuota.lean"
+        path.write_text(source)
+        subprocess.run(["lake", "env", "lean", path], check=True, cwd=root, stdout=sys.stderr)
+    print(data.hex())
+
+
+if __name__ == "__main__":
+    main()
