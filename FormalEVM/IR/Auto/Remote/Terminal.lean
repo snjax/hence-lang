@@ -15,17 +15,21 @@ private theorem front (v : Nat) (ws : List Nat) :
   rw [show payload (v::ws) = EVM.write 32 v ++ payload ws from rfl]
   simp [EVM.slice,head]
 
+theorem Point.replyStep {p : Process}
+    (h : Point j f false pc (0::32::xs) (v::ws) t p)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0xf3) :
+    EVM.step (image p) (Pure.input p.env) p.cpu = .halt 0 false (EVM.write 32 v) := by
+  have price : EVM.expand (payload (v::ws)) 0 32 = 0 := by
+    simp [EVM.expand,EVM.memCost,EVM.words]
+    omega
+  rw [h.code,h.cpu]
+  simp only [EVM.step,op,price,front]
+
 theorem At.reply (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0xf3)
     (value : Q res t (EVM.write 32 v)) :
     At j f false Q pc (0::32::xs) (v::ws) t (.done res) := by
   intro p h _
-  have price : EVM.expand (payload (v::ws)) 0 32 = 0 := by
-    simp [EVM.expand,EVM.memCost,EVM.words]
-    omega
-  have stop : EVM.step (image p) (Pure.input p.env) p.cpu = .halt 0 false (EVM.write 32 v) := by
-    rw [h.code,h.cpu]
-    simp only [EVM.step,op,price,front]
-  rw [halt (halt_pure stop (Nat.zero_le _))]
+  rw [halt (halt_pure (h.replyStep op) (Nat.zero_le _))]
   exact .returned h.depth h.ledger value
 
 private theorem clear {k : State}
@@ -38,6 +42,14 @@ private theorem clear {k : State}
   rw [replace same]
   change (patch (writeTransient (writeTransient j f.owner 0 1) f.owner 0 0) f.owner t).ledger = _
   rw [Gate.restored free]
+
+theorem Point.stopStep {p : Process} (h : Point j f true pc xs ws t p)
+    (op : ((j.ledger.code f.codeAt)[pc+3]?.getD 0).toNat = 0) :
+    EVM.step (image (Gate.release p)) (Pure.input (Gate.release p).env)
+        (Gate.release p).cpu = .halt 0 false [] := by
+  change EVM.step (image p) (Pure.input p.env) {p.cpu with pc:=p.cpu.pc+3} = _
+  rw [h.code,h.cpu]
+  simp only [EVM.step,op]
 
 theorem Through.done {transport : Transport} (ready : Ready j f true)
     (release : Gate.Release (j.ledger.code f.codeAt) pc)
@@ -52,12 +64,7 @@ theorem Through.done {transport : Transport} (ready : Ready j f true)
   have path := ok.path_rw (p:=p) (by rw [h.cpu];exact width) (by rw [h.env];exact ready.writable rfl)
   by_cases paid : 104 ≤ p.env.gas
   · rw [path.paid paid]
-    have stop : EVM.step (image (Gate.release p)) (Pure.input (Gate.release p).env)
-        (Gate.release p).cpu = .halt 0 false [] := by
-      change EVM.step (image p) (Pure.input p.env) {p.cpu with pc:=p.cpu.pc+3} = _
-      rw [h.code,h.cpu]
-      simp only [EVM.step,op]
-    rw [halt (halt_pure stop (Nat.zero_le _))]
+    rw [halt (halt_pure (h.stopStep op) (Nat.zero_le _))]
     have ledger := clear h.ledger ready.free
     rw (occs := .pos [1]) [←h.owner] at ledger
     exact finish _ _ _ h.depth ledger

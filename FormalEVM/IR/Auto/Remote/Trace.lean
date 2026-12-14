@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Remote.Path
+import FormalEVM.IR.Auto.Remote.Meter
 import FormalEVM.IR.Auto.Remote.Sparse
 import FormalEVM.IR.Auto.Remote.Call
 import FormalEVM.IR.Auto.Remote.Local
@@ -114,9 +114,9 @@ def Models (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
   tr.eval (words (Pure.input f)) (Pure.input f) (context j f)
     j.ledger.state.timestamp.val held Q xs t ws prog
 
-theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
     (ready : Ready j f held) (ok : tr.check c labels pc = true)
-    (proof : Models j f held Q tr xs t ws prog) : At j f held Q pc xs ws t prog := by
+    (proof : Models j f held Q tr xs t ws prog) : Priced j f held Q pc xs ws t prog := by
   subst c labels
   unfold Models at proof
   induction tr generalizing pc xs t ws prog with
@@ -137,7 +137,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
   | op step tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
-    exact At.emitOp ready proof.1 first proof.2 (fun _ _ _ h => ih h last)
+    exact Through.emitOp ready proof.1 first proof.2 (fun _ _ _ h => ih h last)
   | branch d no yes ih jh =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -157,7 +157,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     apply Kernel.resume (World.Pure.input f) (payload ws) first proof
     · intro paid ys path deny lim bad
-      exact (At.revert deny lim bad).path path
+      exact (pricedRevert deny lim bad).path path
     · intro paid ys path model
       exact (ih model last).path path
   | «calc» op reject tail ih =>
@@ -166,14 +166,14 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     apply Arithmetic.paths (World.Pure.input f) (payload ws) first proof
     · intro paid ys path deny lim bad
-      exact (At.revert deny lim bad).path path
+      exact (pricedRevert deny lim bad).path path
     · intro paid ys path model
       exact (ih model last).path path
   | self tail ih =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
-    exact At.self (ih proof ok.2) ok.1 (by assumption)
+    exact Through.self (ih proof ok.2) ok.1 (by assumption)
   | word k tail ih =>
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -181,28 +181,28 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,room⟩ := h
-      exact Through.storeWord (transport:=pending j f held Q prog) (ih proof ok.2) ok.1 room
+      exact Through.storeWord (transport:=priced j f held Q prog) (ih proof ok.2) ok.1 room
   | mstore tail ih =>
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
     next h =>
-      exact Through.storeAligned (transport:=pending j f held Q prog) (ih proof ok.2) ok.1 h.1 h.2
+      exact Through.storeAligned (transport:=priced j f held Q prog) (ih proof ok.2) ok.1 h.1 h.2
   | mload tail ih =>
     rcases xs with _|⟨off,xs⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
     next h =>
-      exact Through.loadAligned (transport:=pending j f held Q prog) (ih proof ok.2) ok.1 h.1 h.2
+      exact Through.loadAligned (transport:=priced j f held Q prog) (ih proof ok.2) ok.1 h.1 h.2
   | invoke d ret tail ih =>
     cases prog <;> try contradiction
     obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
     obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact At.invokeScratch ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
+    exact pricedInvoke ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
   | done =>
     cases prog <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -210,7 +210,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,room⟩ := h
-      exact At.done ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room proof
+      exact pricedDone ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room proof
   | reply =>
     rcases xs with _|⟨a,_|⟨b,xs⟩⟩ <;> try contradiction
     cases ws <;> try contradiction
@@ -220,10 +220,15 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,rfl,rfl⟩ := h
-      exact At.reply ok proof
+      exact pricedReply ok proof
   | revert =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
-    exact At.revert ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ proof.1 proof.2
+    exact pricedRevert ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ proof.1 proof.2
+
+theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+    (ready : Ready j f held) (ok : tr.check c labels pc = true)
+    (proof : Models j f held Q tr xs t ws prog) : At j f held Q pc xs ws t prog :=
+  forgetPrice (Trace.pricedSound img scan ready ok proof)
 
 end FormalEVM.IR.Auto.FrameProof.Remote
