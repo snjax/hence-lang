@@ -1,4 +1,4 @@
-import FormalEVM.IR.Ledger.Eval
+import FormalEVM.IR.Ledger.Split
 import FormalEVM.IR.Ledger.Gate
 import FormalEVM.IR.Ledger.Kernel
 import FormalEVM.DSL.Ledger.Effect
@@ -13,12 +13,13 @@ def action : Op → Token.Method
   | .total => .totalSupply
   | .balance => .balanceOf
   | .allowance => .allowance
-  | .send => .transfer
+  | .send | .split _ => .transfer
   | .spend => .transferFrom
   | .approve => .approve
   | .word _ | .formula _ _ => .name
 
 def tag : Op → Token.Method
+  | .split _ => Operands.tag true
   | .formula pair _ => Operands.tag pair
   | op => action op
 
@@ -29,10 +30,11 @@ def landing : Op → Nat
   | .send => transferPC
   | .spend => transferFromPC
   | .approve => approvePC
-  | .word _ | .formula _ _ => 13
+  | .word _ | .formula _ _ | .split _ => 13
 
 def bind (c : Bytes) (pc g : Nat) (op : Op) : Bool :=
   match op with
+  | .split f => Operands.check c pc true && Split.check c (pc+14) f
   | .formula pair f =>
     let body := pc + Operands.size pair
     Operands.check c pc pair && Eval.check g c body f &&
@@ -41,6 +43,7 @@ def bind (c : Bytes) (pc g : Nat) (op : Op) : Bool :=
   | op => direct c pc (landing op)
 
 def finish (client : Bytes) (pc : Nat) : Op → Nat
+  | .split _ => pc+14
   | .formula pair _ => pc + Operands.size pair
   | .total => (fragment client).supply
   | .balance => (fragment client).owner
@@ -51,13 +54,14 @@ def finish (client : Bytes) (pc : Nat) : Op → Nat
   | .word _ => (fragment client).reply
 
 def stack (i : Input) : Op → List Nat
-  | .total | .formula _ _ => []
+  | .total | .formula _ _ | .split _ => []
   | .balance | .allowance | .approve => [arg i 4]
   | .send => [arg i 4,0]
   | .spend => [arg i 4,arg i 36,1]
   | .word n => [n]
 
 def fee : Op → Nat
+  | .split _ => Operands.cost true
   | .formula pair _ => Operands.cost pair
   | .total => 14
   | .balance | .approve => 14+28
@@ -75,7 +79,7 @@ theorem clean (op : Op) (i : Input) :
     rw [Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff_lt (by decide)]
   cases op with
   | formula pair f => cases pair <;> simp [tag,Operands.tag,Op.Clean,Token.dirty,Nat.shiftRight_or_distrib,Nat.or_eq_zero_iff,h,and_comm]
-  | _ => simp [tag,action,Op.Clean,Token.dirty,Nat.shiftRight_or_distrib,Nat.or_eq_zero_iff,h,and_comm]
+  | _ => simp [tag,action,Operands.tag,Op.Clean,Token.dirty,Nat.shiftRight_or_distrib,Nat.or_eq_zero_iff,h,and_comm]
 
 variable {client : Bytes} {pc g : Nat}
 
@@ -87,6 +91,10 @@ theorem prepare (i : Input) (e : Storage.Env) (s : Storage.State) (op : Op)
   | formula pair f =>
     simp only [bind,Bool.and_eq_true] at h
     exact Storage.Path.ofPure (Operands.prepare h.1.1.1
+      (of_decide_eq_true (Bool.and_eq_true_iff.mp (fragment client).rejectValid).2))
+  | split f =>
+    simp only [bind,Bool.and_eq_true] at h
+    exact Storage.Path.ofPure (Operands.prepare h.1
       (of_decide_eq_true (Bool.and_eq_true_iff.mp (fragment client).rejectValid).2))
   | word n => exact Storage.Path.ofPure (constantPath h)
   | total => exact Storage.Path.ofPure (directPath h)
