@@ -18,7 +18,7 @@ def prepare(folder, raw, parsed):
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
     boot = dict(slots=list(image.slots), initial=initial(parsed["ast"]["contract"]))
-    init = creation(boot, image.slots, image.runtime)
+    init = creation(boot, image.slots, image.runtime, reject=image.reject)
     (folder / "source.fem").write_bytes(raw)
     (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))
     (folder / "plan.json").write_bytes(checker.obj(plan))
