@@ -17,7 +17,7 @@ theorem initial_valid (ok : d.check = true) (sender : Nat) : Valid (initial d se
   simpa [supply,empty,Scheme.amount] using (Scheme.checked ok).2.1
 
 theorem initial_fixed (d : Scheme) (sender : Nat) : d.Fixed (initial d sender) := by
-  intro m mem p t eq
+  intro m mem eq
   rw [initial,supply_mint]
   simp [supply,empty,Scheme.amount]
 

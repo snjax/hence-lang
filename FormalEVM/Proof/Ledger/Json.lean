@@ -18,8 +18,14 @@ private def formula : Term → Json
   | .units pair => .arr #[toJson "units",toJson pair]
   | .combine op a b => .arr #[toJson (binary op),formula a,formula b]
 
+private def portion : Portion → Json
+  | .amount => .arr #[toJson "amount"]
+  | .rest x => .arr #[toJson "rest",portion x]
+  | .fraction x k d => .arr #[toJson "fraction",portion x,toJson k,toJson d]
+
 private def describeMethod (e : Entry) : Json :=
   let (op,value) := match e.op with
+    | .split t => ("split",[("expr",portion t)])
     | .formula pair term => ("formula",[("pair",toJson pair),("expr",formula term)])
     | .word n => ("word",[("literal",toJson n)])
     | .total => ("total",[])

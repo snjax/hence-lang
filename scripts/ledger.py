@@ -36,6 +36,33 @@ def formula(expr, grant):
     return formula(args[1], grant) + formula(args[0], grant) + bytes([code])
 
 
+def portion(expr):
+    """Compute a proven fraction of the gross input using only stack operations."""
+    op, *args = expr
+    if op == "amount":
+        return bytes.fromhex("60 44 35")
+    if op == "rest":
+        return portion(args[0]) + bytes.fromhex("60 44 35 03")
+    if op != "fraction":
+        raise ValueError("unknown allocation")
+    base, k, d = args
+    scale = (push(k), b"\x02") if k is not None else (b"", b"")
+    return push(d) + scale[0] + portion(base) + scale[1] + b"\x04"
+
+
+def distribution(expr, pc):
+    # Check the gross balance first, then debit, then read each recipient.
+    def credit(offset):
+        return push(offset) + bytes.fromhex("35 60 02 01 80 54 82 01 90 55")
+
+    tag = bytes.fromhex("ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
+    return (bytes.fromhex("60 44 35 33 60 02 01 80 54 82 81 10") + push(pc["reject"])
+            + bytes.fromhex("57 82 90 03 90 55") + portion(expr) + bytes.fromhex("80 91 03")
+            + credit(4) + b"\x90" + credit(36) + bytes.fromhex("90 5f 52 7f") + tag
+            + bytes.fromhex("60 04 35 33 82 60 20 5f a3 90 5f 52 60 24 35 33 90 91")
+            + push2(pc["log"]))
+
+
 def assemble(parsed):
     core, pc = kernel()
     destinations = {"send": "transfer", "spend": "transferFrom", "total": "totalSupply",
@@ -54,12 +81,15 @@ def assemble(parsed):
         tail += push2(pc["reject"]) + b"\x57\x50"
         if m["op"] == "word":
             tail += push(m["literal"]) + push2(pc["reply"])
-        elif m["op"] == "formula":
+        elif m["op"] in {"formula", "split"}:
             tail += bytes.fromhex("60 04 35")
-            if m["pair"]:
+            if m["op"] == "split" or m["pair"]:
                 tail += bytes.fromhex("60 24 35 17")
             tail += bytes.fromhex("60 a0 1c") + push(pc["reject"]) + b"\x57"
-            tail += formula(m["expr"], parsed["grant"]) + push2(pc["reply"])
+            if m["op"] == "split":
+                tail += distribution(m["expr"], pc)
+            else:
+                tail += formula(m["expr"], parsed["grant"]) + push2(pc["reply"])
         else:
             tail += push2(pc[destinations[m["op"]]])
         tail += b"\x56"
