@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Source.Pipeline
+import FormalEVM.DSL.Source.CheckedUpdate
 import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
 import Lean.Data.Json
@@ -26,17 +26,22 @@ private def discover (raw : List Nat) : Json :=
         match Source.Pipeline.parse raw with
         | .ok s => profile "pipeline" s.contract [s.method] [("stages", toJson s.stages.length)]
         | .error pipeline =>
-          match Inventory.parse raw with
-          | .ok s => profile "inventory" s.name (s.methods.map (·.name))
-          | .error inventory =>
-            match Source.parse raw with
-            | .error e => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
-                ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
-                ("inventory", toJson inventory)]
-            | .ok p =>
-              match Ledger.recognize p with
-              | .ok d => profile "ledger" d.name (d.rows.map (·.name))
-              | .error _ => profile "auto" p.contract.name (p.contract.methods.map (·.name))
+          match Source.CheckedUpdate.parse raw with
+          | .ok s => profile "update" s.contract [s.method] [("stages", toJson s.stages.length),
+              ("fields", toJson s.fields), ("writes", toJson (s.writes.map Prod.fst)),
+              ("timed", toJson s.timed)]
+          | .error update =>
+            match Inventory.parse raw with
+            | .ok s => profile "inventory" s.name (s.methods.map (·.name))
+            | .error inventory =>
+              match Source.parse raw with
+              | .error e => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
+                  ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
+                  ("update", toJson update), ("inventory", toJson inventory)]
+              | .ok p =>
+                match Ledger.recognize p with
+                | .ok d => profile "ledger" d.name (d.rows.map (·.name))
+                | .error _ => profile "auto" p.contract.name (p.contract.methods.map (·.name))
 
 def main (args : List String) : IO Unit := do
   let [file] := args | throw (IO.userError "expected one input")
