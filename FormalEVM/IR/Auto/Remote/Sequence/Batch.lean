@@ -81,7 +81,7 @@ macro "replay_batch_exit" flag:ident "using" trace:ident layout:ident
                as_aux_lemma =>
                  scheduled_payouts [$layout:ident,history,killed]
                  sequence_schedule [bounds,bound,hv]
-                 simp [*,reducedWord,quotientBound,-Nat.reducePow,show (10:Nat)^10 = 10000000000 from by decide +kernel]
+                 simp [*,reducedWord,quotientBound,-Nat.reducePow]
                  sequence_simp [bound,bounds,hv,history,killed,$layout:ident,quotientBound,$[$logRules:ident],*]
                  all_goals repeat' apply And.intro
                  all_goals first | sequence_payload | decide +kernel | rfl)]))
