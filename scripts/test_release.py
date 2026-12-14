@@ -228,6 +228,10 @@ class Bundle(unittest.TestCase):
             target = self.root / ("Linked" + name)
             generate, smoke = check_linked.commands(name, target, False)
             verify, _ = check_linked.commands(name, target, True)
+            if name in ("V1", "Liquidity", "Stable"):
+                self.assertEqual(generate[:2], ["scripts/pool_project.py",
+                                 f"examples/pools/projects/Full{name}.fem"])
+                self.assertEqual(verify[:2], generate[:2])
             self.assertIn(target, generate)
             self.assertIn(target, smoke)
             self.assertIn(target, verify)
@@ -251,7 +255,7 @@ class Bundle(unittest.TestCase):
         release.write_linked(delivered, files)
 
         def change(*argv):
-            self.assertEqual(argv[0], "scripts/verify_link.py")
+            self.assertEqual(argv[:3], ("scripts/pool_project.py", "examples/pools/projects/FullV1.fem", "--check"))
             snapshot = argv[-1]
             self.assertEqual(snapshot.parent, release.WORK)
             self.assertEqual(release.linked_package(snapshot), files)

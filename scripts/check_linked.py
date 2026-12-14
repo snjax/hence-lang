@@ -8,7 +8,6 @@ from tempfile import TemporaryDirectory
 
 import release
 
-SENDER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
 ROOT = release.ROOT
 
 
@@ -19,17 +18,13 @@ def run(*argv):
 def commands(name, target, check):
     """Each profile performs one fresh proof build, axiom audit and kernel replay."""
     mode = "--check" if check else "--out"
-    creator = ["--sender", SENDER, "--nonce", "0"]
     if name == "Flash":
         return (["scripts/land_flash.py", "examples/flash/allowance.json", mode, target],
                 ["bench/flash_create.py", "--bundle", target, "--boundaries"])
-    if name == "Stable":
-        return (["scripts/link_stable.py", *creator, mode, target],
-                ["bench/linked_stable.py", target])
-    source = {"V1": "V1", "Liquidity": "Anvil"}[name]
-    compiler = "scripts/verify_link.py" if check else "scripts/link.py"
-    return ([compiler, f"examples/pools/{source}.fem", *creator, "--output", target],
-            ["bench/linked_liquidity.py", target])
+    source = f"examples/pools/projects/Full{name}.fem"
+    bench = "linked_stable" if name == "Stable" else "linked_liquidity"
+    return (["scripts/pool_project.py", source, mode, target],
+            [f"bench/{bench}.py", target])
 
 
 def check_profile(name, parent, check, anvil):
