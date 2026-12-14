@@ -180,12 +180,12 @@ theorem prepared :
     rw [{a}.readID, {a}.updateID]
     decide +kernel
   have cert := Proxy.certify route Revision1.delivered.1 Revision2.delivered.1
-    {a}.shape {b}.shape clean
+    {a}.shape upgradedShape clean
   refine ⟨placement, upgradeChecked, Proxy.creation route, Proxy.abi,
     {a}.slot, {a}.viewName, {a}.updateName, {a}.method.result,
     {a}.guarded, {b}.guarded, ?_, cert, ?_⟩
   · exact Proof.Account.pair Revision1.delivered.1 Revision2.delivered.1
-      {a}.shape {b}.shape
+      {a}.shape upgradedShape
   · intro l aFree bFree cFree
     have sites : Proxy.Placement route target l :=
       ⟨by decide +kernel,by decide +kernel,by decide +kernel,cFree,aFree,bFree,
