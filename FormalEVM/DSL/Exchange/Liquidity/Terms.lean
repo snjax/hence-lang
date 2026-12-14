@@ -54,17 +54,22 @@ def issuance : Entry :=
 def eth := ((arg 0).mul cash).div shares
 def tokens := ((arg 0).mul (response 0)).div shares
 
+def burn : List Action := [
+  act (.write units (.debit (arg 0))),act (.write shares (.debit (arg 0))),
+  .send sender eth,request asset transfer [sender,tokens],demand (response 1),
+  event "RemoveLiquidity" [.address,.uint,.uint] [sender,eth,tokens],
+  event "Transfer" [.address,.address,.uint] [sender,addr 0,arg 0]]
+
+def withdraw : List Action :=
+  fits ((arg 0).mul cash) :: fits ((arg 0).mul (response 0)) :: check eth :: check tokens ::
+  demand ((arg 1).le eth) :: demand ((arg 2).le tokens) :: check sender ::
+  demand ((arg 0).le units) :: burn
+
 def redemption : Entry :=
   ⟨"removeLiquidity",[.uint,.uint,.uint,.uint],[.uint,.uint],false,
-    .finish [demand ((lit 0).lt (arg 0)),demand ((scalar "$timestamp").lt (arg 3)),
-      demand ((lit 0).lt (arg 1)),demand ((lit 0).lt (arg 2)),demand ((lit 0).lt shares),
-      readReserve,fits ((arg 0).mul cash),fits ((arg 0).mul (response 0)),check eth,check tokens,
-      demand ((arg 1).le eth),demand ((arg 2).le tokens),check sender,
-      demand ((arg 0).le units),act (.write units (.debit (arg 0))),
-      act (.write shares (.debit (arg 0))),.send sender eth,
-      request asset transfer [sender,tokens],demand (response 1),
-      event "RemoveLiquidity" [.address,.uint,.uint] [sender,eth,tokens],
-      event "Transfer" [.address,.address,.uint] [sender,addr 0,arg 0]] [eth,tokens]⟩
+    .finish (demand ((lit 0).lt (arg 0)) :: demand ((scalar "$timestamp").lt (arg 3)) ::
+      demand ((lit 0).lt (arg 1)) :: demand ((lit 0).lt (arg 2)) ::
+      demand ((lit 0).lt shares) :: readReserve :: withdraw) [eth,tokens]⟩
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
