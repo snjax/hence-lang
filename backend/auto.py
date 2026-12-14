@@ -51,23 +51,25 @@ def proven(check, guards):
             and ("le", x[2], ("sub", base, x[1])) in guards)
 
 
-def infer(items, writes, invariants, checks):
-    """Solve postconditions over the final field and entry-only parameters.
+def captured(constraints, *, linear=False):
+    """Each symbol denotes a value on entry, even for a field being written.
 
-    Allocate symbols outside the source name space for captured terms.
-    These symbols have fixed expressions in the solver, never storage keys.
-    A local constraint is only a postcondition, so unlike a global invariant
-    it cannot be subtracted from a supposed copy in the initial state.
+    Normally keep a whole capture as one atom. In the second search, expose
+    sums and literal multiples so that different let expressions can share
+    a basis. Keep subtraction, division and nonlinear terms opaque.
     """
     snapshots, predicates = {}, []
-    for op, name, data in items:
-        if op != "constrain":
-            continue
-        captures, test = data
-        refs = [("scalar", name)]
-        for cap in captures:
-            key = snapshots.setdefault(cap, f"${len(snapshots)}")
-            refs.append(("scalar", key))
+
+    def symbol(term):
+        if linear:
+            if term[0] == "lit":
+                return term
+            if term[0] == "add" or (term[0] == "mul" and (term[1][0] == "lit" or term[2][0] == "lit")):
+                return term[0], symbol(term[1]), symbol(term[2])
+        return "scalar", snapshots.setdefault(term, f"${len(snapshots)}")
+
+    for name, (captures, test) in constraints:
+        refs = [("scalar", name), *map(symbol, captures)]
 
         def instantiate(term):
             if term[0] == "arg":
@@ -79,10 +81,23 @@ def infer(items, writes, invariants, checks):
             return term[0], instantiate(term[1]), instantiate(term[2])
 
         predicates.append(instantiate(test))
-    if not predicates:
+    return {k: t for t, k in snapshots.items()}, predicates
+
+
+def infer(items, writes, invariants, checks):
+    """Local constraints apply only on exit. Never subtract a supposed copy
+    of a postcondition on entry as one could do for a global invariant."""
+    constraints = [(name, data) for op, name, data in items if op == "constrain"]
+    if not constraints:
         return auto_affine.solve(writes, invariants, checks)
-    fixed = {k: t for t, k in snapshots.items()}
-    return auto_affine.absolute({**writes, **fixed}, [*invariants, *predicates], checks)
+    fixed, predicates = captured(constraints)
+    try:
+        return auto_affine.absolute({**writes, **fixed}, [*invariants, *predicates], checks)
+    except ValueError:
+        exposed, rows = captured(constraints, linear=True)
+        if exposed == fixed and rows == predicates:
+            raise
+        return auto_affine.absolute({**writes, **exposed}, [*invariants, *rows], checks)
 
 
 def project(spec, invariants, pinned):

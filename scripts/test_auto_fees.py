@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from property_proof import prove
+from test_affine import fail
 from test_affine_ranges import measure
 from test_auto import WORK, auto, checked_image, literal, parse, trial
 from test_auto_curves import CAP, source
@@ -69,11 +70,22 @@ def controls(base, raw):
     trial(base / "wrong", "Runtime of another fee", raw, fault=wrong, reject=True)
 
 
+def growth(raw):
+    # State the fee term on the opposite side of the inequality. This
+    # requires exposing gross - width = fee * amount across captures.
+    return (raw.replace(b"    a += amount", b"    let gross = (a + amount) * scale\n    a += amount")
+            .replace(b"k <= width * b && width * b < k + width",
+                     b"k + fee * amount * b <= gross * b && gross * b < k + fee * amount * b + width"))
+
+
 def main(linked, gas):
     WORK.mkdir(exist_ok=True)
     sharing()
     raw = source("FeeBand")
     rejected(lambda: parse(raw.replace(b"fee = 3", b"fee = 1001")), "invalid dsl")
+    expanded = growth(raw)
+    fail(expanded.replace(b"(a + amount) * scale", b"(a + amount + 1) * scale"), "no independent")
+    fail(expanded.replace(b"amount * net", b"amount * scale"), "no independent")
     edited = (raw.replace(b"scale = 1000", b"scale = 10000").replace(b"fee = 3", b"fee = 25")
               .replace(b"a * scale + amount * net", b"net * amount + scale * a"))
     with TemporaryDirectory(dir=WORK) as tmp:
@@ -81,7 +93,8 @@ def main(linked, gas):
         if linked:
             controls(base, raw)
         for name, text, fee, scale in [("TwoWay", source("TwoWay"), 0, 1),
-                                       ("FeeBand", raw, 3, 1000), ("Edited", edited, 25, 10000)]:
+                                       ("FeeBand", raw, 3, 1000), ("Growth", expanded, 3, 1000),
+                                       ("Edited", edited, 25, 10000)]:
             data = parse(text)
             folder = base / name
             folder.mkdir()
@@ -89,6 +102,8 @@ def main(linked, gas):
             image = checked_image(folder, data)
             assert set(image.slots) == {"x", "y"} and not image.derived
             init = literal(folder, "creation.hex", 49152)
+            if name == "Growth":
+                assert text != raw and init == literal(base / "FeeBand", "creation.hex", 49152)
             print(name, len(init), "creation bytes,", len(image.runtime), "runtime bytes", flush=True)
             if gas:
                 measure(name, text, data, image, init, lambda _: scenarios(fee, scale))
