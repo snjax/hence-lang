@@ -4,6 +4,9 @@ namespace FormalEVM.DSL.Examples
 
 def TokenABI : Interface := {
   functions := [
+    ⟨"name", [], .string, .view⟩,
+    ⟨"symbol", [], .string, .view⟩,
+    ⟨"decimals", [], .uint8, .view⟩,
     ⟨"totalSupply", [], .uint, .view⟩,
     ⟨"balanceOf", [.address], .uint, .view⟩,
     ⟨"allowance", [.address, .address], .uint, .view⟩,

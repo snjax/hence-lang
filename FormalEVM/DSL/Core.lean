@@ -2,7 +2,7 @@
 namespace FormalEVM.DSL
 
 inductive Ty where
-  | uint | address | bool | unit
+  | uint | address | bool | unit | uint8 | string
   deriving Repr, DecidableEq
 
 def Ty.abi : Ty → String
@@ -10,12 +10,16 @@ def Ty.abi : Ty → String
   | .address => "address"
   | .bool => "bool"
   | .unit => ""
+  | .uint8 => "uint8"
+  | .string => "string"
 
 def Ty.fits : Ty → Nat → Bool
   | .uint, n => decide (n < 2^256)
   | .address, n => decide (n < 2^160)
   | .bool, n => decide (n < 2)
   | .unit, n => n == 0
+  | .uint8, n => decide (n < 256)
+  | .string, _ => false   -- dynamic data is never a single ABI word
 
 inductive Mutability where
   | pure | view | nonpayable
@@ -41,6 +45,8 @@ structure Context where
 inductive Expr where
   | arg (index : Nat)
   | lit (n : Nat)
+  | byte (n : Nat)
+  | text (s : String)
   | addr (n : Nat)
   | boolean (b : Bool)
   | sender
@@ -61,7 +67,8 @@ inductive Expr where
 /-- Arithmetic is unbounded. A partial operation has no value outside its domain. -/
 def Expr.eval : Expr → Context → Option Nat
   | .arg i, c => c.args[i]?
-  | .lit n, _ | .addr n, _ => some n
+  | .lit n, _ | .addr n, _ | .byte n, _ => some n
+  | .text _, _ => none
   | .boolean b, _ => some (if b then 1 else 0)
   | .sender, c => some c.sender
   | .scalar n, c => some (c.read (.scalar n))
@@ -89,10 +96,21 @@ def Expr.key : Expr → Context → Option Key
   | .relation n a b, c => do return .relation n (← a.eval c) (← b.eval c)
   | _, _ => none
 
+/-- In the mathematical result a string is the natural number encoding a byte 1
+    followed by its UTF-8 bytes. The sentinel preserves leading zero bytes.
+    This representation is independent of Solidity's offset/length encoding. -/
+def packUTF8 (s : String) : Nat :=
+  s.toUTF8.data.toList.foldl (fun n b => 256 * n + b.toNat) 1
+
 /-- Check the declared wire type only at the return boundary. -/
 def Expr.output (e : Expr) (ty : Ty) (c : Context) : Option Nat := do
-  let n ← e.eval c
-  if ty.fits n then some n else none
+  if ty == .string then
+    match e with
+    | .text s => return packUTF8 s
+    | _ => none
+  else
+    let n ← e.eval c
+    if ty.fits n then some n else none
 
 inductive Dependency where
   | abi | assumed (name : String) | certified (name : String)
