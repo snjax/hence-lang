@@ -625,6 +625,7 @@ def checks(args):
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_lift.py")
+    run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")
@@ -709,6 +710,7 @@ def checks(args):
                 cells.result()
                 run(sys.executable, "-B", "scripts/engine_suite.py")
                 run(sys.executable, "-B", "scripts/test_auto.py", "--full")
+                run(sys.executable, "-B", "scripts/test_auto_routing.py")
 
 
 if __name__ == "__main__":

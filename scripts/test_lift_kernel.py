@@ -27,6 +27,24 @@ def controls():
     assert ".invoke amplifier " in lift.trace(rt, view, query=True, kernels=table)
     assert ".invoke amplifier " in lift.trace(rt, action, effects=True, kernels=table)
 
+    # Decode each checked binary operation from a complete action. Include
+    # both jump widths, underflow, truncated guards and a changed failure arm.
+    for name, guard in lift.ARITHMETIC:
+        for reject in (32, 256):
+            width = (reject.bit_length() + 7) // 8
+            branch = bytes([0x5f+width]) + reject.to_bytes(width, "big") + b"\x57"
+            prefix = lift.ACQUIRE + bytes.fromhex("5f5f")
+            ok = (prefix + guard + branch + lift.RELEASE).ljust(reject, b"\0") + lift.REJECT
+            assert f"(.calc .{name} {reject} .done)" in lift.trace(ok, 0, effects=True, arithmetic=True)
+            assert lift.calculation(ok[:-1], len(prefix)) is None
+            assert lift.calculation(ok[:len(prefix)+len(guard)], len(prefix)) is None
+            assert lift.calculation(ok[:len(prefix)] + b"\0" + ok[len(prefix)+1:], len(prefix)) is None
+            refuses(lift.trace, ok, 0, query=True, arithmetic=True)
+            refuses(lift.trace, ok, 0, effects=True, arithmetic=True, fuel=2)
+            refuses(lift.trace, ok[:4] + b"\x5b" + ok[5:], 0, effects=True, arithmetic=True)
+    calculation = lift.trace(rt, labels["ramp_A.body"], effects=True, kernels=table, arithmetic=True)
+    assert calculation.count(".calc .mul ") == calculation.count(".calc .add ") == 2
+
     # Repeated calls to one subroutine must preserve earlier stack results.
     twice = bytes.fromhex("60065f6015565b600d5f6015565b015f5260205ff35b")
     two = lift.trace(twice, 0, query=True, kernels={21: ("one", 1)})

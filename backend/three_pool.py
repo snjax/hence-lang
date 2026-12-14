@@ -113,8 +113,10 @@ def generate_body(image, methods, events):
     arm("ramp_A")
     emit(f"{OWNER} {DAY} 12 SLOAD ADD! TIMESTAMP LT {BAD} {DAY} TIMESTAMP ADD! {J} LT {BAD}")
     emit(f"{I} ISZERO {BAD} 1000000 {I} LT ISZERO {BAD} {call('amp','current')}")
-    emit(f"DUP1 0 STORE {I} DUP2 GT @decrease JUMPI 10 MUL! {I} GT {BAD} @saveRamp JUMP")
-    emit(f"decrease: DEST 10 {I} MUL! SWAP1 GT {BAD} saveRamp: DEST 0 MLOAD 10 SSTORE")
+    # Keep current under min(current, target), max(current, target). Both
+    # branches now share the checked multiply, refusal and final writes.
+    emit(f"DUP1 {I} DUP2 DUP2 LT @saveRamp JUMPI SWAP1 saveRamp: DEST")
+    emit(f"10 MUL! SWAP1 GT {BAD} DUP1 10 SSTORE 0 STORE")
     emit(f"{I} DUP1 11 SSTORE 32 STORE TIMESTAMP DUP1 12 SSTORE 64 STORE {J} DUP1 13 SSTORE 96 STORE")
     event("RampA", 4)
     arm("stop_ramp_A")
@@ -425,7 +427,8 @@ end FormalEVM.ThreePool
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
     calls = lift_kernel.module(ns, runtime_code, [amp], imports=[f"{ns}.Solvers"],
                                queries={"ampReads": [labels["A.body"]]},
-                               actions={"ampStops": [labels["stop_ramp_A.body"]]})
+                               actions={"ampStops": [labels["stop_ramp_A.body"]],
+                                        "ampChanges": [labels["ramp_A.body"]]})
     remote = lift_remote.module(ns, runtime_code, {
         "surplusBody": (labels["admin_balances.body"], False),
         "donationBody": (labels["donate_admin_fees.body"], True)})
