@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import stat
 import subprocess
 import sys
@@ -44,7 +45,8 @@ def snapshot(bundle):
 
     visit(bundle)
     checksum = files.pop("SHA256SUMS", None)
-    table = "".join(f"{v}  {k}\n" for k, v in sorted(files.items()))
+    # release.inventory sorts Path objects. FormalEVM/x precedes FormalEVM.lean.
+    table = "".join(f"{files[k]}  {k}\n" for k in sorted(files, key=Path))
     if checksum != release.sha(table.encode()):
         raise ValueError("SHA256SUMS does not cover the exact set of unpacked files")
     return files
@@ -82,8 +84,10 @@ def verify(bundle, ref):
         subprocess.run(["git", "archive", "-o", temp / "src.tar", revision], cwd=root, check=True)
         subprocess.run(["tar", "-xf", temp / "src.tar", "-C", source], check=True)
         check_source(bundle, revision, files, release.inventory(source))
-        evidence = release.verify_source(source)
-        release.export(source, source / "artifacts", revision, evidence)
+        # Use the selected revision's archive format and its own proof suite.
+        pinned = runpy.run_path(str(source / "scripts/release.py"))
+        evidence = pinned["verify_source"](source)
+        pinned["export"](source, source / "artifacts", revision, evidence)
         compare("Rebuilt release", files, release.inventory(source))
         subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
                        cwd=source, check=True)

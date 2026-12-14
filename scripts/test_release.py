@@ -17,6 +17,7 @@ class Bundle(unittest.TestCase):
         self.root = Path(folder.name)
         self.files = {
             "FormalEVM.lean": "import FormalEVM.Token\n",
+            "FormalEVM/Token.lean": "namespace Token\nend Token\n",
             "scripts/check.py": "print('check')\n",
             "artifacts/Token.abi.json": '[{"name":"transfer"}]\n',
             "artifacts/token.runtime.hex": "0x6001\n",
