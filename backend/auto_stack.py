@@ -15,7 +15,8 @@ from backend.generate import push
 BUDGET = 32768
 LIMIT = 5
 MAX_OUTPUTS = 8
-ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5), "mod": (6, 5)}
+ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5), "mod": (6, 5),
+         "mask": (0x16, 3), "shl": (0x1b, 3), "shr": (0x1c, 3)}
 # Condition for throwing, with arguments in either stack order.
 FAIL = {"le": (b"\x11", b"\x10"), "ne": (b"\x14", b"\x14"),
         "lt": (b"\x10\x15", b"\x11\x15"), "eq": (b"\x14\x15", b"\x14\x15"),
@@ -67,6 +68,10 @@ def nodes(x):
 
 def leaf(x, slots):
     k, v = x
+    if k == "masklit":
+        # PUSH0 NOT gives the full mask. A single shift trims the excess.
+        n = 256 - v.bit_length()
+        return (b"\x5f\x19" + push(n) + b"\x1c", 11) if n else (b"\x5f\x19", 5)
     if k == "lit":
         return push(v), (2 if v == 0 else 3)
     if k == "arg":
@@ -113,7 +118,7 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
     stages = [x[1:] for x, _ in tests] + [
         tuple(x for _, x in todo) + answer for todo in pending]
     parts = [Counter(v for x in stage for v in nodes(x)) for stage in stages]
-    allowed = {"scalar", "arg", "lit", "sender", *ARITH}
+    allowed = {"scalar", "arg", "lit", "masklit", "sender", *ARITH}
     if (sum(map(len, parts[:done+1])) > 32 or any(x[0] not in FAIL for x, _ in tests)
             or any(x[0] not in allowed or (x[0] == "scalar" and x[1] not in slots)
                    for group in parts for x in group)):
@@ -234,7 +239,7 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
         if len(s) >= 2:
             for k, (op, gas) in ARITH.items():
                 x = k, s[0], s[1]
-                if x not in parts[i] and k == "add":
+                if x not in parts[i] and k in ("add", "mask"):
                     x = k, s[1], s[0]
                 if x in parts[i]:
                     offer(paid + gas + 2, i, (x,) + s[2:], path + (bytes([op]),), penalty)
@@ -249,6 +254,16 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     declared after a write. Its leaves stay in parts[j] until the suffix,
     preventing both a late reread of a changed slot and an early store to it.
     """
+    packed = any(t[0] == "mod" and t[1][0] == "word" for t in (derived or {}).values())
+
+    def literal(n):
+        if packed and 48 <= n.bit_length() <= 256 and (n + 1).bit_count() == 1:
+            return "masklit", n
+        return "lit", n
+
+    def power(t):
+        return t[0] == "lit" and 1 < t[1] < 2**256 and t[1].bit_count() == 1
+
     def physical(term):
         # Layout expressions refer only to physical slots. Expose their
         # shared leaves to both load reuse and the old-value liveness check.
@@ -256,8 +271,17 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
             return physical(derived[term[1]])
         if term[0] == "word":
             return "scalar", term[1]
+        if term[0] == "lit":
+            return literal(term[1])
         if len(term) == 3:
             a, b = physical(term[1]), physical(term[2])
+            if packed:
+                if term[0] == "mod" and power(b):
+                    return "mask", literal(b[1]-1), a
+                if term[0] == "div" and power(b):
+                    return "shr", literal(b[1].bit_length()-1), a
+                if term[0] == "mul" and power(a):
+                    return "shl", literal(a[1].bit_length()-1), b
             if term[0] == "sub":
                 return remainder(a, b) or ("sub", a, b)
             return term[0], a, b

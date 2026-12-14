@@ -18,6 +18,8 @@ def header(raw, data, image, closed):
             return auto_pack.decoded(image, t[1])
         return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
 
+    if image.packing:
+        yield "import FormalEVM.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
     locations = [f"({quote(k)}, .low {i} {lows[k]})" if k in lows else f"({quote(k)}, .direct {i})"
@@ -360,11 +362,11 @@ def starts_pair(code, pc, *, modulo=False):
                 index = op - 0x8f
                 if depth in (0, index):
                     depth = index - depth
-            elif op in (1, 2, 3, 4, 6, 0x10, 0x11, 0x14):
+            elif op in (1, 2, 3, 4, 6, 0x10, 0x11, 0x14, 0x16, 0x1b, 0x1c):
                 if depth < 2:
                     return False
                 depth -= 1
-            elif op not in (0x35, 0x54, 0x15) or depth == 0:
+            elif op not in (0x35, 0x54, 0x15, 0x19) or depth == 0:
                 return False
         second |= op in (0x06, 0x10, 0x11, 0x14, 0x15)
     return False
@@ -400,6 +402,18 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             return
         nxt, cost = pc+1, 3
         hyp = f"p{pc}"
+        # Recover arithmetic from actual opcodes and the current stack.
+        # The layout can never supply the amount of a shift or the mask.
+        shifted = None
+        if op in (0x1b, 0x1c) and image.packing:
+            if not stack[0].isdigit() or int(stack[0]) >= 256:
+                raise ValueError("shift expects a literal bit count below 256")
+            if not (op == 0x1c and stack[1].isdigit()):
+                k = int(stack[0])
+                stack[0] = str(1 << k)
+                shifted, op = ("tickLeft", 2) if op == 0x1b else ("tickRight", 4)
+                if op == 4:
+                    stack[:2] = stack[1::-1]
         if op == 0x5b and failure is not None:
             cost = 1  # fall-through to an encoder shared with another guard
         elif 0x5f <= op <= 0x7f:
@@ -442,6 +456,22 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             st = f"({st}.store e {slot} {value})"
             hints.stored[slot] = value
             cost = None
+        elif op == 0x19 and image.packing and stack[0].isdigit():
+            stack[0] = str((2**256-1) ^ int(stack[0]))
+        elif op == 0x1c and image.packing:
+            stack[:2] = [str(int(stack[1]) >> int(stack[0]))]
+        elif op == 0x16 and image.packing:
+            for n, v in enumerate(stack[:2]):
+                if v.isdigit() and (int(v)+1).bit_count() == 1:
+                    break
+            else:
+                raise ValueError("AND expects a literal low mask")
+            k = int(v).bit_length()
+            stack[:2] = [f"({stack[1-n]}%{1 << k})"]
+            rule = "tickMaskRight" if n else "tickMask"
+            yield f"  have {hyp} := {rule} {k} {path} (by rfl) (by simp)"
+            yield f"  rw [show (2:Nat)^{k} = {1 << k} by decide] at {hyp}"
+            cost = None
         elif op == 6:
             # Recover MOD from the executed stack alone. The EVM zero case
             # differs from Nat.mod and is outside the literal rewrite.
@@ -473,6 +503,11 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                         facts.append((None, hint))
                         if math is not None:
                             math.facts.append((None, hint))
+                if shifted:
+                    bits = " (by decide)" if op == 2 else ""
+                    yield f"  have {hyp} := {shifted} {path} (by rfl){bits} (by simp)"
+                    yield f"  rw [show (2:Nat)^{k} = {1 << k} by decide] at {hyp}"
+                    cost = None
                 if op != 4 and pending is None:
                     bound = hints.tactics.arithmetic
                     proof = (f"subWord (by {bound}) (by {bound})" if op == 3 else
@@ -487,7 +522,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                     math.facts.append((None, f"have exact{pc} : {t} = {value} := {proof}"))
                     if commute:
                         yield f"  have {hyp} := mulRight {path} (by rfl) (by simp)"
-                    else:
+                    elif not shifted:
                         yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(['('+t+')']+stack)} (by rfl) (by simp)"
                     yield f"  rw [exact{pc}] at {hyp}"
                     cost, t = None, value
@@ -601,7 +636,8 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
         if (pending is None and failure is None and joined is None
-                and op in (6, 0x10, 0x11, 0x14, 0x15) and starts_pair(code, pc, modulo=op == 6)):
+                and op in (6, 0x10, 0x11, 0x14, 0x15, 0x16)
+                and starts_pair(code, pc, modulo=op in (6, 0x16))):
             # If guard one fails we still execute guard two. Its intermediate
             # arithmetic may wrap, so replay raw words until OR forces REVERT.
             # Only use guard one's bound on the complementary path.
