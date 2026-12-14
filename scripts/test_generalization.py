@@ -4,11 +4,13 @@
     python3 scripts/test_generalization.py --extended --seed 6754 --jobs 3 --out .work/fresh
     python3 scripts/test_generalization.py --family inference --rounds 3 --seed random
 
-Default smoke covers 3 programs. Extended covers 10. Each integer seed
+Default smoke covers 3 programs. Extended covers 12. Each integer seed
 reproduces the same source. Keep --out for sources, packages, changed
 candidates, timings and complete diagnostics. Discover and parse timings
 include Lake dependencies. Replay includes the independent ABI and
 deployment statement, generated proof, final binding and leanchecker.
+Use --family matching separately to exercise nonlinear reasoning. A
+failure to prove its product invariant counts as an ordinary test failure.
 Reject measures a second audit against changed bytes and a fresh proof.
 """
 import argparse
@@ -40,7 +42,7 @@ class Case:
     change: int
 
 
-def generate(seed, extended):
+def generate(seed, extended, *, nonlinear=False):
     rng = Random(seed)
     letters = string.ascii_lowercase
     used = set()
@@ -180,6 +182,41 @@ def generate(seed, extended):
     {choices[1]}
   }}""", f"  external view {name('value')}() = {store}"]), cap)
 
+    # Four to six freshly named methods exercise the default bucket search.
+    # Present slot declarations in one order and shuffle the public API.
+    fields = [name("slot") for _ in range(rng.randint(2, 3))]
+    methods = []
+    for k, key in enumerate(fields):
+        arg = name("n")
+        methods.extend([f"""  external {name("record")}({arg}: Nat) {{
+    require {arg} <= {cap + k}
+    {key} = {arg}
+  }}""", f"  external view {name('read')}() = {key}"])
+    yield Case("indexed", block(name("C"), f"  state {', '.join(fields)}: Nat", methods), cap)
+
+    # Independent bounds imply a word-sized product. The tighter bound
+    # under a joint budget requires reasoning about dependent factors.
+    score, assign = name("score"), name("allocate")
+    budget = 2 * rng.randint(23, 127)
+    ceiling = 2 * budget
+    x, y = name("left"), name("right")
+
+    def product(bound, extra):
+        return block(name("C"), f"""  state {score}: Nat
+  invariant {score} <= {bound}""", [
+            f"""  external {assign}({x}: Nat, {y}: Nat) {{
+    require {x} <= {ceiling}
+    require {y} <= {ceiling}{extra}
+    {score} = {x} * {y}
+  }}"""])
+
+    yield Case("product", product(ceiling ** 2, ""), ceiling)
+    if nonlinear:
+        # Flipping the even budget's low bit increases it by one.
+        # The pair (budget/2, budget/2 + 1) then exceeds the score limit.
+        guard = f"\n    require {x} + {y} <= {budget}"
+        yield Case("matching", product((budget // 2) ** 2, guard), budget)
+
 
 @contextmanager
 def stage(record, name):
@@ -316,7 +353,7 @@ def suite(root, args):
     started = perf_counter()
     jobs = [(item, seed, root / f"{seed}-{item.family}")
             for seed in range(args.seed, args.seed + args.rounds)
-            for item in generate(seed, args.extended or args.family)
+            for item in generate(seed, args.extended or args.family, nonlinear=bool(args.family))
             if not args.family or item.family in args.family]
     records = []
     with ExitStack() as stack:
@@ -345,7 +382,7 @@ def main():
                         default=6754, help="an integer (default 6754) or random")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--extended", action="store_true")
-    group.add_argument("--family", action="append", choices=[c.family for c in generate(0, True)],
+    group.add_argument("--family", action="append", choices=[c.family for c in generate(0, True, nonlinear=True)],
                        help="only the selected family, repeatable")
     parser.add_argument("--jobs", type=int, default=1, help="independent worker processes")
     parser.add_argument("--rounds", type=int, default=1, help="consecutive deterministic seeds")
