@@ -25,7 +25,7 @@ def binary(op, x, y):
             24: f"({x} ^^^ {y})", 28: f"({y} >>> {x})"}[op]
 
 
-def render(name, body, plain, hint):
+def render(name, body, plain, hint, *, tight=False):
     ops = list(decode(body))
     code, lines, stack = bytearray(), [], ["a", "b"]
     paid, peak = 0, 2
@@ -56,11 +56,22 @@ def render(name, body, plain, hint):
       (by exact ⟨of_decide_eq_true rfl,of_decide_eq_true rfl,of_decide_eq_true rfl,of_decide_eq_true rfl,of_decide_eq_true rfl⟩) (by rfl)
       (by simp only [List.length_cons]; omega) ?_""")
 
+    # A total fragment can omit the failure flag. The stack already holds
+    # both words in the order required by these shorter arithmetic blocks.
+    single = tight and plain
+    commute = ""
     # Consume the input words immediately when their only uses are the first two loads.
     if ops[:2] in (["a", "b"], ["b", "a"]) and not any(isinstance(v, str) for v in ops[2:]):
-        if ops[0] == "a":
-            emit(b"\x90")
+        direct = ops[0] == "a"
         ops = ops[2:]
+        remaining = b"".join(ops)
+        if direct and single and remaining == bytes.fromhex("818116911860011c01"):
+            commute = ", Nat.and_comm b a, Nat.xor_comm a b"
+        elif direct and tight and not plain and remaining == bytes.fromhex("8101809111"):
+            ops = list(decode(bytes.fromhex("8101908110")))
+            hint = hint.replace("InRange.checkedAdd ", "InRange.checkedAddRight ")
+        elif direct:
+            emit(b"\x90")
     for v in ops:
         if isinstance(v, str):
             pos = stack.index(v)
@@ -69,15 +80,16 @@ def render(name, body, plain, hint):
             emit(bytes([0x80 + pos]))
         else:
             emit(v)
-    if plain:
+    if plain and not single:
         emit(b"\x5f")
-    scratch = len(stack) - 2
+    scratch = len(stack) - (1 if single else 2)
     for _ in range(scratch):
-        emit(b"\x91")
+        emit(b"\x90" if single else b"\x91")
         emit(b"\x50")
-    if scratch % 2:
+    if not single and scratch % 2:
         emit(b"\x90")
-    bad, value = stack
+    witness = ", ".join(stack)
+    spec = "InlinePlain" if single else "Inline"
     return bytes(code), paid, peak, f"""
 namespace FormalEVM.Certificates.{name}
 open EVM Proof
@@ -86,14 +98,14 @@ set_option maxRecDepth 8000
 
 def fragment : Bytes := {list(code)}
 
-theorem inlined : Inline method fragment {paid} {peak} where
+theorem inlined : {spec} method fragment {paid} {peak} where
   fits := by decide
   execute := by
     intro a b wa wb p q mem request stk room
-    refine ⟨{bad}, {value}, ?_, ?_⟩
+    refine ⟨{witness}, ?_, ?_⟩
     · let i := Inline.args a b
       have op : Correct method.result (x i) (y i) _ _ := {hint}
-      simpa only [i, Inline.first wa, Inline.second wb, Nat.zero_or, Nat.or_zero] using op
+      simpa only [i, Inline.first wa, Inline.second wb, Nat.zero_or, Nat.or_zero{commute}] using op
 {chr(10).join(lines)}
     exact .refl _
 

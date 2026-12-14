@@ -106,19 +106,28 @@ end FormalEVM.Certificates.{name}
     return package
 
 
-def cli(description, compile_source, *modules):
+def cli(description, compile_source, *modules, standard=None, controls=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="reproduce an existing output directory")
+    if controls:
+        parser.add_argument("--controls", action="store_true", help="also test tamper rejection")
+    if standard:
+        parser.add_argument("--standard", action="store_true", help="use the general ABI dispatcher")
     args = parser.parse_args()
+    if standard and args.standard:
+        compile_source, *modules = standard
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
                     "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
                     "FormalEVM.Proof.Relocate", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        package = compile_source(args.source.read_text(), Path(tmp))
+        source = args.source.read_text()
+        package = compile_source(source, Path(tmp))
+        if controls and args.controls:
+            controls(source, package, Path(tmp))
         if not args.check:
             out.mkdir(parents=True, exist_ok=True)
         for file, data in package.items():

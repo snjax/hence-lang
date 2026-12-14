@@ -17,6 +17,9 @@ def contract(source):
 def profile(layout):
     if layout == "standard":
         return "Proof.Cell", "", "Proof.Inline"
+    if layout in ("plain", "checked"):
+        flag = " true" if layout == "plain" else " false"
+        return "Proof.Cell.Tight", flag, "Proof.InlineResult" + flag
     raise SystemExit("Unknown cell layout")
 
 
@@ -60,7 +63,7 @@ set_option maxRecDepth 8000
 
 theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
   ⟨certified, creation, slot, viewName, updateName, method, guarded, shape, inlined,
-    by decide +kernel, by decide +kernel, by decide +kernel⟩
+    readID, updateID, by decide +kernel⟩
 
 #print axioms FormalEVM.Request.delivered
 """

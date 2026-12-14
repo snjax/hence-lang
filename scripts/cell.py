@@ -109,18 +109,24 @@ def init : Bytes := {list(init)}
 
 {prove.boot_proof(len(rt))}
 
+theorem readID : methodID (viewName ++ "()") = {meter["readSelector"]} :=
+  by decide +kernel
+
+theorem updateID : methodID (updateName ++ "(uint256)") = {meter["updateSelector"]} :=
+  by decide +kernel
+
 theorem certified : {root}.Certified{flag} Examples.{name} init rt
     {meter["creationIntrinsic"]} {meter["deployment"]} {meter["inlineGas"]} :=
   {root}.certify{specialization} (m := method) (fragment := fragment) (slot := slot)
     (viewName := viewName) (updateName := updateName) (guarded := guarded)
     (readSelector := {meter["readSelector"]}) (updateSelector := {meter["updateSelector"]})
-    shape inlined (by decide +kernel) creation (by decide +kernel)
+    shape inlined ⟨readID.symm, updateID.symm, by decide +kernel⟩ creation (by decide +kernel)
 
 end FormalEVM.Certificates.{name}
 """
 
 
-def checked(body, folder):
+def checked(body, folder, *, compact=True):
     name = verify_cell.contract(body)
     source = formula.unit(body)
     plan = outputs(folder / "Plan.lean", producer(name, source),
@@ -131,9 +137,12 @@ def checked(body, folder):
     if read == update:
         raise SystemExit("Colliding ABI selectors")
     plain = plan["MODE"] == "plain"
-    layout = "standard"
+    # A selector ending in zero may equal a zero-padded short input.
+    # The standard dispatcher checks the getter's minimum length explicitly.
+    layout = plan["MODE"] if compact and read % 256 else "standard"
     hint = ("InRange.finish " if plain else "") + plan["PROOF"]
-    fragment, fee, peak, local = inline.render(name, bytes.fromhex(plan["BODY"]), plain, hint)
+    fragment, fee, peak, local = inline.render(
+        name, bytes.fromhex(plan["BODY"]), plain, hint, tight=layout != "standard")
     code = outputs(folder / "Link.lean", linker(layout, read, update, fragment), "CODE INIT")
     rt, init = (bytes.fromhex(code[key]) for key in ("CODE", "INIT"))
     base, boot, paid = prove.prices(rt, init)
@@ -149,4 +158,10 @@ def checked(body, folder):
 
 
 if __name__ == "__main__":
-    formula.cli(__doc__, checked, "FormalEVM.Proof.Cell.Certified")
+    from test_cell import reject
+
+    formula.cli(__doc__, checked, "FormalEVM.Proof.Cell.Certified",
+                "FormalEVM.Proof.Cell.Tight.Certified",
+                controls=reject,
+                standard=(lambda body, folder: checked(body, folder, compact=False),
+                          "FormalEVM.Proof.Cell.Certified"))
