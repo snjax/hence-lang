@@ -13,7 +13,8 @@ from run import MAX, chain, check_gas_schedule, hexfile, isolated, toolchain, wo
 
 sys.path.insert(0, str(toolchain.ROOT / "backend"))
 from exchange_price import quote
-from generate import Image, push
+from generate import push
+from registry import factory
 from lp import creation
 
 
@@ -27,21 +28,6 @@ ROUTES = ("tokenToToken", "tokenToExchange")
 
 def init(runtime):
     return creation({"slots": [], "initial": []}, {}, runtime)
-
-
-def factory(selectors, tokens, pools):
-    """Immutable two-entry lookup and a setup(address) forwarder to the matching pool."""
-    a, b = tokens
-    x, y = pools
-    image = Image()
-    image.emit("36 SIZE EQ ISZERO VALUE OR @fail JUMPI")
-    image.emit(f"0 LOAD 224 SHR 4 LOAD DUP1 {a} EQ {x} MUL SWAP1 {b} EQ {y} MUL OR SWAP1")
-    image.emit(f"DUP1 {selectors['getExchange']} EQ @reply JUMPI")
-    image.emit(f"{selectors['setup']} EQ ISZERO @fail JUMPI DUP1 ISZERO @fail JUMPI")
-    image.emit("0 LOAD 0 STORE 4 LOAD 4 STORE 0 0 36 0 0 DUP6 GAS CALL ISZERO @fail JUMPI STOP")
-    image.emit("reply: DEST POP 0 STORE 32 0 RETURN fail: DEST 0 0 REVERT")
-    rt = image.link()
-    return init(rt), rt
 
 
 def images(rpc):

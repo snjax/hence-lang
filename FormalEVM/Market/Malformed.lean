@@ -13,12 +13,12 @@ set_option maxHeartbeats 650000
 
 variable {j : State} {f : Frame}
 
-private theorem cheapDirect (k : Direct.Arm) : Direct.checkFee k + 5 ≤ 160 := by
+theorem cheapDirect (k : Direct.Arm) : Direct.checkFee k + 5 ≤ 160 := by
   cases k with
   | receive => decide
   | ether e t | token e t => cases e <;> cases t <;> decide
 
-private theorem cheapRoute (k : Route.Kind) : k.fee + 5 ≤ 160 := by
+theorem cheapRoute (k : Route.Kind) : k.fee + 5 ≤ 160 := by
   unfold Route.Kind.fee
   split
   · split <;> decide
@@ -40,7 +40,7 @@ private theorem badDirect {p : Process} {sig : Nat} (k : Direct.Arm)
   obtain ⟨g,lim,stop⟩ := Direct.malformed (k:=k) img rfl cpu dirty j
   exact ⟨g,Nat.le_trans lim (cheapDirect k),stop⟩
 
-private theorem rejectedEntry (free : j.ledger.state.transient f.owner 0 = 0)
+theorem rejectedEntry (free : j.ledger.state.transient f.owner 0 = 0)
     (pc : Nat) (go : run j f = continueAt j f pc) (bound : GatedBucket.fee plan f ≤ 255)
     (h : ∃ g, g ≤ 160 ∧ eval j (entered j f pc) = Gate.rejected j (entered j f pc) g) :
     Refusal j f := by

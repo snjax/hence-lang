@@ -23,7 +23,7 @@ private theorem readOnly {m : Method} {x : Nat} {cap : Nat} (v : DSL.Exchange.Va
     rw [eq]
     exact .none
   · rw [output,ite_eq_right word]
-    exact LP.reply fragment path (.inl rfl) room
+    exact LP.reply fragment.toShared path (.inl rfl) room
 
 theorem factoryAddress (ok : Decodes .factoryAddress i) (who : e.caller < 2^160)
     (v : DSL.Exchange.Valid s) (rep : Represents live st s) :

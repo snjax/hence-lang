@@ -14,8 +14,10 @@ from history import ROOT, EXP, UNI, CURVE, OUT, PROFILES, binary, read, sha, tab
 ERC20 = EXP / "erc20"
 PROJECTION = "uniswap_lp"
 PAIRS = {"erc20": ("Token",), **PROFILES,
-         "uniswap": (*PROFILES["uniswap"], "LP", "ExchangeSpec"),
-         PROJECTION: ("Token", "LP", "ExchangeSpec")}
+         "uniswap": (*PROFILES["uniswap"], "LP", "ExchangeSpec", "Market"),
+         "curve": (*PROFILES["curve"], "ThreePool"),
+         "curve_lp": (*PROFILES["curve_lp"], "CurveLP"),
+         PROJECTION: ("Token", "LP", "ExchangeSpec", "Market")}
 # Analogy only. The historical event labels do not indicate ABI compatibility.
 LOGS = {
     "uniswap": {"TokenPurchase": "Swap", "EthPurchase": "Swap",

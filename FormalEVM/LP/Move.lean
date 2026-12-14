@@ -5,7 +5,7 @@ open EVM IR
 set_option maxHeartbeats 750000
 set_option maxRecDepth 12000
 
-variable {origin : Frame} {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st : Storage.State} {s : DSL.State}
+variable {origin : Frame} {c : Bytes} (r : Shared c) {live : Scope} {i : Input} {e : Storage.Env} {st : Storage.State} {s : DSL.State}
   {a b n f : Nat}
 
 /-- The recipient is read after the first store, including when a = b.

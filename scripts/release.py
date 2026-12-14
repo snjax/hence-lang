@@ -67,6 +67,24 @@ def export_checked(source, target, evidence, label, files, *, proof_name=None):
     return data
 
 
+def export_market(source, target, evidence):
+    texts = ("LiquidityToken.fem", "Exchange.fem", "ExchangeActions.fem")
+    files = {*texts, "abi.json", "creation.hex", "runtime.hex"}
+    data = export_checked(source, target, evidence, "Market", files)
+    if any(data[k] != (source / "examples/historical" / k).read_bytes() for k in texts):
+        raise ValueError("Market source changed")
+    info = {"sources": [f"Market/{k}" for k in texts], "abi": "Market/abi.json",
+            "theorem": "FormalEVM.Market.delivery",
+            "coverage": "34 methods and receive. Recorded histories, scoped LP slots, supported children."}
+    for kind in ("creation", "runtime"):
+        name = f"{kind}.hex"
+        raw = bytes.fromhex(data[name].decode()[2:])
+        if raw != bytes.fromhex((source / "backend" / f"market.{name}").read_text()):
+            raise ValueError("Market image changed")
+        info[kind] = {"bytes": len(raw), "sha256": sha(raw), "file": "Market/" + name}
+    return info
+
+
 def export_inventory(source, target, evidence, label, example):
     files = {"abi.json", "source.fem", "creation.hex", "runtime.hex", "plan.json",
              "manifest.json", "InventoryBundle.lean"}
@@ -333,6 +351,8 @@ def export(source, target, revision, evidence, *, linked=False):
             images[label] = export_oracle(source, target, evidence, label)
     if "scripts/place.py" in (source / "scripts/check.py").read_text():
         additions["placements"] = {"Ratio": export_placement(source, target, evidence)}
+    if '"scripts/verify_market.py"' in (source / "scripts/check.py").read_text():
+        images["Market"] = export_market(source, target, evidence)
     if (source / "scripts/test_inventory.py").is_file():
         for label in ("InventorySingle", "InventoryPair", "InventoryWarehouse"):
             example = "Warehouse" if label == "InventoryWarehouse" else "Inventory"

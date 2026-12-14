@@ -188,6 +188,33 @@ class Bundle(unittest.TestCase):
                 release.export_oracle(self.root, self.root / "artifacts", evidence, "Pricing")
             self.write(".work/Pricing/"+n,text)
 
+    def test_market_export(self):
+        files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
+                 "LiquidityToken.fem": "LP", "Exchange.fem": "Base", "ExchangeActions.fem": "Full"}
+        for key, text in files.items():
+            self.write(".work/Market/" + key, text)
+            if key.endswith(".fem"):
+                self.write("examples/historical/" + key, text)
+            elif key.endswith(".hex"):
+                self.write("backend/market." + key, text[2:])
+        hashes = {k: release.sha(v.encode()) for k, v in files.items()}
+        evidence = ["Replayed Market. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_market(self.root, Path(tmp), evidence)
+            self.assertEqual(image["runtime"]["bytes"], 1)
+            self.assertEqual(image["creation"]["file"], "Market/creation.hex")
+        for key, text in files.items():
+            self.write(".work/Market/" + key, text + " ")
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Unexpected Market proof"):
+                release.export_market(self.root, self.root / "artifacts", evidence)
+            self.write(".work/Market/" + key, text)
+        for key, msg in [("examples/historical/Exchange.fem", "source"), ("backend/market.runtime.hex", "image")]:
+            old = (self.root / key).read_text()
+            self.write(key, "ff")
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, f"Market {msg} changed"):
+                release.export_market(self.root, Path(tmp), evidence)
+            self.write(key, old)
+
     def test_library_export(self):
         names = ("average", "difference", "total", "ratio")
         files = {"creation.hex":"6001", "runtime.hex":"01", "Certificate.lean":"-- proof",

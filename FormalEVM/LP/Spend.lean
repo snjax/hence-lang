@@ -53,7 +53,7 @@ theorem transferFrom (entry : ReachedFrom origin c i e st 512 ⟨r.fromPair,[arg
   change ReachedFrom origin c i e st 529 ⟨r.movePC,[arg i 68,a,b,1],[]⟩ st at start
   clear n
   generalize hn : arg i 68 = n at start ⊢
-  have exec := move r start rep v ha hb
+  have exec := move r.toShared start rep v ha hb
   unfold DSL.LP.spendResult
   by_cases short : n > DSL.LP.balance s a
   · rw [ite_eq_left short] at exec ⊢

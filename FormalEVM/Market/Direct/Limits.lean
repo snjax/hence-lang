@@ -9,7 +9,7 @@ variable (d : Snapshot) (m : Bytes) (result to : Nat)
 
 theorem etherInput (limit : Nat) :
     Reaches d ⟨2260,[result,limit,to],m⟩
-      ⟨2358,[result,d.input.value,result,to],m⟩ (decide (limit ≤ result)) 42 := by
+      ⟨2358,[result,d.input.value,result,to],m⟩ (decide (limit ≤ result)) 42 23 := by
   have check : Reaches d ⟨2260,[result,limit,to],m⟩
       ⟨2267,[result,to],m⟩ (decide (limit ≤ result)) 23 := by
     apply Reaches.guarded (by simp)
@@ -20,7 +20,7 @@ theorem etherInput (limit : Nat) :
       ⟨2358,[result,d.input.value,result,to],m⟩ := by
     walk dup1,value,swap,push2 2358,jump
     exact .refl _
-  simpa only [Bool.and_true] using! check.thenDo rfl (.arrived path)
+  exact check.extend path
 
 theorem etherOutput :
     Reaches d ⟨2325,[result,to],m⟩ ⟨2332,[result,to],m⟩
@@ -60,7 +60,7 @@ attribute [local irreducible] arg Reaches
 
 theorem tokensIn :
     Reaches d ⟨2461,[result,to],m⟩ ⟨2532,[arg d 4,result,result,to],m⟩
-      (decide (arg d 36 ≤ result)) 46 := by
+      (decide (arg d 36 ≤ result)) 46 26 := by
   have check : Reaches d ⟨2461,[result,to],m⟩ ⟨2470,[result,to],m⟩
       (decide (arg d 36 ≤ result)) 26 := by
     refine Reaches.guarded (xs:=[result,to]) (by simp) ?_
@@ -72,11 +72,11 @@ theorem tokensIn :
     unfold arg
     walk dup1,push1 4,arg,push2 2532,jump
     exact .refl _
-  simpa only [Bool.and_true] using! check.thenDo rfl (.arrived path)
+  exact check.extend path
 
 theorem tokensOut :
     Reaches d ⟨2518,[result,to],m⟩ ⟨2532,[result,arg d 4,result,to],m⟩
-      (decide (result ≤ arg d 36)) 38 := by
+      (decide (result ≤ arg d 36)) 38 26 := by
   have check : Reaches d ⟨2518,[result,to],m⟩ ⟨2527,[result,to],m⟩
       (decide (result ≤ arg d 36)) 26 := by
     refine Reaches.guarded (xs:=[result,to]) (by simp) ?_
@@ -88,7 +88,7 @@ theorem tokensOut :
     unfold arg
     walk dup1,push1 4,arg,swap
     exact .refl _
-  simpa only [Bool.and_true] using! check.thenDo rfl (.arrived path)
+  exact check.extend path
 
 end
 

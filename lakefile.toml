@@ -37,6 +37,16 @@ roots = ["FormalEVM.DSL.Examples.Smoother"]
 needs = ["smootherSource"]
 
 [[input_file]]
+name = "curveLPSource"
+path = "examples/historical/CurveLP.fem"
+text = false
+
+[[lean_lib]]
+name = "CurveLPSourceProof"
+roots = ["FormalEVM.DSL.CurveLP.Source"]
+needs = ["curveLPSource"]
+
+[[input_file]]
 name = "lpSource"
 path = "examples/historical/LiquidityToken.fem"
 text = false

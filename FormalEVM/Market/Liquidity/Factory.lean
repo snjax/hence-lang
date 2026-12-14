@@ -12,7 +12,7 @@ variable {o : Origin} {p : Process}
 def factoryCall (o : Origin) (k : Continue) : Model :=
   asked o (factory o.source) DSL.Exchange.Full.Liquidity.registry [token o.source] k
 
-private theorem persistent (p : Process) (asset : Address) :
+theorem lookupPersistent (p : Process) (asset : Address) :
     (localState (Find.ready (lookup p) asset 1568 [])).current = (localState p).current := by
   let t := lookup p
   change (project (patch t.journal t.env.owner ((localState t).touch Find.slot))
@@ -71,7 +71,7 @@ theorem factoryReceipt (h : Live o p o.source) (cpu : p.cpu = ⟨1559,[],[]⟩)
       · change Gate.locked fin.journal p.env.owner
         rw [Gate.locked,eq]; exact h.busy
       · change fin.journal.ledger.state.current p.env.owner = _
-        rw [eq]; exact persistent p asset
+        rw [eq]; exact lookupPersistent p asset
     refine cont _ live rfl ?_ n rfl ?_ _
     · change fin.journal.ledger.balance p.env.owner = _
       rw [eq]; rfl

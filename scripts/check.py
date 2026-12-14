@@ -74,6 +74,21 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Exchange.queryStart", "Exchange.zeroQuote", "Exchange.quoteSpec", "World.Execution.Balance.Site.execute",
     "World.Execution.Balance.ledger", "World.Execution.eval_storage", "World.Execution.eval_enter",
     "EVM.Storage.logFour", "EVM.Storage.logThree", "Market.ethPaid", "Market.Direct.tokenPaid",
+    "DSL.Service.Program.noValue", "DSL.Service.Program.refused", "Market.Operation.payment",
+    "Market.nonpayable", "Market.admission", "Market.Denied.agrees", "Market.Ready.base", "Market.Ready.rejects",
+    "Market.Allowed.base", "Market.Allowed.liquidity", "Market.Allowed.direct", "Market.Allowed.routed",
+    "Market.delivery", "Market.runtime", "Market.lifetime", "Market.Conforms.advances", "Market.iterate",
+    "Market.Ready.trades", "Market.Ready.receiver", "Market.Ready.routed", "Market.Ready.liquidity",
+    "Market.checkedFrame", "Market.Ready.metered", "Market.Direct.exact", "Market.Direct.checked", "Market.Direct.admits_iff", "Market.Route.checked", "Market.Route.admits_iff",
+    "Market.Liquidity.addLiquidity", "Market.Liquidity.removeLiquidity",
+    "Market.Exact.find", "Market.Route.certified", "Market.Route.exactResult",
+    "Market.Route.body", "Market.Route.factory", "Market.Route.resolve", "Market.Direct.launched",
+    "Market.Direct.Checks.priced", "Market.Direct.Checks.settle", "Market.Direct.Checks.collectTokens",
+    "Market.Direct.Checks.pay", "Market.Direct.Checks.send", "Market.Direct.Checks.refunding",
+    "Market.Quote.Agreement.preserved", "Market.BaseAgreement.advances", "Market.Denied.advances",
+    "Market.lockedAdvance", "Market.Settled.advances", "Market.Direct.Handles.settled",
+    "Market.Route.Handles.settled", "Market.Exact.call", "Market.Exact.payment", "Market.Exact.read",
+    "Market.Direct.Checks.beginTrade", "Market.Direct.Checks.query",
     "Market.invalid", "Market.Direct.malformed", "Market.selection", "Market.Operation.unique", "Market.Operation.table", "Market.Operation.surface",
     "Market.Operation.Hit.named", "Market.Operation.Hit.invalid", "Market.refusedAt",
     "Market.Liquidity.decode_iff", "Market.Direct.Arm.decode_iff", "Market.Route.Kind.decode_iff",
@@ -115,6 +130,13 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Exchange.priceInputChecked", "Exchange.priceOutputChecked", "IR.StaticABI.Table.malformed",
     "DSL.Exchange.Full.translated", "DSL.Exchange.Full.valid", "DSL.Exchange.Full.inherited",
     "DSL.Exchange.Full.quote_iff", "DSL.Exchange.Full.abi_shape", "World.Execution.Balance.metered",
+    "DSL.CurveLP.view_iff", "DSL.CurveLP.transfer_iff", "DSL.CurveLP.approve_iff",
+    "DSL.CurveLP.transferFrom_iff", "DSL.CurveLP.mint_iff", "DSL.CurveLP.burnFrom_iff",
+    "DSL.CurveLP.set_minter_iff", "DSL.CurveLP.set_name_iff", "DSL.CurveLP.initializes_iff",
+    "DSL.Fixed.index_iff", "DSL.Fixed.signed_index", "DSL.Fixed.canonical_signed",
+    "DSL.Fixed.Endpoint.locked", "DSL.Fixed.Endpoint.malformed", "DSL.Fixed.Flow.required",
+    "DSL.ThreePool.valid", "ThreePool.Math.loopPath", "Registry.deployment",
+    "DSL.CurveLP.translated", "DSL.CurveLP.valid", "DSL.CurveLP.boot_valid", "DSL.Bounded.Field.holds.unique",
     "LP.lifetime", "LP.history", "LP.runtime", "LP.creation", "LP.deploy", "LP.admits_iff", "DSL.LP.translated",
     "DSL.LP.view_output", "DSL.Contract.admits_included", "DSL.LP.Valid.mint", "DSL.LP.Valid.burn",
     "Proof.Inventory.Constant.compact",
@@ -329,7 +351,7 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
-    for ns, source in (("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
+    for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
         lines.append(f"set_option maxHeartbeats 16000000 in set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
     for op, (selector, init_cost, yes, no) in OPS.items():
@@ -629,6 +651,9 @@ def checks(args):
             run(sys.executable, "bench/token_proxy_compare.py", "--offline")
             mutation(tmp)
             if bundle:
+                market = WORK / "Market"
+                run(sys.executable, "scripts/verify_market.py", "examples/historical", market,
+                    *([] if market.exists() else ["--export"]))
                 run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",

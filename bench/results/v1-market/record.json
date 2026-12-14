@@ -20,11 +20,11 @@
       },
       "registry": {
         "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
-        "creationBytes": 189,
-        "creationSHA256": "b1dd3eff68781975640bb724222e6bd46d34d1d3a0756a92abd78627359e64e0",
-        "gas": 90295,
-        "runtimeBytes": 171,
-        "runtimeSHA256": "b1aceed46c0798999f6145c987d55078de24fd7f7520e6daa6593fd2ae39acf8"
+        "creationBytes": 184,
+        "creationSHA256": "0d06c81a5d7a7fcf99ad21872d374ecdcea0482111b764b07ec74a1bbc726081",
+        "gas": 89411,
+        "runtimeBytes": 167,
+        "runtimeSHA256": "9b5402bb5541ce35b6cc64e07f29f3a1bc50fc5b679043ab9c3899044265d816"
       },
       "tokenA": {
         "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
@@ -62,11 +62,11 @@
       },
       "registry": {
         "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
-        "creationBytes": 189,
-        "creationSHA256": "b1dd3eff68781975640bb724222e6bd46d34d1d3a0756a92abd78627359e64e0",
-        "gas": 90295,
-        "runtimeBytes": 171,
-        "runtimeSHA256": "b1aceed46c0798999f6145c987d55078de24fd7f7520e6daa6593fd2ae39acf8"
+        "creationBytes": 184,
+        "creationSHA256": "0d06c81a5d7a7fcf99ad21872d374ecdcea0482111b764b07ec74a1bbc726081",
+        "gas": 89411,
+        "runtimeBytes": 167,
+        "runtimeSHA256": "9b5402bb5541ce35b6cc64e07f29f3a1bc50fc5b679043ab9c3899044265d816"
       },
       "tokenA": {
         "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",

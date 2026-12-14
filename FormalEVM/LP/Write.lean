@@ -30,7 +30,7 @@ theorem approve (entry : ReachedFrom origin c i e st 512 ⟨r.spender,[arg i 4],
     rw [r.approvalTopic] at done
     exact done.logTrue r.emitValid ro (by decide)
 
-private theorem plainLog {cap a b n : Nat} {t : Storage.State}
+theorem plainLog (r : Shared c) {cap a b n : Nat} {t : Storage.State}
     (q : ReachedFrom origin c i e st cap ⟨r.log,[topic "Transfer",a,b],write 32 n⟩ t)
     (rw : e.static = false) (room : cap + 1775 ≤ reserve) :
     FinishedFrom origin c i e st reserve false (write 32 1) (logged t e "Transfer" a b n) := by
@@ -38,7 +38,7 @@ private theorem plainLog {cap a b n : Nat} {t : Storage.State}
   rw [List.append_nil]
   exact q
 
-theorem transfer (entry : ReachedFrom origin c i e st 512 ⟨r.receiver,[arg i 4,0],[]⟩ st)
+theorem transfer (r : Shared c) (entry : ReachedFrom origin c i e st 512 ⟨r.receiver,[arg i 4,0],[]⟩ st)
     (ok : Decodes .transfer i) (v : DSL.LP.Valid s) (rep : Represents live st s)
     (caller : e.caller < 2^160) :
     RealizationFrom origin c live e i .transfer st s (DSL.LP.sendResult s e.caller (arg i 4) (arg i 36) e.static) := by

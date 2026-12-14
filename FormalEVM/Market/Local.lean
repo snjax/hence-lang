@@ -21,10 +21,10 @@ theorem ledger (link : inherited m = some k) (ok : Decodes m i) (who : e.caller 
   have p := decode ok e st
   cases m <;> simp [inherited] at link
   all_goals subst k; rw [LP.result]
-  · exact LP.totalSupply fragment p v.lp rep.lp
-  · exact LP.balanceOf fragment p lp v.lp rep.lp
-  · exact LP.allowance fragment p v.lp rep.lp used
-  · exact LP.transfer fragment p lp v.lp rep.lp who
+  · exact LP.totalSupply fragment.toShared p v.lp rep.lp
+  · exact LP.balanceOf fragment.toShared p lp v.lp rep.lp
+  · exact LP.allowance fragment.toShared p v.lp rep.lp used
+  · exact LP.transfer fragment.toShared p lp v.lp rep.lp who
   · exact LP.approve fragment p v.lp rep.lp sep used
   · exact LP.transferFrom fragment p lp v.lp rep.lp sep used
 
