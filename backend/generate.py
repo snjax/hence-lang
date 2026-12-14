@@ -76,7 +76,7 @@ class Image:
         raise ValueError("layout did not converge")
 
 
-def lean_module(name, raw, init, reject):
+def jumpdests(raw):
     dests = []
     pc = 0
     while pc < len(raw):
@@ -85,6 +85,10 @@ def lean_module(name, raw, init, reject):
             dests.append(pc)
         pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
 
+    return dests[::-1]
+
+
+def lean_module(name, raw, init, reject):
     def rows(bs):
         return ",\n  ".join(",".join(map(str, bs[k:k+24])) for k in range(0, len(bs), 24))
 
@@ -103,7 +107,7 @@ def reject : Nat := {reject}
 
 set_option maxHeartbeats 3000000 in
 set_option maxRecDepth 12000 in
-theorem destinations : EVM.jumpdests code = {dests[::-1]} := by decide +kernel
+theorem destinations : EVM.jumpdests code = {jumpdests(raw)} := by decide +kernel
 
 end FormalEVM.{name}
 """
