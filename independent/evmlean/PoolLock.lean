@@ -72,10 +72,11 @@ structure Locked (s t : State) (post : Storage.State) : Prop where
   active : lock t = ⟨1⟩
   writable : t.executionEnv.perm = true
   installed : Slots.Mirror t post
+  other : ∀ a, a ≠ s.executionEnv.codeOwner → t.accountMap.get? a = s.accountMap.get? a
 
 theorem Locked.same (h : Locked s t st) (ht : Pure.Untouched t u) : Locked s u st :=
   ⟨h.mounted.same ht,ht.env.trans h.env,(lock_same ht).trans h.active,
-    by rw [ht.env,h.writable],h.installed.same ht⟩
+    by rw [ht.env,h.writable],h.installed.same ht,by rw [ht.accounts]; exact h.other⟩
 
 def Protected (s : State) (i : Input) (cost pc : Nat) (stack : List Nat)
     (post : Storage.State) (out : Result) : Prop :=
@@ -108,7 +109,9 @@ theorem Access.protect (h : Access s i cost cost ⟨pc,0::1::stack,[]⟩ st out)
         ⟨ready.installed,ready.args,by unfold frame; rw [ready.pos,ready.stackEq,mem rfl],
           ready.active,ready.size,ready.bound⟩
       refine ⟨t,⟨mt,env,(lock_same hv).trans (markedLock _ _),
-        by rw [env]; exact not_not.mp allowed,hist⟩,spent,fill ?_ ?_ height⟩
+        by rw [env]; exact not_not.mp allowed,hist,?_⟩,spent,fill ?_ ?_ height⟩
+      · intro a neq
+        rw [hv.accounts,markedOther _ _ a (by rw [same.env]; exact neq),same.other a neq]
       · rw [Resume,ite_eq_right (Nat.not_lt_zero _)]
         exact ⟨t,k,initial,⟨rfl,rfl,rfl⟩,rfl,lt,eq⟩
       · omega

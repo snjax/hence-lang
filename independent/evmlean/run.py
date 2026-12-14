@@ -185,10 +185,11 @@ def verify(path, paths, dirs, packages, token=False):
         build("PoolBytes", pool_proofs(ROOT / "backend"))
         pool = ["PoolViews", "PoolPricing", "PoolPrepare", "PoolTemp", "PoolFill", "PoolLock",
                 "PoolTrace", "PoolRelease", "PoolStores", "PoolSettlement", "PoolSchedule",
-                "PoolRun", "PoolComplete", "PoolClosed", "PoolMessage"]
+                "PoolRun", "PoolComplete", "PoolClosed", "PoolMessage", "PoolAssets", "PoolPayments"]
         for module in pool:
             build(module, (HERE / (module + ".lean")).read_text())
         build("V1Literal", f"""import PoolMessage
+import PoolPayments
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
@@ -214,7 +215,7 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.seedFinish", "ERC20.Pool.tradeFinish",
                       "ERC20.Pool.seedCalls", "ERC20.Pool.tradeCalls",
                       "ERC20.Pool.runSeed", "ERC20.Pool.runTrade", "ERC20.Pool.complete",
-                      "ERC20.Pool.Classified.closed", "ERC20.Pool.message"})
+                      "ERC20.Pool.Classified.closed", "ERC20.Pool.message", "ERC20.Pool.Ready.paid", "ERC20.Pool.Schedule.succeeds"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
