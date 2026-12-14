@@ -251,22 +251,36 @@ def compare(rpc, name):
         return row
 
     parsed = verify_auto.parse(raw)
-    with TemporaryDirectory(dir=verify_auto.WORK) as tmp:
-        winner, report = auto_tune.select(Path(tmp), raw, parsed, profile)
-        print(name, "winner", winner.name, flush=True)
-        for selected in dict.fromkeys(("default", winner.name)):
-            path = Path(tmp) / selected
-            verify_auto.audit(path, raw, parsed, create=True)
-            check_abi(json.loads((path / "abi.json").read_bytes()))
-            plan = json.loads((path / "plan.json").read_bytes())
-            init, rt = hexfile(path / "creation.hex"), hexfile(path / "runtime.hex")
-            row = replay(["auto/"+selected], "generated", init, rt, plan["slots"], plan["derived"])
-            predicted = report["candidates"][selected]
-            assert row["runtime_sha256"] == predicted["runtimeSHA256"]
-            assert row["init_sha256"] == predicted["creationSHA256"]
-            assert list(row["gas"].items()) == list(predicted["gas"].items())
-            assert row["deploy"] == predicted["deploy"]
+    auto_rows = []
+    for pack in ((False, True) if name == RATE else (False,)):
+        with TemporaryDirectory(dir=verify_auto.WORK) as tmp:
+            winner, report = auto_tune.select(Path(tmp), raw, parsed, profile, pack=pack)
+            prefix = "auto/pack/" if pack else "auto/"
+            print(name, "winner", prefix + winner.name, flush=True)
+            for selected in dict.fromkeys(("default", winner.name)):
+                path = Path(tmp) / selected
+                verify_auto.audit(path, raw, parsed, create=True)
+                check_abi(json.loads((path / "abi.json").read_bytes()))
+                plan = json.loads((path / "plan.json").read_bytes())
+                init, rt = hexfile(path / "creation.hex"), hexfile(path / "runtime.hex")
+                unpack = None
+                if pack:
+                    assert plan["packing"] == [dict(low="budget", high="units", bits=112, bias=1)]
+                    assert plan["slots"] == {"budget": 0}
+                    def unpack(physical):
+                        hi, lo = divmod(physical["budget"], 1 << 112)
+                        return dict(budget=lo, units=hi+1)
+                row = replay([prefix+selected], "generated", init, rt, plan["slots"], plan["derived"], unpack)
+                if pack:
+                    rows[-1]["packing"] = plan["packing"]
+                auto_rows.append(rows[-1])
+                predicted = report["candidates"][selected]
+                assert row["runtime_sha256"] == predicted["runtimeSHA256"]
+                assert row["init_sha256"] == predicted["creationSHA256"]
+                assert list(row["gas"].items()) == list(predicted["gas"].items())
+                assert row["deploy"] == predicted["deploy"]
 
+    elected = min(auto_rows, key=lambda row: (score(cases, row)["total"], row["runtime_bytes"]))
     for layout in layouts(name):
         slots, unpack = reference_storage(name, layout)
         images = external(name, layout, signatures, check_abi)
@@ -274,7 +288,7 @@ def compare(rpc, name):
         for (init, rt), labels in images.items():
             replay(labels, layout, init, rt, slots, {}, unpack=unpack)
     return dict(sources=fingerprints(name), selectors=signatures, initial=start, cases=cases,
-                winner="auto/"+winner.name, measurements=rows)
+                winner=elected["labels"][0], measurements=rows)
 
 
 def collect():
@@ -337,9 +351,20 @@ def tables(report):
             s = score(cases, row)
             return s["total"], s["runtime"]
 
+        generated = [row for row in rows if row["layout"] == "generated"]
+        assert min(generated, key=rank) is auto
         show("auto", auto)
-        if default is not auto:
-            show("auto", default)
+        for row in generated:
+            assert family(row) == {"auto"} and len(row["labels"]) == 1
+            if row["labels"][0].startswith("auto/pack/"):
+                assert name == RATE and row["slots"] == {"budget": 0}
+                assert row["packing"] == [dict(low="budget", high="units", bits=112, bias=1)]
+            else:
+                assert "packing" not in row
+            if row is not auto:
+                show("auto", row)
+        if name == RATE:
+            assert sum("auto/pack/default" in r["labels"] for r in generated) == 1
         choices = {f: [row for row in rows if f in family(row)] for f in compilers}
         for compiler, candidates in choices.items():
             for layout in layouts(name):

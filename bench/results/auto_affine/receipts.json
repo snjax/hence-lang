@@ -2375,7 +2375,7 @@
           }
         }
       },
-      "winner": "auto/default",
+      "winner": "auto/pack/default",
       "measurements": [
         {
           "labels": [
@@ -2429,6 +2429,66 @@
             "price.unknown": 21131,
             "empty": 21067
           }
+        },
+        {
+          "labels": [
+            "auto/pack/default"
+          ],
+          "layout": "generated",
+          "slots": {
+            "budget": 0
+          },
+          "derived": {
+            "rate": [
+              "div",
+              [
+                "scalar",
+                "budget"
+              ],
+              [
+                "scalar",
+                "units"
+              ]
+            ]
+          },
+          "init_bytes": 117,
+          "runtime_bytes": 104,
+          "init_sha256": "9eaac9106f844493d1154e7851f92b12af28be8507edc24b8d3549968d56abee",
+          "runtime_sha256": "5b9b0256af0182bc06c4545a0c250a5986e322b8749ba5d4314d3c584a5143d9",
+          "deploy_value": 54900,
+          "deploy": 75735,
+          "gas": {
+            "initial.price": 23277,
+            "zero": 23691,
+            "first": 43615,
+            "again": 26535,
+            "incrementUnits": 26503,
+            "unitsOverflow": 23975,
+            "bothOverflow": 24347,
+            "middle.price": 23277,
+            "overflow": 23963,
+            "overCap": 23747,
+            "nearCap": 26827,
+            "last": 26503,
+            "excessUnits": 23591,
+            "excess": 23591,
+            "final.price": 23297,
+            "add.short": 21386,
+            "add.value": 21387,
+            "add.unknown": 21387,
+            "price.short": 21115,
+            "price.value": 21131,
+            "price.unknown": 21131,
+            "empty": 21067
+          },
+          "packing": [
+            {
+              "bias": 1,
+              "bits": 112,
+              "high": "units",
+              "low": "budget"
+            }
+          ]
         },
         {
           "labels": [

@@ -29,9 +29,12 @@ checks bytecode and transaction measurements.
 
 ## Comparison boundaries
 
-The candidate comes from the normal auto planner and workload selector.
-The checker independently certifies the default image and the selected
-image if different. The workload used to tune is also the workload measured.
+The benchmark uses the auto planner and workload selector. For Rate it
+runs both the ordinary and `--pack` searches. Within each search, the
+checker independently certifies the default image and the selected image
+if different. The auto column in `calls.tsv` uses one image throughout
+the scenario, minimizing total gas with smaller runtime as a tie-breaker.
+The workload used to tune is also the workload measured.
 External references are generated in `bench/auto_affine.py` with explicit
 caps and unchecked arithmetic inside the caps. The benchmark checks selectors,
 argument and result types, mutability, response bytes, transaction success,
@@ -57,34 +60,59 @@ accumulators against 2^112 − 1, and returns floor(budget / units).
 | packed | budget in the low 112 bits, units above it |
 | biased | same packing with units − 1 in the high field, so initialization costs no nonzero store |
 
-The current Rate candidate uses two words. Its read pays for the second
-slot. The packed references expose the remaining savings for this workload.
-The four layouts describe separate deployments. Changing a live layout
-requires a migration proof.
+The ordinary auto image uses two words for Rate. With
+[`--pack`](../../../examples/auto/packing.md), the planner selects one
+word, including the bias of one for units. For every transaction the
+benchmark decodes the physical word independently by division and
+remainder, checks both logical fields and checks the derived rate.
+The layouts describe separate deployments. The compatible upgrade path
+preserves the existing slot, field widths and bias. Migrating a live
+two-word layout to one word would need a separate migration proof.
 
-## Effect of compiling remainders as MOD
+## Effect of remainder folding and packing
 
-The previous revision of `summary.tsv` already used physical-slot reuse and
-derived quotients. Replacing a remainder or divisibility calculation with
+The baseline at `5d7272a` used physical-slot reuse and derived quotients.
+Replacing a remainder or divisibility calculation with
 `MOD` saved five runtime bytes and 1,080 deployment gas on all three
-constant-divisor examples. Reference images and workloads stayed the same.
+constant-divisor examples (`b2b4ba4`). Rate has a variable divisor. Its
+previous total is the ordinary auto image at `b2b4ba4`, also rechecked
+here. Reference images and workloads stayed the same.
 
 | Contract | Runtime bytes | Deploy | Previous total | Current total | Best reference total |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Batches | 89 | 72,477 | 667,803 | 666,672 | 667,158 |
 | Tranches | 89 | 72,477 | 667,803 | 666,672 | 667,444 |
 | Sharing | 97 | 74,211 | 666,889 | 665,656 | 666,299 |
-| Rate | 101 | 97,273 | 661,501 | 661,501 | 615,007 |
+| Rate | 104 | 75,735 | 661,501 | 611,078 | 615,007 |
 
 Solar gas/1 has the lowest reference total for each history. Comparing
 individual transactions to their separate minima gives a different result.
 Of 35 successful calls across Batches, Tranches and Sharing, 12 getters
 cost 12–16 gas more than the minimum. Of 40 rejections, 21 cost 11–69
-more. Rate costs 4,304 less over this history than the cheapest two-word
-reference (Lithe) and 46,494 more than the best one-word reference
-(Solar, biased). All nine successful Rate calls cost more than the
-per-call minima across layouts.
+more.
+
+### Rate
+
+Packing costs three additional runtime bytes and saves 21,538 deployment
+gas and 50,423 gas across deployment and the 22 calls. Against the lowest
+cost single reference (Solar gas/1, biased) the packed auto image saves
+3,830 on deployment, 8 on each of three reads and 14 on each of six
+successful writes. Two nonpayable failures cost 47 more each. The net
+saving is 3,929 gas.
+
+Taking minima separately across reference layouts, all three getters cost
+26 more than reading a stored price. The first nonzero write costs 17,092
+more than updating an already nonzero packed slot. The biased layout
+postpones that initialization cost until the first update. Each of the
+other five writes costs 8 less than the minimum. Eight of 13 failed calls
+cost 23–47 more. These figures depend on the storage history and the ratio
+of reads, writes and failures.
 
 Run `python3 scripts/test_affine_ranges.py --gas --linked` to exercise the
 ordinary and pinned layouts, swapped factors, merged checks in both orders
 and independent rejection of modified bytecode.
+
+Run `python3 scripts/test_auto_packing.py --gas --linked` to check field
+boundaries and a compatible upgrade that reorders fields and adds a slot.
+The test also changes a shift in the runtime and the creation suffix and
+regenerates proof inputs. It requires a proof failure in Lean.
