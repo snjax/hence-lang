@@ -1,8 +1,10 @@
 """Fast offline checks of the Flash linker and all eight submitted files.
 
-No Lean compilation here. Use land_flash.py --check for kernel replay.
+Pass --full to also replay the generated package and check altered claims.
 """
+import argparse
 import json
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -57,5 +59,45 @@ def suite():
     print("Flash CREATE fixture, word limits, source generation and 8 changed files checked.")
 
 
-if __name__ == "__main__":
+def exercise(folder, proof):
+    def check(source, expected=None):
+        proc = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], input=source,
+                              text=True, capture_output=True, cwd=folder)
+        errors = [line for line in proc.stdout.splitlines() if "error:" in line]
+        if expected is None:
+            good = proc.returncode == 0 and not errors
+        else:
+            good = proc.returncode != 0 and any(expected in line for line in errors)
+        if not good:
+            raise ValueError("Unexpected result from Lean\n" + proc.stdout + proc.stderr)
+
+    p = linker.Profile()
+    for case in [(0, 100, 5, [1, 0, linker.allowance.MAX]),
+                 (linker.allowance.MAX, 100, 5, [100, 100, 0]), (1, 0, 0, [])]:
+        check(linker.artifacts(p, case)["LandedFlash.lean"])
+    wrong = [(hex(linker.POOL), hex(linker.POOL + 1), "type mismatch"),
+             ("(true, ⟨4004, 3, 2001, 4⟩)", "(false, ⟨4004, 3, 2001, 4⟩)", "decide"),
+             ("123455", "123454", "decide")]
+    for before, after, expected in wrong:
+        if before not in proof:
+            raise ValueError("Changed test fixture")
+        check(proof.replace(before, after, 1), expected)
+    print("Kernel checked zero, unlimited and empty histories and rejected three altered claims.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true", help="also exercise the Lean kernel")
+    args = parser.parse_args()
     suite()
+    if args.full:
+        case = linker.allowance.inputs(linker.ROOT / "examples/flash/allowance.json")
+        work = linker.ROOT / ".work"
+        work.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=work) as tmp:
+            files = linker.checked(Path(tmp), case)
+            exercise(Path(tmp), files["LandedFlash.lean"])
+
+
+if __name__ == "__main__":
+    main()
