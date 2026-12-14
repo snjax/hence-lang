@@ -52,12 +52,20 @@ structure Sent (j : State) (f : World.Frame) (obs : List Observation)
 
 variable {σ : Type}
 
+/-- Solidity Error(string), with length in UTF-8 bytes and minimal right padding. -/
+def reasonData (message : String) : EVM.Bytes :=
+  let text := message.toUTF8.toList
+  EVM.write 4 0x08c379a0 ++ EVM.write 32 32 ++ EVM.write 32 text.length ++
+    text ++ List.replicate ((32 - text.length % 32) % 32) 0
+
 inductive Handles (entry : State) (f : World.Frame) (Q : Postcondition σ) :
     State → List Observation → DSL.Fixed.Flow (Result σ) → Option Outcome → Prop where
   | exhausted {j obs prog} :
       Handles entry f Q j obs prog (some ⟨entry,.exception,0,obs⟩)
   | denied {j obs gas} :
       Handles entry f Q j obs .fail (some ⟨entry,.reverted [],gas,obs⟩)
+  | explained {j obs gas message} :
+      Handles entry f Q j obs (.reason message) (some ⟨entry,.reverted (reasonData message),gas,obs⟩)
   | returned {j obs res t k gas}
       (depth : k.depth = j.depth)
       (state : k.ledger = (patch j f.owner t).ledger)
@@ -89,7 +97,7 @@ theorem Handles.guarded {a : Outcome} (ok : Handles entry f Q j obs prog (some a
     ∀ o ∈ a.observed, Gate.Blocked f.owner o := by
   generalize h : some a = out at ok
   induction ok with
-  | exhausted | denied | returned =>
+  | exhausted | denied | explained | returned =>
     cases h
     exact initial
   | deep _ _ _ ih => exact ih initial h
