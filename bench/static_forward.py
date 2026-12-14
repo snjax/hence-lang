@@ -52,7 +52,7 @@ def vectors(sig, n, label):
         yield head, 1, False
 
 
-def validate(rpc, client, label, n, tx, data, sent, warm, peer_cost):
+def validate(rpc, client, label, n, tx, data, sent, warm, peer_cost, *, debit=0, denied=51):
     head = "0x" + data[:4 + 32*n].hex()
     accepted = sent and isinstance(label, int) and label >= 32
     expected = "0x" + word(4 + 32*n).hex() if accepted else "0x"
@@ -85,7 +85,7 @@ def validate(rpc, client, label, n, tx, data, sent, warm, peer_cost):
             assert child.get("error")
         # LibraryClient.setup + GAS + access. For up to 8 words the memory
         # expansion cost has no non-zero quadratic component.
-        before = 71 + 6*(n + 1) + (100 if warm else 2600)
+        before = debit + 71 + 6*(n + 1) + (100 if warm else 2600)
         available = int(tx["gas"], 16) - tx_cost - before
         assert int(child["gas"], 16) == available - available//64
         spent = int(child["gasUsed"], 16)
@@ -99,7 +99,7 @@ def validate(rpc, client, label, n, tx, data, sent, warm, peer_cost):
             assert spent == peer_cost
         expected_cost = before + spent + (30 if accepted else 29)
     else:
-        expected_cost = 51
+        expected_cost = denied
     assert total == tx_cost + expected_cost, (label, tx, trace, total, expected_cost)
     if accepted:
         # One unit below the observed execution cost cannot produce a result.
