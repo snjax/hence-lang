@@ -1,0 +1,238 @@
+"""Untrusted StableSwap profile. Exact 512-bit predicates check all pricing proposals."""
+import argparse
+import hashlib
+import json
+
+from generate import HERE, Image, SUPPLY, lean_module
+
+A, B, C, POOL = 30, 40, 50, 257
+SCALE, CAP = 10**12, 2**241
+ASSETS = {"A": A, "B": B, "C": C}
+METHODS = {
+    "reserves(address)": 0xd66bd524,
+    "adminFees(address)": 0x60d755fe,
+    "totalShares()": 0x3a98ef39,
+    "seed(uint256)": 0x95564837,
+    "swapAB(uint256,uint256)": 0x2bdd2b73,
+    "swapAC(uint256,uint256)": 0x61bb484f,
+    "swapBA(uint256,uint256)": 0xf29d245a,
+    "swapBC(uint256,uint256)": 0xfb3e50b8,
+    "swapCA(uint256,uint256)": 0xf9f584bc,
+    "swapCB(uint256,uint256)": 0x6705a7dd,
+}
+SEED = "0x0dc749e345b2caa65962a98c3fb1fc462f67ae5e14663e1dfa11bd4f53ece31e"
+EXCHANGE = "0x16d94ace70d6e9ab47e817e2cd3d17c6cf7c776701148391492116d13e173a69"
+# Bottom to top. [a,b] -> [lo,hi] and [xl,xh,yl,yh] -> [x >= y].
+WIDE = "0 NOT DUP3 DUP3 MULMOD SWAP2 MUL DUP1 DUP3 LT DUP2 DUP4 SUB SUB SWAP2 POP SWAP1"
+GE = "DUP3 DUP2 LT SWAP1 DUP4 EQ SWAP3 POP SWAP3 LT ISZERO AND OR"
+SAT_SUB = "DUP2 DUP2 GT SWAP2 SWAP1 SUB MUL"  # [b,a] -> [max(a-b,0)]
+LOW = "128 SHL 128 SHR"
+
+# Scratch. [0,128) can be reused for token calldata once quotes are final.
+X, Y, Z, DL, IN, OUT, PX, PY, UNIT = range(0, 288, 32)
+D, U, UZ, WL, WH, S, DH, AUX = range(288, 544, 32)
+PAID, ADMIN = D, UZ
+
+
+def dispatch():
+    methods = {}
+    table = ["reject"] * 32
+    for signature, selector in METHODS.items():
+        name, args = signature[:-1].split("(")
+        size = 4 + 32 * len(args.split(",")) if args else 4
+        slot = selector & 31
+        if table[slot] != "reject" or not selector % 256:
+            raise ValueError("selector collision or zero suffix")
+        table[slot] = name
+        methods[name] = dict(signature=signature, selector=selector, slot=slot, size=size)
+    return methods, table
+
+
+def check_limits():
+    r = SUPPLY * SCALE
+    word = 2**256
+    if not (r < 2**128 and 3*SUPPLY < 2**96 and (6*r)**2 < word
+            and (6*r)**4 < word**2 and 6000*3*r*27*r**3 < word**2
+            and 6000*(CAP+3*r) < word and 27*r*r < word
+            and 27*2**121*r < word and 6000*(2**121+2*r)*r < word
+            and 5000*27*CAP**2 > (6*r)**4):
+        raise ValueError("inconsistent profile constants")
+
+
+def runtime(hints=True):
+    check_limits()
+    methods, table = dispatch()
+    code = Image()
+    emit = code.emit
+
+    def method(name):
+        m = methods[name]
+        emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
+        if m["size"] > 4:
+            emit(f"{m['size']} SIZE LT OR")
+        emit(f"@reject JUMPI {name}.body:")
+
+    def call(name, size, target):
+        emit(f"@{name}.ok 32 0 {size} 28 0 {target} @token JUMP {name}.ok: DEST")
+
+    def guess(name, initial, update):
+        # Overflows or nonconvergence here only affect the trial point.
+        emit(f"{initial} 10 {name}.newton: DEST SWAP1")
+        emit(update)  # [remaining,t] -> [remaining,t,next]
+        emit(f"DUP2 DUP2 LT ISZERO @{name}.stop JUMPI")
+        emit(f"SWAP1 POP SWAP1 1 SWAP1 SUB DUP1 @{name}.newton JUMPI POP 1 ADD @probe JUMP")
+        emit(f"{name}.stop: DEST POP SWAP1 POP 1 ADD")
+
+    def solve(name, upper, initial, update):
+        emit(f"@{name}.end @{name}.test")
+        if hints:
+            emit(f"2 0 {upper}")
+            guess(name, initial, update)
+            emit("@probe JUMP")
+        else:
+            emit(f"0 0 {upper} @loop JUMP")
+        emit(f"{name}.end: DEST")
+
+    def solver():
+        # [end,test,tries,lo,hi] holds a false and a true endpoint. For Y,
+        # y is a synthetic true sentinel. Returning y implies no payout.
+        if hints:
+            emit("probe: DEST DUP1 ISZERO @drop JUMPI DUP2 DUP2 LT @test JUMPI")
+            emit("POP 1 DUP2 SUB DUP1 @test JUMPI drop: DEST POP")
+        emit("loop: DEST 1 DUP3 DUP3 SUB GT ISZERO @end JUMPI")
+        emit("DUP2 DUP2 ADD 1 SHR test: DEST DUP5 JUMP")
+        emit("D.test: DEST")
+        test_d()
+        emit("@compare JUMP Y.test: DEST")
+        test_y()
+        emit(f"compare: DEST {GE} result: DEST @yes JUMPI SWAP2 POP")
+        if hints:
+            emit("DUP2 1 ADD @near JUMP yes: DEST SWAP1 POP 1 DUP2 SUB near: DEST")
+            emit("DUP4 ISZERO @drop JUMPI SWAP3 1 SWAP1 SUB SWAP3")
+            emit("DUP3 DUP2 EQ DUP3 DUP3 EQ OR @drop JUMPI @test JUMP")
+        else:
+            emit("@loop JUMP yes: DEST SWAP1 POP @loop JUMP")
+        emit("end: DEST SWAP1 POP SWAP2 POP POP SWAP1 JUMP")
+
+    def test_d():
+        # t^4 >= max(6000*S-5999*t,0) * (27*x*y*z)
+        emit(f"DUP1 DUP1 MUL DUP1 {WIDE}")
+        emit(f"DUP3 5999 MUL {S} MLOAD {SAT_SUB}")
+        emit(f"DUP1 {WL} MLOAD {WIDE} SWAP1 SWAP2 {WH} MLOAD MUL ADD")
+
+    def test_y():
+        # max(6000*(u+z+t)-5999*d,0) * (27*u*t*z) >= d^4
+        emit(f"{D} MLOAD 5999 MUL DUP2 6000 MUL {UZ} MLOAD ADD {SAT_SUB}")
+        emit(f"{U} MLOAD 121 SHR @Y.large JUMPI DUP2 MUL {WL} MLOAD {WIDE} @Y.cmp JUMP")
+        # Beyond 121 bits use three limbs. Any nonzero top limb guarantees
+        # the comparison without materializing an overflowing 512-bit value.
+        emit(f"Y.large: DEST DUP2 {Z} MLOAD MUL 27 MUL {WIDE}")
+        emit(f"{U} MLOAD {WIDE} @Y.overflow JUMPI")
+        emit(f"SWAP1 {U} MLOAD {WIDE} SWAP1 SWAP2 DUP2 ADD DUP1 SWAP2 GT ISZERO @Y.cmp JUMPI")
+        emit("Y.overflow: DEST POP POP 1 @result JUMP")
+        emit(f"Y.cmp: DEST {DL} MLOAD {DH} MLOAD")
+
+    emit("0 TLOAD VALUE OR @reject JUMPI")
+    emit("0 LOAD 224 SHR TABLE DUP2 31 AND BYTE 1 SHL JUMP")
+    emit("ALIGN2 reject: DEST 0 0 REVERT")
+    method("adminFees")
+    emit("4 LOAD DUP1 160 SHR @reject JUMPI SLOAD 128 SHR @reply JUMP")
+    method("reserves")
+    emit(f"4 LOAD DUP1 160 SHR @reject JUMPI SLOAD {LOW} @reply JUMP")
+    # Coin keys are valid addresses. The all-ones slot is disjoint.
+    method("totalShares")
+    emit("0 NOT SLOAD 160 SHL 160 SHR reply: DEST 0 STORE 32 0 RETURN")
+    for a, i in ASSETS.items():
+        for b, j in ASSETS.items():
+            if i != j:
+                method(f"swap{a}{b}")
+                emit(f"{A+B+C-i-j} {j} {i} @exchange JUMP")
+
+    method("seed")
+    emit("0 NOT SLOAD 4 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
+    emit("1 0 seed.lock: TSTORE")
+    # ABI fit is checked when forming the first call, after the static guard.
+    emit(f"{SCALE} 0 NOT DIV 4 LOAD GT @reject JUMPI")
+    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE")
+    emit(f"4 LOAD {SCALE} MUL DUP1 96 STORE")
+    call("seedA", 100, A)
+    emit("0x23b872dd 0 STORE 4 LOAD 96 STORE")
+    call("seedB", 100, B)
+    emit("0x23b872dd 0 STORE")
+    call("seedC", 100, C)
+    emit(f"DUP1 {A} SSTORE DUP1 {B} SSTORE DUP1 {C} SSTORE")
+    emit("3 MUL DUP1 0 STORE CALLER 96 SHL OR 0 NOT SSTORE")
+    emit(f"CALLER {SEED} 32 0 LOG2 0 0 seed.release: TSTORE STOP")
+
+    emit("token: DEST GAS CALL ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI JUMP")
+
+    emit("exchange: DEST 4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
+    emit(f"DUP1 {IN} STORE SLOAD DUP1 {PX} STORE {LOW} DUP1 ISZERO @reject JUMPI {X} STORE")
+    emit(f"DUP1 {OUT} STORE SLOAD DUP1 {PY} STORE {LOW} DUP1 ISZERO @reject JUMPI {Y} STORE")
+    emit(f"SLOAD {LOW} DUP1 ISZERO @reject JUMPI {Z} STORE")
+    emit(f"1 {OUT} MLOAD {A} EQ @unit JUMPI POP {SCALE} unit: DEST {UNIT} STORE")
+    emit(f"{IN} MLOAD {A} EQ @native JUMPI")
+    emit(f"{SCALE} 0 NOT 15 SHR DIV 4 LOAD GT @huge JUMPI 4 LOAD {SCALE} MUL @scaled JUMP")
+    emit("native: DEST 4 LOAD 241 SHR @huge JUMPI 4 LOAD")
+    emit(f"scaled: DEST {X} MLOAD ADD {U} STORE")
+    emit(f"{X} MLOAD {Y} MLOAD ADD {Z} MLOAD ADD 6000 MUL {S} STORE")
+    emit(f"27 {X} MLOAD MUL {Y} MLOAD MUL {Z} MLOAD {WIDE} {WH} STORE {WL} STORE")
+    # Newton update p=t^4/(27*x*y*z), next=t*(6000*S+3*p)/(5999*t+4*p).
+    solve("D", f"3000 {S} MLOAD DIV", f"6000 {S} MLOAD DIV",
+          f"{Z} MLOAD 3 MUL {Y} MLOAD 3 MUL {X} MLOAD 3 MUL DUP4 DUP1 MUL DIV DUP4 MUL DIV DUP3 MUL DIV "
+          f"DUP1 4 MUL DUP3 5999 MUL ADD SWAP1 3 MUL {S} MLOAD ADD DUP3 MUL DIV")
+    emit(f"DUP1 {D} STORE DUP1 MUL DUP1 {WIDE} {DH} STORE {DL} STORE")
+    emit(f"{U} MLOAD {Z} MLOAD ADD 6000 MUL {UZ} STORE")
+    emit(f"{U} MLOAD {Z} MLOAD MUL 27 MUL {WL} STORE")
+    if hints:
+        # Approximate d^4/(27*u*z) only for the Newton hint.
+        emit(f"3 {Z} MLOAD 3 MUL {U} MLOAD 3 MUL {D} MLOAD DUP1 MUL DIV")
+        emit(f"{D} MLOAD MUL DIV {D} MLOAD MUL DIV {AUX} STORE")
+    solve("Y", f"{Y} MLOAD", f"{Y} MLOAD",
+          f"{D} MLOAD 5999 MUL DUP2 12000 MUL {UZ} MLOAD ADD SUB "
+          f"DUP2 DUP1 MUL 6000 MUL {AUX} MLOAD ADD DIV")
+    emit("@payout JUMP huge: DEST 1")
+    emit(f"payout: DEST {Y} MLOAD SUB 2500 DUP2 DIV")
+    emit(f"{UNIT} MLOAD 2 MUL DUP2 DIV {ADMIN} STORE SWAP1 SUB {UNIT} MLOAD SWAP1 DIV")
+    emit(f"DUP1 36 LOAD GT @reject JUMPI {PAID} STORE")
+    emit("1 0 swap.lock: TSTORE")
+    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
+    call("collect", 100, f"{IN} MLOAD")
+    emit(f"0xa9059cbb 0 STORE {PAID} MLOAD 64 STORE")
+    call("send", 68, f"{OUT} MLOAD")
+    # Certified transferFrom implies amount <= SUPPLY. The huge branch cannot commit.
+    emit(f"{PX} MLOAD 128 SHR 128 SHL {U} MLOAD OR {IN} MLOAD SSTORE")
+    emit(f"{PAID} MLOAD {ADMIN} MLOAD ADD {UNIT} MLOAD MUL")
+    emit(f"{PY} MLOAD {ADMIN} MLOAD 128 SHL ADD SUB {OUT} MLOAD SSTORE")
+    emit(f"{OUT} MLOAD {IN} MLOAD {PAID} MLOAD 128 STORE {ADMIN} MLOAD 160 STORE")
+    emit(f"CALLER {EXCHANGE} 96 96 LOG4 0 0 swap.release: TSTORE 32 128 RETURN")
+
+    solver()
+    raw = code.link(table)
+    return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B, C],
+                     supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints)
+
+
+def artifacts():
+    raw, metadata = runtime()
+    loader = Image()
+    loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
+    loader.emit("reject: DEST 0 0 REVERT runtime:")
+    init = loader.link() + raw
+    metadata.update(constructor=loader.labels, runtime_sha256=hashlib.sha256(raw).hexdigest(),
+                    creation_sha256=hashlib.sha256(init).hexdigest())
+    return {"../FormalEVM/Stable/Code.lean": lean_module("Stable", raw, init, metadata["labels"]["reject"]),
+            "stable.creation.hex": "0x" + init.hex() + "\n", "stable.runtime.hex": "0x" + raw.hex() + "\n",
+            "stable.json": json.dumps(metadata, indent=2) + "\n"}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    for name, data in artifacts().items():
+        path = HERE / name
+        if args.write:
+            path.write_text(data)
+        elif data != path.read_text():
+            raise ValueError("stale artifact " + name)
