@@ -107,14 +107,15 @@ def library_obligation(source, files):
         if (not isinstance(route, dict) or nat(route.get("mask")) != 48
                 or not isinstance(route.get("refusal"), list) or len(route["refusal"]) != 4):
             raise ValueError("Unknown routing policy")
-        if set(route) == {"shift","mask","refusal"}:
+        if set(route) in ({"shift","mask","refusal"}, {"shift","mask","refusal","invalid"}):
             index = f"(.shr {nat(route['shift'])})"
         elif set(route) == {"multiplier","mask","refusal"}:
             index = f"(.mul {nat(route['multiplier'])})"
         else:
             raise ValueError("Unknown selector index")
         cost = f"(Proof.LibraryABI.cost {index} " + " ".join(str(nat(n)) for n in route['refusal']) + ")"
-        policy = cost + " " + cost
+        invalid = f"(fun _ => {nat(route['invalid'])})" if "invalid" in route else cost
+        policy = invalid + " " + cost
     else:
         policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
     rows, names = [], []

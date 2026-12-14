@@ -8,6 +8,7 @@ import re
 import binary_source
 import formula
 import inline
+import library_branch
 import library_fast
 import library_hash
 from library_path import fail, indent, success, tick
@@ -214,14 +215,18 @@ def render(name, source, rows, rt, init, reject, meter, *, fast=False):
   rw [← h]
   rfl
 """)
-    if "routing" in meter:
+    branch = "invalid" in meter.get("routing", {})
+    if branch:
+        runtime = library_branch.dispatch(rows, meter["routing"])
+        refusal = "invalid refusal"
+    elif "routing" in meter:
         emitter, suffix = (library_fast, 15) if fast else (library_hash, 17)
         runtime = emitter.dispatch(rows, meter["routing"], len(rt)-suffix, rt[26] == 3)
         refusal = "refusal refusal"
     else:
         runtime = dispatch(rows, reject, meter['unknown'])
         refusal = f"(fun _ => {meter['invalid']}) (fun _ => {meter['unknown']})"
-    module = "LibraryFast" if fast else "LibraryHash"
+    module = "LibraryBranch" if branch else "LibraryFast" if fast else "LibraryHash"
     return f"""import FormalEVM.Proof.{module}
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
@@ -265,14 +270,16 @@ end FormalEVM.Certificates.{name}
 """
 
 
-def package(body, folder, *, compact=True, fast=True):
+def package(body, folder, *, compact=True, fast=True, branch=False):
     name = binary_source.name(body)
     source = binary_source.unit(body)
     rows = plan(name, body, folder, compact=compact)
-    choice = library_hash.search(rows) if compact else None
+    conditional = library_branch.search(rows) if compact and branch else None
+    choice = library_hash.search(rows) if compact and not conditional else None
     fast = bool(choice and fast and library_fast.applies(choice))
-    if choice:
-        rt, route = (library_fast if fast else library_hash).layout(choice)
+    if conditional or choice:
+        emitter = library_branch if conditional else library_fast if fast else library_hash
+        rt, route = emitter.layout(conditional or choice)
         init, reject = initcode(rt), None
         policy = {"routing":route}
     else:
@@ -292,8 +299,8 @@ def package(body, folder, *, compact=True, fast=True):
 obligation = verify.library_obligation
 
 
-def checked(source, folder, *, compact=True, fast=True):
-    files = package(source, folder, compact=compact, fast=fast)
+def checked(source, folder, *, compact=True, fast=True, branch=False):
+    files = package(source, folder, compact=compact, fast=fast, branch=branch)
     files["abi.json"] = verify.replay(files, folder, *obligation(source, files))
     meter = json.loads(files["meter.json"])
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
@@ -322,6 +329,10 @@ def controls(source, files, folder):
         changed = json.loads(files["meter.json"])
         changed["routing"]["refusal"][0] += 1
         cases.append(("refusal",source,{**files,"meter.json":json.dumps(changed)}))
+    if "invalid" in meter.get("routing", {}):
+        changed = json.loads(files["meter.json"])
+        changed["routing"]["invalid"] += 1
+        cases.append(("invalid",source,{**files,"meter.json":json.dumps(changed)}))
     if "(x + y) / 2" in source:
         cases.append(("formula",source.replace("(x + y) / 2","(x + y) / 3"),files))
 
@@ -348,7 +359,9 @@ def controls(source, files, folder):
 
 if __name__ == "__main__":
     modules = ("FormalEVM.Proof.LibraryHash",)
-    formula.cli(__doc__, checked, "FormalEVM.Proof.LibraryFast", controls=controls,
+    conditional = (lambda s, f: checked(s, f, branch=True), "FormalEVM.Proof.LibraryBranch")
+    formula.cli(__doc__, *conditional, controls=controls, branch=conditional,
+                fast=(checked, "FormalEVM.Proof.LibraryFast"),
                 standard=(lambda s, f: checked(s,f,compact=False), *modules),
                 shift=(lambda s, f: checked(s,f,fast=False), *modules))
 
