@@ -104,7 +104,7 @@ macro "sequence_payload" : tactic => `(tactic|
 macro "finish_sequence" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
    all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | (exact tokenTransferTag) |
-     (exact tokenSupplyTag) | sequence_payload | decide +kernel | rfl | (simp; done) | ack_cases))
+     (exact tokenSupplyTag) | sequence_payload | (apply acceptedTransfer <;> omega) | decide +kernel | rfl | (simp; done) | ack_cases))
 
 theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
     {d : Endpoint σ} {Q : Postcondition σ} {t : Trace} {s : Storage.State}
