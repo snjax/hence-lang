@@ -61,12 +61,19 @@ private def parseTail (xs : List String) (minPrec : Nat) :
     parseTail xs minPrec fuel (.bin b lhs rhs) rest
 end
 
-def parse (raw : List Nat) : Except String Source := do
+def head (raw : List Nat) : Except String (String × String × List String × List String) := do
   let (contract,ts) ← BinarySource.header raw
   let "external"::"checked"::method::"("::rest := ts | throw "expected external checked method(...)"
   unless binder method do throw "invalid method name"
   let (names,"="::expr) ← params 16 rest [] | throw "expected ="
-  let (result,["}"]) ← parseTerm names 1 (2*expr.length + 2) expr | throw "expected end of contract"
+  return (contract, method, names, expr)
+
+def expression (names tokens : List String) : Except String (Expr × List String) :=
+  parseTerm names 1 (2*tokens.length + 2) tokens
+
+def parse (raw : List Nat) : Except String Source := do
+  let (contract, method, names, expr) ← head raw
+  let (result,["}"]) ← expression names expr | throw "expected end of contract"
   return {contract,method,names,result}
 
 end FormalEVM.DSL.Checked
