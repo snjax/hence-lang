@@ -1,5 +1,6 @@
 import FormalEVM.IR.Checked.Update.ABI
 import FormalEVM.IR.FixedEntry
+import FormalEVM.IR.Checked.Update.FilterPath
 
 /-! One source method can be linked into a shared image. The generic proof
     starts at PC 0 and includes the transient guard, bucket dispatch, ABI
@@ -55,17 +56,27 @@ def check (c : EVM.Bytes) (d : Update) (p : Plan) (r : Bucket.Plan) (m : Bucket.
   Bucket.gate c m.pc d.signature.size (GatedBucket.rejectPC r) &&
   Region.sees c pc [.lit (size ret) ret] &&
   loads c (pc+1+size ret) d.names.length &&
-  checkedMethod c d p (enterPC d m ret) (GatedBucket.rejectPC r) ret
+  Filter.checks c (GatedBucket.rejectPC r) d.names.length (enterPC d m ret) (Filter.active d) &&
+  checkedMethod c d p (Filter.stop (GatedBucket.rejectPC r) (enterPC d m ret) (Filter.active d))
+    (GatedBucket.rejectPC r) ret
 
 def paid (d : Update) (r : Bucket.Plan) (ret : Nat) (i : EVM.Input) :=
   Bucket.cost r i + Bucket.gateCost d.signature.size + (pushFee ret + 6*d.names.length)
+
+def filtered (d : Update) (p : Plan) (j : State) (f : World.Frame)
+    (pc reject paid : Nat) (args : List Nat) :=
+  let gs := Filter.active d
+  let fee := paid + Filter.cost args reject gs
+  if gs.all (Filter.Guard.accepts args) then
+    checkedReceipt d p j f (Filter.stop reject pc gs) reject fee args
+  else observe j f.owner (denied (project j f.owner) fee f.gas)
 
 def bill (d : Update) (p : Plan) (r : Bucket.Plan) (m : Bucket.Method)
     (ret : Nat) (j : State) (f : World.Frame) : Option Outcome :=
   if j.ledger.state.transient f.owner 0 = 0 then
     if Region.allowed d.signature.size (Pure.input f) then
       if f.gas < 115 then some ⟨j,.exception,0,[]⟩ else
-        checkedReceipt d p j { f with gas := f.gas-115 } (enterPC d m ret) (GatedBucket.rejectPC r)
+        filtered d p j { f with gas := f.gas-115 } (enterPC d m ret) (GatedBucket.rejectPC r)
           (paid d r ret (Pure.input f)) (Entry.args d.names.length (Pure.input f))
     else if f.gas < FixedEntry.fee r f d.signature + 5 then some ⟨j,.exception,0,[]⟩
       else some ⟨j,.reverted [],f.gas-(FixedEntry.fee r f d.signature + 5),[]⟩
@@ -73,6 +84,32 @@ def bill (d : Update) (p : Plan) (r : Bucket.Plan) (m : Bucket.Method)
 
 variable {p : Plan} {d : Update} {j : State} {f : World.Frame}
   {hs : List DSL.Fixed.Header} {rows : List FixedEntry.Row} {r : Bucket.Plan} {m : Bucket.Method}
+
+theorem filteredCut {pc reject paid : Nat} {args : List Nat} {origin : EVM.Frame}
+    (img : j.ledger.code f.codeAt = c)
+    (pre : Filter.checks c reject d.names.length pc (Filter.active d) = true)
+    (body : checkedMethod c d p (Filter.stop reject pc (Filter.active d)) reject ret = true)
+    (slots : Words (p.keys.map (project j f.owner).current))
+    (count : args.length = d.names.length) (inputs : Words args)
+    (before : ReadPath c (snapshot (entry j f origin)) origin paid ⟨pc,args++[ret],[]⟩) :
+    eval j (entry j f origin) = filtered d p j f pc reject paid args := by
+  have limit := body
+  simp only [checkedMethod,method,block,Bool.and_eq_true,decide_eq_true_eq,valid] at limit
+  have room := limit.2.2.1.1.1.1.1.2.2.2.2.2
+  unfold width at room
+  have arm := limit.2.2.2
+  have label := arm
+  simp only [Region.reject,Bool.and_eq_true,decide_eq_true_eq] at label
+  have path := before.trans (ReadPath.pure (Filter.branch pre label.2 count (by omega)))
+  unfold filtered
+  dsimp only
+  split
+  next yes =>
+    rw [ite_eq_left yes] at path
+    exact checkedCut img body slots count inputs path
+  next no =>
+    rw [ite_eq_right no] at path
+    exact refusedRead img arm (by simp;omega) path
 
 theorem runtime (table : FixedEntry.Checked c r hs rows) (hdr : d.signature ∈ hs)
     (mem : m ∈ r.methods) (tag : d.selector = m.tag) (ok : check c d p r m ret = true)
@@ -93,7 +130,7 @@ theorem runtime (table : FixedEntry.Checked c r hs rows) (hdr : d.signature ∈ 
       split
       · rfl
       simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
-      obtain ⟨⟨⟨guard,⟨a,b⟩,_⟩,load⟩,body⟩ := ok
+      obtain ⟨⟨⟨⟨guard,⟨a,b⟩,_⟩,load⟩,filters⟩,body⟩ := ok
       have limit := body
       simp only [checkedMethod,method,block,Bool.and_eq_true,decide_eq_true_eq,valid] at limit
       have widthOK := limit.2.2.1.1.1.1.1.2.2.2.2.2
@@ -106,8 +143,8 @@ theorem runtime (table : FixedEntry.Checked c r hs rows) (hdr : d.signature ∈ 
       simp only [allowed,↓reduceIte] at path
       have prep := EVM.Path.cons (push (i:=Pure.input f) (xs:=[]) (m:=[]) a b)
         (by unfold pushFee;split <;> simp) (readArgs load (by simp;omega))
-      exact checkedCut (f:={f with gas:=f.gas-115}) (origin:=⟨5,[],[]⟩)
-        img body slots (by simp [Entry.args]) (Entry.words _ _) (ReadPath.pure (path.trans prep))
+      exact filteredCut (f:={f with gas:=f.gas-115}) (origin:=⟨5,[],[]⟩)
+        img filters body slots (by simp [Entry.args]) (Entry.words _ _) (ReadPath.pure (path.trans prep))
 
 private theorem gas {a : Option Outcome} {fuel : Nat}
     (h : Refines p d j {f with gas := fuel} a) : Refines p d j f a := by
@@ -136,6 +173,14 @@ theorem refines (p : Plan) (r : Bucket.Plan) (m : Bucket.Method) (ret : Nat)
   next allowed =>
     split
     · exact ⟨_,rfl,rfl,.inl ⟨rfl,.inl rfl⟩⟩
+    unfold filtered
+    dsimp only
+    split
+    case isFalse =>
+      unfold denied
+      split <;> simp only [observe,patch_project,Pure.observed,↓reduceIte]
+      · exact ⟨_,rfl,rfl,.inl ⟨rfl,.inl rfl⟩⟩
+      · exact ⟨_,rfl,rfl,.inl ⟨rfl,.inr rfl⟩⟩
     unfold checkedReceipt
     dsimp only
     split
@@ -158,6 +203,9 @@ def validates (raw : List Nat) (c : EVM.Bytes) (hs : List DSL.Fixed.Header)
 structure Certified (raw : List Nat) (c : EVM.Bytes) (hs : List DSL.Fixed.Header)
     (p : Plan) (r : Bucket.Plan) (m : Bucket.Method) (ret : Nat) : Prop where
   table : ∃ rows, FixedEntry.Checked c r hs rows
+  early : ∀ d, (DSL.Source.CheckedUpdate.parse raw).toOption = some d →
+    ∀ (fields : List Nat) (time : Nat) (args : List Nat), fields.length = d.fields.length → args.length = d.names.length →
+      (Filter.active d).all (Filter.Guard.accepts args) ≠ true → d.eval fields time args = none
   source : ∃ d, (DSL.Source.CheckedUpdate.parse raw).toOption = some d ∧
     d.signature ∈ hs ∧ m ∈ r.methods ∧ d.selector = m.tag ∧ valid d p ∧
     ∀ (j : State) (f : World.Frame), j.ledger.code f.codeAt = c →
@@ -168,7 +216,7 @@ structure Certified (raw : List Nat) (c : EVM.Bytes) (hs : List DSL.Fixed.Header
 
 theorem certify {raw : List Nat} (table : FixedEntry.Checked c r hs rows)
     (ok : validates raw c hs p r m ret = true) : Certified raw c hs p r m ret := by
-  refine ⟨⟨rows,table⟩,?_⟩
+  refine ⟨⟨rows,table⟩,fun _ _ _ time _ => Filter.refused time,?_⟩
   unfold validates at ok
   cases parsed : DSL.Source.CheckedUpdate.parse raw with
   | error _ => simp [parsed] at ok
