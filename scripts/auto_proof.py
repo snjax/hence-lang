@@ -54,6 +54,7 @@ def header(raw, data, image):
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
     yield """import FormalEVM.IR.Auto.Deploy
+import FormalEVM.IR.Auto.Compact
 
 namespace FormalEVM.Generated
 open EVM IR IR.Auto DSL
@@ -99,9 +100,13 @@ def entry : KeyId → Bucket.Method
 def selected : KeyId → Method
 {methods}
 """
-    if image.mode == "linear":
-        yield f"""def dispatch : Linear KeyId spec code where
-  rows := rows
+    if image.mode in ("linear", "compact"):
+        router = "Auto.Compact" if image.mode == "compact" else "Linear"
+        yield f"def dispatch : {router} KeyId spec code where"
+        if image.mode == "compact":
+            yield """  order := rows
+  same := by intro k; rfl"""
+        yield f"""  rows := rows
   entry := entry
   method := selected
   fail := {image.reject}
@@ -141,9 +146,13 @@ def execution(j, m, image, proofs):
     pc = image.starts[j]
     stack, st, path, static = [], "s", "start", False
     inputs = seq(argument(a) for a in range(len(m["inputs"])))
-    yield f"""theorem arm{j} : Handler spec code layout m{j} {pc} := by
+    handler = "Handler"
+    if image.mode == "compact":
+        handler = "Auto.Compact.Handler"
+        stack.append("(Region.sig i)")
+    yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc} := by
   intro i e s env good accepted start
-  change Reached code i e s 235 ⟨{pc},[],[]⟩ s at start
+  change Reached code i e s 235 ⟨{pc},{seq(stack)},[]⟩ s at start
   change ∃ t r, Refines spec layout code m{j} i e s t r
   have inputs : StaticABI.args m{j} i = {inputs} := rfl
   have word : modulus = {2**256} := rfl
@@ -319,7 +328,7 @@ theorem runtime : Runtime spec layout code := by
     cases k"""
     for j in range(len(image.entries)):
         yield f"    · exact arm{j}"
-    if image.mode != "linear":
+    if image.mode not in ("linear", "compact"):
         yield """  · intro i e s k bad
     exact absurd (uintOnly _ (by cases k <;> decide +kernel) i) bad
 

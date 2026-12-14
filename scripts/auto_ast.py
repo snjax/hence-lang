@@ -60,10 +60,14 @@ class Image:
 
     @property
     def reject(self):
+        if self.mode == "compact":
+            return self.runtime[2]
         return 5 + 11*len(self.entries) if self.mode == "linear" else 48
 
 
 def body_offset(mode, tag, method):
+    if mode == "compact":
+        return 7 if method["inputs"] else 0
     if mode == "linear" and tag % 256 == 0:
         return 12
     return 11 if method["inputs"] else 6

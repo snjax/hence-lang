@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Compact
 import FormalEVM.IR.Checked.Solver
 import FormalEVM.CurveLP.IssueBlocks
 import FormalEVM.CurveLP.Ledger

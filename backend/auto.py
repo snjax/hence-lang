@@ -6,7 +6,7 @@ including those relied on by optimizations, from the entry invariant.
 """
 from collections import Counter
 from scripts.auto_ast import Image, expr, initial, rules
-from backend import bucket
+from backend import bucket, auto_compact
 from backend.generate import OPS, push
 
 
@@ -228,6 +228,20 @@ def compile_ast(data, *, router=None, compact=True):
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
     derived = project(spec, invariants) if compact else {}
     slots = {k: i for i, k in enumerate(k for k in spec["scalars"] if k not in derived)}
+    debit = any(op == "debit" and not proven(("le", x, ("scalar", name)),
+           [v for test, _, v in rules(m["body"]) if test == "require"])
+           for m in spec["methods"] for op, name, x in rules(m["body"]))
+    if router == "compact" or (router is None and len(tags) <= 3):
+        methods = spec["methods"]
+        def body(k, denied, reject):
+            return schedule(methods[k], slots, denied, invariants, reject, derived)
+        try:
+            code, entries, starts = auto_compact.make(
+                tags, [len(m["inputs"]) for m in methods], body, denied=debit)
+            return Image(code, slots, "compact", entries, starts, derived)
+        except ValueError:
+            if router == "compact":
+                raise
     # Compare the average price of 11 + 22*k for a chain with a bucket hit.
     # A trailing zero requires a length check before accepting the selector.
     linear = len(tags) <= 3 or any(t % 256 == 0 for t in tags)
@@ -238,9 +252,7 @@ def compile_ast(data, *, router=None, compact=True):
     reject = len(code) - 4 if mode == "linear" else 48
     length = len(code)
     denied = len(code)
-    if any(op == "debit" and not proven(("le", x, ("scalar", name)),
-           [v for test, _, v in rules(m["body"]) if test == "require"])
-           for m in spec["methods"] for op, name, x in rules(m["body"])):
+    if debit:
         # SSTORE before REVERT rolls back, and is exceptional in static frames.
         code.extend(bytes.fromhex("5b5f5f555b5f5ffd"))
     entries, starts = [], []
