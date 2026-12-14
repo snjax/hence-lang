@@ -36,6 +36,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.prices", "ThreePool.dyFormula", "ThreePool.underlyingFormula",
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
+    "ThreePool.virtual", "ThreePool.virtualPaths", "IR.Auto.FrameProof.Remote.Sequence.Handles.events",
+    "IR.Auto.FrameProof.Remote.askStep", "IR.Auto.FrameProof.arithmeticDiv", "IR.Auto.FrameProof.arithmeticSub",
+    "ThreePool.sequences", "IR.Auto.FrameProof.Remote.Sequence.Handles.result",
+    "IR.Auto.FrameProof.Remote.Sequence.Handles.rollback", "IR.Auto.FrameProof.Remote.Sequence.Handles.missing",
+    "IR.Auto.FrameProof.Remote.Through.path", "IR.Auto.FrameProof.Arithmetic.paths",
     "ThreePool.remotes", "IR.Auto.FrameProof.Chain.sound", "IR.Auto.FrameProof.Chain.agrees",
     "IR.Auto.FrameProof.Chain.probe_sound", "IR.Auto.FrameProof.Chain.counterexample",
     "IR.Auto.FrameProof.Kernel.resume", "World.Execution.AbiCall.Site.execute",
@@ -190,6 +195,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Account.Package.history", "Proof.Account.Timeline.committed", "Proof.Account.Timeline.outside",
     "Proof.Account.Package.proofs", "Proof.Account.Audit.sum", "Proof.Account.Audit.error",
     "Proof.Account.Timeline.outputs", "Proof.Account.Audit.meanOutputs", "Proof.Account.certify",
+    "Proof.Account.Early.run", "Proof.Account.Early.certify",
     "Proof.Account.Deferred.certify", "Proof.Account.Package.exits", "Proof.Account.dispatch",
     "DSL.Account.Shape.writable", "DSL.Account.Shape.read_iff", "DSL.Account.Shape.transferWrite",
     "DSL.Account.Committed.transport", "DSL.Account.Committed.append",
@@ -392,7 +398,8 @@ def audit(tmp):
                  "IR.Auto.FrameProof.Linked ThreePool.code ThreePool.plan ThreePool.storage d := ThreePool.localWrites")
     for claim, proof in (("eventSet", "applyEvents"), ("proposalSet", "proposalEvents"),
                          ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule"),
-                         ("remoteSet", "remotes"), ("quotes", "prices")):
+                         ("remoteSet", "remotes"), ("quotes", "prices"),
+                         ("sequenceSet", "sequences"), ("virtualSet", "virtual")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
@@ -449,12 +456,17 @@ def audit(tmp):
     proc = subprocess.run(["lake", "env", "lean", src], text=True, capture_output=True)
     print(proc.stdout, proc.stderr, sep="")
     proc.check_returncode()
-    for name in ROOTS:
+    check_axioms(proc.stdout, ROOTS)
+
+
+def check_axioms(output, names):
+    for name in names:
         pattern = rf"^'FormalEVM\.{re.escape(name)}' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$"
-        match = re.search(pattern, proc.stdout, flags=re.MULTILINE)
-        if not match:
-            raise SystemExit(f"Missing axiom report for {name}")
-        extra = set((match.group(1) or "").split(", ")) - ALLOWED - {""}
+        rows = re.findall(pattern, output, flags=re.MULTILINE)
+        if len(rows) != 1:
+            raise SystemExit(f"Expected one axiom report for {name}, found {len(rows)}")
+        used = {a.strip() for a in rows[0].split(",")} if rows[0] else set()
+        extra = used - ALLOWED
         if extra:
             raise SystemExit(f"Unexpected axioms for {name}: {sorted(extra)}")
 
@@ -641,8 +653,12 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
+    run(sys.executable, "-B", "scripts/test_lift_graph.py")
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
+    run(sys.executable, "-B", "scripts/test_lift_sequence.py")
+    run(sys.executable, "-B", "scripts/test_audit_output.py")
+    run(sys.executable, "-B", "scripts/test_account_gate.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")

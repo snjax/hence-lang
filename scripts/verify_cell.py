@@ -20,6 +20,9 @@ def profile(layout):
     if layout in ("account-plain", "account-checked"):
         flag = " true" if layout == "account-plain" else " false"
         return "Proof.Account", flag, "Proof.InlineResult" + flag
+    if layout in ("account-early", "account-fused"):
+        flag = " true" if layout == "account-fused" else " false"
+        return "Proof.Account.Early", flag, "Proof.Account.Early.InlineInput"
     if layout in ("account-mixed", "account-deferred"):
         flag = " true" if layout == "account-mixed" else " false"
         return "Proof.Account.Deferred", flag, "Proof.Cell.Deferred.InlineLast" + flag

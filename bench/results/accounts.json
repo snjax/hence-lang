@@ -44,8 +44,8 @@
       "mapping.sol": "e385a46121514cad9571b89287daf0765a5f7f830c0b319656f982234faa07b9",
       "mapping.lithe": "391341cc6dd633882342c3f65734c8538b367c84c406164bfb1a5db68bd77525",
       "contract.fem": "583bbf94f60ebb4fea64f3b0330977d82a87904f9d54ab771cf400b4122d6458",
-      "inline.hex": "262e848dee9fcd59cdaf0cd7233eeab4a4127e07cd2c0ea73e296a709580b5ed",
-      "meter.json": "a2e6d20975c5e8e88eefe57efa2d4acd9b262e9c1d10cafdb99662a9f923364f",
+      "inline.hex": "52c1c7ee8668a2c1376f09f3ed7909718ec4c888facee2504e9b7ccbd81ab181",
+      "meter.json": "6639e80a0272625765dce6f1875e8b83c999c171de1b867fa8259afaef0981d2",
       "abi.json": "6ecc6072575675fccccb47ce215c74a0f6c0b39a5cd457a69133aadaa9bd70c1"
     }
   },
@@ -1769,50 +1769,50 @@
               "oneLess": "out of gas"
             },
             "cold.create": {
-              "minimum": 22244,
-              "charge": 22244,
+              "minimum": 22231,
+              "charge": 22231,
               "refund": 0,
               "result": ["return", 2],
               "oneLess": "out of gas"
             },
             "warm.create": {
-              "minimum": 20244,
-              "charge": 20244,
+              "minimum": 20231,
+              "charge": 20231,
               "refund": 0,
               "result": ["return", 2],
               "oneLess": "out of gas"
             },
             "cold.replace": {
-              "minimum": 5144,
-              "charge": 5144,
+              "minimum": 5131,
+              "charge": 5131,
               "refund": 0,
               "result": ["return", 7],
               "oneLess": "out of gas"
             },
             "warm.replace": {
-              "minimum": 3144,
-              "charge": 3144,
+              "minimum": 3131,
+              "charge": 3131,
               "refund": 0,
               "result": ["return", 7],
               "oneLess": "out of gas"
             },
             "cold.noop": {
-              "minimum": 4519,
-              "charge": 2344,
+              "minimum": 4506,
+              "charge": 2331,
               "refund": 0,
               "result": ["return", 3],
               "oneLess": "out of gas: not enough gas for reentrancy sentry"
             },
             "warm.noop": {
-              "minimum": 2519,
-              "charge": 344,
+              "minimum": 2506,
+              "charge": 331,
               "refund": 0,
               "result": ["return", 3],
               "oneLess": "out of gas: not enough gas for reentrancy sentry"
             },
             "cold.maximum": {
-              "minimum": 5136,
-              "charge": 5136,
+              "minimum": 5123,
+              "charge": 5123,
               "refund": 0,
               "result": [
                 "revert",
@@ -1821,8 +1821,8 @@
               "oneLess": "out of gas"
             },
             "warm.maximum": {
-              "minimum": 3136,
-              "charge": 3136,
+              "minimum": 3123,
+              "charge": 3123,
               "refund": 0,
               "result": [
                 "revert",
@@ -1831,8 +1831,8 @@
               "oneLess": "out of gas"
             },
             "cold.divideZero": {
-              "minimum": 2218,
-              "charge": 2218,
+              "minimum": 77,
+              "charge": 77,
               "refund": 0,
               "result": [
                 "revert",
@@ -1841,8 +1841,8 @@
               "oneLess": "out of gas"
             },
             "warm.divideZero": {
-              "minimum": 218,
-              "charge": 218,
+              "minimum": 77,
+              "charge": 77,
               "refund": 0,
               "result": [
                 "revert",
@@ -1851,33 +1851,33 @@
               "oneLess": "out of gas"
             }
           },
-          "creation_bytes": 102,
-          "runtime_bytes": 85,
-          "deploy": 71689,
-          "creation_sha256": "e92a1b77066cf980266d99d94c443706a1b7ce9768453c2038aee68899e6bf3d",
-          "runtime_sha256": "fa047b20ebfe4d60e43735261512cfb17ff766439bd76424adbb6f66cc14dce1",
-          "deploy_with_value": 54660,
+          "creation_bytes": 99,
+          "runtime_bytes": 82,
+          "deploy": 71041,
+          "creation_sha256": "1551afe4a5a4ea4f967200e9700ddd3cd68b3d9473cc5eb99465d643711760df",
+          "runtime_sha256": "ef4e099d18c7d03b240847e384ecc9b03c67e203e651dceb1bbaef4b0ea6e974",
+          "deploy_with_value": 54612,
           "calls": {
             "read": [23398, 23638, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23638, 23638, 23626, 23638, 23638, 23626, 23638, 23638, 23670],
-            "write": [43820, 43448, 43448, 26348, 26720, 43820, 26348, 26348, 26348, 26364],
-            "revert": [26712, 26340, 23410, 23410, 23410, 21543, 21675, 21243, 21531, 21099, 21115, 21131, 21147, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21227, 21243, 21259, 21275, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21272, 21099, 21115, 21131, 21147, 21132, 21136, 21140, 21144, 21148, 21152, 21156, 21160, 21164, 21168, 21172, 21176, 21180, 21184, 21188, 21192, 21196, 21200, 21204, 21208, 21212, 21216, 21220, 21224, 21228, 21232, 21236, 21240, 21244, 21248, 21252, 21256]
+            "write": [43807, 43435, 43435, 26335, 26707, 43807, 26335, 26335, 26335, 26351],
+            "revert": [26699, 26327, 21269, 21269, 21269, 21543, 21675, 21243, 21531, 21099, 21115, 21131, 21147, 21163, 21167, 21171, 21175, 21179, 21183, 21187, 21191, 21195, 21199, 21203, 21207, 21211, 21227, 21243, 21259, 21275, 21291, 21307, 21323, 21339, 21355, 21371, 21387, 21403, 21419, 21435, 21451, 21467, 21483, 21499, 21515, 21281, 21099, 21115, 21131, 21147, 21141, 21145, 21149, 21153, 21157, 21161, 21165, 21169, 21173, 21177, 21181, 21185, 21189, 21193, 21197, 21201, 21205, 21209, 21213, 21217, 21221, 21225, 21229, 21233, 21237, 21241, 21245, 21249, 21253, 21257, 21261, 21265]
           },
           "totals": {
             "read": 425240,
-            "write": 333012,
-            "revert": 1759218
+            "write": 332882,
+            "revert": 1753066
           },
           "forwarded_frame_gas": {
             "0.static": 2206,
             "0.mutable": 2206,
             "1.static": 100000,
-            "1.mutable": 22244,
+            "1.mutable": 22231,
             "2.static": 100000,
-            "2.mutable": 5136,
+            "2.mutable": 5123,
             "3.static": 100000,
-            "3.mutable": 5136,
-            "4.static": 2218,
-            "4.mutable": 2218,
+            "3.mutable": 5123,
+            "4.static": 77,
+            "4.mutable": 77,
             "5.static": 2206,
             "5.mutable": 2206
           }

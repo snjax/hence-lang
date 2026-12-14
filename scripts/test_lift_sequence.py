@@ -106,10 +106,30 @@ example : ¬ sample 30 [12,42] true {req with method := {req.method with view :=
   have bad := h.2.1
   contradiction
 
--- Scratch words 1 and 2 from the request survive the child response.
--- Each log selects one of these words and leaves the other for the next LOG.
 def change : DSL.Fixed.Event := ⟨"Changed",[(.scalar .uint,false)]⟩
 def notice (n : Nat) : DSL.Fixed.Log := ⟨change,[n]⟩
+
+-- The first field is indexed and a fixed array stays in data. MSTORE at
+-- offset 96 leaves gaps at 32 and 64. The second case reads 64 as zero.
+def indexedVector : DSL.Fixed.Event := ⟨"Vector",[(.scalar .uint,true),(.vector .uint 3,false)]⟩
+
+example (k x y : Nat) (hk : k < 2^256) (hx : x < 2^256) (hy : y < 2^256) :
+    Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (Agrees (fun _ => []) ⟨"f",[],[],false⟩ {})
+      (.mstore (.word 2 (.log 2 .done)))
+      [96,y,64,x,32,96,Eventful.tag indexedVector,k] {} []
+      (.done ({state := (),logs := [⟨indexedVector, [k,0,x,y]⟩]} : Result Unit)) := by
+  sequence_simp [indexedVector,hk,hx,hy]
+  finish_sequence
+
+example (x : Nat) :
+    Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun _ _ _ => True)
+      (.mstore (.mload (.log 1 .done)))
+      [96,x,64,32,Eventful.tag change] {} []
+      (.done ({state := (), logs := [⟨change,[0]⟩]} : Result Unit)) := by
+  sequence_simp [change]
+
+-- Scratch words 1 and 2 from the request survive the child response.
+-- Each log selects one of these words and leaves the other for the next LOG.
 def records : Trace := .log 1 (.log 1 .done)
 def windows := [32,32,Eventful.tag change,64,32,Eventful.tag change]
 def emits (first second : Nat) :=
@@ -122,9 +142,7 @@ example : emits 12 42 := by
   rw [emits,sendStep]
   refine ⟨rfl,by decide,rfl,rfl,by decide,rfl,?_⟩
   intro clk v warm refund events
-  change (events ++ [Eventful.encodeLog 0 (notice 12)] ++ [Eventful.encodeLog 0 (notice 42)] =
-    events ++ [Eventful.encodeLog 0 (notice 12), Eventful.encodeLog 0 (notice 42)]) ∧ True
-  simp
+  sequence_simp [records,windows,notice,change,req,Token.resume]
 
 example : ¬ emits 42 12 := by
   rw [emits,sendStep]
@@ -145,6 +163,33 @@ example : Journal.fits [1,2] 5 33 := by simp [Journal.fits]
 example : Journal.grow [1] 5 59 = [1,0] := by decide
 example : ¬ Journal.fits [1] 5 60 := by simp [Journal.fits]
 example : Journal.grow [1] (2^256-1) 0 = [1] := by decide
+
+def domain (k : Nat) : Trace :=
+  .op (.next (.push 1 k)) (.op (.next (.push 1 4)) (.op (.next .input)
+    (.op (.next (.binary .lt)) (.op (.next .iszero) (.op (.next (.push 1 14))
+      (.branch 14 .done .revert))))))
+
+def plain (_ : Unit) : List Nat := []
+def checkBool : Endpoint Unit :=
+  action "checkBool" [.scalar .bool] (fun _ _ _ => .done {state := ()})
+def checkIndex : Endpoint Unit :=
+  action "checkIndex" [.scalar .int128] (fun _ _ n =>
+    if DSL.Fixed.index n 3 = none then .fail else .done {state := ()})
+
+example : Semantics (Eventful.Ready (fun _ => True) plain) plain checkBool (domain 2) := by
+  one_boolean_sequence 4 [checkBool,plain,domain]
+
+example : Semantics (Eventful.Ready (fun _ => True) plain) plain checkIndex (domain 3) := by
+  one_index_sequence 4 3 [checkIndex,plain,domain]
+
+example : (domain 2).check [96,2,96,4,53,16,21,96,14,87,95,95,93,0,91,95,95,253] [14] 0 = true := by
+  decide +kernel
+
+-- Accepting boolean word 2 would silently erase the ABI rejection.
+example : ¬ Trace.eval (fun _ => 2) ⟨[],0⟩ {} 0 [] (fun (_ : Result Unit) _ _ => True)
+    (domain 3) [] {} [] .fail := by
+  intro h
+  simp [domain, Trace.eval, safeOp, WP.Op.exec, EmitOp.eval, Checked.Plain.word, Proof.flag_zero] at h
 
 -- A log emitted before another request cannot be hidden by the child's journal.
 example : ¬ Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun _ _ _ => True)

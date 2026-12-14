@@ -1,0 +1,30 @@
+import FormalEVM.ThreePool.VirtualHints
+import FormalEVM.ThreePool.KernelBindings
+import FormalEVM.ThreePool.RemoteBindings
+import FormalEVM.ThreePool.Entry
+import FormalEVM.IR.Auto.Calculations
+
+namespace FormalEVM.ThreePool
+open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool DSL.ThreePool.Math
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 64000
+
+def virtualWords (a : Pool) := ampWords a ∧ a.balances.Fits ∧ a.token < 2^160
+
+def virtualSet (c : Bytes) (p : Bucket.Plan) : Prop :=
+  (pick methods [1]).length = 1 ∧ ∀ d ∈ pick methods [1],
+    Remote.Linked c p (Eventful.Ready virtualWords storage) storage d
+
+theorem virtualPaths : verifyWith Remote.validate code plan (jumpdests code)
+    (pick methods [1]) (pick tags [1]) [(true,virtualBody)] = true := by
+  rw [destinations]
+  verify_remote_paths
+
+theorem virtual : virtualSet code plan := by
+  apply Remote.certify (ts := [(true,virtualBody)]) (indices := [1]) entries rfl allTags
+    (by decide +kernel) virtualPaths
+  replay_remote_math [virtualBody,storage,virtualWords,ampWords,Triple.Fits,Pool.amp,Pool.supply,
+    Assets.read,Assets.totalSupply,amplifier,invariantD,Math.invariantKernel]
+    model [getD_mem,norm,mulDiv,rate,unit,precision]
+
+end FormalEVM.ThreePool
