@@ -208,15 +208,15 @@ liquidity	writes	swapA	61240	61640	61545	62146	-305
 liquidity	writes	swapB	61222	61459	61508	62176	-237
 liquidity	writes	buyB	61191	61694	61535	62133	-344
 liquidity	writes	buyA	61197	61752	61489	62187	-292
-liquidity	writes	remove.oneSided	58596	59153	58822	58921	-226
-liquidity	writes	provide.new	90470	91005	90697	90908	-227
-liquidity	writes	provide.existing	73370	73905	73597	73808	-227
+liquidity	writes	remove.oneSided	58640	59153	58822	58921	-182
+liquidity	writes	provide.new	90502	91005	90697	90908	-195
+liquidity	writes	provide.existing	73402	73905	73597	73808	-195
 liquidity	writes	transfer.zero	23642	24017	23672	23673	-30
 liquidity	writes	transfer.self	25811	26202	25859	25919	-48
 liquidity	writes	transfer	33744	34183	33771	33900	-27
-liquidity	writes	remove.partial	68800	69357	69026	69125	-226
-liquidity	writes	remove.exit	64000	64557	64226	64325	-226
-liquidity	writes	remove.last	55040	55486	55221	55300	-181
+liquidity	writes	remove.partial	68844	69357	69026	69125	-182
+liquidity	writes	remove.exit	64044	64557	64226	64325	-182
+liquidity	writes	remove.last	55076	55486	55221	55300	-145
 liquidity	writes	reseed	141188	141504	141349	141419	-161
 liquidity	reads	reservesA	23378	23544	23412	23557	-34
 liquidity	reads	reservesB	23383	23510	23384	23584	-1
@@ -249,4 +249,4 @@ liquidity	failures	transfer.zeroAddress	21588	21845	21603	21617	-15
 liquidity	failures	transfer.pool	21612	21888	21648	21641	-29
 liquidity	failures	transfer.dirty	21586	21612	21481	21468	118
 liquidity	failures	transfer.selfExcess	23998	24269	24034	24088	-36
-liquidity	failures	provide.second	51457	51928	51639	51754	-182
+liquidity	failures	provide.second	51470	51928	51639	51754	-169

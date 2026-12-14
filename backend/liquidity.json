@@ -158,19 +158,17 @@
     "deposit": 940,
     "provide.quote": 990,
     "provide.lock": 1044,
-    "provideA.call": 1075,
-    "provideA.ok": 1091,
-    "provideB.call": 1113,
-    "provideB.ok": 1129,
-    "provide.release": 1208,
-    "withdraw": 1210,
-    "remove.quote": 1243,
-    "remove.lock": 1290,
-    "removeA.call": 1317,
-    "removeA.ok": 1333,
-    "removeB.call": 1355,
-    "removeB.ok": 1371,
-    "remove.release": 1450
+    "dual": 1067,
+    "pairedA.call": 1078,
+    "pairedA.ok": 1094,
+    "pairedB.call": 1113,
+    "pairedB.ok": 1129,
+    "provide.release": 1215,
+    "withdraw": 1217,
+    "remove.quote": 1250,
+    "remove.lock": 1297,
+    "burn": 1320,
+    "remove.release": 1400
   },
   "pool": 256,
   "assets": [
@@ -185,6 +183,6 @@
     "reject": 14,
     "runtime": 18
   },
-  "runtime_sha256": "0687ed06e8131be4fe31c4fcdd7b57151364417af2f3cdb0403c6f0bac0804ac",
-  "creation_sha256": "51d6f5ce716c93268dd84a9d77364e3538e3a75cc94ef28b8b50df7304a80c47"
+  "runtime_sha256": "47a324f27ed1ed10111368305642ed730e84ee3b19aa61484a908586ed4dca7d",
+  "creation_sha256": "f7d87a2587e76678b2260e0696cac0a4a9ea220f48e1bb467c4ec2ae13e9b4a2"
 }

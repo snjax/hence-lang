@@ -9,7 +9,7 @@ set_option maxRecDepth 18000
 set_option maxHeartbeats 1600000
 
 theorem creation (i : Input) (gas : Nat) :
-    run init i gas = (Proof.boot code 311 i).settle gas := by
+    run init i gas = (Proof.boot code 298 i).settle gas := by
   have first : Path init i {} 5 ⟨3,[14,i.value],[]⟩ := by
     refine Path.first (g := 2) (b := ⟨1,[i.value],[]⟩) (by rfl) (by simp) ?_
     exact Path.first (g := 3) (b := ⟨3,[14,i.value],[]⟩) (by rfl) (by simp) (.refl _)
@@ -24,7 +24,7 @@ theorem creation (i : Input) (gas : Nat) :
   split
   next h =>
     rw [ite_eq_left h] at edge
-    have tail : Returns init i ⟨4,[],[]⟩ ⟨296,false,code⟩ :=
+    have tail : Returns init i ⟨4,[],[]⟩ ⟨283,false,code⟩ :=
       constant_returns (n := 7) (by decide +kernel) i
     exact (first.trans (.cons edge (by simp) (.refl _))).returns tail
   next h =>
@@ -33,7 +33,7 @@ theorem creation (i : Input) (gas : Nat) :
       constant_returns (n := 4) (by decide +kernel) i
     exact (first.trans (.cons edge (by simp) (.refl _))).returns tail
 
-theorem deployment : Proof.Deployment.Price DSL.Examples.Liquidity init code 76420 367131 := by
+theorem deployment : Proof.Deployment.Price DSL.Examples.Liquidity init code 75618 356316 := by
   refine Proof.Deployment.ofBoot ?_ creation (by decide +kernel)
   intro sender addr out s
   have exec : DSL.Examples.Liquidity.initializer.execute {sender := sender} [] =
