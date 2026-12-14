@@ -65,9 +65,9 @@ def stage (l : Loan) (w : Book) : Book := ⟨w.cash - l.amount, w.wallet + l.amo
 /-- Only a successful external call and actual repayment permit commitment.
     The gas field is unused in this logical protocol. -/
 def settle (l : Loan) (w : Book) (remote : Exit) (tr : Episode) : Attempt Book Event :=
-  if l.amount ≤ w.cash then
+  if 0 < l.amount ∧ l.amount ≤ w.cash then
     let (result, seen) := run (phase l w) (.child remote tr) (stage l w)
-    let success := remote.success = true ∧ w.cash + l.fee ≤ result.cash
+    let success := remote.success = true ∧ Wire.decode .bool remote = .value 1 ∧ w.cash + l.fee ≤ result.cash
     ⟨result, if success then .returned [] else .reverted [], 0, seen⟩
   else ⟨w, .reverted [], 0, []⟩
 
@@ -75,7 +75,7 @@ def settle (l : Loan) (w : Book) (remote : Exit) (tr : Episode) : Attempt Book E
 theorem sound (l : Loan) (w : Book) (remote : Exit) (tr : Episode) :
     let a := settle l w remote tr
     Conserves w (a.finish w) ∧
-    (a.exit.success = true → remote.success = true ∧ w.cash + l.fee ≤ (a.finish w).cash) ∧
+    (a.exit.success = true → remote.success = true ∧ Wire.decode .bool remote = .value 1 ∧ w.cash + l.fee ≤ (a.finish w).cash) ∧
     (a.exit.success = false → a.finish w = w) ∧
     ∀ e ∈ a.observed, Consistent (phase l w) e := by
   unfold settle
@@ -103,23 +103,28 @@ theorem snapshot {l : Loan} {w : Book} {remote : Exit} {tr : Episode} {a b : Que
   simp [views, cash, wallet] at left right
   exact ⟨left.2.symm, right.2.symm⟩
 
-private def loan : Loan := ⟨10,20,30,1⟩
+private def loan : Loan := ⟨256,20,30,1⟩
 private def start : Book := ⟨100,5⟩
-private def repayment : Query := ⟨10,20,"repay",[31],false⟩
-private def readCash : Query := ⟨10,99,"cash",[],true⟩
-private def readWallet : Query := ⟨10,99,"wallet",[],false⟩
+private def repayment : Query := ⟨256,20,"repay",[31],false⟩
+private def readCash : Query := ⟨256,99,"cash",[],true⟩
+private def readWallet : Query := ⟨256,99,"wallet",[],false⟩
 private def sequenceOfCalls : Episode :=
   .seq (.visit readCash) (.seq (.visit repayment) (.visit readWallet))
 
-example : (settle loan start (.returned []) sequenceOfCalls).finish start = ⟨101,4⟩ := by decide
-example : (settle loan start (.returned []) sequenceOfCalls).observed =
+example : (settle loan start (.returned (Wire.pack 32 1)) sequenceOfCalls).finish start = ⟨101,4⟩ := by decide
+example : (settle loan start (.returned (Wire.pack 32 1)) sequenceOfCalls).observed =
     [(readCash, .view 100), (repayment, .callback 1), (readWallet, .view 5)] := by decide
 example : (settle loan start (.reverted []) sequenceOfCalls).finish start = start := by decide
-example : (settle loan start (.returned []) (.child .exception sequenceOfCalls)).finish start =
+example : (settle loan start (.returned (Wire.pack 32 1)) (.child .exception sequenceOfCalls)).finish start =
     start := by decide
-example : (settle loan start (.returned []) (.visit {repayment with readOnly := true})).exit =
+example : (settle loan start (.returned (Wire.pack 32 1)) (.visit {repayment with readOnly := true})).exit =
     .reverted [] := by decide
-example : (settle loan start (.returned []) (.visit {repayment with sender := 99})).exit =
+example : (settle loan start (.returned (Wire.pack 32 1)) (.visit {repayment with sender := 99})).exit =
     .reverted [] := by decide
+
+example : (settle loan start (.returned (Wire.pack 32 0)) sequenceOfCalls).finish start =
+    start := by decide +kernel
+example : (settle loan start (.returned []) sequenceOfCalls).finish start =
+    start := by decide +kernel
 
 end FormalEVM.World.Examples.Flash
