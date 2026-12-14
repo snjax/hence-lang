@@ -125,11 +125,22 @@ private def schema (addresses : List Nat) (ts : Tokens) :
 
 /-- Parse the contract after the deployment block and specialize its links.
     Builds an ordinary Contract, independently of all compiled pool models. -/
-def parse (raw addresses : List Nat) : Except String Contract := do
+def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option Nat) := do
   let "contract" :: name :: "{" :: "guard" :: "transient" :: ts ← tokens raw
     | throw "expected a pool contract with guard transient"
   fresh [] name
+  let (rate,ts) ← match name,ts with
+    | "V1","const" :: "netPermille" :: "=" :: rawRate :: rest => do
+      let n ← literal rawRate
+      -- For smaller multipliers the 2^161 quote cap can alter a price
+      -- on reserves up to 10^24. Strictly positive fees support strict growth.
+      unless 343 ≤ n && n < 1000 do throw "netPermille must be between 343 and 999"
+      pure (some n,rest)
+    | _,_ => pure (none,ts)
   let (fields,base,ts) ← schema addresses ts
+  let base := match rate with
+    | some n => ("netPermille",⟨.nat,.lit n,false⟩) :: base
+    | none => base
   let (xs,addrs,env,ts) ← state 16 base ts
   let (is,ts) ← invariants env 16 ts
   let (es,ts) ← events 16 ts
@@ -138,7 +149,15 @@ def parse (raw addresses : List Nat) : Except String Contract := do
     {name,scalars := xs,addresses := addrs,fields,invariants := is,
      events := es,methods := ms,transient := true}
   unless c.valid do throw "invalid pool methods, invariants or ABI"
-  return c
+  return (c,rate)
+
+def parse (raw addresses : List Nat) : Except String Contract := do
+  return (← parseWithRate raw addresses).1
+
+/-- A custom fee is part of the source claim. The same parse must produce
+    both the declared parameter and the complete executable contract. -/
+structure PricedTranslation (raw addresses : List Nat) (c : Contract) (netPermille : Nat) : Prop where
+  decoded : (parseWithRate raw addresses).toOption = some (c,some netPermille)
 
 /-- The execution theorem uses the very same AST as the entire source,
     including internal transitions, state, calls, guard, events and views. -/

@@ -3,25 +3,29 @@ import FormalEVM.DSL.Conservation
 
 namespace FormalEVM.DSL.Examples.V1
 
-def exactIn (x y dx : Nat) : Nat := 997 * dx * y / (1000 * x + 997 * dx)
-def exactOut (x y dy : Nat) : Nat := 1000 * x * dy / (997 * (y - dy)) + 1
+-- A scoped numeral lets omega check all rounding and product inequalities
+-- again at link time, without introducing a runtime-valued fee.
+scoped notation "v1NetPermille" => (997 : Nat)
 
-def Fair (x y dx dy : Nat) : Prop := 1000 * (x * dy) ≤ 997 * (dx * (y - dy))
+def exactIn (x y dx : Nat) : Nat := v1NetPermille * dx * y / (1000 * x + v1NetPermille * dx)
+def exactOut (x y dy : Nat) : Nat := 1000 * x * dy / (v1NetPermille * (y - dy)) + 1
+
+def Fair (x y dx dy : Nat) : Prop := 1000 * (x * dy) ≤ v1NetPermille * (dx * (y - dy))
 
 variable {x y dx dy : Nat}
 
 /-- Every natural input, including values larger than one EVM word. -/
 theorem input_optimal (hx : 0 < x) :
-    dy ≤ exactIn x y dx ↔ (1000 * x + 997 * dx) * dy ≤ 997 * dx * y := by
+    dy ≤ exactIn x y dx ↔ (1000 * x + v1NetPermille * dx) * dy ≤ v1NetPermille * dx * y := by
   unfold exactIn
   rw [Nat.le_div_iff_mul_le (by omega),Nat.mul_comm dy]
 
 /-- V1 deliberately adds one even for exact division. -/
 theorem output_optimal (hy : dy < y) :
-    exactOut x y dy ≤ dx ↔ 1000 * (x * dy) < 997 * (dx * (y - dy)) := by
+    exactOut x y dy ≤ dx ↔ 1000 * (x * dy) < v1NetPermille * (dx * (y - dy)) := by
   unfold exactOut
   rw [Nat.add_one_le_iff,Nat.div_lt_iff_lt_mul (by omega),Nat.mul_assoc]
-  have perm : dx * (997 * (y - dy)) = 997 * (dx * (y - dy)) := by ac_rfl
+  have perm : dx * (v1NetPermille * (y - dy)) = v1NetPermille * (dx * (y - dy)) := by ac_rfl
   rw [perm]
 
 theorem input_bound (hx : 0 < x) (hy : 0 < y) (dx : Nat) : exactIn x y dx < y := by
@@ -31,9 +35,9 @@ theorem input_bound (hx : 0 < x) (hy : 0 < y) (dx : Nat) : exactIn x y dx < y :=
 
 theorem input_fair (hx : 0 < x) (y dx : Nat) : Fair x y dx (exactIn x y dx) := by
   have h := (input_optimal hx (dx := dx) (dy := exactIn x y dx)).mp (Nat.le_refl _)
-  rw [Nat.add_mul,Nat.mul_assoc,Nat.mul_assoc 997,Nat.mul_assoc 997] at h
+  rw [Nat.add_mul,Nat.mul_assoc,Nat.mul_assoc v1NetPermille,Nat.mul_assoc v1NetPermille] at h
   unfold Fair
-  rw [Nat.mul_sub dx, Nat.mul_sub 997]
+  rw [Nat.mul_sub dx, Nat.mul_sub v1NetPermille]
   omega
 
 theorem output_fair (hy : dy < y) (x : Nat) : Fair x y (exactOut x y dy) dy :=

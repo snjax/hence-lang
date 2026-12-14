@@ -368,8 +368,29 @@ def delivery(link, init, runtime, token_init, token_runtime, origin):
     return src + "".join(f"#print axioms {root}\n" for root in roots(link, origin))
 
 
-def project(folder, source, init, runtime, token_init, token_runtime, origin=None):
+def quote_paths(src, link, runtime):
+    """Derive both swap proofs from the supplied instructions at their linked PCs.
+
+    Work after relocation. Even numerators that happen to equal a destination,
+    amount, address or gas charge are never interpreted as an offset.
+    """
+    import segments
+    for name, start, end, stack in segments.QUOTE:
+        if name in ("priceIn", "priceOut"):
+            begin = src.index("theorem " + name + " ")
+            stop = src.index("\ntheorem ", begin)
+            proof = segments.segment(name, link.pc(start), link.pc(end), stack, code=runtime)
+            src = src[:begin] + proof + src[stop:]
+    return src
+
+
+def project(folder, source, init, runtime, token_init, token_runtime, origin=None, *, net_permille=None):
     link = Link.parse(source)
+    binding = source.strip()
+    if net_permille is not None:
+        if not link.v1 or type(net_permille) is not int or not 343 <= net_permille < 1000:
+            raise ValueError("expected V1 netPermille between 343 and 999")
+        binding += f" with netPermille := {net_permille}"
     built = set()
 
     def emit(module):
@@ -385,9 +406,17 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
         if module == f"FormalEVM.{link.profile}.Code":
             src = code_source(link, init, runtime)
         elif module == f"FormalEVM.DSL.Examples.{link.profile}":
-            src = re.sub(rf"^link {link.profile} .*", source.strip(), src, flags=re.M)
+            src = re.sub(rf"^link {link.profile} .*", binding, src, flags=re.M)
         else:
             src = specialize(module, src, link, init, runtime)
+            if net_permille is not None:
+                if module == "FormalEVM.DSL.Examples.V1Math":
+                    declaration = 'scoped notation "v1NetPermille" => (997 : Nat)'
+                    if src.splitlines().count(declaration) != 1:
+                        raise ValueError("missing V1 pricing parameter")
+                    src = src.replace(declaration, f'scoped notation "v1NetPermille" => ({net_permille} : Nat)')
+                elif module == V1 + "QuotePaths":
+                    src = quote_paths(src, link, runtime)
         src = re.sub(r"^import (FormalEVM[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
         dst = folder / (out.replace(".", "/") + ".lean")
         dst.parent.mkdir(exist_ok=True, parents=True)
@@ -467,12 +496,12 @@ def request(args):
     return source or created, origin
 
 
-def proof(folder, source, images, origin=None):
+def proof(folder, source, images, origin=None, *, net_permille=None):
     """Reconstruct proof sources from the requested link and candidate bytes."""
     link = Link.parse(source)
     if [len(images[k]) for k in link.images[2:]] != [806, 709]:
         raise ValueError("expected a 709-byte fixed supply token with 806-byte init")
-    modules = project(folder, source, *(images[k] for k in link.images), origin=origin)
+    modules = project(folder, source, *(images[k] for k in link.images), origin=origin, net_permille=net_permille)
     (folder / "link.fem").write_bytes(source.encode("ascii"))
     for name in link.images:
         (folder / (name + ".hex")).write_text("0x" + images[name].hex() + "\n")

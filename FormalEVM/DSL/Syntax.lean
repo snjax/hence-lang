@@ -64,6 +64,7 @@ scoped syntax "links" (&"distinct")? "{" fArg+ "}" : fItem
 scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" (fBinding)? "{" fArg* "}" : fItem
 scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
 scoped syntax "state" ident,+ ":" ident : fItem
+scoped syntax "parameter" ident "=" num : fItem
 scoped syntax "const" ident (":" ident)? "=" fExp : fItem
 scoped syntax "event" ident "(" fEventArg,* ")" : fItem
 scoped syntax "error" ident "(" ident,* ")" : fItem
@@ -78,7 +79,7 @@ scoped syntax "external" ident "(" fArg,* ")" "=" ident "(" ident,* ")" : fItem
 scoped syntax "external" ident "(" fArg,* ")" "{" fRule* ("return" fExp)? "}" : fItem
 scoped syntax "contract" ident (&"implements" ident)? "{" fItem* "}" : command
 scoped syntax "link" ident ("as" ident)? (&"nonzero")? (&"outsideCancunPrecompiles")?
-  "{" (ident ":=" num),+ "}" : command
+  "{" (ident ":=" num),+ "}" (&"with" ident ":=" num)* : command
 
 private abbrev Remote := TSyntax `fBinding
 private abbrev E := TSyntax `fExp
@@ -517,9 +518,12 @@ private def child (id : Ident) (suffix : Name) : Ident :=
   mkIdentFrom id (id.getId ++ suffix)
 
 /-- A template compiles once to a family of closed syntax trees. Address roles
-    are named fields and are absent from both the storage and the calldata. -/
+    are named fields and are absent from both the storage and the calldata.
+    Optional Nat parameters have defaults. Their values specialize the AST
+    independently of the address-only distinctness and precompile checks. -/
 private def family (id cfg : Ident) (fields : Array Ident) (distinct : Bool)
-    (api : Option Ident) (body : Term) : MacroM Command := do
+    (api : Option Ident) (body : Term) (params : Array Ident) (defaults : Array (TSyntax `num)) :
+    MacroM Command := do
   let ty := child id `Links
   let args := child ty `addresses
   let valid := child ty `valid
@@ -532,8 +536,8 @@ private def family (id cfg : Ident) (fields : Array Ident) (distinct : Bool)
   let nodup ← if distinct then `(decide ($args $cfg).Nodup) else `(true)
   let ok ← `(def $valid:ident ($cfg:ident : $ty) : Bool :=
     ($args $cfg).all (fun n => n < 2^160) && $nodup)
-  let make ← `(abbrev $build:ident ($cfg:ident : $ty) (_valid : $valid $cfg = true) :
-      Contract := $body)
+  let make ← `(abbrev $build:ident ($cfg:ident : $ty) (_valid : $valid $cfg = true)
+      $[($params:ident : Nat := $defaults:num)]* : Contract := $body)
   let check ← match api with
     | some a => `(def $required:ident (c : Contract) := c.implementsABI $a)
     | none => `(def $required:ident (c : Contract) := c.abi.valid)
@@ -546,7 +550,8 @@ def addressPolicy (addresses : List Nat) (nonzero outside : Bool) : Bool :=
     n < 2^160 && (!nonzero || n != 0) && (!outside || !(1 ≤ n && n ≤ 10))
 
 private def linked (id instanceId : Ident) (keys : Array Ident) (values : Array (TSyntax `num))
-    (nonzero outside : Bool) : MacroM Command := do
+    (nonzero outside : Bool) (params : Array Ident) (arguments : Array (TSyntax `num)) :
+    MacroM Command := do
   let ty := child id `Links
   let cfg := child instanceId `links
   let valid := child ty `valid
@@ -568,7 +573,11 @@ private def linked (id instanceId : Ident) (keys : Array Ident) (values : Array 
   let out ← if outside then `(true) else `(false)
   let addresses ← `(theorem $policy:ident : addressPolicy ($args $cfg) $nz $out = true :=
     by decide +kernel)
-  let defn ← `(def $instanceId:ident : Contract := $build $cfg $wiring)
+  let mut settings : Array Term := #[]
+  for name in params, value in arguments do
+    let arg ← `(Lean.Parser.Term.namedArgument| ($name:ident := $value:num))
+    settings := settings.push ⟨arg.raw⟩
+  let defn ← `(def $instanceId:ident : Contract := $build $cfg $wiring $settings*)
   let check ← `(theorem $checked:ident : Contract.valid $instanceId = true := by decide +kernel)
   let abi ← `(theorem $conforms:ident : $required $instanceId = true := by decide +kernel)
   return ⟨mkNullNode #[decl.raw,ok.raw,addresses.raw,defn.raw,check.raw,abi.raw]⟩
@@ -581,6 +590,8 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   let mut s : Env := {transient := !locks.isEmpty}
   let cfg := mkIdentFrom id (← withFreshMacroScope <| MonadQuotation.addMacroScope `links)
   let mut linkedFields := #[]
+  let mut params := #[]
+  let mut defaults := #[]
   let mut distinct := false
   let mut methods : Array Term := #[]
   let mut invariants : Array Term := #[]
@@ -629,6 +640,11 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       if s.objectName != some a.getId || s.objectName != some b.getId then
         Macro.throwErrorAt n "relation keys must have the entity type"
       s := {s with relations := s.relations.push n.getId}
+    | `(fItem| parameter $n:ident = $v:num) =>
+      s ← bind s n ⟨.uint, ← `(Expr.lit $n)⟩
+      s := {s with constants := s.bindings}
+      params := params.push n
+      defaults := defaults.push v
     | `(fItem| const $n:ident $[: $kind:ident]? = $v:fExp) =>
       let value ← expr {bindings := s.constants} v
       if let some t := kind then
@@ -696,7 +712,8 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
     events := $ev
     errors := $er
     «transient» := $lock } : Contract))
-  unless linkedFields.isEmpty do return ← family id cfg linkedFields distinct api body
+  unless linkedFields.isEmpty do return ← family id cfg linkedFields distinct api body params defaults
+  unless params.isEmpty do Macro.throwErrorAt id "parameters require a linked family"
   let decl ← `(def $id:ident : Contract := $body)
   let proof := mkIdentFrom id (id.getId ++ `checked)
   let goal ← match api with
@@ -708,8 +725,8 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
 macro_rules
   | `(interface $id:ident $[extends $base:ident]? { $items:fApi* }) => declareInterface id base items
   | `(link $id:ident $[as $alias:ident]? $[nonzero%$nz]? $[outsideCancunPrecompiles%$out]?
-        { $[$keys:ident := $values:num],* }) =>
-    linked id (alias.getD id) keys values nz.isSome out.isSome
+        { $[$keys:ident := $values:num],* } $[with $params:ident := $arguments:num]*) =>
+    linked id (alias.getD id) keys values nz.isSome out.isSome params arguments
   | `(contract $id:ident $[implements $api:ident]? { $items:fItem* }) => decls id api items
 
 end FormalEVM.DSL.Syntax

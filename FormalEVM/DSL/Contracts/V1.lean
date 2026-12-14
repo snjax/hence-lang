@@ -9,6 +9,7 @@ open scoped FormalEVM.DSL.Syntax
    The deployment profile binds the pool and both token addresses. -/
 contract V1 {
   guard transient
+  parameter netPermille = 997
   endpoint Asset using TokenABI certified Token
   links distinct { pool: address assetA: Asset assetB: Asset }
   entity Provider(owner: address) { units: Nat }
@@ -51,7 +52,7 @@ contract V1 {
   transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
     require x > 0
     require minimum > 0
-    let net = 997 * dx
+    let net = netPermille * dx
     let dy = net * y / (1000 * x + net)
     require dy >= minimum
     return dy
@@ -61,7 +62,7 @@ contract V1 {
     require x > 0
     require dy > 0
     require dy < y
-    let dx = 1000 * x * dy / (997 * (y - dy)) + 1
+    let dx = 1000 * x * dy / (netPermille * (y - dy)) + 1
     require dx <= maximum
     return dx
   }

@@ -1,6 +1,6 @@
 """Plan, prove or independently verify a pool deployment from one closed .fem file."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
@@ -59,6 +59,7 @@ class Plan:
     request: Request
     link: lp.Link | stable.Binding
     declaration: str
+    net_permille: int | None = None
 
     @property
     def full(self):
@@ -95,11 +96,17 @@ class Plan:
             raise ValueError(f"pool runtime needs {size} bytes, maxPoolBytes = {self.request.size}")
         return base, total, size
 
+    @property
+    def pricing(self):
+        if self.net_permille is None:
+            return {}
+        return dict(netPermille=self.net_permille, feePermille=1000-self.net_permille)
+
     def preview(self, images):
         _, total, size = self.price(images)
         order = stable.ORDER if self.stable else ("assetA", "assetB", "pool")
         origin = self.request.origin
-        return dict(profile=self.profile, project_sha256=hashlib.sha256(self.source).hexdigest(),
+        return dict(profile=self.profile, **self.pricing, project_sha256=hashlib.sha256(self.source).hexdigest(),
                     addresses={k: f"0x{a:040x}" for k, a in zip(("pool", *order[:-1]), self.addresses)},
                     create=(dict(sender=f"0x{origin.sender:040x}", nonce=origin.nonce, order=order)
                             if origin else None),
@@ -147,7 +154,9 @@ def resolve(source):
         raise ValueError("linked addresses disagree with the requested CREATE sequence")
     if plan.full:
         [result] = check_contracts(plan, [source])
-        if result != "ok":
+        if match := re.fullmatch(r"ok ([0-9]{3})", result):
+            plan = replace(plan, net_permille=int(match[1]))
+        elif result != "ok":
             raise ValueError(result.removeprefix("error "))
     return plan
 
@@ -156,7 +165,7 @@ def compile_images(plan):
     if plan.stable:
         return stable.assemble(plan.link)
     from link import compile_images as assemble
-    return assemble(plan.link)
+    return assemble(plan.link, net_permille=plan.net_permille)
 
 
 def theorem(plan, images):
@@ -175,11 +184,22 @@ def theorem(plan, images):
             created = f" ∧\n    EVM.Create.Sequence sender {n} {a} {b} {pool}"
     source_claim = (f"DSL.PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
                     f"DSL.Examples.{plan.profile} ∧\n    ")
+    parsed = " ⟨by decide +kernel⟩,"
+    if plan.net_permille is not None:
+        n = plan.net_permille
+        source_claim = f"""DSL.PoolSource.PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.V1 {n} ∧
+    (∀ x y dx dy : Nat, 0 < x → (dy ≤ DSL.Examples.V1.exactIn x y dx ↔
+      (1000 * x + {n} * dx) * dy ≤ {n} * dx * y)) ∧
+    (∀ x y dx dy : Nat, dy < y → (DSL.Examples.V1.exactOut x y dy ≤ dx ↔
+      1000 * (x * dy) < {n} * (dx * (y - dy)))) ∧
+    """
+        parsed += ("\n    fun _ _ _ _ h => DSL.Examples.V1.input_optimal h,"
+                   "\n    fun _ _ _ _ h => DSL.Examples.V1.output_optimal h,")
     params = dict(DEPTH=96000 if plan.full else 32000,
                   BUDGET=48000000 if plan.full else 12000000,
                   PLAN="(DSL.PoolSource.deployment projectSource)" if plan.full else "projectSource",
                   SOURCECLAIM=source_claim if plan.full else "",
-                  PARSED=" ⟨by decide +kernel⟩," if plan.full else "",
+                  PARSED=parsed if plan.full else "",
                   PROFILE=plan.profile, FAMILY=plan.profile.lower(), SOURCE=lp.literal(plan.source),
                   ADDRESSES=lp.literal(plan.addresses), SENDER="sender.val" if origin else 0,
                   NONCE=origin.nonce if origin else 0, TOTAL=total, BASE=base, SIZE=size,
@@ -195,7 +215,7 @@ def write(folder, plan, images):
     if plan.stable:
         modules = stable.write(folder, plan.link, images, origin)
     else:
-        _, modules = lp.proof(folder, plan.declaration, images, origin)
+        _, modules = lp.proof(folder, plan.declaration, images, origin, net_permille=plan.net_permille)
     (folder / "project.fem").write_bytes(plan.source)
     root = folder / (plan.module + ".lean")
     imports = "import FormalEVM.DSL.PoolSource\n" if plan.full else ""
@@ -213,7 +233,7 @@ def audit(folder, plan, images, modules):
     path = folder / "manifest.json"
     info = json.loads(path.read_bytes())
     info["sha256"]["project.fem"] = hashlib.sha256(plan.source).hexdigest()
-    info["project"] = dict(profile=plan.profile, maxPoolGas=plan.request.gas or None,
+    info["project"] = dict(profile=plan.profile, **plan.pricing, maxPoolGas=plan.request.gas or None,
                            maxPoolBytes=plan.request.size or None, runtimeBytes=plan.price(images)[2])
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
 
