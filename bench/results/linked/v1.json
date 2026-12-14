@@ -13,8 +13,8 @@
     "pool": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
   },
   "linked_sha256": {
-    "v1.creation": "9b0cba9d0c4dd5a07b5e5680b6527bb0126f5ea4ef12f38286e73391aa58399c",
-    "v1.runtime": "eb2a2b02b7a4ebea51670655a25d48d6c67da89bdd82bedd4c83010be575443b",
+    "v1.creation": "5147e6f26853b48960982349ab6f3920d063ec0ec6ad4c118a0e0e3099a8ca25",
+    "v1.runtime": "9bcad2672104138ed6c6dd492afb6477369b7d95df468fb434de18b8d94e2a4d",
     "token.creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
     "token.runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
   },
@@ -27,21 +27,21 @@
       "settings": [
         "candidate"
       ],
-      "creation_sha256": "9b0cba9d0c4dd5a07b5e5680b6527bb0126f5ea4ef12f38286e73391aa58399c",
-      "runtime_sha256": "eb2a2b02b7a4ebea51670655a25d48d6c67da89bdd82bedd4c83010be575443b",
-      "init_bytes": 956,
-      "runtime_bytes": 938,
+      "creation_sha256": "5147e6f26853b48960982349ab6f3920d063ec0ec6ad4c118a0e0e3099a8ca25",
+      "runtime_sha256": "9bcad2672104138ed6c6dd492afb6477369b7d95df468fb434de18b8d94e2a4d",
+      "init_bytes": 870,
+      "runtime_bytes": 852,
       "deploy": {
         "assetA": 231713,
         "assetB": 231713,
-        "pool": 256096
+        "pool": 237510
       },
       "calls": {
-        "seed": 164254,
-        "swapA": 64169,
-        "swapB": 64151,
-        "buyB": 64120,
-        "buyA": 64126,
+        "seed": 164281,
+        "swapA": 64184,
+        "swapB": 64166,
+        "buyB": 64124,
+        "buyA": 64130,
         "reservesA": 23378,
         "reservesB": 23383,
         "totalShares": 23379,
@@ -49,17 +49,17 @@
         "balanceOf.other": 23803
       },
       "reverts": {
-        "empty": 23741,
+        "empty": 23756,
         "zero": 23754,
-        "secondPull": 66266,
+        "secondPull": 66293,
         "repeatSeed": 23650,
-        "dust": 23882,
-        "noMinimum": 23827,
-        "reserve": 24243,
-        "swapA": 24023,
-        "swapB": 24002,
-        "buyB": 23991,
-        "buyA": 23994
+        "dust": 23897,
+        "noMinimum": 23842,
+        "reserve": 24247,
+        "swapA": 24038,
+        "swapB": 24017,
+        "buyB": 23995,
+        "buyA": 23998
       }
     },
     {

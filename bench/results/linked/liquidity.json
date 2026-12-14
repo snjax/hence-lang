@@ -13,8 +13,8 @@
     "pool": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
   },
   "linked_sha256": {
-    "liquidity.creation": "179d884eeff101bb270b72ae02c30b1cea56aac4600426694fcc43b9db9eb6c4",
-    "liquidity.runtime": "e578dc671bc4978ba17c7de3570526dbdc78c8d6554261d9be7a6e018453d539",
+    "liquidity.creation": "191d8ac17a834234c849a0d71e729d74ab37ef4f79ecda393f5fc5c9c6dba74f",
+    "liquidity.runtime": "22adf0de16080cbbee373f8d8d88f54fedc124c87e5a5087b952b95a4867c7c0",
     "token.creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
     "token.runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
   },
@@ -27,54 +27,54 @@
       "settings": [
         "candidate"
       ],
-      "creation_sha256": "179d884eeff101bb270b72ae02c30b1cea56aac4600426694fcc43b9db9eb6c4",
-      "runtime_sha256": "e578dc671bc4978ba17c7de3570526dbdc78c8d6554261d9be7a6e018453d539",
-      "init_bytes": 1629,
-      "runtime_bytes": 1611,
+      "creation_sha256": "191d8ac17a834234c849a0d71e729d74ab37ef4f79ecda393f5fc5c9c6dba74f",
+      "runtime_sha256": "22adf0de16080cbbee373f8d8d88f54fedc124c87e5a5087b952b95a4867c7c0",
+      "init_bytes": 1530,
+      "runtime_bytes": 1512,
       "deploy": {
         "assetA": 231713,
         "assetB": 231713,
-        "pool": 401516
+        "pool": 380119
       },
       "calls": {
-        "seed": 164290,
+        "seed": 164344,
         "provide": 79476,
         "transfer.self": 25883,
         "transfer": 50916,
         "remove.other": 98460,
         "provide.round": 79260,
         "remove.round": 68844,
-        "swapA": 64169,
-        "swapB": 64151,
-        "buyB": 64120,
-        "buyA": 64126,
+        "swapA": 64184,
+        "swapB": 64166,
+        "buyB": 64124,
+        "buyA": 64130,
         "reservesA": 23378,
         "reservesB": 23383,
         "totalShares": 23378,
         "balanceOf": 23788,
         "balanceOf.other": 23788,
         "remove.last": 55287,
-        "reseed": 147046
+        "reseed": 147100
       },
       "reverts": {
-        "empty": 23741,
+        "empty": 23756,
         "zero": 23744,
         "provide.empty": 23832,
         "remove.empty": 23847,
-        "secondPull": 66296,
+        "secondPull": 66350,
         "repeatSeed": 23650,
         "provide.limit": 26135,
         "provide.cap": 24763,
         "remove.limit": 28203,
         "transfer.pool": 21840,
         "transfer.excess": 24082,
-        "dust": 23882,
-        "noMinimum": 23827,
-        "reserve": 24255,
-        "swapA": 24023,
-        "swapB": 24002,
-        "buyB": 23991,
-        "buyA": 23994
+        "dust": 23897,
+        "noMinimum": 23842,
+        "reserve": 24259,
+        "swapA": 24038,
+        "swapB": 24017,
+        "buyB": 23995,
+        "buyA": 23998
       }
     },
     {
