@@ -22,6 +22,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "V1.certified", "V1.Creation.bootstrap", "V1.Job.allGas", "V1.Job.sufficient",
     "V1.Order.live", "V1.Order.Paid.children", "V1.Job.afterCalls",
     *upgrade.ROOTS,
+    "Stable.certified", "Stable.Trade.certified", "Stable.Seed.certified",
+    "Stable.Trade.resolve", "Stable.Seed.resolve", "Stable.Trade.settle",
+    "Stable.Trade.Receipt.exactLogs", "Stable.Seed.Receipt.exactLogs",
     "Stable.rejected", "Stable.unambiguous", "Stable.complete", "Stable.View.certified",
     "Stable.Seed.prepare", "Stable.Seed.denied", "Stable.Seed.readonly", "Stable.beginPrice",
     "Stable.Transfer.Valid.checkedCall", "Stable.Loop.solve",
@@ -75,6 +78,8 @@ def audit(tmp):
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
         stable = literal(ROOT / f"backend/stable.{kind}.hex")
         lines.append(f"example : Stable.{name} = {stable} := by decide +kernel")
+    stable = literal(ROOT / "backend/stable.runtime.hex")
+    lines.append(f"example : Stable.Implements {stable} := Stable.certified")
     v1 = literal(ROOT / "backend/v1.runtime.hex")
     lines.append(f"example : V1.Implements {v1} := V1.certified")
     runtime = literal(ROOT / "backend/token.runtime.hex")
