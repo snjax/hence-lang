@@ -186,10 +186,11 @@ def verify(path, paths, dirs, packages, token=False):
         pool = ["PoolViews", "PoolPricing", "PoolPrepare", "PoolTemp", "PoolFill", "PoolLock",
                 "PoolTrace", "PoolRelease", "PoolStores", "PoolSettlement", "PoolSchedule",
                 "PoolRun", "PoolComplete", "PoolClosed", "PoolMessage", "PoolAssets", "PoolPayments",
-                "PoolModel", "PoolSeed", "PoolSeedResult", "PoolSwap", "PoolSound"]
+                "PoolModel", "PoolSeed", "PoolSeedResult", "PoolSwap", "PoolSound",
+                "PoolBudget", "PoolReserve", "PoolAllowed", "PoolLive", "PoolCap"]
         for module in pool:
             build(module, (HERE / (module + ".lean")).read_text())
-        build("V1Literal", f"""import PoolSound
+        build("V1Literal", f"""import PoolCap
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
@@ -218,7 +219,10 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.Classified.closed", "ERC20.Pool.message",
                       "ERC20.Pool.Ready.paid", "ERC20.Pool.Schedule.succeeds",
                       "ERC20.Pool.readOnly.sound", "ERC20.Pool.seed.sound", "ERC20.Pool.trade.sound",
-                      "ERC20.Pool.Classified.sound", "ERC20.Pool.ensemble"})
+                      "ERC20.Pool.Classified.sound", "ERC20.Pool.ensemble",
+                      "ERC20.Pool.Ready.funded", "ERC20.Pool.Schedule.funded",
+                      "ERC20.Pool.Classified.live", "ERC20.Pool.required_le",
+                      "ERC20.Pool.progress"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
@@ -266,7 +270,7 @@ if __name__ == "__main__":
     parser.add_argument("--package", type=Path, action="append", default=[],
                         help="verify byte pair against Certificate.lean (repeatable)")
     parser.add_argument("--token", action="store_true",
-                        help="verify literal token creation and runtime against ERC-20 DSL")
+                        help="verify ERC-20 creation, runtime and V1 with two tokens against DSL")
     args = parser.parse_args()
     run(sys.executable, "-B", HERE / "inventory.py", cwd=ROOT)
     deps = prepare()
