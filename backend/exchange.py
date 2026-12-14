@@ -168,6 +168,7 @@ def artifacts():
     yield "backend/exchange.creation.hex", init.hex() + "\n"
     yield "backend/exchange.json", json.dumps(labels, indent=2) + "\n"
     yield "FormalEVM/Exchange/Code.lean", lean_module("Exchange", rt, init, labels["reject"])
+    yield "FormalEVM/Exchange/Prices.lean", price.binding("FormalEVM.Exchange", labels)
     yield "FormalEVM/Exchange/Table.lean", table(labels, mode)
     yield "FormalEVM/Exchange/Binding.lean", lp.binding("FormalEVM.Exchange", labels)
     yield "FormalEVM/Exchange/Segments.lean", lp.render(

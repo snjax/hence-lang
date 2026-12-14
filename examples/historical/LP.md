@@ -88,3 +88,35 @@ lake env lean --trust=0 --run tests/Exchange.lean
 lake env leanchecker -v FormalEVM.DSL.Exchange.Source FormalEVM.DSL.Exchange.Setup \
   FormalEVM.DSL.Exchange.Ledger FormalEVM.DSL.Exchange.Quote
 ```
+
+## Full exchange and nested calls
+
+[ExchangeActions.fem](ExchangeActions.fem) imports the checked base by name.
+It adds 18 methods for ETH, token, peer and liquidity operations, the
+liquidity and trade events and a payable `receive()`. The first 16 methods
+retain their order, admission rules and response traces. The complete ABI
+has 34 named methods, one receiver and six events. The receiver is only
+selected for empty calldata.
+
+The `Service` layer supplies typed, ordered effects. A call returning
+a boolean must return a valid word. A native `send` uses its success flag
+and ignores arbitrary return bytes. A failed outer operation rolls back
+the whole nested trace. Each registered peer runs its own program and sees
+its current balance including the incoming payment. During a nested call,
+reads and writes to active ancestors are blocked. This is a deliberate
+isolation policy for this model. Behavior of unregistered contracts such
+as the asset or factory must be supplied separately as `Network.foreign`.
+
+`Exchange.Full.translated` checks the action source bytes and imports.
+`Full.inherited` and `Full.quote_iff` prove the relation with the base.
+`Service.Network.Trace.isolated` protects persistent state across the
+trace. These are gas-independent specification properties. They do not
+certify execution of the historical deployment or any proposed bytecode.
+
+```sh
+lake build FormalEVM.DSL.Exchange.Extended FormalEVM.DSL.Service.Isolation \
+  FormalEVM.DSL.Service.Json FormalEVM.DSL.Exchange.Setup FormalEVM.DSL.LP.Issue
+lake env lean --trust=0 --run tests/ExchangeActions.lean
+lake env leanchecker -v FormalEVM.DSL.Exchange.Full FormalEVM.DSL.Exchange.Extended \
+  FormalEVM.DSL.Service.Isolation
+```
