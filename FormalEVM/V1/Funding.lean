@@ -1,3 +1,4 @@
+import FormalEVM.Token.MoveBound
 import FormalEVM.V1.Kept
 import FormalEVM.V1.Custody
 
@@ -13,39 +14,75 @@ variable {cost need : Nat} {post : EVM.Storage.State}
     The threshold allows a guard higher than the consumed gas. -/
 structure Budget (c : Site) (p : Process) (cost need : Nat) (post : EVM.Storage.State) : Prop where
   le : cost ≤ need
-  run : ∀ gas, need ≤ gas → EVM.Storage.run Token.code c.packet.input
+  limit : need ≤ Token.MaxGas.reserve
+  run : ∀ gas, need ≤ gas → EVM.Storage.run (p.journal.ledger.code c.target) c.packet.input
     (context p.journal (c.child p)) gas (project p.journal c.target) =
       (.done false (EVM.write 32 1) (gas-cost),post)
 
-theorem Enabled.budget (h : c.Enabled k s p) (pool : p.env.owner.val = 256)
+theorem Enabled.complete (h : c.Enabled k s p) (nonzero : p.env.owner.val ≠ 0)
+    (mutable : p.env.readOnly = false) :
+    Token.External.Complete (p.journal.ledger.code c.target) c.packet.input (context p.journal (c.child p))
+      (project p.journal c.target) := by
+  let e := context p.journal (c.child p)
+  have caller : e.caller ≠ 0 := nonzero
+  have decoded := c.packet.decodes h.fits
+  have keys := h.covers
+  rw [Packet.method] at decoded keys
+  split at decoded
+  next yes =>
+    rw [ite_eq_left yes] at keys
+    have member : k (.allowance (Token.arg c.packet.input 4) e.caller) := keys.2.1
+    have eq := h.rep _ member
+    simp only [Token.Cell.Matches,Token.Cell.key,Token.Cell.slot] at eq
+    apply h.installed.transferFrom decoded _ caller mutable
+    rw [eq]
+    exact (h.valid.valid.2 _ _).1
+  next => exact h.installed.transfer decoded _ caller mutable
+
+theorem Enabled.budgetAt (h : c.Enabled k s p) {addr : Nat}
+    (pool : p.env.owner.val = addr) (nonzero : addr ≠ 0)
     (mutable : p.env.readOnly = false)
-    (child : Child s (Token.method c.packet.method).name c.packet.args t) :
+    (child : ∃ events, DSL.Examples.Token.admits (Token.method c.packet.method).name
+      {args := c.packet.args, sender := addr, read := s} [] {result := .success 1,trace := events} t) :
     ∃ cost need post, c.Budget p cost need post := by
   obtain ⟨events,spec⟩ := child
   have actual : Token.Admits c.packet.method c.packet.input (context p.journal (c.child p)) s
       ⟨.success 1,events⟩ t := by
-    have caller : (context p.journal (c.child p)).caller = 256 := pool
+    have caller : (context p.journal (c.child p)).caller = addr := pool
     have mode : (context p.journal (c.child p)).static = false := mutable
     rw [Token.Admits,c.packet.amount_args h.fits,caller,mode]
     exact spec
-  obtain ⟨out,next,unique,receipt⟩ := Token.methodCorrect c.packet.method (c.packet.decodes h.fits)
-    h.valid (e := context p.journal (c.child p)) p.env.owner.isLt h.rep h.covers
-  obtain ⟨rfl,rfl⟩ := (unique _ _).mp actual
   have output : (Token.method c.packet.method).output = .bool := by
     unfold Packet.method
     split <;> rfl
+  obtain ⟨out,next,unique,receipt⟩ := h.installed.methodCorrect c.packet.method (c.packet.decodes h.fits)
+    h.valid (e := context p.journal (c.child p)) p.env.owner.isLt h.rep h.covers output
+  obtain ⟨rfl,rfl⟩ := (unique _ _).mp actual
   rw [output] at receipt
   cases receipt with
   | @commit _ _ _ _ post cost need encoded _ _ le run =>
     cases encoded
-    refine ⟨cost,need,post,le,?_⟩
+    have limit : need ≤ Token.MaxGas.reserve := by
+      apply Nat.le_of_not_gt
+      intro low
+      have completed := h.complete (pool.symm ▸ nonzero) mutable
+      unfold Token.External.Complete at completed
+      rw [run,ite_eq_left low] at completed
+      exact completed rfl
+    refine ⟨cost,need,post,le,limit,?_⟩
     intro gas enough
     rw [run,ite_eq_right (Nat.not_lt_of_ge enough)]
+
+theorem Enabled.budget (h : c.Enabled k s p) (pool : p.env.owner.val = 256)
+    (mutable : p.env.readOnly = false)
+    (child : Child s (Token.method c.packet.method).name c.packet.args t) :
+    ∃ cost need post, c.Budget p cost need post :=
+  h.budgetAt pool (by decide) mutable child
 
 theorem Budget.move (h : c.Budget p cost need post) (j : q.journal = p.journal)
     (owner : q.env.owner = p.env.owner) (mode : q.env.readOnly = p.env.readOnly) :
     c.Budget q cost need post := by
-  refine ⟨h.le,fun gas enough => ?_⟩
+  refine ⟨h.le,h.limit,fun gas enough => ?_⟩
   have same : context q.journal (c.child q) = context p.journal (c.child p) := by
     simp only [context,child,j,owner,mode]
   rw [same,j]
@@ -78,7 +115,7 @@ theorem funded (h : c.Enabled k s p) (pos : Position c.pc) (small : c.rest.lengt
   change observe _ c.target
     (EVM.Storage.run (p.journal.ledger.code c.target) c.packet.input (context p.journal (c.child p))
       (c.offer p) (project p.journal c.target)) = some a at physical
-  rw [h.installed,receipt.run _ affordable] at physical
+  rw [receipt.run _ affordable] at physical
   have actual := Option.some.inj physical
   have yes : a.exit.success = true := by rw [←actual]; rfl
   have left : a.gasLeft = c.offer p - cost := by rw [←actual]

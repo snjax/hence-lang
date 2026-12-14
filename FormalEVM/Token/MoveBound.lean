@@ -42,11 +42,11 @@ private theorem Under.finish {rev : Bool} {data : Bytes}
     ite_eq_right (Nat.not_lt_of_ge (Nat.le_trans small ok))]
   nofun
 
-private theorem emit (p : Under i e entry cap ⟨671,[n,src,dst],m⟩ st)
+private theorem emit (p : Under i e entry cap ⟨655,[n,src,dst],m⟩ st)
     (shape : Move.Shaped m) (room : cap + 23 + 1775 ≤ reserve) (rw : e.static = false) :
     Complete i e entry := by
-  have prep : ∃ g tail, Storage.Plain code i e ⟨671,[n,src,dst],m⟩ st g
-        ⟨591,[read 32 (code.drop 675),src,dst],write 32 n ++ tail⟩ st ∧ g ≤ 23 := by
+  have prep : ∃ g tail, Storage.Plain code i e ⟨655,[n,src,dst],m⟩ st g
+        ⟨575,[read 32 (code.drop 659),src,dst],write 32 n ++ tail⟩ st ∧ g ≤ 23 := by
     rcases shape with rfl | ⟨x,y,rfl⟩
     · refine ⟨23,[],?_,.refl⟩
       rw [List.append_nil]
@@ -56,7 +56,7 @@ private theorem emit (p : Under i e entry cap ⟨671,[n,src,dst],m⟩ st)
   have done := (p.trans ready small).fixed (logPath i e st _ _ _ _ tail rw)
   exact done.finish (logHalt i e _ tail) room
 
-private theorem tail (p : Under i e entry 5350 ⟨615,[n,src,dst],m⟩ st)
+private theorem tail (p : Under i e entry 5350 ⟨599,[n,src,dst],m⟩ st)
     (shape : Move.Shaped m) (rw : e.static = false) : Complete i e entry := by
   have checked := Move.receiver i e st n src dst m
   by_cases bad : dst = 0
@@ -69,8 +69,8 @@ private theorem tail (p : Under i e entry 5350 ⟨615,[n,src,dst],m⟩ st)
   · rw [ite_eq_left zero] at test
     exact emit ((p.fixed checked).fixed test) shape (by decide) rw
   rw [ite_eq_right zero] at test
-  have prep : ∃ g, Storage.Plain code i e ⟨627,[n,src,dst],m⟩ st g
-      ⟨639,[balanceSlot src,balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st ∧
+  have prep : ∃ g, Storage.Plain code i e ⟨611,[n,src,dst],m⟩ st g
+      ⟨623,[balanceSlot src,balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st ∧
       g ≤ 72 := by
     rcases shape with rfl | ⟨x,y,rfl⟩
     · exact ⟨_,Move.keyEmpty i e st n src dst,.refl⟩
@@ -108,7 +108,7 @@ private theorem tail (p : Under i e entry 5350 ⟨615,[n,src,dst],m⟩ st)
 
 theorem transfer (ok : Decodes .transfer i) (st : Storage.State)
     (caller : e.caller ≠ 0) (rw : e.static = false) : Complete i e st := by
-  have pre : Storage.Plain code i e {} st 104 ⟨389,[arg i 4],[]⟩ st :=
+  have pre : Storage.Plain code i e {} st 104 ⟨373,[arg i 4],[]⟩ st :=
     Storage.Path.ofPure (decoded ok)
   have check := Move.sender i e st (arg i 4)
   rw [ite_eq_right caller] at check

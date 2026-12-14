@@ -38,21 +38,39 @@ def binary(op, x, y):
     return f"({expr} % modulus)" if op in (1, 2, 3) else expr
 
 
-def segment(name, start, end, stack, memory=(), *, code, token=False):
+def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False):
     """Emit a lemma for [start,end). Stack names are top first, memory low first."""
     if not (0 <= start < end <= len(code)) or not {start, end} <= set(boundaries(code)):
         raise ValueError(f"{name}: expected instruction boundaries, got [{start},{end})")
     stack = stack.split()
     mem = list(memory)
+    scratch = mem[:1] == ["scratch"]
+    if scratch:
+        mem.pop(0)
+    suffix = scratch and mem[-1:] == ["*tail"]
+    if suffix:
+        mem.pop()
     if any(not (x.isalpha() or x.isdecimal()) for x in stack + ([] if mem == ["*"] else mem)):
         raise ValueError(f"{name}: expected names or decimal literals")
     pc, fee, lines = start, 0, []
+    minimum = 0
+    constraints = []
+    wide = bytes.fromhex("5f1982820991028082109080920303")
+    sat = bytes.fromhex("81811191900302")
+    ge = bytes.fromhex("8281109214919210151617")
     params = list(dict.fromkeys(s for s in stack + mem if s.isalpha()))
     binder = f" ({' '.join(params)} : Nat)" if params else ""
     if mem == ["*"]:
         binder += " (m : Bytes)"
 
+    if suffix:
+        binder += " (tail : List Nat)"
+
     def memexpr():
+        if suffix:
+            return "scratch ([" + ",".join(mem) + "] ++ tail)"
+        if scratch:
+            return "scratch [" + ",".join(mem) + "]"
         return "m" if mem == ["*"] else " ++ ".join("write 32 " + v for v in mem) or "[]"
 
     def frame():
@@ -73,6 +91,36 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         stack.insert(0, x)
 
     while pc < end:
+        fragment = code[pc:end]
+        if fragment.startswith((wide, sat, ge)):
+            a, b = pop(), pop()
+            if fragment.startswith(wide):
+                seq, fn, cost = wide, "widePath", 51
+                push(f"({a}*{b}%modulus)")
+                push(f"(Wide.high {a} {b})")
+                args = f"{a} {b}"
+            elif fragment.startswith(sat):
+                seq, fn, cost = sat, "satPath", 23
+                push(f"({a}-{b})")
+                if a.endswith("% modulus)"):
+                    bound = "(Nat.mod_lt _ (by decide))"
+                elif a.startswith("(read 32 "):
+                    bound = "(read_lt 32 _)"
+                else:
+                    constraints.append(f"(word{pc} : {a} < modulus)")
+                    bound = f"word{pc}"
+                args = f"{a} {b} {bound}"
+            else:
+                seq, fn, cost = ge, "gePath", 33
+                h, l = pop(), pop()
+                push(f"(flag ({h} > {a} ∨ {h} = {a} ∧ {l} ≥ {b}))")
+                args = f"{a} {b} {h} {l}"
+            fee += cost
+            ops = "⟨" + "rfl," * len(seq) + "trivial⟩"
+            pc += len(seq)
+            lines.append(f"  refine Storage.across (gas := {cost}) (b := {frame()}) (t := s)\n"
+                         f"    (Wide.{fn} {ops} {args} (by simp)) (by decide) ?_")
+            continue
         op = code[pc]
         pc += 1
         cost, proof = 3, "rfl"
@@ -117,13 +165,39 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         elif op == 0x50:
             pop()
             cost = 2
+        elif op == 0x51:
+            off = int(pop())
+            if scratch:
+                require(off % 32 == 0 and off < len(mem)*32, "MLOAD outside scratch")
+                v = mem[off // 32]
+                bound = "(by decide)" if v.isdecimal() else f"word{pc}"
+                if not v.isdecimal():
+                    constraints.append(f"({bound} : {v} < modulus)")
+                fits = "(by simp; omega)" if suffix else "(by simp)"
+                proof = (f"(Storage.step_next (loadPaid rfl {fits} "
+                         f"(scratch_read rfl (by decide) {bound})))")
+                push(v)
+            else:
+                require(mem == ["*"], "MLOAD requires arbitrary allocated memory")
+                minimum = max(minimum, off + 32)
+                proof = "(Storage.step_next (loadPaid rfl (by omega) rfl))"
+                push(f"(read 32 (m.drop {off}))")
         elif op == 0x52:
             off, val = int(pop()), pop()
             n = len(mem) * 32
-            require(mem != ["*"] and off % 32 == 0 and off <= n, "expected aligned MSTORE")
+            require(mem != ["*"] and off % 32 == 0 and (off <= n or scratch), "expected aligned MSTORE")
+            if suffix:
+                require(off < n, "MSTORE into unknown memory suffix")
+            if off > n:
+                require(off <= 4096, "split large sparse memory into separate lemmas")
+                mem.extend(["0"] * ((off - n) // 32))
             mem[off // 32:off // 32 + 1] = [val]
             cost += mem_cost(len(mem)) - mem_cost(n // 32)
-            proof = f"(Storage.mstore (n := {n}) rfl (by simp) (by decide) rfl)"
+            rewrite = f"(scratch_write _ {off // 32} _)" if scratch and scratch_store else "rfl"
+            if suffix:
+                proof = f"(Storage.step_next (storePaid rfl (by simp; omega) (scratch_replace _ {off // 32} _ (by simp <;> omega))))"
+            else:
+                proof = f"(Storage.mstore (n := {n}) rfl (by simp) (by decide) {rewrite})"
         elif op in (0x56, 0x57):
             require(pc == end, "jump must end fragment")
             dest = pop()
@@ -138,7 +212,11 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
                 else:
                     pc = f"if {flag} = 0 then {pc} else {dest}"
                     cost, kind = 10, "branchWord"
-            proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
+            if dest.isalpha():
+                constraints.append(f"(jump{dest} : {dest} ∈ jumpdests code)")
+                proof = f"(Storage.{kind} rfl jump{dest})"
+            else:
+                proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
         elif op == 0x5b:
             cost = 1
         elif op == 0x5f:
@@ -150,55 +228,59 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         lines.append(f"  refine Storage.first (g := {cost}) (b := {frame()}) (t := s)\n    {proof} (by simp) ?_")
         if isinstance(pc, str):
             break
+    if minimum:
+        constraints.append(f"(allocated : {minimum} ≤ m.length)")
+    if constraints:
+        binder += " " + " ".join(constraints)
     return (f"theorem {name} (i : Input) (e : Storage.Env) (s : Storage.State){binder} :\n"
             f"    Storage.Plain code i e {entry} s {fee}\n      {frame()} s := by\n"
             + "\n".join(lines) + "\n  exact Storage.Path.refl _ _\n")
 
 
 MOVE = [
-    ("sender", 389, 394, "dst", []),
-    ("start", 394, 402, "dst", []),
-    ("receiver", 615, 621, "n src dst", ["*"]),
-    ("amount", 621, 627, "n src dst", ["*"]),
-    ("keyEmpty", 627, 639, "n src dst", []),
-    ("keyFull", 627, 639, "n src dst", ["x", "y"]),
-    ("check", 640, 646, "funds k n src dst", ["*"]),
-    ("same", 646, 653, "funds k n src dst", ["*"]),
-    ("self", 711, 718, "funds k n src dst", ["*"]),
-    ("debit", 653, 657, "funds k n src dst", ["*"]),
-    ("destKey", 658, 666, "n src dst", ["src", "0"]),
-    ("credit", 667, 670, "funds k n src dst", ["*"]),
-    ("emitEmpty", 671, 711, "n src dst", []),
-    ("emitFull", 671, 711, "n src dst", ["x", "y"]),
+    ("sender", 373, 378, "dst", []),
+    ("start", 378, 386, "dst", []),
+    ("receiver", 599, 605, "n src dst", ["*"]),
+    ("amount", 605, 611, "n src dst", ["*"]),
+    ("keyEmpty", 611, 623, "n src dst", []),
+    ("keyFull", 611, 623, "n src dst", ["x", "y"]),
+    ("check", 624, 630, "funds k n src dst", ["*"]),
+    ("same", 630, 637, "funds k n src dst", ["*"]),
+    ("self", 695, 702, "funds k n src dst", ["*"]),
+    ("debit", 637, 641, "funds k n src dst", ["*"]),
+    ("destKey", 642, 650, "n src dst", ["src", "0"]),
+    ("credit", 651, 654, "funds k n src dst", ["*"]),
+    ("emitEmpty", 655, 695, "n src dst", []),
+    ("emitFull", 655, 695, "n src dst", ["x", "y"]),
 ]
 
 APPROVAL = [
-    ("owner", 517, 522, "dst", []),
-    ("spender", 522, 527, "dst", []),
-    ("prepare", 527, 556, "dst", []),
-    ("topics", 557, 591, "dst", ["n", "root"]),
+    ("owner", 501, 506, "dst", []),
+    ("spender", 506, 511, "dst", []),
+    ("prepare", 511, 540, "dst", []),
+    ("topics", 541, 575, "dst", ["n", "root"]),
 ]
 
 
 QUOTE = [
-    ("key", 456, 458, "asset mode"),
-    ("unpack", 459, 478, "packed asset mode"),
-    ("reverse", 478, 479, "y x asset mode"),
-    ("sender", 479, 483, "x y asset mode"),
-    ("guardPool", 484, 489, "pool sender z x y asset mode"),
-    ("select", 489, 494, "x y asset mode"),
-    ("minimum", 494, 501, "x y asset mode"),
-    ("threshold", 501, 512, "x y asset mode"),
-    ("clamp", 545, 556, "dx x y asset mode"),
-    ("priceIn", 512, 538, "n x y asset mode"),
-    ("original", 538, 545, "dy x y asset mode"),
-    ("buy", 556, 570, "x y asset mode"),
-    ("priceOut", 570, 596, "dy x y asset mode"),
-    ("prepare", 596, 600, "dx dy x y asset mode"),
+    ("key", 458, 460, "asset mode"),
+    ("unpack", 461, 480, "packed asset mode"),
+    ("reverse", 480, 481, "y x asset mode"),
+    ("sender", 481, 485, "x y asset mode"),
+    ("guardPool", 486, 491, "pool sender z x y asset mode"),
+    ("select", 491, 496, "x y asset mode"),
+    ("minimum", 496, 503, "x y asset mode"),
+    ("threshold", 503, 514, "x y asset mode"),
+    ("clamp", 547, 558, "dx x y asset mode"),
+    ("priceIn", 514, 540, "n x y asset mode"),
+    ("original", 540, 547, "dy x y asset mode"),
+    ("buy", 558, 572, "x y asset mode"),
+    ("priceOut", 572, 598, "dy x y asset mode"),
+    ("prepare", 598, 602, "dx dy x y asset mode"),
 ]
 
 
-def render(namespace, fragments, *, code, imports, token=False):
+def render(namespace, fragments, *, code, imports, token=False, scratch_store=False):
     """Imports must provide code : Bytes and, for JUMP/JUMPI, destinations."""
     deps = "\n".join("import " + module for module in imports)
     chunks = [f"""-- Generated by scripts/segments.py
@@ -210,7 +292,7 @@ set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 """]
     for entry in fragments:
-        chunks.append(segment(*entry, code=code, token=token))
+        chunks.append(segment(*entry, code=code, token=token, scratch_store=scratch_store))
     return "\n".join(chunks) + f"\nend {namespace}\n"
 
 

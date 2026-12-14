@@ -1,0 +1,6 @@
+contract StableB is FixedToken {
+  name = "Stable B"
+  symbol = "STB"
+  decimals = 6
+  supply = 10^24
+}

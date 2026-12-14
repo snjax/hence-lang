@@ -41,7 +41,7 @@ def wire (a : Metadata) : Bytes := a.result.elim abiString (write 32)
 def value (a : Metadata) : Nat := a.result.elim DSL.packUTF8 id
 
 def cost : Metadata → Nat
-  | .name | .symbol => 46
+  | .name | .symbol => 30
   | .decimals | .totalSupply => 16
 
 theorem body (a : Metadata) :

@@ -9,7 +9,7 @@ set_option maxRecDepth 12000
     and collision side conditions. This hypothesis permits cold or warm access. -/
 structure Enabled (keys : Token.Scope) (s : DSL.State) (c : Site) (p : Process) : Prop where
   native : precompile c.target = false
-  installed : p.journal.ledger.code c.target = Token.code
+  installed : Token.External.Profile (p.journal.ledger.code c.target)
   valid : DSL.Examples.Token.Reachable s
   rep : Token.Represents keys (project p.journal c.target) s
   fits : c.packet.amount < EVM.modulus
@@ -17,8 +17,8 @@ structure Enabled (keys : Token.Scope) (s : DSL.State) (c : Site) (p : Process) 
 
 variable {keys : Token.Scope} {s : DSL.State} {p : Process} {c : Site} {a : Outcome}
 
-theorem Enabled.ready (h : c.Enabled keys s p) :
-    Token.External.Ready keys s (c.ticket p).entry (c.child p) := by
+theorem Enabled.configured (h : c.Enabled keys s p) :
+    Token.External.Configured keys s (c.ticket p).entry (c.child p) := by
   rw [c.entry]
   refine ⟨h.native,h.installed,h.valid,h.rep,?_⟩
   intro m decode
@@ -72,9 +72,9 @@ theorem executed (op : opcode (c.atCall p) = 0xf1) (enough : c.fee p ≤ p.env.g
     ∃ a, c.Result keys s p a ∧ Path (c.atCall p) (resume (c.ticket p) a) := by
   have entered : beginCall (c.atCall p) = .entered (c.ticket p) := by
     rw [c.begin p op,ite_eq_right (Nat.not_lt_of_ge enough),ite_eq_right (Nat.not_lt_of_ge depth)]
-  obtain ⟨a,info,path⟩ := Token.External.entered entered cert.ready
+  obtain ⟨a,info,path⟩ := Token.External.Profile.entered entered cert.configured
   refine ⟨a,⟨info,c.packet.amount_args cert.fits,?_⟩,path⟩
-  refine info.boolean cert.ready.installed (c.packet.decodes cert.fits) ?_
+  refine info.success (c.packet.decodes cert.fits) ?_
   unfold Packet.method
   split <;> rfl
 

@@ -28,7 +28,7 @@ structure Layout (keys : Scope) (src dst : Nat) : Prop where
   credit : Apart keys (.balance dst)
 
 theorem execute
-    (p : Storage.Path code i e {} entry cost need ⟨615,[n,src,dst],m⟩ st)
+    (p : Storage.Path code i e {} entry cost need ⟨599,[n,src,dst],m⟩ st)
     (mem : Shaped m) (logs : st.logs = entry.logs)
     (rep : Represents keys st mid) (layout : Layout keys src dst)
     (valid : DSL.Examples.Token.invariant mid) :

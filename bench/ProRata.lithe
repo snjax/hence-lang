@@ -1,0 +1,9 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function net(const x : uint; const y : uint) : uint is {
+  const whole : uint := Uint.wrappingMul(x / 1000, 997);
+  const part : uint := Uint.wrappingMul(x % 1000, 997) / 1000;
+} with Uint.wrappingAdd(Uint.wrappingAdd(whole, part), y / 1000)

@@ -22,8 +22,8 @@ variable {x y dx dy : Nat}
 theorem newReserves (i : Input) (e : Storage.Env) (s : Storage.State)
     (d : Direction) (mode : Nat) (m : Bytes)
     (plus : x + dx < 2^128) (minus : dy ≤ y) (small : y - dy < 2^128) :
-    Storage.Plain code i e ⟨730,[dx,dy,x,y,d.inAsset,mode],m⟩ s (packCost d)
-      ⟨750,[0,Quote.reserves d (x+dx) (y-dy),d.inAsset,mode],m⟩ s := by
+    Storage.Plain code i e ⟨732,[dx,dy,x,y,d.inAsset,mode],m⟩ s (packCost d)
+      ⟨752,[0,Quote.reserves d (x+dx) (y-dy),d.inAsset,mode],m⟩ s := by
   have h := changeReserves i e s dx dy x y d.inAsset mode m
   have sub : (y + modulus - dy) % modulus = y - dy := by
     rw [show y + modulus - dy = y - dy + modulus by omega, Nat.add_mod_right,
@@ -44,12 +44,12 @@ def reply (buy : Bool) (dx dy : Nat) :=
   if buy then write 32 dx else write 32 dy
 
 theorem chooseReturn (i : Input) (e : Storage.Env) (s : Storage.State) (buy : Bool) (dx dy : Nat) :
-    Storage.Plain code i e ⟨755,[buy.toNat],tradeMem dx dy⟩ s 18
-      ⟨764,[if buy then 32 else 64,32],tradeMem dx dy⟩ s := by
+    Storage.Plain code i e ⟨757,[buy.toNat],tradeMem dx dy⟩ s 18
+      ⟨766,[if buy then 32 else 64,32],tradeMem dx dy⟩ s := by
   cases buy <;> exact choose i e s _ _
 
 theorem returned (i : Input) (buy : Bool) (dx dy : Nat) :
-    EVM.step code i ⟨764,[if buy then 32 else 64,32],tradeMem dx dy⟩ =
+    EVM.step code i ⟨766,[if buy then 32 else 64,32],tradeMem dx dy⟩ =
       .halt 0 false (reply buy dx dy) := by
   have len : (tradeMem dx dy).length = 128 := by simp [tradeMem]
   change Action.halt (expand (tradeMem dx dy) (if buy then 32 else 64) 32) false

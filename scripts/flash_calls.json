@@ -1,0 +1,21 @@
+{
+  "runtime": "../backend/flash.runtime.hex",
+  "namespace": "FormalEVM.Flash.Block",
+  "imports": ["FormalEVM.Flash.Code","FormalEVM.Proof.Memory"],
+  "fragments": [
+    ["collect",108,141,""],
+    ["repayRestore",158,160,"",["*"]],
+    ["repayDone",161,164,"",["*"]],
+    ["collectStatus",143,146,"ok",["*"]],
+    ["collectAnswer",147,158,"size 32 failed",["*"]],
+    ["sendStatus",270,273,"ok",["*"]],
+    ["sendAnswer",274,285,"size 32 failed",["*"]],
+    ["hookStatus",327,330,"ok",["*"]],
+    ["hookAnswer",331,342,"size 32 failed",["*"]],
+    ["cashStatus",201,204,"ok",["*"]],
+    ["cashAnswer",205,210,"size 32 failed",["*"]],
+    ["receivedStatus",373,376,"ok",["*"]],
+    ["receivedAnswer",377,382,"size 32 failed",["*"]],
+    ["deny",72,75,"",["*"]]
+  ]
+}

@@ -24,13 +24,13 @@ SHIFT = 25
 CAP = 161
 
 
-def dispatch():
+def dispatch(signatures=METHODS, shift=SHIFT):
     methods = {}
     table = ["reject"] * 32
-    for signature, selector in METHODS.items():
+    for signature, selector in signatures.items():
         name, args = signature[:-1].split("(")
         size = 4 + 32 * len(args.split(",")) if args else 4
-        slot = selector >> SHIFT & 31
+        slot = selector >> shift & 31
         if table[slot] != "reject" or not selector % 256:
             raise ValueError(f"selector precondition failed for {signature}")
         table[slot] = name
@@ -38,59 +38,23 @@ def dispatch():
     return methods, table
 
 
-def runtime():
-    methods, table = dispatch()
-    code = Image()
-    emit = code.emit
+def emit_method(emit, methods, name):
+    m = methods[name]
+    emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
+    # Every selector ends with a nonzero byte, ruling out calls shorter than four bytes.
+    if m["size"] > 4:
+        emit(f"{m['size']} SIZE LT OR")
+    emit(f"@reject JUMPI {name}.body:")
 
-    def method(name):
-        m = methods[name]
-        emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
-        # Every selector ends with a nonzero byte, ruling out calls shorter than four bytes.
-        if m["size"] > 4:
-            emit(f"{m['size']} SIZE LT OR")
-        emit(f"@reject JUMPI {name}.body:")
 
-    def call(name, size, target):
-        # [28..32) contains the selector and [32..32+args) whole ABI words.
-        # Only the first word of the reply is required. Extra bytes are ignored.
-        emit(f"32 0 {size} 28 0 {target} GAS {name}.call: CALL")
-        emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
+def emit_call(emit, name, size, target):
+    # [28..32) contains the selector and [32..32+args) whole ABI words.
+    # Only the first word of the reply is required. Extra bytes are ignored.
+    emit(f"32 0 {size} 28 0 {target} GAS {name}.call: CALL")
+    emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
 
-    if not (1000 * SUPPLY**2 < 997 * 2**CAP and 997 * 2**CAP * SUPPLY < 2**256
-            and 1000 * SUPPLY + 997 * 2**CAP < 2**256 and 1000 * SUPPLY**2 < 2**256
-            and SUPPLY < 2**128):
-        raise ValueError("invalid bound for the fixed asset profile")
 
-    emit("0 TLOAD VALUE OR @reject JUMPI")
-    emit(f"0 LOAD 224 SHR TABLE DUP2 {SHIFT} SHR 31 AND BYTE 1 SHL JUMP")
-    emit("ALIGN2 reject: DEST 0 0 REVERT")
-
-    # Only one provider can ever be issued units. Its owner is stored in slot 2.
-    method("balanceOf")
-    emit("4 LOAD DUP1 160 SHR @reject JUMPI 2 SLOAD EQ @shares JUMPI 0 @reply JUMP")
-    method("totalShares")
-    emit("shares: DEST 1 SLOAD 128 SHL 128 SHR 0 STORE 32 0 RETURN")
-    method("reservesB")
-    emit("0 SLOAD 128 SHR @reply JUMP")
-    method("reservesA")
-    emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
-
-    for name, flag, token in [("swapA", 0, A), ("swapB", 0, B), ("buyB", 1, A), ("buyA", 1, B)]:
-        method(name)
-        emit(f"{flag} {token} @quote JUMP")
-
-    method("seed")
-    emit("1 SLOAD 4 LOAD ISZERO OR 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
-    emit("1 0 seed.lock: TSTORE")
-    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
-    call("seedA", 100, A)
-    emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
-    call("seedB", 100, B)
-    emit("4 LOAD DUP1 0 STORE 36 LOAD DUP1 32 STORE 128 SHL OR")
-    emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
-    emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
-
+def emit_trades(emit, call):
     # Stack in comments is bottom to top. For swaps flag=0, for buys flag=1.
     emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {A} EQ @ordered JUMPI SWAP1")
     emit("ordered: DEST DUP1 ISZERO CALLER ADDRESS EQ OR @reject JUMPI DUP4 @buy JUMPI")
@@ -117,6 +81,55 @@ def runtime():
     emit("pack: DEST 128 SHL OR 0 SSTORE POP 0 0 trade.release: TSTORE")
     emit("32 SWAP1 5 SHL 64 SUB RETURN")
 
+
+def runtime():
+    methods, table = dispatch()
+    code = Image()
+    emit = code.emit
+
+    def method(name):
+        emit_method(emit, methods, name)
+
+    def call(name, size, target):
+        emit_call(emit, name, size, target)
+
+    if not (1000 * SUPPLY**2 < 997 * 2**CAP and 997 * 2**CAP * SUPPLY < 2**256
+            and 1000 * SUPPLY + 997 * 2**CAP < 2**256 and 1000 * SUPPLY**2 < 2**256
+            and SUPPLY < 2**128):
+        raise ValueError("invalid bound for the fixed asset profile")
+
+    emit("0 TLOAD VALUE OR @reject JUMPI")
+    emit(f"0 LOAD 224 SHR TABLE DUP2 {SHIFT} SHR 31 AND BYTE 1 SHL JUMP")
+    emit("ALIGN2 reject: DEST 0 0 REVERT")
+
+    # Only one provider can ever be issued units. Its owner is stored in slot 2.
+    method("balanceOf")
+    emit("4 LOAD DUP1 160 SHR @reject JUMPI 2 SLOAD EQ @shares JUMPI 0 @reply JUMP")
+    method("totalShares")
+    emit("shares: DEST 1 SLOAD 128 SHL 128 SHR 0 STORE 32 0 RETURN")
+    method("reservesB")
+    emit("0 SLOAD 128 SHR @reply JUMP")
+    method("reservesA")
+    emit("0 SLOAD 128 SHL 128 SHR reply: DEST 0 STORE 32 0 RETURN")
+
+    for name, flag, token in [("swapA", 0, A), ("swapB", 0, B), ("buyB", 1, A), ("buyA", 1, B)]:
+        method(name)
+        emit(f"{flag} {token} @quote JUMP")
+
+    method("seed")
+    # An issued pool can reject a second seed before loading either amount.
+    emit("1 SLOAD @reject JUMPI")
+    emit("4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
+    emit("1 0 seed.lock: TSTORE")
+    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
+    call("seedA", 100, A)
+    emit("0x23b872dd 0 STORE 36 LOAD 96 STORE")
+    call("seedB", 100, B)
+    emit("4 LOAD DUP1 0 STORE 36 LOAD DUP1 32 STORE 128 SHL OR")
+    emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
+    emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
+
+    emit_trades(emit, call)
     raw = code.link(table)
     return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B],
                      supply=SUPPLY, quote_cap=2**CAP, shift=SHIFT)

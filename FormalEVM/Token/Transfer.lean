@@ -26,7 +26,7 @@ theorem transferReceipt {i : Input} {keys : Scope} {s : DSL.State} {st : Storage
     (rep : Represents keys st s) (layout : Move.Layout keys e.caller (arg i 4)) :
     Receipt keys .bool i e st s (sendPlan s e.caller (arg i 4) (arg i 36) e.static).toOutcome
       (sendNext s e.caller (arg i 4) (arg i 36) e.static) := by
-  have prefixPath : Storage.Plain code i e {} st 104 ⟨389,[arg i 4],[]⟩ st :=
+  have prefixPath : Storage.Plain code i e {} st 104 ⟨373,[arg i 4],[]⟩ st :=
     Storage.Path.ofPure (decoded ok)
   have check := Move.sender i e st (arg i 4)
   by_cases bad : e.caller = 0

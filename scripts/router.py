@@ -56,7 +56,7 @@ def router : Proof.Router Method where
   bodyPC m := (header m).body
   rejectPC := reject
   entryPC := 7
-  cost := 46
+  cost := {40 if spec["shift"] == 0 else 46}
   guardCost m := if (header m).size = 4 then 20 else 31
 
 theorem binding (m : Method) :
@@ -134,7 +134,9 @@ def main():
     cli.add_argument('--check', action='store_true')
     args = cli.parse_args()
     for contract, names in [
-        ('V1', 'seed reservesA reservesB totalShares balanceOf swapA swapB buyB buyA'.split())
+        ('Liquidity', 'seed provide remove transfer reservesA reservesB totalShares balanceOf swapA swapB buyB buyA'.split()),
+        ('V1', 'seed reservesA reservesB totalShares balanceOf swapA swapB buyB buyA'.split()),
+        ('Stable', 'reserves adminFees totalShares seed swapAB swapAC swapBA swapBC swapCA swapCB'.split())
     ]:
         spec = json.loads((ROOT / 'backend' / f'{contract.lower()}.json').read_text())
         for name, render in [('Methods', methods), ('Paths', paths)]:

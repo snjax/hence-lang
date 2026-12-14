@@ -66,9 +66,9 @@ def resume (m : Method) : Nat :=
   match m with
   | .balanceOf => 219
   | .allowance => 169
-  | .transfer => 389
-  | .approve => 517
-  | .transferFrom => 434
+  | .transfer => 373
+  | .approve => 501
+  | .transferFrom => 418
   | _ => (header m).body
 
 def stack (m : Method) (i : Input) : List Nat :=

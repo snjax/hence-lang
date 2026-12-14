@@ -9,88 +9,88 @@ set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
 theorem owner (i : Input) (e : Storage.Env) (s : Storage.State) (dst : Nat) :
-    Storage.Plain code i e ⟨517,[dst],[]⟩ s 18
-      ⟨if e.caller = 0 then 52 else 522,[dst],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨518,[e.caller,dst],[]⟩) (t := s)
+    Storage.Plain code i e ⟨501,[dst],[]⟩ s 18
+      ⟨if e.caller = 0 then 52 else 506,[dst],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨502,[e.caller,dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨519,[flag (e.caller = 0),dst],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨503,[flag (e.caller = 0),dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨521,[52,flag (e.caller = 0),dst],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨505,[52,flag (e.caller = 0),dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if e.caller = 0 then 52 else 522,[dst],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if e.caller = 0 then 52 else 506,[dst],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem spender (i : Input) (e : Storage.Env) (s : Storage.State) (dst : Nat) :
-    Storage.Plain code i e ⟨522,[dst],[]⟩ s 19
-      ⟨if dst = 0 then 61 else 527,[dst],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨523,[dst,dst],[]⟩) (t := s)
+    Storage.Plain code i e ⟨506,[dst],[]⟩ s 19
+      ⟨if dst = 0 then 61 else 511,[dst],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨507,[dst,dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨524,[flag (dst = 0),dst],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨508,[flag (dst = 0),dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨526,[61,flag (dst = 0),dst],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨510,[61,flag (dst = 0),dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if dst = 0 then 61 else 527,[dst],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if dst = 0 then 61 else 511,[dst],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem prepare (i : Input) (e : Storage.Env) (s : Storage.State) (dst : Nat) :
-    Storage.Plain code i e ⟨527,[dst],[]⟩ s 147
-      ⟨556,[(mapSlot dst (mapSlot e.caller 1)),(arg i 36),dst],write 32 (arg i 36) ++ write 32 (mapSlot e.caller 1)⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨528,[e.caller,dst],[]⟩) (t := s)
+    Storage.Plain code i e ⟨511,[dst],[]⟩ s 147
+      ⟨540,[(mapSlot dst (mapSlot e.caller 1)),(arg i 36),dst],write 32 (arg i 36) ++ write 32 (mapSlot e.caller 1)⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨512,[e.caller,dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨529,[0,e.caller,dst],[]⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨513,[0,e.caller,dst],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨530,[dst],write 32 e.caller⟩) (t := s)
+  refine Storage.first (g := 6) (b := ⟨514,[dst],write 32 e.caller⟩) (t := s)
     (Storage.mstore (n := 0) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨532,[1,dst],write 32 e.caller⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨516,[1,dst],write 32 e.caller⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨534,[32,1,dst],write 32 e.caller⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨518,[32,1,dst],write 32 e.caller⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨535,[dst],write 32 e.caller ++ write 32 1⟩) (t := s)
+  refine Storage.first (g := 6) (b := ⟨519,[dst],write 32 e.caller ++ write 32 1⟩) (t := s)
     (Storage.mstore (n := 32) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨537,[64,dst],write 32 e.caller ++ write 32 1⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨521,[64,dst],write 32 e.caller ++ write 32 1⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨538,[0,64,dst],write 32 e.caller ++ write 32 1⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨522,[0,64,dst],write 32 e.caller ++ write 32 1⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 42) (b := ⟨539,[(mapSlot e.caller 1),dst],write 32 e.caller ++ write 32 1⟩) (t := s)
+  refine Storage.first (g := 42) (b := ⟨523,[(mapSlot e.caller 1),dst],write 32 e.caller ++ write 32 1⟩) (t := s)
     (Storage.hashPair rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨541,[32,(mapSlot e.caller 1),dst],write 32 e.caller ++ write 32 1⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨525,[32,(mapSlot e.caller 1),dst],write 32 e.caller ++ write 32 1⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨542,[dst],write 32 e.caller ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨526,[dst],write 32 e.caller ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     (Storage.mstore (n := 64) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨543,[dst,dst],write 32 e.caller ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨527,[dst,dst],write 32 e.caller ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨544,[0,dst,dst],write 32 e.caller ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨528,[0,dst,dst],write 32 e.caller ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨545,[dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨529,[dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     (Storage.mstore (n := 64) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨547,[64,dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨531,[64,dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨548,[0,64,dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨532,[0,64,dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 42) (b := ⟨549,[(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 42) (b := ⟨533,[(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     (Storage.hashPair rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨551,[36,(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨535,[36,(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨552,[(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨536,[(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨553,[(arg i 36),(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨537,[(arg i 36),(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨554,[0,(arg i 36),(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 2) (b := ⟨538,[0,(arg i 36),(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 dst ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨555,[(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 (arg i 36) ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨539,[(arg i 36),(mapSlot dst (mapSlot e.caller 1)),dst],write 32 (arg i 36) ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     (Storage.mstore (n := 64) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨556,[(mapSlot dst (mapSlot e.caller 1)),(arg i 36),dst],write 32 (arg i 36) ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨540,[(mapSlot dst (mapSlot e.caller 1)),(arg i 36),dst],write 32 (arg i 36) ++ write 32 (mapSlot e.caller 1)⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
 theorem topics (i : Input) (e : Storage.Env) (s : Storage.State) (dst n root : Nat) :
-    Storage.Plain code i e ⟨557,[dst],write 32 n ++ write 32 root⟩ s 5
-      ⟨591,[(read 32 (code.drop 559)),e.caller,dst],write 32 n ++ write 32 root⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨558,[e.caller,dst],write 32 n ++ write 32 root⟩) (t := s)
+    Storage.Plain code i e ⟨541,[dst],write 32 n ++ write 32 root⟩ s 5
+      ⟨575,[(read 32 (code.drop 543)),e.caller,dst],write 32 n ++ write 32 root⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨542,[e.caller,dst],write 32 n ++ write 32 root⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨591,[(read 32 (code.drop 559)),e.caller,dst],write 32 n ++ write 32 root⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨575,[(read 32 (code.drop 543)),e.caller,dst],write 32 n ++ write 32 root⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 

@@ -1,0 +1,3 @@
+contract Surcharge {
+  external pure due(amount: Nat, extra: Nat) = amount + extra / 100
+}

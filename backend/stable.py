@@ -23,8 +23,8 @@ METHODS = {
 SEED = "0x0dc749e345b2caa65962a98c3fb1fc462f67ae5e14663e1dfa11bd4f53ece31e"
 EXCHANGE = "0x16d94ace70d6e9ab47e817e2cd3d17c6cf7c776701148391492116d13e173a69"
 # Bottom to top. [a,b] -> [lo,hi] and [xl,xh,yl,yh] -> [x >= y].
-WIDE = "0 NOT DUP3 DUP3 MULMOD SWAP2 MUL DUP1 DUP3 LT DUP2 DUP4 SUB SUB SWAP2 POP SWAP1"
-GE = "DUP3 DUP2 LT SWAP1 DUP4 EQ SWAP3 POP SWAP3 LT ISZERO AND OR"
+WIDE = "0 NOT DUP3 DUP3 MULMOD SWAP2 MUL DUP1 DUP3 LT SWAP1 DUP1 SWAP3 SUB SUB"
+GE = "DUP3 DUP2 LT SWAP3 EQ SWAP2 SWAP3 LT ISZERO AND OR"
 SAT_SUB = "DUP2 DUP2 GT SWAP2 SWAP1 SUB MUL"  # [b,a] -> [max(a-b,0)]
 LOW = "128 SHL 128 SHR"
 
@@ -107,8 +107,10 @@ def runtime(hints=True):
         test_y()
         emit(f"compare: DEST {GE} result: DEST @yes JUMPI SWAP2 POP")
         if hints:
-            emit("DUP2 1 ADD @near JUMP yes: DEST SWAP1 POP 1 DUP2 SUB near: DEST")
-            emit("DUP4 ISZERO @drop JUMPI SWAP3 1 SWAP1 SUB SWAP3")
+            # Once all neighbouring trials are spent, resume bisection directly.
+            emit("DUP3 ISZERO @loop JUMPI DUP2 1 ADD @near JUMP")
+            emit("yes: DEST SWAP1 POP DUP3 ISZERO @loop JUMPI 1 DUP2 SUB")
+            emit("near: DEST SWAP3 1 SWAP1 SUB SWAP3")
             emit("DUP3 DUP2 EQ DUP3 DUP3 EQ OR @drop JUMPI @test JUMP")
         else:
             emit("@loop JUMP yes: DEST SWAP1 POP @loop JUMP")
@@ -213,8 +215,8 @@ def runtime(hints=True):
                      supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints)
 
 
-def artifacts():
-    raw, metadata = runtime()
+def artifacts(hints=True):
+    raw, metadata = runtime(hints)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

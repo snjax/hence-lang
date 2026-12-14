@@ -18,15 +18,15 @@ structure Header where
   body : Nat
 
 def header : Method → Header
-  | .name => ⟨0,0x06fdde03,4,318,330⟩
+  | .name => ⟨0,0x06fdde03,4,310,322⟩
   | .symbol => ⟨1,0x95d89b41,4,282,294⟩
   | .decimals => ⟨2,0x313ce567,4,232,244⟩
   | .totalSupply => ⟨3,0x18160ddd,4,252,264⟩
   | .balanceOf => ⟨4,0x70a08231,36,190,207⟩
   | .allowance => ⟨5,0xdd62ed3e,68,136,153⟩
-  | .transfer => ⟨6,0xa9059cbb,68,362,379⟩
-  | .approve => ⟨7,0x095ea7b3,68,490,507⟩
-  | .transferFrom => ⟨8,0x23b872dd,100,402,419⟩
+  | .transfer => ⟨6,0xa9059cbb,68,346,363⟩
+  | .approve => ⟨7,0x095ea7b3,68,474,491⟩
+  | .transferFrom => ⟨8,0x23b872dd,100,386,403⟩
 
 def bucket : Nat → Option Method
   | 0 => some .name

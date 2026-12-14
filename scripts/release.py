@@ -1,0 +1,154 @@
+"""Make a local, reproducible research archive after fresh Lean compilation and replay."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / ".work"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def dump(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def capture(root, *argv):
+    return subprocess.check_output(argv, cwd=root, text=True).strip()
+
+
+def export(source, target, revision, evidence):
+    """Output only the images consumed by the proof run. No working-tree inputs."""
+    target.mkdir()
+    abi = json.loads(capture(source, "lake", "env", "lean", "--run", "scripts/ABI.lean"))
+    for name, entries in abi.items():
+        dump(target / (name + ".abi.json"), entries)
+    entries = {}
+    for name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash"):
+        src = source / (".work" if name in ("add", "sub", "mul", "div") else "backend")
+        entries[name] = (src / (name + ".creation.hex"), src / (name + ".runtime.hex"))
+    for path in sorted((source / "FormalEVM/Upgrade").glob("*.init.hex")):
+        name = path.name.split(".")[0]
+        entries[name] = (path, path.with_name(name + ".runtime.hex"))
+    images = {}
+    name = "FixedStableB"
+    dest = target / name
+    shutil.copytree(source / ".work" / name, dest)
+    info = {"abi": name + "/abi.json", "source": "examples/tokens/StableB.fem",
+            "checks": name + "/manifest.json"}
+    profile = json.loads((dest / "manifest.json").read_text())
+    if "FormalEVM.Stable.Creation.checkedStableB" not in profile["axioms"]:
+        raise ValueError("Missing 18/6/6 history theorem")
+    for label in ("creation", "runtime"):
+        raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
+        if not raw or sha(raw) != profile["sha256"][label]:
+            raise ValueError(f"Incorrect {name} {label}")
+        info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}/{label}.hex"}
+    images[name] = info
+    for path in sorted((source / "examples").glob("*.fem")):
+        folder = source / ".work" / path.stem
+        dest = target / path.stem
+        dest.mkdir()
+        for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json", "meter.json"):
+            shutil.copyfile(folder / filename, dest / filename)
+        info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": f"examples/{path.name}"}
+        for label in ("creation", "runtime", "inline"):
+            raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
+            if not raw:
+                raise ValueError(path)
+            info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{path.stem}/{label}.hex"}
+        images[path.stem] = info
+    for name, files in entries.items():
+        info = {}
+        for label, file in zip(("creation", "runtime"), files):
+            raw = bytes.fromhex(file.read_text().strip().removeprefix("0x"))
+            if not raw:
+                raise ValueError(file)
+            (target / f"{name}.{label}.hex").write_text("0x" + raw.hex() + "\n")
+            info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}.{label}.hex"}
+        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash"):
+            info["abi"] = name.capitalize() + ".abi.json"
+            if not (target / info["abi"]).is_file():
+                raise ValueError(info["abi"])
+        images[name] = info
+    dump(target / "manifest.json", {
+        "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
+        "scope": "Cancun subset. See README.md for assumptions and coverage by artifact.",
+        "images": images, "checks": evidence,
+    })
+
+
+def verify_source(source):
+    evidence = []
+    with subprocess.Popen([sys.executable, "-u", "scripts/check.py", "--bundle"], cwd=source,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+        for line in run.stdout:
+            print(line, end="", flush=True)
+            if line.startswith("'FormalEVM.") or line.startswith("ADD →") or line.startswith("Replayed "):
+                evidence.append(line.strip())
+        if run.wait():
+            raise SystemExit("Source checks failed")
+    if not evidence or not re.fullmatch(r"Replayed \d+ local modules", evidence[-1]):
+        raise SystemExit("Missing Lean replay")
+    return sorted(set(evidence))
+
+
+def inventory(root):
+    return {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in sorted(root.rglob("*"))
+            if p.is_file() and not {".lake", ".work", "__pycache__"}.intersection(p.parts[len(root.parts):])}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", default="HEAD", help="commit to compile, ignoring local edits")
+    args = parser.parse_args()
+    revision = capture(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.revision+"^{commit}")
+    epoch = capture(ROOT, "git", "show", "-s", "--format=%ct", revision)
+    name = "formal-evm-" + revision[:12]
+    WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=WORK) as folder:
+        tmp = Path(folder)
+        source = tmp / name
+        source.mkdir()
+        print("Checking", revision, flush=True)
+        subprocess.run(["git", "archive", "-o", tmp / "src.tar", revision], cwd=ROOT, check=True)
+        subprocess.run(["tar", "-xf", tmp / "src.tar", "-C", source], check=True)
+        original = inventory(source)
+        evidence = verify_source(source)
+        export(source, source / "artifacts", revision, evidence)
+        files = inventory(source)
+        if {k: v for k, v in files.items() if not k.startswith("artifacts/")} != original:
+            raise SystemExit("Source files changed during verification")
+        (source / "SHA256SUMS").write_text("".join(f"{v}  {k}\n" for k, v in files.items()))
+        archive = tmp / (name + ".tar.gz")
+        subprocess.run(["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner",
+                        "--mode=u+rwX,go+rX,go-w", "--mtime=@" + epoch, "--exclude=.lake", "--exclude=.work",
+                        "--exclude=__pycache__", "-czf", archive, name], cwd=tmp, check=True)
+        # Inspect the on-disk package, including the copied artifacts.
+        unpacked = tmp / "unpacked"
+        unpacked.mkdir()
+        subprocess.run(["tar", "-xzf", archive, "-C", unpacked], check=True)
+        subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=unpacked / name, check=True)
+        subprocess.run([sys.executable, "bench/report.py", "--offline", "--artifacts", "artifacts"],
+                       cwd=unpacked / name, check=True)
+        dist = WORK / "releases"
+        dist.mkdir(exist_ok=True)
+        result = dist / archive.name
+        digest = sha(archive.read_bytes())
+        if result.exists() and sha(result.read_bytes()) != digest:
+            raise SystemExit("Existing release differs for this commit")
+        archive.replace(result)
+        result.with_suffix(".gz.sha256").write_text(digest + "  " + result.name + "\n")
+        print(result, digest)
+
+
+if __name__ == "__main__":
+    main()

@@ -28,7 +28,8 @@ private theorem secondEnabled (good : o.valid)
   obtain ⟨codeEq,_,origEq,_,isolated⟩ := h.noninterference yes
   have unchanged := (isolated _ (o.distinct p good)).1
   refine ⟨cert.native,?_,cert.valid,?_,cert.fits,?_⟩
-  · exact (congrFun codeEq (o.second p).target).trans cert.installed
+  · rw [show (o.startB p a).journal.ledger.code = p.journal.ledger.code from codeEq]
+    exact cert.installed
   · intro k member
     exact (congrFun unchanged k.slot).trans (cert.rep k member)
   · have env :

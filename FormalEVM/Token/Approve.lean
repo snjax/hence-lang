@@ -14,12 +14,12 @@ def approvalTopic := eventTopic "Approval"
 
 private theorem ownerGuard {i : Input} (ok : Decodes .approve i) (e : Storage.Env)
     (s : Storage.State) :
-    Storage.Plain code i e {} s 122 ⟨if e.caller = 0 then 52 else 522,[arg i 4],[]⟩ s := by
+    Storage.Plain code i e {} s 122 ⟨if e.caller = 0 then 52 else 506,[arg i 4],[]⟩ s := by
   exact Storage.join (Storage.Path.ofPure (decoded ok)) (Approval.owner i e s (arg i 4))
 
 private theorem bothGuards {i : Input} (ok : Decodes .approve i) (e : Storage.Env)
     (s : Storage.State) (owner : e.caller ≠ 0) :
-    Storage.Plain code i e {} s 141 ⟨if arg i 4 = 0 then 61 else 527,[arg i 4],[]⟩ s := by
+    Storage.Plain code i e {} s 141 ⟨if arg i 4 = 0 then 61 else 511,[arg i 4],[]⟩ s := by
   have p := ownerGuard ok e s
   rw [ite_eq_right owner] at p
   exact Storage.join p (Approval.spender i e s (arg i 4))
@@ -27,7 +27,7 @@ private theorem bothGuards {i : Input} (ok : Decodes .approve i) (e : Storage.En
 theorem approveBeforeStore {i : Input} (ok : Decodes .approve i) (e : Storage.Env)
     (s : Storage.State) (owner : e.caller ≠ 0) (spender : arg i 4 ≠ 0) :
     Storage.Plain code i e {} s 288
-      ⟨556,[allowanceSlot e.caller (arg i 4),arg i 36,arg i 4],
+      ⟨540,[allowanceSlot e.caller (arg i 4),arg i 36,arg i 4],
         write 32 (arg i 36) ++ write 32 (allowanceRoot e.caller)⟩ s := by
   have guards := bothGuards ok e s owner
   rw [ite_eq_right spender] at guards
@@ -36,10 +36,10 @@ theorem approveBeforeStore {i : Input} (ok : Decodes .approve i) (e : Storage.En
 
 private theorem approvalLog (i : Input) (e : Storage.Env) (s : Storage.State) (dst n root : Nat)
     (ok : e.static = false) :
-    Storage.Plain code i e ⟨557,[dst],write 32 n ++ write 32 root⟩ s 1780
+    Storage.Plain code i e ⟨541,[dst],write 32 n ++ write 32 root⟩ s 1780
       (logEnd (write 32 root)) (logged s e approvalTopic e.caller dst n) := by
   have topics := Approval.topics i e s dst n root
-  rw [show read 32 (code.drop 559) = approvalTopic by decide +kernel] at topics
+  rw [show read 32 (code.drop 543) = approvalTopic by decide +kernel] at topics
   exact Storage.join topics (logPath i e s approvalTopic e.caller dst n _ ok)
 
 def approveCost (e : Storage.Env) (s : Storage.State) (dst n : Nat) :=
@@ -51,12 +51,12 @@ def approveAfter (e : Storage.Env) (s : Storage.State) (dst n : Nat) :=
 private theorem writePath (i : Input) (e : Storage.Env) (s : Storage.State) (dst n root : Nat)
     (ok : e.static = false) :
     let fee := approveCost e s dst n
-    Storage.Path code i e ⟨556,[allowanceSlot e.caller dst,n,dst],write 32 n ++ write 32 root⟩ s
+    Storage.Path code i e ⟨540,[allowanceSlot e.caller dst,n,dst],write 32 n ++ write 32 root⟩ s
       (fee+1780) (max 2301 (fee+1780)) (logEnd (write 32 root)) (approveAfter e s dst n) := by
   let key := allowanceSlot e.caller dst
   let m := write 32 n ++ write 32 root
   have store := Storage.writeStep (code := code) (i := i) (s := s)
-    (pc := 556) (key := key) (value := n) (stk := [dst]) (mem := m) rfl ok (by simp)
+    (pc := 540) (key := key) (value := n) (stk := [dst]) (mem := m) rfl ok (by simp)
   have path := store.trans (approvalLog i e (s.store e key n) dst n root ok)
   rw [Nat.max_assoc,Nat.max_eq_right (Nat.le_add_right _ _)] at path
   exact path

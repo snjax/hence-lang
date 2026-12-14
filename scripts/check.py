@@ -1,5 +1,8 @@
 """Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
+import upgrade
 from pathlib import Path
 import re
 import shutil
@@ -13,11 +16,31 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Proof.Guarded.add", "Proof.Guarded.sub", "Proof.Guarded.mul", "Proof.Guarded.div",
+    "Proof.InRange.average", "Proof.InRange.sumDiv",
     "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
     "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
     "Token.checkedHistory", "Token.mismatch_collision",
+    "Vault.Asset.outside", "Token.External.Ready.direct",
     "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
-    "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",
+    "Token.External.standard", "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",
+    "V1.certified", "V1.Creation.bootstrap", "V1.Job.allGas", "V1.Job.sufficient",
+    "V1.Order.live", "V1.Order.Paid.children", "V1.Job.afterCalls",
+    *upgrade.ROOTS,
+    "Stable.certified", "Stable.Trade.certified", "Stable.Seed.certified",
+    "Stable.Trade.resolve", "Stable.Seed.resolve", "Stable.Trade.settle",
+    "DSL.Examples.V1.progress", "V1.noDilution", "Stable.noDilution", "Stable.surplusHistory",
+    "Stable.binding", "V1.binding", "Stable.Creation.checkedLifetime", "V1.Creation.checkedLifetime",
+    "Stable.history", "Stable.Creation.lifetime",
+    "V1.history", "V1.Creation.lifetime",
+    "Stable.Trade.Receipt.exactLogs", "Stable.Seed.Receipt.exactLogs",
+    "Stable.rejected", "Stable.unambiguous", "Stable.complete", "Stable.View.certified",
+    "Stable.Seed.prepare", "Stable.Seed.denied", "Stable.Seed.readonly", "Stable.beginPrice",
+    "Stable.Transfer.Valid.checkedCall", "Stable.Loop.solve",
+    "Stable.enter", "Stable.deployment", "V1.Order.liveBound",
+    "Stable.Creation.bootstrap", "Stable.Trade.entered", "Stable.SwapCommit.exec",
+    "Stable.price", "Stable.Custody.exchange", "Stable.Custody.seed",
+    "Stable.Batch.seed", "Stable.Batch.swap", "Stable.Setup.load", "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
     "V1.unambiguous", "V1.deployment", "V1.representation",
     "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
     "V1.Quote.buy_iff", "V1.Site.executed", "V1.Custody.call",
@@ -31,6 +54,19 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.malformed", "Token.Metadata.certified", "Token.balanceOfCertified", "Token.allowanceCertified",
     "DSL.Examples.V1.total", "DSL.Examples.V1.deploy_iff", "DSL.Examples.V1.seed_iff", "DSL.Examples.V1.swap_iff",
     "DSL.Examples.V1.buy_iff", "DSL.Examples.V1.swap_success_iff", "DSL.Examples.V1.buy_success_iff", "World.Examples.Quota.migrate", "World.Examples.Quota.switchStorage",
+    "Flash.complete", "Flash.binding", "Flash.unique", "Flash.active_iff",
+    "Flash.enter", "Flash.rejected", "Flash.lockedBeforeEffects", "Flash.duringFlash",
+    "Flash.noRead", "Flash.noDirectRepay", "Flash.denyAll",
+    "Flash.Repay.packet", "Flash.Repay.collect", "Flash.Site.inspect", "Flash.revertEmpty",
+    "Flash.Repay.checked", "Flash.Outbound.begin", "Flash.Block.solvent", "Flash.Block.underpaid",
+    "Flash.Loan.expose", "Flash.Loan.exposed", "Flash.Loan.closeGate", "Flash.Loan.sealedAgain",
+    "Flash.Loan.checked", "World.Execution.metered",
+    "Flash.Loan.execute", "Flash.Loan.query", "Flash.Loan.disburse",
+    "Proof.Inline.move", "Proof.Inline.tick", "Flash.Loan.fund",
+    "Flash.Loan.specification", "Flash.Loan.commit", "Flash.Loan.overflow",
+    "Flash.Loan.paid", "Flash.Loan.underpaid", "Proof.Binary.linked",
+    "Flash.Outbound.executed", "Token.External.Profile.entered", "Token.External.Visit.profile",
+    "Token.External.Summary.success", "V1.Site.Enabled.budgetAt", "Stable.Creation.checkedWith",
     "World.Examples.Flash.guarded", "World.Examples.ExternalAdd.inline_block",
     "World.Examples.ExternalAdd.receipt", "World.Examples.ExternalAdd.linked",
 ]
@@ -50,6 +86,7 @@ def audit(tmp):
     src = tmp / "Audit.lean"
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
+    lines.append(upgrade.audit())
     for op, (selector, init_cost, yes, no) in OPS.items():
         key = op.lower()
         init = literal(WORK / f"{key}.creation.hex")
@@ -59,8 +96,16 @@ def audit(tmp):
     for name, kind in [("code","runtime"), ("init","creation")]:
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
+        flash = literal(ROOT / f"backend/flash.{kind}.hex")
+        lines.append(f"example : Flash.{name} = {flash} := by decide +kernel")
         pool = literal(ROOT / f"backend/v1.{kind}.hex")
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
+        stable = literal(ROOT / f"backend/stable.{kind}.hex")
+        lines.append(f"example : Stable.{name} = {stable} := by decide +kernel")
+    stable = literal(ROOT / "backend/stable.runtime.hex")
+    lines.append(f"example : Stable.Implements {stable} := Stable.certified")
+    v1 = literal(ROOT / "backend/v1.runtime.hex")
+    lines.append(f"example : V1.Implements {v1} := V1.certified")
     runtime = literal(ROOT / "backend/token.runtime.hex")
     lines.append(f"example : Token.Implements {runtime} := Token.certified")
     for name in ROOTS:
@@ -131,12 +176,34 @@ def check_imports(sources):
             continue
         seen.add(name)
         for dep in re.findall(r"^\s*(?:public\s+)?import\s+(FormalEVM[.\w]*)", paths[name].read_text(), re.M):
+            if name.startswith("FormalEVM.DSL.") and not (dep == "FormalEVM.DSL" or dep.startswith("FormalEVM.DSL.")):
+                raise SystemExit(f"Specification imports a backend: {name} -> {dep}")
             pending.append(dep)
     if missing := sorted(paths.keys() - seen):
         raise SystemExit(f"Not imported by FormalEVM.lean: {missing}")
 
 
+def formula_suite(tmp):
+    from formula import checked
+
+    def one(example):
+        with TemporaryDirectory(dir=tmp) as folder:
+            package = checked(example.read_text(), Path(folder))
+        if example.parent == ROOT / "examples":
+            out = WORK / example.stem
+            out.mkdir(exist_ok=True)
+            for name, data in package.items():
+                (out / name).write_text(data)
+
+    sources = sorted((ROOT / "examples").glob("*.fem")) + sorted((ROOT / "tests/formula").glob("*.fem"))
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        list(workers.map(one, sources))
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle", action="store_true", help="also compile and replay the 18/6/6 asset package")
+    args = parser.parse_args()
     os.chdir(ROOT)
     WORK.mkdir(exist_ok=True)
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
@@ -146,22 +213,44 @@ def main():
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/v1.py")
+    run(sys.executable, "backend/stable.py")
+    run(sys.executable, "backend/flash.py")
+    run(sys.executable, "scripts/test_fixed.py")
+    upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_views.json",
-        "--output", "FormalEVM/V1/ViewPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_commit.json",
-        "--output", "FormalEVM/V1/CommitPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "backend/v1-seed.json",
-        "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
+    segments = {
+        "scripts/flash_entry": "Flash/EntryPaths",
+        "scripts/flash_calls": "Flash/CallPaths",
+        "scripts/flash_loan": "Flash/LoanPaths",
+        "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
+        "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
+        "scripts/stable_setup": "Stable/SetupPaths",
+        "scripts/stable_seed_commit": "Stable/SeedCommitPaths",
+        "scripts/stable_swap_commit": "Stable/SwapCommitPaths",
+        "scripts/stable_calc": "Stable/CalcPaths",
+        "scripts/stable_pay": "Stable/PayPaths",
+        "scripts/stable_entry": "Stable/SeedPaths", "scripts/stable_loop": "Stable/LoopPaths",
+        "scripts/stable_hint": "Stable/HintPaths", "scripts/stable_predicate": "Stable/PredicatePaths",
+    }
+    for spec, output in segments.items():
+        run(sys.executable, "scripts/segments.py", "--spec", spec + ".json",
+            "--output", f"FormalEVM/{output}.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
         audit(tmp)
-        mutation(tmp)
-        replay(tmp, sources)
+        with ThreadPoolExecutor(max_workers=1) as jobs:
+            bundle = jobs.submit(run, sys.executable, "scripts/fixed.py", "examples/tokens/StableB.fem",
+                                 "--stable") if args.bundle else None
+            formula_suite(tmp)
+            run(sys.executable, "bench/report.py", "--offline")
+            mutation(tmp)
+            replay(tmp, sources)
+            if bundle:
+                bundle.result()
 
 
 if __name__ == "__main__":

@@ -167,32 +167,32 @@ private theorem event :
       show slice eventMem 0 32 = write 32 supply by decide +kernel]
   rfl
 
-private theorem codeLen : code.length = 725 := by decide +kernel
+private theorem codeLen : code.length = 709 := by decide +kernel
 
 private theorem returnPath :
-    Path init i ⟨70,[],eventMem⟩ 149 ⟨79,[0,725],code⟩ := by
-  refine Path.first (g := 3) (b := ⟨73,[725],eventMem⟩) rfl (by simp) ?_
-  refine Path.first (g := 3) (b := ⟨74,[725,725],eventMem⟩) rfl (by simp) ?_
-  refine Path.first (g := 3) (b := ⟨76,[97,725,725],eventMem⟩) rfl (by simp) ?_
-  refine Path.first (g := 2) (b := ⟨77,[0,97,725,725],eventMem⟩) rfl (by simp) ?_
-  refine Path.first (g := 136) (b := ⟨78,[725],code⟩) ?_ (by simp) ?_
-  · change Action.next (3+3*words 725+expand eventMem 0 725)
-      ⟨78,[725],put eventMem 0 (slice init 97 725)⟩ = _
-    have body : slice init 97 725 = code := by
+    Path init i ⟨70,[],eventMem⟩ 149 ⟨79,[0,709],code⟩ := by
+  refine Path.first (g := 3) (b := ⟨73,[709],eventMem⟩) rfl (by simp) ?_
+  refine Path.first (g := 3) (b := ⟨74,[709,709],eventMem⟩) rfl (by simp) ?_
+  refine Path.first (g := 3) (b := ⟨76,[97,709,709],eventMem⟩) rfl (by simp) ?_
+  refine Path.first (g := 2) (b := ⟨77,[0,97,709,709],eventMem⟩) rfl (by simp) ?_
+  refine Path.first (g := 136) (b := ⟨78,[709],code⟩) ?_ (by simp) ?_
+  · change Action.next (3+3*words 709+expand eventMem 0 709)
+      ⟨78,[709],put eventMem 0 (slice init 97 709)⟩ = _
+    have body : slice init 97 709 = code := by
       unfold slice
       rw [show init.drop 97 = code by rfl]
       simp [List.take_of_length_le (Nat.le_of_eq codeLen),codeLen]
     have cp : put eventMem 0 code = code := by
       have len : eventMem.length = 64 := by rfl
       have nonempty : code.isEmpty = false := by rfl
-      simp [put,nonempty,slice,codeLen,List.drop_eq_nil_of_le (show eventMem.length ≤ 725 by omega)]
-    rw [body,cp,show 3+3*words 725+expand eventMem 0 725 = 136 by decide +kernel]
-  exact Path.first (g := 2) (b := ⟨79,[0,725],code⟩) rfl (by simp) (.refl _)
+      simp [put,nonempty,slice,codeLen,List.drop_eq_nil_of_le (show eventMem.length ≤ 709 by omega)]
+    rw [body,cp,show 3+3*words 709+expand eventMem 0 709 = 136 by decide +kernel]
+  exact Path.first (g := 2) (b := ⟨79,[0,709],code⟩) rfl (by simp) (.refl _)
 
 private theorem returned (e : Storage.Env) :
-    Storage.step init i e ⟨79,[0,725],code⟩ s = .halt 0 false code := by
+    Storage.step init i e ⟨79,[0,709],code⟩ s = .halt 0 false code := by
   apply Storage.step_halt
-  change Action.halt (expand code 0 725) false (slice code 0 725) = _
+  change Action.halt (expand code 0 709) false (slice code 0 709) = _
   simp [slice,expand,List.take_of_length_le (Nat.le_of_eq codeLen),codeLen]
 
 def cost (creator : Nat) (state : Storage.State) :=
