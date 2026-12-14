@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = {
     "checked": "checked arithmetic expression",
+    "pipeline": "checked expressions with multiple bounded iterations",
+    "prepared": "checked expressions followed by bounded iteration",
     "solver": "checked arithmetic with bounded iteration",
     "inventory": "conserved balances in named slots",
     "ledger": "balances and allowances indexed by account",
@@ -19,7 +21,7 @@ ENGINES = {
 def discover(source: Path):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
-    run(ROOT, "build", "FormalEVM.DSL.Checked.Solver", "FormalEVM.DSL.Inventory.Source",
+    run(ROOT, "build", "FormalEVM.DSL.Source.Pipeline", "FormalEVM.DSL.Inventory.Source",
         "FormalEVM.DSL.Ledger.Core")
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
     if "error" in info:
@@ -27,39 +29,58 @@ def discover(source: Path):
                          f"  DSL      {info['error']}\n"
                          f"  Checked  {info['checked']}\n"
                          f"  Solver  {info['solver']}\n"
+                         f"  Prepared  {info['prepared']}\n"
+                         f"  Pipeline  {info['pipeline']}\n"
                          f"  Inventory  {info['inventory']}\n"
                          "For a deployment manifest, pass --engine bundle.")
     return info
 
 
-def checked_package(source, folder, verify, *, solver):
+def checked_package(source, folder, verify, *, engine):
     import checked
-    checked.build()
+    solver = engine == "solver"
+    if engine == "pipeline":
+        import pipeline
+        pipeline.build()
+    elif engine == "prepared":
+        import prepared
+        prepared.build()
+    else:
+        checked.build()
     raw = source.read_bytes()
     if verify:
         if {p.name for p in folder.iterdir()} != set(checked.FILES):
             raise ValueError("unexpected checked package contents")
         package = {name: (folder / name).read_bytes().decode() for name in checked.FILES}
+    elif engine == "pipeline":
+        package = pipeline.propose(pipeline.describe(raw))
+    elif engine == "prepared":
+        package = prepared.propose(prepared.describe(raw))
     else:
         package = checked.propose(raw, checked.describe(raw, solver=solver))
-    result = checked.check(raw, package, solver=solver)
+    result = checked.check(raw, package, solver=solver, prepared=engine == "prepared",
+                           pipeline=engine == "pipeline")
     if not verify:
         folder.mkdir()
         for name, contents in result.items():
             (folder / name).write_text(contents)
     meter = checked.loads(result["meter.json"])
-    if solver:
+    if engine == "pipeline":
+        print(f"Gas  deployment {meter['deployment']}\nStages  {meter['stages']}")
+    elif solver or engine == "prepared":
         print(f"Gas  deployment {meter['deployment']}")
         print(f"Iteration limit  {meter['limit']}")
     else:
         print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
 
 
-def process(engine, source, folder, verify, *, smt=None):
+def process(engine, source, folder, verify, *, smt=None, layout_from=None):
+    if layout_from and engine != "auto":
+        raise ValueError("--layout-from requires a scalar contract (auto)")
     if smt and engine != "auto":
         raise ValueError("--smt requires a scalar contract (auto)")
-    if engine in ("checked", "solver"):
-        checked_package(source, folder, verify, solver=engine == "solver")
+    if engine in ("checked", "solver", "prepared", "pipeline"):
+        checked_package(source, folder, verify, engine=engine)
     elif engine == "ledger":
         if verify:
             from verify_ledger import verify as replay
@@ -81,8 +102,8 @@ def process(engine, source, folder, verify, *, smt=None):
             from verify_auto import verify as replay
             replay(source, folder)
         else:
-            from auto import build
-            build(source, folder, smt=smt)
+            from auto import build, previous
+            build(source, folder, smt=smt, pinned=previous(layout_from))
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -112,7 +133,9 @@ def perform(args, source):
               f"Contract  {info['name']}\n"
               f"Methods  {', '.join(info['methods'])}", flush=True)
         if args.command == "explain":
-            if engine == "solver":
+            if engine == "pipeline":
+                print(f"Stages  {info['stages']}")
+            if engine in ("solver", "prepared"):
                 print(f"Iteration limit  {info['limit']}\nAbsolute tolerance  {info['epsilon']}")
             return
 
@@ -128,7 +151,7 @@ def perform(args, source):
         folder.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
-            process(engine, source, target, False, smt=args.smt)
+            process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -149,12 +172,37 @@ def main():
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
         if name == "build":
+            cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,
                          help="require this profile. JSON deployment plans require bundle.")
+    prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
+    prop.add_argument("source", type=Path)
+    prop.add_argument("--nondecreasing", required=True, metavar="EXPR",
+                      help="Nat expression over contract fields, e.g. 'x * y'")
+    prop.add_argument("--out", type=Path, help="write the model proof on success")
+    prop.add_argument("--package", type=Path, help="also lift the proof to this auto package")
+    up = actions.add_parser("upgrade", help="prove storage compatibility of two auto packages")
+    up.add_argument("earlier", type=Path, help="original source")
+    up.add_argument("first", type=Path, help="original package")
+    up.add_argument("later", type=Path, help="replacement source")
+    up.add_argument("second", type=Path, help="replacement package")
+    up.add_argument("--out", type=Path, help="write the joint Lean proof on success")
     args = parser.parse_args()
     try:
+        if args.command == "upgrade":
+            from auto_upgrade import upgrade
+            return upgrade(args.earlier, args.first, args.later, args.second, args.out)
+        if args.command == "prove":
+            from property_proof import prove
+            try:
+                return prove(args.source.read_bytes(), args.nondecreasing.encode(), args.out, args.package)
+            except SystemExit as exc:
+                if "omega could not prove" in str(exc):
+                    parser.exit(1, "fem: search did not establish the property. No counterexample was verified.\n"
+                                + str(exc))
+                raise
         if args.engine == "bundle":
             # Manifest-relative runtime and creation paths belong to the input.
             perform(args, args.source.absolute())

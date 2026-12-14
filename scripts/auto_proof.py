@@ -1,7 +1,8 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints
-from auto_ast import formula, initial
-from auto_spec import quote, seq, model
+from auto_ast import formula, initial, rules
+from copy import deepcopy
+from auto_spec import quote, seq, model, error
 
 
 def header(raw, data, image):
@@ -19,6 +20,8 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
+    if d["errors"]:
+        yield "import FormalEVM.IR.Auto.Payload"
     yield """import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Auto.Compact
 
@@ -54,8 +57,16 @@ def selected : KeyId → Method
         if image.mode == "fused":
             yield f"  consume := fun k => decide (k = .k{len(ms)-1})"
         if image.mode in ("compact", "fused"):
-            yield """  order := rows
+            if image.mask:
+                yield "  mask := true"
+            last = len(ms)-1
+            order = sorted(range(last), key=image.entries.__getitem__) + [last]
+            if order == list(range(len(ms))):
+                yield """  order := rows
   same := by intro k; rfl"""
+            else:
+                yield f"""  order := {seq(f'.k{j}' for j in order)}
+  same := by intro k; cases k <;> decide +kernel"""
         yield f"""  rows := rows
   entry := entry
   method := selected
@@ -155,10 +166,8 @@ class Arithmetic:
 def execution(j, m, image, proofs, contract):
     hints = Hints(contract, m, image.slots, argument)
     facts = []
-    math = None
-    code = image.runtime
     pc = image.starts[j]
-    stack, st, path, static = [], "s", "start", False
+    stack = []
     inputs = seq(load(a) for a in range(len(m["inputs"])))
     handler = "Handler"
     if image.mode == "compact" or (image.mode == "fused" and j != len(image.entries)-1):
@@ -172,8 +181,32 @@ def execution(j, m, image, proofs, contract):
     for n in range(len(m["inputs"])):
         yield f"  have a{n} := uintArg i {4+32*n}"
         yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
+    reasons = {}
+    for op, reason, x in rules(m["body"]):
+        if op == "require":
+            reasons.setdefault(x, reason)
+    hints.errors = bool(contract["errors"])
+    yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", iter(reasons.values()))
+
+
+def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *, failure=None, via=None):
+    """Replay one forward segment. Only a taken guard enters a payload block."""
+    math, static = None, False
+    code = image.runtime
     while True:
-        op = code[pc]
+        op = 0 if pc == len(code) else code[pc]
+        if failure is not None:
+            if op == 0x63 and code[pc+5:pc+7] == b"\x59\x52":
+                n = len(failure.inputs)
+                decl = error(failure.name, failure.inputs)
+                yield (f"  have failed := Auto.typed (m := m{j}) (errors := spec.errors) {decl} "
+                       f"{seq(stack[:n])} {seq(stack[n:])} {path} "
+                       "(by simp only [List.length_cons, List.length_nil]; decide +kernel) "
+                       "(by decide +kernel) rfl (by simp)")
+                yield from finish(j, m, image, proofs, facts, hints, "typed", "s", (failure, stack[:n]), "  ")
+                return
+            if op in (0, 0x52, 0x55, 0x57):
+                raise ValueError("expected a terminating typed guard")
         nxt, cost = pc+1, 3
         hyp = f"p{pc}"
         if 0x5f <= op <= 0x7f:
@@ -182,6 +215,13 @@ def execution(j, m, image, proofs, contract):
             cost = 2 if op == 0x5f else 3
         elif 0x80 <= op <= 0x8f:
             stack.insert(0, stack[op-0x80])
+        elif 0x90 <= op <= 0x9f:
+            depth = op - 0x8f
+            stack[0], stack[depth] = stack[depth], stack[0]
+        elif op == 0x33 and failure is not None:
+            stack.insert(0, "e.caller")
+            yield f"  have {hyp} := Auto.caller {path} (by rfl) (by simp)"
+            cost = None
         elif op == 0x35:
             n = (int(stack[0])-4) // 32
             if n not in range(len(m["inputs"])):
@@ -228,6 +268,9 @@ def execution(j, m, image, proofs, contract):
                              "Nat.mod_eq_of_lt (by omega)")
                     if math is None:
                         math = Arithmetic(j, pc, m, image, facts)
+                        if via is not None:
+                            # Different guards can reach a shared payload block.
+                            math.name += f"_via{via}"
                         yield math
                     math.goals[f"exact{pc}"] = f"{t} = {value}"
                     math.facts.append((None, f"have exact{pc} : {t} = {value} := {proof}"))
@@ -247,7 +290,18 @@ def execution(j, m, image, proofs, contract):
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
             facts.append((f"g{pc}", condition + " ≠ 0"))
-            if dest == str(image.reject):
+            why = next(reasons, None)
+            if why is not None:
+                at = int(dest)+1
+                yield f"    have d0 := tick q 1 {at} {seq(stack)} (by rfl) (by simp)"
+                # Build this side path independently, so that neither its
+                # bounds nor any newly touched slot reach a successful call.
+                side = list(walk(j, m, image, proofs, deepcopy(hints), facts[:], at,
+                                 stack[:], st, "d0", failure=why, via=pc))
+                for part in side:
+                    line = part.emit(proofs) if isinstance(part, Arithmetic) else part
+                    yield "\n".join("  "+s for s in line.splitlines())
+            elif dest == str(image.reject):
                 yield "    have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
             else:
                 k = int(dest)
@@ -277,7 +331,8 @@ def execution(j, m, image, proofs, contract):
                     yield "    have failed := logFailure d2 (by rfl) writable (by decide +kernel) (by simp)"
                 else:
                     yield "    have failed := warmFailure d2 (by rfl) writable rfl (by rfl) (by decide +kernel) (by simp)"
-            yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "    ", dest != str(image.reject))
+            if why is None:
+                yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "    ", dest != str(image.reject))
             facts[-1] = (f"g{pc}", condition + " = 0")
             math = None
             cost = None
@@ -302,14 +357,21 @@ def execution(j, m, image, proofs, contract):
 
 def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False):
     error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
+    if kind == "typed":
+        why, words = value
+        error["typed"] = f".failure (.typed {quote(why.name)} {seq(words)})"
     result = error.get(kind, f".success {value}")
-    receipt = {"static": "⟨hs,rfl,failed⟩", "empty": "⟨rfl,_,failed⟩",
+    receipt = {"typed": "failed", "static": "⟨hs,rfl,failed⟩", "empty": "⟨rfl,_,failed⟩",
                "write": "⟨rfl,fun h => (hs h).elim,_,paid⟩",
                "view": "⟨rfl,fun _ => rfl,_,paid⟩"}[kind]
-    yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st} := {receipt}"
+    decls = " spec.errors" if hints.errors else ""
+    yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st}{decls} := {receipt}"
     lemma = f"obligation{j}_{len(proofs)}"
     args, actuals, formals = binders(lemma, m, proofs, facts)
     static = kind == "static"
+    if kind == "typed":
+        actuals.append("env.1")
+        formals.append("(callerBound : e.caller < 2^160)")
     if static or kind == "write" or guarded:
         actuals.append("hs" if static else "writable")
         formals.append(f"(hs : e.static = {str(static).lower()})")
@@ -323,20 +385,25 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
         pad = "    "
     proofs.append(pad + "constructor")
-    proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
+    proofs.append(pad + "· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ | refine touchValid ?_ | omega | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega)")
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
-    yield indent + f"exact combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)})"
+    yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
+    yield indent + "repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try decide +kernel"
 
 
 def discharge(j, kind, indent, hints, slots):
-    yield indent + f"""simp [-Nat.add_eq_zero_iff, Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
+    wire = "wireArgs, " if hints.errors else ""
+    yield indent + f"""simp [-Nat.add_eq_zero_iff, {wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+    if hints.errors:
+        yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
+        yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("view", "write"):
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals"
@@ -379,7 +446,7 @@ theorem runtime : Runtime spec layout code := by
 def assignments : Proof.Inventory.Boot.Assignments := {assignments}
 
 theorem verified : Verified source spec layout assignments creation code := by
-  refine ⟨parsed, deploy (by decide +kernel) (by decide +kernel), ?_, runtime⟩
+  refine ⟨parsed, deploy (by decide +kernel) (by decide +kernel), ?_, runtime, by decide +kernel⟩
   intro sender addr access valid
   dsimp only
   have good : Good spec layout

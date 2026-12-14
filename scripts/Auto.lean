@@ -13,4 +13,5 @@ def main (paths : List String) : IO Unit := do
     let .ok p := DSL.Source.parse (bytes.data.toList.map UInt8.toNat)
       | throw (IO.userError s!"{path}: invalid DSL")
     IO.println (Json.mkObj [("ast", toJson p), ("abi", p.abiJson),
+      ("errorTags", toJson (p.contract.errors.map IR.Auto.errorTag)),
       ("selectors", toJson (p.contract.methods.map fun m => EVM.methodID m.toSignature.canonical))]).compress

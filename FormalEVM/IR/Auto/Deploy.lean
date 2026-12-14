@@ -23,6 +23,7 @@ structure Verified (raw : List Nat) (d : DSL.Contract) (l : Layout) (xs : Assign
     let s := applyAll (slot l) xs (Deployment.initial addr access)
     d.initializes sender [] {result := .success 0} (state l s) ∧ Good d l s
   runtime : Runtime d l rt
+  inBounds : ∀ p ∈ xs, slot l p.1 ∈ occupied l
 
 theorem deploy {l : Layout} {xs : Assignments} {init rt : Bytes}
     (h : Flexible.checked (stores xs) (slot l) init rt = true)

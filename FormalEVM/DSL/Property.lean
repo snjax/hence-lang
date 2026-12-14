@@ -1,0 +1,261 @@
+import FormalEVM.DSL.Source
+import FormalEVM.DSL.Semantics
+
+namespace FormalEVM.DSL.Property
+
+/-- Observables are expressions in the closed contract's declaration scope. -/
+def parse (raw query : List Nat) : Except String Expr := do
+  let (d,_,_) ← Source.elaborate raw
+  let (v,[]) ← Source.value d.types d.env (← Source.tokenize query)
+    | throw "unexpected trailing input"
+  v.nat
+
+def Ordered (measure : Expr) (a b : State) : Prop :=
+  ∃ x y, measure.eval {read := a} = some x ∧ measure.eval {read := b} = some y ∧ x ≤ y
+
+def Monotone (d : Contract) (measure : Expr) : Prop :=
+  ∀ name c replies out b, d.admits name c replies out b → Ordered measure c.read b
+
+def Claim (raw query : List Nat) : Prop :=
+  ∃ p e, Source.Translation raw p ∧ (parse raw query).toOption = some e ∧
+    (∀ s, Ordered e s s) ∧ Monotone p.contract e
+
+theorem Ordered.trans {e : Expr} {a b c : State} (x : Ordered e a b) (y : Ordered e b c) :
+    Ordered e a c := by
+  obtain ⟨i,j,hi,hj,h⟩ := x
+  obtain ⟨k,l,hk,hl,q⟩ := y
+  obtain rfl := Option.some.inj (hj.symm.trans hk)
+  exact ⟨i,l,hi,hl,Nat.le_trans h q⟩
+
+/-- Arbitrary finite histories, including nested or unsuccessful calls if the
+model admits them. No concrete ABI encoding or EVM semantics is involved. -/
+inductive History (d : Contract) (s : State) : State → Prop where
+  | nil : History d s s
+  | next {name ctx replies outcome t} : History d s ctx.read →
+      d.admits name ctx replies outcome t → History d s t
+
+theorem Claim.histories {raw query : List Nat} (proof : Claim raw query)
+    {p : Source.Program} (source : Source.Translation raw p)
+    {e : Expr} (queryOk : (parse raw query).toOption = some e)
+    {a b : State} (h : History p.contract a b) : Ordered e a b := by
+  obtain ⟨q,f,hq,hf,total,steps⟩ := proof
+  obtain rfl := source.unique hq
+  obtain rfl := Option.some.inj (queryOk.symm.trans hf)
+  induction h with
+  | nil => exact total _
+  | next _ step ih => exact ih.trans (steps _ _ _ _ _ step)
+
+variable {d : Contract} {e : Expr} {c : Context} {rs : List Rule} {us : List Update}
+  {f g : Frame}
+
+/-- Guard facts are available only after proving that the method returned
+success. Conditional rules and calls need separate treatment. -/
+def Condition (c : Context) : Rule → Prop
+  | ⟨[],.require p _⟩ => p.eval {c with responses := []} = some 1
+  | _ => True
+
+def Conditions (c : Context) : List Rule → Prop
+  | [] => True
+  | r::rs => Condition c r ∧ Conditions c rs
+
+/-- A successful exit accounts for these update equations. Domain failures
+and explicit reverts are handled by the frame rule on the original state. -/
+def Writes (c : Context) (rs : List Rule) (us : List Update) : Prop :=
+  ∀ f g : Frame, f.responses = [] → rs.foldlM (Frame.step c) f = some g →
+    g.stopped = none → g.updates = f.updates ++ us ∧ Conditions c rs
+
+theorem Writes.nil : Writes c [] [] := by
+  intro a b _ h _
+  simp at h
+  simp [h,Conditions]
+
+private theorem live (run : rs.foldlM (Frame.step c) f = some g)
+    (ok : g.stopped = none) : f.stopped = none := by
+  induction rs with
+  | nil => simp at run; exact run ▸ ok
+  | cons r rs ih =>
+    by_cases h : f.stopped = none
+    · exact h
+    simp [List.foldlM_cons, Frame.step, Option.isSome_iff_ne_none, h] at run
+    exact ih run
+
+def One (c : Context) (r : Rule) (us : List Update) : Prop :=
+  ∀ f g : Frame, f.responses = [] → Frame.step c f r = some g →
+    g.stopped = none → g.responses = [] ∧ g.updates = f.updates ++ us ∧ Condition c r
+
+theorem Writes.cons {r : Rule} {vs : List Update} (head : One c r vs)
+    (tail : Writes c rs us) : Writes c (r::rs) (vs ++ us) := by
+  intro a b ha run hb
+  rw [List.foldlM_cons] at run
+  cases eq : Frame.step c a r with
+  | none => simp [eq] at run
+  | some x =>
+    simp only [eq,bind,Option.bind] at run
+    obtain ⟨hx,q,holds⟩ := head a x ha eq (live run hb)
+    obtain ⟨finish,rest⟩ := tail x b hx run hb
+    exact ⟨by rw [finish,q,List.append_assoc],holds,rest⟩
+
+theorem Writes.guard {p : Expr} {why : Option Notice} (t : Writes c rs us) :
+    Writes c (⟨[],.require p why⟩::rs) us := by
+  apply cons (vs := []) _ t
+  intro a b ha run hb
+  simp [Frame.step,enabled,Frame.apply,ha] at run
+  repeat' split at run
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
+
+theorem Writes.check {p : Expr} (t : Writes c rs us) :
+    Writes c (⟨[],.check p⟩::rs) us := by
+  apply cons (vs := []) _ t
+  intro a b ha run hb
+  simp [Frame.step,enabled,Frame.apply,ha] at run
+  repeat' split at run
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
+
+theorem Writes.write {k : String} {eff : Change} {u : Update}
+    (compute : ∀ x, eff.update {c with responses := []} (.scalar k) = some x → x = u)
+    (t : Writes c rs us) : Writes c (⟨[],.write (.scalar k) eff⟩::rs) (u::us) := by
+  apply cons (vs := [u]) _ t
+  intro a b ha run hb
+  simp [Frame.step,enabled,Frame.apply,Expr.key,ha] at run
+  repeat' split at run
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
+
+
+/-- Successful evaluation pins a natural value even for partial operators.
+The choice of fallback for a missing argument has no bearing on a successful
+evaluation. No proof obligation may be discharged by assuming total division. -/
+def Projects (c : Context) (e : Expr) (n : Nat) : Prop :=
+  ∀ v, e.eval c = some v → v = n
+
+namespace Projects
+
+variable {a b : Expr} {x y : Nat} {k : Key}
+
+theorem arg {i : Nat} : Projects c (.arg i) (c.args[i]?.getD 0) := by
+  intro v h
+  simp [Expr.eval] at h
+  simp [h]
+
+theorem lit {n : Nat} : Projects c (.lit n) n := by
+  simp [Projects,Expr.eval]
+
+theorem scalar {s : String} : Projects c (.scalar s) (c.read (.scalar s)) := by
+  simp [Projects,Expr.eval]
+
+theorem add (ha : Projects c a x) (hb : Projects c b y) :
+    Projects c (.add a b) (x + y) := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem sub (ha : Projects c a x) (hb : Projects c b y) :
+    Projects c (.sub a b) (x - y) := by
+  simp only [Projects,Expr.eval,bind,Option.bind] at *
+  grind
+
+theorem mul (ha : Projects c a x) (hb : Projects c b y) :
+    Projects c (.mul a b) (x * y) := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem div (ha : Projects c a x) (hb : Projects c b y) :
+    Projects c (.div a b) (x / y) := by
+  simp only [Projects,Expr.eval,bind,Option.bind] at *
+  grind
+
+
+theorem lt (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.lt a b).eval c = some 1) : x < y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem le (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.le a b).eval c = some 1) : x ≤ y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem eq (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.eq a b).eval c = some 1) : x = y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem ne (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.ne a b).eval c = some 1) : x ≠ y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem credit (h : Projects c a x) :
+    ∀ u, Change.update c k (.credit a) = some u → u = .credit k x := by
+  intro u hu
+  simp [Change.update] at hu
+  obtain ⟨n, hn, rfl⟩ := hu
+  rw [h n hn]
+
+theorem debit (h : Projects c a x) :
+    ∀ u, Change.update c k (.debit a) = some u → u = .debit k x := by
+  intro u hu
+  simp [Change.update] at hu
+  obtain ⟨n, hn, rfl⟩ := hu
+  rw [h n hn]
+
+theorem assign (h : Projects c a x) :
+    ∀ u, Change.update c k (.assign a) = some u → u = .assign k x := by
+  intro u hu
+  simp [Change.update] at hu
+  obtain ⟨n, hn, rfl⟩ := hu
+  rw [h n hn]
+
+theorem unknown : ∀ u, Change.update c k .unknown = some u → u = .unknown k := by
+  simp [Change.update]
+
+end Projects
+
+def Check (d : Contract) (e : Expr) (m : Method) : Prop :=
+  ∀ (ctx : Context) (b : State), d.invariant ctx.read → d.invariant b →
+    ∃ us, Writes ctx m.body us ∧
+      (Conditions ctx m.body → Equations us ctx.read b → Ordered e ctx.read b)
+
+private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
+    (run : m.execute c rs = some p) (ok : p.result = .success n)
+    (h : Writes c m.body us) : p.updates = us ∧ Conditions c m.body := by
+  unfold Method.execute at run
+  split at run
+  · split at run <;> simp at run; subst p; contradiction
+  cases hx : m.body.foldlM (Frame.step c) {pending := rs} with
+  | none => simp [hx] at run
+  | some q =>
+    simp only [hx,bind,Option.bind] at run
+    split at run
+    · simp only [pure,Option.some.injEq] at run
+      subst p
+      have live : q.stopped = none := by
+        cases hf : q.stopped with
+        | none => rfl
+        | some why => simp [Frame.close,hf] at ok
+      simpa [Frame.close] using h _ _ rfl hx live
+    · contradiction
+
+theorem sound (same : ∀ s, Ordered e s s)
+    (methods : ∀ m ∈ d.methods, Check d e m) : Monotone d e := by
+  intro name ctx replies out b admitted
+  obtain ⟨_,_,inv,admitted⟩ := admitted
+  cases hm : d.method name with
+  | none =>
+    rw [hm] at admitted
+    exact admitted.2.2 ▸ same _
+  | some m =>
+    rw [hm] at admitted
+    obtain ⟨p,run,_,exit⟩ := admitted
+    unfold Plan.realizes at exit
+    cases ok : p.result with
+    | failure reason =>
+      rw [ok] at exit
+      exact exit ▸ same _
+    | success n =>
+      rw [ok] at exit
+      obtain ⟨equations,post⟩ := exit
+      obtain ⟨us,writes,proof⟩ := methods m (List.mem_of_find?_eq_some hm) ctx b inv post
+      obtain ⟨updates,facts⟩ := success run ok writes
+      rw [updates] at equations
+      exact proof facts equations
+
+end FormalEVM.DSL.Property

@@ -102,13 +102,19 @@ class Hints:
         Generalize quotients and reads before normalization so that coefficients
         end up on the outside of each monomial, where omega recognizes them.
         """
-        for pc, (x, y) in self.quotients.items():
-            yield f"have floor{pc} := Nat.div_mul_le_self {x} {y}"
-        at = " ".join(["inv", *(f"floor{pc}" for pc in self.quotients), "⊢"])
-        for pc, (x, y) in reversed(self.quotients.items()):
-            yield f"generalize ({x}/{y}) = quotient{pc} at {at}"
-        for slot in slots:
-            yield f"generalize (s.current {slot}) = field{slot} at {at}"
-        yield ("simp only [Nat.mul_sub, Nat.sub_mul, Nat.add_mul, Nat.mul_add, "
-               f"← Nat.mul_assoc, Nat.mul_comm, Nat.mul_right_comm] at {at}")
-        yield "omega"
+        fields = {f"field{slot}": f"s.current {slot}" for slot in slots}
+        yield from polynomial(self.quotients, fields, ["inv"])
+
+
+def polynomial(quotients, atoms, premises):
+    """Prove a Nat polynomial bound with a floor lemma for each quotient."""
+    for pc, (x, y) in quotients.items():
+        yield f"have floor{pc} := Nat.div_mul_le_self {x} {y}"
+    at = " ".join([*premises, *(f"floor{pc}" for pc in quotients), "⊢"])
+    for pc, (x, y) in reversed(quotients.items()):
+        yield f"generalize ({x}/{y}) = quotient{pc} at {at}"
+    for label, atom in atoms.items():
+        yield f"generalize ({atom}) = {label} at {at}"
+    yield ("simp only [Nat.mul_sub, Nat.sub_mul, Nat.add_mul, Nat.mul_add, "
+           f"← Nat.mul_assoc, Nat.mul_comm, Nat.mul_right_comm] at {at}")
+    yield "omega"

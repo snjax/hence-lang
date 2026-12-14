@@ -9,13 +9,30 @@ def node(item):
 
 
 def expr(item):
+    if item == "sender":
+        return "sender", None
     kind, d = node(item)
+    if kind == "addr":
+        return kind, d["n"]
+    if kind == "boolean":
+        return kind, d["b"]
     if kind in ("lit", "scalar", "arg"):
         n = d[{"lit": "n", "scalar": "name", "arg": "index"}[kind]]
         return kind, n
     if kind in ("add", "sub", "mul", "div", "le", "lt", "eq", "ne"):
         return kind, expr(d["x"]), expr(d["y"])
     raise ValueError(f"unsupported expression {kind}")
+
+
+@dataclass(frozen=True)
+class Notice:
+    name: str
+    inputs: tuple
+    args: tuple
+
+    @classmethod
+    def read(cls, obj):
+        return cls(obj["name"], tuple(obj["inputs"]), tuple(map(expr, obj["args"])))
 
 
 def rules(body):
@@ -32,8 +49,9 @@ def rules(body):
                 continue
             effect, v = node(d["effect"])
             yield effect, name, expr(v["value"])
-        elif op == "require" and d["reason"] is None:
-            yield op, None, expr(d["condition"])
+        elif op == "require":
+            why = None if d["reason"] is None else Notice.read(d["reason"])
+            yield op, why, expr(d["condition"])
         elif op == "check":
             yield op, None, expr(d["expression"])
         else:
@@ -59,7 +77,17 @@ class Image:
     derived: dict = field(default_factory=dict)
 
     @property
+    def mask(self):
+        return self.mode == "fused" and self.runtime[:1] == b"\x5f"
+
+    @property
     def reject(self):
+        if self.mask:
+            # Terminal PUSH1 destination JUMPI immediately precedes the handler.
+            pc = self.entries[-1]
+            if not 3 <= pc < len(self.runtime):
+                raise ValueError("invalid masked terminal offset")
+            return self.runtime[pc-2]
         if self.mode in ("compact", "fused"):
             return self.runtime[2]
         return 5 + 11*len(self.entries) if self.mode == "linear" else 48

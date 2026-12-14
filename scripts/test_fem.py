@@ -11,6 +11,8 @@ CLI = ROOT / "scripts/fem.py"
 SAMPLES = {
     "checked": ROOT / "examples/checked/Square.fem",
     "solver": ROOT / "examples/checked/solvers/Root.fem",
+    "pipeline": ROOT / "examples/checked/pipeline/Distance.fem",
+    "prepared": ROOT / "examples/checked/prepared/Reserve.fem",
     "inventory": ROOT / "examples/inventory/Inventory.fem",
     "ledger": ROOT / "examples/ledgers/Credits.fem",
     "auto": ROOT / "examples/auto/Reserve.fem",
