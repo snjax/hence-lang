@@ -5,7 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import auto
-from auto_ast import initial
+from auto_ast import initial_plan
 from auto_proof import generate
 from inventory_boot import creation
 from verify_auto import ROOT, WORK, checked_image, literal, parse
@@ -16,7 +16,8 @@ def sample(name):
     return (ROOT / f"examples/auto/{name}.fem").read_bytes()
 
 
-def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could not prove", smt=None):
+def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could not prove",
+          smt=None, creation_fault=None):
     data = parse(raw)
     folder.mkdir()
     auto.prepare(folder, raw, data, smt=smt)
@@ -26,8 +27,10 @@ def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could no
         fault(image)
         # Mutate runtime *inside* the deployment as well. A stale creation
         # suffix or manifest must not cause the intended rejection.
-        boot = dict(slots=list(image.slots), initial=initial(data["ast"]["contract"]))
+        boot = initial_plan(data["ast"]["contract"], image.slots)
         init = creation(boot, image.slots, image.runtime, reject=image.reject)
+    if creation_fault:
+        init = creation_fault(init)
     proof = folder / "AutoProof.lean"
     proof.write_text("\n".join(generate(raw, data, image, init)) + "\n")
     result = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
