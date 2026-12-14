@@ -27,7 +27,7 @@ def dispatch (c : Bytes) (bad : Nat) : Nat → Nat → List α → Bool
     let n := width k
     let site := advance pc lower n
     decide (lower ≤ n) && test c bad pc lower n &&
-      if ks.isEmpty then consume k && Compact.fused c site bad (entry k).tag 4 (entry k).pc
+      if ks.isEmpty then consume k && Compact.fused c site bad (entry k).tag 4 (entry k).pc false true
       else !consume k && decide (0 < (entry k).pc) &&
         Region.Compact.arm c site (entry k).tag ((entry k).pc-1) false &&
         dispatch c bad (site+10) n ks
@@ -45,23 +45,18 @@ private theorem monotone (ks : List α) (ok : dispatch entry width consume c bad
       rw [ite_eq_right (by simpa using more),Bool.and_eq_true] at rest
       exact Nat.le_trans le (ih rest.2 h)
 
-/-- With an empty argument list the selector itself implies at least four
-    bytes, since its last byte is checked to be nonzero. -/
-abbrev Ready (i : Input) (lower : Nat) := lower = 4 ∨ lower ≤ i.data.length
-
 private theorem pass {n : Nat} (ok : test c bad pc limit n = true)
     (reject : Region.reject c bad = true) (free : i.value = 0)
-    (prev : Ready i limit) (le : limit ≤ n) (start : 4 ≤ limit) :
+    (prev : limit ≤ i.data.length) :
     Path c i ⟨pc,[sig i],[]⟩ (fee limit n)
-      ⟨if Ready i n then advance pc limit n else bad,[sig i],[]⟩ := by
+      ⟨if n ≤ i.data.length then advance pc limit n else bad,[sig i],[]⟩ := by
   by_cases same : limit = n
   · subst n
     simp only [fee,advance,prev,↓reduceIte]
     exact .refl _
   simp only [test,same,↓reduceIte] at ok
   have p := Compact.checkSize (i := i) ok reject (fun _ => free)
-  have ne : n ≠ 4 := by omega
-  have eq : allowed n i ↔ Ready i n := by simp [allowed,Ready,ne,free]
+  have eq : allowed n i ↔ n ≤ i.data.length := by simp [allowed,free]
   simp only [eq] at p
   simp only [advance,fee,same,↓reduceIte]
   exact p
@@ -77,36 +72,31 @@ def Routed (c : Bytes) (i : Input) (bad pc limit : Nat) (ks : List α) : Prop :=
     fails. No assumptions are made about input length or trailing bytes. -/
 theorem route (ks : List α)
     (ok : dispatch entry width consume c bad pc limit ks = true)
-    (tags : ∀ k, (entry k).tag % 256 ≠ 0) (reject : Region.reject c bad = true)
-    (free : i.value = 0) (prev : Ready i limit) (start : 4 ≤ limit) :
+    (reject : Region.reject c bad = true)
+    (free : i.value = 0) (prev : limit ≤ i.data.length) :
     Routed entry width consume c i bad pc limit ks := by
   induction ks generalizing pc limit with
   | nil => simp [dispatch] at ok
   | cons k ks ih =>
     rw [dispatch,Bool.and_eq_true,Bool.and_eq_true,decide_eq_true_eq] at ok
-    obtain ⟨⟨le,gate⟩,rest⟩ := ok
-    have p := pass gate reject free prev le start
+    obtain ⟨⟨_,gate⟩,rest⟩ := ok
+    have p := pass gate reject free prev
     unfold Routed
     rw [budget]
-    by_cases ready : Ready i (width k)
+    by_cases ready : width k ≤ i.data.length
     case neg =>
       rw [ite_eq_right ready] at p
       refine ⟨_,?_,.inl ⟨?_,[sig i],by simp,p⟩⟩
       · omega
       intro j mem _ a
       apply ready
-      right
       rcases List.mem_cons.mp mem with rfl | h
       · exact a.2
       · have more : ks ≠ [] := List.ne_nil_of_mem h
         rw [ite_eq_right (by simpa using more),Bool.and_eq_true] at rest
         exact Nat.le_trans (monotone entry width consume ks rest.2 h) a.2
     rw [ite_eq_left ready] at p
-    have accept : sig i = (entry k).tag → allowed (width k) i := by
-      intro hit
-      refine ⟨free,ready.elim (fun z => ?_) id⟩
-      rw [z]
-      exact Region.Compact.fullSelector (i := i) (by rw [hit]; exact tags k)
+    have accept : allowed (width k) i := ⟨free,ready⟩
     by_cases last : ks = []
     · subst ks
       rw [ite_eq_left (by rfl),Bool.and_eq_true] at rest
@@ -114,7 +104,7 @@ theorem route (ks : List α)
       simp only [true_or,and_true] at ending
       by_cases hit : sig i = (entry k).tag
       · rw [ite_eq_left hit] at ending
-        refine ⟨fee limit (width k) + 19,?_,.inr ⟨k,by simp,hit,accept hit,?_⟩⟩
+        refine ⟨fee limit (width k) + 19,?_,.inr ⟨k,by simp,hit,accept,?_⟩⟩
         · omega
         rw [ite_eq_left rest.1]
         exact p.trans ending
@@ -133,12 +123,12 @@ theorem route (ks : List α)
       have dest := Region.Compact.atJumpdest (x := sig i) (i := i)
         (of_decide_eq_true (Bool.and_eq_true_iff.mp arm).2)
       rw [Nat.sub_add_cancel pos] at dest
-      refine ⟨fee limit (width k) + 22 + 1,?_,.inr ⟨k,by simp,hit,accept hit,?_⟩⟩
+      refine ⟨fee limit (width k) + 22 + 1,?_,.inr ⟨k,by simp,hit,accept,?_⟩⟩
       · omega
       rw [ite_eq_right (by simpa using keep)]
       exact (p.trans branch).trans dest
     rw [ite_eq_right hit] at branch
-    obtain ⟨cost,cap,h⟩ := ih more ready (Nat.le_trans start le)
+    obtain ⟨cost,cap,h⟩ := ih more ready
     refine ⟨fee limit (width k) + 22 + cost,by omega,?_⟩
     rcases h with ⟨miss,xs,len,path⟩ | ⟨j,mem,eq,allowed,path⟩
     · refine .inl ⟨?_,xs,len,(p.trans branch).trans path⟩
@@ -147,6 +137,20 @@ theorem route (ks : List α)
       · exact fun eq => (hit eq).elim
       exact miss j h
     exact .inr ⟨j,List.mem_cons_of_mem _ mem,eq,allowed,(p.trans branch).trans path⟩
+
+/-- A zero-argument selector ending in a nonzero byte cannot be matched
+    by EVM zero padding. All other methods need their actual ABI size. -/
+def threshold (m : DSL.Method) (tag : Nat) :=
+  if size m = 4 ∧ tag % 256 ≠ 0 then 0 else size m
+
+theorem align {m : DSL.Method} {tag : Nat} (hit : sig i = tag) :
+    allowed (threshold m tag) i ↔ allowed (size m) i := by
+  unfold threshold
+  split
+  · next h =>
+    have length := Region.Compact.fullSelector (i := i) (by rw [hit]; exact h.2)
+    simp [allowed,h.1,length]
+  · rfl
 
 end Grouped
 
@@ -161,10 +165,9 @@ structure Grouped (α : Type) (d : DSL.Contract) (c : Bytes) where
   fail : Nat
   header : Region.Compact.entry c fail = true
   consume : α → Bool
-  checked : Grouped.dispatch entry (fun k => size (method k)) consume c fail 9 4 order = true
-  bounded : 26 + Grouped.budget (fun k => size (method k)) 4 order + 1 ≤ 235
+  checked : Grouped.dispatch entry (fun k => Grouped.threshold (method k) (entry k).tag) consume c fail 9 0 order = true
+  bounded : 26 + Grouped.budget (fun k => Grouped.threshold (method k) (entry k).tag) 0 order + 1 ≤ 235
   reject : Region.reject c fail = true
-  gates : ∀ k, (entry k).tag % 256 ≠ 0
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
   selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
   valid : d.valid = true
@@ -182,8 +185,9 @@ theorem Grouped.runtime {α d c l} (r : Grouped α d c)
   case neg =>
     exact .inl ⟨fun _ _ h => free h.2.1.1,20,20,by decide,by decide,
       Region.Compact.nonpayable r.header r.reject free e s⟩
-  obtain ⟨cost,cap,next⟩ := Grouped.route r.entry (fun k => size (r.method k))
-    r.consume r.order r.checked r.gates r.reject free (.inl rfl) (by decide)
+  obtain ⟨cost,cap,next⟩ := Grouped.route r.entry
+    (fun k => Grouped.threshold (r.method k) (r.entry k).tag)
+    r.consume r.order r.checked r.reject free (Nat.zero_le _)
   have pre := Region.Compact.entered r.header r.reject free
   have bound : 26 + cost ≤ 235 := by have := r.bounded; omega
   rcases next with ⟨miss,xs,len,path⟩ | ⟨k,mem,eq,accepted,path⟩
@@ -192,7 +196,8 @@ theorem Grouped.runtime {α d c l} (r : Grouped α d c)
     intro m member h
     rw [r.methods] at member
     obtain ⟨k,hk,rfl⟩ := List.mem_map.mp member
-    exact miss k ((r.same k).mpr hk) (h.1.trans (r.selectors k)) h.2.1
+    have hit := h.1.trans (r.selectors k)
+    exact miss k ((r.same k).mpr hk) hit ((Grouped.align hit).mpr h.2.1)
   have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
   have only : ∀ m ∈ d.methods, Decodes m i → r.method k = m := by
     intro m member h
@@ -209,7 +214,7 @@ theorem Grouped.runtime {α d c l} (r : Grouped α d c)
     split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>
       exact handle i e s typed q
   have dec : Decodes (r.method k) i :=
-    ⟨eq.trans (r.selectors k).symm,accepted,typed⟩
+    ⟨eq.trans (r.selectors k).symm,(Grouped.align eq).mp accepted,typed⟩
   have run : ∃ t result, Refines d l c (r.method k) i e s t result := by
     have handle := handlers k
     split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>

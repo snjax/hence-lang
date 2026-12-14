@@ -37,11 +37,13 @@ theorem tailPath {x : Nat} {c : Bytes} {pc bad : Nat} {i : Input} {pay : Bool} {
   exact .refl _
 
 /-- The last comparison consumes the selector. Its XOR is zero exactly
-    on a match. Combine it with optional length and payment failures via OR. -/
-def fused (c : Bytes) (pc bad tag n target : Nat) (pay : Bool := false) :=
+    on a match. Combine it with optional length and payment failures via OR.
+    With a prior size guard, the bytes can encode a zero-ending tag too.
+    [fusedPath] still requires the ordinary standalone check. -/
+def fused (c : Bytes) (pc bad tag n target : Nat) (pay : Bool := false) (priorSize : Bool := false) :=
   sees c pc [.lit 4 tag,.op 0x18] &&
     if n = 4 then
-      decide (tag % 256 ≠ 0 ∧ target = afterTail (pc+6) pay) && tailCheck c (pc+6) bad pay
+      decide ((priorSize = true ∨ tag % 256 ≠ 0) ∧ target = afterTail (pc+6) pay) && tailCheck c (pc+6) bad pay
     else
       decide (target = afterTail (pc+11) pay) &&
         sees c (pc+6) [.lit 1 n,.op 0x36,.op 0x10,.op 0x17] &&
@@ -49,8 +51,8 @@ def fused (c : Bytes) (pc bad tag n target : Nat) (pay : Bool := false) :=
 
 def fusedFee (n : Nat) (pay : Bool) := (if n = 4 then 6 else 17) + tailFee pay
 
-theorem fusedWith {x : Nat} {c : Bytes} {pc bad tag n target : Nat} {i : Input} {pay : Bool}
-    (ok : fused c pc bad tag n target pay = true) (reject : Region.reject c bad = true) :
+theorem fusedWith {x : Nat} {c : Bytes} {pc bad tag n target : Nat} {i : Input} {pay priorSize : Bool}
+    (ok : fused c pc bad tag n target pay priorSize = true) (reject : Region.reject c bad = true) :
     Path c i ⟨pc,[x],[]⟩ (fusedFee n pay)
       ⟨if (x = tag ∧ (n = 4 ∨ n ≤ i.data.length)) ∧ (pay = false ∨ i.value = 0)
        then target else bad,[],[]⟩ := by
@@ -103,7 +105,7 @@ theorem fusedPath {c : Bytes} {pc bad tag n target : Nat} {i : Input} {pay : Boo
       ↔ sig i = tag ∧ allowed n i := by
     constructor
     · rintro ⟨⟨hit,rfl | long⟩,v⟩
-      · simp only [fused,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at ok
+      · simp only [fused,Bool.false_eq_true,false_or,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at ok
         exact ⟨hit,v.elim free id,Region.Compact.fullSelector (i := i) (by rw [hit]; exact ok.2.1.1)⟩
       · exact ⟨hit,v.elim free id,long⟩
     · exact fun e => ⟨⟨e.1,.inr e.2.2⟩,.inr e.2.1⟩

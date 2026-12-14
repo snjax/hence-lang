@@ -111,9 +111,10 @@ def selected : KeyId → Method
   selectors := by intro k; cases k <;> decide +kernel
   checked := by decide +kernel
   bounded := by decide +kernel
-  reject := by decide +kernel
-  gates := by intro k; cases k <;> decide +kernel
-  valid := by decide +kernel
+  reject := by decide +kernel"""
+    if image.mode != "grouped":
+        yield "  gates := by intro k; cases k <;> decide +kernel"
+    yield f"""  valid := by decide +kernel
   methods := rfl
   names := by intro k; cases k <;> decide +kernel
 

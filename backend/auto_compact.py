@@ -15,7 +15,9 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     """
     n = len(tags)
     if (not 1 <= n <= 8 or len(arities) != n or len(set(tags)) != n
-            or any(type(t) is not int or not 0 < t < 2**32 or t % 256 == 0 for t in tags)):
+            or any(type(t) is not int or not 0 <= t < 2**32 for t in tags)):
+        raise ValueError("expected one to eight distinct selectors")
+    if not grouped and any(t % 256 == 0 for t in tags):
         raise ValueError("expected one to eight distinct selectors ending in a nonzero byte")
     if any(type(k) is not int or not 0 <= k <= 7 for k in arities):
         raise ValueError("compact arity must be between zero and seven")
@@ -29,8 +31,11 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
             raise ValueError("grouped dispatch requires the global check and a fused terminal")
         # All shorter arms have been ruled out at the next length test.
         # Preserve hotness order among methods requiring the same length.
-        order.sort(key=arities.__getitem__)
-        shared = len(set(arities)-{0})
+        # If the tag ends in 00, short calldata can match via zero padding.
+        # A zero-argument method with such a tag needs a four-byte gate.
+        thresholds = [4 + 32*a if a or t % 256 == 0 else 0 for a, t in zip(arities, tags)]
+        order.sort(key=thresholds.__getitem__)
+        shared = len(set(thresholds)-{0})
         if 26 + 22*n + 21*shared + 1 > 235:
             raise ValueError("grouped dispatch exceeds the certified entry gas bound")
     entries, starts = [0]*n, [0]*n
@@ -94,9 +99,9 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         head.extend(bytes.fromhex("5f3560e01c"))
     floor = 0
     for k in order:
-        if grouped and arities[k] > floor:
-            floor = arities[k]
-            head.extend((0x60, 4 + 32*floor, 0x36, 0x10, 0x60, reject, 0x57))
+        if grouped and thresholds[k] > floor:
+            floor = thresholds[k]
+            head.extend((0x60, floor, 0x36, 0x10, 0x60, reject, 0x57))
         if not (fused and k == last):
             head.append(0x80)
         head.append(0x63)
