@@ -79,6 +79,8 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     for i in range(arity):
         yield f"""  rcases args with _ | ⟨x{i},args⟩
   · simp at arity"""
+    # Reduce each frame before the next write reads it. A single rfl on
+    # Method.execute repeatedly unfolds the entire prefix of pending updates.
     yield f"""  have rest : args = [] := by simpa using arity
   subst args
   dsimp only
@@ -96,7 +98,8 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     ?_,rfl,?_,good.2⟩,good⟩
   · change ctor.execute {{args := {args}, sender := sender}} [] = some _
     simp only [Method.execute, accepts]
-    rfl
+    simp [ctor, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key, Expr.eval,
+      List.foldlM, bind, Option.bind, pure] <;> rfl
   · apply namedEquations
     · simp [layout, Update.target]
     · intros; rfl
