@@ -24,18 +24,62 @@ SHIFT = 25
 CAP = 161
 
 
-def dispatch():
+def dispatch(signatures=METHODS, shift=SHIFT):
     methods = {}
     table = ["reject"] * 32
-    for signature, selector in METHODS.items():
+    for signature, selector in signatures.items():
         name, args = signature[:-1].split("(")
         size = 4 + 32 * len(args.split(",")) if args else 4
-        slot = selector >> SHIFT & 31
+        slot = selector >> shift & 31
         if table[slot] != "reject" or not selector % 256:
             raise ValueError(f"selector precondition failed for {signature}")
         table[slot] = name
         methods[name] = dict(signature=signature, selector=selector, slot=slot, size=size)
     return methods, table
+
+
+def emit_method(emit, methods, name):
+    m = methods[name]
+    emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
+    # Every selector ends with a nonzero byte, ruling out calls shorter than four bytes.
+    if m["size"] > 4:
+        emit(f"{m['size']} SIZE LT OR")
+    emit(f"@reject JUMPI {name}.body:")
+
+
+def emit_call(emit, name, size, target):
+    # [28..32) contains the selector and [32..32+args) whole ABI words.
+    # Only the first word of the reply is required. Extra bytes are ignored.
+    emit(f"32 0 {size} 28 0 {target} GAS {name}.call: CALL")
+    emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
+
+
+def emit_trades(emit, call):
+    # Stack in comments is bottom to top. For swaps flag=0, for buys flag=1.
+    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {A} EQ @ordered JUMPI SWAP1")
+    emit("ordered: DEST DUP1 ISZERO CALLER ADDRESS EQ OR @reject JUMPI DUP4 @buy JUMPI")
+    # flag, inputAsset, y, x. For dx >= 2^161, exactIn = y-1 for positive y.
+    # Clamp only the quote. The token sees the full unmodified amount.
+    emit(f"36 LOAD ISZERO @reject JUMPI 4 LOAD DUP1 {CAP} SHR @clamp JUMPI")
+    emit("net: DEST 997 MUL DUP1 DUP3 1000 MUL ADD DUP4 DUP3 MUL DIV SWAP1 POP")
+    emit("36 LOAD DUP2 LT @reject JUMPI 4 LOAD @settle JUMP")
+    emit(f"clamp: DEST POP 1 {CAP} SHL @net JUMP")
+
+    emit("buy: DEST 4 LOAD DUP1 ISZERO DUP4 DUP3 LT ISZERO OR @reject JUMPI")
+    # flag, inputAsset, y, x, dy. V1 adds one even on exact division.
+    emit("DUP1 DUP4 SUB 997 MUL DUP2 DUP4 MUL 1000 MUL DIV 1 ADD 36 LOAD DUP2 GT @reject JUMPI")
+
+    # flag, inputAsset, y, x, dy, dx. Keep the lock through both external calls.
+    emit("settle: DEST 1 0 trade.lock: TSTORE")
+    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE DUP1 96 STORE")
+    call("collect", 100, "DUP10")
+    emit("0xa9059cbb 0 STORE DUP2 64 STORE")
+    call("send", 68, f"DUP10 {A ^ B} XOR")
+    emit(f"DUP1 32 STORE DUP5 CALLER {SWAP} 64 32 LOG3")
+    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {A} EQ @pack JUMPI SWAP1")
+    # flag, inputAsset, reserveA, reserveB. Both <= SUPPLY by the certified Token profile.
+    emit("pack: DEST 128 SHL OR 0 SSTORE POP 0 0 trade.release: TSTORE")
+    emit("32 SWAP1 5 SHL 64 SUB RETURN")
 
 
 def runtime():
@@ -44,18 +88,10 @@ def runtime():
     emit = code.emit
 
     def method(name):
-        m = methods[name]
-        emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
-        # Every selector ends with a nonzero byte, ruling out calls shorter than four bytes.
-        if m["size"] > 4:
-            emit(f"{m['size']} SIZE LT OR")
-        emit(f"@reject JUMPI {name}.body:")
+        emit_method(emit, methods, name)
 
     def call(name, size, target):
-        # [28..32) contains the selector and [32..32+args) whole ABI words.
-        # Only the first word of the reply is required. Extra bytes are ignored.
-        emit(f"32 0 {size} 28 0 {target} GAS {name}.call: CALL")
-        emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
+        emit_call(emit, name, size, target)
 
     if not (1000 * SUPPLY**2 < 997 * 2**CAP and 997 * 2**CAP * SUPPLY < 2**256
             and 1000 * SUPPLY + 997 * 2**CAP < 2**256 and 1000 * SUPPLY**2 < 2**256
@@ -93,32 +129,7 @@ def runtime():
     emit("DUP1 0 SSTORE 1 SSTORE CALLER 2 SSTORE")
     emit(f"CALLER {SEED} 64 0 LOG2 0 0 seed.release: TSTORE STOP")
 
-    # Stack in comments is bottom to top. For swaps flag=0, for buys flag=1.
-    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {A} EQ @ordered JUMPI SWAP1")
-    emit("ordered: DEST DUP1 ISZERO CALLER ADDRESS EQ OR @reject JUMPI DUP4 @buy JUMPI")
-    # flag, inputAsset, y, x. For dx >= 2^161, exactIn = y-1 for positive y.
-    # Clamp only the quote. The token sees the full unmodified amount.
-    emit(f"36 LOAD ISZERO @reject JUMPI 4 LOAD DUP1 {CAP} SHR @clamp JUMPI")
-    emit("net: DEST 997 MUL DUP1 DUP3 1000 MUL ADD DUP4 DUP3 MUL DIV SWAP1 POP")
-    emit("36 LOAD DUP2 LT @reject JUMPI 4 LOAD @settle JUMP")
-    emit(f"clamp: DEST POP 1 {CAP} SHL @net JUMP")
-
-    emit("buy: DEST 4 LOAD DUP1 ISZERO DUP4 DUP3 LT ISZERO OR @reject JUMPI")
-    # flag, inputAsset, y, x, dy. V1 adds one even on exact division.
-    emit("DUP1 DUP4 SUB 997 MUL DUP2 DUP4 MUL 1000 MUL DIV 1 ADD 36 LOAD DUP2 GT @reject JUMPI")
-
-    # flag, inputAsset, y, x, dy, dx. Keep the lock through both external calls.
-    emit("settle: DEST 1 0 trade.lock: TSTORE")
-    emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE DUP1 96 STORE")
-    call("collect", 100, "DUP10")
-    emit("0xa9059cbb 0 STORE DUP2 64 STORE")
-    call("send", 68, f"DUP10 {A ^ B} XOR")
-    emit(f"DUP1 32 STORE DUP5 CALLER {SWAP} 64 32 LOG3")
-    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {A} EQ @pack JUMPI SWAP1")
-    # flag, inputAsset, reserveA, reserveB. Both <= SUPPLY by the certified Token profile.
-    emit("pack: DEST 128 SHL OR 0 SSTORE POP 0 0 trade.release: TSTORE")
-    emit("32 SWAP1 5 SHL 64 SUB RETURN")
-
+    emit_trades(emit, call)
     raw = code.link(table)
     return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B],
                      supply=SUPPLY, quote_cap=2**CAP, shift=SHIFT)
