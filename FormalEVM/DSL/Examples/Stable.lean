@@ -16,7 +16,10 @@ contract Stable {
   const coinC = address(50)
   const scale = 10^12
 
-  entity Coin(owner: address) { reserve: Nat accrued: Nat }
+  entity Coin(owner: address) using TokenABI certified Token {
+    reserve: Nat
+    accrued: Nat
+  }
   state provider: address
   state shares: Nat
 
@@ -33,8 +36,7 @@ contract Stable {
   external view totalShares() = shares
 
   transition collect(asset: Coin, amount: Nat) {
-    let paid: Bool = call asset.transferFrom(msg.sender, pool, amount) using TokenABI certified Token
-    require paid
+    require call asset.transferFrom(msg.sender, pool, amount)
   }
 
   external seed(lots: Nat) {
@@ -81,8 +83,7 @@ contract Stable {
     let paid = (dy-fee) / unitOut
     require paid >= minimum
     collect(input, amount)
-    let sent: Bool = call output.transfer(msg.sender, paid) using TokenABI certified Token
-    require sent
+    require call output.transfer(msg.sender, paid)
     input.reserve += dx
     output.reserve -= (paid+admin)*unitOut
     output.accrued += admin

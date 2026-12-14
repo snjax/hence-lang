@@ -12,6 +12,7 @@ declare_syntax_cat fEventArg
 declare_syntax_cat fCall
 declare_syntax_cat fEvidence
 declare_syntax_cat fApi
+declare_syntax_cat fBinding
 
 scoped syntax "boundary" ident "<=" fExp "{" fExp "}" : fExp
 syntax ident : fExp
@@ -40,11 +41,13 @@ syntax ident "(" ident,* ")" (":" ident)? : fApi
 scoped syntax "interface" ident (&"extends" ident)? "{" fApi* "}" : command
 scoped syntax "assuming" ident : fEvidence
 scoped syntax "certified" ident : fEvidence
-scoped syntax "call" ident "(" fExp,* ")" "using" ident (fEvidence)?
+syntax "using" ident (fEvidence)? : fBinding
+scoped syntax "call" ident "(" fExp,* ")" (fBinding)?
   ("callback" "[" ident,* "]" "during" ident)? : fCall
 syntax "let " ident ":" ident " = " fCall : fRule
 syntax fCall : fRule
 syntax "let " ident " = " fExp : fRule
+scoped syntax "require" fCall ("else" ident "(" fExp,* ")")? : fRule
 scoped syntax "require" fExp ("else" ident "(" fExp,* ")")? : fRule
 scoped syntax "emit" ident "(" fExp,* ")" : fRule
 syntax fExp " = " fExp : fRule
@@ -55,10 +58,11 @@ syntax ident "(" fExp,* ")" : fRule
 syntax "if " fExp "{" fRule* "}" : fRule
 
 scoped syntax "guard" &"transient" : fItem
-scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" "{" fArg* "}" : fItem
+scoped syntax "endpoint" ident fBinding : fItem
+scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" (fBinding)? "{" fArg* "}" : fItem
 scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
 scoped syntax "state" ident ":" ident : fItem
-scoped syntax "const" ident "=" fExp : fItem
+scoped syntax "const" ident (":" ident)? "=" fExp : fItem
 scoped syntax "event" ident "(" fEventArg,* ")" : fItem
 scoped syntax "error" ident "(" ident,* ")" : fItem
 scoped syntax "invariant" &"sum" "(" ident ")" "=" fExp : fItem
@@ -71,6 +75,7 @@ scoped syntax "external" &"view" ident "(" fArg,* ")" "=" fExp : fItem
 scoped syntax "external" ident "(" fArg,* ")" "{" fRule* ("return" fExp)? "}" : fItem
 scoped syntax "contract" ident (&"implements" ident)? "{" fItem* "}" : command
 
+private abbrev Remote := TSyntax `fBinding
 private abbrev E := TSyntax `fExp
 private abbrev R := TSyntax `fRule
 private abbrev Arg := TSyntax `fArg
@@ -89,6 +94,9 @@ private structure Transition where
 
 private structure Env where
   transient : Bool := false
+  endpoints : List (Name × Remote) := []
+  receivers : List (Name × Remote) := []
+  fixed : List (Name × Remote) := []
   objectName : Option Name := none
   fields : Array Name := #[]
   scalars : Array Name := #[]
@@ -105,8 +113,21 @@ private def typ (s : Env) (x : Ident) : MacroM Ty := do
   if x.getId == `Nat || x.getId == `uint256 then return .uint
   if x.getId == `Bool || x.getId == `bool then return .bool
   if x.getId == `uint8 then return .uint8
-  if x.getId == `address || s.objectName == some x.getId then return .address
+  if x.getId == `address || s.objectName == some x.getId ||
+      (s.endpoints.lookup x.getId).isSome then return .address
   Macro.throwErrorAt x "expected Nat, uint8, Bool, address, a declared entity or endpoint"
+
+private def freshType (s : Env) (x : Ident) : MacroM Unit := do
+  if [`Nat,`uint256,`uint8,`bool,`Bool,`address,`string].contains x.getId ||
+      (s.endpoints.lookup x.getId).isSome || s.objectName == some x.getId then
+    Macro.throwErrorAt x "duplicate or reserved type"
+
+private def asRemote (s : Env) (id : Ident) (kind : Name) (fixed : Bool := false) : Env :=
+  match s.endpoints.lookup kind with
+  | none => s
+  | some binding =>
+    let receivers := (id.getId,binding) :: s.receivers
+    {s with receivers, fixed := if fixed then receivers else s.fixed}
 
 private def tyTerm : Ty → MacroM Term
   | .uint => `(Ty.uint)
@@ -299,17 +320,22 @@ private def arguments (s : Env) (args : Array Arg) (values : Option (Array Value
       | some vs => do pure (← checkTy arg vs[i]! ty)
       | none => `(Expr.arg $(number i))
     inputs := inputs.push (← tyTerm ty)
-    env ← bind env n ⟨ty, v⟩
+    env := asRemote (← bind env n ⟨ty, v⟩) n t.getId
   return (env,inputs)
 
 private def interaction (s : Env) (x : TSyntax `fCall) (ty : Ty) : MacroM Term := do
   if !s.guards.isEmpty then
     Macro.throwErrorAt x "conditional calls need their own external phase"
-  let `(fCall| call $path:ident($args,*) using $api:ident $[$evidence:fEvidence]?
+  let `(fCall| call $path:ident($args,*) $[$explicit:fBinding]?
     $[callback [$allowed,*] during $phase:ident]?) := x | Macro.throwUnsupported
   if path.getId.isAtomic then Macro.throwErrorAt path "use target.method(arguments)"
   let target := mkIdentFrom path path.getId.getPrefix
   let receiver ← checkTy target (← lookup s target) .address
+  let spec ← match s.receivers.lookup target.getId, explicit with
+    | some spec, none | none, some spec => pure spec
+    | none, none => Macro.throwErrorAt target "declare an endpoint or supply its ABI with using"
+    | some _, some spec => Macro.throwErrorAt spec "the endpoint already declares its interface and evidence"
+  let `(fBinding| using $api:ident $[$evidence:fEvidence]?) := spec | Macro.throwUnsupported
   let methodName := string (Name.mkSimple path.getId.getString!)
   let sig ← `(Interface.select $api $methodName $(← tyTerm ty) (by decide +kernel))
   let values ← args.getElems.mapM fun arg => do return (← expr s arg).code
@@ -352,10 +378,19 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
       lets := lets ++ bindings
       rules := rules ++ rs
       continue
+    if let `(fRule| require $op:fCall $[else $err:ident($args,*)]?) := x then
+      rules := rules.push (← interaction s op .bool)
+      let failure ← match err, args with
+        | some n,some values => `(some $(← notice s n values.getElems))
+        | _,_ => `(none)
+      let test ← `(Expr.response $(number s.calls))
+      rules := rules.push (← rule s (← `(Clause.require $test $failure)))
+      s := {s with calls := s.calls + 1}
+      continue
     if let `(fRule| let $id:ident : $t:ident = $op:fCall) := x then
       let ty ← typ s t
       rules := rules.push (← interaction s op ty)
-      s ← bind s id ⟨ty, ← `(Expr.response $(number s.calls))⟩
+      s := asRemote (← bind s id ⟨ty, ← `(Expr.response $(number s.calls))⟩) id t.getId
       s := {s with calls := s.calls + 1}
       continue
     if let `(fRule| $op:fCall) := x then
@@ -373,7 +408,7 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
         for v in args do
           rules := rules.push (← rule s (← `(Clause.check $(v.code))))
         let above := (s.transitions.dropWhile (·.name != tr.name)).drop 1
-        let locals := {s with bindings := s.constants, transitions := above}
+        let locals := {s with bindings := s.constants, receivers := s.fixed, transitions := above}
         let (inner,_) ← arguments locals tr.args (some args)
         let (rs,result,calls,bindings) ← block inner tr.rules tr.result
         lets := lets ++ bindings
@@ -394,11 +429,14 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
       lets := lets.push binding
       rules := rules.push (← rule s (← `(Clause.check $(value.code))))
       s ← bind s id value
+      if let `(fExp| $prior:ident) := v then
+        if let some remote := s.receivers.lookup prior.getId then
+          s := {s with receivers := (id.getId,remote) :: s.receivers}
       continue
     rules := rules.push (← rule s (← simple s x))
   return (rules, ← ret.mapM (expr s), s.calls, lets)
 
-private def endpoint (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
+private def expandMethod (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
     (body : Array R) (ret : Option E) : MacroM Term := do
   let (inner, inputs) ← arguments s args
   let (rules, result, _, lets) ← block inner body ret
@@ -410,11 +448,11 @@ private def endpoint (s : Env) (id : Ident) (args : Array Arg) (mode : Term)
 private def method (s : Env) (m : Item) : MacroM Term := do
   match m with
   | `(fItem| external pure $id:ident($args,*) = $e:fExp) =>
-    endpoint s id args.getElems (← `(Mutability.pure)) #[] (some e)
+    expandMethod s id args.getElems (← `(Mutability.pure)) #[] (some e)
   | `(fItem| external view $id:ident($args,*) = $e:fExp) =>
-    endpoint s id args.getElems (← `(Mutability.view)) #[] (some e)
+    expandMethod s id args.getElems (← `(Mutability.view)) #[] (some e)
   | `(fItem| external $id:ident($args,*) { $xs:fRule* $[return $v:fExp]? }) =>
-    endpoint s id args.getElems (← `(Mutability.nonpayable)) xs v
+    expandMethod s id args.getElems (← `(Mutability.nonpayable)) xs v
   | _ => Macro.throwErrorAt m "expected an external method"
 
 private def decls (id : Ident) (api : Option Ident) (items : Array Item) : MacroM Command := do
@@ -431,7 +469,13 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
   for item in items do
     match item with
     | `(fItem| guard transient) => pure ()
-    | `(fItem| entity $n:ident(owner: address) { $fields:fArg* }) =>
+    | `(fItem| endpoint $n:ident $spec:fBinding) =>
+      freshType s n
+      s := {s with endpoints := (n.getId,spec) :: s.endpoints}
+    | `(fItem| entity $n:ident(owner: address) $[$spec:fBinding]? { $fields:fArg* }) =>
+      freshType s n
+      if let some remote := spec then
+        s := {s with endpoints := (n.getId,remote) :: s.endpoints}
       if s.objectName.isSome then Macro.throwErrorAt n "only one entity type is supported"
       s := {s with objectName := some n.getId}
       for f in fields do
@@ -441,14 +485,18 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
     | `(fItem| state $n:ident : $t:ident) =>
       match ← typ s t with
       | .uint => s := {s with scalars := s.scalars.push n.getId}
-      | .address => s := {s with addresses := s.addresses.push n.getId}
+      | .address =>
+        s := asRemote {s with addresses := s.addresses.push n.getId} n t.getId true
       | _ => Macro.throwErrorAt t "state variables use Nat or address"
     | `(fItem| relation $n:ident ($a:ident, $b:ident) : Nat) =>
       if s.objectName != some a.getId || s.objectName != some b.getId then
         Macro.throwErrorAt n "relation keys must have the entity type"
       s := {s with relations := s.relations.push n.getId}
-    | `(fItem| const $n:ident = $v:fExp) =>
+    | `(fItem| const $n:ident $[: $kind:ident]? = $v:fExp) =>
       let value ← expr {bindings := s.constants} v
+      if let some t := kind then
+        let _ ← checkTy v value (← typ s t)
+        s := asRemote s n t.getId true
       let exprCode ← match value.ty with
         | .uint => `(Expr.lit (Expr.constant $(value.code) (by decide +kernel)))
         | .address =>
