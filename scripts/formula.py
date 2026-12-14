@@ -24,14 +24,21 @@ BYTES = """def bytes (bs : EVM.Bytes) : String :=
     String.ofList (Nat.toDigits 16 b.toNat))"""
 
 
-def producer(source):
+def producer(source, index=None):
+    model = binary_source.load(source)
+    if index is not None:
+        if type(index) is not int or index < 0:
+            raise ValueError("Expected a natural method index")
+        model += f"""
+  let some m := c.methods[{index}]? | throw (IO.userError "no such method")
+  let c := {{c with methods := [m]}}"""
     return f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
 open FormalEVM
 {BYTES}
 
 def main : IO Unit := do
-{binary_source.load(source)}
+{model}
   let some (m,p) := IR.Formula.propose c
     | throw (IO.userError "unsupported formula or an intermediate result needs a wider representation")
   let sig := EVM.methodID m.toSignature.canonical

@@ -99,6 +99,30 @@ def export_library(source, target, evidence):
             "fragments":{key:image(f"inline-{key}.hex") for key in methods}}
 
 
+def export_placement(source, target, evidence):
+    label = "Ratio"
+    methods = ("average", "difference", "total", "ratio")
+    modes = ("inline","static","library")
+    files = {"Certificate.lean", "abi.json", "meter.json", "library-meter.json",
+             *(kind+"-"+role+".hex" for kind in modes for role in ("creation","runtime")),
+             *("library-inline-"+name+".hex" for name in methods)}
+    data = export_checked(source, target, evidence, label, files)
+    prices = json.loads(data["meter.json"])
+    if prices["method"] != "ratio" or prices["target"] != "0x5fbdb2315678afecb367f032d93f642f64180aa3":
+        raise ValueError("Unexpected Ratio selection")
+
+    def image(path):
+        raw = bytes.fromhex(data[path].decode())
+        return {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
+
+    return {"source":"examples/libraries/PoolMath.fem", "abi":label + "/abi.json",
+            "proof":label + "/Certificate.lean", "meter":label + "/meter.json",
+            "dependency":prices["target"], "method":prices["method"],
+            "theorem":"FormalEVM.Certificates.PoolMathRemote.paired",
+            **{kind:{role:image(f"{kind}-{role}.hex") for role in ("creation","runtime")}
+               for kind in modes}}
+
+
 def export_upgrade(source, target, evidence):
     names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
     export_checked(source, target, evidence, "SumUpgrade", {name + ".lean" for name in names})
@@ -248,6 +272,8 @@ def export(source, target, revision, evidence, *, linked=False):
         additions["linked"] = export_linked(source, target, evidence)
     if "scripts/library.py" in (source / "scripts/check.py").read_text():
         images["PoolMath"] = export_library(source, target, evidence)
+    if "scripts/place.py" in (source / "scripts/check.py").read_text():
+        additions["placements"] = {"Ratio": export_placement(source, target, evidence)}
     if (source / "scripts/allowance.py").is_file():
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():
