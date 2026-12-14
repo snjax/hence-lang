@@ -88,7 +88,7 @@ theorem Checked.settlement (h : Checked encode d a j f mode) (actual : run j f =
     Settlement (Remote.program d a j f) o := by
   cases mode with
   | remote _ =>
-    have receipt := h f.gas
+    have receipt := FrameProof.Remote.PricedReceipt.receipt h f.gas
     simp only [actual] at receipt
     exact Settlement.remote receipt
   | sequence _ =>

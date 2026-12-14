@@ -22,7 +22,7 @@ def Mode.localWrite : Mode σ → Bool
 def Checked (encode : σ → List Nat) (d : Endpoint σ) (a : σ) (j : State) (f : World.Frame)
     (mode : Mode σ) : Prop :=
   match mode with
-  | .remote _ => Remote.Receipt j f (!d.header.view)
+  | .remote _ => Remote.PricedReceipt j f (!d.header.view)
       (Remote.Agrees encode d.header (project j f.owner)) (Remote.program d a j f)
   | .sequence _ => Remote.Sequence.Receipt j f
       (Remote.Sequence.Agrees encode d.header (project j f.owner)) (Remote.program d a j f)

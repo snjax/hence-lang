@@ -71,6 +71,68 @@ theorem acquire (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
   · rw [Gate.Acquire.static (p := p) lock (by simp [p,proc]) rw j]
     exact .exhausted
 
+/-- A mutable method called statically stops at the prefix or the lock.
+Otherwise the dispatch price composes with the first local region. -/
+structure PricedReceipt (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
+    (prog : DSL.Fixed.Flow (Result σ)) : Prop where
+  receipt : Receipt j f held Q prog
+  tariff : (held = true ∧ f.readOnly = true ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩) ∨
+    Schedule j f held Q [] prog (fun gas => run j {f with gas})
+
+instance : CoeFun (PricedReceipt j f held Q prog) (fun _ => Receipt j f held Q prog) :=
+  ⟨PricedReceipt.receipt⟩
+
+private theorem invoice (path : Prefix p h pc j f extra)
+    (native : Calls.precompile f.codeAt = false) :
+    (fun gas => run j {f with gas}) =
+      debit j [] (FixedEntry.fee p f h + extra) (FixedEntry.fee p f h + extra)
+        (payment j (proc f ⟨pc,[],[]⟩ j 0)) := by
+  funext gas
+  simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte,debit]
+  split
+  · exact (path gas).low (by assumption) _
+  · exact (path gas).paid (Nat.le_of_not_lt (by assumption)) _
+
+theorem pricedView (path : Prefix p h pc j f extra)
+    (native : Calls.precompile f.codeAt = false)
+    (tail : Priced j f false Q pc [] [] (project j f.owner) prog) :
+    PricedReceipt j f false Q prog := by
+  refine ⟨fromPrefix path native (withoutLock (forgetPrice tail)),.inr ?_⟩
+  rw [invoice path native]
+  exact (tail (proc f ⟨pc,[],[]⟩ j 0)
+    ⟨rfl,rfl,(congrArg (·.ledger) (patch_project j f.owner)).symm,rfl,rfl⟩
+    (fun _ => rfl)).2.prepend (Nat.le_refl _)
+
+theorem pricedAction (path : Prefix p h pc j f extra)
+    (native : Calls.precompile f.codeAt = false)
+    (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
+    (tail : f.readOnly = false → Priced j f true Q (pc+4) [] [] (project j f.owner) prog) :
+    PricedReceipt j f true Q prog := by
+  refine ⟨fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
+  let start := proc f ⟨pc,[],[]⟩ j
+  by_cases rw : f.readOnly = false
+  · right
+    have eq : payment j (start 0) = debit j [] 105 105 (payment j (Gate.acquire (start 0))) := by
+      funext gas
+      have hp := Gate.Acquire.path_rw (p:=start gas) lock (by simp [start,proc]) rw
+      simp only [debit]
+      split
+      · exact hp.low (by assumption) _
+      · exact hp.paid (Nat.le_of_not_lt (by assumption)) _
+    rw [invoice path native,eq]
+    have hp := tail rw (Gate.acquire (start 0))
+      ⟨rfl,rfl,(congrArg (·.ledger)
+        (patch_project (writeTransient j f.owner 0 1) f.owner)).symm,rfl,rfl⟩ (fun bad => by contradiction)
+    exact (hp.2.prepend (Nat.le_refl _)).prepend (Nat.le_refl _)
+  · have ro : f.readOnly = true := by simpa using rw
+    refine .inl ⟨rfl,ro,?_⟩
+    intro gas
+    rw [congrFun (invoice path native) gas,debit]
+    split
+    · rfl
+    · exact Gate.Acquire.static (p:=start (gas-(FixedEntry.fee p f h + extra))) lock
+        (by simp [start,proc]) ro j
+
 def check (c : EVM.Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
     (view : Bool) (tr : Trace) :=
   p.methods.any fun m =>
@@ -90,7 +152,7 @@ def Linked (c : EVM.Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     (Gate.locked j f.owner → run j f = some (Gate.refusal j f.gas)) ∧
     (¬Gate.locked j f.owner →
       if Region.allowed d.header.size (Pure.input f) then
-        Receipt j f (!d.header.view) (Agrees encode d.header (project j f.owner)) (program d a j f)
+        PricedReceipt j f (!d.header.view) (Agrees encode d.header (project j f.owner)) (program d a j f)
       else run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
@@ -111,13 +173,12 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
   next allow =>
     have route := dispatch ok img free member gate (hit.trans (sig.trans eq.symm)) allow
     have proof := model j f a _ rep
-    apply fromPrefix route native
     cases view : d.header.view <;> simp only [view,Bool.not_false,Bool.not_true,
       Bool.false_eq_true,↓reduceIte,Bool.and_eq_true] at valid proof ⊢
     · have lock := acquireOf valid.1
       rw [← img] at lock
-      exact acquire lock fun rw => Trace.sound img scan ⟨free,fun _ => rw,fun _ => gateAtOwner view⟩ valid.2 proof
-    · exact withoutLock (Trace.sound img scan ⟨free,by simp,by simp⟩ valid proof)
+      exact pricedAction route native lock fun rw => Trace.pricedSound img scan ⟨free,fun _ => rw,fun _ => gateAtOwner view⟩ valid.2 proof
+    · exact pricedView route native (Trace.pricedSound img scan ⟨free,by simp,by simp⟩ valid proof)
   next bad => exact ok.malformed img native free mem hit bad
 
 end FormalEVM.IR.Auto.FrameProof.Remote
