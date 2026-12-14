@@ -1,4 +1,4 @@
-import FormalEVM.Exchange.Service
+import FormalEVM.Exchange.Peer
 
 open FormalEVM EVM
 open FormalEVM.DSL.Service
@@ -23,6 +23,11 @@ open FormalEVM.Examples.ExchangeRouter (plan)
 #print axioms Exchange.Service.Full.enter
 #print axioms Exchange.Service.Full.receive
 #print axioms Exchange.Service.Full.invalid
+#print axioms IR.ServiceRoute.arguments
+#print axioms IR.ServiceRoute.agrees
+#print axioms IR.ServiceRoute.edge_iff
+#print axioms Exchange.Service.Full.peer
+#print axioms Exchange.Service.Full.native
 
 private def ensure (ok : Bool) (message : String) : IO Unit := do
   unless ok do throw (IO.userError message)
