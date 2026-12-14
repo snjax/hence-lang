@@ -98,7 +98,7 @@ def project(spec, invariants):
     for m in spec["methods"]:
         writes = set()
         for op, key, _ in rules(m["body"]):
-            if op != "require" and key is not None:
+            if op not in ("require", "emit") and key is not None:
                 writes.add(key)
                 (choices if op == "unknown" else fixed).add(key)
         if writes:
@@ -133,18 +133,23 @@ def project(spec, invariants):
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None):
+             failures=None, events=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
         raise ValueError("expected at most seven Nat arguments and an optional Nat return")
     checks, costs, writes = [], [], {}
-    reasons, edges = {}, []
+    reasons, edges, emissions = {}, [], []
     for op, name, x in rules(m["body"]):
         if op == "require":
-            if writes:
-                raise ValueError("put preconditions before writes")
+            if writes or emissions:
+                raise ValueError("put preconditions before writes and events")
             checks.append(x)
             reasons.setdefault(x, name)  # the first failure wins
+        elif op == "emit":
+            mask, tag = events[name.name]
+            if len(mask) != len(name.args) or sum(mask) > 3:
+                raise ValueError("invalid event fields")
+            emissions.append((mask, tag, name.args))
         elif op == "check":
             continue  # a discarded let still needs proof that it is total
         elif name in writes:
@@ -222,9 +227,13 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 if needed is None else needed)
     checks = list(dict.fromkeys(checks))
     answers = [] if m["output"] == "unit" else [expr(m["result"])]
-    outputs = answers + list(reversed(writes.values()))
+    # All expressions refer to the same entry state. Keep payload words,
+    # then indexed topics, in declaration order under the pending writes.
+    fields = [arg for mask, _, args in emissions for indexed in (False, True)
+              for flag, arg in zip(mask, args) if flag == indexed]
+    outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
-    if not any(reasons.values()):
+    if not emissions and not any(reasons.values()):
         planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads)
         if planned is not None:
             return planned
@@ -254,8 +263,18 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         compute(x)
     for name in writes:
         emit(slots[name], "SSTORE")
+    offset = 0
+    for mask, tag, _ in emissions:
+        words = len(mask) - sum(mask)
+        code.extend(b"\x59\x52" * words)
+        code.extend(b"\x7f" + tag.to_bytes(32, "big"))
+        emit(32 * words, offset)
+        code.append(0xa1 + sum(mask))
+        offset += 32 * words
     if m["output"] == "unit":
         emit("STOP")
+    elif emissions:
+        emit("MSIZE", "STORE", 32, offset, "RETURN")
     else:
         emit(0, "STORE", "MSIZE", 0, "RETURN")
     trunk = bytes(code)
@@ -303,6 +322,10 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
+    events = {e["name"]: (e["indexed"], tag) for e, tag in
+              zip(spec.get("events", []), data.get("eventTags", []), strict=True)}
+    if len({tag for _, tag in events.values()}) != len(events):
+        raise ValueError("expected distinct event signatures")
     if len(set(errors.values())) != len(errors):
         raise ValueError("expected distinct error selectors")
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
@@ -328,7 +351,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     heads = set()
     for m, needed in zip(spec["methods"], tests):
         if needed:
-            schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads)
+            schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events)
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
@@ -340,7 +363,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     def body(k, denied, reject):
         handlers[k].clear()
         return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
-                        failures=handlers[k])
+                        failures=handlers[k], events=events)
 
     if router in ("compact", "fused") or (router is None and len(tags) <= 3):
         try:

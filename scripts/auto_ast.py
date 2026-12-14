@@ -52,6 +52,8 @@ def rules(body):
         elif op == "require":
             why = None if d["reason"] is None else Notice.read(d["reason"])
             yield op, why, expr(d["condition"])
+        elif op == "emit":
+            yield op, Notice.read(d["event"]), None
         elif op == "check":
             yield op, None, expr(d["expression"])
         else:

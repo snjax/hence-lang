@@ -2,7 +2,7 @@
 from auto_bounds import Hints
 from auto_ast import formula, initial, rules
 from copy import deepcopy
-from auto_spec import quote, seq, model, error
+from auto_spec import quote, seq, model, error, event
 
 
 def header(raw, data, image):
@@ -20,7 +20,9 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
-    if d["errors"]:
+    if d["events"]:
+        yield "import FormalEVM.IR.Auto.Events"
+    elif d["errors"]:
         yield "import FormalEVM.IR.Auto.Payload"
     yield """import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Auto.Compact
@@ -178,6 +180,8 @@ def execution(j, m, image, proofs, contract):
         if op == "require":
             reasons.setdefault(x, reason)
     hints.errors = bool(contract["errors"])
+    decls = {d["name"]: d for d in contract["events"]}
+    hints.events = [decls[e.name] for op, e, _ in rules(m["body"]) if op == "emit"]
     yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", iter(reasons.values()))
 
 
@@ -199,6 +203,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 return
             if op in (0, 0x52, 0x55, 0x57):
                 raise ValueError("expected a terminating typed guard")
+        elif hints.events and (op == 0x59 or (op == 0x7f and code[pc+33:pc+35] == b"\x5f\x5f")):
+            yield from emit_logs(j, m, image, proofs, hints, facts, stack, st, path, static, pc)
+            return
         nxt, cost = pc+1, 3
         hyp = f"p{pc}"
         if 0x5f <= op <= 0x7f:
@@ -210,7 +217,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         elif 0x90 <= op <= 0x9f:
             depth = op - 0x8f
             stack[0], stack[depth] = stack[depth], stack[0]
-        elif op == 0x33 and failure is not None:
+        elif op == 0x33 and (failure is not None or hints.events):
             stack.insert(0, "e.caller")
             yield f"  have {hyp} := Auto.caller {path} (by rfl) (by simp)"
             cost = None
@@ -347,7 +354,47 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
 
-def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False):
+
+def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
+    """Reconstruct ABI order from the actual symbolic stack. Lean checks each
+    payload, signature, offset and topic group against the declared event."""
+    offset, entries, before_logs = 0, [], st
+    for k, decl in enumerate(hints.events):
+        mask = decl["indexed"]
+        words = len(mask) - sum(mask)
+        args = stack[:len(mask)]
+        del stack[:len(mask)]
+        if len(args) < len(mask):
+            raise ValueError("event stack underflow")
+        pools = iter(args[:words]), iter(args[words:])
+        item = "⟨" + event(decl) + ", " + seq(next(pools[i]) for i in mask) + "⟩"
+        yield (f"  have log{k} := Auto.record (pc := {pc}) (off := {offset}) {item} {seq(stack)} {path} "
+               f"(by change eventBlock code {pc} {offset} (eventTag {event(decl)}) "
+               f"{words} {sum(mask)} = true; decide +kernel) "
+               "(by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp [fields]) (by simp [fields])")
+        if not writable:
+            yield "  by_cases hs : e.static = true"
+            yield f"  · have failed := log{k}.1 hs"
+            yield from finish(j, m, image, proofs, facts, hints, "static", "s", None, "    ")
+            yield "  have writable : e.static = false := by simpa using hs"
+            writable = True
+        path = f"logged{k}"
+        yield f"  obtain ⟨_,{path}⟩ := log{k}.2 writable"
+        st = f"(logOne {st} e {item})"
+        entries.append(item)
+        pc += 36 + 2*words + ((32*words).bit_length()+7) // 8 + (offset.bit_length()+7) // 8
+        offset += 32*words
+    if m["output"] == "unit":
+        yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
+        value = "0"
+    else:
+        yield (f"  obtain ⟨_,paid⟩ := Auto.answerLogged (pc := {pc}) (off := {offset}) {path} "
+               "(by decide +kernel) (by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp)")
+        value = stack[0]
+    yield from finish(j, m, image, proofs, facts, hints, "write", st, value, "  ", entries=entries, before_logs=before_logs)
+
+
+def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False, *, entries=(), before_logs=None):
     error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
     if kind == "typed":
         why, words = value
@@ -356,21 +403,22 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     receipt = {"typed": "failed", "static": "⟨hs,rfl,failed⟩", "empty": "⟨rfl,_,failed⟩",
                "write": "⟨rfl,fun h => (hs h).elim,_,paid⟩",
                "view": "⟨rfl,fun _ => rfl,_,paid⟩"}[kind]
-    decls = " spec.errors" if hints.errors else ""
+    logs = " " + seq(entries) if entries else ""
+    decls = " spec.errors" + logs if hints.errors or entries else ""
     yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st}{decls} := {receipt}"
     lemma = f"obligation{j}_{len(proofs)}"
     args, actuals, formals = binders(lemma, m, proofs, facts)
     static = kind == "static"
-    if kind == "typed":
+    if kind == "typed" or hints.events:
         actuals.append("env.1")
         formals.append("(callerBound : e.caller < 2^160)")
     if static or kind == "write" or guarded:
         actuals.append("hs" if static else "writable")
         formals.append(f"(hs : e.static = {str(static).lower()})")
     proofs.append("    " + " ".join(formals) + " :")
-    proofs.append(f"    {st}.Valid ∧ Meets m{j}")
+    proofs.append(f"    {before_logs or st}.Valid ∧ Meets m{j}")
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
-    proofs.append(f"      spec (state layout s) (state layout {st}) ({result}) := by")
+    proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
     hypotheses(image, facts, proofs)
     pad = "  "
     if any(name is None for name, _ in facts):
@@ -381,11 +429,19 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
-    yield indent + "repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try decide +kernel"
+    for _ in entries:
+        yield indent + "apply Preserves.log"
+    if entries:
+        for _ in range(before_logs.count(".store ")):
+            yield indent + "apply Preserves.store"
+            yield indent + "· decide +kernel"
+        yield indent + "exact Preserves.refl"
+    else:
+        yield indent + "repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try decide +kernel"
 
 
 def discharge(j, kind, indent, hints, slots):
-    wire = "wireArgs, " if hints.errors else ""
+    wire = "wireArgs, logOne, " if hints.events else ("wireArgs, " if hints.errors else "")
     yield indent + f"""simp [-Nat.add_eq_zero_iff, {wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
@@ -393,7 +449,7 @@ def discharge(j, kind, indent, hints, slots):
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
-    if hints.errors:
+    if hints.errors or hints.events:
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
         yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("view", "write"):
