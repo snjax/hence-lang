@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Emit
+import FormalEVM.IR.Auto.Kernel
 namespace FormalEVM.IR.Auto.FrameProof
 open EVM World.Execution WP
 
@@ -14,6 +15,7 @@ inductive Flow where
   | clock (tail : Flow)
   /-- A single event-IR instruction that leaves memory empty, before a branch. -/
   | pre (op : EmitOp) (tail : Flow)
+  | invoke (kernel : Kernel) (ret : Nat) (tail : Flow)
   | emit (ops : Emit)
   | done | revert
   deriving Repr
@@ -27,6 +29,7 @@ def Flow.check (c : Bytes) (labels : List Nat) : Flow → Nat → Bool
   | .xor tail, pc => Region.sees c pc [.op 24] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
   | .pre op tail, pc => op.check c labels pc && tail.check c labels (op.after pc)
+  | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
   | .emit ops, pc => ops.check c labels pc
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -51,6 +54,8 @@ def Flow.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if xs.length < 1024 then tail.eval data i e time s Q (time::xs) t else False
   | .pre op tail, xs, t =>
     op.eval data i e time (fun ys u ws => ws = [] ∧ tail.eval data i e time s Q ys u) xs t []
+  | .invoke kernel ret tail, xs, t =>
+    kernel.eval ret xs (Q true s) (fun ys => tail.eval data i e time s Q ys t)
   | .emit ops, xs, t => ops.eval data i e time Q xs t
   | .done, xs, t => if xs.length ≤ 1022 then Q false t else False
   | .revert, xs, _ => if xs.length ≤ 1022 then Q true s else False
@@ -131,6 +136,14 @@ theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labe
     refine EmitOp.sound (op := op) (ws := []) (tail := rest) rw first proof ?_
     rintro ys u ws ⟨rfl,h⟩
     exact ih (ok := last) h
+  | invoke kernel ret tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    apply Kernel.resume (World.Pure.input f) [] first proof
+    · intro paid ys path deny lim bad
+      exact Suffix.pure (j := inside j f t) (f := f) (At.revert deny lim bad) path
+    · intro paid ys path model
+      exact Suffix.pure (j := inside j f t) (f := f) (ih (ok := last) model) path
   | emit ops => exact Emit.sound (ops := ops) free rw ok proof
   | done =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
