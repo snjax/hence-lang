@@ -163,10 +163,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
               for flag, arg in zip(mask, args) if flag == indexed]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
-    if not emissions and not any(reasons.values()):
-        planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads)
-        if planned is not None:
-            return planned
+    planned = None
+    if not any(reasons.values()):
+        planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject,
+                                  debit_heads, fields=fields)
 
     def leaves(x):
         if x[0] in ("scalar", "arg"):
@@ -185,14 +185,17 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 if uses[k] >= (2 if k[0] == "scalar" else 3) and k not in stack and len(stack) < 10:
                     compute(k)
 
-    for test in checks + implicit:
-        cache([test])
-        guard(test, test in implicit)
-    cache(outputs)
-    for x in outputs:
-        compute(x)
-    for name in writes:
-        emit(slots[name], "SSTORE")
+    if planned is not None:
+        code.extend(planned)
+    else:
+        for test in checks + implicit:
+            cache([test])
+            guard(test, test in implicit)
+        cache(outputs)
+        for x in outputs:
+            compute(x)
+        for name in writes:
+            emit(slots[name], "SSTORE")
     offset = 0
     for mask, tag, _ in emissions:
         words = len(mask) - sum(mask)
