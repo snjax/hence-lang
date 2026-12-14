@@ -25,3 +25,13 @@ text = true
 name = "CheckedSumProof"
 roots = ["FormalEVM.DSL.Examples.CheckedSum"]
 needs = ["checkedSumSource"]
+
+[[input_file]]
+name = "smootherSource"
+path = "examples/smoothing/Smoother.fem"
+text = true
+
+[[lean_lib]]
+name = "SmootherProof"
+roots = ["FormalEVM.DSL.Examples.Smoother"]
+needs = ["smootherSource"]

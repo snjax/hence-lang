@@ -54,14 +54,15 @@ def export(source, target, revision, evidence):
             raise ValueError(f"Incorrect {name} {label}")
         info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}/{label}.hex"}
     images[name] = info
-    for path in sorted([*(source / "examples").glob("*.fem"), *(source / "examples/cells").glob("*.fem")]):
+    for path in sorted(path for category in ("", "cells", "smoothing")
+                       for path in (source / "examples" / category).glob("*.fem")):
         folder = source / ".work" / path.stem
         dest = target / path.stem
         dest.mkdir()
         for filename in ("Certificate.lean", "creation.hex", "runtime.hex", "inline.hex", "abi.json", "meter.json"):
             shutil.copyfile(folder / filename, dest / filename)
         info = {"meter": f"{path.stem}/meter.json", "abi": f"{path.stem}/abi.json", "source": path.relative_to(source).as_posix()}
-        if path.parent.name == "cells":
+        if path.parent.name in ("cells", "smoothing"):
             proof = "Consequences.lean"
             shutil.copyfile(folder / proof, dest / proof)
             info["properties"] = f"{path.stem}/{proof}"

@@ -122,7 +122,7 @@ def cli(description, compile_source, *modules, standard=None, controls=None):
     WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
                     "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
-                    "FormalEVM.Proof.Relocate", *modules], check=True, cwd=ROOT)
+                    "FormalEVM.Proof.Relocate", "FormalEVM.Proof.Substitution", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
         source = args.source.read_text()
         package = compile_source(source, Path(tmp))

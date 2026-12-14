@@ -1,3 +1,6 @@
+import FormalEVM.Proof.Cell.Smoother
+import FormalEVM.Flash.GrantAddress
+import FormalEVM.Proof.Substitution
 import FormalEVM.Proof.Cell.Committed
 import FormalEVM.DSL.Examples.CheckedSumCommitted
 import FormalEVM.Flash.GrantDemo

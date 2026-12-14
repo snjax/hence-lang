@@ -16,6 +16,11 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Flash.Grant.launch", "Flash.Anvil.deployment", "Flash.Anvil.address",
+    "Proof.Cell.Package.funded", "Proof.Cell.Package.smooth", "Proof.Cell.Package.smoothExtremal",
+    "DSL.Examples.Smoother.history", "DSL.Examples.Smoother.sharpness", "DSL.Examples.Smoother.monotone",
+    "DSL.Examples.Smoother.between", "DSL.Examples.Smoother.stationary", "DSL.Examples.Smoother.precise",
+    "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",
     "Proof.Cell.Package.committed", "Proof.Cell.Refines.committed",
     "Proof.Cell.Package.installed", "Proof.Deployment.Price.created", "DSL.Cell.Committed.arguments",
     "DSL.Examples.CheckedSum.committed",

@@ -10,6 +10,7 @@ import test_cell
 import verify
 
 PROOFS = {"Sample": ["pinned", "strictExit", "lifetime", "spectrum"],
+          "Smoother": ["pinned", "strictExit", "lifetime", "extremal"],
           "CheckedSum": ["pinned", "strictExit", "lifetime"]}
 
 
@@ -56,7 +57,8 @@ def build(path):
 
 def suite():
     verify.WORK.mkdir(exist_ok=True)
-    examples = sorted((verify.ROOT / "examples/cells").glob("*.fem"))
+    examples = sorted(path for category in ("cells", "smoothing")
+                      for path in (verify.ROOT / "examples" / category).glob("*.fem"))
     if {path.stem for path in examples} != PROOFS.keys():
         raise SystemExit("Missing or unexpected stateful formula examples")
     with ThreadPoolExecutor(max_workers=2) as jobs:
