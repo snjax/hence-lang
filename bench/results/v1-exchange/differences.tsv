@@ -1,0 +1,17 @@
+phase	method	case	profile	result	static	logs	queries	gas
+fresh	getEthToTokenInputPrice	before-setup	exchange	revert	revert	0	1	23634
+fresh	getEthToTokenInputPrice	before-setup	v1	revert	revert	0	0	24315
+fresh	getEthToTokenOutputPrice	before-setup	exchange	revert	revert	0	1	23612
+fresh	getEthToTokenOutputPrice	before-setup	v1	revert	revert	0	0	24344
+fresh	getTokenToEthInputPrice	before-setup	exchange	revert	revert	0	1	23612
+fresh	getTokenToEthInputPrice	before-setup	v1	revert	revert	0	0	24373
+fresh	getTokenToEthOutputPrice	before-setup	exchange	revert	revert	0	1	23612
+fresh	getTokenToEthOutputPrice	before-setup	v1	revert	revert	0	0	24402
+mock	getEthToTokenInputPrice	31-bytes	exchange	revert	revert	0	1	26151
+mock	getEthToTokenInputPrice	31-bytes	v1	0	ok	0	1	28168
+mock	getEthToTokenOutputPrice	31-bytes	exchange	revert	revert	0	1	26129
+mock	getEthToTokenOutputPrice	31-bytes	v1	933726519345787	ok	0	1	28547
+mock	getTokenToEthInputPrice	31-bytes	exchange	revert	revert	0	1	26129
+mock	getTokenToEthInputPrice	31-bytes	v1	926410313353410	ok	0	1	28261
+mock	getTokenToEthOutputPrice	31-bytes	exchange	revert	revert	0	1	26129
+mock	getTokenToEthOutputPrice	31-bytes	v1	1	ok	0	1	28570
