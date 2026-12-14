@@ -258,8 +258,10 @@ def main():
                          help="require this profile. JSON deployment plans require bundle.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
-    prop.add_argument("--nondecreasing", required=True, metavar="EXPR",
-                      help="Nat expression over contract fields, e.g. 'x * y'")
+    orders = prop.add_mutually_exclusive_group(required=True)
+    for order in ("nondecreasing", "nonincreasing", "constant"):
+        orders.add_argument("--" + order, metavar="EXPR", dest=order,
+                            help="Nat expression over contract fields, e.g. 'x * y'")
     prop.add_argument("--out", type=Path, help="write the model proof on success")
     prop.add_argument("--package", type=Path, help="also lift the proof to this auto package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two auto packages")
@@ -277,9 +279,11 @@ def main():
             from auto_upgrade import upgrade
             return upgrade(args.earlier, args.first, args.later, args.second, args.out, trust=args.trust)
         if args.command == "prove":
-            from property_proof import prove
+            from property_proof import ORDERS, prove
+            order = next(k for k in ORDERS if getattr(args, k) is not None)
             try:
-                return prove(args.source.read_bytes(), args.nondecreasing.encode(), args.out, args.package, trust=args.trust)
+                return prove(args.source.read_bytes(), getattr(args, order).encode(), args.out, args.package,
+                             trust=args.trust, order=order)
             except SystemExit as exc:
                 if "omega could not prove" in str(exc):
                     parser.exit(1, "fem: search did not establish the property. No counterexample was verified.\n"

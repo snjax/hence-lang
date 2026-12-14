@@ -12,6 +12,18 @@ from verify_fixed import ROOT, run
 
 WORK = ROOT / ".work"
 
+ORDERS = {
+    "nondecreasing": "preserves or increases",
+    "nonincreasing": "preserves or decreases",
+    "constant": "preserves",
+}
+
+
+def direction(order):
+    if order not in ORDERS:
+        raise ValueError("unknown order for DSL observable")
+    return "." + order
+
 
 def parse(raw, query):
     if not 0 < len(raw) <= 16384 or not 0 < len(query) <= 4096:
@@ -53,7 +65,7 @@ def project(tree, quotients):
 
 
 def obligation(j, method, fields, tactics):
-    yield f"""theorem check{j} : Check spec measure m{j} := by
+    yield f"""theorem check{j} : Check spec measure m{j} ordering := by
   intro ctx b inv post"""
     # Split once per evaluated expression, short-circuiting inactive prefixes.
     # The DSL also allows partial expressions. Failure to produce 1 does not
@@ -161,7 +173,7 @@ def branch(j, method, fields, tactics, known, branches):
     if eqs:
         yield f"    simp [equation, Update.target, Equation.holds] at {eqs}"
     yield """    simp [spec,Contract.invariant,Invariant.holdsAt,Expr.eval,bind,Option.bind,pure] at inv post
-    simp [Ordered,measure,Expr.eval,bind,Option.bind,pure]"""
+    simp [Ordered,ordering,Order.holds,measure,Expr.eval,bind,Option.bind,pure]"""
     replacements = []
     for i, name in enumerate(fields):
         base, plus, minus = expressions[name]
@@ -178,14 +190,14 @@ def branch(j, method, fields, tactics, known, branches):
         atoms = {f"field{i}": f"ctx.read {key(name)}" for i, name in enumerate(fields)}
         for i in range(len(method["inputs"])):
             atoms[f"arg{i}"] = f"ctx.args[{i}]?.getD 0"
-        yield "    first | " + tactics.arithmetic + " |"
+        yield "    all_goals first | " + tactics.arithmetic + " |"
         for line in polynomial(quotients, atoms, ["inv"]):
             yield "      " + line
     else:
-        yield "    " + tactics.arithmetic
+        yield "    all_goals " + tactics.arithmetic
 
 
-def generate(raw, query, parsed, *, trust=None):
+def generate(raw, query, parsed, *, trust=None, order="nondecreasing"):
     tactics = Tactics(trust)
     if tactics.solver:
         yield "import FormalEVM.Automation.Solver"
@@ -201,15 +213,16 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 def source : List Nat := {seq(raw)}
 def query : List Nat := {seq(query)}
+def ordering : DSL.Property.Order := {direction(order)}
 def measure : Expr := {term(expr(parsed["measure"]))}"""
     yield from model(d, closed=tactics.closed)
     for j, m in enumerate(d["methods"]):
         yield from obligation(j, m, d["scalars"], tactics)
     cases = " | ".join("rfl" for _ in d["methods"])
-    yield f"""theorem certified : Claim source query := by
-  have total : ∀ s, Ordered measure s s := by
+    yield f"""theorem certified : Claim source query ordering := by
+  have total : ∀ s, Ordered measure s s ordering := by
     intro s
-    simp [Ordered,measure,Expr.eval,bind,Option.bind,pure]
+    simp [Ordered,ordering,Order.holds,measure,Expr.eval,bind,Option.bind,pure]
   refine ⟨⟨spec,[]⟩,measure,parsed,by {tactics.closed},total,sound total ?_⟩
   intro m hm
   simp [spec] at hm
@@ -219,14 +232,14 @@ def measure : Expr := {term(expr(parsed["measure"]))}"""
     yield "end FormalEVM.ModelCertificate"
 
 
-def certify(raw, query, abi, proof, package=None, *, trust=None):
+def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecreasing"):
     scopes = ["ModelCertificate"]
     if Tactics(trust).solver:
         run(ROOT, "build", "FormalEVM.Automation.Solver")
     # Submit the requested formula independently of AST recovery and proof search.
     if package is None:
         imports = "import FormalEVM.DSL.Property"
-        statement = f"DSL.Property.Claim raw {list(query)}"
+        statement = f"DSL.Property.Claim raw {list(query)} {direction(order)}"
         witness = "ModelCertificate.certified"
     else:
         import verify_auto
@@ -234,11 +247,11 @@ def certify(raw, query, abi, proof, package=None, *, trust=None):
         init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, verify_auto.parse(raw), trust)
         run(ROOT, "build", "FormalEVM.IR.Auto.Property")
         imports = "import FormalEVM.IR.Auto.Property"
-        statement = f"""DSL.Property.Claim raw {list(query)} ∧
+        statement = f"""DSL.Property.Claim raw {list(query)} {direction(order)} ∧
   ∃ d l xs e, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)} ∧
     (DSL.Property.parse raw {list(query)}).toOption = some e ∧
     ∀ s t, IR.Auto.Good d l s → IR.Auto.Runs {list(runtime)} l s t →
-      IR.Auto.Good d l t ∧ DSL.Property.Ordered e (IR.Auto.state l s) (IR.Auto.state l t)"""
+      IR.Auto.Good d l t ∧ DSL.Property.Ordered e (IR.Auto.state l s) (IR.Auto.state l t) {direction(order)}"""
         witness = """by
   have parsed : (DSL.Property.parse raw ModelCertificate.query).toOption =
       some ModelCertificate.measure := by decide +kernel
@@ -273,14 +286,14 @@ end FormalEVM.Request
                                 Path(tmp), expected, binding, trust, scopes)
 
 
-def prove(raw, query, out=None, package=None, *, trust=None):
+def prove(raw, query, out=None, package=None, *, trust=None, order="nondecreasing"):
     auto_trust.check_output(out, trust)
     parsed = parse(raw, query)
-    proof = "\n".join(generate(raw, query, parsed, trust=trust)) + "\n"
-    report = certify(raw, query, parsed["abi"], proof, package, trust=trust)
+    proof = "\n".join(generate(raw, query, parsed, trust=trust, order=order)) + "\n"
+    report = certify(raw, query, parsed["abi"], proof, package, trust=trust, order=order)
     auto_trust.publish(out, proof, report)
     if package is not None:
         print(f"Proved for every finite run of the verified code in {package}")
     d = parsed["ast"]["contract"]
-    print(f"Proved  {d['name']} preserves or increases {query.decode()} "
+    print(f"Proved  {d['name']} {ORDERS[order]} {query.decode()} "
           f"on every admitted transition, including reverts. Methods checked: {len(d['methods'])}.")

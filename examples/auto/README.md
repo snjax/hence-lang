@@ -82,13 +82,14 @@ python3 bench/auto_arguments.py .work/Authority
 
 ```sh
 python3 scripts/fem.py prove examples/auto/Allocation.fem --nondecreasing fees
-python3 scripts/fem.py prove examples/auto/formulas/Seats.fem --nondecreasing 'total()'
+python3 scripts/fem.py prove examples/auto/formulas/Seats.fem --constant 'total()'
+python3 scripts/fem.py prove examples/auto/Claim.fem --nonincreasing reserve
 python3 scripts/fem.py prove examples/auto/Product.fem --nondecreasing 'x * y'
 python3 scripts/fem.py prove examples/auto/Allocation.fem --nondecreasing fees --package .work/AllocationTest
 python3 scripts/test_property.py --linked
 ```
 
-[Claim](../../FormalEVM/DSL/Property.lean) утверждает, что функция состояния всюду определена и её значение на выходе каждого допустимого перехода не меньше входного. В частности, это верно вдоль любой конечной истории. Сравниваются два состояния одной истории. Сравнение результатов разных пользователей в двух разных историях потребовало бы другого свойства. При ошибке поиска доказательства свойство остаётся открытым.
+[Claim](../../FormalEVM/DSL/Property.lean) утверждает, что функция состояния всюду определена и на каждом допустимом переходе удовлетворяет выбранному сравнению. Для `--nondecreasing` значение не убывает, для `--nonincreasing` не возрастает, а для `--constant` сохраняется. Это верно вдоль любой конечной истории. Выбранное сравнение входит в проверяемое утверждение. Проверяющий отклонит подмену даже при неизменной формуле. Сравниваются два состояния одной истории. Сравнение результатов разных пользователей в двух разных историях потребовало бы другого свойства. При ошибке поиска доказательства свойство остаётся открытым.
 
 Сначала рассматриваются все методы и все переходы, разрешённые инвариантами. Эта проверка сама по себе не устанавливает существование реализации. Отдельно `--package` проверяет initcode и runtime профиля `auto`, связывает их с тем же текстом контракта и применяет [Verified.histories](../../FormalEVM/IR/Auto/Property.lean). Из любого корректно представленного состояния допускаются произвольные входы, вызывающие адреса в допустимом диапазоне, запас газа и смена транзакций с сохранением наблюдаемого состояния. Неизменность при откате учитывается и для ошибочных запросов.
 

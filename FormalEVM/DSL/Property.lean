@@ -10,22 +10,37 @@ def parse (raw query : List Nat) : Except String Expr := do
     | throw "unexpected trailing input"
   v.nat
 
-def Ordered (measure : Expr) (a b : State) : Prop :=
-  ∃ x y, measure.eval {read := a} = some x ∧ measure.eval {read := b} = some y ∧ x ≤ y
+/-- The requested order is part of the statement, independently of the proof
+generator. Reversal works for unbounded Nat observables without subtraction. -/
+inductive Order where
+  | nondecreasing
+  | nonincreasing
+  | constant
 
-def Monotone (d : Contract) (measure : Expr) : Prop :=
-  ∀ name c replies out b, d.admits name c replies out b → Ordered measure c.read b
+def Order.holds : Order → Nat → Nat → Prop
+  | .nondecreasing, x, y => x ≤ y
+  | .nonincreasing, x, y => y ≤ x
+  | .constant, x, y => x = y
 
-def Claim (raw query : List Nat) : Prop :=
+variable {ord : Order}
+
+def Ordered (measure : Expr) (a b : State) (order : Order := .nondecreasing) : Prop :=
+  ∃ x y, measure.eval {read := a} = some x ∧ measure.eval {read := b} = some y ∧ order.holds x y
+
+def Monotone (d : Contract) (measure : Expr) (order : Order := .nondecreasing) : Prop :=
+  ∀ name c replies out b, d.admits name c replies out b → Ordered measure c.read b order
+
+def Claim (raw query : List Nat) (order : Order := .nondecreasing) : Prop :=
   ∃ p e, Source.Translation raw p ∧ (parse raw query).toOption = some e ∧
-    (∀ s, Ordered e s s) ∧ Monotone p.contract e
+    (∀ s, Ordered e s s order) ∧ Monotone p.contract e order
 
-theorem Ordered.trans {e : Expr} {a b c : State} (x : Ordered e a b) (y : Ordered e b c) :
-    Ordered e a c := by
+theorem Ordered.trans {e : Expr} {a b c : State} (x : Ordered e a b ord) (y : Ordered e b c ord) :
+    Ordered e a c ord := by
   obtain ⟨i,j,hi,hj,h⟩ := x
   obtain ⟨k,l,hk,hl,q⟩ := y
   obtain rfl := Option.some.inj (hj.symm.trans hk)
-  exact ⟨i,l,hi,hl,Nat.le_trans h q⟩
+  refine ⟨i,l,hi,hl,?_⟩
+  cases ord <;> simp only [Order.holds] at * <;> omega
 
 /-- Arbitrary finite histories, including nested or unsuccessful calls if the
 model admits them. No concrete ABI encoding or EVM semantics is involved. -/
@@ -34,10 +49,10 @@ inductive History (d : Contract) (s : State) : State → Prop where
   | next {name ctx replies outcome t} : History d s ctx.read →
       d.admits name ctx replies outcome t → History d s t
 
-theorem Claim.histories {raw query : List Nat} (proof : Claim raw query)
+theorem Claim.histories {raw query : List Nat} (proof : Claim raw query ord)
     {p : Source.Program} (source : Source.Translation raw p)
     {e : Expr} (queryOk : (parse raw query).toOption = some e)
-    {a b : State} (h : History p.contract a b) : Ordered e a b := by
+    {a b : State} (h : History p.contract a b) : Ordered e a b ord := by
   obtain ⟨q,f,hq,hf,total,steps⟩ := proof
   obtain rfl := source.unique hq
   obtain rfl := Option.some.inj (queryOk.symm.trans hf)
@@ -253,10 +268,10 @@ theorem unknown : ∀ u, Change.update c k .unknown = some u → u = .unknown k 
 
 end Projects
 
-def Check (d : Contract) (e : Expr) (m : Method) : Prop :=
+def Check (d : Contract) (e : Expr) (m : Method) (order : Order := .nondecreasing) : Prop :=
   ∀ (ctx : Context) (b : State), d.invariant ctx.read → d.invariant b →
     ∃ us, Writes ctx m.body us ∧
-      (Conditions ctx m.body → Equations us ctx.read b → Ordered e ctx.read b)
+      (Conditions ctx m.body → Equations us ctx.read b → Ordered e ctx.read b order)
 
 private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
     (run : m.execute c rs = some p) (ok : p.result = .success n)
@@ -278,8 +293,8 @@ private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
       simpa [Frame.close] using h _ _ rfl hx live
     · contradiction
 
-theorem sound (same : ∀ s, Ordered e s s)
-    (methods : ∀ m ∈ d.methods, Check d e m) : Monotone d e := by
+theorem sound (same : ∀ s, Ordered e s s ord)
+    (methods : ∀ m ∈ d.methods, Check d e m ord) : Monotone d e ord := by
   intro name ctx replies out b admitted
   obtain ⟨_,_,inv,admitted⟩ := admitted
   cases hm : d.method name with

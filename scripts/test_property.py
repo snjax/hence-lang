@@ -16,7 +16,39 @@ def rejected(action, expected):
     raise AssertionError("unexpected certificate")
 
 
-def main(linked):
+def directions(tmp, linked):
+    raw = (ROOT / "examples/auto/Claim.fem").read_bytes()
+    query = b"reserve"
+    package = None
+    if linked:
+        import auto
+        package = auto.build(ROOT / "examples/auto/Claim.fem", tmp / "claim")
+    output = tmp / "reserve.lean"
+    prove(raw, query, output, package, order="nonincreasing")
+    abi = parse(raw, query)["abi"]
+    rejected(lambda: certify(raw, query, abi, output.read_text(), order="constant"), "type mismatch")
+    rejected(lambda: prove(raw, query), "omega could not prove")
+    total = (ROOT / "examples/auto/formulas/Seats.fem").read_bytes()
+    # Establish conservation independently of the redundant invariant.
+    total = total.replace(b"invariant total() == capacity", b"")
+    assert b"invariant" not in total
+    prove(total, b"total()", order="constant")
+    bad = total.replace(b"taken += n", b"taken += 1")
+    assert bad != total
+    rejected(lambda: prove(bad, b"total()", order="constant"), "omega could not prove")
+    # A requirement in an inactive branch may not justify a later write.
+    conditional = b"""contract Max {
+  state peak: Nat
+  external record(n: Nat, checkIt: bool) {
+    if checkIt == true { require peak <= n }
+    peak = n
+  }
+}"""
+    rejected(lambda: prove(conditional, b"peak"), "omega could not prove")
+    print("Rejected the wrong direction, a broken transfer and a skipped precondition")
+
+
+def main(linked, only_orders=False):
     product = (ROOT / "examples/auto/Product.fem").read_bytes()
     # The product bound must not be assumed when proving that it cannot drop.
     raw = product.replace(b"invariant 5000000000000 <= x * y", b"")
@@ -25,6 +57,9 @@ def main(linked):
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp)
+        directions(path, linked)
+        if only_orders:
+            return
         package = None
         if linked:
             import auto
@@ -60,4 +95,6 @@ def main(linked):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="also compile and prove bytecode histories")
-    main(parser.parse_args().linked)
+    parser.add_argument("--only-orders", action="store_true")
+    args = parser.parse_args()
+    main(args.linked, args.only_orders)

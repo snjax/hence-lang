@@ -36,9 +36,9 @@ inductive Runs (code : Bytes) (l : Layout) (start : Storage.State) : Storage.Sta
 /-- Transfer a separately verified model property to a literal code image.
 Nothing in the proof of the property depends on layout, opcodes or gas. -/
 theorem Verified.histories {xs init} (v : Verified raw d l xs init c)
-    (claim : Claim raw query) (parsed : (parse raw query).toOption = some measure)
+    {ord : DSL.Property.Order} (claim : Claim raw query ord) (parsed : (parse raw query).toOption = some measure)
     (valid : Good d l s) (calls : Runs c l s t) :
-    Good d l t ∧ Ordered measure (state l s) (state l t) := by
+    Good d l t ∧ Ordered measure (state l s) (state l t) ord := by
   obtain ⟨p,f,source,obs,total,mono⟩ := claim
   obtain rfl := v.source.unique source
   obtain rfl := Option.some.inj (parsed.symm.trans obs)
