@@ -4,9 +4,21 @@ from auto_ast import Split, formula, initial, paths, preconditions, rules
 import auto_parameter
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
+from auto_trust import POLICIES
 
 
-def header(raw, data, image):
+class Tactics:
+    """Choose proof tactics at each obligation, independently of source text."""
+    def __init__(self, trust):
+        if trust is not None and trust not in POLICIES:
+            raise ValueError("unknown verifier trust policy")
+        self.closed = "decide +kernel" if trust is None else "native_decide"
+        self.solver = {"z3": "fem_z3", "cvc5": "fem_cvc5"}.get(trust)
+        # Keep existing linear arithmetic and reserve SMT for residual goals.
+        self.arithmetic = f"(first | omega | {self.solver})" if self.solver else "omega"
+
+
+def header(raw, data, image, closed):
     d = data["ast"]["contract"]
     ms = d["methods"]
     def decode(t):
@@ -47,7 +59,7 @@ set_option linter.unusedVariables false"""
     yield f"def source : List Nat := {seq(raw)}"
     yield f"def code : Bytes := {seq(image.runtime)}"
     yield f"def layout : Layout := {layout}"
-    yield from model(d, data.get("constructor"))
+    yield from model(d, data.get("constructor"), closed=closed)
     ids = range(len(ms))
     rows = seq(f".k{j}" for j in ids)
     keys = " | ".join(f"k{j}" for j in ids)
@@ -93,12 +105,12 @@ def selected : KeyId → Method
   same := by intro k; rfl"""
             else:
                 yield f"""  order := {seq(f'.k{j}' for j in order)}
-  same := by intro k; cases k <;> decide +kernel"""
+  same := by intro k; cases k <;> {closed}"""
         yield f"""  rows := rows
   entry := entry
   method := selected
   fail := {image.reject}
-  header := by decide +kernel"""
+  header := by {closed}"""
     else:
         yield f"""def dispatch : Auto.Indexed KeyId spec code where
   rows := rows
@@ -107,18 +119,18 @@ def selected : KeyId → Method
   mode := {mode}
   fail := {image.reject}
   fixed := rfl"""
-    yield f"""  unique := uniqueTags entry rows (by intro k; cases k <;> decide +kernel)
-  selectors := by intro k; cases k <;> decide +kernel
-  checked := by decide +kernel
-  bounded := by decide +kernel
-  reject := by decide +kernel"""
+    yield f"""  unique := uniqueTags entry rows (by intro k; cases k <;> {closed})
+  selectors := by intro k; cases k <;> {closed}
+  checked := by {closed}
+  bounded := by {closed}
+  reject := by {closed}"""
     if image.mode != "grouped":
-        yield "  gates := by intro k; cases k <;> decide +kernel"
-    yield f"""  valid := by decide +kernel
+        yield f"  gates := by intro k; cases k <;> {closed}"
+    yield f"""  valid := by {closed}
   methods := rfl
-  names := by intro k; cases k <;> decide +kernel
+  names := by intro k; cases k <;> {closed}
 
-theorem jump : {image.reject} ∈ jumpdests code := by decide +kernel"""
+theorem jump : {image.reject} ∈ jumpdests code := by {closed}"""
 
 
 def argument(n):
@@ -231,7 +243,8 @@ def guard_cases(guards, slots):
     return cases[::-1]
 
 
-def execution(j, m, image, proofs, contract, error_tags):
+def execution(j, m, image, proofs, contract, error_tags, tactics):
+    closed = tactics.closed
     facts = []
     pc = image.starts[j]
     stack = []
@@ -248,9 +261,9 @@ def execution(j, m, image, proofs, contract, error_tags):
     intro i
     change m{j}.toSignature.accepts {inputs} = true ↔ _
     simp [m{j}, Signature.accepts, List.zip, Ty.fits, Fits, uintArg, -Nat.reducePow]
-  code := by decide +kernel
+  code := by {closed}
   exit := dispatch.reject
-  budget := by decide +kernel
+  budget := by {closed}
 """
     yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc} := by
   intro i e s env good accepted start
@@ -271,18 +284,23 @@ def execution(j, m, image, proofs, contract, error_tags):
         yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
     tree = paths(m, lambda leaf: leaf)
 
+    def scoped(leaf):
+        hints = Hints(contract, leaf, image.slots, argument)
+        hints.tactics = tactics
+        return hints
+
     def segment(node, facts, pc, stack, st, path):
         if isinstance(node, Split):
             # Hints from a require in one arm are unavailable before its test.
             base = dict(m, body=[])
-            hints = Hints(contract, base, image.slots, argument)
+            hints = scoped(base)
             hints.events = []
             def descend(taken, *args):
                 return segment(node.on if taken else node.off, *args)
             yield from walk(j, base, image, proofs, hints, facts, pc, stack, st, path,
                             split=descend)
             return
-        hints = Hints(contract, node, image.slots, argument)
+        hints = scoped(node)
         guards = preconditions(list(rules(node["body"])))
         reasons = (r for _, r in guards.values() if r is not None)
         hints.errors = bool(contract["errors"])
@@ -319,6 +337,7 @@ def starts_pair(code, pc):
 def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *,
          failure=None, via=None, pending=None, split=None):
     """Replay one forward segment. Only a taken guard enters a payload block."""
+    closed = hints.tactics.closed
     math, static, joined = None, False, None
     code = image.runtime
     while True:
@@ -334,8 +353,8 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 decl = error(failure.name, failure.inputs)
                 yield (f"  have failed := Auto.typed (m := m{j}) (errors := spec.errors) {decl} "
                        f"{seq(stack[:n])} {seq(stack[n:])} {path} "
-                       "(by simp only [List.length_cons, List.length_nil]; decide +kernel) "
-                       "(by decide +kernel) rfl (by simp)")
+                       f"(by simp only [List.length_cons, List.length_nil]; {closed}) "
+                       f"(by {closed}) rfl (by simp)")
                 yield from finish(j, m, image, proofs, facts, hints, "typed", "s", (failure, stack[:n]), "  ")
                 return
             if op in (0, 0x52, 0x55, 0x57):
@@ -403,8 +422,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                         if math is not None:
                             math.facts.append((None, hint))
                 if op != 4 and pending is None:
-                    proof = ("subWord (by omega) (by omega)" if op == 3 else
-                             "Nat.mod_eq_of_lt (by omega)")
+                    bound = hints.tactics.arithmetic
+                    proof = (f"subWord (by {bound}) (by {bound})" if op == 3 else
+                             f"Nat.mod_eq_of_lt (by {bound})")
                     if math is None:
                         math = Arithmetic(j, pc, m, image, facts)
                         if via is not None:
@@ -441,7 +461,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 yield "  have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
                 yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "  ")
                 return
-            destination = "jump" if dest == str(image.reject) else "(by decide +kernel)"
+            destination = "jump" if dest == str(image.reject) else f"(by {closed})"
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
             facts.append((f"g{pc}", condition + " ≠ 0"))
@@ -494,12 +514,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 yield from finish(j, m, image, proofs, facts, hints, "static", "s", None, "      ")
                 yield "    have writable : e.static = false := by simpa using hs"
                 if legacy:
-                    yield """    have d3 := d2.store (by rfl) writable (by simp)
-    have failed := d3.abort (by decide +kernel) (by simp) (Nat.le_refl _)"""
+                    yield f"""    have d3 := d2.store (by rfl) writable (by simp)
+    have failed := d3.abort (by {closed}) (by simp) (Nat.le_refl _)"""
                 elif log:
-                    yield "    have failed := logFailure d2 (by rfl) writable (by decide +kernel) (by simp)"
+                    yield f"    have failed := logFailure d2 (by rfl) writable (by {closed}) (by simp)"
                 else:
-                    yield "    have failed := warmFailure d2 (by rfl) writable rfl (by rfl) (by decide +kernel) (by simp)"
+                    yield f"    have failed := warmFailure d2 (by rfl) writable rfl (by rfl) (by {closed}) (by simp)"
             if why is None:
                 yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "    ", dest != str(image.reject))
             facts[-1] = (f"g{pc}", condition + " = 0")
@@ -511,7 +531,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             return
         elif op == 0x52:
             rule = "answerSized" if code[pc+1:pc+2] == b"\x59" else "answer"
-            yield f"  have paid := {rule} {previous} (by decide +kernel) (by simp)"
+            yield f"  have paid := {rule} {previous} (by {closed}) (by simp)"
             yield from finish(j, m, image, proofs, facts, hints, "write" if static else "view", st, stack[1], "  ")
             return
         else:
@@ -519,7 +539,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         if 0x63 <= op <= 0x7f:
             raw = f"(read {op-0x5f} (code.drop {pc+1}))"
             yield f"  have {hyp} := tick {path} 3 {nxt} {seq([raw]+stack[1:])} (by rfl) (by simp)"
-            yield f"  rw [show {raw} = {stack[0]} by decide +kernel] at {hyp}"
+            yield f"  rw [show {raw} = {stack[0]} by {closed}] at {hyp}"
         elif cost:
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
@@ -543,6 +563,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
 def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
     """Reconstruct ABI order from the actual symbolic stack. Lean checks each
     payload, signature, offset and topic group against the declared event."""
+    closed = hints.tactics.closed
     offset, entries, before_logs = 0, [], st
     for k, decl in enumerate(hints.events):
         mask = decl["indexed"]
@@ -555,7 +576,7 @@ def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
         item = "⟨" + event(decl) + ", " + seq(next(pools[i]) for i in mask) + "⟩"
         yield (f"  have log{k} := Auto.record (pc := {pc}) (off := {offset}) {item} {seq(stack)} {path} "
                f"(by change eventBlock code {pc} {offset} (eventTag {event(decl)}) "
-               f"{words} {sum(mask)} = true; decide +kernel) "
+               f"{words} {sum(mask)} = true; {closed}) "
                "(by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp [fields]) (by simp [fields])")
         if not writable:
             yield "  by_cases hs : e.static = true"
@@ -574,12 +595,13 @@ def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
         value = "0"
     else:
         yield (f"  obtain ⟨_,paid⟩ := Auto.answerLogged (pc := {pc}) (off := {offset}) {path} "
-               "(by decide +kernel) (by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp)")
+               f"(by {closed}) (by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp)")
         value = stack[0]
     yield from finish(j, m, image, proofs, facts, hints, "write", st, value, "  ", entries=entries, before_logs=before_logs)
 
 
 def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False, *, entries=(), before_logs=None):
+    closed = hints.tactics.closed
     error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
     if kind == "typed":
         why, words = value
@@ -613,7 +635,11 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
         pad = "    "
     proofs.append(pad + "constructor")
-    proofs.append(pad + "· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ | refine touchValid ?_ | omega | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega)")
+    store = ("· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ "
+             "| refine touchValid ?_ | omega | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega)")
+    if hints.tactics.solver:
+        store += f" | {hints.tactics.solver}"
+    proofs.append(pad + store)
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
@@ -626,10 +652,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
             for _ in range(tail.count(".touch ")):
                 yield indent + "apply Preserves.touch"
             yield indent + "apply Preserves.store"
-            yield indent + "· decide +kernel"
+            yield indent + f"· {closed}"
         yield indent + "exact Preserves.refl"
     else:
-        yield indent + "repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try decide +kernel"
+        yield indent + f"repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.store <;> try {closed}"
 
 
 def discharge(j, kind, indent, hints, slots):
@@ -663,16 +689,24 @@ def discharge(j, kind, indent, hints, slots):
             yield indent + "  |"
             for line in hints.polynomial(slots):
                 yield indent + "    " + line
-        yield indent + "  | omega"
+            # A failed polynomial proof restores the original expression.
+            # No need to send it to the solver both before and after the attempt.
+            yield indent + "  | " + (hints.tactics.solver or "omega")
+        else:
+            yield indent + "  | " + hints.tactics.arithmetic
         yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
-        yield indent + "all_goals omega"
+        yield indent + "all_goals " + hints.tactics.arithmetic
 
 
-def generate(raw, data, image, init=None):
-    yield from header(raw, data, image)
+def generate(raw, data, image, init=None, *, trust=None):
+    tactics = Tactics(trust)
+    closed = tactics.closed
+    if tactics.solver:
+        yield "import FormalEVM.Automation.Solver"
+    yield from header(raw, data, image, closed)
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         proofs = []
-        parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", [])))
+        parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", []), tactics))
         body = [part.emit(proofs) if isinstance(part, Arithmetic) else part for part in parts]
         yield from proofs
         yield from body
@@ -690,10 +724,10 @@ theorem runtime : Runtime spec layout code := by
         if checks(m):
             yield f"    · exact screen{j}.dirty {opts}"
         else:
-            yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by decide +kernel)"
+            yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by {closed})"
     yield ""
     if init is not None and "constructor" in data:
-        yield from auto_parameter.certificate(data, image, init)
+        yield from auto_parameter.certificate(data, image, init, closed=closed)
     elif init is not None:
         pairs = initial(data["ast"]["contract"])
         fixed = seq(f"({quote(k)}, {v})" for k, v in pairs if v is not None)
@@ -703,7 +737,7 @@ theorem runtime : Runtime spec layout code := by
 def assignments : Genesis := ⟨{callers}, {fixed}⟩
 
 theorem verified : Verified source spec layout assignments creation code := by
-  refine ⟨parsed, Genesis.run (by decide +kernel) (by decide +kernel), ?_, runtime, by decide +kernel⟩
+  refine ⟨parsed, Genesis.run (by {closed}) (by {closed}), ?_, runtime, by {closed}⟩
   intro sender addr access valid
   dsimp only
   have good : Good spec layout

@@ -62,7 +62,7 @@ def clauses(rs):
     return seq(rule(row["guards"], *r) for row, r in zip(rs, rules(unconditional(rs)), strict=True))
 
 
-def model(d, constructor=None):
+def model(d, constructor=None, *, closed="decide +kernel"):
     ms = d["methods"]
     for j, m in enumerate(ms):
         if m["output"] not in ("unit", "uint", "bool", "address") or m["mutability"] not in ("view", "nonpayable", "pure"):
@@ -89,10 +89,10 @@ def model(d, constructor=None):
   {{name := {quote(d['name'])}, scalars := {seq(map(quote, d['scalars']))}, invariants := {seq(inv)},
    creation := {clauses(d['creation'])}, methods := {meth}{extra}}}"""
     if constructor is None:
-        yield "\ntheorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by decide +kernel⟩"
+        yield f"\ntheorem parsed : Source.Translation source ⟨spec,[]⟩ := ⟨by {closed}⟩"
     else:
         yield f"""def ctor : Method :=
   {{name := "constructor", inputs := {types(constructor['inputs'])}, output := .unit,
    mutability := .nonpayable, body := {clauses(constructor['body'])}}}
 
-theorem parsed : Source.Factory.Translation source ⟨⟨spec,[]⟩,ctor⟩ := ⟨by decide +kernel⟩"""
+theorem parsed : Source.Factory.Translation source ⟨⟨spec,[]⟩,ctor⟩ := ⟨by {closed}⟩"""

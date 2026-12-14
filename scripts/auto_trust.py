@@ -23,35 +23,6 @@ run_cmd do
 """
 
 
-def render(parts, policy):
-    if policy is None:
-        yield from parts
-        return
-    if policy not in POLICIES:
-        raise ValueError("unknown verifier trust policy")
-    solver = policy != "native"
-    if solver:
-        yield "import FormalEVM.Automation.Solver"
-    for block in parts:
-        # These are closed computations over the emitted code and source.
-        # Expressions supplied by the user have already been reified.
-        block = block.replace("decide +kernel", "native_decide")
-        if solver:
-            # Try the solver first on word bounds. Use it as a fallback
-            # on residual equations. Do not send operational EVM frames.
-            lines = []
-            for line in block.splitlines(keepends=True):
-                if line.startswith("  have exact") and " := " in line:
-                    line = line.replace("(by omega)", f"(by first | fem_{policy} | omega)")
-                elif line.strip() in ("| omega", "all_goals omega"):
-                    line = line.replace("omega", f"(first | omega | fem_{policy})")
-                elif "refine Storage.State.Valid.store" in line:
-                    line = line.replace(" | omega |", f" | omega | fem_{policy} |")
-                lines.append(line)
-            block = "".join(lines)
-        yield block
-
-
 def _rows(text, marker):
     rows = {}
     for line in text.splitlines():

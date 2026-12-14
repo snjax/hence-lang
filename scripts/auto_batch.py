@@ -56,7 +56,7 @@ def creation(data, image):
     return init + image.runtime
 
 
-def certificate(data, image, init):
+def certificate(data, image, init, *, closed="decide +kernel"):
     bindings, updates = [], []
     arity = len(data["constructor"]["inputs"])
     args = seq(f"x{i}" for i in range(arity))
@@ -72,8 +72,8 @@ def certificate(data, image, init):
     yield f"""def creation : Bytes := {seq(init)}
 def bindings : List Batch.Binding := {seq(bindings)}
 theorem verified : Constructed source spec ctor layout bindings creation code := by
-  refine ⟨parsed, by decide +kernel, Batch.run (by decide +kernel) (by decide +kernel),
-    ?_, runtime, by decide +kernel⟩
+  refine ⟨parsed, by {closed}, Batch.run (by {closed}) (by {closed}),
+    ?_, runtime, by {closed}⟩
   intro sender addr access args valid accepts
   have arity : args.length = {arity} := (eq_of_beq (Bool.and_eq_true_iff.mp accepts).1).symm"""
     for i in range(arity):
@@ -93,7 +93,7 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     · simp [spec, Contract.invariant, Ty.fits, Invariant.holdsAt, Expr.eval, state, layout,
         slot, List.lookup, Batch.apply, bindings, Batch.Source.value, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure] <;> omega
-  refine ⟨⟨dispatch.valid, by decide +kernel, decide_eq_true valid, accepts,
+  refine ⟨⟨dispatch.valid, by {closed}, decide_eq_true valid, accepts,
     {{result := .success 0, updates := {seq(updates)}}},
     ?_,rfl,?_,good.2⟩,good⟩
   · change ctor.execute {{args := {args}, sender := sender}} [] = some _

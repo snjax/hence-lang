@@ -60,16 +60,16 @@ def creation(data, image):
     return init + runtime
 
 
-def certificate(data, image, init):
+def certificate(data, image, init, *, closed="decide +kernel"):
     if batch(data):
-        yield from auto_batch.certificate(data, image, init)
+        yield from auto_batch.certificate(data, image, init, closed=closed)
         return
     name, bits = assignment(data)
     key = image.slots[name]
     yield f"""def creation : Bytes := {seq(init)}
 theorem verified : Parameterized source spec ctor layout {key} {bits} creation code := by
-  refine ⟨parsed, by decide +kernel, by decide +kernel, Parameter.run (by decide +kernel),
-    ?_, runtime, by decide +kernel⟩
+  refine ⟨parsed, by {closed}, by {closed}, Parameter.run (by {closed}),
+    ?_, runtime, by {closed}⟩
   intro sender addr access x valid bound
   dsimp only
   have good : Good spec layout ((Deployment.initial addr access).store {{}} {key} x) := by
@@ -81,7 +81,7 @@ theorem verified : Parameterized source spec ctor layout {key} {bits} creation c
         bind, Option.bind, pure, bound] <;> omega
   have accepts : ctor.toSignature.accepts [x] = true := by
     simp [ctor, Signature.accepts, Ty.fits, bound]
-  refine ⟨⟨dispatch.valid, by decide +kernel, decide_eq_true valid, accepts,
+  refine ⟨⟨dispatch.valid, by {closed}, decide_eq_true valid, accepts,
     {{result := .success 0, updates := [.assign (.scalar {quote(name)}) x]}},
     ?_,rfl,?_,good.2⟩,good⟩
   · change ctor.execute {{args := [x], sender := sender}} [] = some _

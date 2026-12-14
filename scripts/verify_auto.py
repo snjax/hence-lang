@@ -125,7 +125,7 @@ def evidence(package, raw, parsed, *, create=False, trust=None):
     image = checked_image(package, parsed)
     init = literal(package, "creation.hex", 49152)
     try:
-        parts = auto_trust.render(generate(raw, parsed, image, init), trust)
+        parts = generate(raw, parsed, image, init, trust=trust)
         proof = ("\n".join(parts) + "\n").encode()
     except (IndexError, KeyError, UnboundLocalError) as ex:
         raise ValueError("unsupported code path in candidate") from ex
