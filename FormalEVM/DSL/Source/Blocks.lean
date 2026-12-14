@@ -95,6 +95,7 @@ private def interaction (types : Catalog) (env : Bindings) (target method : Stri
   let some (api,dep) := types.endpoints.lookup name | throw ("not an endpoint " ++ name)
   let some sig := api.select? method output | throw ("unknown method or result " ++ method)
   let (args,rest) ← arguments (atom types env) ts
+  if args.any (·.kind == .bytes32) then throw "bytes32 call argument"
   unless sig.inputs == args.map (·.kind.wire) do throw ("wrong arguments to " ++ method)
   return (⟨asset.expr,sig,args.map (·.expr),dep,.closed⟩,rest)
 
@@ -102,13 +103,18 @@ private def reason (types : Catalog) (env : Bindings) :
     Tokens → Except String (Option Notice × Tokens)
   | "else" :: name :: args => do
     let (vs,rest) ← arguments (value types env) args
+    if vs.any (·.kind == .bytes32) then throw "bytes32 error argument"
     return (some ⟨name,vs.map (·.kind.wire),vs.map (·.expr)⟩,rest)
   | ts => .ok (none,ts)
 
 private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Except String (Clause × Tokens) := do
   let (place,op :: more) ← atom types env ts | throw "expected assignment"
   unless place.writable do throw "cannot write to a value"
-  if place.kind == .address then
+  if place.kind == .bytes32 then
+    let (v,rest) ← value types env more
+    unless op == "=" && v.kind == .bytes32 do throw "expected bytes32 assignment"
+    return (.write place.expr (.assign v.expr),rest)
+  if place.kind.wire == .address then
     let (v,rest) ← value types env more
     unless op == "=" && v.kind.wire == .address do throw "expected address assignment"
     return (.write place.expr (.assign v.expr),rest)
@@ -142,6 +148,7 @@ def simple (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : 
     return ([⟨[],.require test why⟩],env,calls,rest)
   | "emit" :: name :: more =>
     let (args,rest) ← arguments (value types env) more
+    if args.any (·.kind == .bytes32) then throw "bytes32 event argument"
     let event : Notice := ⟨name,args.map (·.kind.wire),args.map (·.expr)⟩
     return ([⟨[],.emit event⟩],env,calls,rest)
   | "let" :: x :: "=" :: more =>

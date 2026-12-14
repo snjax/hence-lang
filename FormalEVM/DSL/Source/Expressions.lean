@@ -67,7 +67,7 @@ def fresh (types : Catalog) (env : Bindings) (name : String) : Except String Uni
       !["zero","true","false","let","msg","storage","address","call","emit","view","return",
         "state","require","transition","invariant","event","const","boundary","links","endpoint",
         "distinct","entity","relation","uint8","bytes32","if","else","constructor","error",
-        "bool","implements"].contains name do
+        "bool","implements","extends","except","self","block","then"].contains name do
     throw ("invalid or shadowed name " ++ name)
 
 def resolve (env : Bindings) (name : String) : Except String Value :=
@@ -98,6 +98,12 @@ private def construct (types : Catalog) (name : String) (e : Expr) : Except Stri
 /-- Only direct storage names, entity fields and relations are locations.
     A let captures a value and cannot become a writable alias. -/
 def atom (types : Catalog) (env : Bindings) : Tokens → Except String (Value × Tokens)
+  | "self" :: "." :: "balance" :: ts => do return (← resolve env "$balance",ts)
+  | "self" :: ts => do return (← resolve env "$self",ts)
+  | "block" :: "." :: "timestamp" :: ts => do return (← resolve env "$timestamp",ts)
+  | "msg" :: "." :: "value" :: ts => do return (← resolve env "$value",ts)
+  | "bytes32" :: "(" :: "\"" :: s :: ")" :: ts => do
+    return (⟨.bytes32,.lit (← fixedBytes s),false⟩,ts)
   | "msg" :: "." :: "sender" :: ts => .ok (⟨.address,.sender,false⟩,ts)
   | "zero" :: ts => .ok (⟨.address,.addr 0,false⟩,ts)
   | "true" :: ts => .ok (⟨.bool,.boolean true,false⟩,ts)
@@ -168,7 +174,8 @@ def value (types : Catalog) (env : Bindings) (ts : Tokens) := expression types e
 def condition (types : Catalog) (env : Bindings) (ts : Tokens) : Except String (Expr × Tokens) := do
   let (lhs, op :: ts) ← value types env ts | throw "missing comparison operator"
   let (rhs, rest) ← value types env ts
-  unless lhs.kind.wire == rhs.kind.wire do throw "incompatible comparison"
+  unless lhs.kind.wire == rhs.kind.wire &&
+      (lhs.kind == .bytes32) == (rhs.kind == .bytes32) do throw "incompatible comparison"
   if op == "==" then return (.eq lhs.expr rhs.expr,rest)
   if op == "!=" then return (.ne lhs.expr rhs.expr,rest)
   let x ← lhs.nat

@@ -47,7 +47,11 @@ private def names (types : Catalog) : Nat → Bindings → Tokens →
       return (name :: xs,k,rest)
     | ":", "Nat" :: rest => return ([name],.nat,rest)
     | ":", "address" :: rest => return ([name],.address,rest)
-    | _,_ => throw "expected state variable of type Nat or address"
+    | ":", "bytes32" :: rest => return ([name],.bytes32,rest)
+    | ":", t :: rest =>
+      unless (types.endpoints.lookup t).isSome do throw ("unknown state type " ++ t)
+      return ([name],.entity t,rest)
+    | _,_ => throw "expected state type"
   | _,_,_ => .error "expected a state declaration"
 
 def state (types : Catalog) : Nat → Bindings → Tokens →
@@ -57,19 +61,17 @@ def state (types : Catalog) : Nat → Bindings → Tokens →
     let (vars,k,ts) ← names types (ts.length+1) env ts
     let new : Bindings := vars.map fun name => (name,⟨k,.scalar name,true⟩)
     let (xs,addrs,env,rest) ← state types n (new ++ env) ts
-    if k == .address then return (xs,vars ++ addrs,env,rest)
+    if k.wire == .address then return (xs,vars ++ addrs,env,rest)
     return (vars ++ xs,addrs,env,rest)
   | _, env, ts => .ok ([],[],env,ts)
 
 private def body (types : Catalog) (arity : Nat) (base env : Bindings) (defs : List Transition) (view : Bool)
     (ts : Tokens) : Except String Block := do
   match view,ts with
-  | true, "=" :: "bytes32" :: "(" :: "\"" :: s :: ")" :: ts => do
-    return ⟨[],some ⟨.bytes32,.lit (← fixedBytes s),false⟩,0,ts⟩
   | true, "=" :: more =>
     let (v,rest) ← value types env more
     return ⟨[],some v,0,rest⟩
-  | false, "{" :: more => block types base arity 64 env defs 0 more
+  | _, "{" :: more => block types base arity 64 env defs 0 more
   | false, "=" :: fn :: more =>
     let i ← instantiate types base env defs fn more
     let b ← block types base arity 64 i.bindings i.earlier 0 i.body
