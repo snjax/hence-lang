@@ -163,6 +163,7 @@ theorem certified : Binary Examples.{name} "{key}" {sig} init rt 43 {yes} {no} m
   valid := Examples.{name}.checked
   unique := rfl
   canonical := by decide +kernel
+  selectorID := by decide +kernel
   inputs := rfl
   returns := rfl
   pureMethod := rfl

@@ -1,3 +1,4 @@
+import FormalEVM.EVM.Keccak
 import FormalEVM.Proof.Arithmetic
 
 namespace FormalEVM.Proof
@@ -42,6 +43,7 @@ structure Binary (c : DSL.Contract) (name : String) (sig : Nat) (init rt : Bytes
   valid : c.valid = true
   unique : c.methods = [m]
   canonical : m.toSignature.canonical = name ++ "(uint256,uint256)"
+  selectorID : methodID m.toSignature.canonical = sig
   inputs : m.inputs = [.uint,.uint]
   returns : m.output = .uint
   pureMethod : m.mutability = .pure

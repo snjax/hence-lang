@@ -110,6 +110,7 @@ theorem certified : Binary Examples.Sub "sub" 0xb67d77c5 init rt 43 95 87 method
   valid := Examples.Sub.checked
   unique := rfl
   canonical := by decide +kernel
+  selectorID := by decide +kernel
   inputs := rfl
   returns := rfl
   pureMethod := rfl
