@@ -690,7 +690,7 @@
       "Sample.sol": "1366a3953055183b6ccda4a6c65d5096c1d975c7e55baf8783ba163676f25fdd",
       "Sample.lithe": "e2d2a6d0b77c193b891c2d93de1147b5cfa1bafc17989243caa24dffefd0f84c",
       "abi.json": "1ee882127bb3aa5d85465414d3fe96a46dc72c603ad48c99c7ee29badebfaecd",
-      "Certificate.lean": "f944cb0695c47bdc825b503a3114a4db5086226ef67b0958b8c46f6e1ce34529",
+      "Certificate.lean": "3f7f70c440fb687b80fdc124b0bac62dd523fe75fe389d96238a0206dd6228c7",
       "inline.hex": "b1290b349d67fa5122c25b78d0114178bf99ff9d2f5197793476e3a448518934",
       "meter.json": "1c3fb4a98aa5cb0928d45fd1fc396428916129074221de108d733f19cb9d7c65"
     }
@@ -1386,7 +1386,7 @@
       "CheckedSum.sol": "b34b327b289ea9d6dfb2193d72bc590fa8d585ef3ab543d7424f3d92d4513210",
       "CheckedSum.lithe": "e914e88bc57d8e61dc64683e72203ae190839f697cb6cf4bf9337bce0b8434fa",
       "abi.json": "1ee882127bb3aa5d85465414d3fe96a46dc72c603ad48c99c7ee29badebfaecd",
-      "Certificate.lean": "3332cefa1dab89af68eca544b1625e485a20b95aca16782f68cfc075c39ac9a6",
+      "Certificate.lean": "e78b637d57a4b0ad273bd4e921a8fb26abb6539c55cfc281f7dc3c0e5d95f9e9",
       "inline.hex": "f2b513e15b5f2712637bfe15185e7bf5d98b25c4fbdba50d81d8cb2072f7828c",
       "meter.json": "5f585d8596c82547b168f94c1da00ddbe4b0e867c3e9820d77f9e938e0c952e9"
     }

@@ -16,7 +16,7 @@ import json
 import os
 from pathlib import Path
 
-from audit import fields
+from audit import check_source, fields
 from run import MAX, chain, check_gas_schedule, execute, hexfile, intrinsic, toolchain, word
 
 TABLE = toolchain.HERE / "results/deferred.tsv"
@@ -30,7 +30,7 @@ def package(name, artifacts, examples):
     folder = artifacts / name
     source = examples / ("cells" if name == "CheckedSum" else "deferred") / f"{name}.fem"
     proof = (folder / "Certificate.lean").read_text()
-    assert source.read_text().strip() in proof
+    check_source(name, proof, source.read_bytes())
     init, rt, fragment = [hexfile(folder / f"{stem}.hex") for stem in ("creation", "runtime", "inline")]
     for stem, code in (("init", init), ("rt", rt), ("fragment", fragment)):
         assert bytes(json.loads(fields(proof, rf"^def {stem} : Bytes := (\[[0-9, ]+\])$"))) == code
