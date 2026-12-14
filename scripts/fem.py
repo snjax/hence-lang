@@ -106,8 +106,9 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
             pack=False):
     if pack and (engine != "auto" or layout_from is not None):
         raise ValueError("--pack requires auto without a pinned layout")
-    if trust and engine != "auto":
-        raise ValueError("--trust requires a scalar contract (auto)")
+    paired = engine == "static" and views is not None and views["mode"] == "paired"
+    if trust and engine != "auto" and not paired:
+        raise ValueError("--trust requires a scalar contract (auto) or its certified --peer-package")
     if router is not None and engine != "auto":
         raise ValueError("--router requires a scalar contract (auto)")
     if (at is not None or peer is not None or peer_package is not None) and engine != "static":
@@ -126,9 +127,10 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
         if views is not None and views["mode"] == "views":
             import view_router
             view_router.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
-        elif views is not None and views["mode"] == "paired":
+        elif paired:
             import view_link
-            view_link.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
+            view_link.execute(source, folder, at, peer, views, peer_package=peer_package,
+                              verify_only=verify, trust=trust)
         elif views is not None:
             import library_forward
             library_forward.execute(source, folder, at, peer, views, peer_package=peer_package, verify_only=verify)
@@ -209,13 +211,15 @@ def perform(args, source):
                 print(f"Peer  {info['peer']} (--at required)")
                 hint = {"abi":"ABI only", "assumed":"conditional result requires a promise",
                         "views":"per-method ABI and explicit assumptions for successful replies",
-                        "paired":"scalar peer (--peer source.fem and --peer-package DIR required, strict)",
+                        "paired":"scalar peer (--peer source.fem and --peer-package DIR required)",
                         "certified":"checked bytecode (--peer source.fem required, --peer-package DIR pins a build)"}
                 if views:
                     hint["certified"] = "binary pure library (--peer source.fem required, --peer-package DIR pins a build)"
                 print(f"Evidence  {hint[info['mode']]}")
                 if info["mode"] == "certified":
-                    print("A strict scalar peer requires both --peer and --peer-package.")
+                    print("A scalar peer requires both --peer and --peer-package.")
+                if info["mode"] in ("paired", "certified"):
+                    print("For scalar peers, match the original --trust option. Omit it for strict replay.")
             if engine == "update":
                 print(f"Fields  {', '.join(info['fields'])}")
                 print(f"Writes  {', '.join(info['writes']) or 'none'}")
@@ -279,14 +283,15 @@ def main():
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
-                             help="auto only: enable native Lean evaluation and optionally trust one SMT solver")
+                             help="enable native Lean evaluation and optionally one SMT solver for auto. "
+                                  "For a certified scalar peer, repeat its exact build policy")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
             cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
             cmd.add_argument("--peer", type=Path, help="approved source for via ... certified")
             cmd.add_argument("--peer-package", type=Path,
-                             help="pin the strict peer package, required for scalar peers")
+                             help="pin the exact peer package, required for scalar peers")
         if name == "build":
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")

@@ -1,6 +1,8 @@
-"""Link a whitelist of uint256 views to a strict scalar peer at a fixed address."""
+"""Link a whitelist of uint256 views to a scalar peer under an explicit trust policy."""
+from collections import Counter
 import hashlib
 
+import auto_trust
 import checked
 import static_forward
 import verify_auto
@@ -11,7 +13,7 @@ MODULE = "FormalEVM.Proof.ViewRouter.Linked"
 
 def documents(raw, address, init, rt, base, total, source, boot, server, proof):
     # The received peer proof has already been compared to this reconstruction.
-    # Replay its reconstruction in the same strict certificate as the router.
+    # Replay its reconstruction in the same certificate as the router.
     cert = f"""import {MODULE}
 {proof.decode()}
 {view_router.client(raw, address, init, rt, base, total, linked=True)}
@@ -48,8 +50,8 @@ import Certificate
 namespace FormalEVM.Request
 {checked.SETTINGS}
 theorem delivered : Delivery := StaticViews.paired.paired
-#print axioms delivered
 end FormalEVM.Request
+#print axioms FormalEVM.Request.delivered
 """
     return cert, expected, binding
 
@@ -71,9 +73,9 @@ def select(views, parsed):
             raise ValueError(f"ABI mismatch for {name}")
 
 
-def conditions(views, address, server):
+def conditions(views, address, server, trust=None):
     return dict(peer=views["peer"], target=address, methods=views["evidence"],
-                verification="strict", peerRuntimeSha256=hashlib.sha256(server).hexdigest(),
+                verification=trust or "strict", peerRuntimeSha256=hashlib.sha256(server).hexdigest(),
                 theorem="FormalEVM.Proof.ViewRouter.Linked.resolve",
                 assumptions=[
                     "An ordinary frame executes the certified client runtime.",
@@ -85,27 +87,53 @@ def conditions(views, address, server):
                 availability="Peer rejection, call depth and gas limits can prevent success.")
 
 
-def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False):
+def policy(package, trust):
+    """Reject incompatible requests up front. The receipt is rechecked by verify_auto.audit."""
+    receipt = package / "trust.json"
+    if not package.is_dir() or package.is_symlink() or receipt.is_symlink():
+        raise ValueError("expected a scalar --peer-package directory with regular files")
+    if trust is None:
+        if receipt.exists():
+            raise ValueError("expected a strict scalar package, specify the matching --trust explicitly")
+        return None
+    if not receipt.is_file():
+        raise ValueError("--trust requires a scalar peer built with the same --trust")
+    claimed = checked.loads(receipt.read_text())
+    if not isinstance(claimed, dict) or claimed.get("policy") != trust:
+        raise ValueError("--trust does not match the scalar peer package")
+    # Client validation still uses the kernel. Only regenerated peer facts may
+    # introduce native or solver dependencies into the final theorem.
+    return auto_trust.Audit(trust, ("Generated",))
+
+
+def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False, trust=None):
     if peer is None or peer_package is None:
         raise ValueError("certified scalar views require --peer and --peer-package")
     address = static_forward.target(at)
     if int(address, 16) in range(1, 11):
         raise ValueError("the scalar peer must occupy a non-precompile address")
-    if not peer_package.is_dir() or peer_package.is_symlink() or (peer_package / "trust.json").exists():
-        raise ValueError("--peer-package must be a strict scalar package")
+    audit = policy(peer_package, trust)
     raw, other = source.read_bytes(), peer.read_bytes()
     parsed = verify_auto.parse(other)
     select(views, parsed)
-    boot, server, proof, _ = verify_auto.evidence(peer_package, other, parsed)
+    # The selected verifier, never the presence of a receipt, sets the policy.
+    inspect = verify_auto.audit if audit is not None else verify_auto.evidence
+    boot, server, proof, _ = inspect(peer_package, other, parsed, trust=trust)
     package, expected, binding, total = view_router.compile_router(
-        raw, address, views, conditions(views, address, server), documents, other, boot, server, proof)
+        raw, address, views, conditions(views, address, server, trust), documents, other, boot, server, proof)
     package.update({
         "peer-runtime.hex": "0x" + server.hex() + "\n",
         "peer-creation.hex": "0x" + boot.hex() + "\n",
         "peer-abi.json": checked.dumps(parsed["abi"]),
     })
-    view_router.deliver(folder, views, MODULE, package, expected, binding, verify_only=verify_only)
-    print(f"Strict replay completed for both contracts. Target  {address}\nGas  client deployment {total}")
+    if audit is not None:
+        binding = "import Lean\n" + binding + auto_trust.REPORT
+    view_router.deliver(folder, views, MODULE, package, expected, binding, verify_only=verify_only,
+                        audit=audit)
+    if audit is not None:
+        counts = Counter(row["provider"] for row in audit.report["additional"])
+        print(f"Linked trusted facts  {dict(counts)}  see trust.json")
+    print(f"{trust or 'Strict'} replay completed for both contracts. Target  {address}\nGas  client deployment {total}")
     print(f"Peer package matched  {peer_package}")
     print("Assumes installed runtimes, valid peer storage and 256-bit original values.")
     print("No runtime code check. See assumptions.json for the full conditions.")

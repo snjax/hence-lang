@@ -1,4 +1,5 @@
 """Compile and replay read-only routers with ABI, assumed or certified results."""
+import hashlib
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -111,11 +112,12 @@ def compile_router(raw, address, views, assumptions, statements, *peer):
     return package, expected, binding, total
 
 
-def deliver(folder, views, module, package, expected, binding, *, verify_only):
+def deliver(folder, views, module, package, expected, binding, *, verify_only, audit=None):
     """Compare bytes before replay, then match every ABI and premise with the
     independent Lean report before writing or accepting the package."""
     if verify_only:
-        if {p.name for p in folder.iterdir()} != {*package, "abi.json"}:
+        files = {"abi.json"} if audit is None else {"abi.json", "trust.json"}
+        if {p.name for p in folder.iterdir()} != set(package) | files:
             raise ValueError("unexpected or missing forwarding package files")
         for k, v in package.items():
             if (folder / k).read_bytes() != v.encode():
@@ -123,7 +125,14 @@ def deliver(folder, views, module, package, expected, binding, *, verify_only):
     checked.WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", module, REPORT], cwd=checked.ROOT, check=True)
     with TemporaryDirectory(dir=checked.WORK) as tmp:
-        reports = verify.replay(package, Path(tmp), expected, binding)
+        reports = verify.replay(package, Path(tmp), expected, binding, trust_audit=audit)
+    if audit is not None:
+        # The linked theorem is checked after both contracts. Its dependencies
+        # may only be counted from that replay, never from a peer receipt.
+        digest = hashlib.sha256(package["Certificate.lean"].encode()).hexdigest()
+        package["trust.json"] = checked.dumps(dict(audit.report, sourceProofSHA256=digest))
+        if verify_only and (folder / "trust.json").read_bytes() != package["trust.json"].encode():
+            raise ValueError("client trust.json differs from linked replay")
     abi, claims, name, *extra = checked.loads(reports)
     if checked.dumps(claims) != checked.dumps(views["evidence"]) or name != views["peer"]:
         raise ValueError("parsed premises differ from the independent verification report")
