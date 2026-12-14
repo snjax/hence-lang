@@ -128,9 +128,12 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
                 cost, kind = 8, "jump"
             else:
                 flag = pop()
-                require(flag.startswith("flag ("), "expected comparison result for JUMPI")
-                pc = f"if {flag[6:-1]} then {dest} else {pc}"
-                cost, kind = 10, "branchFlag"
+                if flag.startswith("flag ("):
+                    pc = f"if {flag[6:-1]} then {dest} else {pc}"
+                    cost, kind = 10, "branchFlag"
+                else:
+                    pc = f"if {flag} = 0 then {pc} else {dest}"
+                    cost, kind = 10, "branchWord"
             proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
         elif op == 0x5b:
             cost = 1
@@ -173,6 +176,24 @@ APPROVAL = [
 ]
 
 
+QUOTE = [
+    ("key", 456, 458, "asset mode"),
+    ("unpack", 459, 478, "packed asset mode"),
+    ("reverse", 478, 479, "y x asset mode"),
+    ("sender", 479, 483, "x y asset mode"),
+    ("guardPool", 484, 489, "pool sender z x y asset mode"),
+    ("select", 489, 494, "x y asset mode"),
+    ("minimum", 494, 501, "x y asset mode"),
+    ("threshold", 501, 512, "x y asset mode"),
+    ("clamp", 545, 556, "dx x y asset mode"),
+    ("priceIn", 512, 538, "n x y asset mode"),
+    ("original", 538, 545, "dy x y asset mode"),
+    ("buy", 556, 570, "x y asset mode"),
+    ("priceOut", 570, 596, "dy x y asset mode"),
+    ("prepare", 596, 600, "dx dy x y asset mode"),
+]
+
+
 def render(namespace, fragments, *, code, imports, token=False):
     """Imports must provide code : Bytes and, for JUMP/JUMPI, destinations."""
     deps = "\n".join("import " + module for module in imports)
@@ -200,6 +221,9 @@ def generate(spec=None, output=None):
             path = ROOT / f"FormalEVM/Token/{namespace}Paths.lean"
             yield path, render("FormalEVM.Token." + namespace, fragments,
                                code=code, imports=IMPORTS, token=True)
+        yield ROOT / "FormalEVM/V1/QuotePaths.lean", render(
+            "FormalEVM.V1.Quote", QUOTE, code=read_code(ROOT / "backend/v1.runtime.hex"),
+            imports=["FormalEVM.V1.Code", "FormalEVM.Proof.Blocks"])
 
 
 if __name__ == "__main__":
