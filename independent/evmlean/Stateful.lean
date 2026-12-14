@@ -35,7 +35,7 @@ def Matches (s : State) (entry : Storage.State) (r : Storage.Outcome)
   | .done true data left => r.2 = entry ∧ ∃ g bytes, out = .ok (.revert g bytes) ∧
       bytes.data.toList = data ∧ g.toNat = left
 
-def Complete (code : Bytes) (i : Input) (pc : Nat) (stack : List Nat) : Prop :=
+private def Closed (code : Bytes) (i : Input) (pc : Nat) (stack : List Nat) : Prop :=
   ∀ (m : Bytes) (s : State) (st entry : Storage.State),
     Ready code i pc stack m s → Mirror s st →
     ∀ localFuel fuel, gas s < localFuel → gas s < fuel →
@@ -49,14 +49,6 @@ def Equivalent (code : Bytes) : Prop :=
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee guard dest : Nat}
   {stack next : List Nat} {st post entry : Storage.State} {op : UInt8}
-
-theorem checked (size : code.length < modulus)
-    (proof : ∀ i, Complete code i 0 []) : Equivalent code := by
-  intro s st h hs fuel limit
-  obtain ⟨pc,stack,mem⟩ := Frame.mk.inj h.initial
-  have ready : Ready code (Pure.input s) 0 [] [] s :=
-    ⟨h.installed,rfl,pc,stack,by rw [mem]; exact fun _ => rfl,h.active,size,h.length,by decide⟩
-  exact proof _ [] s st st ready hs _ _ (Nat.lt_succ_self _) limit
 
 theorem Ready.hit (h : Ready code i pc stack m s) (atPC : code[pc]? = some op) :
     (image s)[(frame s).pc]? = some op := by
@@ -80,7 +72,7 @@ theorem Matches.before {r out} (h : Matches t entry r out) (same : Outside s t)
     obtain ⟨u,data,success,bytes,gasLeft,untouched,final⟩ := h
     exact ⟨u,data,success,bytes,gasLeft,same.trans updated.existsOwner untouched,final⟩
 
-structure Move (s : State) (st : Storage.State) (code : Bytes) (i : Input)
+structure Move (nextGoal : Nat → List Nat → Prop) (s : State) (st : Storage.State) (code : Bytes) (i : Input)
     (pc : Nat) (stack : List Nat) (m : Bytes) : Prop where
   proof : ∃ (fee guard : Nat) (forbidden : Bool) (dest : Nat) (next : List Nat) (data : Bytes)
       (t : State) (post : Storage.State),
@@ -91,16 +83,26 @@ structure Move (s : State) (st : Storage.State) (code : Bytes) (i : Input)
       else if forbidden then .error .StaticModeViolation
       else if gas s < guard then .error .OutOfGass else .ok (t,.none)) ∧
     Ready code i dest next data t ∧ gas t = gas s - fee ∧ Outside s t ∧ Mirror t post ∧
-    Complete code i dest next
+    (data = [] → m = [] ∧ t.machineState.memory = s.machineState.memory) ∧
+    nextGoal dest next
 
-theorem proceed (move : ∀ m s st, Ready code i pc stack m s → Mirror s st →
-    Move s st code i pc stack m) : Complete code i pc stack := by
+/-- A rule can certify either execution to an exit or execution along an
+    arbitrary storage path up to the next external effect. -/
+structure Scheme (code : Bytes) (i : Input) where
+  goal : Nat → List Nat → Prop
+  step : ∀ {pc stack}, (∀ m s st, Ready code i pc stack m s → Mirror s st →
+    Move goal s st code i pc stack m) → goal pc stack
+
+def Proves (k : Scheme code i) (pc : Nat) (stack : List Nat) := k.goal pc stack
+
+private theorem closedStep (move : ∀ m s st, Ready code i pc stack m s → Mirror s st →
+    Move (Closed code i) s st code i pc stack m) : Closed code i pc stack := by
   rintro m s st entry h state (_|n) (_|fuel) limit budget
   · omega
   · omega
   · omega
   obtain ⟨⟨fee,guard,forbidden,dest,next,data,t,post,pos,len,step,external,
-    ready,spent,same,updated,tail⟩⟩ := move m s st h state
+    ready,spent,same,updated,_,tail⟩⟩ := move m s st h state
   rw [Storage.drive,step]
   unfold refStep at external
   have cont : reference s (fuel+1) =
@@ -127,23 +129,43 @@ theorem proceed (move : ∀ m s st, Ready code i pc stack m s → Mirror s st �
   · simp only [↓reduceIte]
     split <;> exact ⟨rfl,by first | exact Or.inl rfl | exact Or.inr rfl⟩
 
+
+def full (code : Bytes) (i : Input) : Scheme code i :=
+  ⟨Closed code i,closedStep⟩
+
+abbrev Complete (code : Bytes) (i : Input) := Proves (full code i)
+
+theorem checked (size : code.length < modulus)
+    (proof : ∀ i, Complete code i 0 []) : Equivalent code := by
+  intro s st h hs fuel limit
+  obtain ⟨pc,stack,mem⟩ := Frame.mk.inj h.initial
+  have ready : Ready code (Pure.input s) 0 [] [] s :=
+    ⟨h.installed,rfl,pc,stack,by rw [mem]; exact fun _ => rfl,h.active,size,h.length,by decide⟩
+  exact proof _ [] s st st ready hs _ _ (Nat.lt_succ_self _) limit
+
+
+variable {k : Scheme code i}
+
+theorem proceed (move : ∀ m s st, Ready code i pc stack m s → Mirror s st →
+    Move k.goal s st code i pc stack m) : Proves k pc stack := k.step move
+
 theorem viaEdge {forbidden : Bool}
     (h : Ready code i pc stack m s) (pos : 0 < fee) (len : next.length ≤ 1024)
     (edge : Edge s st fee guard forbidden next t post)
     (step : Storage.step code i (env s) ⟨pc,stack,m⟩ st =
       (if forbidden then .exception else .next fee guard ⟨pc+1,next,m⟩ post))
-    (tail : Complete code i (pc+1) next) : Move s st code i pc stack m := by
+    (tail : Proves k (pc+1) next) : Move k.goal s st code i pc stack m := by
   obtain ⟨pos',st',mem⟩ := Frame.mk.inj edge.cpu
   refine ⟨fee,guard,forbidden,pc+1,next,m,t,post,pos,len,step,edge.external,
     ⟨?_,?_,pos'.trans (congrArg Nat.succ h.pos),st',?_,?_,h.size,h.bound,h.limit⟩,
-    edge.gasLeft,edge.same,edge.updated,tail⟩
+    edge.gasLeft,edge.same,edge.updated,fun he => ⟨he,ByteArray.eq_of_toList_eq mem⟩,tail⟩
   · unfold image; rw [edge.same.env]; exact h.installed
   · unfold Pure.input; rw [edge.same.env]; exact h.args
   · rw [mem]; exact h.contents
   · rw [edge.active]; exact h.active
 
 theorem sload {key : Nat} (hit : code[pc]? = some 0x54) (height : stack.length+1 ≤ 1024)
-    (tail : ∀ v, Complete code i (pc+1) (v::stack)) : Complete code i pc (key::stack) := by
+    (tail : ∀ v, Proves k (pc+1) (v::stack)) : Proves k pc (key::stack) := by
   apply proceed
   intro m s st ready h
   obtain ⟨k,t,eq,kv,rest⟩ := Pure.map_cons ready.stackEq
@@ -157,7 +179,7 @@ theorem sload {key : Nat} (hit : code[pc]? = some 0x54) (height : stack.length+1
   rfl
 
 theorem sstore {key value : Nat} (hit : code[pc]? = some 0x55) (height : stack.length ≤ 1024)
-    (tail : Complete code i (pc+1) stack) : Complete code i pc (key::value::stack) := by
+    (tail : Proves k (pc+1) stack) : Proves k pc (key::value::stack) := by
   apply proceed
   intro m s st ready h
   obtain ⟨k,x,eq,kv,rest⟩ := Pure.map_cons ready.stackEq

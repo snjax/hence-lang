@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from prove import proofs
-from tokenproof import proofs as token_proofs
+from tokenproof import pool_proofs, proofs as token_proofs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -177,17 +177,22 @@ def verify(path, paths, dirs, packages, token=False):
                  "Message", "TokenMessage", "TokenCall", "TokenSite",
                  "TokenCheck", "TokenGate", "TokenAfter", "TokenPass", "TokenPrepare",
                  "TokenIntervals", "TokenResume", "TokenPair", "PoolEntry", "PoolRouter",
-                 "PoolDispatch"]
+                 "PoolDispatch", "StoragePath", "PoolPath", "PoolAddress"]
         for module in links:
             build(module, (HERE / (module + ".lean")).read_text())
         v1 = bytes.fromhex((ROOT / "backend/v1.runtime.hex").read_text().strip().removeprefix("0x"))
         print(f"V1 runtime ({len(v1)} bytes) sha256 {hashlib.sha256(v1).hexdigest()}", flush=True)
+        build("PoolBytes", pool_proofs(ROOT / "backend"))
+        pool = ["PoolViews"]
+        for module in pool:
+            build(module, (HERE / (module + ".lean")).read_text())
         build("V1Literal", f"""import TokenPair
-import PoolDispatch
+import PoolViews
+import PoolAddress
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
-        generated.extend([*TOKEN, "TokenBytes", *links, "V1Literal"])
+        generated.extend([*TOKEN, "TokenBytes", *links, "PoolBytes", *pool, "V1Literal"])
         roots.update({"Keccak.agrees", "Keccak.abi", "Keccak.verified", "Slots.Token.Runtime.equivalent",
                       "Slots.Token.Creation.equivalent", "ERC20.classified", "ERC20.initializes",
                       "ERC20.effective", "ERC20.activate", "Slots.Message.execute",
@@ -202,7 +207,7 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.Link.seed", "ERC20.Pool.Link.trade",
                       "ERC20.Pool.Ready.secondCall", "ERC20.Pool.Ready.pair",
                       "ERC20.Pool.guarded", "ERC20.Pool.blocked", "ERC20.Pool.decoded",
-                      "ERC20.Pool.malformed", "ERC20.Pool.dispatch"})
+                      "ERC20.Pool.malformed", "ERC20.Pool.dispatch", "ERC20.Pool.views"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
