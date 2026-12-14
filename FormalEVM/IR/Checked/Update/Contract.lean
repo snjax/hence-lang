@@ -41,7 +41,7 @@ theorem certify {raw : List Nat} {init rt : Bytes}
   | ok s =>
     simp only [parsed,Bool.and_eq_true,decide_eq_true_eq] at ok
     have proof := ok.1
-    simp only [routed,method,block,Bool.and_eq_true,decide_eq_true_eq] at proof
-    exact ⟨s,rfl,ok.2.1,ok.2.2,proof.2.2.1.1.1.1.1,fun _ _ => runtime ok.1⟩
+    simp only [routed,checkedMethod,method,block,Bool.and_eq_true,decide_eq_true_eq] at proof
+    exact ⟨s,rfl,ok.2.1,ok.2.2,proof.2.2.2.1.1.1.1.1,fun _ _ => runtime ok.1⟩
 
 end FormalEVM.IR.Checked.Update

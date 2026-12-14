@@ -205,15 +205,17 @@ theorem certified : IR.{profile}.Certified source init rt {numbers} plan :=
 
 end FormalEVM.Certificate
 """
+    json_module = "FormalEVM.DSL.Fixed.Json" if update else "FormalEVM.DSL.Json"
+    export = "Lean.toJson [s.signature.json]" if update else "DSL.abiJson s.abi"
     expected = f"""import FormalEVM.IR.Checked.{module}
-import FormalEVM.DSL.Json
+import {json_module}
 namespace FormalEVM.Request
 {SETTINGS}
 def raw : List Nat := {list(source)}
 def Delivery : Prop := IR.{profile}.Certified raw {list(init)} {list(rt)} {numbers} {plan}
 #eval match DSL.{parser}.parse raw with
   | .error e => throw (IO.userError e)
-  | .ok s => IO.println ("ABI " ++ (DSL.abiJson s.abi).compress)
+  | .ok s => IO.println ("ABI " ++ ({export}).compress)
 end FormalEVM.Request
 """
     binding = """import Expected

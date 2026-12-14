@@ -8,11 +8,6 @@ import FormalEVM.IR.Checked.Contract
     all reads precede all writes. Failure paths restore the full checkpoint. -/
 namespace FormalEVM.DSL.Checked.Update
 
-def signature (s : Update) : DSL.Signature :=
-  ⟨s.method,List.replicate s.names.length .uint,.uint,if s.viewOnly then .view else .nonpayable⟩
-
-def abi (s : Update) : DSL.Interface := {functions := [s.signature]}
-
 def selector (s : Update) := EVM.methodID s.signature.canonical
 
 end FormalEVM.DSL.Checked.Update

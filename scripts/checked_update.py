@@ -53,7 +53,14 @@ def controls(source, package):
     tag, count = meter["selector"], meter["stages"]
     tests = [(source+b"!", rt, tag, count, witness), (source, rt, tag+1, count, witness),
              (source, rt, tag, count+1, witness)]
-    for pc in (0, 6, 25, 33, len(rt)-1, *(link["dest"] for link in plan["pipe"]["links"])):
+    signed = []
+    if b"int128" in source:
+        details = describe(source)
+        # The method starts after loading all arguments. The standalone
+        # reject arm is at PC 23, so each signed guard occupies seven bytes.
+        start = 37 + 4 * details["arity"]
+        signed = [start + 7 * i + delta for i in range(len(details["signed"])) for delta in (0, 2)]
+    for pc in (0, 6, 25, 33, len(rt)-1, *signed, *(link["dest"] for link in plan["pipe"]["links"])):
         bad = bytearray(rt)
         bad[pc] ^= 1
         tests.append((source, bad, tag, count, witness))
