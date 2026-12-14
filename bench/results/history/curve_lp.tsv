@@ -1,0 +1,16 @@
+line	signature	selector	mutability	outputs	exact_abi	analog	obligation	matrix_hits	tx_ok	tx_fail	extra_calls	nested_lp
+45	constructor(string,string,uint256,uint256)	-	nonpayable	-	-	-	L1	-	-	-	-	-
+57	set_minter(address)	0x1652e9fc	nonpayable	-	-	-	L1	-	-	-	-	0
+63	set_name(string,string)	0xe1430e06	nonpayable	-	-	-	L2	-	-	-	-	0
+71	totalSupply()	0x18160ddd	view	uint256	Token	totalSupply	L1	-	-	-	-	8
+80	allowance(address,address)	0xdd62ed3e	view	uint256	Token	allowance	L3	-	-	-	-	0
+91	transfer(address,uint256)	0xa9059cbb	nonpayable	bool	Token	transfer	L3	-	-	-	-	0
+106	transferFrom(address,address,uint256)	0x23b872dd	nonpayable	bool	Token	transferFrom	L3	-	-	-	-	0
+128	approve(address,uint256)	0x095ea7b3	nonpayable	bool	Token	approve	L3	-	-	-	-	0
+145	mint(address,uint256)	0x40c10f19	nonpayable	bool	-	-	L1	-	-	-	-	2
+162	burnFrom(address,uint256)	0x79cc6790	nonpayable	bool	-	-	L1	-	-	-	-	3
+30	name()	0x06fdde03	view	string	Token	name	L2	-	-	-	-	0
+31	symbol()	0x95d89b41	view	string	Token	symbol	L2	-	-	-	-	0
+32	decimals()	0x313ce567	view	uint256	-	decimals	L2	-	-	-	-	0
+38	balanceOf(address)	0x70a08231	view	uint256	Token	balanceOf	L3	-	-	-	-	0
+41	minter()	0x07546172	view	address	-	-	L1	-	-	-	-	0
