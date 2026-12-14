@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import auto_parameter
 import verify_auto as checker
 from verify import replay
 
@@ -16,6 +17,7 @@ class Artifact:
     runtime: bytes
     proof: str
     slots: dict
+    batch: bool = False
 
     @property
     def parameterized(self):
@@ -27,7 +29,7 @@ class Artifact:
 
     @property
     def introduction(self):
-        return ".parameter" if self.parameterized else ".fixed"
+        return ".batch" if self.batch else ".parameter" if self.parameterized else ".fixed"
 
     @classmethod
     def read(cls, source, package):
@@ -35,7 +37,7 @@ class Artifact:
         parsed = checker.parse(raw)
         init, runtime, proof, _ = checker.evidence(package, raw, parsed)
         slots = checker.checked_image(package, parsed).slots
-        return cls(raw, parsed["abi"], init, runtime, proof.decode(), slots)
+        return cls(raw, parsed["abi"], init, runtime, proof.decode(), slots, auto_parameter.batch(parsed))
 
 
 def interface(a, b):

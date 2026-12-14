@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import check
 import check_linked
+import engine_suite
 import liquidity_trace
 import release
 import verify_release as verifier
@@ -117,6 +118,65 @@ class Bundle(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "changed Liquidity"):
                         release.export_trace(self.root, Path(tmp), evidence)
                     self.write(key, files[name])
+
+    def test_engine_migrations(self):
+        # Generate matching image evidence and a separate joint proof with
+        # its own evidence. The pair must bind the actual exported inputs.
+        label = "AutoTreasuryUpgrade"
+        first, second = engine_suite.MIGRATIONS[label]
+        examples = {k: engine_suite.EXAMPLES[k] for k in (first, second)}
+        self.write("scripts/engine_suite.py", Path(engine_suite.__file__).read_text() +
+                   f"\nEXAMPLES = {examples!r}\nMIGRATIONS = {{'{label}': ({first!r}, {second!r})}}\n")
+        evidence, inputs = [], {}
+
+        def record(name, files):
+            hashes = {n: release.sha(text.encode()) for n, text in files.items()}
+            evidence.append(f"Replayed {name}. SHA256 " + json.dumps(hashes, sort_keys=True))
+            for n, text in files.items():
+                self.write(f".work/{name}/{n}", text)
+
+        for name, (_, src) in examples.items():
+            self.write(src, name)
+            abi = [{"type": "constructor", "inputs": [{"type": "address"}, {"type": "uint256"}]}]
+            files = {"AutoProof.lean": "-- " + name, "abi.json": json.dumps(abi),
+                     "source.fem": name, "plan.json": "{}", "creation.hex": "0x01", "runtime.hex": "0x02"}
+            files["manifest.json"] = json.dumps({k: release.sha(v.encode()) for k, v in files.items()})
+            inputs[name] = release.sha(files["manifest.json"].encode())
+            record(name, files)
+        joint = {"Upgrade.lean": "-- joint", "pair.json": json.dumps(inputs, sort_keys=True) + "\n"}
+        record(label, joint)
+
+        def export(mutated=False):
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp)
+                images = release.export_engines(self.root, target, evidence)
+                self.assertEqual(images[first]["creation"]["append"],
+                                 {"types": ["address", "uint256"], "encoding": "ABI", "bytes": 64})
+                if mutated:
+                    (target / first / "manifest.json").write_text("{}")
+                info = release.export_engine_upgrades(self.root, target, evidence)[label]
+                self.assertEqual((info["before"], info["after"]), (first, second))
+                self.assertEqual(info["theorem"], "FormalEVM.AutoUpgrade.verified")
+                self.assertEqual((target / info["proof"]).read_text(), joint["Upgrade.lean"])
+        export()
+        with self.assertRaisesRegex(ValueError, "does not bind"):
+            export(mutated=True)
+        for name, text in joint.items():
+            path = f".work/{label}/{name}"
+            self.write(path, text + " ")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"Unexpected {label}"):
+                export()
+            self.write(path, text)
+        evidence.pop()
+        with self.assertRaisesRegex(ValueError, f"Unexpected {label}"):
+            export()
+
+    def test_layout_build_order(self):
+        order = list(engine_suite.EXAMPLES)
+        for first, second in engine_suite.MIGRATIONS.values():
+            self.assertLess(order.index(first), order.index(second))
+            self.assertEqual(engine_suite.EXAMPLES[first][0], "auto")
+            self.assertEqual(engine_suite.EXAMPLES[second][0], "auto")
 
     def test_migration_export(self):
         names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")

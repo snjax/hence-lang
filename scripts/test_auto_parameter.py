@@ -29,11 +29,13 @@ def exercise(base):
     for change_ in (amount.replace(b"= amount", b"= 123"),
                     amount.replace(b"amount: Nat", b"amount: Nat, second: Nat")):
         try:
-            auto_parameter.assignment(parse(change_))
+            data = parse(change_)
+            assert auto_parameter.batch(data)
+            auto_parameter.assignment(data)
         except ValueError as err:
             assert "constructor" in str(err)
         else:
-            raise AssertionError("unsupported constructor accepted")
+            raise AssertionError("expected the multi-binding path instead")
 
 
 if __name__ == "__main__":

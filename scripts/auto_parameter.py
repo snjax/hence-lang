@@ -1,4 +1,5 @@
 """Single ABI-word scalar initialization, independent of the deployment argument."""
+import auto_batch
 from auto_ast import rules
 from auto_spec import quote, seq
 
@@ -16,18 +17,30 @@ def assignment(data):
     return name, 160 if fields == "addresses" else 256
 
 
+def batch(data):
+    if "constructor" not in data:
+        return False
+    try:
+        assignment(data)
+    except ValueError:
+        return True
+    return False
+
+
 def reserve(data, pinned):
-    name, _ = assignment(data)
     pinned = dict(pinned or {})
-    if name not in pinned:
-        key = next((k for k in range(256) if k not in pinned.values()), None)
-        if key is None:
-            raise ValueError("no free constructor slot")
-        pinned[name] = key
+    for name, _, _ in auto_batch.assignments(data):
+        if name not in pinned:
+            key = next((k for k in range(256) if k not in pinned.values()), None)
+            if key is None:
+                raise ValueError("no free constructor slot")
+            pinned[name] = key
     return pinned
 
 
 def creation(data, image):
+    if batch(data):
+        return auto_batch.creation(data, image)
     name, bits = assignment(data)
     key = image.slots[name]
     runtime = image.runtime
@@ -48,6 +61,9 @@ def creation(data, image):
 
 
 def certificate(data, image, init):
+    if batch(data):
+        yield from auto_batch.certificate(data, image, init)
+        return
     name, bits = assignment(data)
     key = image.slots[name]
     yield f"""def creation : Bytes := {seq(init)}

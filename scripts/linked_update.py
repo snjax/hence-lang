@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import checked
 import checked_update
 import verify
-from backend import bucket, checked_bucket, pipeline, regions, three_pool
+from backend import bucket, checked_bucket, generate, pipeline, regions, three_pool
 
 FILES = ("runtime.hex", "plan.json", "Certificate.lean", "abi.json")
 
@@ -20,7 +20,7 @@ def build():
     checked.WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Update.Gated",
                     "FormalEVM.IR.Checked.Update.Json", "FormalEVM.IR.Checked.Gates",
-                    "FormalEVM.DSL.Fixed.Json",
+                    "FormalEVM.IR.Checked.Dispatch", "FormalEVM.DSL.Fixed.Json",
                     "FormalEVM.DSL.ThreePool.Contract", "FormalEVM.Examples.ThreePoolRouter"],
                    cwd=checked.ROOT, check=True)
 
@@ -69,7 +69,9 @@ def route : Bucket.Plan := {{
 """
     goal = f"""Checked.Update.Gated.Certified raw code DSL.ThreePool.abi.methods
     plan route {target} {ret}"""
-    cert = imports + "import FormalEVM.IR.Checked.Gates\nimport FormalEVM.Examples.ThreePoolRouter\nnamespace FormalEVM.Certificate\n" + data + f"""
+    cert = imports + "import FormalEVM.IR.Checked.Gates\nimport FormalEVM.IR.Checked.Dispatch\nimport FormalEVM.Examples.ThreePoolRouter\nnamespace FormalEVM.Certificate\n" + data + f"""
+theorem destinations : EVM.jumpdests code = {generate.jumpdests(rt)} := by decide +kernel
+
 {bucket.fixed_entry(methods, pcs, "ThreePool")}
 
 theorem certified : {goal} :=
