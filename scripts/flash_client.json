@@ -1,0 +1,17 @@
+{
+  "runtime": "../backend/flash_client.runtime.hex",
+  "namespace": "FormalEVM.Flash.Client.Block",
+  "imports": ["FormalEVM.Flash.ClientCode","FormalEVM.Flash.Memory"],
+  "scratch_store": true,
+  "fragments": [
+    ["auth",0,8,""],
+    ["probe",8,28,"",["scratch"]],
+    ["probeAfter",30,33,"v",["*"]],
+    ["principal",33,56,"",["scratch","a","b"]],
+    ["principalAfter",58,62,"v",["*"]],
+    ["fee",62,85,"",["scratch","a","b"]],
+    ["feeAfter",87,91,"v",["*"]],
+    ["done",91,98,"",["scratch","a","b"]],
+    ["deny",99,102,"",["*"]]
+  ]
+}
