@@ -207,7 +207,7 @@ def measure(rpc, init, rt, layout, derived, state, tags, cases):
         if mode:
             reading = mode == "return"
             static(rpc, tx, users[2], dict(ok=mode != "revert", group="read" if reading else "write",
-                                           output=case["output"] if reading else "0x"))
+                                           output=case["output"] if reading or mode == "revert" else "0x"))
         receipt = execute(rpc, tx, (case["status"], case["output"]))
         check(case["state"])
         gas[key] = int(receipt["gasUsed"], 16)

@@ -147,7 +147,8 @@ def hypotheses(image, facts, proofs):
         if name is None:
             proofs.append("  " + pred)
         else:
-            proofs.append(f"  simp [flag] at {name}")
+            if "flag" in pred:
+                proofs.append(f"  simp [flag] at {name}")
             if pred.endswith(" = 0)) = 0"):
                 # ISZERO compiles both «x != 0» and «0 != x».
                 proofs.append(f"  try have {name}Rev := Ne.symm {name}")
@@ -179,6 +180,39 @@ class Arithmetic:
             return f"  obtain ⟨{names}⟩ := {call}"
         proofs.append(f"  exact {names}")
         return f"  have {names} := {call}"
+
+
+def guard_cases(guards, slots):
+    """Prove early exits by splitting a still undecided source comparison.
+
+    Derive candidate cases from the DSL alone. Never assume that runtime
+    branches are ordered like the source, or that two reasons agree.
+    """
+    def term(x):
+        op, v, *_ = x
+        if op == "arg":
+            return argument(v)
+        if op == "scalar" and v in slots:
+            return f"(s.current {slots[v]})"
+        if op == "sender":
+            return "e.caller"
+        if op in ("lit", "addr", "boolean"):
+            return str(int(v))
+
+    # Cases are needed only for a storage comparison with a later test
+    # of calldata in the same error group. Match on syntax as a heuristic;
+    # Lean still checks the failure and every payload word in each branch.
+    deferred, cases = set(), []
+    for test, (_, why) in reversed(guards.items()):
+        if len(test) != 3:
+            continue
+        if any(x[0] == "scalar" for x in test[1:]):
+            if test[0] in ("lt", "le", "eq", "ne") and term(test[1]) and term(test[2]) and why in deferred:
+                sym = {"lt": "<", "le": "≤", "eq": "=", "ne": "="}[test[0]]
+                cases.append(f"{term(test[1])} {sym} {term(test[2])}")
+        elif any(x[0] == "arg" for x in test[1:]):
+            deferred.add(why)
+    return cases[::-1]
 
 
 def execution(j, m, image, proofs, contract):
@@ -223,6 +257,7 @@ def execution(j, m, image, proofs, contract):
     guards = preconditions(list(rules(m["body"])))
     reasons = (r for _, r in guards.values() if r is not None)
     hints.errors = bool(contract["errors"])
+    hints.cases = guard_cases(guards, image.slots)
     decls = {d["name"]: d for d in contract["events"]}
     hints.events = [decls[e.name] for op, e, _ in rules(m["body"]) if op == "emit"]
     yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", reasons)
@@ -517,6 +552,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
     proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
     hypotheses(image, facts, proofs)
+    for n, ty in enumerate(m["inputs"]):
+        if ty == "bool" and any(pred.startswith((f"(flag (param{n} = 0)", f"param{n} "))
+                                for name, pred in facts if name is not None):
+            proofs.append(f"  try have bit{n} : param{n} = 1 := by omega")
     pad = "  "
     if any(name is None for name, _ in facts):
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
@@ -550,6 +589,9 @@ def discharge(j, kind, indent, hints, slots):
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+    if kind in ("empty", "typed"):
+        for n, pred in enumerate(hints.cases):
+            yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"
     if hints.errors or hints.events:
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
         yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
