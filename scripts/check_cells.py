@@ -48,7 +48,7 @@ def specialize(path, package, folder):
 def build(path):
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         folder = Path(tmp)
-        source = path.read_text()
+        source = path.read_bytes().decode("utf-8")
         package = cell.checked(source, folder)
         test_cell.reject(source, package, folder)
         specialize(path, package, folder)

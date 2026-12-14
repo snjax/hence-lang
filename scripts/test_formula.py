@@ -31,7 +31,9 @@ def main():
             try:
                 verify.check(source + "\n" if key == "spelling" else source, variants[key], Path(tmp))
             except SystemExit as error:
-                if "Request.lean:" in str(error) and "mismatch" in str(error).lower():
+                if "Request.lean:" in str(error) and (
+                        "mismatch" in str(error).lower() or
+                        key == "spelling" and "is false" in str(error).lower()):
                     print(f"Rejected {key} at the independent Lean boundary")
                     return
                 raise

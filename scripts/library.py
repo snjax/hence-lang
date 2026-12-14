@@ -335,6 +335,7 @@ def controls(source, files, folder):
         proof = request.split("Delivery :=",1)[1].split("#print",1)[0].strip()
         ns = f"FormalEVM.TestLibrary{j}"
         goal = goal.replace("FormalEVM.Request",ns)
+        proof = proof.replace("FormalEVM.Request",ns)
         assertion = f"example : Delivery := {proof}" if j == 0 else (
             f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
         blocks.append(f"{goal}\n{assertion}\nend {ns}\n")

@@ -2,23 +2,23 @@
 import json
 import re
 
+import binary_source
 import formula
 import inline
 import prove
 import verify_cell
 
 
-def producer(name, source):
-    """Elaborate the source, invert the state binding, and plan the two-word expression."""
-    return f"""import FormalEVM.DSL.Syntax
+def producer(source):
+    """Parse the input bytes, invert the state binding, and plan the two-word expression."""
+    return f"""import FormalEVM.DSL.CellSource
 import FormalEVM.DSL.Account
 import FormalEVM.IR.Formula
-{source}
 open FormalEVM
 {formula.BYTES}
 
 def main : IO Unit := do
-  let c := Examples.{name}
+{binary_source.load(source, "CellSource")}
   let keyed := !c.fields.isEmpty
   let [slot] := (if keyed then c.fields else c.scalars) | throw (IO.userError "expected one Nat state variable")
   let [getter,update] := c.methods | throw (IO.userError "expected a view followed by an update")
@@ -117,7 +117,7 @@ theorem precision : DSL.Cell.Precise Examples.{name} :=
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
 import FormalEVM.Proof.Average
-import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.CellSource
 
 {source}
 namespace FormalEVM.Certificates.{name}
@@ -169,9 +169,8 @@ end FormalEVM.Certificates.{name}
 
 def checked(body, folder, *, compact=True):
     name = verify_cell.contract(body)
-    source = ("namespace FormalEVM.Examples\nopen scoped FormalEVM.DSL.Syntax\n\n"
-              + body.strip() + "\n\nend FormalEVM.Examples\n")
-    plan = outputs(folder / "Plan.lean", producer(name, source),
+    source = binary_source.unit(body, "CellSource")
+    plan = outputs(folder / "Plan.lean", producer(body),
                    "KEYED SLOT VIEW UPDATE READSIG WRITESIG GUARDED MODE PROOF BODY RANGE")
     if any(not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", plan[key]) for key in ("SLOT", "VIEW", "UPDATE")):
         raise SystemExit("Unsupported slot or method name")
@@ -212,9 +211,9 @@ def checked(body, folder, *, compact=True):
 if __name__ == "__main__":
     from test_cell import reject
 
-    formula.cli(__doc__, checked, "FormalEVM.DSL.Syntax", "FormalEVM.Proof.Cell.Certified",
+    formula.cli(__doc__, checked, "FormalEVM.DSL.CellSource", "FormalEVM.Proof.Cell.Certified",
                 "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
                 "FormalEVM.Proof.Account.Deferred.Backend", controls=reject,
-                standard=(lambda body, folder: checked(body, folder, compact=False), "FormalEVM.DSL.Syntax",
+                standard=(lambda body, folder: checked(body, folder, compact=False), "FormalEVM.DSL.CellSource",
                           "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
                           "FormalEVM.Proof.Account.Deferred.Backend"))

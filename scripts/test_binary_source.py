@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import binary_source
+import cell
 import formula
 import library
 import verify
@@ -18,7 +19,7 @@ class BinarySource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         formula.WORK.mkdir(exist_ok=True)
-        subprocess.run(["lake", "build", "FormalEVM.DSL.BinarySource", "FormalEVM.IR.Formula",
+        subprocess.run(["lake", "build", "FormalEVM.DSL.CellSource", "FormalEVM.IR.Formula",
                         "FormalEVM.DSL.Json", "FormalEVM.Proof.Deployment",
                         "FormalEVM.Proof.Substitution"], cwd=formula.ROOT, check=True)
 
@@ -76,15 +77,70 @@ example : True := by
         except SystemExit as error:
             self.fail(str(error))
 
+    def test_cells_bind_exactly_one_write(self):
+        scalar = """contract Global {
+          state count: Nat
+          external view current() = count
+          external submit(incr: Nat) {
+            let sum = count + incr
+            count = sum
+            return sum
+          }
+        }"""
+        account = """contract Wallet {
+          entity Account(owner: address) { amount: Nat }
+          external view deposited(holder: Account) = holder.amount
+          external add(incr: Nat) {
+            let caller = Account(msg.sender)
+            let sum = caller.amount + incr
+            require sum <= 2^256 - 1
+            caller.amount = sum
+            return sum
+          }
+        }"""
+        program = """import FormalEVM.DSL.CellSource
+open FormalEVM DSL
+""" + binary_source.model(scalar, "scalar", "CellSource") + binary_source.model(
+            account, "wallet", "CellSource") + """
+example : Cell.Shape scalar "count" "current" "submit" (.add (.arg 0) (.arg 1)) false :=
+  by decide +kernel
+example : Account.Shape wallet "amount" "deposited" "add" (.add (.arg 0) (.arg 1)) true :=
+  by decide +kernel
+"""
+        invalid = [scalar.replace("return sum", "return incr"),
+                   scalar.replace("count = sum", ""),
+                   scalar.replace("count = sum", "count = sum count = sum"),
+                   scalar.replace("count + incr", "count + other"),
+                   scalar.replace("incr", "count"),
+                   account.replace("holder.amount", "caller.amount"),
+                   account.replace("msg.sender", "tx.origin"),
+                   account.replace("caller.amount =", "holder.amount ="),
+                   account.replace("caller.amount +", "holder.amount +"),
+                   account.replace("sum <=", "incr <="),
+                   account.replace("sum <=", "sum < ="),
+                   account.replace("2^256", "2^255"),
+                   account.replace("incr", "caller"),
+                   account.replace("return sum", "return caller.amount")]
+        for body in invalid:
+            program += (f"example : (CellSource.parse {list(body.encode())}).toOption.isSome = false "
+                        ":= by decide +kernel\n")
+        path = self.folder / "Cells.lean"
+        path.write_text(program)
+        try:
+            formula.lean(path)
+        except SystemExit as error:
+            self.fail(str(error))
+
     def test_commands_are_data(self):
         marker = self.folder / "unexpected"
         bad = ONE + f'\n#eval IO.FS.writeFile "{marker}" "unexpected"\n'
-        for compiler in [formula.checked, library.package]:
+        for compiler in [formula.checked, library.package, cell.checked]:
             with self.subTest(compiler=compiler):
                 with self.assertRaisesRegex(SystemExit, "unexpected character"):
                     compiler(bad, self.folder)
                 self.assertFalse(marker.exists())
-                proposal = (self.folder / "Proposal.lean").read_text()
+                name = "Plan.lean" if compiler == cell.checked else "Proposal.lean"
+                proposal = (self.folder / name).read_text()
                 self.assertIn(str(list(bad.encode())), proposal)
                 self.assertNotIn("#eval", proposal)
                 self.assertNotIn(str(marker), proposal)
