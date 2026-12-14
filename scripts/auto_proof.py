@@ -2,7 +2,7 @@
 import json
 import re
 
-from auto_ast import expr, initial, node, rules
+from auto_ast import expr, formula, initial, node, rules
 
 
 def quote(s):
@@ -41,7 +41,18 @@ def clauses(rs):
 def header(raw, data, image):
     d = data["ast"]["contract"]
     ms = d["methods"]
-    layout = seq(f"({quote(k)}, {i})" for k, i in image.slots.items())
+    def decode(t):
+        if t[0] == "lit":
+            return str(t[1])
+        if t[0] == "scalar":
+            return f"(s.current {image.slots[t[1]]})"
+        return "(" + decode(t[1]) + ("+" if t[0] == "add" else "-") + decode(t[2]) + ")"
+
+    locations = [f"({quote(k)}, .direct {i})" for k, i in image.slots.items()]
+    for k, tree in image.derived.items():
+        rhs = decode(formula(tree, image.slots))
+        locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
+    layout = seq(locations)
     yield """import FormalEVM.IR.Auto.Deploy
 
 namespace FormalEVM.Generated

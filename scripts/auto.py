@@ -16,7 +16,7 @@ def prepare(folder, raw, parsed):
         image = compile_ast(parsed)
     finally:
         sys.path.pop(0)
-    plan = dict(slots=image.slots, entries=image.entries, mode=image.mode)
+    plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
     boot = dict(slots=list(image.slots), initial=initial(parsed["ast"]["contract"]))
     init = creation(boot, image.slots, image.runtime)
     (folder / "source.fem").write_bytes(raw)
