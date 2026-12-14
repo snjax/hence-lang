@@ -87,7 +87,7 @@ theorem Shape.after {plan : Plan} (pre : Shape s) (move : Movement s plan next) 
     right
     refine ⟨lp,owner,other,?_,?_,?_,?_,?_,?_,?_⟩ <;>
       simp [seeded,model,replace,pa,pb,ha,hb]
-  | trade d hx bound _ =>
+  | trade d _ _ _ _ hx bound _ =>
     rcases pre with rfl | ⟨lp,owner⟩
     · simp [empty] at hx
     exact .inr ⟨lp,owner.trade d bound⟩
