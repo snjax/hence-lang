@@ -45,7 +45,7 @@ theorem pay (installed : image p = code) (pool : p.env.owner.val = 257)
 
 /-- Handle the gas and read-only checks at the lock entry uniformly. -/
 theorem start {pc : Nat} {m : Bytes} (installed : image p = code)
-    (cpu : p.cpu = ⟨pc,[0,1],m⟩) (loc : pc = 341 ∨ pc = 1133)
+    (cpu : p.cpu = ⟨pc,[0,1],m⟩) (loc : pc = 341 ∨ pc = 1129)
     (straight : p.env.readOnly = false → Straight p cost q)
     (fund : R → cost ≤ p.env.gas ∧ p.env.readOnly = false) :
     (V1.Abort p ∧ ¬R) ∨ Path p q ∧ p.env.readOnly = false := by

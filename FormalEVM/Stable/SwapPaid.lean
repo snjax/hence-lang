@@ -74,7 +74,7 @@ theorem advanced (h : Linked k p.journal z) (loc : AtPool p.env) (other : p.env.
 theorem payments (h : Linked k p.journal z) (loc : AtPool p.env)
     (scope : Tracked k p.env.sender.val) (rw : p.env.readOnly = false)
     (price : Priced d z.pool (dx p.env) (minimum p.env) r v)
-    (cpu : p.cpu = ⟨1133,[0,1],m⟩)
+    (cpu : p.cpu = ⟨1129,[0,1],m⟩)
     (scratch : Batch.Scratch (addr d.input) (addr d.output) (Setup.output d z.pool v) m) :
     (V1.Abort p ∧ ¬ Funded z d p v) ∨
     ∃ q, Path p q ∧ Paid k z d p q v m ∧ Seen k z d p q v m q.observations ∧

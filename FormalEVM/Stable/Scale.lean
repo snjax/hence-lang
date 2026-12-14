@@ -10,7 +10,7 @@ attribute [local irreducible] EVM.read scratch
 variable (i : Input) (e : Storage.Env) (s : Storage.State) (m : Bytes)
 
 def target (dx : Nat) (m : Bytes) : Frame :=
-  ⟨if dx < cap then 707 else 1084,if dx < cap then [dx] else [],m⟩
+  ⟨if dx < cap then 707 else 1080,if dx < cap then [dx] else [],m⟩
 
 private theorem inputWord (i : Input) : read 32 (i.data.drop 4) = arg i 4 := rfl
 
@@ -18,7 +18,7 @@ theorem nativePath : ∃ g, Storage.Plain code i e ⟨693,[],m⟩ s g
     (target (arg i 4) m) s := by
   have h := native i e s m
   simp only [Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff_lt (by decide : 0 < 2^241),inputWord] at h
-  change Storage.Plain _ _ _ _ _ _ ⟨if arg i 4 < cap then 704 else 1084,[],m⟩ _ at h
+  change Storage.Plain _ _ _ _ _ _ ⟨if arg i 4 < cap then 704 else 1080,[],m⟩ _ at h
   unfold target
   by_cases small : arg i 4 < cap
   · simp only [ite_eq_left small] at h ⊢
@@ -36,7 +36,7 @@ theorem scaledPath : ∃ g, Storage.Plain code i e ⟨659,[],m⟩ s g
     (target (arg i 4 * 10^12) m) s := by
   have h := cut i e s m
   simp only [threshold,inputWord] at h
-  change Storage.Plain _ _ _ _ _ _ ⟨if cap ≤ arg i 4 * 10^12 then 1084 else 679,[],m⟩ _ at h
+  change Storage.Plain _ _ _ _ _ _ ⟨if cap ≤ arg i 4 * 10^12 then 1080 else 679,[],m⟩ _ at h
   unfold target
   by_cases small : arg i 4 * 10^12 < cap
   · rw [ite_eq_right (Nat.not_le.mpr small)] at h

@@ -56,7 +56,7 @@ theorem quote (d : Route) (i : Input) (e : Storage.Env) (rep : StorageRep st s)
       Storage.Plain code i e (start d) st g ⟨54,stack,m⟩ final) ∨
     ∃ r v g dl tail, Priced d s (arg i 4) (arg i 36) r v ∧
       Storage.Plain code i e (start d) st g
-        ⟨1133,[0,1],memory d s (arg i 4) v (st.current d.input) (st.current d.output) dl tail⟩
+        ⟨1129,[0,1],memory d s (arg i 4) v (st.current d.input) (st.current d.output) dl tail⟩
         (touched d st) := by
   rcases load i e d rep with ⟨bad,path⟩ | ⟨⟨hx,hy,hz⟩,g1,lead⟩
   · exact .inl ⟨by rintro ⟨_,_,q⟩; exact bad ⟨q.hx,q.hy,q.hz⟩,path⟩

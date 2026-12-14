@@ -42,17 +42,17 @@ def locked (p : Process) (pc : Nat) (m : Bytes) :=
   next p 100 ⟨pc+1,[],m⟩ (writeTransient p.journal p.env.owner 0 1)
 
 private theorem lockTag (installed : image p = code) (cpu : p.cpu = ⟨pc,[0,1],m⟩)
-    (loc : pc = 341 ∨ pc = 1133) : opcode p = 0x5d := by
+    (loc : pc = 341 ∨ pc = 1129) : opcode p = 0x5d := by
   rw [opcode,installed,cpu]
   rcases loc with rfl|rfl <;> rfl
 
 theorem denied (installed : image p = code) (cpu : p.cpu = ⟨pc,[0,1],m⟩)
-    (loc : pc = 341 ∨ pc = 1133) (ro : p.env.readOnly = true) : V1.Abort p :=
+    (loc : pc = 341 ∨ pc = 1129) (ro : p.env.readOnly = true) : V1.Abort p :=
   V1.Abort.exception (halt (step_tstore_static (lockTag installed cpu loc)
     (show p.cpu.stack = 0::1::[] by rw [cpu]) ro))
 
 theorem lock (installed : image p = code) (cpu : p.cpu = ⟨pc,[0,1],m⟩)
-    (loc : pc = 341 ∨ pc = 1133) (ok : p.env.readOnly = false) :
+    (loc : pc = 341 ∨ pc = 1129) (ok : p.env.readOnly = false) :
     Straight p 100 (locked p pc m) := by
   have st := step_tstore (lockTag installed cpu loc)
     (show p.cpu.stack = 0::1::[] by rw [cpu]) ok

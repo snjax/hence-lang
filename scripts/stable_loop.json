@@ -9,8 +9,8 @@
   "fragments": [
     [
       "probe",
-      1322,
-      1329,
+      1318,
+      1325,
       "t hi lo tries test dest",
       [
         "*"
@@ -18,8 +18,8 @@
     ],
     [
       "valid",
-      1329,
-      1336,
+      1325,
+      1332,
       "t hi lo tries test dest",
       [
         "*"
@@ -27,8 +27,8 @@
     ],
     [
       "fallback",
-      1336,
-      1346,
+      1332,
+      1342,
       "t hi lo tries test dest",
       [
         "*"
@@ -36,8 +36,8 @@
     ],
     [
       "drop",
-      1346,
-      1348,
+      1342,
+      1344,
       "t hi lo tries test dest",
       [
         "*"
@@ -45,8 +45,8 @@
     ],
     [
       "testRange",
-      1348,
-      1360,
+      1344,
+      1356,
       "hi lo tries test dest",
       [
         "*"
@@ -54,8 +54,8 @@
     ],
     [
       "midpoint",
-      1360,
-      1366,
+      1356,
+      1362,
       "hi lo tries test dest",
       [
         "*"
@@ -63,8 +63,8 @@
     ],
     [
       "execute",
-      1366,
-      1369,
+      1362,
+      1365,
       "t hi lo tries test dest",
       [
         "*"
@@ -72,8 +72,8 @@
     ],
     [
       "result",
-      1621,
-      1626,
+      1603,
+      1608,
       "b t hi lo tries test dest",
       [
         "*"
@@ -81,26 +81,44 @@
     ],
     [
       "lower",
-      1626,
-      1636,
+      1608,
+      1616,
       "t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "lowerNext",
+      1616,
+      1624,
+      "hi lo tries test dest",
       [
         "*"
       ]
     ],
     [
       "upper",
-      1636,
-      1643,
+      1624,
+      1633,
       "t hi lo tries test dest",
       [
         "*"
       ]
     ],
     [
+      "upperNext",
+      1633,
+      1637,
+      "hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
       "near",
-      1643,
-      1650,
+      1637,
+      1638,
       "t hi lo tries test dest",
       [
         "*"
@@ -108,8 +126,8 @@
     ],
     [
       "fresh",
-      1650,
-      1667,
+      1638,
+      1655,
       "t hi lo tries test dest",
       [
         "*"
@@ -117,8 +135,8 @@
     ],
     [
       "retry",
-      1667,
-      1671,
+      1655,
+      1659,
       "t hi lo tries test dest",
       [
         "*"
@@ -126,8 +144,8 @@
     ],
     [
       "finish",
-      1671,
-      1679,
+      1659,
+      1667,
       "hi lo tries test dest",
       [
         "*"

@@ -55,9 +55,9 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
     pc, fee, lines = start, 0, []
     minimum = 0
     constraints = []
-    wide = bytes.fromhex("5f19828209910280821081830303915090")
+    wide = bytes.fromhex("5f1982820991028082109080920303")
     sat = bytes.fromhex("81811191900302")
-    ge = bytes.fromhex("82811090831492509210151617")
+    ge = bytes.fromhex("8281109214919210151617")
     params = list(dict.fromkeys(s for s in stack + mem if s.isalpha()))
     binder = f" ({' '.join(params)} : Nat)" if params else ""
     if mem == ["*"]:
@@ -95,7 +95,7 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
         if fragment.startswith((wide, sat, ge)):
             a, b = pop(), pop()
             if fragment.startswith(wide):
-                seq, fn, cost = wide, "widePath", 56
+                seq, fn, cost = wide, "widePath", 51
                 push(f"({a}*{b}%modulus)")
                 push(f"(Wide.high {a} {b})")
                 args = f"{a} {b}"
@@ -111,7 +111,7 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
                     bound = f"word{pc}"
                 args = f"{a} {b} {bound}"
             else:
-                seq, fn, cost = ge, "gePath", 38
+                seq, fn, cost = ge, "gePath", 33
                 h, l = pop(), pop()
                 push(f"(flag ({h} > {a} ∨ {h} = {a} ∧ {l} ≥ {b}))")
                 args = f"{a} {b} {h} {l}"

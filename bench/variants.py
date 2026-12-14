@@ -47,16 +47,14 @@ def variant(name):
         guard = "36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI"
         changes["1 SLOAD 4 LOAD ISZERO OR " + guard] = "4 LOAD ISZERO " + guard
     elif name == "stable":
-        # WIDE computes [lo, (a*b mod (2^256-1)) - lo - borrow].
-        # GE compares [xl,xh,yl,yh] using xh > yh or (xh == yh and xl >= yl).
-        gen.WIDE = "0 NOT DUP3 DUP3 MULMOD SWAP2 MUL DUP1 DUP3 LT SWAP1 DUP1 SWAP3 SUB SUB"
-        gen.GE = "DUP3 DUP2 LT SWAP3 EQ SWAP2 SWAP3 LT ISZERO AND OR"
-        # After all neighbour trials have run, skip calculating and discarding
-        # an extra neighbour on every bisection step. Keep both trial points.
-        changes["DUP2 1 ADD @near JUMP yes: DEST SWAP1 POP 1 DUP2 SUB near: DEST"] = (
-            "DUP3 ISZERO @loop JUMPI DUP2 1 ADD @near JUMP yes: DEST SWAP1 POP "
-            "DUP3 ISZERO @loop JUMPI 1 DUP2 SUB near: DEST")
-        changes["DUP4 ISZERO @drop JUMPI SWAP3 1 SWAP1 SUB SWAP3"] = "SWAP3 1 SWAP1 SUB SWAP3"
+        # Recreate the previous price loop to quantify the improvement
+        # in the current backend. No old bytes enter the release artifact.
+        gen.WIDE = "0 NOT DUP3 DUP3 MULMOD SWAP2 MUL DUP1 DUP3 LT DUP2 DUP4 SUB SUB SWAP2 POP SWAP1"
+        gen.GE = "DUP3 DUP2 LT SWAP1 DUP4 EQ SWAP3 POP SWAP3 LT ISZERO AND OR"
+        changes["DUP3 ISZERO @loop JUMPI DUP2 1 ADD @near JUMP"] = "DUP2 1 ADD @near JUMP"
+        changes["yes: DEST SWAP1 POP DUP3 ISZERO @loop JUMPI 1 DUP2 SUB"] = "yes: DEST SWAP1 POP 1 DUP2 SUB"
+        changes["near: DEST SWAP3 1 SWAP1 SUB SWAP3"] = (
+            "near: DEST DUP4 ISZERO @drop JUMPI SWAP3 1 SWAP1 SUB SWAP3")
     else:
         raise ValueError(name)
 
@@ -89,12 +87,12 @@ def benchmark(name):
     regular, modified, *baselines = report["results"]
     assert regular["settings"] == ["candidate"] and modified["settings"] == ["experimental"]
     assert sum(len(r["settings"]) for r in baselines) == 17
-    # A rewrite need not improve unrelated operations. Compare both against
-    # the same compiler outputs, including every setting with identical bytes.
+    # Stable already uses the faster loop. For the other two profiles the
+    # optimized bytes are experimental, outside the checked artifact set.
     print("candidate")
-    compare([regular, *baselines])
+    compare([regular, *baselines], require_group_win=True, require_call_win=name == "stable")
     print("experimental")
-    compare([modified, *baselines], require_group_win=True, require_call_win=True)
+    compare([modified, *baselines], require_group_win=True, require_call_win=name != "stable")
     return report
 
 
