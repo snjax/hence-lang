@@ -24,18 +24,18 @@ def afterAdd (o : Origin) (p : Process) (reserve : Nat) (tr : Trace) : Model :=
       if tokens ≤ arg (input p) 36 ∧ arg (input p) 4 ≤ minted ∧ supply o.source + minted < modulus
       then pull o p tokens minted tr rs else stop o.source rs tr
 
-def afterRemoveWith (o : Origin) (funds : Nat) (i : EVM.Input) (owner : Nat)
+def afterRemoveWith (o : Origin) (funds amount minEth minTokens owner : Nat)
     (k : Nat → Nat → Trace → Model) (reserve : Nat) (tr : Trace) : Model :=
   fun rs =>
-    match proportion funds reserve (arg i 4) (supply o.source) 0 with
+    match proportion funds reserve amount (supply o.source) 0 with
     | none => stop o.source rs tr
     | some (eth,tokens) =>
-      if arg i 36 ≤ eth ∧ arg i 68 ≤ tokens ∧
-          arg i 4 ≤ balance o.source owner
+      if minEth ≤ eth ∧ minTokens ≤ tokens ∧ amount ≤ balance o.source owner
       then k eth tokens tr rs else stop o.source rs tr
 
-def afterRemove (o : Origin) (p : Process) (reserve : Nat) (tr : Trace) : Model :=
-  afterRemoveWith o (cash p) (input p) (holder p) (pay o p) reserve tr
+def afterRemove (o : Origin) (p : Process) : Nat → Trace → Model :=
+  afterRemoveWith o (cash p) (arg (input p) 4) (arg (input p) 36) (arg (input p) 68)
+    (holder p) (pay o p)
 
 theorem bounds {x y n d bonus a b : Nat}
     (ok : proportion x y n d bonus = some (a,b)) :
