@@ -127,8 +127,9 @@ class Bundle(unittest.TestCase):
         self.write(src, text)
         self.write("scripts/engine_suite.py", Path(engine_suite.__file__).read_text() +
                    f"\nEXAMPLES = {{{label!r}: ({engine!r}, {src!r})}}\n")
-        files = {"LedgerBundle.lean": "-- replay", "source.fem": text, "abi.json": "[]",
-                 "plan.json": "{}", "creation.hex": "0x01", "runtime.hex": "0x02", "manifest.json": "{}"}
+        files = {"LedgerBundle.lean": "#print axioms delivered\n#print axioms observed\n",
+                 "source.fem": text, "abi.json": "[]", "plan.json": "{}",
+                 "creation.hex": "0x01", "runtime.hex": "0x02", "manifest.json": "{}"}
         hashes = {n: release.sha(content.encode()) for n, content in files.items()}
         evidence = [f"Replayed {label}. SHA256 " + json.dumps(hashes, sort_keys=True)]
         for n, content in files.items():
@@ -137,7 +138,16 @@ class Bundle(unittest.TestCase):
             info = release.export_engines(self.root, Path(tmp), evidence)[label]
             self.assertEqual(info["source_sha256"], hashes["source.fem"])
             self.assertEqual(info["theorem"], "LedgerBundle.delivered")
+            self.assertEqual(info["journal"], "LedgerBundle.observed")
             self.assertEqual((Path(tmp) / info["proof"]).read_text(), files["LedgerBundle.lean"])
+        # Older packages with one audited root must not advertise the second one.
+        old = "#print axioms delivered\n"
+        self.write(f".work/{label}/LedgerBundle.lean", old)
+        old_hash = {**hashes, "LedgerBundle.lean": release.sha(old.encode())}
+        stale = [f"Replayed {label}. SHA256 " + json.dumps(old_hash, sort_keys=True)]
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "missing ledger journal"):
+            release.export_engines(self.root, Path(tmp), stale)
+        self.write(f".work/{label}/LedgerBundle.lean", files["LedgerBundle.lean"])
         # The ABI did not change. The approved policy did.
         self.write(src, text.replace("const cap = 100000", "const cap = 100001"))
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "source changed"):

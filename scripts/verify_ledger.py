@@ -9,6 +9,7 @@ from package_replay import replay
 from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, name, nat, obj, pairs, seq
 
+ROOTS = ("LedgerBundle.delivered", "LedgerBundle.observed")
 FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "LedgerBundle.lean")
 
 
@@ -96,7 +97,7 @@ def certificate(raw, plan, init, rt):
     """Only validated identifiers and unsigned literals may cross the code boundary."""
     amount = "none" if plan["grant"] is None else "some " + nat(plan["grant"])
     positions = pairs((m["name"], plan["offsets"][m["name"]]) for m in plan["methods"])
-    return f"""import FormalEVM.Proof.Ledger.Package
+    return f"""import FormalEVM.Proof.Ledger.History
 set_option maxRecDepth 60000
 set_option maxHeartbeats 30000000
 
@@ -117,7 +118,10 @@ theorem delivered : Package sourceBytes scheme creation runtime :=
   certify table client (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
+theorem observed : Observed sourceBytes scheme creation runtime := delivered.observed
+
 #print axioms delivered
+#print axioms observed
 end LedgerBundle
 """
 
@@ -159,7 +163,7 @@ def audit(package, raw, parsed, *, create=False):
     if not create and (package / "manifest.json").read_bytes() != manifest:
         raise ValueError("stale ledger manifest")
     print(f"Checking {plan['name']}, {len(init)} creation and {len(rt)} runtime bytes", flush=True)
-    replay(required, "LedgerBundle", "LedgerBundle.delivered")
+    replay(required, "LedgerBundle", ROOTS)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {plan['name']} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

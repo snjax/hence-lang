@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import ledger
+from package_replay import check_roots
 import verify_ledger as checker
 from verify_ledger import ROOT, WORK, run
 
@@ -117,12 +118,32 @@ def parser_tests(folder):
     return data[0], data[8], data[len(yes)-5]
 
 
+def report_tests():
+    def report(name, axioms="propext, Classical.choice, Quot.sound"):
+        return f"'{name}' depends on axioms: [{axioms}]\n"
+
+    first, second = checker.ROOTS
+    check_roots(report(first), first)
+    check_roots(report(first) + report(second), checker.ROOTS)
+    for extra in ("", report(first), report(second, "sorryAx"),
+                  report(second) + report("Additional"), report(second) + "warning: replay"):
+        try:
+            check_roots(report(first) + extra, checker.ROOTS)
+        except ValueError:
+            continue
+        raise AssertionError("accepted missing, unexpected, or untrusted root")
+
+
 def rejection_tests(folder, parsed):
     raw = sample()
     bundle = folder / "bundle"
     bundle.mkdir()
     ledger.prepare(bundle, raw, parsed)
-    (bundle / "LedgerBundle.lean").write_text("untrusted text")
+    plan, rt = ledger.assemble(parsed)
+    proof = checker.certificate(raw, plan, ledger.creation(plan, rt), rt)
+    missing = proof.split("theorem observed :")[0] + "#print axioms delivered\nend LedgerBundle\n"
+    assert len(missing) < len(proof)
+    (bundle / "LedgerBundle.lean").write_text(proof)
     (bundle / "manifest.json").write_text("{}")
     for key, changed, expected in [
         ("source.fem", raw + b" ", "source mismatch"),
@@ -130,6 +151,7 @@ def rejection_tests(folder, parsed):
         ("plan.json", b"{}", "plan differs"),
         ("creation.hex", b"0xg1\n", "Invalid creation.hex"),
         ("runtime.hex", b"0xf\n", "Invalid runtime.hex"),
+        ("LedgerBundle.lean", missing.encode(), "proof differs"),
         ("LedgerBundle.lean", b"#eval IO.println 0", "proof differs"),
     ]:
         f = bundle / key
@@ -193,7 +215,7 @@ def policy_tests(folder):
 def policy_proofs(artifacts):
     for src, plan, rt in artifacts:
         proof = checker.certificate(src, plan, ledger.creation(plan, rt), rt)
-        checker.replay(proof.encode(), "LedgerBundle", "LedgerBundle.delivered")
+        checker.replay(proof.encode(), "LedgerBundle", checker.ROOTS)
         print("Kernel checked policy of", plan["name"])
     src, plan, rt = artifacts[0]
     pc = plan["offsets"]["transferFrom"] + 11
@@ -206,18 +228,19 @@ def policy_proofs(artifacts):
     reject_image(src, plan, rt[:cap] + (100001).to_bytes(3, "big") + rt[cap+3:], "policy limit")
     # Reuse the exact bytes under a modified declaration to test the source link.
     other = src.replace(b"const cap = 100000", b"const cap = 100001")
-    reject_image(other, plan, rt, "policy source", check="DSL.Source.parse")
+    reject_image(other, plan, rt, "policy source", check="(DSL.Source.parse sourceBytes).toOption = some scheme.program")
 
 
 def reject_image(raw, plan, bad, label, check="decide (table.check scheme client = true)"):
     # Regenerate creation and the expected proof for the altered image.
-    # All envelope checks are bypassed. Only the Lean runtime check can reject.
+    # Bypass the envelope so Lean checks the altered source or image directly.
     cert = checker.certificate(raw, plan, ledger.creation(plan, bad), bad)
     try:
-        checker.replay(cert.encode(), "LedgerBundle", "LedgerBundle.delivered")
+        checker.replay(cert.encode(), "LedgerBundle", checker.ROOTS)
     except SystemExit as err:
-        if ("(kernel) application type mismatch" not in str(err)
-                or check not in str(err)):
+        report = str(err)
+        if check not in report or not ("(kernel) application type mismatch" in report or
+                "Tactic `decide` proved that the proposition" in report and "is false" in report):
             raise
     else:
         raise AssertionError(f"kernel accepted altered {label}")
@@ -249,6 +272,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--proof", action="store_true", help="also challenge the kernel with altered bytecode")
     args = parser.parse_args()
+    report_tests()
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.Proof.Ledger.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
