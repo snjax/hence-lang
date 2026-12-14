@@ -1,5 +1,6 @@
 """Propose a short-jump ABI router. All safety and byte checks live in Lean."""
 import inventory_complement
+import inventory_derived
 from inventory_boot import push
 
 
@@ -21,6 +22,8 @@ def runtime(plan):
     def body(m, fail):
         if "kept" in plan:
             return inventory_complement.body(plan, plan["kept"], m, fail)
+        if "derived" in plan and plan["derived"] in (m["src"], m.get("dst")):
+            return inventory_derived.body(plan, m, fail)
         src = push(plan["layout"][m["src"]])
         if m["op"] == "read":
             return src + bytes.fromhex("545f5260205ff3")

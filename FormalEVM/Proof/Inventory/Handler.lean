@@ -9,18 +9,26 @@ set_option maxRecDepth 8000
 variable {d : Scheme} {slot : String → Nat} {c : Bytes} {i : Input} {name x y : String}
     {pc paid fail : Nat}
 
-theorem fromViewWith (fmt : Encoding) (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
+def relative (d phys : Scheme) (slot : String → Nat) : Representation :=
+  ⟨Within d phys slot, Keeps phys slot⟩
+
+theorem viewWithin {phys : Scheme} (stored : x ∈ phys.slots) (fmt : Encoding) (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
     (run : ∀ e s gas, Storage.run c i e gas s = fmt.viewed s (slot x) paid gas) :
-    Handles d (direct d slot) c i ⟨name,.read x⟩ := by
+    Handles d (relative d phys slot) c i ⟨name,.read x⟩ := by
   intro e s st good model
-  change Models d slot s st at model
+  change Within d phys slot s st at model
   let cost := paid + fmt.fee (slot x) + Storage.sloadCost (s.warm (slot x)) + 13
   refine ⟨readOutcome (get st x),st,s.touch (slot x),⟨cost,cost⟩,fun _ _ =>
     DSL.Inventory.read ok h good.1 model.2.1, model,⟨rfl,fun _ _ => rfl⟩,rfl,
     Nat.le_refl _,.inl ⟨_,rfl⟩,?_⟩
   intro gas
-  rw [run,Encoding.viewed,model.2.2 x (ok.supported _ h)]
+  rw [run,Encoding.viewed,model.2.2 x stored]
   rfl
+
+theorem fromViewWith (fmt : Encoding) (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
+    (run : ∀ e s gas, Storage.run c i e gas s = fmt.viewed s (slot x) paid gas) :
+    Handles d (direct d slot) c i ⟨name,.read x⟩ :=
+  viewWithin (ok.supported _ h) fmt ok h run
 
 theorem fromView (ok : d.Valid) (h : (⟨name,.read x⟩ : Entry) ∈ d.methods)
     (run : ∀ e s gas, Storage.run c i e gas s = viewed s (slot x) paid gas) :
@@ -37,21 +45,22 @@ private theorem enough (fmt : Encoding) (s : Storage.State) (e : Storage.Env) (b
   dsimp only [Encoding.budget]
   exact Nat.le_trans (Nat.add_le_add_left (Nat.le_max_right _ _) _) (Nat.le_max_right _ _)
 
-theorem fromMoveWith (fmt : Encoding) (ok : d.Valid) (l : Layout d slot)
+theorem moveWithin {phys : Scheme} (hx : x ∈ phys.slots) (hy : y ∈ phys.slots)
+    (fmt : Encoding) (ok : d.Valid) (l : Layout phys slot)
     (h : (⟨name,.move x y⟩ : Entry) ∈ d.methods)
     (run : ∀ (e : Storage.Env) (s : Storage.State),
       s.current (slot x) < modulus → slot x ≠ slot y →
       (amount i ≤ s.current (slot x) → s.current (slot y) + amount i < modulus) →
       ∀ gas, Storage.run c i e gas s = fmt.result s e paid (slot x) (slot y) (amount i) gas) :
-    Handles d (direct d slot) c i ⟨name,.move x y⟩ := by
+    Handles d (relative d phys slot) c i ⟨name,.move x y⟩ := by
   intro e s st good model
-  change Models d slot s st at model
-  obtain ⟨hx,hy,sep⟩ := ok.supported _ h
+  change Within d phys slot s st at model
+  obtain ⟨xa,ya,sep⟩ := ok.supported _ h
   have same := model.2.2 x hx
-  have fits : s.current (slot x) < modulus := by rw [same]; exact model.2.1.fits ok hx
+  have fits : s.current (slot x) < modulus := by rw [same]; exact model.2.1.fits ok xa
   have room : amount i ≤ s.current (slot x) → s.current (slot y) + amount i < modulus := by
     rw [same,model.2.2 y hy]
-    exact model.2.1.room ok hx hy sep
+    exact model.2.1.room ok xa ya sep
   have exec := run e s fits (fun eq => sep (l.separate _ hx _ hy eq)) room
   have relation : ∀ o t, d.contract.admits name (context i e st ⟨name,.move x y⟩) [] o t ↔
       o = moveOutcome (get st x) (amount i) e.static ∧ t = after st x y (amount i) e.static :=
@@ -59,7 +68,7 @@ theorem fromMoveWith (fmt : Encoding) (ok : d.Valid) (l : Layout d slot)
   by_cases le : amount i ≤ get st x
   · have accept : amount i ≤ s.current (slot x) := same.symm ▸ le
     cases mode : e.static
-    · have sound := preserve ok l model hx hy sep le e
+    · have sound := preserveIn ok l model xa ya hx hy sep le e
       simp only [moveOutcome,le,mode,Bool.false_eq_true,↓reduceIte,after] at relation
       refine ⟨{result := .success 0},DSL.Inventory.put st x y (amount i),
         moved s e (slot x) (slot y) (amount i),fmt.budget s e paid (slot x) (slot y) (amount i),
@@ -81,6 +90,15 @@ theorem fromMoveWith (fmt : Encoding) (ok : d.Valid) (l : Layout d slot)
     intro gas
     rw [exec,Encoding.result,ite_eq_right no]
     rfl
+
+theorem fromMoveWith (fmt : Encoding) (ok : d.Valid) (l : Layout d slot)
+    (h : (⟨name,.move x y⟩ : Entry) ∈ d.methods)
+    (run : ∀ (e : Storage.Env) (s : Storage.State),
+      s.current (slot x) < modulus → slot x ≠ slot y →
+      (amount i ≤ s.current (slot x) → s.current (slot y) + amount i < modulus) →
+      ∀ gas, Storage.run c i e gas s = fmt.result s e paid (slot x) (slot y) (amount i) gas) :
+    Handles d (direct d slot) c i ⟨name,.move x y⟩ :=
+  moveWithin (ok.supported _ h).1 (ok.supported _ h).2.1 fmt ok l h run
 
 theorem fromMove (ok : d.Valid) (l : Layout d slot)
     (h : (⟨name,.move x y⟩ : Entry) ∈ d.methods)

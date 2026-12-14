@@ -70,7 +70,7 @@ theorem refund (h : Fresh slot xs s) : (applyAll slot xs s).refund = s.refund :=
       rw [ih h.stored]
       simp [Storage.State.store,Storage.refundDelta,z,nz]
 
-private theorem at_slot (l : Layout d slot) (hx : x ∈ d.slots)
+theorem at_slot (l : Layout d slot) (hx : x ∈ d.slots)
     (inScope : ∀ p ∈ xs, p.1 ∈ d.slots) (h : Fresh slot xs s)
     (z : s.current (slot x) = 0) : (applyAll slot xs s).current (slot x) = get (initialState xs) x := by
   induction xs generalizing s with
