@@ -144,6 +144,9 @@ def hypotheses(image, facts, proofs):
             proofs.append("  " + pred)
         else:
             proofs.append(f"  simp [flag] at {name}")
+            if pred.endswith(" = 0)) = 0"):
+                # ISZERO compiles both «x != 0» and «0 != x».
+                proofs.append(f"  try have {name}Rev := Ne.symm {name}")
 
 
 class Arithmetic:
@@ -238,7 +241,7 @@ def starts_pair(code, pc):
             return False
         if op == 0x17:
             return second
-        second |= op in (0x10, 0x11, 0x14)
+        second |= op in (0x10, 0x11, 0x14, 0x15)
         pc += (1 + op-0x5f) if 0x60 <= op <= 0x7f else 1
     return False
 
