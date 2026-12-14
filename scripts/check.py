@@ -64,6 +64,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Flash.Loan.queryLive", "Flash.Loan.sendLive", "Flash.Loan.resolveLive",
     "Flash.Client.Solvent.payments", "Flash.Repay.live", "Flash.Outbound.live",
     "Flash.Client.live", "Flash.Client.fundLive", "Flash.Client.Complete.solvent", "Flash.Client.rejected",
+    "Flash.Client.progress", "Flash.Client.success_iff",
     "Liquidity.deployment", "Liquidity.complete", "Liquidity.unambiguous", "Liquidity.enter",
     "Liquidity.rejected", "Liquidity.locked", "Liquidity.separate", "Liquidity.Represents.moved",
     "Liquidity.Represents.issue", "Liquidity.View.reads", "Flash.Client.Ready.returned",
