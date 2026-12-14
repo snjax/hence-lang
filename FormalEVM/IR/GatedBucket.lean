@@ -220,4 +220,83 @@ theorem installed (ok : check c p = true) :
   obtain ⟨⟨j,k,l,r,_⟩,dest⟩ := bad
   exact ⟨⟨a,b,c₁,v,e,dest⟩,⟨j,k,l,r⟩⟩
 
+open World.Execution
+
+variable {j : State} {f : World.Frame} {k : Nat} {b : EVM.Frame}
+
+/-- Compositional entry for arbitrary validated continuations from pc 5. -/
+theorem prepend (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
+    (free : j.ledger.state.transient f.owner 0 = 0)
+    (path : EVM.Path c (World.Pure.input f) ⟨5,[],[]⟩ k b) :
+    Gate.Linear (start j f) (115 + k) (next (start j f) (115+k) b j) := by
+  subst c
+  have pre := Gate.Check.opened (p := start j f) (installed ok).gate
+    (by change (0:Nat) ≤ 1022; decide) free
+  have tail := Gate.Linear.pure (p := Gate.opened (start j f)) (cost := k) (cpu := b) path
+  simpa only [Gate.opened,Gate.moved,next,World.Execution.start,Nat.sub_sub] using pre.trans tail
+
+def fee (p : Plan) (f : World.Frame) := 115 + cost p (World.Pure.input f)
+
+def ready (p : Plan) (j : State) (f : World.Frame) : Process :=
+  next (start j f) (fee p f) ⟨target p (World.Pure.input f),[sig (World.Pure.input f)],[]⟩ j
+
+theorem opened (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
+    (free : j.ledger.state.transient f.owner 0 = 0) :
+    Gate.Linear (start j f) (fee p f) (ready p j f) :=
+  prepend ok code free (route _ ok)
+
+/-- Every gas budget. Input, call value, calldata tail and static mode are
+    arbitrary. The continuation's unsupported outcome, if any, is preserved. -/
+theorem dispatch (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
+    (native : World.Calls.precompile f.codeAt = false) :
+    World.Execution.run j f =
+      if j.ledger.state.transient f.owner 0 = 0 then
+        if f.gas < fee p f then some ⟨j,.exception,0,[]⟩ else eval j (ready p j f)
+      else some (Gate.refusal j f.gas) := by
+  subst c
+  split
+  next free =>
+    have path := opened ok rfl free
+    rw [World.Execution.run,native]
+    simp only [Bool.false_eq_true,↓reduceIte]
+    split
+    · exact path.low (by assumption) j
+    · exact path.paid (Nat.le_of_not_lt (by assumption)) j
+  next busy => exact (installed ok).run_locked native busy
+
+/-- For an unknown selector with no applicable receive arm, the whole
+    frame is resolved, including the last REVERT and any OOG. -/
+theorem denied (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
+    (native : World.Calls.precompile f.codeAt = false)
+    (free : j.ledger.state.transient f.owner 0 = 0)
+    (unknown : select p (World.Pure.input f) = none)
+    (nonempty : f.data.length ≠ 0 ∨ p.fallback = none) :
+    World.Execution.run j f =
+      if f.gas < fee p f + 5 then some ⟨j,.exception,0,[]⟩
+      else some ⟨j,.reverted [],f.gas - (fee p f + 5),[]⟩ := by
+  let pc := rejectPC p
+  let i := World.Pure.input f
+  have bad := (installed ok).deny
+  have tail : EVM.Path c i ⟨pc,[sig i],[]⟩ 5 ⟨pc+3,[0,0,sig i],[]⟩ := by
+    refine EVM.Path.first (g := 1) (b := ⟨pc+1,[sig i],[]⟩) ?_ (by simp) ?_
+    · simp only [pc,EVM.step,bad.label]
+    refine EVM.Path.first (g := 2) (b := ⟨pc+2,[0,sig i],[]⟩)
+      (Gate.pushZero bad.offset) (by simp) ?_
+    exact EVM.Path.first (g := 2) (b := ⟨pc+3,[0,0,sig i],[]⟩)
+      (Gate.pushZero bad.size) (by simp) (.refl _)
+  have path := prepend ok code free ((refused ok unknown nonempty).trans tail)
+  rw [← Nat.add_assoc] at path
+  rw [World.Execution.run,native]
+  simp only [Bool.false_eq_true,↓reduceIte]
+  split
+  · exact path.low (by assumption) j
+  next enough =>
+    refine Eq.trans (path.paid (Nat.le_of_not_lt enough) j) ?_
+    let q := next (start j f) (fee p f + 5) ⟨pc+3,[0,0,sig i],[]⟩ j
+    have done : EVM.step (image q) (World.Pure.input q.env) q.cpu = .halt 0 true [] := by
+      change EVM.step (j.ledger.code f.codeAt) _ ⟨rejectPC p+3,[0,0,sig i],[]⟩ = _
+      simp only [code,EVM.step,bad.revert]
+      rfl
+    exact halt (halt_pure (p := q) done (Nat.zero_le _)) j
+
 end FormalEVM.IR.GatedBucket
