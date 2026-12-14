@@ -27,7 +27,8 @@ def inputs(name):
             yield (*coins, 4_000_000, initial, future, start, end), (i, j, UNIT[i])
     for ramp in [(100,900,5,100), (MAX,1,-30,50), (0,0,0,0), (0,500,100,0)]:
         yield (*coins, 0, *ramp), (0, 1, UNIT[0])
-    for args in [(1,1,1), (0,3,1), (MAX,1,1), (2,1,MAX), (0,1,0)]:
+    for args in [(1,1,1), (0,3,1), (2**127,1,1), (1,2**128,1),
+                 (MAX,1,1), (1,MAX,1), (2**256-2**127,0,1), (2,1,MAX), (0,1,0)]:
         yield (*coins, 0, 500, 500, 0, 0), args
 
 
@@ -68,7 +69,12 @@ def lean_check(name, raw, package, vectors):
       let [i,k,dx] := args | throw (IO.userError "arguments")
       let price := (DSL.ThreePool.Math.ramp a b t0 t1 time).bind
         (fun amp => DSL.ThreePool.Math.getDy ⟨x,y,z⟩ amp fee i k dx)
-      unless s.eval vals time args == price.map (fun n => [n]) do
+      let expected := (DSL.Fixed.Atom.int128.accepts i && DSL.Fixed.Atom.int128.accepts k &&
+        (DSL.Fixed.index (DSL.Fixed.signed i) (2^127)).isSome &&
+        (DSL.Fixed.index (DSL.Fixed.signed k) (2^127)).isSome)
+      unless expected == s.accepts args do throw (IO.userError "signed decoding")
+      let actual := if s.accepts args then s.eval vals time args else none
+      unless actual == price.map (fun n => [n]) do
         throw (IO.userError ("historical pricing disagrees " ++ toString args))
 """
     script = f"""import FormalEVM.IR.Checked.Update.Contract
@@ -125,7 +131,8 @@ def run(rpc, name, package):
     tag = meter["selector"].to_bytes(4, "big")
     fn = {"Pair":"push", "Clock":"accrue", "PoolView":"get_dy"}[name]
     uint = {"name":"", "type":"uint256"}
-    inputs_abi = [uint] * (3 if name == "PoolView" else 1)
+    index = {"name":"", "type":"int128"}
+    inputs_abi = [index,index,uint] if name == "PoolView" else [uint]
     mutability = "view" if name == "PoolView" else "nonpayable"
     assert checked.loads(package["abi.json"]) == [dict(type="function",name=fn,inputs=inputs_abi,
                                                        outputs=[uint],stateMutability=mutability)]

@@ -8,7 +8,7 @@ contract PoolView {
   state initialTime: Nat
   state futureTime: Nat
 
-  external view checked get_dy(i: Nat, j: Nat, dx: Nat) {
+  external view checked get_dy(i: Nat via int128, j: Nat via int128, dx: Nat) {
     require i != j
     let active = less(block.timestamp, futureTime)
     let rising = less(initial_A, future_A)
