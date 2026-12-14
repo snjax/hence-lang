@@ -58,6 +58,13 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Liquidity.rejected", "Liquidity.locked", "Liquidity.separate", "Liquidity.Represents.moved",
     "Liquidity.Represents.issue", "Liquidity.View.reads", "Flash.Client.Ready.returned",
     "DSL.Examples.Liquidity.Rates.claims", "DSL.Examples.Liquidity.shares_bound",
+    "Liquidity.LP.correct", "Liquidity.LP.progress", "Liquidity.Seed.prepare", "Liquidity.Seed.rejected",
+    "Liquidity.History.preserves", "Liquidity.noninterference", "Liquidity.holder_protected",
+    "Liquidity.Site.checkedCall", "Liquidity.Order.settlement", "Liquidity.Order.liveBound",
+    "Liquidity.Order.Paid.children", "Liquidity.Order.Paid.unchanged", "Liquidity.Custody.call",
+    "Liquidity.Commit.seedExec", "Liquidity.Commit.provideExec", "Liquidity.Commit.removeExec",
+    "Liquidity.Commit.tradeExec", "Liquidity.Commit.seedLive", "Liquidity.Commit.provideLive",
+    "Liquidity.Commit.removeLive", "Liquidity.Commit.tradeLive",
     "Liquidity.View.certified", "Liquidity.Quote.price", "Liquidity.Quote.rejected",
     "Flash.Client.certified", "DSL.Examples.Liquidity.Epoch.preserves",
     "Flash.Client.verified", "Flash.Client.checked", "Flash.Client.Returned.delta", "Flash.Client.net",
@@ -236,6 +243,7 @@ def main():
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
     segments = {
+        "scripts/liquidity_seed": "Liquidity/SeedPaths", "scripts/liquidity_commit": "Liquidity/CommitPaths",
         "scripts/liquidity_transfer": "Liquidity/TransferPaths",
         "scripts/liquidity_views": "Liquidity/ViewPaths", "scripts/flash_client": "Flash/ClientPaths",
         "scripts/flash_entry": "Flash/EntryPaths",
