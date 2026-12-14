@@ -11,10 +11,10 @@ def Matches (a : Ambient) (s : State) (actual : Option Service.Plan) (want : Ver
 variable {a : Ambient} {s : State}
 
 theorem Matches.admits {c : Context} (ok : a.Valid) (pre : Ambient.Clean c.read)
-    (h : Valid c.read) (sender : c.sender < 2^160) {name : String} {rs : List Answer}
-    {want : Verdict} (exactly : Matches a c.read (program.execute (.named name) a c rs) want)
+    (h : Valid c.read) (sender : c.sender < 2^160) {target : Service.Target} {rs : List Answer}
+    {want : Verdict} (exactly : Matches a c.read (program.execute target a c rs) want)
     (o : Service.Outcome) (t : State) :
-    program.admits (.named name) a c rs o t ↔ want = some (o,t) := by
+    program.admits target a c rs o t ↔ want = some (o,t) := by
   have shape : program.base.contract = contract := rfl
   have addr : Ty.address.fits c.sender = true := decide_eq_true sender
   rw [Service.Program.admits,shape,← exactly]
