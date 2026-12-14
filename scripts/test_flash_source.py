@@ -1,0 +1,89 @@
+"""Check the full Flash source as data, including mutations bypassing preflight."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import land_flash as flash
+
+SOURCE = flash.ROOT / "examples/flash/FullFlash.fem"
+
+
+def kernel(raw, changes):
+    # All variable inputs in the test statements are arrays of natural numbers.
+    lines = [f"""import FormalEVM.DSL.FlashSource
+import FormalEVM.Flash.ClientSpec
+
+open FormalEVM.DSL
+set_option maxRecDepth 28000
+set_option maxHeartbeats 8000000
+
+def target : FlashSource.Project :=
+  ⟨⟨{flash.SENDER},0,5005,4000,7,[0,4001,3000,1999,1998,1,2]⟩,
+    Examples.Flash,Examples.FlashClient,[⟨"repay","flash",true⟩]⟩
+
+example : FlashSource.Translation {list(raw)} [256,30,20] target.plan
+    Examples.Flash Examples.FlashClient := ⟨by decide +kernel⟩
+"""]
+    for changed in changes:
+        lines.append(f"""example : (FlashSource.parse {list(changed)} [256,30,20]).toOption ≠ some target := by
+  decide +kernel
+""")
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "Source.lean"
+        path.write_text("\n".join(lines))
+        flash.fixed.run(flash.ROOT, "env", "lean", "--trust=0", str(path))
+
+
+def main():
+    raw = SOURCE.read_bytes()
+    changes = [
+        raw.replace(b"views blocked", b"views frozen"),
+        raw.replace(b"[repay]", b"[loan]"),
+        raw.replace(b"1000", b"1001"),
+        raw.replace(b"repay(premium)", b"repay(amount)"),
+        raw.replace(b"msg.sender == lender", b"msg.sender != lender"),
+        raw.replace(b"nonce = 0", b"nonce = 2"),
+        raw.replace(b"asset.transfer(borrower", b"asset.transfer(lender"),
+        raw + b"\n#eval 30 + 1\n",
+        raw + b"\nexample : True := trivial\n",
+        raw.replace(b"borrower = 7", b"borrower = 7 borrower = 8"),
+        raw + bytes([128]),
+    ]
+    edited = raw.replace(b"5005", b"5004").replace(b"\n", b"\r\n")
+    good, changed, *bad = flash.source_plans([raw, edited, *changes])
+    if (good != "ok 5005 4000 7 0 4001 3000 1999 1998 1 2" or
+            changed != good.replace("5005", "5004") or any(not s.startswith("error ") for s in bad)):
+        raise ValueError(f"Unexpected preflight result: {good}, {changed}, {bad}")
+    flash.fixed.run(flash.ROOT, "env", "lean", "tests/FlashSource.lean")
+    kernel(raw, changes[:4] + [edited])
+    print("The kernel distinguished the read policy, callback, both methods and scenario changes.")
+    p = flash.Profile()
+    case, none = flash.request(SOURCE.with_name("allowance.json"))
+    files = flash.artifacts(p, case, raw)
+    legacy = flash.artifacts(p, case, none)
+    if (set(files) != set(legacy) | {"project.fem"} or files["project.fem"].encode() != raw or
+            any(files[k] != v for k, v in legacy.items() if k != "LandedFlash.lean")):
+        raise ValueError("Full declaration changed the bytecode or the forecast")
+    theorem = files["LandedFlash.lean"]
+    if (f"DSL.FlashSource.Translation {list(raw)}" not in theorem or
+            "WindowSpec Flash.code Client.code ∧" not in theorem):
+        raise ValueError("Missing proof obligations in delivery")
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for name, text in files.items():
+            (folder / name).write_text(text)
+        flash.verify_outputs(folder, files)
+        for key in files:
+            path = folder / key
+            path.write_bytes(path.read_bytes() + b" ")
+            try:
+                flash.verify_outputs(folder, files)
+            except ValueError:
+                pass
+            else:
+                raise ValueError("Accepted altered " + key)
+            path.write_text(files[key])
+    print("Flash ABI, preflight, matching JSON images and nine artifact substitutions checked.")
+
+
+if __name__ == "__main__":
+    main()

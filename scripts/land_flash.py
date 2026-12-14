@@ -283,7 +283,38 @@ def frames(x, y, requests):
             *(invocation(POOL, 165000, "185cc751", CLIENT, n) for n in requests)]
 
 
-def certificate(images, scenario):
+def source_plans(sources):
+    """Preflight in Lean using immutable snapshots. Only byte arrays enter the parser."""
+    if any(len(raw) > 4096 for raw in sources):
+        raise ValueError("Flash project exceeds 4096 bytes")
+    fixed.run(ROOT, "build", "FormalEVM.DSL.FlashSource", "FormalEVM.Flash.ClientSpec")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = [Path(tmp) / f"plan{i}.fem" for i in range(len(sources))]
+        for path, raw in zip(paths, sources):
+            path.write_bytes(raw)
+        args = map(str, [SENDER, POOL, TOKEN, CLIENT, *paths])
+        lines = fixed.run(ROOT, "env", "lean", "--run", "scripts/FlashSource.lean", *args).splitlines()
+    if len(lines) != len(sources):
+        raise ValueError("Invalid Flash preflight result")
+    return lines
+
+
+def request(path):
+    """The JSON scenario remains available for the prelinked profile."""
+    if path.suffix != ".fem":
+        return allowance.inputs(path), None
+    with path.open("rb") as f:
+        source = f.read(4097)
+    line, = source_plans([source])
+    if not line.startswith("ok "):
+        raise ValueError(line)
+    n, x, y, *amounts = map(int, line.split()[1:])
+    case = n, x, y, amounts
+    allowance.validate(*case)
+    return case, source
+
+
+def certificate(images, scenario, source=None):
     # These exact wire images and amounts appear in the kernel-checked goal.
     n, x, y, requests = (scenario[k] for k in ("allowance", "pool", "borrower", "amounts"))
     pool, token, borrower = scenario["deployments"]
@@ -293,14 +324,25 @@ def certificate(images, scenario):
 
     def literal(filename):
         return str(list(images[filename]))
-    return f"""import LandedFlash.Located
+    imports = window = spec = proof = ""
+    if source is not None:
+        imports = "import FormalEVM.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
+        window = (ROOT / "scripts/FlashWindow.lean.in").read_text().replace(
+            "@POOL@", pool["address"]).replace("@CLIENT@", borrower["address"]) + "\n"
+        spec = f"""DSL.FlashSource.Translation {list(source)}
+      [{pool["address"]},{token["address"]},{borrower["address"]}]
+      ⟨{scenario["sender"]},0,{n},{x},{y},{requests}⟩ DSL.Examples.Flash DSL.Examples.FlashClient ∧
+    WindowSpec Flash.code Client.code ∧
+    """
+        proof = "⟨by decide +kernel⟩,guarded,"
+    return f"""{imports}import LandedFlash.Located
 
 namespace FormalEVM.Flash.Allowance
 set_option maxRecDepth 28000
 set_option maxHeartbeats 8000000
 
-theorem delivered :
-    EVM.Create.Sequence {scenario["sender"]} 0
+{window}theorem delivered :
+    {spec}EVM.Create.Sequence {scenario["sender"]} 0
       {pool["address"]} {token["address"]} {borrower["address"]} ∧
     Anvil.sender = {scenario["sender"]} ∧
     Flash.init = {literal("lender.creation")} ∧
@@ -316,7 +358,7 @@ theorem delivered :
     (frames {x} {y} {requests}).map wire = {frames(x, y, requests)} ∧
     Located {n} {x} {y} {requests} {borrower["gas"]}
       [{records}] := by
-  refine ⟨sites,rfl,rfl,rfl,rfl,rfl,by decide +kernel,rfl,dependencies.1,dependencies.2,by decide +kernel,
+  refine ⟨{proof}sites,rfl,rfl,rfl,rfl,rfl,by decide +kernel,rfl,dependencies.1,dependencies.2,by decide +kernel,
     located (image := init {n}) (certify ?_ ?_ ?_ rfl ?_ ?_)⟩
   · decide +kernel
   · decide +kernel
@@ -330,7 +372,7 @@ end FormalEVM.Flash.Allowance
 """ + "".join(f"#print axioms {r}\n" for r in sorted(ROOTS))
 
 
-def artifacts(p, case):
+def artifacts(p, case, source=None):
     n, x, y, requests = case
     allowance.validate(*case)
     arg = n.to_bytes(32, "big")
@@ -343,9 +385,10 @@ def artifacts(p, case):
     sites = [(POOL, p.pool_cost), (TOKEN, 231713), (CLIENT, bill)]
     scenario = dict(sender=hex(SENDER), deployments=[dict(address=hex(a), gas=g) for a, g in sites],
                     allowance=n, pool=x, borrower=y, amounts=requests, receipts=allowance.forecast(*case))
-    return {**{f"{key}.hex": image.hex() + "\n" for key, image in images.items()},
+    archive = {"project.fem": source.decode("ascii")} if source is not None else {}
+    return {**archive, **{f"{key}.hex": image.hex() + "\n" for key, image in images.items()},
             "scenario.json": json.dumps(scenario, sort_keys=True, indent=2) + "\n",
-            "LandedFlash.lean": certificate(images, scenario)}
+            "LandedFlash.lean": certificate(images, scenario, source)}
 
 
 def verify_outputs(directory, files):
@@ -357,8 +400,8 @@ def verify_outputs(directory, files):
             raise ValueError("Flash artifact does not match the requested deployment: " + name)
 
 
-def checked(folder, case, check=None):
-    files = artifacts(Profile(), case)
+def checked(folder, case, check=None, source=None):
+    files = artifacts(Profile(), case, source)
     if check:
         verify_outputs(check, files)
     # Never load modules or execute build scripts supplied in a submitted directory.
@@ -387,21 +430,21 @@ def checked(folder, case, check=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scenario", type=Path)
+    parser.add_argument("scenario", type=Path, help="full .fem project or a JSON allowance scenario")
     parser.add_argument("--project", type=Path, help="keep generated Lean package in a new directory")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--out", type=Path, help="write compact checked Flash artifacts")
     target.add_argument("--check", type=Path, help="compare with a clean build in a trusted checkout")
     args = parser.parse_args()
-    case = allowance.inputs(args.scenario)
+    case, source = request(args.scenario)
     if args.project:
         args.project.mkdir(parents=True)
-        files = checked(args.project.resolve(), case, args.check)
+        files = checked(args.project.resolve(), case, args.check, source)
     else:
         work = ROOT / ".work"
         work.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=work) as tmp:
-            files = checked(Path(tmp), case, args.check)
+            files = checked(Path(tmp), case, args.check, source)
     if args.out:
         args.out.mkdir(parents=True)
         for name, text in files.items():
