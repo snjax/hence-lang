@@ -1,0 +1,17 @@
+{
+  "runtime": "../backend/stable.runtime.hex",
+  "namespace": "FormalEVM.Stable.Seed",
+  "imports": ["FormalEVM.Stable.Code","FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["slot",323,325,""],
+    ["amounts",326,332,"issued"],
+    ["pool",333,338,"self sender bad"],
+    ["lock",338,341,""],
+    ["ab",167,177,""],
+    ["ac",193,203,""],
+    ["ba",219,229,""],
+    ["bc",245,255,""],
+    ["ca",271,281,""],
+    ["cb",297,307,""]
+  ]
+}

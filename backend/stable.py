@@ -213,8 +213,8 @@ def runtime(hints=True):
                      supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints)
 
 
-def artifacts():
-    raw, metadata = runtime()
+def artifacts(hints=True):
+    raw, metadata = runtime(hints)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

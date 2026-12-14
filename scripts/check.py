@@ -1,5 +1,6 @@
 """Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
 import os
+import upgrade
 from pathlib import Path
 import re
 import shutil
@@ -18,6 +19,14 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.checkedHistory", "Token.mismatch_collision",
     "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
     "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",
+    "V1.certified", "V1.Creation.bootstrap", "V1.Job.allGas", "V1.Job.sufficient",
+    "V1.Order.live", "V1.Order.Paid.children", "V1.Job.afterCalls",
+    *upgrade.ROOTS,
+    "Stable.rejected", "Stable.unambiguous", "Stable.complete", "Stable.View.certified",
+    "Stable.Seed.prepare", "Stable.Seed.denied", "Stable.Seed.readonly", "Stable.beginPrice",
+    "Stable.Transfer.Valid.checkedCall", "Stable.Loop.solve",
+    "Stable.enter", "Stable.deployment", "V1.Order.liveBound",
+    "Stable.Setup.load", "Stable.large_input", "EVM.Wide.product", "Token.MaxGas.transferFrom",
     "V1.unambiguous", "V1.deployment", "V1.representation",
     "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
     "V1.Quote.buy_iff", "V1.Site.executed", "V1.Custody.call",
@@ -50,6 +59,7 @@ def audit(tmp):
     src = tmp / "Audit.lean"
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
+    lines.append(upgrade.audit())
     for op, (selector, init_cost, yes, no) in OPS.items():
         key = op.lower()
         init = literal(WORK / f"{key}.creation.hex")
@@ -61,6 +71,10 @@ def audit(tmp):
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
         pool = literal(ROOT / f"backend/v1.{kind}.hex")
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
+        stable = literal(ROOT / f"backend/stable.{kind}.hex")
+        lines.append(f"example : Stable.{name} = {stable} := by decide +kernel")
+    v1 = literal(ROOT / "backend/v1.runtime.hex")
+    lines.append(f"example : V1.Implements {v1} := V1.certified")
     runtime = literal(ROOT / "backend/token.runtime.hex")
     lines.append(f"example : Token.Implements {runtime} := Token.certified")
     for name in ROOTS:
@@ -146,15 +160,23 @@ def main():
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/v1.py")
+    run(sys.executable, "backend/stable.py")
+    upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_views.json",
-        "--output", "FormalEVM/V1/ViewPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_commit.json",
-        "--output", "FormalEVM/V1/CommitPaths.lean", "--check")
-    run(sys.executable, "scripts/segments.py", "--spec", "backend/v1-seed.json",
-        "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
+    segments = {
+        "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
+        "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
+        "scripts/stable_setup": "Stable/SetupPaths",
+        "scripts/stable_calc": "Stable/CalcPaths",
+        "scripts/stable_pay": "Stable/PayPaths",
+        "scripts/stable_entry": "Stable/SeedPaths", "scripts/stable_loop": "Stable/LoopPaths",
+        "scripts/stable_hint": "Stable/HintPaths", "scripts/stable_predicate": "Stable/PredicatePaths",
+    }
+    for spec, output in segments.items():
+        run(sys.executable, "scripts/segments.py", "--spec", spec + ".json",
+            "--output", f"FormalEVM/{output}.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:

@@ -43,3 +43,11 @@ against the imported bytecode. Regeneration by itself proves nothing. Compose
 the checked theorem with other paths using `Storage.join` and the terminal
 rules in `FormalEVM.Proof.Segments`. See `FormalEVM/Token/Approve.lean` for the
 separate obligations at writes, branch exits, logs and return.
+
+For the Stable profile an initial memory list beginning with `"scratch"` contains the
+machine's allocated words in ascending address order after this marker. Import
+`FormalEVM.Stable.Scratch` and `FormalEVM.Proof.Memory` and open the Stable namespace.
+An aligned MSTORE can skip unallocated words. Their bytes are zero and the path
+includes the quadratic memory expansion cost. An aligned MLOAD from this memory
+reuses the symbolic word and requires a proof that it fits in 256 bits. Use
+`["*"]` to describe an arbitrary byte buffer with a minimum length instead.

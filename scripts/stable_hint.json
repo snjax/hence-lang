@@ -1,0 +1,101 @@
+{
+  "namespace": "FormalEVM.Stable.Hint",
+  "runtime": "../backend/stable.runtime.hex",
+  "imports": [
+    "FormalEVM.Stable.Code",
+    "FormalEVM.Proof.Memory",
+    "FormalEVM.EVM.WidePaths"
+  ],
+  "fragments": [
+    [
+      "dHint",
+      797,
+      848,
+      "n t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dTest",
+      848,
+      856,
+      "next t n hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dAgain",
+      856,
+      868,
+      "next t n hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dExhaust",
+      868,
+      876,
+      "n t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "dStop",
+      876,
+      887,
+      "next t n hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yHint",
+      1006,
+      1040,
+      "n t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yTest",
+      1040,
+      1048,
+      "next t n hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yAgain",
+      1048,
+      1060,
+      "next t n hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yExhaust",
+      1060,
+      1068,
+      "n t hi lo tries test dest",
+      [
+        "*"
+      ]
+    ],
+    [
+      "yStop",
+      1068,
+      1079,
+      "next t n hi lo tries test dest",
+      [
+        "*"
+      ]
+    ]
+  ]
+}
