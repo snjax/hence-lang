@@ -1,3 +1,5 @@
+import FormalEVM.Token.Fixed
+import FormalEVM.Proof.Library
 import FormalEVM.DSL.Json
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
@@ -5,6 +7,8 @@ import FormalEVM.Upgrade.Template
 import FormalEVM.Flash.Guard
 import FormalEVM.Flash.Hook
 import FormalEVM.Flash.Asset
+import FormalEVM.Flash.LoanSpec
+import FormalEVM.Flash.Settlement
 import FormalEVM.Flash.Collect
 import FormalEVM.Flash.Repay
 import FormalEVM.Flash.LoanPaths
