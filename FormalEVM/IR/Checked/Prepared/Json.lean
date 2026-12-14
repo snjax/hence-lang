@@ -8,7 +8,7 @@ open FormalEVM.DSL.Checked (Bin)
 private def operation : Bin → String
   | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"
 
-private def ast : Checked.Expr → Lean.Json
+def ast : Checked.Expr → Lean.Json
   | .arg i => .arr #["arg", Lean.toJson i]
   | .lit n => .arr #["lit", Lean.toJson n]
   | .bin op x y => .arr #[Lean.toJson (operation op), ast x, ast y]

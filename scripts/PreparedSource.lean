@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Source.PreparedJson
+import FormalEVM.IR.Checked.Prepared.Json
 
 open FormalEVM.DSL.Source.Prepared
 

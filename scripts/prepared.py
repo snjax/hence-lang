@@ -14,7 +14,7 @@ from backend.prepared import compile_prepared
 def build():
     checked.WORK.mkdir(exist_ok=True)
     subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Prepared.Contract",
-                    "FormalEVM.DSL.Source.PreparedJson", "FormalEVM.DSL.Json"],
+                    "FormalEVM.IR.Checked.Prepared.Json", "FormalEVM.DSL.Json"],
                    cwd=checked.ROOT, check=True)
 
 
