@@ -103,6 +103,8 @@
   "getTokenToEthOutputPrice.price": 900,
   "reserve": 908,
   "query": 917,
+  "identity": 927,
+  "account": 928,
   "reserveToken": 938,
   "getGas": 939,
   "queryCall": 940,
