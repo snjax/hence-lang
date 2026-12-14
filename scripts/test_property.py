@@ -45,6 +45,16 @@ def main(linked):
         allocation = (ROOT / "examples/auto/Allocation.fem").read_bytes()
         prove(allocation, b"fees")
         prove(allocation, b"reserved + fees")
+        ordered = b"""contract Index {
+  state high: Nat
+  external record(candidate: Nat) {
+    require high <= candidate
+    high = candidate
+  }
+}"""
+        prove(ordered, b"high")
+        rejected(lambda: prove(ordered.replace(b"high <= candidate", b"candidate < high"), b"high"),
+                 "omega could not prove")
 
 
 if __name__ == "__main__":

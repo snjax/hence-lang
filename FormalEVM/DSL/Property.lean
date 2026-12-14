@@ -48,16 +48,26 @@ theorem Claim.histories {raw query : List Nat} (proof : Claim raw query)
 variable {d : Contract} {e : Expr} {c : Context} {rs : List Rule} {us : List Update}
   {f g : Frame}
 
+/-- Guard facts are available only after proving that the method returned
+success. Conditional rules and calls need separate treatment. -/
+def Condition (c : Context) : Rule → Prop
+  | ⟨[],.require p _⟩ => p.eval {c with responses := []} = some 1
+  | _ => True
+
+def Conditions (c : Context) : List Rule → Prop
+  | [] => True
+  | r::rs => Condition c r ∧ Conditions c rs
+
 /-- A successful exit accounts for these update equations. Domain failures
 and explicit reverts are handled by the frame rule on the original state. -/
 def Writes (c : Context) (rs : List Rule) (us : List Update) : Prop :=
   ∀ f g : Frame, f.responses = [] → rs.foldlM (Frame.step c) f = some g →
-    g.stopped = none → g.updates = f.updates ++ us
+    g.stopped = none → g.updates = f.updates ++ us ∧ Conditions c rs
 
 theorem Writes.nil : Writes c [] [] := by
   intro a b _ h _
   simp at h
-  simp [h]
+  simp [h,Conditions]
 
 private theorem live (run : rs.foldlM (Frame.step c) f = some g)
     (ok : g.stopped = none) : f.stopped = none := by
@@ -71,7 +81,7 @@ private theorem live (run : rs.foldlM (Frame.step c) f = some g)
 
 def One (c : Context) (r : Rule) (us : List Update) : Prop :=
   ∀ f g : Frame, f.responses = [] → Frame.step c f r = some g →
-    g.stopped = none → g.responses = [] ∧ g.updates = f.updates ++ us
+    g.stopped = none → g.responses = [] ∧ g.updates = f.updates ++ us ∧ Condition c r
 
 theorem Writes.cons {r : Rule} {vs : List Update} (head : One c r vs)
     (tail : Writes c rs us) : Writes c (r::rs) (vs ++ us) := by
@@ -81,24 +91,25 @@ theorem Writes.cons {r : Rule} {vs : List Update} (head : One c r vs)
   | none => simp [eq] at run
   | some x =>
     simp only [eq,bind,Option.bind] at run
-    obtain ⟨hx,q⟩ := head a x ha eq (live run hb)
-    rw [tail x b hx run hb,q,List.append_assoc]
+    obtain ⟨hx,q,holds⟩ := head a x ha eq (live run hb)
+    obtain ⟨finish,rest⟩ := tail x b hx run hb
+    exact ⟨by rw [finish,q,List.append_assoc],holds,rest⟩
 
 theorem Writes.guard {p : Expr} {why : Option Notice} (t : Writes c rs us) :
     Writes c (⟨[],.require p why⟩::rs) us := by
   apply cons (vs := []) _ t
   intro a b ha run hb
-  simp [Frame.step,enabled,Frame.apply] at run
+  simp [Frame.step,enabled,Frame.apply,ha] at run
   repeat' split at run
-  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail]
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
 
 theorem Writes.check {p : Expr} (t : Writes c rs us) :
     Writes c (⟨[],.check p⟩::rs) us := by
   apply cons (vs := []) _ t
   intro a b ha run hb
-  simp [Frame.step,enabled,Frame.apply] at run
+  simp [Frame.step,enabled,Frame.apply,ha] at run
   repeat' split at run
-  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail]
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
 
 theorem Writes.write {k : String} {eff : Change} {u : Update}
     (compute : ∀ x, eff.update {c with responses := []} (.scalar k) = some x → x = u)
@@ -107,7 +118,7 @@ theorem Writes.write {k : String} {eff : Change} {u : Update}
   intro a b ha run hb
   simp [Frame.step,enabled,Frame.apply,Expr.key,ha] at run
   repeat' split at run
-  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail]
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
 
 
 /-- Successful evaluation pins a natural value even for partial operators.
@@ -151,6 +162,27 @@ theorem div (ha : Projects c a x) (hb : Projects c b y) :
   simp only [Projects,Expr.eval,bind,Option.bind] at *
   grind
 
+
+theorem lt (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.lt a b).eval c = some 1) : x < y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem le (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.le a b).eval c = some 1) : x ≤ y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem eq (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.eq a b).eval c = some 1) : x = y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
+theorem ne (ha : Projects c a x) (hb : Projects c b y)
+    (h : (Expr.ne a b).eval c = some 1) : x ≠ y := by
+  simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
+  grind
+
 theorem credit (h : Projects c a x) :
     ∀ u, Change.update c k (.credit a) = some u → u = .credit k x := by
   intro u hu
@@ -179,11 +211,12 @@ end Projects
 
 def Check (d : Contract) (e : Expr) (m : Method) : Prop :=
   ∀ (ctx : Context) (b : State), d.invariant ctx.read → d.invariant b →
-    ∃ us, Writes ctx m.body us ∧ (Equations us ctx.read b → Ordered e ctx.read b)
+    ∃ us, Writes ctx m.body us ∧
+      (Conditions ctx m.body → Equations us ctx.read b → Ordered e ctx.read b)
 
 private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
     (run : m.execute c rs = some p) (ok : p.result = .success n)
-    (h : Writes c m.body us) : p.updates = us := by
+    (h : Writes c m.body us) : p.updates = us ∧ Conditions c m.body := by
   unfold Method.execute at run
   split at run
   · split at run <;> simp at run; subst p; contradiction
@@ -221,7 +254,8 @@ theorem sound (same : ∀ s, Ordered e s s)
       rw [ok] at exit
       obtain ⟨equations,post⟩ := exit
       obtain ⟨us,writes,proof⟩ := methods m (List.mem_of_find?_eq_some hm) ctx b inv post
-      rw [success run ok writes] at equations
-      exact proof equations
+      obtain ⟨updates,facts⟩ := success run ok writes
+      rw [updates] at equations
+      exact proof facts equations
 
 end FormalEVM.DSL.Property

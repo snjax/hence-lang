@@ -49,10 +49,15 @@ def project(tree, quotients):
 
 def obligation(j, method, fields):
     quotients = {}
-    updates, steps = [], []
+    updates, steps, facts = [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
     for op, name, tree in rules(method["body"]):
         if op in ("require", "check"):
+            if op == "require" and tree[0] in ("lt", "le", "ne", "eq"):
+                _, a = project(tree[1], {})
+                _, b = project(tree[2], {})
+                fact = "guards" + ".2"*len(steps) + ".1"
+                facts.append(f"have pre{len(facts)} := Projects.{tree[0]} {a} {b} {fact}")
             steps.append("apply Writes." + ("guard" if op == "require" else "check"))
             continue
         if op == "unknown":
@@ -76,7 +81,9 @@ def obligation(j, method, fields):
     for step in steps:
         yield "    " + step
     yield """    exact Writes.nil
-  · intro h"""
+  · intro guards h"""
+    for fact in facts:
+        yield "    " + fact
     for i, name in enumerate(fields):
         yield f"    have eq{i} := h {key(name)}"
     eqs = " ".join("eq" + str(i) for i in range(len(fields)))
