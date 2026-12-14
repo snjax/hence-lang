@@ -225,6 +225,10 @@ def formula(tree, slots, fuel=64):
             return "scalar", s
         case ["div", x, ["lit", int(n)]] if type(n) is int and 1 < n < 2**256:
             return "div", formula(x, slots, fuel-1), ("lit", n)
+        case ["div", ["scalar", _] as x, ["scalar" | "add", *_] as y]:
+            n, d = formula(x, slots, fuel-1), formula(y, slots, fuel-1)
+            if d[0] == "scalar" or ({u[0] for u in d[1:]} == {"lit", "scalar"} and ("lit", 0) not in d):
+                return "div", n, d
         case ["add" | "sub" | "mul" as op, x, y]:
             return op, formula(x, slots, fuel-1), formula(y, slots, fuel-1)
     raise ValueError("invalid layout expression")

@@ -17,7 +17,7 @@ def reject_ambiguous():
     fail(tranches.replace(b"issued < (", b"issued <= ("), "no independent")
     sharing = sample("affine/Sharing")
     fail(sharing.replace(b"require count / 3 * 3 == count", b""), "fractional")
-    for bad in [("lit", n) for n in (0, 1, -2, True, 2**256)] + [("scalar", "s")]:
+    for bad in [("lit", n) for n in (0, 1, -2, True, 2**256)] + [("scalar", "missing")]:
         try:
             formula(("div", ("scalar", "s"), bad), {"s": 0})
         except ValueError:

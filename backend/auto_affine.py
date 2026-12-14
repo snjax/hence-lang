@@ -223,14 +223,14 @@ def expression(poly, writes):
     return render(row)
 
 
-def quotient_rows(writes, invariants, goals):
+def quotients(writes, invariants, goals):
     constraints = list(auto_quadratic.constraints(invariants, writes))
     for key in goals:
         for upper, coefficient in auto_quadratic.bands(constraints, key[1]):
             n = expression(upper, writes)
             d = expression(coefficient, writes)
             if n is not None and d is not None:
-                yield {key: 1, ("div", n, d): -1}
+                yield key, n, d
                 break
 
 
@@ -242,7 +242,7 @@ def absolute(writes, invariants, guards):
     rows = complete(rows, goals, invariants, writes)
     reduced = eliminate(rows, goals)
     if len(reduced) != len(goals):
-        rows.extend(quotient_rows(writes, invariants, goals))
+        rows.extend({key: 1, ("div", n, d): -1} for key, n, d in quotients(writes, invariants, goals))
         reduced = eliminate(rows, goals)
     missing = [k[1] for k in goals if k not in reduced]
     if missing:
@@ -314,4 +314,33 @@ def project(invariants, fixed, groups, choices, exact=()):
         if any(not g - proposed.keys() for g in groups):
             continue
         selected, layout = trial, proposed
+    # A variable-width floor band can also reconstruct a field. Use
+    # only physical leaves (no cascaded decoders), and only when every
+    # update of this field has already admitted a post-state witness.
+    # The independent verifier must still prove positivity, the two band
+    # inequalities, and equality to the decoded field for all outcomes.
+    goals = [key for key in targets if key[1] in exact and key[1] not in layout]
+    if not goals:
+        return layout
+    for key, n, d in quotients(dict.fromkeys(candidates), invariants, goals):
+        name = key[1]
+        if any(g - layout.keys() == {name} for g in groups):
+            continue
+        if any(depends_on(x, key) for x in layout.values()):
+            continue
+        if n[0] == "scalar" and positive_divisor(d, invariants):
+            layout[name] = "div", n, d
     return layout
+
+
+def depends_on(x, key):
+    return x == key or len(x) == 3 and (depends_on(x[1], key) or depends_on(x[2], key))
+
+
+def positive_divisor(d, invariants):
+    if d[0] == "scalar":
+        return ("lt", ("lit", 0), d) in invariants
+    if d[0] == "add":
+        return any(x[0] == "lit" and x[1] > 0 for x in d[1:]) and any(
+            x[0] == "scalar" for x in d[1:])
+    return False
