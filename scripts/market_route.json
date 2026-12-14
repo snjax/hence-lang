@@ -1,0 +1,26 @@
+{
+  "runtime":"../backend/market.runtime.hex",
+  "namespace":"FormalEVM.Market.Route.Paths",
+  "imports":["FormalEVM.Market.Code","FormalEVM.Proof.Blocks","FormalEVM.Proof.MemOps"],
+  "fragments":[
+    ["preI",2747,2751,"peer recipient",["*"]],
+    ["preDeadlineI",2752,2757,"owner peer bad peer recipient",["*"]],
+    ["preO",3027,3031,"peer recipient",["*"]],
+    ["preDeadlineO",3032,3037,"owner peer bad peer recipient",["*"]],
+    ["guardInput",2758,2778,"clock deadline bad peer recipient",["*"]],
+    ["queryInput",2778,2786,"peer recipient",["*"]],
+    ["preBalanceI",2786,2793,"peer recipient",["*"]],
+    ["priceInput",2794,2800,"cash amount ret peer recipient",["*"]],
+    ["minEther",2800,2809,"payment peer recipient",["*"]],
+    ["collectI",2809,2819,"payment peer recipient",["*"]],
+    ["paidI",2865,2875,"payment peer recipient",["*"]],
+    ["guardOutput",3038,3053,"clock deadline bad peer recipient",["*"]],
+    ["queryOutput",3087,3097,"peer recipient",["*"]],
+    ["preBalanceO",3097,3102,"payment peer recipient",["*"]],
+    ["liquid",3103,3110,"cash amount ret payment peer recipient",["*"]],
+    ["priceOutput",3110,3114,"reserve cash amount ret payment peer recipient",["*"]],
+    ["maxima",3114,3129,"sold payment peer recipient",["*"]],
+    ["collectO",3129,3137,"sold payment peer recipient",["*"]],
+    ["paidO",3183,3190,"sold payment peer recipient",["*"]]
+  ]
+}
