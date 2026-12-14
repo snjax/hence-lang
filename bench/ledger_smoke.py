@@ -1,0 +1,95 @@
+"""Run Credits and its non-standard ABI against an ephemeral Cancun Anvil."""
+import argparse
+import json
+from pathlib import Path
+
+from inventory import static, raw
+from run import MAX, chain, check_gas_schedule, toolchain, word
+
+
+def smoke(folder):
+    toolchain.activate()
+    init = (folder / "creation.hex").read_text().strip()
+    rt = (folder / "runtime.hex").read_text().strip()
+    plan = json.loads((folder / "plan.json").read_bytes())
+    assert plan["name"] == "Credits" and plan["grant"] == 1_000_000
+    with chain.anvil() as rpc:
+        check_gas_schedule(rpc)
+        alice, bob, carol, helper = rpc.call("eth_accounts")[:4]
+        a, b, c = [int(who, 16) for who in (alice, bob, carol)]
+        launch = {"from": alice, "gas": hex(2_000_000), "data": init}
+        assert rpc.query(launch) == (True, rt)
+        assert rpc.query(dict(launch, value="0x1")) == (False, "0x")
+        receipt = rpc.send(launch)
+        assert receipt["status"] == "0x1" and not receipt["logs"]
+        addr = receipt["contractAddress"]
+        assert rpc.call("eth_getCode", addr, "latest") == rt
+        methods = {m["name"]: m["signature"] for m in plan["methods"]}
+        for m in plan["methods"]:
+            assert int(rpc.keccak(m["signature"].encode())[:10], 16) == m["selector"]
+
+        def call(sender, name, *args):
+            data = rpc.keccak(methods.get(name, name).encode())[:10]
+            return {"from": sender, "to": addr, "gas": hex(2_000_000),
+                    "data": data + "".join(word(n).hex() for n in args)}
+
+        def read(name, *args, expected):
+            tx = call(carol, name, *args)
+            assert rpc.query(tx) == (True, raw(expected)), name
+            static(rpc, tx, helper, {"group": "read", "ok": True, "output": raw(expected)})
+
+        def change(sender, name, args, event, *, funded=True):
+            tx = call(sender, name, *args)
+            success = event is not None
+            assert rpc.query(tx) == ((True, raw(1)) if success else (False, "0x")), tx
+            static(rpc, tx, helper, {"group": "write", "ok": funded, "output": "0x"})
+            rc = rpc.send(tx)
+            assert rc["status"] == hex(int(success))
+            if event is None:
+                assert not rc["logs"]
+                return
+            (log,) = rc["logs"]
+            topic = rpc.keccak(event.encode() + b"(address,address,uint256)")
+            pair = args[:2] if name == "transferFrom" else [int(sender, 16), args[0]]
+            assert log["address"] == addr and log["topics"] == [topic, *map(raw, pair)]
+            assert log["data"] == raw(args[-1])
+
+        read("name", expected=int.from_bytes(b"Studio Credits".ljust(32, b"\0"), "big"))
+        read("symbol", expected=int.from_bytes(b"CREDIT".ljust(32, b"\0"), "big"))
+        read("decimals", expected=0)
+        read("creditsOf", a, expected=1_000_000)
+        read("balanceOf", b, expected=0)
+        read("allowance", a, b, expected=0)
+        change(alice, "pay", [a, 1_000_000], "Transfer")
+        read("balanceOf", a, expected=1_000_000)
+        change(alice, "pay", [b, 19], "Transfer")
+        change(alice, "approve", [b, 50], "Approval")
+        change(bob, "transferFrom", [a, a, 10], "Transfer")
+        read("allowance", a, b, expected=40)
+        change(bob, "transferFrom", [a, c, 41], None)
+        read("creditsOf", c, expected=0)
+        read("allowance", a, b, expected=40)
+        change(bob, "transferFrom", [a, c, 40], "Transfer")
+        change(bob, "pay", [c, 20], None, funded=False)
+        change(alice, "approve", [b, MAX], "Approval")
+        change(bob, "transferFrom", [a, b, 1], "Transfer")
+        read("allowance", a, b, expected=MAX-1)
+        change(bob, "pay", [0, 1], "Transfer")
+        read("balanceOf", 0, expected=1)
+        read("balanceOf", a, expected=999940)
+        read("creditsOf", b, expected=19)
+        read("creditsOf", c, expected=40)
+        read("totalSupply", expected=1_000_000)
+        good = call(alice, "creditsOf", a)
+        for bad in (call(alice, "transfer(address,uint256)", b, 1),
+                    call(alice, "creditsOf", a + 2**160), dict(good, data=good["data"][:-2]),
+                    dict(good, data="0x"), dict(good, data="0x1234"), dict(good, value="0x1")):
+            assert rpc.query(bad) == (False, "0x"), bad
+        assert rpc.query(dict(good, data=good["data"]+"0123")) == (True, raw(999940))
+        print("Credits passed deployment, aliased reads, logs, static calls, rollback and malformed ABI checks")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path)
+    smoke(parser.parse_args().bundle)
