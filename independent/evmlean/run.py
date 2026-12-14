@@ -184,11 +184,11 @@ def verify(path, paths, dirs, packages, token=False):
         print(f"V1 runtime ({len(v1)} bytes) sha256 {hashlib.sha256(v1).hexdigest()}", flush=True)
         build("PoolBytes", pool_proofs(ROOT / "backend"))
         pool = ["PoolViews", "PoolPricing", "PoolPrepare", "PoolTemp", "PoolFill", "PoolLock",
-                "PoolTrace", "PoolRelease", "PoolStores", "PoolSettlement", "PoolSchedule"]
+                "PoolTrace", "PoolRelease", "PoolStores", "PoolSettlement", "PoolSchedule",
+                "PoolRun", "PoolComplete"]
         for module in pool:
             build(module, (HERE / (module + ".lean")).read_text())
-        build("V1Literal", f"""import PoolSettlement
-import PoolSchedule
+        build("V1Literal", f"""import PoolComplete
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
@@ -211,7 +211,9 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.seedEntry", "ERC20.Pool.tradeEntry", "ERC20.Pool.Access.protect",
                       "ERC20.Pool.Pair.finish", "ERC20.Pool.Protected.schedule",
                       "ERC20.Pool.seedPacked", "ERC20.Pool.tradePacked",
-                      "ERC20.Pool.seedFinish", "ERC20.Pool.tradeFinish"})
+                      "ERC20.Pool.seedFinish", "ERC20.Pool.tradeFinish",
+                      "ERC20.Pool.seedCalls", "ERC20.Pool.tradeCalls",
+                      "ERC20.Pool.runSeed", "ERC20.Pool.runTrade", "ERC20.Pool.complete"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
