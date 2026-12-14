@@ -15,6 +15,15 @@ structure Visit (pool : Nat) (asset : Address) (keys : Scope) (f : Frame) : Prop
 variable {pool : Nat} {asset : Address} {keys : Scope} {f : Frame}
   {s t : DSL.State} {j : State} {a : Outcome}
 
+theorem Visit.profile (v : Visit pool asset keys f) (native : Calls.precompile asset = false)
+    (installed : Profile (j.ledger.code asset)) (valid : Vault.Asset pool s)
+    (rep : Represents keys (project j asset) s) :
+    ∃ a t, run j f = some a ∧ Direct pool keys s t j f a := by
+  have ready : Configured keys s j f :=
+    ⟨by rw [v.target]; exact native,by rw [v.target]; exact installed,
+      valid.reachable,by rw [v.owner]; exact rep,v.covers j⟩
+  exact ready.direct valid v.external
+
 theorem Visit.exec (v : Visit pool asset keys f) (native : Calls.precompile asset = false)
     (installed : j.ledger.code asset = code) (valid : Vault.Asset pool s)
     (rep : Represents keys (project j asset) s) :
