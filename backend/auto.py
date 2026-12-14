@@ -333,6 +333,21 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     return trunk
 
 
+def narrow_guards(code, failures):
+    """Shrink only the explicit fixups. All label addresses are resolved later."""
+    short, edges = bytearray(), []
+    start = 0
+    for pos, prefix, reason in failures:
+        assert pos > start and code[pos-1] == 0x61
+        short.extend(code[start:pos-1])
+        short.append(0x60)
+        edges.append((len(short), prefix, reason))
+        short.append(0)
+        start = pos + 2
+    short.extend(code[start:])
+    return bytes(short), edges
+
+
 def link_errors(image, handlers, tags, *, fast_guards=True):
     code, positions = bytearray(image.runtime), {}
     def trailer(why):
@@ -376,7 +391,9 @@ def link_errors(image, handlers, tags, *, fast_guards=True):
                 positions[pad] = len(code)
                 code.extend(pad)
             offset = pc + position
-            code[offset:offset+2] = (positions[pad] + delta).to_bytes(2, "big")
+            size = code[offset-1] - 0x5f
+            assert size in (1, 2)
+            code[offset:offset+size] = (positions[pad] + delta).to_bytes(size, "big")
     image.runtime = bytes(code)
     return image
 
@@ -445,7 +462,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     methods = spec["methods"]
     handlers = [[] for _ in methods]
 
-    def body(k, denied, reject):
+    def body(k, denied, reject, *, narrow=False):
         # A dirty input has priority over every user guard, even if the
         # parameter is never read. No masking or normalization is permitted.
         screen = bytearray()
@@ -456,6 +473,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         failures = []
         code = schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
                         failures=failures, events=events, fast_guards=fast_guards)
+        if narrow and failures:
+            code, failures = narrow_guards(code, failures)
         handlers[k] = [(len(screen) + pc, edge, reason) for pc, edge, reason in failures]
         return bytes(screen) + code
 
@@ -474,15 +493,27 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             # Per-arm CALLVALUE OR saves five gas on every selected method
             # and 3-2*n runtime bytes. Only default to it for a single arm.
             mode = router or ("local" if len(tags) == 1 else "fused")
-            # Prefer nonpayable writes before reads in the comparison chain.
-            # Preserve the final arm and index entries by source position.
-            last = len(tags) - 1
-            order = sorted(range(last), key=lambda k: methods[k]["mutability"] != "nonpayable")
-            code, entries, starts = auto_compact.make(
-                tags, [len(m["inputs"]) for m in methods], body, denied=denial,
-                order=order+[last], fused=mode in ("fused", "local"), masked=mode == "fused",
-                local=mode == "local")
-            return linked(code, mode, entries, starts)
+            # Only the terminal local arm can have no argument length
+            # gate. Move it there without altering the declaration order.
+            arities = [len(m["inputs"]) for m in methods]
+            last = arities.index(0) if mode == "local" and arities.count(0) == 1 else len(tags) - 1
+            order = sorted((k for k in range(len(tags)) if k != last),
+                           key=lambda k: methods[k]["mutability"] != "nonpayable")
+
+            def compact_image(narrow):
+                code, entries, starts = auto_compact.make(
+                    tags, arities, lambda k, d, r: body(k, d, r, narrow=narrow), denied=denial,
+                    order=order+[last], fused=mode in ("fused", "local"), masked=mode == "fused",
+                    local=mode == "local",
+                    relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
+                return linked(code, mode, entries, starts)
+            if fast_guards and errors:
+                try:
+                    return compact_image(True)
+                except OverflowError:
+                    # A real target exceeded one byte. Recompute all PCs.
+                    pass
+            return compact_image(False)
         except ValueError:
             if router is not None:
                 raise
@@ -498,7 +529,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     denied = len(code)
     if denial:
         code.extend(denial + bytes.fromhex("5b5f5ffd"))
-    entries, starts = [], []
+    entries, starts, seen = [], [], {}
     for k, (tag, m) in enumerate(zip(tags, methods)):
         entries.append(len(code))
         if tag % 256 == 0:
@@ -511,5 +542,13 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             code.extend(bytes((0x60, reject, 0x57)))
         starts.append(len(code))
         code.extend(body(k, denied, reject))
+        if fast_guards:
+            edge = entries[k]
+            key = (bytes(code[edge:]), tuple(handlers[k]))
+            if key in seen:
+                del code[edge:]
+                entries[k], starts[k] = seen[key]
+            else:
+                seen[key] = edge, starts[k]
     code[:length] = prefix(tags, entries, mode)
     return linked(bytes(code), mode, entries, starts)

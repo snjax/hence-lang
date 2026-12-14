@@ -55,7 +55,8 @@ def checked_image(package, parsed):
     if (not isinstance(entries, list) or len(entries) != len(methods) or not entries
             or any(type(pc) is not int or not 0 <= pc < len(rt) for pc in entries)):
         raise ValueError("invalid entry points")
-    starts = [pc + body_offset(mode, tag, m, last=j == len(methods)-1)
+    terminal = entries.index(min(entries))
+    starts = [pc + body_offset(mode, tag, m, last=j == terminal)
               for j, (pc, tag, m) in enumerate(zip(entries, parsed["selectors"], methods))]
     return Image(rt, {k: slots[k] for k in names if k in slots}, mode, entries,
                  starts, {k: formula(v, slots) for k, v in derived.items()})
