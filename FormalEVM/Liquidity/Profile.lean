@@ -32,7 +32,7 @@ inductive WriteSpec (t : Job) (k : Scopes) (z : System) (j : State) (f : Frame) 
       (exec : Job.Rollback j f ∨ t.Success k z j f)
       (progress : j.depth + 1 ≤ 1024 →
         Funded z.left z.right (t.plan f z.pool).trace →
-        ∀ gas, t.cost j f z.pool + (Order.reserve + Commit.reserve) ≤ gas → t.Success k z j {f with gas})
+        ∀ gas, t.cost j f z.pool + (Order.reserve + Job.finalBudget) ≤ gas → t.Success k z j {f with gas})
 
 structure UnitsSpec (s : DSL.State) (j : State) (f : Frame) : Prop where
   outcome : ∃ out, run j f = some out ∧
