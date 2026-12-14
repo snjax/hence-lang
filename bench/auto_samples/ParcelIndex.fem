@@ -1,0 +1,5 @@
+contract ParcelIndex {
+  external view district(parcel: Nat) = parcel / 2^160
+  external view batch(parcel: Nat) = parcel / 256
+  external view page(parcel: Nat) = parcel / 100
+}

@@ -1,0 +1,10 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external view function value(const price : uint; const quantity : uint) : uint raises forwarded is {
+  if price >= 1 << 128 or quantity >= 1 << 128 then {
+    const err : bytes := 0x; forward err;
+  }
+} with Uint.wrappingMul(price, quantity) >> 96

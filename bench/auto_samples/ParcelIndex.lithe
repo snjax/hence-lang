@@ -1,0 +1,6 @@
+storage is record {}
+deploy() is {}
+
+external view function district(const parcel : uint) : uint is parcel >> 160
+external view function batch(const parcel : uint) : uint is parcel >> 8
+external view function page(const parcel : uint) : uint is parcel / 100

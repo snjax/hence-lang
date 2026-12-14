@@ -1,0 +1,15 @@
+import "std/uint";
+
+storage is record { accrued : uint; }
+deploy() is {}
+
+external view function units() : uint is storage.accrued >> 64
+
+external function credit(const delta : uint) : uint raises forwarded is {
+  const old : uint := storage.accrued;
+  if delta > Uint.wrappingSub(340282366920938463463374607431768211455, old) then {
+    const err : bytes := 0x; forward err;
+  }
+  const n : uint := Uint.wrappingAdd(old, delta);
+  storage.accrued := n;
+} with n >> 64
