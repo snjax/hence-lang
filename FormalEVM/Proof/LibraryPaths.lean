@@ -39,4 +39,30 @@ theorem charge_correct {r : Row} {bad result : Nat} (out : r.method.output = .ui
 theorem test (i : Input) : i.value ||| flag (i.data.length < 68) = 0 ↔ allowed i := by
   simp only [Nat.or_eq_zero_iff,flag_zero,Nat.not_lt,allowed]
 
+def due (rs : List Row) (unknown : Nat) (i : Input) : Bill :=
+  match find rs (read 4 i.data) with
+  | some r => charge r i
+  | none => ⟨unknown,true,[]⟩
+
+theorem invoice_allowed {rs : List Row} {unknown invalid : Nat} (ok : allowed i) :
+    invoice rs invalid unknown i = due rs unknown i := by
+  rw [invoice,ite_eq_left ok]
+  rfl
+
+theorem Runs.choose {f : Nat → Frame} {r : Row} {rs : List Row} {unknown : Nat} {toPC skip : Frame}
+    (edge : ∀ k, step rt i (f k) =
+      if k = 0 then .next 10 skip else .next 10 toPC)
+    (bounds : toPC.stack.length ≤ 1024 ∧ skip.stack.length ≤ 1024)
+    (yes : Runs rt i toPC (paid+10) (charge r i))
+    (no : Runs rt i skip (paid+10) (due rs unknown i)) :
+    Runs rt i (f (flag (r.id = read 4 i.data))) paid (due (r::rs) unknown i) := by
+  have h := edge (flag (r.id = read 4 i.data))
+  by_cases hit : read 4 i.data = r.id
+  · rw [ite_eq_right (fun he => (flag_zero _).mp he hit.symm)] at h
+    rw [due,find,ite_eq_left hit]
+    exact Runs.next h ⟨by decide,bounds.1⟩ yes
+  · rw [ite_eq_left ((flag_zero _).mpr (Ne.symm hit))] at h
+    rw [due,find,ite_eq_right hit]
+    exact Runs.next h ⟨by decide,bounds.2⟩ no
+
 end FormalEVM.Proof.LibraryABI

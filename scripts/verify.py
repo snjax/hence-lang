@@ -78,14 +78,18 @@ def compare_abi(package, abi):
 
 
 def check(source, package, folder, *, make_obligation=obligation):
-    env = environment(folder)
     init, runtime, fragment = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
                                for k in ("creation", "runtime", "inline"))
     if not init or not runtime or not fragment:
         raise ValueError("Empty code")
-    (folder / "Certificate.lean").write_text(package["Certificate.lean"])
     meter = json.loads(package["meter.json"], object_pairs_hook=unique)
     expected, binding = make_obligation(source, init, runtime, fragment, meter)
+    return replay(package, folder, expected, binding)
+
+
+def replay(package, folder, expected, binding):
+    env = environment(folder)
+    (folder / "Certificate.lean").write_text(package["Certificate.lean"])
     (folder / "Expected.lean").write_text(expected)
     (folder / "Request.lean").write_text(binding)
     modules = ["Expected", "Certificate", "Request"]
