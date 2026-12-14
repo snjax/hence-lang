@@ -22,12 +22,14 @@ def index(mode, tag):
     return tag % mode
 
 
-def groups(tags, mode):
+def groups(tags, mode, *, sized_arms=False):
     if mode not in MODES:
         raise ValueError("unknown index mode")
     table = [[] for _ in range(32)]
     for tag in tags:
-        if type(tag) is not int or not 0 <= tag < 2**32 or tag % 256 == 0:
+        if type(tag) is not int or not 0 <= tag < 2**32:
+            raise ValueError("expected a four-byte selector")
+        if tag % 256 == 0 and not sized_arms:
             raise ValueError("the omitted size guard requires a nonzero final selector byte")
         table[index(mode, tag)].append(tag)
     return table
@@ -82,12 +84,12 @@ def refusal(fallback):
     return empty + bytes.fromhex("5b5f5ffd")
 
 
-def prefix(targets, fallback, mode, *, gate=False):
+def prefix(targets, fallback, mode, *, gate=False, sized_arms=False):
     """Emit code before arbitrary external JUMPDESTs. Targets map selectors to absolute PCs."""
     miss = 56 if gate else 48
     code = bytearray(miss) + refusal(fallback)
     table = [miss // 4] * 32
-    for k, bucket in enumerate(groups(targets, mode)):
+    for k, bucket in enumerate(groups(targets, mode, sized_arms=sized_arms)):
         if not bucket:
             continue
         code.extend(bytes(-len(code) % 4))
@@ -107,27 +109,29 @@ def prefix(targets, fallback, mode, *, gate=False):
     return bytes(code)
 
 
-def score(tags, fallback, mode, weights=None):
-    buckets = groups(tags, mode)
+def score(tags, fallback, mode, weights=None, *, sized_arms=False, max_depth=None):
+    buckets = groups(tags, mode, sized_arms=sized_arms)
+    if max_depth is not None and any(len(b) > max_depth for b in buckets):
+        raise ValueError("bucket exceeds the dispatcher gas budget")
     paid = 42 if type(mode) is int else 40
     hits = {t: paid + 1 + 22 * (i+1) for b in buckets for i, t in enumerate(b)}
     failed = [paid + (12 + 22 * len(b) if b else 0) + (19 if fallback else 0)
               for k, b in enumerate(buckets) if type(mode) is not int or k < mode]
-    size = len(prefix(dict.fromkeys(tags, 0), 0 if fallback else None, mode))
+    size = len(prefix(dict.fromkeys(tags, 0), 0 if fallback else None, mode, sized_arms=sized_arms))
     return {"bytes": size, "hits": hits, "sum": sum(g * (1 if weights is None else weights[t])
                                                     for t, g in hits.items()),
             "worst": max(hits.values()), "empty": failed[0], "unknownMax": max(failed),
             "occupied": sum(map(bool, buckets))}
 
 
-def choose(tags, fallback, weights=None, metric="sum"):
+def choose(tags, fallback, weights=None, metric="sum", *, sized_arms=False, max_depth=None):
     """Minimize total matched gas by default. Keep declaration order within ties."""
     if metric not in ("sum", "worst", "bytes", "unknownMax"):
         raise ValueError("unknown optimization metric")
     proposals = []
     for mode in MODES:
         try:
-            stats = score(tags, fallback, mode, weights)
+            stats = score(tags, fallback, mode, weights, sized_arms=sized_arms, max_depth=max_depth)
         except ValueError:
             continue
         proposals.append(((stats[metric], stats["sum"], stats["bytes"], stats["worst"]), mode))

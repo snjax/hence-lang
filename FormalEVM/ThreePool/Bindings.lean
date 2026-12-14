@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.NamedStorage
 import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.Examples.ThreePoolRouter
 import FormalEVM.DSL.ThreePool.Contract
@@ -10,13 +11,20 @@ open EVM IR IR.Auto DSL.ThreePool
 set_option maxHeartbeats 3600000
 set_option maxRecDepth 64000
 
-/-- Declaration order matches the representation below. Independent source
-    views may select a subset of these fields in any order. -/
-def slotNames : List String :=
-  ["coinX","coinY","coinZ","rawX","rawY","rawZ","fee","admin_fee","owner","token",
-   "initial_A","future_A","initialTime","futureTime","admin_actions_deadline",
-   "transfer_ownership_deadline","future_fee","future_admin_fee","future_owner",
-   "killed","killDeadline"]
+-- Row order is physical slot order. A source view may select a subset
+-- of these names in any order.
+named_storage slotNames, storage (a : Pool) := [
+  "coinX" => a.coins.x, "coinY" => a.coins.y, "coinZ" => a.coins.z,
+  "rawX" => a.balances.x, "rawY" => a.balances.y, "rawZ" => a.balances.z,
+  "fee" => a.fee, "admin_fee" => a.adminFee,
+  "owner" => a.owner, "token" => a.token,
+  "initial_A" => a.initialA, "future_A" => a.futureA,
+  "initialTime" => a.initialTime, "futureTime" => a.futureTime,
+  "admin_actions_deadline" => a.feeDeadline,
+  "transfer_ownership_deadline" => a.ownerDeadline,
+  "future_fee" => a.futureFee, "future_admin_fee" => a.futureAdminFee,
+  "future_owner" => a.futureOwner,
+  "killed" => if a.killed then 1 else 0, "killDeadline" => a.killDeadline]
 
 def slot (name : String) := slotNames.idxOf name
 
@@ -37,12 +45,6 @@ def fields : List (FieldRead Pool) := [
   scalar "future_fee" (slot "future_fee") .uint (·.futureFee),
   scalar "future_admin_fee" (slot "future_admin_fee") .uint (·.futureAdminFee),
   scalar "future_owner" (slot "future_owner") .address (·.futureOwner)]
-
-def storage (a : Pool) : List Nat :=
-  [a.coins.x,a.coins.y,a.coins.z,a.balances.x,a.balances.y,a.balances.z,
-   a.fee,a.adminFee,a.owner,a.token,a.initialA,a.futureA,a.initialTime,a.futureTime,
-   a.feeDeadline,a.ownerDeadline,a.futureFee,a.futureAdminFee,a.futureOwner,
-   if a.killed then 1 else 0,a.killDeadline]
 
 theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 

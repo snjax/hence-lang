@@ -20,7 +20,7 @@ def parse(raw):
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
-        "FormalEVM.IR.Auto.Compact",
+        "FormalEVM.IR.Auto.Compact", "FormalEVM.IR.Auto.Indexed",
         "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Factory")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
