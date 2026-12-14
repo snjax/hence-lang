@@ -1,0 +1,159 @@
+"""Build and independently verify FormalEVM packages from approved source."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINES = {
+    "checked": "checked arithmetic expression",
+    "inventory": "conserved balances in named slots",
+    "ledger": "balances and allowances indexed by account",
+    "auto": "general DSL candidate for scalar compilation",
+    "bundle": "explicit CREATE plan and linked calls",
+}
+
+
+def discover(source: Path):
+    # Ask the actual parsers. The input file is read as bytes, never imported.
+    from verify_fixed import run
+    run(ROOT, "build", "FormalEVM.DSL.Checked.Source", "FormalEVM.DSL.Inventory.Source",
+        "FormalEVM.DSL.Ledger.Core")
+    info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Fem.lean", str(source)))
+    if "error" in info:
+        raise ValueError("The contract did not parse.\n"
+                         f"  DSL      {info['error']}\n"
+                         f"  Checked  {info['checked']}\n"
+                         f"  Inventory  {info['inventory']}\n"
+                         "For a deployment manifest, pass --engine bundle.")
+    return info
+
+
+def checked_package(source, folder, verify):
+    import checked
+    checked.build()
+    raw = source.read_bytes()
+    if verify:
+        if {p.name for p in folder.iterdir()} != set(checked.FILES):
+            raise ValueError("unexpected checked package contents")
+        package = {name: (folder / name).read_bytes().decode() for name in checked.FILES}
+    else:
+        package = checked.propose(raw, checked.describe(raw))
+    result = checked.check(raw, package)
+    if not verify:
+        folder.mkdir()
+        for name, contents in result.items():
+            (folder / name).write_text(contents)
+    meter = checked.loads(result["meter.json"])
+    print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
+
+
+def process(engine, source, folder, verify):
+    if engine == "checked":
+        checked_package(source, folder, verify)
+    elif engine == "ledger":
+        if verify:
+            from verify_ledger import verify as replay
+            replay(source, folder)
+        else:
+            from ledger import build
+            build(source, folder)
+    elif engine == "inventory":
+        import verify_inventory
+        raw = source.read_bytes()
+        if verify:
+            verify_inventory.verify(folder, raw)
+        else:
+            from inventory import prepare
+            folder.mkdir()
+            prepare(folder, raw, verify_inventory.parse(raw), None, "auto", None)
+    elif engine == "auto":
+        if verify:
+            from verify_auto import verify as replay
+            replay(source, folder)
+        else:
+            from auto import build
+            build(source, folder)
+    elif engine == "bundle":
+        from bundle import generate
+        plan = generate(source, folder, check=verify)
+        print(f"{len(plan['items'])} creations, {len(plan['links'])} linked calls, "
+              f"{plan['total']} deployment gas")
+    else:
+        raise ValueError("unknown compiler profile")
+
+
+def perform(args, source):
+    if args.engine == "bundle":
+        import bundle
+        bundle.build()
+        engine = "bundle"
+        print(f"Profile  {engine} ({ENGINES[engine]})", flush=True)
+        if args.command == "explain":
+            plan = bundle.plan(source)
+            for item in plan["items"]:
+                print(f"  {item['name']}  {item['address']}  nonce {item['nonce']}")
+            return
+    else:
+        info = discover(source)
+        engine = info["engine"]
+        if args.engine and args.engine != engine:
+            raise ValueError(f"expected profile {args.engine}, source selects {engine}")
+        print(f"Profile  {engine} ({ENGINES[engine]})\n"
+              f"Contract  {info['name']}\n"
+              f"Methods  {', '.join(info['methods'])}", flush=True)
+        if args.command == "explain":
+            return
+
+    folder = args.package.absolute()
+    if args.command == "verify":
+        if (folder.is_symlink() or not folder.is_dir() or
+                any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
+            raise ValueError("expected a package directory of regular files")
+        process(engine, source, folder, True)
+    else:
+        if folder.exists() or folder.is_symlink():
+            raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=folder.parent) as tmp:
+            target = Path(tmp) / "package"
+            process(engine, source, target, False)
+            target.rename(folder)
+    print(f"Verified  {folder}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog="""Examples
+  python3 scripts/fem.py explain examples/checked/Square.fem
+  python3 scripts/fem.py build examples/checked/Square.fem .work/Square
+  python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
+  python3 scripts/fem.py build plan.json .work/Release --engine bundle
+""", formatter_class=argparse.RawDescriptionHelpFormatter)
+    actions = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (("explain", "show the selected profile without building a package"),
+                            ("build", "create a fresh package after kernel replay"),
+                            ("verify", "check an existing package against the approved source")):
+        cmd = actions.add_parser(name, help=help_text)
+        cmd.add_argument("source", type=Path, help=".fem source or explicit bundle manifest")
+        if name != "explain":
+            cmd.add_argument("package", type=Path, help="package directory")
+        cmd.add_argument("--engine", choices=ENGINES,
+                         help="require this profile. JSON deployment plans require bundle.")
+    args = parser.parse_args()
+    try:
+        if args.engine == "bundle":
+            # Manifest-relative runtime and creation paths belong to the input.
+            perform(args, args.source.absolute())
+        else:
+            # Pin one exact byte string for both discovery and proof replay.
+            with TemporaryDirectory() as tmp:
+                source = Path(tmp) / args.source.name
+                source.write_bytes(args.source.read_bytes())
+                perform(args, source)
+    except (OSError, ValueError, subprocess.CalledProcessError, ModuleNotFoundError) as exc:
+        parser.exit(1, f"fem: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
