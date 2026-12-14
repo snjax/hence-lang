@@ -1,0 +1,234 @@
+"""Untrusted first-stage linker for ABI tables with locally verified collisions."""
+import argparse
+import csv
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = {
+    "Exchange": ("experiment/uniswap/upstream/uniswap_exchange.json", "uniswap", 34),
+    "ThreePool": ("experiment/curve/abi.json", "curve", 38),
+}
+MODES = ["high", "low", *range(1, 33)]
+
+
+def index(mode, tag):
+    if mode == "high":
+        return tag >> 27
+    if mode == "low":
+        return tag & 31
+    return tag % mode
+
+
+def groups(tags, mode):
+    if mode not in MODES:
+        raise ValueError("unknown index mode")
+    table = [[] for _ in range(32)]
+    for tag in tags:
+        if type(tag) is not int or not 0 <= tag < 2**32 or tag % 256 == 0:
+            raise ValueError("the omitted size guard requires a nonzero final selector byte")
+        table[index(mode, tag)].append(tag)
+    return table
+
+
+def front(mode, table):
+    if mode == "high":
+        pick = bytes.fromhex("81601b1c")
+    elif mode == "low":
+        pick = bytes.fromhex("81601f16")
+    else:
+        pick = bytes([0x60, mode, 0x82, 6])
+    return bytes.fromhex("5f3560e01c7f") + bytes(table) + pick + bytes.fromhex("1a60021b5600")
+
+
+def branch(tag, pc):
+    return b"\x80\x63" + tag.to_bytes(4, "big") + b"\x14\x61" + pc.to_bytes(2, "big") + b"\x57"
+
+
+def refusal(fallback):
+    empty = b"" if fallback is None else b"\x5b\x36\x15\x61" + fallback.to_bytes(2, "big") + b"\x57"
+    return empty + bytes.fromhex("5b5f5ffd")
+
+
+def prefix(targets, fallback, mode):
+    """Emit code before arbitrary external JUMPDESTs. Targets map selectors to absolute PCs."""
+    code = bytearray(48) + refusal(fallback)
+    table = [12] * 32
+    for k, bucket in enumerate(groups(targets, mode)):
+        if not bucket:
+            continue
+        code.extend(bytes(-len(code) % 4))
+        if len(code) >= 1024:
+            raise ValueError("no room for aligned branch")
+        table[k] = len(code) // 4
+        code.append(0x5b)
+        for tag in bucket:
+            code.extend(branch(tag, targets[tag]))
+        code.extend(bytes.fromhex("603056"))
+    code[:48] = front(mode, table)
+    return bytes(code)
+
+
+def score(tags, fallback, mode, weights=None):
+    buckets = groups(tags, mode)
+    paid = 42 if type(mode) is int else 40
+    hits = {t: paid + 1 + 22 * (i+1) for b in buckets for i, t in enumerate(b)}
+    failed = [paid + (12 + 22 * len(b) if b else 0) + (19 if fallback else 0)
+              for k, b in enumerate(buckets) if type(mode) is not int or k < mode]
+    size = len(prefix(dict.fromkeys(tags, 0), 0 if fallback else None, mode))
+    return {"bytes": size, "hits": hits, "sum": sum(g * (1 if weights is None else weights[t])
+                                                    for t, g in hits.items()),
+            "worst": max(hits.values()), "empty": failed[0], "unknownMax": max(failed),
+            "occupied": sum(map(bool, buckets))}
+
+
+def choose(tags, fallback, weights=None, metric="sum"):
+    """Minimize total matched gas by default. Keep declaration order within ties."""
+    if metric not in ("sum", "worst", "bytes", "unknownMax"):
+        raise ValueError("unknown optimization metric")
+    proposals = []
+    for mode in MODES:
+        try:
+            stats = score(tags, fallback, mode, weights)
+        except ValueError:
+            continue
+        proposals.append(((stats[metric], stats["sum"], stats["bytes"], stats["worst"]), mode))
+    if not proposals:
+        raise ValueError("no compatible routing table")
+    return min(proposals, key=lambda x: x[0])[1]
+
+
+@dataclass
+class Image:
+    mode: str | int
+    targets: dict[int, int]
+    fallback: int | None
+    code: bytes
+    size: int
+
+
+def link(bodies, fallback=None, *, mode=None, weights=None, metric="sum"):
+    """Bodies are bytes after the landing JUMPDEST. For custom layouts call prefix directly."""
+    if not bodies:
+        raise ValueError("at least one method is required")
+    tags = list(bodies)
+    if weights is not None:
+        if set(weights) != set(tags) or any(type(n) is not int or n < 0 for n in weights.values()):
+            raise ValueError("expected nonnegative integral weights for each tag")
+        tags.sort(key=lambda t: -weights[t])
+    if mode is None:
+        mode = choose(tags, fallback is not None, weights, metric)
+    size = len(prefix(dict.fromkeys(tags, 0), 0 if fallback is not None else None, mode))
+    targets, tail = {}, bytearray()
+    for tag in tags:
+        targets[tag] = size + len(tail)
+        tail += b"\x5b" + bodies[tag]
+    f = None
+    if fallback is not None:
+        f = size + len(tail)
+        tail += b"\x5b" + fallback
+    code = prefix(targets, f, mode) + tail
+    if len(code) > 24576:
+        raise ValueError("runtime exceeds the EIP-170 limit")
+    return Image(mode, targets, f, code, size)
+
+
+def lean(name, signatures, image):
+    """Generate obligations over the actual complete image. No method body theorem is implied."""
+    if not re.fullmatch(r"[A-Z][a-zA-Z0-9]*", name):
+        raise ValueError("invalid namespace")
+    names = [signatures[tag] for tag in image.targets]
+    if any(not re.fullmatch(r"[A-Za-z0-9_(),\[\]]+", s) for s in names):
+        raise ValueError("expected canonical signatures")
+    if set(signatures) != set(image.targets):
+        raise ValueError("incomplete signature set")
+    mode = f".divisor {image.mode}" if type(image.mode) is int else "." + image.mode
+    targets = ",\n    ".join(f"⟨0x{tag:08x}, {pc}⟩" for tag, pc in image.targets.items())
+    body = ",\n   ".join(", ".join(map(str, image.code[i:i+24])) for i in range(0, len(image.code), 24))
+    fallback = "none" if image.fallback is None else f"some {image.fallback}"
+    canonical = ",\n   ".join(map(json.dumps, names))
+    return f"""import FormalEVM.IR.BucketResult
+import FormalEVM.EVM.Keccak
+
+/- Generated by backend/bucket.py. Only the dispatch prefix is certified. -/
+namespace FormalEVM.Examples.{name}Router
+open EVM IR IR.Bucket
+set_option maxRecDepth 16000
+set_option maxHeartbeats 80000000
+
+def signatures : List String :=
+  [{canonical}]
+
+def plan : Plan := {{
+  mode := {mode}
+  methods := [
+    {targets}]
+  fallback := {fallback} }}
+
+def code : Bytes :=
+  [{body}]
+
+theorem wired : plan.methods.map Method.tag = signatures.map methodID := by decide +kernel
+
+theorem checked : check code plan = true := by decide +kernel
+
+theorem dispatch (i : Input) :
+    Path code i {{}} (cost plan i) ⟨target plan i,[Region.sig i],[]⟩ :=
+  route i checked
+
+end FormalEVM.Examples.{name}Router
+"""
+
+
+def example(name):
+    path, table, n = EXAMPLES[name]
+    abi = json.loads((ROOT / path).read_text())
+    catalog = ROOT / f"bench/results/history/{table}.tsv"
+    with catalog.open() as src:
+        tags = {r["signature"]: int(r["selector"], 16) for r in csv.DictReader(src, delimiter="\t")
+                if r["selector"] != "-"}
+    signatures, fallback = {}, False
+    for m in abi:
+        if m["type"] != "function":
+            continue
+        if m["name"] == "__default__":
+            if fallback or not m["payable"] or m["inputs"]:
+                raise ValueError("unexpected fallback")
+            fallback = True
+            continue
+        sig = m["name"] + "(" + ",".join(x["type"] for x in m["inputs"]) + ")"
+        tag = tags.pop(sig)
+        if tag in signatures:
+            raise ValueError("ambiguous selector")
+        signatures[tag] = sig
+    if tags or len(signatures) != n or fallback != (name == "Exchange"):
+        raise ValueError("ABI differs from recorded method set")
+
+    def marker(i):
+        return bytes([0x60, i]) + bytes.fromhex("5f5260205ff3")
+
+    bodies = {tag: marker(i) for i, tag in enumerate(signatures, 1)}
+    return signatures, bodies, marker(255) if fallback else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    for name in EXAMPLES:
+        signatures, bodies, fallback = example(name)
+        image = link(bodies, fallback)
+        content = lean(name, signatures, image)
+        out = ROOT / f"FormalEVM/Examples/{name}Router.lean"
+        if args.check:
+            if out.read_bytes() != content.encode():
+                raise SystemExit(f"{out} differs")
+        else:
+            out.write_text(content)
+        print(name, image.mode, image.size, "dispatcher bytes")
+
+
+if __name__ == "__main__":
+    main()
