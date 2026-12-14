@@ -79,27 +79,31 @@ def commit (st : Storage.State) (e : Storage.Env) (i : Input) (m : Method) : Sto
 def output (m : Method) (x : Nat) :=
   if (method m).output = .unit then [] else write 32 x
 
-inductive Realizes (live : LP.Scope) (e : Storage.Env) (i : Input) (m : Method)
+inductive RealizesFrom (origin : Frame) (c : Bytes) (live : LP.Scope) (e : Storage.Env) (i : Input) (m : Method)
     (st : Storage.State) (s : DSL.State) : DSL.Outcome × DSL.State → Prop
   | success {t : DSL.State} {x : Nat} {trace : List DSL.Effect}
       (fits : x < modulus) (valid : DSL.Exchange.Valid t)
       (clean : DSL.Ambient.Clean s → DSL.Ambient.Clean t)
       (rep : Represents live (commit st e i m) t)
       (logs : LP.Emitted e st trace (commit st e i m).logs)
-      (done : Finished code i e st LP.reserve false (output m x) (commit st e i m)) :
-      Realizes live e i m st s (⟨.success x,trace⟩,t)
-  | failure (done : Finished code i e st LP.reserve true [] st) :
-      Realizes live e i m st s (DSL.LP.failed .empty s)
-  | staticViolation (ro : e.static = true) (done : ∀ gas, Storage.run code i e gas st = (.exception,st)) :
-      Realizes live e i m st s (DSL.LP.failed .staticViolation s)
+      (done : FinishedFrom origin c i e st LP.reserve false (output m x) (commit st e i m)) :
+      RealizesFrom origin c live e i m st s (⟨.success x,trace⟩,t)
+  | failure (done : FinishedFrom origin c i e st LP.reserve true [] st) :
+      RealizesFrom origin c live e i m st s (DSL.LP.failed .empty s)
+  | staticViolation (ro : e.static = true) (done : ∀ gas, Storage.drive c i e st (gas+1) gas origin st = (.exception,st)) :
+      RealizesFrom origin c live e i m st s (DSL.LP.failed .staticViolation s)
+
+abbrev Realizes := RealizesFrom {} code
 
 def admits (s : DSL.State) (e : Storage.Env) (i : Input) (m : Method)
     (out : DSL.Outcome) (t : DSL.State) :=
   DSL.Exchange.program.contract.admits (method m).name
     {sender := e.caller,args := StaticABI.args (method m) i,read := s,static := e.static} [] out t
 
-def Verified (live : LP.Scope) (e : Storage.Env) (i : Input) (m : Method)
+def VerifiedFrom (origin : Frame) (c : Bytes) (live : LP.Scope) (e : Storage.Env) (i : Input) (m : Method)
     (st : Storage.State) (s : DSL.State) : Prop :=
-  ∃ out t, (∀ o u, admits s e i m o u ↔ (o,u) = (out,t)) ∧ Realizes live e i m st s (out,t)
+  ∃ out t, (∀ o u, admits s e i m o u ↔ (o,u) = (out,t)) ∧ RealizesFrom origin c live e i m st s (out,t)
+
+abbrev Verified := VerifiedFrom {} code
 
 end FormalEVM.Exchange

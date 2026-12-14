@@ -13,19 +13,21 @@ set_option maxRecDepth 12000
 def changes (j : State) (f : Frame) (m : Method) :=
   commit (project j f.owner) (context j f) (Pure.input f) m
 
-inductive LocalEffect (live : LP.Scope) (j : State) (f : Frame) (m : Method)
+inductive LocalEffectAt (cap : Nat) (live : LP.Scope) (j : State) (f : Frame) (m : Method)
     (s : DSL.State) : DSL.Outcome × DSL.State → Prop
   | success {t : DSL.State} {x : Nat} {trace : List DSL.Effect}
       (fits : x < EVM.modulus) (valid : DSL.Exchange.Valid t)
       (clean : DSL.Ambient.Clean s → DSL.Ambient.Clean t)
       (rep : Represents live (changes j f m) t)
       (logs : LP.Emitted (context j f) (project j f.owner) trace (changes j f m).logs)
-      (done : LocalReceipt j f LP.reserve false (output m x) (changes j f m)) :
-      LocalEffect live j f m s (⟨.success x,trace⟩,t)
-  | failure (done : LocalReceipt j f LP.reserve true [] (project j f.owner)) :
-      LocalEffect live j f m s (DSL.LP.failed .empty s)
+      (done : LocalReceipt j f (cap+LP.reserve) false (output m x) (changes j f m)) :
+      LocalEffectAt cap live j f m s (⟨.success x,trace⟩,t)
+  | failure (done : LocalReceipt j f (cap+LP.reserve) true [] (project j f.owner)) :
+      LocalEffectAt cap live j f m s (DSL.LP.failed .empty s)
   | staticViolation (ro : f.readOnly = true) (done : run j f = some ⟨j,.exception,0,[]⟩) :
-      LocalEffect live j f m s (DSL.LP.failed .staticViolation s)
+      LocalEffectAt cap live j f m s (DSL.LP.failed .staticViolation s)
+
+abbrev LocalEffect := LocalEffectAt 0
 
 variable {j : State} {f : Frame} {live : LP.Scope} {m : Method} {s : DSL.State}
 
