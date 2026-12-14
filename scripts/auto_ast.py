@@ -112,6 +112,6 @@ def formula(tree, slots, fuel=64):
             return "lit", n
         case ["scalar", str(s)] if s in slots:
             return "scalar", s
-        case ["add" | "sub" as op, x, y]:
+        case ["add" | "sub" | "mul" as op, x, y]:
             return op, formula(x, slots, fuel-1), formula(y, slots, fuel-1)
     raise ValueError("invalid layout expression")

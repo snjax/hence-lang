@@ -1,0 +1,16 @@
+contract Distribution {
+  state units, earned, fees: Nat
+  invariant units <= 10000
+  invariant earned + fees == units * 4
+  invariant earned == fees * 3
+
+  external accrue(count: Nat) {
+    require count <= 10000 - units
+    units += count
+    earned = ?
+    fees = ?
+  }
+
+  external view proceeds() = earned
+  external view charges() = fees
+}

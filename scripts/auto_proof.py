@@ -13,7 +13,7 @@ def header(raw, data, image):
             return str(t[1])
         if t[0] == "scalar":
             return f"(s.current {image.slots[t[1]]})"
-        return "(" + decode(t[1]) + ("+" if t[0] == "add" else "-") + decode(t[2]) + ")"
+        return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*"}[t[0]] + decode(t[2]) + ")"
 
     locations = [f"({quote(k)}, .direct {i})" for k, i in image.slots.items()]
     for k, tree in image.derived.items():

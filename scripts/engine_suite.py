@@ -11,6 +11,7 @@ WORK = ROOT / ".work"
 EXAMPLES = {
     "AutoReserve": ("auto", "examples/auto/Reserve.fem"),
     "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
+    "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
     "AutoBooking": ("auto", "examples/auto/Booking.fem"),
     "AutoProduct": ("auto", "examples/auto/Product.fem"),
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
