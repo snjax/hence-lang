@@ -168,4 +168,44 @@ theorem read (hs : Ty.address.fits sender = true)
   simp [Method.outputValue,getter,Expr.output,Expr.eval,fit,Outcome.ofValue]
 
 
+
+omit shape in
+theorem equations :
+    Equations [.assign (.scalar slot) n] s next ↔ next = put s slot n := by
+  constructor
+  · intro h
+    funext k
+    by_cases same : .scalar slot = k
+    · subst k
+      simpa [put,equation,Equation.holds,Update.target] using h (.scalar slot)
+    · simpa [put,Ne.symm same] using h.frame (k := k) (by simp [Update.target,same])
+  · rintro rfl k
+    by_cases same : .scalar slot = k
+    · subst k
+      simp [put,equation,Equation.holds,Update.target]
+    · simp [put,equation,Equation.holds,Update.target,same,Ne.symm same]
+
+theorem update (hs : Ty.address.fits sender = true) (hy : Ty.uint.fits y = true) :
+    c.admits updateName {args := [y],sender,read := s,static} [] out next ↔
+      out = outcome (s (.scalar slot)) y static e guarded ∧
+      next = after s slot y static e guarded := by
+  have eval := eval_bind shape.formula s slot y sender static
+  simp only [Contract.admits,shape.valid,hs,shape.invariant,shape.set,true_and]
+  cases value : e.eval {args := [s (.scalar slot),y]} with
+  | none =>
+    cases guarded <;>
+      simp [setter,Method.execute,Signature.accepts,hy,Frame.step,Frame.apply,enabled,
+        Frame.fail,eval,value,Frame.close,Plan.realizes,outcome,after,eq_comm (a := s) (b := next)]
+  | some n =>
+    have high : 2^256 ≤ n ↔ ¬ n < 2^256 := by omega
+    have bound : n ≤ 2^256 - 1 ↔ n < 2^256 := by omega
+    cases static <;> cases guarded <;> by_cases fit : n < 2^256 <;>
+      simp [setter,Method.execute,Signature.accepts,hy,Frame.step,Frame.apply,enabled,
+        Frame.fail,eval,value,Frame.close,Plan.realizes,outcome,after,eq_comm (a := s) (b := next),
+        Expr.eval,Expr.key,Change.update,underfunded,equation,Equation.underfunded,Update.target,
+        Method.outputValue,Expr.output,show Ty.uint.fits n = decide (n < 2^256) from rfl,
+        Failure.fromNotice,equations,shape.invariant,high,bound,fit,show 1 ≤ 2^256 by decide,
+        -Nat.reducePow,-Nat.reduceSub]
+
+
 end FormalEVM.DSL.Cell
