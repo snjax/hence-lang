@@ -21,6 +21,7 @@ def parser_tests(folder):
     def add(lines):
         return head + lines + b"\n}\n"
 
+    panel = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
     yes = [
         raw,
         (ROOT / "examples/historical/LiquidityToken.fem").read_bytes(),
@@ -30,8 +31,17 @@ def parser_tests(folder):
         raw.replace(b"creditsOf", b"points").replace(b"pay(", b"send("),
         raw.replace(b"external view decimals() = 0", b"external view decimals() = 17"),
         add(b"\n".join(f"external view v{i}() = {i}".encode() for i in range(18))),
+        panel,
+        panel.replace(b"b.units) / 4", b"b.units + 1) / 4"),
+        add(b"external view half(a: Provider) = a.units / 2"),
     ]
     no = [
+        panel.replace(b"b.units) / 4", b"b.units) / 0"),
+        panel.replace(b"shares - a.units", b"a.units - shares"),
+        # Non-disjoint ABI addresses can designate the same balance twice.
+        add(b"external view combined(a: Provider, b: Provider) = a.units + b.units")
+            .replace(b"1000000", str(2**256-1).encode()),
+        panel.replace(b"1000000", str(2**255).encode()),
         raw + f'#eval IO.FS.writeFile "{marker}" "unexpected"'.encode(),
         raw.replace(b"creditsOf", b"balanceOf"),
         raw.replace(b"amount <= src.units", b"amount < src.units"),
@@ -64,13 +74,16 @@ def parser_tests(folder):
     assert data[5]["methods"][7]["name"] == "send"
     assert data[6]["methods"][2]["literal"] == 17
     assert len(data[7]["methods"]) == 18
+    assert data[8]["methods"][7]["expr"] == [
+        "div", ["add", ["mul", ["lit", 3], ["units", False]], ["units", True]], ["lit", 4]]
+    assert data[8]["methods"][8]["expr"] == ["sub", ["shares"], ["units", False]]
     for p in data[:len(yes)]:
         plan, rt = ledger.assemble(p)
         init = ledger.creation(plan, rt)
         assert init.endswith(rt) and rt[plan["fail"]:plan["fail"]+4] == bytes.fromhex("5b5f5ffd")
         assert all(rt[plan["offsets"][m["name"]]] == 0x5b for m in p["methods"])
     print(f"Ledger accepted {len(yes)} forms and rejected {len(no)} unsupported sources")
-    return data[0]
+    return data[0], data[8]
 
 
 def rejection_tests(folder, parsed):
@@ -101,13 +114,10 @@ def rejection_tests(folder, parsed):
     print("Ledger rejected substituted source, ABI, plan, images and proof")
 
 
-def proof_test(parsed):
-    # Change the target of pay, regenerating creation and the expected proof.
+def reject_image(raw, plan, bad, label):
+    # Regenerate creation and the expected proof for the altered image.
     # All envelope checks are bypassed. Only the Lean runtime check can reject.
-    plan, rt = ledger.assemble(parsed)
-    pc = plan["offsets"]["pay"] + 14
-    bad = rt[:pc] + bytes([rt[pc] ^ 1]) + rt[pc+1:]
-    cert = checker.certificate(sample(), plan, ledger.creation(plan, bad), bad)
+    cert = checker.certificate(raw, plan, ledger.creation(plan, bad), bad)
     try:
         checker.replay(cert.encode())
     except SystemExit as err:
@@ -115,8 +125,22 @@ def proof_test(parsed):
                 or "decide (table.check scheme client = true)" not in str(err)):
             raise
     else:
-        raise AssertionError("kernel accepted altered pay jump")
-    print("Lean rejected the modified pay jump with a matching new creation image")
+        raise AssertionError(f"kernel accepted altered {label}")
+    print(f"Lean rejected the modified {label} with a matching new creation image")
+
+
+def proof_test(parsed, panel):
+    plan, rt = ledger.assemble(parsed)
+    pc = plan["offsets"]["pay"] + 14
+    bad = rt[:pc] + bytes([rt[pc] ^ 1]) + rt[pc+1:]
+    reject_image(sample(), plan, bad, "pay jump")
+
+    plan, rt = ledger.assemble(panel)
+    # Substitute ADD for MUL in weighted(), preserving stack height and byte length.
+    pc = rt.index(bytes.fromhex("60 03 02 01 04"), plan["offsets"]["weighted"]) + 2
+    bad = rt[:pc] + b"\x01" + rt[pc+1:]
+    raw = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
+    reject_image(raw, plan, bad, "weighted arithmetic")
 
 
 if __name__ == "__main__":
@@ -126,7 +150,7 @@ if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.Proof.Ledger.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
-        parsed = parser_tests(Path(tmp))
+        parsed, panel = parser_tests(Path(tmp))
         rejection_tests(Path(tmp), parsed)
     if args.proof:
-        proof_test(parsed)
+        proof_test(parsed, panel)

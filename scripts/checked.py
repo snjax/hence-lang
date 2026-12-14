@@ -182,7 +182,7 @@ def propose(source, details, *, optimize=True, budget=12000):
     solver = "limit" in details
     if solver:
         block = compile_loop(details["arity"], details["ast"], details["limit"],
-                             optimize=optimize, budget=budget)
+                             epsilon=details.get("epsilon", 1), optimize=optimize, budget=budget)
     else:
         block = compile_ast(details["arity"], details["ast"], optimize=optimize, budget=budget)
     tag = details["selector"]

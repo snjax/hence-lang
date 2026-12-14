@@ -4,12 +4,14 @@ import FormalEVM.DSL.LP.Execution
 namespace FormalEVM.DSL.Ledger
 
 def Op.arguments (x y z : Nat) : Op → List Nat
+  | .formula p _ => accounts p x y
   | .total | .word _ => []
   | .balance => [x]
   | .allowance | .approve | .send => [x,y]
   | .spend => [x,y,z]
 
 def Op.Clean (x y : Nat) : Op → Prop
+  | .formula p _ => x < 2^160 ∧ (p = true → y < 2^160)
   | .total | .word _ => True
   | .balance | .approve | .send => x < 2^160
   | .allowance | .spend => x < 2^160 ∧ y < 2^160
@@ -17,6 +19,7 @@ def Op.Clean (x y : Nat) : Op → Prop
 def observed (s : State) (v : Nat) : Outcome × State := (⟨.success v,[]⟩,s)
 
 def Op.effect (s : State) (sender x y z : Nat) (static : Bool) : Op → Outcome × State
+  | .formula _ t => observed s (t.value s x y)
   | .word n => observed s n
   | .total => observed s (LP.supply s)
   | .balance => observed s (LP.balance s x)
@@ -53,13 +56,38 @@ private theorem constant (ok : d.check = true) (mem : m ∈ d.rows) {n : Nat}
     Plan.realizes,frame,observed]
   grind
 
+private theorem calculated (ok : d.check = true) (mem : m ∈ d.rows) {f : Term} {p : Bool}
+    (formula : m.op = .formula p f) (v : LP.Valid s) (fixed : d.Fixed s)
+    (who : sender < 2^160) (clean : m.op.Clean x y) :
+    d.contract.admits m.name {sender,args := accounts p x y,read := s,static} [] out t ↔
+      (out,t) = observed s (f.value s x y) := by
+  have h := Scheme.checked ok
+  obtain ⟨fit,look⟩ := h.2.2 m mem
+  simp only [formula,Op.fits,Op.Clean] at fit clean
+  have same := fixed m mem _ _ formula
+  have ev := Term.eval v same x y fit sender static
+  have bound := (Term.bounded v same x y fit).2
+  have pre : d.contract.invariant s := LP.invariant_iff.mpr v.issued
+  have frame : Equations [] s t ↔ t = s := by
+    constructor
+    · exact fun eq => funext fun k => eq.frame (by simp)
+    · rintro rfl k; simp [equation,Equation.holds]
+  simp only [Contract.admits,h.1,pre,look]
+  have other := clean.2
+  cases p <;>
+    simp [accounts] at ev other <;>
+    simp [Entry.method,formula,Op.prototype,LP.read,inputs,accounts,Method.execute,Signature.accepts,
+      Frame.close,underfunded,Method.outputValue,Expr.output,ev,Ty.fits,bound,who,clean.1,other,
+      Plan.realizes,frame,observed] <;> grind
+
 /-- Reuse an operation proof regardless of the ABI name or the other rows. -/
 theorem admits_iff (ok : d.check = true) (mem : m ∈ d.rows)
-    (v : LP.Valid s) (who : sender < 2^160) (clean : m.op.Clean x y)
+    (v : LP.Valid s) (fixed : d.Fixed s) (who : sender < 2^160) (clean : m.op.Clean x y)
     (second : y < 2^256) (third : z < 2^256) :
     d.contract.admits m.name {sender,args := m.op.arguments x y z,read := s,static} [] out t ↔
     (out,t) = m.op.effect s sender x y z static := by
   cases e : m.op with
+  | formula p f => exact calculated ok mem e v fixed who clean
   | word n => exact constant ok mem e v who
   | total =>
     rw [rename ok mem (by rw [e]; rfl),e]
@@ -87,5 +115,15 @@ theorem admits_iff (ok : d.check = true) (mem : m ∈ d.rows)
     simp only [e,Op.Clean] at clean
     rw [rename ok mem (by rw [e]; rfl),e]
     exact LP.transferFrom_iff v who clean.1 clean.2 third
+
+theorem preserves (op : Op) (s : State) (sender x y z : Nat) (static : Bool) :
+    LP.supply (op.effect s sender x y z static).2 = LP.supply s := by
+  cases op <;> simp [Op.effect,observed,LP.sendResult,LP.approveResult,LP.spendResult,LP.failed]
+  all_goals repeat first | split | simp [LP.spend]
+
+theorem fixed_next (h : d.Fixed s) (op : Op) :
+    d.Fixed (op.effect s sender x y z static).2 := by
+  intro m mem p f eq
+  rw [preserves,h m mem p f eq]
 
 end FormalEVM.DSL.Ledger

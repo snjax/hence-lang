@@ -1,4 +1,4 @@
-"""Run Credits and its non-standard ABI against an ephemeral Cancun Anvil."""
+"""Exercise a ledger bundle and its declared ABI against an ephemeral Cancun Anvil."""
 import argparse
 import json
 from pathlib import Path
@@ -12,7 +12,10 @@ def smoke(folder):
     init = (folder / "creation.hex").read_text().strip()
     rt = (folder / "runtime.hex").read_text().strip()
     plan = json.loads((folder / "plan.json").read_bytes())
-    assert plan["name"] == "Credits" and plan["grant"] == 1_000_000
+    if plan["name"] == "LiquidityToken":
+        assert plan["grant"] is None
+    else:
+        assert plan["name"] in {"Credits", "Panel"} and plan["grant"] == 1_000_000
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         alice, bob, carol, helper = rpc.call("eth_accounts")[:4]
@@ -54,6 +57,27 @@ def smoke(folder):
             assert log["address"] == addr and log["topics"] == [topic, *map(raw, pair)]
             assert log["data"] == raw(args[-1])
 
+        if plan["name"] == "LiquidityToken":
+            read("name", expected=int.from_bytes(b"Uniswap V1".ljust(32, b"\0"), "big"))
+            read("symbol", expected=int.from_bytes(b"UNI-V1".ljust(32, b"\0"), "big"))
+            read("decimals", expected=18)
+            read("totalSupply", expected=0)
+            read("balanceOf", a, expected=0)
+            change(alice, "transfer", [a, 0], "Transfer")
+            change(alice, "transfer", [b, 1], None, funded=False)
+            change(alice, "approve", [b, 23], "Approval")
+            read("allowance", a, b, expected=23)
+            change(bob, "transferFrom", [a, 0, 0], "Transfer")
+            change(bob, "transferFrom", [a, c, 1], None, funded=False)
+            read("allowance", a, b, expected=23)
+            for sender, method, args in [(alice, "pay(address,uint256)", [b, 0]),
+                                         (bob, "transferFrom", [a, b]),
+                                         (alice, "transfer", [2**160, 0]),
+                                         (alice, "allowance", [a, 2**160])]:
+                assert rpc.query(call(sender, method, *args)) == (False, "0x")
+            print("LiquidityToken passed zero issuance, all nine methods, logs and rollback")
+            return
+
         read("name", expected=int.from_bytes(b"Studio Credits".ljust(32, b"\0"), "big"))
         read("symbol", expected=int.from_bytes(b"CREDIT".ljust(32, b"\0"), "big"))
         read("decimals", expected=0)
@@ -80,13 +104,20 @@ def smoke(folder):
         read("creditsOf", b, expected=19)
         read("creditsOf", c, expected=40)
         read("totalSupply", expected=1_000_000)
+        if plan["name"] == "Panel":
+            read("outstanding", b, expected=1_000_000-19)
+            read("weighted", a, b, expected=(3*999940+19)//4)
+            read("weighted", b, a, expected=(3*19+999940)//4)
+            read("weighted", a, a, expected=999940)
+            for args in ((a,), (a+2**160, b), (a, b+2**160)):
+                assert rpc.query(call(carol, "weighted", *args)) == (False, "0x")
         good = call(alice, "creditsOf", a)
         for bad in (call(alice, "transfer(address,uint256)", b, 1),
                     call(alice, "creditsOf", a + 2**160), dict(good, data=good["data"][:-2]),
                     dict(good, data="0x"), dict(good, data="0x1234"), dict(good, value="0x1")):
             assert rpc.query(bad) == (False, "0x"), bad
         assert rpc.query(dict(good, data=good["data"]+"0123")) == (True, raw(999940))
-        print("Credits passed deployment, aliased reads, logs, static calls, rollback and malformed ABI checks")
+        print(plan["name"], "passed deployment, aliased reads, logs, static calls, rollback and malformed ABI checks")
 
 
 if __name__ == "__main__":

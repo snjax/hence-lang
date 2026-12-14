@@ -23,6 +23,19 @@ def push2(n):
     return b"\x61" + n.to_bytes(2, "big")
 
 
+def formula(expr, grant):
+    """Evaluate right operand first. The top stack item is the EVM left operand."""
+    op, *args = expr
+    if op == "lit":
+        return push(args[0])
+    if op == "shares":
+        return push(grant or 0)
+    if op == "units":
+        return push(36 if args[0] else 4) + bytes.fromhex("35 60 02 01 54")
+    code = {"add": 1, "mul": 2, "sub": 3, "div": 4}[op]
+    return formula(args[1], grant) + formula(args[0], grant) + bytes([code])
+
+
 def assemble(parsed):
     core, pc = kernel()
     destinations = {"send": "transfer", "spend": "transferFrom", "total": "totalSupply",
@@ -41,6 +54,12 @@ def assemble(parsed):
         tail += push2(pc["reject"]) + b"\x57\x50"
         if m["op"] == "word":
             tail += push(m["literal"]) + push2(pc["reply"])
+        elif m["op"] == "formula":
+            tail += bytes.fromhex("60 04 35")
+            if m["pair"]:
+                tail += bytes.fromhex("60 24 35 17")
+            tail += bytes.fromhex("60 a0 1c") + push(pc["reject"]) + b"\x57"
+            tail += formula(m["expr"], parsed["grant"]) + push2(pc["reply"])
         else:
             tail += push2(pc[destinations[m["op"]]])
         tail += b"\x56"

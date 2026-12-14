@@ -1,0 +1,3 @@
+contract Exact {
+  external checked halve(x: Nat) = iterate(x, 255, x / 2, 0)
+}

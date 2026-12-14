@@ -9,8 +9,18 @@ open Lean
 
 def Entry.selector (e : Entry) := EVM.methodID e.method.toSignature.canonical
 
+private def binary : Calc → String
+  | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"
+
+private def formula : Term → Json
+  | .lit n => .arr #[toJson "lit",toJson n]
+  | .shares => .arr #[toJson "shares"]
+  | .units pair => .arr #[toJson "units",toJson pair]
+  | .combine op a b => .arr #[toJson (binary op),formula a,formula b]
+
 private def describeMethod (e : Entry) : Json :=
   let (op,value) := match e.op with
+    | .formula pair term => ("formula",[("pair",toJson pair),("expr",formula term)])
     | .word n => ("word",[("literal",toJson n)])
     | .total => ("total",[])
     | .balance => ("balance",[])
