@@ -779,6 +779,7 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_auto_local.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_quotes.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_arguments.py")
+                run(sys.executable, "-B", "scripts/test_auto_word.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_view_link.py", "--controls", "--wide")
