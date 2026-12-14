@@ -1,0 +1,67 @@
+import FormalEVM.IR.Auto.ActionTable
+import FormalEVM.IR.Auto.Offset
+
+/-! Use the same proved suffix cache for lifted storage and event paths.
+Branches and computed addresses always refer to the original image. -/
+namespace FormalEVM.IR.Auto.Offset
+open EVM DSL.Fixed FrameProof
+set_option maxHeartbeats 1000000
+
+def emitOp (c : Bytes) (labels : List Nat) (pc : Nat) (op : EmitOp) :=
+  op.check (suffix c pc) labels 0
+
+theorem emitOp_eq (c : Bytes) (labels : List Nat) (pc : Nat) (op : EmitOp) :
+    op.check c labels pc = emitOp c labels pc op := by
+  cases op <;>
+    simp only [emitOp, EmitOp.check, Checked.Cursor.sees_eq, suffix_eq, List.drop_zero]
+
+def emit (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
+  | [], pc => test c pc [.op 95,.op 95,.op 93,.op 0]
+  | op::ops, pc => emitOp c labels pc op && emit c labels ops (op.after pc)
+
+theorem emit_eq (c : Bytes) (labels : List Nat) (ops : Emit) (pc : Nat) :
+    Emit.check c labels ops pc = emit c labels ops pc := by
+  induction ops generalizing pc <;> simp only [Emit.check, emit, emitOp_eq, test_eq, *]
+
+def flow (c : Bytes) (labels : List Nat) : FrameProof.Flow → Nat → Bool
+  | .next op tail, pc => test c pc [op.insn] && flow c labels tail (pc+op.bytes)
+  | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && flow c labels tail d
+  | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
+      flow c labels no (pc+1) && flow c labels yes d
+  | .store tail, pc => test c pc [.op 85] && flow c labels tail (pc+1)
+  | .xor tail, pc => test c pc [.op 24] && flow c labels tail (pc+1)
+  | .clock tail, pc => test c pc [.op 66] && flow c labels tail (pc+1)
+  | .pre op tail, pc => emitOp c labels pc op && flow c labels tail (op.after pc)
+  | .invoke kernel ret tail, pc => kernel.check c labels pc ret && flow c labels tail ret
+  | .emit ops, pc => emit c labels ops pc
+  | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
+  | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
+
+theorem flow_eq (c : Bytes) (labels : List Nat) (t : FrameProof.Flow) (pc : Nat) :
+    t.check c labels pc = flow c labels t pc := by
+  induction t generalizing pc <;>
+    simp only [FrameProof.Flow.check, flow, test_eq, emit_eq, emitOp_eq, *]
+
+def action (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr : FrameProof.Flow) :=
+  p.methods.any fun m =>
+    let atPC := Bucket.body m.pc size
+    decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p) &&
+    test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels tr (atPC+4)
+
+theorem action_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
+    (tr : FrameProof.Flow) :
+    FrameProof.check c p labels tag size tr = action c p labels tag size tr := by
+  simp only [action, FrameProof.check, FrameProof.guards, gate_eq, test_eq, flow_eq]
+
+theorem writes_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
+    (ds : List (Endpoint σ)) (tags : List Nat) (ts : List FrameProof.Flow) :
+    FrameProof.verify c p labels ds tags ts = verifyWith action c p labels ds tags ts := by
+  have eq : FrameProof.check = action := by
+    funext c p labels tag size tr
+    exact action_eq c p labels tag size tr
+  rw [FrameProof.verify,eq]
+
+end FormalEVM.IR.Auto.Offset
+
+macro "verify_write_paths" : tactic =>
+  `(tactic| (rw [FormalEVM.IR.Auto.Offset.writes_eq]; decide +kernel))

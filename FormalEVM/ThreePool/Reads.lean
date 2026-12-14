@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Offset
 import FormalEVM.ThreePool.Entry
 import FormalEVM.ThreePool.ReadHints
 import FormalEVM.ThreePool.Bindings
@@ -8,6 +9,6 @@ set_option maxHeartbeats 1800000
 set_option maxRecDepth 64000
 
 theorem publicReads : Views code plan fields (methods.drop 24) :=
-  publicReadsOf reads entries destinations (by decide +kernel) (by replay_reads)
+  publicReadsOf reads entries destinations (by verify_read_paths) (by replay_reads)
 
 end FormalEVM.ThreePool
