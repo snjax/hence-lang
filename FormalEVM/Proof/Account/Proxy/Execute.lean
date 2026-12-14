@@ -21,6 +21,7 @@ def settled (d : Config) (j : State) (f : Frame) (st : EVM.Storage.State) :
   | .done false bs left => accepted j (committed d j f st) bs (reserve d j f + left)
       (seen d j f (.returned bs) left)
   | .done true bs left => denied j (reserve d j f + left) (seen d j f (.reverted bs) left)
+      (if d.wide then bs else [])
   | _ => denied j (reserve d j f) (seen d j f .exception 0)
 
 def expectedCode (d : Config) (j : State) (f : Frame) (image : Bytes) : Outcome :=
@@ -81,7 +82,7 @@ private theorem forward (proxy : j.ledger.code f.codeAt = d.runtime)
     (enter : beginCall (before d j f) = .entered (ticket d j f))
     {st : EVM.Storage.State} {result : EVM.Result}
     (body : localRun (ticket d j f).entry (ticket d j f).child = (result,st))
-    (answer : Answer result) :
+    (answer : Answer d result) :
     eval j (before d j f) = some (settled d j f st result) := by
   have owner : (ticket d j f).child.owner = f.owner :=
     ownerFrame f (message d j f).target (grant d j f)
@@ -90,12 +91,12 @@ private theorem forward (proxy : j.ledger.code f.codeAt = d.runtime)
     let a : Outcome := ⟨finalState d j f st,.exception,0,[]⟩
     have loaded := relayImage (j := j) (f := f) a proxy rfl
     refine relay (f := f) j enter native body owner (a := a) rfl ?_
-    exact (rejectResult (p := resume (ticket d j f) a) loaded (mem := padded d j f) rfl j)
-  | @revert left =>
-    let a : Outcome := ⟨finalState d j f st,.reverted [],left,[]⟩
+    exact rejectEmpty (p := resume (ticket d j f) a) loaded (mem := EVM.put (padded d j f) 0 ([].take d.width)) rfl rfl j
+  | @revert left bs small =>
+    let a : Outcome := ⟨finalState d j f st,.reverted bs,left,[]⟩
     have loaded := relayImage (j := j) (f := f) a proxy rfl
     refine relay (f := f) j enter native body owner (a := a) rfl ?_
-    exact (rejectResult (p := resume (ticket d j f) a) loaded (mem := padded d j f) rfl j)
+    exact rejectResult (p := resume (ticket d j f) a) loaded (mem := padded d j f) rfl small j
   | @success left bs small =>
     let a : Outcome := ⟨finalState d j f st,.returned bs,left,[]⟩
     let p := resume (ticket d j f) a
@@ -112,7 +113,7 @@ theorem runCode {image : Bytes} (ordinary : EVM.read 4 f.data ≠ selector) (pro
     (nativeProxy : precompile f.codeAt = false)
     (selected : (ticket d j f).entry.ledger.code (ticket d j f).child.codeAt = image)
     (native : precompile (ticket d j f).child.codeAt = false)
-    (bounded : Answer (executeCode d j f image).1) :
+    (bounded : Answer d (executeCode d j f image).1) :
     Execution.run j f = some (expectedCode d j f image) := by
   have startPath := prepare ordinary proxy
   unfold expectedCode
@@ -129,7 +130,7 @@ theorem runCode {image : Bytes} (ordinary : EVM.read 4 f.data ≠ selector) (pro
     split
     next deep =>
       have fail := refusal proxy (by omega) deep
-      have tail := rejectResult (p := declined d j f) proxy (mem := padded d j f) rfl j
+      have tail := rejectEmpty (p := declined d j f) proxy (mem := EVM.put (padded d j f) 0 ([].take d.width)) rfl rfl j
       have cost : (declined d j f).env.gas = budget d j f := by
         change budget d j f - grant d j f + grant d j f = _
         unfold grant; omega

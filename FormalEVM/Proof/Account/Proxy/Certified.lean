@@ -16,7 +16,12 @@ variable {d : Config} {c c' : DSL.Contract} {init init' rt rt' : Bytes} {prices 
 theorem proxyPrice (d : Config) (p : Proof.Deployment.Price c init rt intrinsic paid) :
     Proof.Deployment.Price c d.creation d.runtime (base d.creation) (proxyCost d) :=
   Proof.Deployment.ofBoot p.initSpec (creation d)
-    ⟨by change 136 ≤ 49152; decide,by rfl,rfl,rfl⟩
+    ⟨by
+       rcases d with ⟨_,_,_,w⟩
+       cases w
+       · change 136 ≤ 49152; decide
+       · change 140 ≤ 49152; decide,
+     by rcases d with ⟨_,_,_,w⟩; cases w <;> rfl, rfl, rfl⟩
 
 /-- The placement assumption concerns the CREATE envelope. No assumptions
     about the contents of a vacant address's storage are required. -/
