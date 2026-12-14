@@ -100,7 +100,7 @@ theorem Check.front (c : Check pc)
     rw [single first rfl (fuel+2), single second rfl (fuel+1), single third rfl fuel]
     split_ifs <;> first | rfl | omega
 
-private theorem rollback (height : st.length ≤ 6) :
+theorem rollback (height : st.length ≤ 1022) :
     Span V1.code i ⟨58,st,m⟩ 5 ⟨61,0::0::st,m⟩ := by
   refine Span.first (fee:=1) (b:=⟨59,st,m⟩)
     (Pure.simple .jumpdest rfl (by simp) rfl (by simp; omega)) (by decide) ?_
@@ -148,7 +148,7 @@ theorem Check.run (c : Check pc) (ready : Pure.Ready V1.code i ⟨pc,status::st,
   next bad =>
     rw [ite_eq_right bad] at landed
     rw [run]
-    have endPath := (rollback height).run landed depth
+    have endPath := (rollback (by omega : st.length ≤ 1022)).run landed depth
     split
     next low => rwa [ite_eq_left (show gas u < 5 by omega)] at endPath
     next enough =>

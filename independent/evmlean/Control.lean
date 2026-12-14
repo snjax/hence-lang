@@ -9,6 +9,7 @@ open Ethereum (State UInt256 Account)
 open FormalEVM.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
+  {k : Scheme code i}
   {stack next : List Nat} {st : Storage.State} {op : UInt8} {arity : Nat}
 
 
@@ -21,10 +22,10 @@ theorem pass (ready : Ready code i pc stack m s) (h : Mirror s st)
     (mem : t.machineState.memory = s.machineState.memory)
     (active : t.machineState.activeWords = s.machineState.activeWords)
     (spent : gas t = gas s - fee) (same : Pure.Untouched s t)
-    (tail : Complete code i dest next) : Move s st code i pc stack m := by
+    (tail : Proves k dest next) : Move k.goal s st code i pc stack m := by
   refine ⟨fee,0,false,dest,next,m,t,st,pos,len,step,?_,
     ⟨?_,?_,whereAt,args,?_,?_,ready.size,ready.bound,ready.limit⟩,spent,
-    .same same,h.same same,tail⟩
+    .same same,h.same same,fun he => ⟨he,mem⟩,tail⟩
   · simpa only [Bool.false_eq_true, Nat.not_lt_zero,↓reduceIte]
   · unfold image; rw [same.env]; exact ready.installed
   · unfold Pure.input; rw [same.env]; exact ready.args
@@ -36,7 +37,7 @@ theorem viaAgreement (ready : Ready code i pc stack m s) (h : Mirror s st)
     (edge : ∀ mem, step code i ⟨pc,stack,mem⟩ = .next fee ⟨pc+1,next,mem⟩)
     (bounds : 0 < fee ∧ next.length ≤ 1024)
     (agree : ∃ g args, Agree s i g args)
-    (tail : Complete code i (pc+1) next) : Move s st code i pc stack m := by
+    (tail : Proves k (pc+1) next) : Move k.goal s st code i pc stack m := by
   obtain ⟨g,args,actual,external⟩ := agree
   unfold frame at actual
   rw [ready.installed,ready.pos,ready.stackEq,edge] at actual
@@ -52,8 +53,8 @@ theorem viaAgreement (ready : Ready code i pc stack m s) (h : Mirror s st)
 theorem simple (ok : Supported op arity) (hit : code[pc]? = some op)
     (args : arity ≤ stack.length)
     (edge : ∀ mem, step code i ⟨pc,stack,mem⟩ = .next fee ⟨pc+1,next,mem⟩)
-    (bounds : 0 < fee ∧ next.length ≤ 1024) (tail : Complete code i (pc+1) next) :
-    Complete code i pc stack := by
+    (bounds : 0 < fee ∧ next.length ≤ 1024) (tail : Proves k (pc+1) next) :
+    Proves k pc stack := by
   apply proceed
   intro m s st ready h
   exact viaAgreement ready h hit edge bounds (aligned s i ⟨op,arity,ok,ready.hit hit,by
@@ -62,8 +63,8 @@ theorem simple (ok : Supported op arity) (hit : code[pc]? = some op)
 theorem context (ok : Pure.Reads op arity) (hit : code[pc]? = some op)
     (args : arity ≤ stack.length)
     (edge : ∀ mem, step code i ⟨pc,stack,mem⟩ = .next fee ⟨pc+1,next,mem⟩)
-    (bounds : 0 < fee ∧ next.length ≤ 1024) (tail : Complete code i (pc+1) next) :
-    Complete code i pc stack := by
+    (bounds : 0 < fee ∧ next.length ≤ 1024) (tail : Proves k (pc+1) next) :
+    Proves k pc stack := by
   apply proceed
   intro m s st ready h
   have agree := FormalEVM.Bridge.Pure.alignedRead ok (ready.hit hit)
@@ -73,7 +74,7 @@ theorem context (ok : Pure.Reads op arity) (hit : code[pc]? = some op)
   exact viaAgreement ready h hit edge bounds agree tail
 
 theorem caller (hit : code[pc]? = some 0x33) (height : stack.length+1 ≤ 1024)
-    (tail : ∀ sender, Complete code i (pc+1) (sender::stack)) : Complete code i pc stack := by
+    (tail : ∀ sender, Proves k (pc+1) (sender::stack)) : Proves k pc stack := by
   apply proceed
   intro m s st ready h
   let x := UInt256.ofNat s.executionEnv.source.val
@@ -98,8 +99,8 @@ theorem push (byte : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
     (edge : ∀ mem, step code i ⟨pc,stack,mem⟩ =
       .next 3 ⟨pc+1+n,FormalEVM.EVM.read n (code.drop (pc+1))::stack,mem⟩)
     (height : stack.length+1 ≤ 1024)
-    (tail : Complete code i (pc+1+n) (FormalEVM.EVM.read n (code.drop (pc+1))::stack)) :
-    Complete code i pc stack := by
+    (tail : Proves k (pc+1+n) (FormalEVM.EVM.read n (code.drop (pc+1))::stack)) :
+    Proves k pc stack := by
   apply proceed
   intro m s st ready h
   let x := Ethereum.uInt256OfByteArray (s.executionEnv.code.readWithPadding (pc+1) n)
@@ -130,8 +131,8 @@ theorem push (byte : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
 
 theorem branch {c : Nat} (hit : code[pc]? = some 0x57) (valid : Pure.Destination code dest)
     (height : stack.length ≤ 1024)
-    (fall : Complete code i (pc+1) stack) (taken : Complete code i dest stack) :
-    Complete code i pc (dest::c::stack) := by
+    (fall : Proves k (pc+1) stack) (taken : Proves k dest stack) :
+    Proves k pc (dest::c::stack) := by
   apply proceed
   intro m s st ready h
   obtain ⟨x,u,hx,addr,u⟩ := Pure.map_cons ready.stackEq
@@ -161,7 +162,7 @@ theorem branch {c : Nat} (hit : code[pc]? = some 0x57) (valid : Pure.Destination
 
 theorem jump (hit : code[pc]? = some 0x56) (valid : Pure.Destination code dest)
     (height : stack.length ≤ 1024)
-    (taken : Complete code i dest stack) : Complete code i pc (dest::stack) := by
+    (taken : Proves k dest stack) : Proves k pc (dest::stack) := by
   apply proceed
   intro m s st ready h
   obtain ⟨x,t,hx,addr,rest⟩ := Pure.map_cons ready.stackEq

@@ -11,7 +11,8 @@ from prove import CALC, FEES
 
 
 class Token:
-    def __init__(self, code):
+    def __init__(self, code, *, region=False):
+        self.region = region
         self.code = code
         self.blocks = {}
         self.targets = set()
@@ -27,8 +28,9 @@ class Token:
         stack = [v or f"x{k}" for k, v in enumerate(key[1])]
         args = [v for v in stack if v.startswith("x")]
         arguments = f" ({' '.join(args)} : Nat)" if args else ""
+        prop = "Region" if self.region else "Complete"
         lines = [f"private theorem {node} (h : Hash64) (i : Input){arguments} :",
-                 f"    Complete rt i {pc} [{','.join(stack)}] := by"]
+                 f"    {prop} rt i {pc} [{','.join(stack)}] := by"]
 
         def emit(line):
             lines.append("  " + line)
@@ -38,6 +40,9 @@ class Token:
             op = self.code[pc]
             pc += 1
             fee = FEES.get(op, 3)
+            if self.region and op in (0x30, 0x5D, 0xF3, 0xFD):
+                emit("exact boundary (by intro m e st g guard next after eq; cases eq)")
+                break
             if op in (0xF3, 0xFD):
                 emit(f"exact halt {str(op == 0xFD).lower()} rfl (by simp)")
                 break
@@ -85,10 +90,11 @@ class Token:
                 emit(f"apply {rule} rfl (by simp); intro w{loc}")
                 stack.insert(0, f"w{loc}")
                 continue
-            if op in (0x52, 0x55, 0x39, 0xA3):
+            if op in (0x52, 0x55, 0x39, 0xA2, 0xA3):
                 rule, arity, extra = {0x52: ("mstore", 2, " (by decide)"),
                                       0x55: ("sstore", 2, ""),
                                       0x39: ("codecopy", 3, " (by decide +kernel) (by decide) (by decide)"),
+                                      0xA2: ("log2", 4, " (by decide) (by decide)"),
                                       0xA3: ("log3", 5, " (by decide) (by decide)")}[op]
                 del stack[:arity]
                 emit(f"apply {rule} rfl (by simp){extra}")
@@ -187,3 +193,41 @@ def proofs(path):
 
 if __name__ == "__main__":
     print(proofs(Path(__file__).resolve().parents[2] / "backend"), end="")
+
+
+def pool_proofs(path):
+    """Prove the pool's maximal Storage.Path regions between external instructions."""
+    data = (path / "v1.runtime.hex").read_text().strip().removeprefix("0x")
+    builder = Token(bytes.fromhex(data), region=True)
+    entries = []
+    for pc, arity in [(87, 1), (108, 0), (134, 0), (152, 0),
+                      (183, 0), (205, 0), (227, 0), (251, 0), (275, 0),
+                      (292, 3), (389, 0), (458, 2), (486, 7), (688, 6), (757, 1)]:
+        args = [f"x{k}" for k in range(arity)]
+        call = builder.visit(pc, args).replace(" h ", " Keccak.verified ")
+        params = f" ({' '.join(args)} : Nat)" if args else ""
+        entries.append(f"theorem at{pc} (i : Input){params} : Region rt i {pc} [{','.join(args)}] := {call}")
+    targets = [f"private theorem target{dest} : Pure.Destination rt {dest} := "
+               f"ERC20.Pool.destination (by rw [V1.destinations]; decide)"
+               for dest in sorted(builder.targets)]
+    return f"""import Hash
+import Logs
+import StoragePath
+import PoolEntry
+
+namespace FormalEVM.Bridge.Slots.Pool
+open FormalEVM.EVM
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 32000
+set_option linter.unusedVariables false
+
+local notation "rt" => V1.code
+
+{chr(10).join(targets)}
+
+{chr(10).join(builder.lines)}
+
+{chr(10).join(entries)}
+
+end FormalEVM.Bridge.Slots.Pool
+"""
