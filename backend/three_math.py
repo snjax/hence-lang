@@ -3,10 +3,10 @@ import argparse
 import re
 
 if __package__:
-    from .checked import GUARDS, checked
+    from .checked import ADVANCE, GUARDS, checked
     from .generate import Image
 else:
-    from checked import GUARDS, checked
+    from checked import ADVANCE, GUARDS, checked
     from generate import Image
 
 
@@ -33,11 +33,6 @@ Y_INIT = """
 Y_STEP = """
     DUP1 DUP1 MUL! DUP5 SWAP1 ADD!
     DUP2 2 MUL! DUP5 SWAP1 ADD! DUP7 SWAP1 SUB! SWAP1 DIV!
-"""
-# (w - v + [w < v]) mod 2^256 == [w > v] iff the difference is at most one.
-ADVANCE = """
-    DUP2 DUP2 GT DUP3 DUP3 LT DUP4 DUP4 SUB ADD EQ
-    SWAP2 POP SWAP1 SWAP2 1 SWAP1 SUB SWAP2 DUP3 ISZERO OR ISZERO
 """
 CLEAN4 = "SWAP4 POP POP POP POP SWAP1 JUMP"
 CLEAN6 = "SWAP6 POP POP POP POP POP POP SWAP1 JUMP"

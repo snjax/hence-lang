@@ -77,9 +77,35 @@ class Block:
         return 12 + sum(g for g, _ in costs), 3 + sum(n for _, n in costs)
 
 
+# (w - v + [w < v]) mod 2^256 == [w > v] iff the difference is at most one.
+ADVANCE = """
+    DUP2 DUP2 GT DUP3 DUP3 LT DUP4 DUP4 SUB ADD EQ
+    SWAP2 POP SWAP1 SWAP2 1 SWAP1 SUB SWAP2 DUP3 ISZERO OR ISZERO
+"""
+
+
+@dataclass(frozen=True)
+class Iteration:
+    """Loop block with an internal countdown, also usable in larger contracts."""
+    arity: int
+    steps: tuple
+    limit: int
+
+    def plan_lean(self):
+        return "[" + ",".join(map(_hint, self.steps)) + "]"
+
+    def emit(self, image, *, label="checked", reject="reject"):
+        """[seed, fixed..., returnPc, ...] returns [last, ...] at returnPc."""
+        ops = checked(" ".join(map(_op, self.steps)), reject)
+        image.emit(f"{label}: DEST {self.limit} SWAP1 {label}.loop: DEST {ops}")
+        image.emit(f"{ADVANCE} @{label}.loop JUMPI SWAP{self.arity}")
+        image.emit("POP " * self.arity + "SWAP1 JUMP")
+
+
 class Graph:
     """Intern strict subexpressions once. Nodes follow their dependencies."""
-    def __init__(self, arity, expr):
+    def __init__(self, arity, expr, *, keep=False):
+        self.keep = keep
         self.args = tuple(range(arity))
         self.nodes = [("arg", i) for i in self.args]
         index = {op: i for i, op in enumerate(self.nodes)}
@@ -142,6 +168,8 @@ class Graph:
                 raise OverflowError
 
         visit(self.root)
+        if self.keep:
+            return tuple(seq)
         seq.append(("swap", len(self.args)))
         seq.extend([("pop",)] * len(self.args))
         return tuple(seq)
@@ -157,6 +185,8 @@ class Graph:
         if not todo:
             return None
         used = {j for i in todo for j in self.nodes[i][1:]}
+        if self.keep:
+            used.update(self.args)
         initial, prefix = list(self.args), []
         for i in self.args:
             if i not in used:
@@ -222,6 +252,8 @@ class Graph:
                         continue
                     left = tuple(t for t in todo if t != i)
                     live = {v for t in left for v in self.nodes[t][1:]}
+                    if self.keep:
+                        live.update(self.args)
                     operands = [(a, b, self.steps[i])]
                     if op in ("add", "mul") and a != b:
                         operands.append((b, a, _step(op, True)))
@@ -239,12 +271,13 @@ class Graph:
 
     def search(self, budget):
         """Bounded A* with a gas lower bound over the remaining subexpressions."""
+        goal = (self.root,) + (self.args if self.keep else ())
         prices = {i: _cost(op)[0] for i, op in self.steps.items()}
         cap = min(18, max(6, len(self.args) + 3))
 
         @lru_cache(maxsize=20000)
         def pending(present):
-            todo, fee, delta = {self.root}, 0, 0
+            todo, fee, delta = set(goal), 0, 0
             for i in range(len(self.nodes) - 1, -1, -1):
                 if i not in todo or i in present:
                     continue
@@ -283,7 +316,7 @@ class Graph:
             _, gas, length, stack = heappop(heap)
             if best[stack] != (gas, length):
                 continue
-            if stack == (self.root,):
+            if stack == goal:
                 ops = []
                 while stack != self.args:
                     stack, op = previous[stack]
@@ -300,7 +333,7 @@ class Graph:
                     continue
                 fee, delta, _ = rem
                 # Any other surplus word must be eliminated at least as cheaply as POP.
-                estimate = cost[0] + fee + 2 * max(0, len(target) + delta - 1)
+                estimate = cost[0] + fee + 2 * max(0, len(target) + delta - len(goal))
                 best[target] = cost
                 previous[target] = (stack, step)
                 heappush(heap, (estimate, *cost, target))
@@ -318,6 +351,10 @@ def compile_ast(arity, expr, *, optimize=True, budget=12000):
     if type(budget) is not int or budget < 0:
         raise ValueError("expected nonnegative search budget")
     graph = Graph(arity, expr)
+    return schedule(arity, graph, optimize, budget)
+
+
+def schedule(arity, graph, optimize, budget):
     candidates = []
     try:
         candidates.append(Block(arity, graph.tree(optimize)))
@@ -333,3 +370,24 @@ def compile_ast(arity, expr, *, optimize=True, budget=12000):
     if not candidates:
         raise ValueError("no schedule found within stack and search bounds")
     return min(candidates, key=Block.score)
+
+
+def compile_loop(arity, expr, limit, *, optimize=True, budget=12000):
+    """The first argument is the iterate, all remaining inputs stay live."""
+    if type(limit) is not int or not 1 <= limit <= 255:
+        raise ValueError("expected an iteration limit from 1 to 255")
+    if type(arity) is not int or not 1 <= arity <= 16:
+        raise ValueError("checked arity must be between one and sixteen")
+    if type(budget) is not int or budget < 0:
+        raise ValueError("expected nonnegative search budget")
+
+    def shift(e):
+        op, x, *ys = e
+        if op == "arg":
+            return ("arg", x+1 if x else 0)
+        return e if op == "lit" else (op, shift(x), shift(ys[0]))
+
+    Graph(arity, expr)  # validate the original AST before adding a counter
+    graph = Graph(arity+1, shift(expr), keep=True)
+    body = schedule(arity, graph, optimize, budget)
+    return Iteration(arity, body.steps, limit)
