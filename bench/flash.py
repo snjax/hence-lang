@@ -64,7 +64,34 @@ def check(rpc):
             assert chain.logs(receipt)[-1] == c.event(POOL, "Settled", [BORROWER], 30, 1)
         else:
             assert not receipt["logs"]
-    print("Flash loan, two repayments, denied read, typed error, rollback and event checked.")
+    # Install the proof's pre-approved borrower. Failure of the second
+    # repayment rolls back the first payment and its allowance decrement.
+    helper = Image()
+    helper.emit(f"{c.ids['approve']} 0 STORE 256 32 STORE 31 64 STORE")
+    helper.emit("32 0 68 28 0 30 GAS CALL ISZERO @bad JUMPI 32 0 RETURN bad: DEST 0 0 REVERT")
+    rpc.call("anvil_setCode", BORROWER, "0x" + helper.link().hex())
+    c.call(BORROWER, "approve", POOL, 31, reply=words(1))
+    client_init, client = [hexfile(BACKEND / f"flash_client.{part}.hex")
+                           for part in ("creation", "runtime")]
+    c.deploy(client_init, client)
+    rpc.call("anvil_setCode", BORROWER, "0x" + client.hex())
+    c.call(BORROWER, "onFlash", 30, 1, success=False)
+    failed, calls = c.call(POOL, "loan", BORROWER, 31, success=False)
+    assert not failed["logs"]
+    assert ["error" in visit for visit in calls[2]["calls"]] == [True, False, True]
+    c.views([(A, "balanceOf", [POOL], 101), (A, "balanceOf", [BORROWER], 4),
+             (A, "allowance", [BORROWER, POOL], 31)])
+    receipt, calls = c.call(POOL, "loan", BORROWER, 30, reply=words(1))
+    probe, principal, fee = calls[2]["calls"]
+    assert probe["type"] == "STATICCALL" and probe["input"] == c.data("feesPaid")
+    assert "error" in probe and not probe.get("output")
+    for visit, amount in [(principal, 30), (fee, 1)]:
+        assert visit["input"] == c.data("repay", amount) and visit["output"] == words(1)
+        assert visit["calls"][0]["input"] == c.data("transferFrom", BORROWER, POOL, amount)
+    c.views([(POOL, "feesPaid", [], 2), (A, "balanceOf", [POOL], 102),
+             (A, "balanceOf", [BORROWER], 3), (A, "allowance", [BORROWER, POOL], 0)])
+    assert chain.logs(receipt)[-1] == c.event(POOL, "Settled", [BORROWER], 30, 1)
+    print("Flash loan with verified client image, two repayments, denied read, typed error, rollback and event checked.")
 
 
 if __name__ == "__main__":
