@@ -1,78 +1,134 @@
 """Untrusted symbolic execution for local EVM fragments. Lean rechecks each step."""
 import argparse
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE = bytes.fromhex((ROOT / "backend/token.runtime.hex").read_text().strip().removeprefix("0x"))
+TOKEN = ROOT / "backend/token.runtime.hex"
+IMPORTS = ("FormalEVM.Token.Address", "FormalEVM.Token.Reads", "FormalEVM.Proof.Blocks")
 
 
-def segment(name, start, end, stack, memory=()):
+def read_code(path):
+    return bytes.fromhex(path.read_text().strip().removeprefix("0x"))
+
+
+def boundaries(code):
+    pc = 0
+    while pc < len(code):
+        yield pc
+        pc += 1 + (code[pc] - 0x5f if 0x60 <= code[pc] <= 0x7f else 0)
+    yield pc
+
+
+def mem_cost(words):
+    return 3 * words + words * words // 512
+
+
+def binary(op, x, y):
+    if op == 0x06:
+        return f"(if {y} = 0 then 0 else {x} % {y})"
+    if op == 0x1a:
+        return f"(byteAt {x} {y})"
+    if op == 0x1b:
+        return f"(if {x} < 256 then ({y} <<< {x}) % modulus else 0)"
+    if op == 0x1c:
+        return f"({y} >>> {x})"
+    operator = {1: "+", 2: "*", 3: "+ modulus -", 4: "/", 0x16: "&&&", 0x17: "|||", 0x18: "^^^"}[op]
+    expr = f"({x} {operator} {y})"
+    return f"({expr} % modulus)" if op in (1, 2, 3) else expr
+
+
+def segment(name, start, end, stack, memory=(), *, code, token=False):
+    """Emit a lemma for [start,end). Stack names are top first, memory low first."""
+    if not (0 <= start < end <= len(code)) or not {start, end} <= set(boundaries(code)):
+        raise ValueError(f"{name}: expected instruction boundaries, got [{start},{end})")
     stack = stack.split()
     mem = list(memory)
+    if any(not (x.isalpha() or x.isdecimal()) for x in stack + ([] if mem == ["*"] else mem)):
+        raise ValueError(f"{name}: expected names or decimal literals")
     pc, fee, lines = start, 0, []
     params = list(dict.fromkeys(s for s in stack + mem if s.isalpha()))
     binder = f" ({' '.join(params)} : Nat)" if params else ""
     if mem == ["*"]:
         binder += " (m : Bytes)"
 
+    def memexpr():
+        return "m" if mem == ["*"] else " ++ ".join("write 32 " + v for v in mem) or "[]"
+
     def frame():
-        m = "m" if mem == ["*"] else " ++ ".join("write 32 " + v for v in mem) or "[]"
-        return f"⟨{pc},[{','.join(stack)}],{m}⟩"
+        return f"⟨{pc},[{','.join(stack)}],{memexpr()}⟩"
 
     entry = frame()
-    pop = lambda: stack.pop(0)
-    push = lambda x: stack.insert(0, x)
+
+    def require(value, message):
+        if not value:
+            raise ValueError(f"{name}: {message} at pc {pc-1}")
+
+    def pop():
+        require(stack, "stack underflow")
+        return stack.pop(0)
+
+    def push(x):
+        require(len(stack) < 1024, "stack overflow")
+        stack.insert(0, x)
+
     while pc < end:
-        op = CODE[pc]
+        op = code[pc]
         pc += 1
         cost, proof = 3, "rfl"
         if 0x60 <= op <= 0x7f:
             width = op - 0x5f
-            literal = int.from_bytes(CODE[pc:pc + width], "big")
+            literal = int.from_bytes(code[pc:pc + width], "big")
             push(str(literal) if width <= 2 else f"(read {width} (code.drop {pc}))")
             pc += width
         elif 0x80 <= op <= 0x8f:
+            require(len(stack) > op - 0x80, "DUP underflow")
             push(stack[op - 0x80])
         elif 0x90 <= op <= 0x9f:
             j = op - 0x8f
+            require(len(stack) > j, "SWAP underflow")
             stack[0], stack[j] = stack[j], stack[0]
-        elif op in (0x01, 0x03):
-            a, b = pop(), pop()
-            optext = " + " if op == 1 else " + modulus - "
-            push(f"(({a}{optext}{b}) % modulus)")
-        elif op in (0x10, 0x14, 0x15):
+        elif op in (1, 2, 3, 4, 6, 0x16, 0x17, 0x18, 0x1a, 0x1b, 0x1c):
+            push(binary(op, pop(), pop()))
+            cost = 5 if op in (2, 4, 6) else 3
+        elif op in (0x10, 0x11, 0x14, 0x15):
             a = pop()
             b = "0" if op == 0x15 else pop()
-            cond = f"{a} {'<' if op == 0x10 else '='} {b}"
-            push(f"flag ({cond})")
+            test = {0x10: "<", 0x11: ">"}.get(op, "=")
+            push(f"flag ({a} {test} {b})")
+        elif op == 0x19:
+            push(f"(modulus - 1 - {pop()})")
         elif op == 0x20:
-            assert (pop(), pop(), len(mem)) == ("0", "64", 2)
-            push(f"(mapSlot {mem[0]} {mem[1]})")
+            require((pop(), pop(), len(mem)) == ("0", "64", 2), "expected two-word KECCAK")
+            push(f"(mapSlot {mem[0]} {mem[1]})" if token else
+                 f"(keccak (write 32 {mem[0]} ++ write 32 {mem[1]}))")
             cost, proof = 42, "(Storage.hashPair rfl)"
-        elif op == 0x33:
-            push("e.caller")
+        elif op in (0x33, 0x34, 0x36, 0x38, 0x58, 0x59):
+            push({0x33: "e.caller", 0x34: "i.value", 0x36: "i.data.length", 0x38: "code.length",
+                  0x58: str(pc-1), 0x59: f"(32 * words ({memexpr()} : Bytes).length)"}[op])
             cost = 2
         elif op == 0x35:
-            push(f"(arg i {pop()})")
+            off = pop()
+            push(f"(arg i {off})" if token else f"(read 32 (i.data.drop {off}))")
         elif op == 0x50:
             pop()
             cost = 2
         elif op == 0x52:
             off, val = int(pop()), pop()
             n = len(mem) * 32
-            assert mem != ["*"] and off % 32 == 0 and off <= n
+            require(mem != ["*"] and off % 32 == 0 and off <= n, "expected aligned MSTORE")
             mem[off // 32:off // 32 + 1] = [val]
-            cost += 3 if off == n else 0
+            cost += mem_cost(len(mem)) - mem_cost(n // 32)
             proof = f"(Storage.mstore (n := {n}) rfl (by simp) (by decide) rfl)"
         elif op in (0x56, 0x57):
-            assert pc == end
+            require(pc == end, "jump must end fragment")
             dest = pop()
             if op == 0x56:
                 pc = dest
                 cost, kind = 8, "jump"
             else:
                 flag = pop()
-                assert flag.startswith("flag (")
+                require(flag.startswith("flag ("), "expected comparison result for JUMPI")
                 pc = f"if {flag[6:-1]} then {dest} else {pc}"
                 cost, kind = 10, "branchFlag"
             proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
@@ -82,7 +138,7 @@ def segment(name, start, end, stack, memory=()):
             cost = 2
             push("0")
         else:
-            raise ValueError((pc - 1, op))
+            raise ValueError(f"{name}: unsupported opcode {op:#x} at pc {pc-1}")
         fee += cost
         lines.append(f"  refine Storage.first (g := {cost}) (b := {frame()}) (t := s)\n    {proof} (by simp) ?_")
         if isinstance(pc, str):
@@ -92,43 +148,71 @@ def segment(name, start, end, stack, memory=()):
             + "\n".join(lines) + "\n  exact Storage.Path.refl _ _\n")
 
 
-def render():
-    chunks = ["""-- Generated by scripts/segments.py
-import FormalEVM.Token.Address
-import FormalEVM.Token.Reads
-import FormalEVM.Proof.Blocks
+MOVE = [
+    ("sender", 389, 394, "dst", []),
+    ("start", 394, 402, "dst", []),
+    ("receiver", 615, 621, "n src dst", ["*"]),
+    ("amount", 621, 627, "n src dst", ["*"]),
+    ("keyEmpty", 627, 639, "n src dst", []),
+    ("keyFull", 627, 639, "n src dst", ["x", "y"]),
+    ("check", 640, 646, "funds k n src dst", ["*"]),
+    ("same", 646, 653, "funds k n src dst", ["*"]),
+    ("self", 711, 718, "funds k n src dst", ["*"]),
+    ("debit", 653, 657, "funds k n src dst", ["*"]),
+    ("destKey", 658, 666, "n src dst", ["src", "0"]),
+    ("credit", 667, 670, "funds k n src dst", ["*"]),
+    ("emitEmpty", 671, 711, "n src dst", []),
+    ("emitFull", 671, 711, "n src dst", ["x", "y"]),
+]
 
-namespace FormalEVM.Token.Move
+APPROVAL = [
+    ("owner", 517, 522, "dst", []),
+    ("spender", 522, 527, "dst", []),
+    ("prepare", 527, 556, "dst", []),
+    ("topics", 557, 591, "dst", ["n", "root"]),
+]
+
+
+def render(namespace, fragments, *, code, imports, token=False):
+    """Imports must provide code : Bytes and, for JUMP/JUMPI, destinations."""
+    deps = "\n".join("import " + module for module in imports)
+    chunks = [f"""-- Generated by scripts/segments.py
+{deps}
+
+namespace {namespace}
 open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 """]
-    for name, start, end, stack, mem in [
-        ("sender", 389, 394, "dst", []),
-        ("start", 394, 402, "dst", []),
-        ("receiver", 615, 621, "n src dst", ["*"]),
-        ("amount", 621, 627, "n src dst", ["*"]),
-        ("keyEmpty", 627, 639, "n src dst", []),
-        ("keyFull", 627, 639, "n src dst", ["x", "y"]),
-        ("check", 640, 646, "funds k n src dst", ["*"]),
-        ("same", 646, 653, "funds k n src dst", ["*"]),
-        ("self", 711, 718, "funds k n src dst", ["*"]),
-        ("debit", 653, 657, "funds k n src dst", ["*"]),
-        ("destKey", 658, 666, "n src dst", ["src", "0"]),
-        ("credit", 667, 670, "funds k n src dst", ["*"]),
-        ("emitEmpty", 671, 711, "n src dst", []),
-        ("emitFull", 671, 711, "n src dst", ["x", "y"]),
-    ]:
-        chunks.append(segment(name, start, end, stack, mem))
-    return "\n".join(chunks) + "\nend FormalEVM.Token.Move\n"
+    for entry in fragments:
+        chunks.append(segment(*entry, code=code, token=token))
+    return "\n".join(chunks) + f"\nend {namespace}\n"
+
+
+def generate(spec=None, output=None):
+    if spec:
+        data = json.loads(spec.read_text())
+        code = read_code(spec.parent / data.pop("runtime"))
+        yield output, render(code=code, **data)
+    else:
+        code = read_code(TOKEN)
+        for namespace, fragments in [("Move", MOVE), ("Approval", APPROVAL)]:
+            path = ROOT / f"FormalEVM/Token/{namespace}Paths.lean"
+            yield path, render("FormalEVM.Token." + namespace, fragments,
+                               code=code, imports=IMPORTS, token=True)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true")
-    path = ROOT / "FormalEVM/Token/MovePaths.lean"
-    if parser.parse_args().check:
-        if path.read_text() != render():
-            raise SystemExit(f"Stale certificate: {path}")
-    else:
-        path.write_text(render())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="reject stale generated proofs")
+    parser.add_argument("--spec", type=Path, help="JSON with runtime, namespace, imports and fragments")
+    parser.add_argument("--output", type=Path, help="Lean module to generate for --spec")
+    args = parser.parse_args()
+    if bool(args.spec) != bool(args.output):
+        parser.error("--spec and --output are used together")
+    for path, generated in generate(args.spec, args.output):
+        if args.check:
+            if path.read_text() != generated:
+                raise SystemExit(f"Stale certificate: {path}")
+        else:
+            path.write_text(generated)
