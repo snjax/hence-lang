@@ -210,6 +210,8 @@ def main():
             out.mkdir(exist_ok=True)
             for name, data in package.items():
                 (out / name).write_text(data)
+        for example in sorted((ROOT / "tests/formula").glob("*.fem")):
+            checked(example.read_text(), tmp)
         mutation(tmp)
         replay(tmp, sources)
 

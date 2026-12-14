@@ -31,8 +31,14 @@ def combine (op : Arithmetic) (u v : Plan) : Option Plan := do
   if bounded && hi < modulus then
     return ⟨pair v.ops u.ops ++ [word],lo,hi,false,
       s!"(InRange.{name} {u.hint} {v.hint} (by decide +kernel))"⟩
-  let args := if op == .plus then pair u.ops v.ops else pair v.ops u.ops
-  return ⟨args ++ (arithmetic op).drop 2,0,modulus-1,true,
+  -- DIV preserves its divisor before computing the numerator. Substitute
+  -- both operands at the template's actual load sites.
+  let checkedOps := (arithmetic op).flatMap fun instr =>
+    match instr with
+    | .arg 0 => u.ops
+    | .arg 1 => v.ops
+    | other => [other]
+  return ⟨checkedOps,0,modulus-1,true,
     s!"(InRange.{guardName} {u.hint} {v.hint})"⟩
 
 def scaled (u : Plan) (k d : Nat) : Option Plan := do
