@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Remote.Sequence.History
 import FormalEVM.IR.Auto.Remote.Sequence.Link
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
@@ -58,7 +59,8 @@ theorem Handles.rollback_empty (ok : Handles init f Q j obs prog (some a))
 theorem Handles.result (ok : Handles init f Q j obs prog (some a))
     (success : a.exit.success = true)
     (free : j.ledger.state.transient f.owner 0 = 0) :
-    ∃ (anchor : State) (res : Result σ) (t : Storage.State), a.exit = .returned [] ∧ a.pending.depth = j.depth ∧
+    ∃ (anchor : State) (res : Result σ) (t : Storage.State), Completed f anchor res j obs prog ∧
+      a.exit = .returned [] ∧ a.pending.depth = j.depth ∧
       a.pending.ledger = (patch anchor f.owner t).ledger ∧
       a.pending.ledger.state.transient f.owner 0 = 0 ∧
       a.pending.ledger.state.logs = anchor.ledger.state.logs ++
@@ -68,14 +70,32 @@ theorem Handles.result (ok : Handles init f Q j obs prog (some a))
   | exhausted | denied | explained => cases h; contradiction
   | returned depth state continuity post =>
     cases h
-    refine ⟨_,_,_,rfl,depth,state,?_,?_,post⟩
+    refine ⟨_,_,_,.here,rfl,depth,state,?_,?_,post⟩
     · rw [state];exact free
     · rw [state];exact continuity
   | unsupported => contradiction
-  | deep _ _ _ ih => exact ih free h
-  | @answered _ _ _ _ _ _ kind _ _ _ _ _ _ _ ih =>
-    cases kind
-    · exact ih free h
-    · exact ih (by simp [Kind.after,writeTransient]) h
+  | deep site depth _ ih =>
+    obtain ⟨anchor,res,t,path,receipt⟩ := ih free h
+    exact ⟨anchor,res,t,.deep site depth path,receipt⟩
+  | @answered j obs req resume p target kind b out site fits actual _ _ ih =>
+    have unlocked : (kind.after j f b).ledger.state.transient f.owner 0 = 0 := by
+      cases kind
+      · exact free
+      · simp [Kind.after,writeTransient]
+    obtain ⟨anchor,res,t,path,receipt⟩ := ih unlocked h
+    rw [show (kind.after j f b).depth = j.depth by cases kind <;> rfl] at receipt
+    exact ⟨anchor,res,t,.answered site fits actual path,receipt⟩
+
+/-- The initial log stream and the events left by all accepted children
+    precede the DSL events. No parent event can silently replace either. -/
+theorem Handles.events (ok : Handles init f Q j obs prog (some a))
+    (success : a.exit.success = true) (free : j.ledger.state.transient f.owner 0 = 0) :
+    ∃ anchor res t foreign, Completed f anchor res j obs prog ∧ Q res t [] ∧
+      anchor.ledger.state.logs = j.ledger.state.logs ++ foreign ∧
+      a.pending.ledger.state.logs = j.ledger.state.logs ++ foreign ++
+        res.logs.map (Eventful.encodeLog f.owner.val) := by
+  obtain ⟨anchor,res,t,path,_,_,_,_,eq,q⟩ := ok.result success free
+  obtain ⟨foreign,prev⟩ := path.preserves
+  exact ⟨anchor,res,t,foreign,path,q,prev.symm,by rw [eq,prev]⟩
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

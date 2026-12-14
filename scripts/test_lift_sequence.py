@@ -36,9 +36,40 @@ def controls():
         except ValueError:
             continue
         raise AssertionError(f"invalid policy accepted {options}")
-    return """import FormalEVM.IR.Auto.Remote.Sequence.Replay
+    # A second image path exercises checked arithmetic, remote scratch, ABI
+    # Error(string) and actual LOG2 bytes. This checks the instruction trace.
+    # Semantics of this method are a separate proof obligation.
+    entry = labels["remove_liquidity.body"]
+    route = lift_remote.trace(code, entry, effects=True, mixed=True, arithmetic=True)
+    for part, count in {".invoke ": 1, ".move ": 4, ".reason": 3, ".log 2 ": 1, ".calc ": 10}.items():
+        if route.count(part) != count:
+            raise AssertionError(f"unexpected decoded occurrences of {part}")
+    for tail in ("a0", "5f5fa1", "5f5f5fa5", "5ffd", "5f02", "5f1b"):
+        broken = bytes.fromhex("60015f5d" + tail + "5f5f5d00")
+        try:
+            lift_remote.trace(broken, 0, effects=True, mixed=True)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted stack underflow or invalid LOG in {tail}")
+
+    return f"""import FormalEVM.IR.Auto.Remote.Sequence.Replay
+import FormalEVM.ThreePool.Code
+
+namespace FormalEVM.ThreePool
+open IR.Auto.FrameProof.Remote.Sequence
+set_option maxRecDepth 64000
+set_option maxHeartbeats 10000000
+def mixedOps : Trace := {route}
+example : mixedOps.check code (EVM.jumpdests code) {entry+4} = true := by
+  rw [destinations,fast_eq]
+  decide +kernel
+end FormalEVM.ThreePool
+
+""" + """
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed World.Execution
+set_option maxRecDepth 8000
+set_option maxHeartbeats 1400000
 
 def req : Request := ⟨30, ⟨"f",[.scalar .address,.scalar .uint],[.scalar .bool],false⟩, [12,42]⟩
 def ret : DSL.Fixed.Flow (Result Unit) := .done {state := ()}
@@ -75,6 +106,69 @@ example : ¬ sample 30 [12,42] true {req with method := {req.method with view :=
   have bad := h.2.1
   contradiction
 
+-- Scratch words 1 and 2 from the request survive the child response.
+-- Each log selects one of these words and leaves the other for the next LOG.
+def change : DSL.Fixed.Event := ⟨"Changed",[(.scalar .uint,false)]⟩
+def notice (n : Nat) : DSL.Fixed.Log := ⟨change,[n]⟩
+def records : Trace := .log 1 (.log 1 .done)
+def windows := [32,32,Eventful.tag change,64,32,Eventful.tag change]
+def emits (first second : Nat) :=
+  Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun _ _ _ => True)
+    (.move (.shared 50 80) 7 42 records)
+    ([30,0,28,68,0,32,30,42] ++ windows) {} (methodID req.method.canonical :: req.args)
+    (.call req (Token.resume true (.done ({state := (),logs := [notice first,notice second]} : Result Unit))))
+
+example : emits 12 42 := by
+  rw [emits,sendStep]
+  refine ⟨rfl,by decide,rfl,rfl,by decide,rfl,?_⟩
+  intro clk v warm refund events
+  change (events ++ [Eventful.encodeLog 0 (notice 12)] ++ [Eventful.encodeLog 0 (notice 42)] =
+    events ++ [Eventful.encodeLog 0 (notice 12), Eventful.encodeLog 0 (notice 42)]) ∧ True
+  simp
+
+example : ¬ emits 42 12 := by
+  rw [emits,sendStep]
+  intro h
+  have ok := h.2.2.2.2.2.2 0 1 (fun _ => false) 0 []
+  change ([Eventful.encodeLog 0 (notice 12), Eventful.encodeLog 0 (notice 42)] =
+    [Eventful.encodeLog 0 (notice 42), Eventful.encodeLog 0 (notice 12)]) ∧ True at ok
+  have data := congrArg (fun ls => ls.map Storage.Log.data) ok.1
+  exact (by decide : [write 32 12,write 32 42] ≠ [write 32 42,write 32 12]) data
+
+example : records.check [161,161,95,95,93,0] [] 0 := by decide +kernel
+example : ¬ records.check [161,162,95,95,93,0] [] 0 := by decide +kernel
+example : ¬ Trace.check [165,95,95,93,0] [] (.log 5 .done) 0 := by decide +kernel
+
+-- Byte windows can start inside a word. An extending read must still
+-- leave a word-indexed continuation, unless it has zero length.
+example : Journal.fits [1,2] 5 33 := by simp [Journal.fits]
+example : Journal.grow [1] 5 59 = [1,0] := by decide
+example : ¬ Journal.fits [1] 5 60 := by simp [Journal.fits]
+example : Journal.grow [1] (2^256-1) 0 = [1] := by decide
+
+-- A log emitted before another request cannot be hidden by the child's journal.
+example : ¬ Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun _ _ _ => True)
+    (.log 0 (.move (.shared 50 80) 7 42 .done))
+    [0,0,30,0,28,68,0,32,30,42] {} (methodID req.method.canonical :: req.args)
+    (.call req (Token.resume true ret)) := by
+  intro h
+  rw [Trace.eval] at h
+  split at h <;> try contradiction
+  rw [sendStep] at h
+  have bad := h.1
+  contradiction
+
+-- No successful continuation is justified after a checked overflow.
+example : ¬ Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun (_ : Result Unit) _ _ => True)
+    (.calc .add 7 .done) [1,modulus-1] {} [] ret := by
+  intro h
+  simp only [Trace.eval, Arithmetic.eval] at h
+  have bad := h.2.2.2.1 (by decide +kernel)
+  contradiction
+
+#print axioms Journal.step
+#print axioms Journal.window
+#print axioms Handles.events
 #print axioms Trace.sound
 #print axioms certify
 #print axioms Handles.rollback
@@ -92,7 +186,7 @@ def main():
         f.write_text(controls())
         subprocess.run(["lean", "--trust=0", f], check=True, cwd=ROOT,
                        env=dict(os.environ, LEAN_PATH=str(ROOT / ".lake/build/lib/lean")))
-    print("Checked guarded mixed paths, ABI lanes, call kind and optional acknowledgments.")
+    print("Checked guarded mixed paths, ABI lanes, call kind, optional acknowledgments, overflow and ordered logs.")
 
 
 if __name__ == "__main__":
