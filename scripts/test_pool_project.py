@@ -126,10 +126,13 @@ class Projects(unittest.TestCase):
         from link import compile_images
         self.assertLess(342 * 2**161, 1000 * 10**48)
         self.assertGreater(343 * 2**161, 1000 * 10**48)
-        paths = (lp.ROOT / "FormalEVM/V1/QuotePaths.lean").read_text()
-        for link in (self.plans["V1"].link, lp.Link(514, 997, 995, "V1")):
+        samples = {343, 405, 481, 512, 514, 547, 558, 598, 746, 767, 768, 940, 995, 997, 999}
+        for link in (self.plans["V1"].link, lp.Link(514, 997, 995, "V1"), self.plans["Explicit"].link):
             fixed = compile_images(link)
-            for n in (343, 405, 481, 512, 514, 547, 558, 598, 746, 767, 768, 940, 995, 997, 999):
+            cost = lp.gas(fixed["v1.creation"], fixed["v1.runtime"])[2]
+            source = (f"link V1 nonzero outsideCancunPrecompiles {{pool := {link.pool}, "
+                      f"assetA := {link.a}, assetB := {link.b}}}")
+            for n in range(343, 1000):
                 with self.subTest(link=link, rate=n):
                     expected = dict(fixed)
                     code = bytearray(fixed["v1.runtime"])
@@ -140,9 +143,16 @@ class Projects(unittest.TestCase):
                     expected["v1.creation"] = fixed["v1.creation"][:-len(code)] + code
                     candidate = compile_images(link, net_permille=n)
                     self.assertEqual(candidate, expected)
-                    proof = lp.quote_paths(paths, link, candidate["v1.runtime"])
-                    self.assertIn(f"⟨{link.pc(518)},[{n},n,", proof)
-                    self.assertIn(f"⟨{link.pc(578)},[{n},((y", proof)
+                    price = lp.gas(candidate["v1.creation"], candidate["v1.runtime"])[2]
+                    self.assertEqual(price, cost - (24 if n % 256 == 0 else 0))
+                    if n in samples:
+                        with TemporaryDirectory(dir=lp.WORK) as directory:
+                            folder = Path(directory)
+                            lp.proof(folder, source, candidate, net_permille=n)
+                            proof = (folder / "PoolLink/V1/QuotePaths.lean").read_text()
+                            self.assertIn(f"⟨{link.pc(518)},[{n},n,", proof)
+                            self.assertIn(f"⟨{link.pc(578)},[{n},((y", proof)
+                            self.assertIn(f"(netPermille := {n}) ∧", (folder / "PoolLink.lean").read_text())
             for n in (0, 342, 1000):
                 with self.assertRaises(ValueError):
                     compile_images(link, net_permille=n)
