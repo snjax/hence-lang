@@ -22,10 +22,11 @@ def header(raw, data, image):
     layout = seq(locations)
     if d["events"]:
         yield "import FormalEVM.IR.Auto.Events"
-    elif d["errors"]:
+    else:
         yield "import FormalEVM.IR.Auto.Payload"
     yield """import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Auto.Compact
+import FormalEVM.IR.Auto.Arguments
 
 namespace FormalEVM.Generated
 open EVM IR IR.Auto DSL
@@ -77,7 +78,6 @@ def selected : KeyId → Method
   fail := {image.reject}
   header := by decide +kernel
   unique := by intro k j; cases k <;> cases j <;> decide +kernel
-  uints := by intro k; cases k <;> decide +kernel
   selectors := by intro k; cases k <;> decide +kernel"""
     else:
         yield f"""def dispatch : Auto.Table KeyId spec code where
@@ -109,10 +109,17 @@ def load(n):
     return f"(read 32 (i.data.drop {4+32*n}))"
 
 
+WIDTH = {"uint": 256, "address": 160, "bool": 1}
+
+
+def checks(m):
+    return [(n, WIDTH[ty]) for n, ty in enumerate(m["inputs"]) if ty != "uint"]
+
+
 def binders(lemma, m, proofs, facts):
     args = [f"param{n}" for n in range(len(m["inputs"]))]
     actuals = [f"a{n}" for n in range(len(args))]
-    formals = [f"(a{n} : {a} < 2^256)" for n, a in enumerate(args)]
+    formals = [f"(a{n} : param{n} < 2^{WIDTH[ty]})" for n, ty in enumerate(m["inputs"])]
     if args:
         proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env) ({' '.join(args)} : Nat)")
     else:
@@ -128,7 +135,7 @@ def binders(lemma, m, proofs, facts):
 
 def hypotheses(image, facts, proofs):
     proofs.append("  have inv := good.2")
-    proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
+    proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Ty.fits, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
     proofs.append(f"  have word : modulus = {2**256} := rfl")
     for slot in image.slots.values():
         proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
@@ -177,13 +184,34 @@ def execution(j, m, image, proofs, contract):
     if image.mode == "compact" or (image.mode in ("fused", "local") and j != len(image.entries)-1):
         handler = "Auto.Compact.Handler"
         stack.append("(Region.sig i)")
+    tests = checks(m)
+    if tests:
+        pairs = seq(f"({4+32*k}, {bits})" for k, bits in tests)
+        yield f"""theorem screen{j} : Screen code m{j} {pc} {image.reject} {pairs} where
+  complete := by
+    intro i
+    change m{j}.toSignature.accepts {inputs} = true ↔ _
+    simp [m{j}, Signature.accepts, List.zip, Ty.fits, Fits, uintArg, -Nat.reducePow]
+  code := by decide +kernel
+  exit := dispatch.reject
+  budget := by decide +kernel
+"""
     yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc} := by
   intro i e s env good accepted start
   change Reached code i e s 235 ⟨{pc},{seq(stack)},[]⟩ s at start
   change ∃ t r, Refines spec layout code m{j} i e s t r
   have inputs : StaticABI.args m{j} i = {inputs} := rfl"""
-    for n in range(len(m["inputs"])):
-        yield f"  have a{n} := uintArg i {4+32*n}"
+    if tests:
+        yield f"  obtain ⟨ranges,start⟩ := screen{j}.clean accepted start (by simp)"
+        pc += 9*len(tests)
+        yield f"  change Reached code i e s {235+25*len(tests)} ⟨{pc},{seq(stack)},[]⟩ s at start"
+    prev = 0
+    for n, ty in enumerate(m["inputs"]):
+        if ty == "uint":
+            yield f"  have a{n} := uintArg i {4+32*n}"
+        else:
+            yield f"  have a{n} : {load(n)} < 2^{WIDTH[ty]} := ranges{'.2'*prev}.1"
+            prev += 1
         yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
     reasons = {}
     for op, reason, x in rules(m["body"]):
@@ -248,7 +276,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         elif 0x90 <= op <= 0x9f:
             depth = op - 0x8f
             stack[0], stack[depth] = stack[depth], stack[0]
-        elif op == 0x33 and (failure is not None or hints.events):
+        elif op == 0x33:
             stack.insert(0, "e.caller")
             yield f"  have {hyp} := Auto.caller {path} (by rfl) (by simp)"
             cost = None
@@ -474,9 +502,8 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     lemma = f"obligation{j}_{len(proofs)}"
     args, actuals, formals = binders(lemma, m, proofs, facts)
     static = kind == "static"
-    if kind == "typed" or hints.events:
-        actuals.append("env.1")
-        formals.append("(callerBound : e.caller < 2^160)")
+    actuals.append("env.1")
+    formals.append("(callerBound : e.caller < 2^160)")
     if static or kind == "write" or guarded:
         actuals.append("hs" if static else "writable")
         formals.append(f"(hs : e.static = {str(static).lower()})")
@@ -522,14 +549,15 @@ def discharge(j, kind, indent, hints, slots):
         yield indent + "all_goals"
         yield indent + "  first"
         yield indent + "  | apply namedEquations"
-        yield indent + "  | omega"
         # A positive guard can expose a delayed underfunded equation in
         # Frame.close only after ltYes/ltNo discharged the previous guard.
         yield indent + "  | (simp [equation, Update.target]; done)"
         if hints.quotients or hints.products:
+            yield indent + "  | omega"
             yield indent + "  |"
             for line in hints.polynomial(slots):
                 yield indent + "    " + line
+        yield indent + "  | omega"
         yield indent + "all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch]"
         yield indent + "all_goals omega"
 
@@ -549,11 +577,15 @@ theorem runtime : Runtime spec layout code := by
     cases k"""
     for j in range(len(image.entries)):
         yield f"    · exact arm{j}"
-    if image.mode not in ("linear", "compact", "fused", "local"):
-        yield """  · intro i e s k bad
-    exact absurd (uintOnly _ (by cases k <;> decide +kernel) i) bad
-
-"""
+    yield "  · intro k\n    cases k"
+    for j, m in enumerate(data["ast"]["contract"]["methods"]):
+        keep = image.mode == "compact" or (image.mode in ("fused", "local") and j != len(image.entries)-1)
+        opts = f"(keep := {str(keep).lower()})"
+        if checks(m):
+            yield f"    · exact screen{j}.dirty {opts}"
+        else:
+            yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by decide +kernel)"
+    yield ""
     if init is not None:
         pairs = initial(data["ast"]["contract"])
         assignments = seq(f"({quote(k)}, {v})" for k, v in pairs)
@@ -571,7 +603,7 @@ theorem verified : Verified source spec layout assignments creation code := by
     · simp [Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
         Deployment.initial, Storage.State.touch, slot, layout, List.lookup, modulus]
       all_goals intro k _ <;> repeat' first | split | decide
-    · simp [Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant,
+    · simp [Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant, Ty.fits,
         Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure]
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},

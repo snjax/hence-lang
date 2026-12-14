@@ -64,10 +64,10 @@ theorem start (h : Decodes (r.method m) i) (e : Storage.Env) (s : Storage.State)
   rwa [ite_eq_left h.2.1] at p
 
 /-- Only the type-specific argument guards remain to discharge. -/
-theorem malformed (bad : ∀ m, ¬Decodes (r.method m) i) (e : Storage.Env) (s : Storage.State)
+theorem malformedBounded {limit : Nat} (upper : 300 ≤ limit) (bad : ∀ m, ¬Decodes (r.method m) i) (e : Storage.Env) (s : Storage.State)
     (types : ∀ m, (r.method m).toSignature.accepts (args (r.method m) i) ≠ true →
       Reached c i e s 235 ⟨r.pc m,[],[]⟩ s →
-      Finished c i e s 300 true [] s) : Finished c i e s 300 true [] s := by
+      Finished c i e s limit true [] s) : Finished c i e s limit true [] s := by
   by_cases seen : ∃ m, Region.sig i = (r.entry m).tag
   · obtain ⟨m,h⟩ := seen
     have path := r.pass h e s
@@ -75,7 +75,7 @@ theorem malformed (bad : ∀ m, ¬Decodes (r.method m) i) (e : Storage.Env) (s :
     · rw [ite_eq_left a] at path
       exact types m (fun ok => bad m ⟨h.trans (r.selectors m).symm,a,ok⟩) path
     rw [ite_eq_right a] at path
-    exact path.abort r.reject (by simp) (by decide)
+    exact path.abort r.reject (by simp) (by omega)
   have miss : Bucket.select r.plan i = none := by
     apply Bucket.absent_iff.mpr
     intro entry mem eq
@@ -87,7 +87,13 @@ theorem malformed (bad : ∀ m, ¬Decodes (r.method m) i) (e : Storage.Env) (s :
     ↓reduceIte,Bucket.miss] at path
   have cap : Bucket.cost r.plan i ≤ 206 := Bucket.cost_bound r.checked r.bounded i
   have p := Reached.start (e := e) (s := s) (Storage.Path.ofPure path) cap
-  exact p.abort r.reject (by simp) (by decide)
+  exact p.abort r.reject (by simp) (by omega)
+
+theorem malformed (bad : ∀ m, ¬Decodes (r.method m) i) (e : Storage.Env) (s : Storage.State)
+    (types : ∀ m, (r.method m).toSignature.accepts (args (r.method m) i) ≠ true →
+      Reached c i e s 235 ⟨r.pc m,[],[]⟩ s →
+      Finished c i e s 300 true [] s) : Finished c i e s 300 true [] s :=
+  r.malformedBounded (by decide) bad e s types
 
 end Table
 end FormalEVM.IR.StaticABI

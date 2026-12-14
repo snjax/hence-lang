@@ -77,7 +77,7 @@ def Named (d : DSL.Contract) (l : Layout) (c : Bytes) (m : DSL.Method)
 
 def Runtime (d : DSL.Contract) (l : Layout) (c : Bytes) : Prop :=
   ∀ (i : Input) (e : Storage.Env) (s : Storage.State), e.Valid → Good d l s →
-    ((∀ m ∈ d.methods, ¬StaticABI.Decodes m i) ∧ Finished c i e s 300 true [] s) ∨
+    ((∀ m ∈ d.methods, ¬StaticABI.Decodes m i) ∧ Finished c i e s 500 true [] s) ∨
     (∃ m ∈ d.methods, StaticABI.Decodes m i ∧
       (∀ n ∈ d.methods, StaticABI.Decodes n i → m = n) ∧ Named d l c m i e s)
 
@@ -119,10 +119,16 @@ def Handler (d : DSL.Contract) (c : Bytes) (l : Layout) (m : DSL.Method) (pc : N
 
 abbrev Arm (l : Layout) (k : α) := Handler d c l (table.method k) (table.pc k)
 
+/-- Rejection of a dirty argument word occurs after routing but before any
+    write, event or user-defined guard, even for an unused parameter. -/
+def RejectsDirty (c : Bytes) (m : DSL.Method) (pc : Nat) (keep : Bool) :=
+  ∀ (i : Input) (e : Storage.Env) (s : Storage.State),
+    m.toSignature.accepts (StaticABI.args m i) ≠ true →
+    Reached c i e s 235 ⟨pc,if keep then [Region.sig i] else [],[]⟩ s →
+    Finished c i e s 500 true [] s
+
 theorem Table.runtime (bodies : ∀ k, Arm table l k)
-    (types : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) k,
-      (table.method k).toSignature.accepts (StaticABI.args (table.method k) i) ≠ true →
-      Reached c i e s 235 ⟨table.pc k,[],[]⟩ s → Finished c i e s 300 true [] s) :
+    (types : ∀ k, RejectsDirty c (table.method k) (table.pc k) false) :
     Runtime d l c := by
   intro i e s env ok
   by_cases has : ∃ m ∈ d.methods, StaticABI.Decodes m i
@@ -140,7 +146,7 @@ theorem Table.runtime (bodies : ∀ k, Arm table l k)
   · have bad : ∀ m ∈ d.methods, ¬StaticABI.Decodes m i :=
       fun m mem h => has ⟨m,mem,h⟩
     left
-    refine ⟨bad, table.malformed ?_ e s (types i e s)⟩
+    refine ⟨bad, table.malformedBounded (by decide) ?_ e s (fun k => types k i e s)⟩
     intro k
     apply bad
     rw [table.methods]

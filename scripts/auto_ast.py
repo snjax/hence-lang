@@ -63,7 +63,7 @@ def rules(body):
 def initial(d):
     values = {}
     for op, name, x in rules(d["creation"]):
-        if op != "assign" or x[0] != "lit" or name in values:
+        if op != "assign" or x[0] not in ("lit", "addr") or name in values:
             raise ValueError("expected one literal per initializer")
         values[name] = x[1]
     return list(values.items())

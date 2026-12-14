@@ -28,7 +28,6 @@ structure Linear (α : Type) (d : DSL.Contract) (c : Bytes) where
   valid : d.valid = true
   methods : d.methods = rows.map method
   names : ∀ k, d.method (method k).name = some (method k)
-  uints : ∀ k ty, ty ∈ (method k).inputs → ty = .uint
 
 private theorem guarded {c : Bytes} {i : Input} {n bad : Nat} {m : Bucket.Method}
     (ok : gateOK c m n bad = true) (reject : Region.reject c bad = true)
@@ -55,7 +54,8 @@ private theorem fee {α : Type} (tag : α → Nat) (x : Nat) (ms : List α) :
   | cons m ms ih => rw [charge,List.length_cons]; split <;> omega
 
 theorem Linear.runtime {α d c l} (r : Linear α d c)
-    (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k)))) :
+    (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))
+    (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
     Runtime d l c := by
   intro i e s env good
   let tag := fun k => (r.entry k).tag
@@ -88,8 +88,15 @@ theorem Linear.runtime {α d c l} (r : Linear α d c)
       rw [r.unique k j (eq.symm.trans (h.1.trans (r.selectors j)))]
     by_cases ok : allowed (size (r.method k)) i
     · simp only [ok,↓reduceIte] at q
+      by_cases typed : (r.method k).toSignature.accepts (StaticABI.args (r.method k) i) = true
+      case neg =>
+        refine .inl ⟨?_,?_⟩
+        · intro m mem h
+          cases only m mem h
+          exact typed h.2.2
+        · exact types k i e s typed q
       have dec : Decodes (r.method k) i :=
-        ⟨eq.trans (r.selectors k).symm, ok, uintOnly _ (r.uints k) i⟩
+        ⟨eq.trans (r.selectors k).symm, ok, typed⟩
       obtain ⟨t,result,h⟩ := handlers k i e s env good dec q
       refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
       rw [r.methods]

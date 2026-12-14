@@ -19,7 +19,7 @@ def parse(raw):
         raise ValueError("expected 1..16384 source bytes")
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.IR.Auto.Deploy", "FormalEVM.IR.Auto.Compact",
-        "FormalEVM.IR.Auto.Events", "FormalEVM.DSL.Source.Json")
+        "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.DSL.Source.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
         path.write_bytes(raw)
@@ -37,8 +37,10 @@ def checked_image(package, parsed):
     spec = parsed["ast"]["contract"]
     slots, entries, mode = plan["slots"], plan["entries"], plan["mode"]
     derived = plan["derived"]
+    names = spec["scalars"] + spec["addresses"]
     if (not isinstance(slots, dict) or not isinstance(derived, dict)
-            or set(slots).intersection(derived) or set(slots) | set(derived) != set(spec["scalars"])
+            or set(slots).intersection(derived) or set(slots) | set(derived) != set(names)
+            or not set(spec["addresses"]) <= set(slots)
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
         raise ValueError("expected one distinct slot per scalar")
@@ -53,7 +55,7 @@ def checked_image(package, parsed):
         raise ValueError("invalid entry points")
     starts = [pc + body_offset(mode, tag, m, last=j == len(methods)-1)
               for j, (pc, tag, m) in enumerate(zip(entries, parsed["selectors"], methods))]
-    return Image(rt, {k: slots[k] for k in spec["scalars"] if k in slots}, mode, entries,
+    return Image(rt, {k: slots[k] for k in names if k in slots}, mode, entries,
                  starts, {k: formula(v, slots) for k, v in derived.items()})
 
 

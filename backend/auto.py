@@ -49,7 +49,7 @@ def proven(check, guards):
 
 
 def project(spec, invariants, pinned):
-    fixed = set(dict(initial(spec))) | set(pinned)
+    fixed = set(dict(initial(spec))) | set(pinned) | set(spec["addresses"])
     groups = []
     choices = set()
     for m in spec["methods"]:
@@ -66,8 +66,9 @@ def project(spec, invariants, pinned):
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
              failures=None, events=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
-    if set(m["inputs"]) - {"uint"} or len(m["inputs"]) > 7 or m["output"] not in ("unit", "uint"):
-        raise ValueError("expected at most seven Nat arguments and an optional Nat return")
+    words = {"uint", "address", "bool"}
+    if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
+        raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
     checks, costs, writes = [], [], {}
     reasons, edges, emissions = {}, [], []
     for op, name, x in rules(m["body"]):
@@ -250,7 +251,8 @@ def prefix(tags, entries, mode):
 
 def allocate(spec, invariants, compact, pinned):
     """Keep physical slots by field name. This proposes a layout, not an upgrade proof."""
-    if not isinstance(pinned, dict) or not set(pinned) <= set(spec["scalars"]):
+    names = spec["scalars"] + spec["addresses"]
+    if not isinstance(pinned, dict) or not set(pinned) <= set(names):
         raise ValueError("an earlier physical field is missing")
     if (any(type(k) is not int or not 0 <= k < 256 for k in pinned.values())
             or len(set(pinned.values())) != len(pinned)):
@@ -258,7 +260,7 @@ def allocate(spec, invariants, compact, pinned):
     derived = project(spec, invariants, pinned) if compact else {}
     free = iter(i for i in range(256) if i not in pinned.values())
     slots = {}
-    for name in spec["scalars"]:
+    for name in names:
         if name in pinned:
             slots[name] = pinned[name]
         elif name not in derived:
@@ -311,9 +313,18 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     handlers = [[] for _ in methods]
 
     def body(k, denied, reject):
-        handlers[k].clear()
-        return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
-                        failures=handlers[k], events=events)
+        # A dirty input has priority over every user guard, even if the
+        # parameter is never read. No masking or normalization is permitted.
+        screen = bytearray()
+        for j, ty in enumerate(methods[k]["inputs"]):
+            if ty in ("address", "bool"):
+                width = 160 if ty == "address" else 1
+                screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
+        failures = []
+        code = schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
+                        failures=failures, events=events)
+        handlers[k] = [(len(screen) + pc, edge, reason) for pc, edge, reason in failures]
+        return bytes(screen) + code
 
     def linked(code, mode, entries, starts):
         # Legacy EVM code fetches STOP at end of code. Drop only the final
