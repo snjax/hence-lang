@@ -29,6 +29,9 @@ def locate(origin):
 
 
 def assemble(link):
+    import sys
+    if str(ROOT / "backend") not in sys.path:
+        sys.path.insert(0, str(ROOT / "backend"))
     import fixed
     from stable import artifacts
     stable = artifacts(assets=link.coins, pool=link.pool)

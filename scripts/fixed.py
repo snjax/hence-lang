@@ -80,7 +80,8 @@ def replace_push(image, pc, width, previous, value):
 
 
 def compile_images(p):
-    sys.path.insert(0, str(ROOT / "backend"))
+    if str(ROOT / "backend") not in sys.path:
+        sys.path.insert(0, str(ROOT / "backend"))
     from generate import constructor, runtime
     original, meta = runtime()
     code = bytearray(original)
