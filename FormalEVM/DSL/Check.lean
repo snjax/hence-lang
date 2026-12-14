@@ -17,6 +17,8 @@ def Expr.typeOf : Expr → Scope → Option Ty
   | .arg i, s => s.inputs[i]?
   | .response i, s => s.responses[i]?
   | .lit _, _ => some .uint
+  | .byte n, _ => if Ty.uint8.fits n then some .uint8 else none
+  | .text _, _ => none -- only literal view returns may be dynamic
   | .boolean _, _ => some .bool
   | .addr n, _ => if Ty.address.fits n then some .address else none
   | .sender, s => if s.environment && s.mutability != .pure then some .address else none
@@ -54,14 +56,14 @@ private def Policy.valid (contract : Contract) : Policy → Bool
       contract.methods.any (fun m => m.name == name && m.mutability == .nonpayable)
 
 def Signature.valid (sig : Signature) : Bool :=
-  !sig.name.isEmpty && sig.inputs.all (· != .unit)
+  !sig.name.isEmpty && sig.inputs.all (fun t => t != .unit && t != .string)
 
 def Interface.valid (api : Interface) : Bool :=
   unique (api.functions.map (·.name)) && api.functions.all Signature.valid &&
   unique (api.events.map (·.name)) && api.events.all (fun e =>
-    e.inputs.all (· != .unit) && e.indexed.length == e.inputs.length &&
+    e.inputs.all (fun t => t != .unit && t != .string) && e.indexed.length == e.inputs.length &&
     e.indexed.count true ≤ 3) &&
-  unique (api.errors.map (·.name)) && api.errors.all (fun e => e.inputs.all (· != .unit))
+  unique (api.errors.map (·.name)) && api.errors.all (fun e => e.inputs.all (fun t => t != .unit && t != .string))
 
 private def validate (s : Scope) (guarded : Bool) : Clause → Bool
   | .check e => (e.typeOf s).isSome
@@ -80,7 +82,7 @@ private def validate (s : Scope) (guarded : Bool) : Clause → Bool
     s.contract.events.any (fun e => e.name == n.name && e.inputs == n.inputs)
   | .call i =>
     !guarded && s.mutability == .nonpayable && i.target.typeOf s == some .address &&
-    i.method.valid && argsMatch s i.args i.method.inputs && i.policy.valid s.contract &&
+    i.method.valid && i.method.output != .string && argsMatch s i.args i.method.inputs && i.policy.valid s.contract &&
     (i.method.mutability == .nonpayable || i.policy == .closed) &&
     match i.dependency with
     | .abi => true
@@ -98,7 +100,10 @@ def Method.valid (contract : Contract) (m : Method) : Bool :=
   m.toSignature.valid && match m.body.foldlM (fun s r => r.scope s) start with
     | none => false
     | some s =>
-      if m.output == .unit then m.result == .lit 0 else m.result.typeOf s == some m.output
+      match m.output with
+      | .unit => m.result == .lit 0
+      | .string => m.mutability == .view && (match m.result with | .text _ => true | _ => false)
+      | _ => m.result.typeOf s == some m.output
 
 def Invariant.valid (contract : Contract) : Invariant → Bool
   | .sum f e => contract.fields.contains f &&

@@ -19,6 +19,9 @@ contract Token implements TokenABI {
     emit Transfer(zero, creator, supply)
   }
 
+  external view name() = "Formal Token"
+  external view symbol() = "FMT"
+  external view decimals() = uint8(18)
   external view totalSupply() = supply
   external view balanceOf(account: Account) = account.balance
   external view allowance(owner: Account, spender: Account) = limit(owner, spender)

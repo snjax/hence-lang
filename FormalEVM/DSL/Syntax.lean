@@ -12,6 +12,7 @@ declare_syntax_cat fEventArg
 
 syntax ident : fExp
 syntax num : fExp
+syntax str : fExp
 syntax "(" fExp ")" : fExp
 syntax ident "(" fExp,* ")" : fExp
 syntax:65 fExp:65 " + " fExp:66 : fExp
@@ -89,6 +90,8 @@ private def typ (s : Env) (x : Ident) : MacroM Ty := do
 
 private def tyTerm : Ty → MacroM Term
   | .uint => `(Ty.uint)
+  | .uint8 => `(Ty.uint8)
+  | .string => `(Ty.string)
   | .bool => `(Ty.bool)
   | .address => `(Ty.address)
   | .unit => `(Ty.unit)
@@ -127,6 +130,7 @@ private partial def expr (s : Env) (e : E) : MacroM Value := do
   match e with
   | `(fExp| ($x:fExp)) => expr s x
   | `(fExp| $n:num) => return ⟨.uint, ← `(Expr.lit $n)⟩
+  | `(fExp| $v:str) => return ⟨.string, ← `(Expr.text $v)⟩
   | `(fExp| $n:ident) =>
     if n.getId.isAtomic || n.getId == `msg.sender then return ← lookup s n
     let base := mkIdentFrom n n.getId.getPrefix
@@ -135,6 +139,9 @@ private partial def expr (s : Env) (e : E) : MacroM Value := do
     let a ← checkTy base (← lookup s base) .address
     return ⟨.uint, ← `(Expr.field $(string f) $a)⟩
   | `(fExp| $n:ident($a:fExp)) =>
+    if n.getId == `uint8 then
+      let `(fExp| $i:num) := a | Macro.throwErrorAt a "uint8 expects a literal"
+      return ⟨.uint8, ← `(Expr.byte $i)⟩
     unless s.objectName == some n.getId do Macro.throwErrorAt n "expected the entity constructor"
     return ⟨.address, ← checkTy a (← expr s a) .address⟩
   | `(fExp| $n:ident($a:fExp, $b:fExp)) =>
