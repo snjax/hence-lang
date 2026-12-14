@@ -1,19 +1,19 @@
-import FormalEVM.ThreePool.Projection
-import FormalEVM.ThreePool.KernelBindings
-import FormalEVM.ThreePool.RemoteBindings
-import FormalEVM.ThreePool.QuoteBindings
-import FormalEVM.ThreePool.RemoveBindings
-import FormalEVM.ThreePool.EventBindings
-import FormalEVM.ThreePool.Single
-import FormalEVM.ThreePool.Trade
-import FormalEVM.ThreePool.SingleWrite
-import FormalEVM.ThreePool.Virtual
+import FormalEVM.ThreePool.Ready
 
 /-! The proof steps refer to the actual method predicates. Changes in a
 method's assumptions must be visible at these regression checks. -/
 namespace TestProjection
 open FormalEVM EVM IR.Auto IR.Auto.FrameProof ThreePool DSL.ThreePool
 variable {a : Pool} {s : Storage.State}
+
+example : methods.length = 38 := by decide
+example : ∀ d ∈ methods, ∃ g ∈ groups, d ∈ pick methods g.indices ∧
+    Coverage.LinkedFrom Ready code plan storage Events.all g.mode d := readyMethods
+example {d : DSL.Fixed.Endpoint Pool}
+    (hit : Coverage.Proved code plan storage Events.all methods groups d) :
+    ∃ g ∈ groups, d ∈ pick methods g.indices ∧
+      Coverage.LinkedFrom Ready code plan storage Events.all g.mode d :=
+  hit.fromReady Ready.supplied
 
 example (h : Ready a s) : Surface.Represents fields a s := h.getters
 example (h : Ready a s) : Eventful.Ready removeWords storage a s := by pool_widths h
@@ -33,6 +33,21 @@ example (h : Ready a s) : Eventful.Ready singleWords storage a s := by pool_widt
 example (_h : Ready a s) : True := by
   fail_if_success
     have bad : a.adminFee < 2^160 := by pool_widths _h
+  trivial
+
+-- A successful row must not hide a missing bound in a later row.
+def withLimit (n : Nat) : List (Coverage.Group Pool) :=
+  [⟨[0], .query ampWords []⟩, ⟨[1], .remote (fun a => a.adminFee < n)⟩]
+
+example : Coverage.Supplied Ready storage (withLimit (2^256)) := by
+  supply_groups withLimit with h =>
+    first | exact h.getters | exact h.fits | pool_widths h
+
+example : True := by
+  fail_if_success
+    have bad : Coverage.Supplied Ready storage (withLimit (2^160)) := by
+      supply_groups withLimit with h =>
+        first | exact h.getters | exact h.fits | pool_widths h
   trivial
 
 end TestProjection
