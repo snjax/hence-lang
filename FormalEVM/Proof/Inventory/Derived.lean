@@ -7,7 +7,7 @@ open EVM DSL.Inventory
 
 theorem refresh (d : Scheme) (cfg : Config) : Refreshable (rep d cfg) := by
   intro q s st h
-  unfold Request.enter
+  unfold IR.Trace.Request.enter
   cases q.fresh <;> exact h
 
 /-- An optional representation with one omitted coordinate. The same proof

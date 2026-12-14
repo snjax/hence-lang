@@ -23,7 +23,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
     "DSL.Examples.Stable.Triangle.cycle", "DSL.Examples.Stable.Triangle.loss",
     "Flash.Anvil.scenario", "Flash.Anvil.Replay.final", "Flash.Anvil.history", "Flash.Anvil.future",
-    "LP.runtime", "LP.creation", "LP.deploy", "LP.admits_iff", "DSL.LP.translated",
+    "LP.lifetime", "LP.history", "LP.runtime", "LP.creation", "LP.deploy", "LP.admits_iff", "DSL.LP.translated",
     "DSL.LP.view_output", "DSL.Contract.admits_included", "DSL.LP.Valid.mint", "DSL.LP.Valid.burn",
     "Proof.Inventory.Constant.compact",
     "LP.complete", "LP.decode", "LP.malformed", "LP.unique",

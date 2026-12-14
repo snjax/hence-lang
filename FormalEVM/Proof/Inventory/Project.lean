@@ -27,7 +27,7 @@ namespace Complement
 
 theorem refresh (d : Scheme) (kept : String) : Refreshable (rep d kept) := by
   intro q s st h
-  unfold Request.enter
+  unfold IR.Trace.Request.enter
   cases q.fresh <;> exact h
 
 theorem compact {kept : String} (src : Translation raw d) (pair : Pair d kept)

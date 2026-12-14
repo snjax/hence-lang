@@ -1,32 +1,18 @@
+import FormalEVM.IR.Trace
 import FormalEVM.Proof.Inventory.Meaning
 
 namespace FormalEVM.Proof.Inventory
 open EVM IR.Region DSL.Inventory
 
-/-- Calls can share transaction metadata, start a new transaction, or have
-    all effects discarded at their frame boundary by their parent. -/
-structure Request where
-  input : Input
-  env : Storage.Env
-  gas : Nat
-  fresh : Option (Nat → Bool) := none
-  commit : Bool := true
-
-def Request.enter (q : Request) (s : Storage.State) : Storage.State :=
-  match q.fresh with
-  | none => s
-  | some w => {current := s.current, warm := w}
-
-def applyCall (c : Bytes) (s : Storage.State) (q : Request) :=
-  let entry := q.enter s
-  if q.commit then (Storage.run c q.input q.env q.gas entry).2 else entry
+abbrev Request := IR.Trace.Request
+abbrev applyCall := IR.Trace.applyCall
 
 def Refreshable (r : Representation) :=
   ∀ q : Request, ∀ s st, r.models s st → r.models (q.enter s) st
 
 theorem refreshDirect (d : Scheme) (slot : String → Nat) : Refreshable (direct d slot) := by
   intro q s st h
-  unfold Request.enter
+  unfold IR.Trace.Request.enter
   cases q.fresh <;> exact h
 
 def Witness (d : Scheme) (r : Representation) (c : Bytes)
@@ -58,10 +44,10 @@ private theorem one (refines : Refines d r c) (refresh : Refreshable r)
   have ready := refresh q _ _ model
   rcases refines q.input q.env _ _ valid ready with ⟨no,fee,run⟩ | ⟨m,yes,uniq,out,t,u,b,h⟩
   · refine ⟨st,.inl ⟨no,rfl,fee,run⟩,?_⟩
-    simp only [applyCall,run,denied]
+    simp only [applyCall,IR.Trace.applyCall,run,denied]
     split <;> split <;> exact ⟨by simp,ready⟩
   · refine ⟨_,.inr ⟨m,yes,uniq,out,t,u,b,h,rfl⟩,?_⟩
-    simp only [applyCall,h.exactRun,settle]
+    simp only [applyCall,IR.Trace.applyCall,h.exactRun,settle]
     by_cases gas : q.gas < b.need
     · simp only [gas,↓reduceIte,Nat.not_le.mpr gas,and_false,ite_self]
       exact ⟨by simp,ready⟩
