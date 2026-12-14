@@ -13,7 +13,7 @@ theorem Request.covers {m : Method} (found : Token.method name = some m)
   have label : m.name = name := by simpa using List.find?_some found
   rw [← label]
   generalize m.toSignature = sig at *
-  simp [TokenABI] at member
+  simp [TokenABI,Standard.TokenABI] at member
   match args with
   | [] =>
     rcases member with e|e|e|e|e|e|e|e|e <;> subst sig <;>
