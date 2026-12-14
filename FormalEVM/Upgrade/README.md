@@ -12,6 +12,53 @@ remaining allowance. The public view returns the remaining allowance in both pha
 | `quota3` | 229 | 204 | Alternative second implementation for V2 consumption and a further V3 migration |
 | `proxy` | 93 | 68 | Dispatch by version to two fixed addresses |
 
+## Build a checked deployment bundle
+
+The [template](Template.lean) takes four distinct addresses above the Cancun
+precompiles (10) and one fixed policy. `spending` allows the transition from
+V1 to V2. `reporting` also allows the one-time transition to V3. Both
+policies use the same [Quota DSL](../DSL/Examples/Quota.lean) for V1 and V2.
+The second policy adds [QuotaRebase and QuotaReport](../DSL/Examples/QuotaReport.lean).
+The eligible methods in each phase follow from these declarations and the
+proved access conditions. An interface lists methods that can succeed in that
+phase, subject to identity, storage, static mode, value, depth and gas.
+
+From the repository root, choose unused output paths. These sample addresses
+are for a local model. Supply correctly derived deployment addresses when
+preparing a real instance.
+
+```sh
+python3 scripts/quota.py build --policy reporting --creator 0x201 --proxy 0x300 \
+  --first 0x401 --second 0x402 --out .work/quota
+python3 scripts/quota.py verify --policy reporting --creator 0x201 --proxy 0x300 \
+  --first 0x401 --second 0x402 --out .work/quota
+python3 scripts/test_quota.py -v
+```
+
+* `manifest.json` records the deployment order, gas amounts in the creation
+  model, destinations, selectors and SHA256 hashes. The three pairs of
+  `*.init.hex` and `*.runtime.hex` contain the exact byte strings.
+* `abi.json` is the union of the external interfaces. `v1.abi.json`,
+  `v2.abi.json` and optionally `v3.abi.json` are the phase-specific ABIs.
+* `storage.json` gives the route and administrator slots. For an address
+  interpreted as a natural number, add `accountStride * address` to
+  `grantBase` or `debitBase` to obtain the corresponding key. The optional
+  V3 marker is a decimal string to preserve all bits in JavaScript.
+* `Certificate.lean` specializes `Template.certified` to this deployment.
+  It pins the three images, addresses, gas, signatures, phase selectors
+  and layout fields. The theorem covers actual deployment at fresh
+  destinations and all subsequent invocations in the model. The package
+  refers to this checkout for the proof library.
+
+`build` refuses an existing destination. `verify` takes the expected policy
+and addresses from the command line and regenerates the bundle independently
+of the input directory. Both commands compare the images against the
+assembler, check the freshly generated specialization in Lean and inspect
+the proof dependencies. JSON formatting and filesystem operations are
+outside the proof. Verification compares every file byte for byte and
+rejects symlinks and extra files. It never runs code from the bundle.
+Neither command submits transactions or checks live chain state.
+
 ## Reproduce
 
 Run from the repository root.
