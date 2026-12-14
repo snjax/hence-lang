@@ -1,0 +1,184 @@
+import FormalEVM.IR.Auto.EmitMemory
+
+/-! Replay a linear, possibly shared event path. The scanner validates each
+instruction and jump destination against the image. The evaluator never scans
+code and defers serialization of symbolic words until the LOG instruction. -/
+namespace FormalEVM.IR.Auto.FrameProof
+open EVM World.Execution WP
+
+set_option maxHeartbeats 1600000
+set_option maxRecDepth 12000
+
+inductive EmitOp where
+  | next (op : Op)
+  | store | clock | xor
+  | dup (n : Nat) | swap (n : Nat)
+  | mstore | log (topics : Nat)
+  | go (dest : Nat)
+  deriving Repr
+
+abbrev Emit := List EmitOp
+
+def EmitOp.check (c : Bytes) (labels : List Nat) (pc : Nat) : EmitOp → Bool
+  | .next op => Region.sees c pc [op.insn]
+  | .store => Region.sees c pc [.op 85]
+  | .clock => Region.sees c pc [.op 66]
+  | .xor => Region.sees c pc [.op 24]
+  | .dup n => Region.sees c pc [.op (n-1+128)] && decide (1 ≤ n ∧ n ≤ 16)
+  | .swap n => Region.sees c pc [.op (n+143)] && decide (1 ≤ n ∧ n ≤ 16)
+  | .mstore => Region.sees c pc [.op 82]
+  | .log k => Region.sees c pc [.op (160+k)] && decide (k ≤ 4)
+  | .go d => Region.sees c pc [.op 86] && decide (d ∈ labels)
+
+def EmitOp.after (pc : Nat) : EmitOp → Nat
+  | .next op => pc+op.bytes
+  | .go dest => dest
+  | _ => pc+1
+
+def Emit.check (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
+  | [], pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
+  | op::ops, pc => op.check c labels pc && Emit.check c labels ops (op.after pc)
+
+def EmitOp.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
+    (tail : List Nat → Storage.State → List Nat → Prop) :
+    EmitOp → List Nat → Storage.State → List Nat → Prop
+  | .next op, xs, t, ws =>
+    match op.exec data i e xs t with
+    | some (ys,u) => if ys.length ≤ 1024 then tail ys u ws else False
+    | none => False
+  | .store, k::v::xs, t, ws =>
+    if xs.length ≤ 1024 then tail xs (t.store e k v) ws else False
+  | .clock, xs, t, ws =>
+    if xs.length < 1024 then tail (time::xs) t ws else False
+  | .xor, x::y::xs, t, ws =>
+    if xs.length < 1024 then tail ((x ^^^ y)::xs) t ws else False
+  | .dup n, xs, t, ws =>
+    if n-1 < xs.length ∧ xs.length < 1024 then tail (xs[n-1]?.getD 0::xs) t ws else False
+  | .swap n, x::xs, t, ws =>
+    if n < (x::xs).length ∧ (x::xs).length ≤ 1024 then
+      tail (((x::xs)[n]?.getD 0::xs).set n x) t ws
+    else False
+  | .mstore, off::v::xs, t, ws =>
+    if off = 32*ws.length ∧ xs.length ≤ 1024 then tail xs t (ws++[v]) else False
+  | .log k, off::n::xs, t, ws =>
+    if off = 0 ∧ n = 32*ws.length ∧ k ≤ xs.length ∧ (xs.drop k).length ≤ 1024 then
+      tail (xs.drop k) (recordLog t e (xs.take k) ws) ws
+    else False
+  | .go d, k::xs, t, ws =>
+    if k = d ∧ xs.length ≤ 1024 then tail xs t ws else False
+  | _, _, _, _ => False
+
+def Emit.evalFrom (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat) (Q : LocalPost) :
+    Emit → List Nat → Storage.State → List Nat → Prop
+  | [], xs, t, _ => if xs.length ≤ 1022 then Q false t else False
+  | op::ops, xs, t, ws =>
+    op.eval data i e time (Emit.evalFrom data i e time Q ops) xs t ws
+
+def Emit.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat) (Q : LocalPost)
+    (ops : Emit) (xs : List Nat) (t : Storage.State) :=
+  ops.evalFrom data i e time Q xs t []
+
+variable {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
+    {t : Storage.State} {Q : LocalPost} {ops : Emit}
+
+theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (rw : f.readOnly = false)
+    (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val tail xs t ws)
+    (cont : ∀ ys u zs, tail ys u zs → AtMem j f (op.after pc) ys u zs Q) :
+    AtMem j f pc xs t ws Q := by
+  cases op
+  case next op =>
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next ys u eq =>
+      split at proof <;> try contradiction
+      next lim =>
+        obtain ⟨g,pos,step⟩ := Op.simulateAt (payload ws) (op := op) ok eq
+        exact (cont _ _ _ proof).localOp step pos lim
+  all_goals
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    simp only [after] at cont
+  case store =>
+    rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact AtMem.store rw ok (by assumption) (cont _ _ _ proof)
+  case clock =>
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact AtMem.clock ok (by simp; omega) (cont _ _ _ proof)
+  case xor =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok]
+  case dup n =>
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      have op := Checked.duplicate (c := j.ledger.code f.codeAt) (i := World.Pure.input f)
+        (m := payload ws) (xs := xs) (tail := []) ok.1 ok.2.2 h.1
+      simp only [List.append_nil] at op
+      exact (cont _ _ _ proof).pureOp op (by decide) (by simp; omega)
+  case swap n =>
+    cases xs with
+    | nil => contradiction
+    | cons x xs =>
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        have op := Checked.permute (c := j.ledger.code f.codeAt) (i := World.Pure.input f)
+          (m := payload ws) (x := x) (xs := xs) (tail := []) ok.1 ok.2 h.1
+        simp only [List.append_nil] at op
+        exact (cont _ _ _ proof).pureOp op (by decide) (by rw [List.length_set]; exact h.2)
+  case mstore =>
+    rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,lim⟩ := h
+      exact AtMem.mstore ok lim (cont _ _ _ proof)
+  case log k =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,present,lim⟩ := h
+      exact AtMem.log ok.1 ok.2 present lim rw (cont _ _ _ proof)
+  case go d =>
+    cases xs with
+    | nil => contradiction
+    | cons k xs =>
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        obtain ⟨rfl,lim⟩ := h
+        exact Suffix.pure (j := inside j f t) (f := f) (cont _ _ _ proof)
+          (Checked.jump lim ok.1 ok.2)
+
+theorem Emit.soundFrom
+    (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : ops.evalFrom (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val Q xs t ws) : AtMem j f pc xs t ws Q := by
+  induction ops generalizing pc xs t ws with
+  | nil =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [evalFrom] at proof
+    split at proof <;> try contradiction
+    exact AtMem.done free rw ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 (by assumption) proof
+  | cons op ops ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    exact EmitOp.sound rw first proof (fun _ _ _ h => ih last h)
+
+theorem Emit.sound
+    (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : ops.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val Q xs t) : At j f pc xs t Q :=
+  Emit.soundFrom (ws := []) free rw ok proof
+
+end FormalEVM.IR.Auto.FrameProof
