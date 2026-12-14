@@ -56,7 +56,7 @@ def View (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (rep : σ → Storage.S
     (¬Gate.locked j f.owner →
       if Region.allowed d.header.size (World.Pure.input f) then
         ∃ cap rev data t, Agrees d a (message j f) (World.Pure.input f) (project j f.owner)
-          rev data t ∧ LocalReceipt j f cap rev data t
+          rev data t ∧ Gate.Tariff j f cap rev data t
       else run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
@@ -83,7 +83,7 @@ theorem certify {rep : σ → Storage.State → Prop}
   next allow =>
     have path := enter ok mem gate (hit.trans tag.symm) allow (context j f) (project j f.owner)
     obtain ⟨cap,rev,data,t,agree,done⟩ := body _ _ (message j f) _ _ repr path
-    exact ⟨_,_,_,_,agree,installed.receipt img native free done⟩
+    exact ⟨_,_,_,_,agree,installed.tariff img native free done⟩
   next bad =>
     exact ok.malformed img native free header hit bad
 

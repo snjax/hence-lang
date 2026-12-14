@@ -57,10 +57,10 @@ theorem getter
     (run : World.Execution.run j f = some o) (free : ¬Gate.locked j f.owner)
     (initial : Fits encode a (project j f.owner))
     (cert : ∃ cap rev data t, Surface.Agrees d a (Surface.message j f) (World.Pure.input f)
-      (project j f.owner) rev data t ∧ LocalReceipt j f cap rev data t) :
+      (project j f.owner) rev data t ∧ Gate.Tariff j f cap rev data t) :
     Effect encode j f (Remote.program d a j f) o := by
   obtain ⟨_,rev,data,t,agree,_,_,_,_,eq⟩ := cert
-  apply localResult run free eq
+  apply localResult (rev := rev) (data := data) (t := t) run free (eq f.gas)
   · intro r
     rcases agree with h | ⟨_,_,h,_⟩
     · exact h.2.2.1
