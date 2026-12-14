@@ -26,61 +26,20 @@ theorem Point.patchNext (h : Point j f held pc xs ws t p) :
     rw [h.owner,project_patch]
   · rfl
 
-theorem At.localOp (tail : At j f held Q after ys zs u prog)
-    (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
-      .next g guard ⟨after,ys,payload zs⟩ u)
-    (stable : held = false → u = {t with warm := u.warm})
-    (pos : 0 < g) (room : ys.length ≤ 1024) : At j f held Q pc xs ws t prog := by
-  intro p h staged
-  have eq := step_local (p:=p) (s:=t) (t:=u) (cost:=g) (guard:=guard)
-    (b:=⟨after,ys,payload zs⟩) (by rw [h.owner,h.slots]) (by rw [h.code,h.input,h.ctx,h.cpu];exact op)
-  by_cases paid : g ≤ p.env.gas ∧ guard ≤ p.env.gas
-  · rw [eval_advance eq pos paid.1 paid.2 room]
-    refine tail _ h.patchNext ?_
-    intro free
-    change (patch p.journal p.env.owner u).ledger = _
-    rw [h.owner,stable free,←h.slots]
-    change (patch p.journal f.owner (project p.journal f.owner)).ledger = _
-    rw [patch_project];exact staged free
-  · rw [advance,ite_eq_left (by omega)] at eq
-    rw [halt eq];exact .exhausted
 
-theorem At.pureOp (tail : At j f held Q after ys zs t prog)
-    (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
-      .next g ⟨after,ys,payload zs⟩)
-    (pos : 0 < g) (room : ys.length ≤ 1024) : At j f held Q pc xs ws t prog :=
-  tail.localOp (Storage.step_next op) (fun _ => rfl) pos room
+/-- Local opcode lifting only needs an out-of-gas rule. Its rollback
+    snapshot may differ from the ledger at entry to the current segment. -/
+structure Transport where
+  entry : State
+  post : List Observation → Option Outcome → Prop
+  low : ∀ obs, post obs (some ⟨entry,.exception,0,obs⟩)
 
-theorem At.envOp (tail : At j f held Q after ys zs t prog)
-    (op : ∀ p, Point j f held pc xs ws t p →
-      Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
-    (pos : 0 < g) (room : ys.length ≤ 1024) : At j f held Q pc xs ws t prog := by
-  intro p h staged
-  have path := Gate.Linear.step (op p h) pos room
-  by_cases paid : g ≤ p.env.gas
-  · rw [path.paid paid]
-    refine tail (next p g ⟨after,ys,payload zs⟩ p.journal) ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged
-    unfold next
-    rw [h.env]
-  · rw [path.low (Nat.lt_of_not_le paid)]
-    exact .exhausted
+def Through (j : State) (f : World.Frame) (held : Bool) (transport : Transport)
+    (pc : Nat) (xs ws : List Nat) (t : Storage.State) :=
+  ∀ p, Point j f held pc xs ws t p → Staged j held p →
+    transport.post p.observations (eval transport.entry p)
 
-theorem At.self (tail : At j f held Q (pc+1) (f.owner.val::xs) ws t prog)
-    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x30) (room : xs.length < 1024) :
-    At j f held Q pc xs ws t prog := by
-  refine tail.envOp (g:=2) ?_ (by decide) room
-  intro p h
-  have step := step_address (p:=p) (by rw [opcode,h.code,h.cpu]; exact op)
-  rw [h.cpu,h.owner] at step
-  exact step
-
-theorem At.mstore {v k : Nat}
-    (tail : At j f held Q (pc+1) xs (putWord ws k v) t prog)
-    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x52)
-    (bound : k ≤ ws.length) (room : xs.length ≤ 1024) :
-    At j f held Q pc (32*k::v::xs) ws t prog := by
-  refine tail.pureOp (g := 3 + expand (payload ws) (32*k) 32) ?_ (by omega) room
-  simp only [EVM.step,op,put_word ws k v bound]
+variable {transport : Transport}
 
 theorem At.revert (h : Gate.Deny (j.ledger.code f.codeAt) pc)
     (lim : xs.length ≤ 1022) (denied : prog = .fail) : At j f held Q pc xs ws t prog := by
@@ -96,14 +55,70 @@ private theorem stable {op : Op} {i : Input} {e : Storage.Env}
   cases op <;> rcases xs with _|⟨_,_|⟨_,_⟩⟩ <;> simp only [Op.exec] at eq <;>
     (try split at eq) <;> cases eq <;> rfl
 
-theorem At.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+theorem Through.localOp (tail : Through j f held transport after ys zs u)
+    (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
+      .next g guard ⟨after,ys,payload zs⟩ u)
+    (stable : held = false → u = {t with warm := u.warm})
+    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t := by
+  intro p h staged
+  have eq := step_local (p:=p) (s:=t) (t:=u) (cost:=g) (guard:=guard)
+    (b:=⟨after,ys,payload zs⟩) (by rw [h.owner,h.slots]) (by rw [h.code,h.input,h.ctx,h.cpu];exact op)
+  by_cases paid : g ≤ p.env.gas ∧ guard ≤ p.env.gas
+  · rw [eval_advance eq pos paid.1 paid.2 room]
+    refine tail _ h.patchNext ?_
+    intro free
+    change (patch p.journal p.env.owner u).ledger = _
+    rw [h.owner,stable free,←h.slots]
+    change (patch p.journal f.owner (project p.journal f.owner)).ledger = _
+    rw [patch_project];exact staged free
+  · rw [advance,ite_eq_left (by omega)] at eq
+    rw [halt eq];exact transport.low _
+
+theorem Through.pureOp (tail : Through j f held transport after ys zs t)
+    (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
+      .next g ⟨after,ys,payload zs⟩)
+    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t :=
+  tail.localOp (Storage.step_next op) (fun _ => rfl) pos room
+
+theorem Through.envOp (tail : Through j f held transport after ys zs t)
+    (op : ∀ p, Point j f held pc xs ws t p →
+      Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
+    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t := by
+  intro p h staged
+  have path := Gate.Linear.step (op p h) pos room
+  by_cases paid : g ≤ p.env.gas
+  · rw [path.paid paid]
+    refine tail (next p g ⟨after,ys,payload zs⟩ p.journal) ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged
+    unfold next
+    rw [h.env]
+  · rw [path.low (Nat.lt_of_not_le paid)]
+    exact transport.low _
+
+theorem Through.self (tail : Through j f held transport (pc+1) (f.owner.val::xs) ws t)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x30) (room : xs.length < 1024) :
+    Through j f held transport pc xs ws t := by
+  refine tail.envOp (g:=2) ?_ (by decide) room
+  intro p h
+  have step := step_address (p:=p) (by rw [opcode,h.code,h.cpu]; exact op)
+  rw [h.cpu,h.owner] at step
+  exact step
+
+theorem Through.mstore {v k : Nat}
+    (tail : Through j f held transport (pc+1) xs (putWord ws k v) t)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x52)
+    (bound : k ≤ ws.length) (room : xs.length ≤ 1024) :
+    Through j f held transport pc (32*k::v::xs) ws t := by
+  refine tail.pureOp (g := 3 + expand (payload ws) (32*k) 32) ?_ (by omega) room
+  simp only [EVM.step,op,put_word ws k v bound]
+
+theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
     (safe : match op with | .store => held = true | .log _ => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
-    (cont : ∀ ys u zs, tail ys u zs → At j f held Q (op.after pc) ys zs u prog) :
-    At j f held Q pc xs ws t prog := by
+    (cont : ∀ ys u zs, tail ys u zs → Through j f held transport (op.after pc) ys zs u) :
+    Through j f held transport pc xs ws t := by
   cases op
   case next op =>
     rw [EmitOp.eval] at proof
@@ -184,5 +199,51 @@ theorem At.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat 
         refine (cont _ _ _ proof).pureOp (g:=8) ?_ (by decide) lim
         simp only [EVM.step,ok.1,ite_eq_left ok.2]
 
+
+
+private def action (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
+    (prog : DSL.Fixed.Flow (Result σ)) : Transport :=
+  ⟨j,fun obs out => Handles j f held Q obs prog out,fun _ => .exhausted⟩
+
+theorem At.localOp (tail : At j f held Q after ys zs u prog)
+    (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
+      .next g guard ⟨after,ys,payload zs⟩ u)
+    (stable : held = false → u = {t with warm := u.warm})
+    (pos : 0 < g) (room : ys.length ≤ 1024) : At j f held Q pc xs ws t prog :=
+  Through.localOp (transport:=action j f held Q prog) tail op stable pos room
+
+theorem At.pureOp (tail : At j f held Q after ys zs t prog)
+    (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
+      .next g ⟨after,ys,payload zs⟩)
+    (pos : 0 < g) (room : ys.length ≤ 1024) : At j f held Q pc xs ws t prog :=
+  Through.pureOp (transport:=action j f held Q prog) tail op pos room
+
+theorem At.envOp (tail : At j f held Q after ys zs t prog)
+    (op : ∀ p, Point j f held pc xs ws t p →
+      Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
+    (pos : 0 < g) (room : ys.length ≤ 1024) : At j f held Q pc xs ws t prog :=
+  Through.envOp (transport:=action j f held Q prog) tail op pos room
+
+theorem At.self (tail : At j f held Q (pc+1) (f.owner.val::xs) ws t prog)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x30) (room : xs.length < 1024) :
+    At j f held Q pc xs ws t prog :=
+  Through.self (transport:=action j f held Q prog) tail op room
+
+theorem At.mstore {v k : Nat}
+    (tail : At j f held Q (pc+1) xs (putWord ws k v) t prog)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x52)
+    (bound : k ≤ ws.length) (room : xs.length ≤ 1024) :
+    At j f held Q pc (32*k::v::xs) ws t prog :=
+  Through.mstore (transport:=action j f held Q prog) tail op bound room
+
+theorem At.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (ready : Ready j f held)
+    (safe : match op with | .store => held = true | .log _ => False | _ => True)
+    (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val tail xs t ws)
+    (cont : ∀ ys u zs, tail ys u zs → At j f held Q (op.after pc) ys zs u prog) :
+    At j f held Q pc xs ws t prog :=
+  Through.emitOp (transport:=action j f held Q prog) ready safe ok proof cont
 
 end FormalEVM.IR.Auto.FrameProof.Remote
