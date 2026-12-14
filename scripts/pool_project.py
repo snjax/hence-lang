@@ -22,6 +22,10 @@ class Request:
     size: int
 
 
+def has_contract(source):
+    return source.partition(b"}")[2].lstrip(b" \r\n\t").startswith(b"contract")
+
+
 def parse_all(sources):
     """Use one trusted Lean invocation, passing only snapshots of source bytes."""
     lp.WORK.mkdir(exist_ok=True)
@@ -55,6 +59,10 @@ class Plan:
     request: Request
     link: lp.Link | stable.Binding
     declaration: str
+
+    @property
+    def full(self):
+        return has_contract(self.source)
 
     @property
     def profile(self):
@@ -99,8 +107,30 @@ class Plan:
                     sha256={k: hashlib.sha256(v).hexdigest() for k, v in images.items()})
 
 
+def check_contracts(plan, sources):
+    """Preflight the full contract with the same parser as the kernel."""
+    if plan.stable:
+        raise ValueError("full pool sources currently support V1 and Liquidity")
+    lp.run(lp.ROOT, "build", "FormalEVM.DSL.PoolSource",
+           "FormalEVM.DSL.Contracts.V1", "FormalEVM.DSL.Contracts.Liquidity")
+    with TemporaryDirectory(dir=lp.WORK) as tmp:
+        paths = []
+        for i, source in enumerate(sources):
+            path = Path(tmp) / f"input{i}.fem"
+            path.write_bytes(source)
+            paths.append(str(path))
+        out = lp.run(lp.ROOT, "env", "lean", "--run", "scripts/PoolSource.lean", plan.profile,
+                     *map(str, plan.addresses), *paths).splitlines()
+    if len(out) != len(paths):
+        raise ValueError("unexpected contract parser output")
+    return out
+
+
 def resolve(source):
-    request = decode(parse_all([source])[0])
+    if len(source) > 6144:
+        raise ValueError("pool project exceeds 6144 bytes")
+    deployment = source.partition(b"}")[0] + b"}" if has_contract(source) else source
+    request = decode(parse_all([deployment])[0])
     pins, origin, profile = request.pins, request.origin, request.profile
     if profile == "Stable":
         link = stable.locate(origin) if origin else stable.Binding(*pins)
@@ -116,6 +146,10 @@ def resolve(source):
     plan = Plan(source, request, link, declaration)
     if pins and pins != plan.addresses:
         raise ValueError("linked addresses disagree with the requested CREATE sequence")
+    if plan.full:
+        [result] = check_contracts(plan, [source])
+        if result != "ok":
+            raise ValueError(result.removeprefix("error "))
     return plan
 
 
@@ -140,7 +174,14 @@ def theorem(plan, images):
                        f"    ({a} : World.Address) ≠ {pool}")
         else:
             created = f" ∧\n    EVM.Create.Sequence sender {n} {a} {b} {pool}"
-    params = dict(PROFILE=plan.profile, FAMILY=plan.profile.lower(), SOURCE=lp.literal(plan.source),
+    source_claim = (f"DSL.PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
+                    f"DSL.Examples.{plan.profile} ∧\n    ")
+    params = dict(DEPTH=96000 if plan.full else 32000,
+                  BUDGET=48000000 if plan.full else 12000000,
+                  PLAN="(DSL.PoolSource.deployment projectSource)" if plan.full else "projectSource",
+                  SOURCECLAIM=source_claim if plan.full else "",
+                  PARSED=" ⟨by decide +kernel⟩," if plan.full else "",
+                  PROFILE=plan.profile, FAMILY=plan.profile.lower(), SOURCE=lp.literal(plan.source),
                   ADDRESSES=lp.literal(plan.addresses), SENDER="sender.val" if origin else 0,
                   NONCE=origin.nonce if origin else 0, TOTAL=total, BASE=base, SIZE=size,
                   CREATED=created, EVIDENCE=", createdAt" if origin else "")
@@ -157,8 +198,9 @@ def write(folder, plan, images):
     else:
         _, modules = lp.proof(folder, plan.declaration, images, origin)
     (folder / "project.fem").write_bytes(plan.source)
-    with (folder / (plan.module + ".lean")).open("a") as f:
-        f.write(extra)
+    root = folder / (plan.module + ".lean")
+    imports = "import FormalEVM.DSL.PoolSource\n" if plan.full else ""
+    root.write_text(imports + root.read_text() + extra)
     return modules
 
 
@@ -218,7 +260,7 @@ def main():
     args = parser.parse_args()
     try:
         with args.source.open("rb") as f:
-            plan = resolve(f.read(1025))
+            plan = resolve(f.read(6145))
         if args.plan:
             print(json.dumps(plan.preview(compile_images(plan)), indent=2, sort_keys=True))
         else:

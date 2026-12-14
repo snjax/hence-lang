@@ -1,0 +1,61 @@
+import FormalEVM.DSL.PoolSource
+import FormalEVM.DSL.Examples.V1
+import FormalEVM.DSL.Examples.Liquidity
+
+open FormalEVM.DSL
+
+namespace PoolSourceTests
+
+def v1 := include_str "../examples/pools/projects/FullV1.fem"
+def lp := include_str "../examples/pools/projects/FullLiquidity.fem"
+
+def decode (text : String) (links := [256,30,40]) :=
+  (PoolSource.parse (text.toUTF8.data.toList.map UInt8.toNat) links).toOption
+
+#guard decode v1 == some Examples.V1
+#guard decode lp == some Examples.Liquidity
+#guard decode (v1.replace "net" "afterFee") == some Examples.V1
+#guard decode (lp.replace "&&" "\r\n require") == some Examples.Liquidity
+#guard decode (v1.replace "dy >= minimum" "minimum <= dy") == some Examples.V1
+#guard decode (v1.replace "997 * dx" "(997 * dx)") == some Examples.V1
+#guard decode v1 [32,33,34] == some (Examples.V1.bind ⟨32,33,34⟩ (by decide +kernel))
+#guard decode lp [32,33,34] == some (Examples.Liquidity.bind ⟨32,33,34⟩ (by decide +kernel))
+#guard (decode v1 [32,33,33]).isNone
+#guard (decode lp [32,33,2^160]).isNone
+#guard (decode v1 [32,33,10]).isNone
+
+/-- Each edit preserves the ABI. The parser must reflect it in the AST. -/
+def changed (text : String) (contract : Contract) (edits : List (String × String)) : Bool :=
+  edits.all fun (a,b) =>
+    match decode (text.replace a b) with
+    | none => false
+    | some c => c != contract && c.abi == contract.abi
+
+#guard changed v1 Examples.V1 [
+  ("997 * dx", "998 * dx"), (" + 1", " + 2"),
+  ("require x > 0", "require x >= 0"), ("dy >= minimum", "dy > minimum"),
+  ("shares * initialB", "shares * reserveB"), ("sum(Provider.units) = shares", "sum(Provider.units) = reserveA"),
+  ("amount, dy)", "amount, amount)"), ("pool, amount)", "msg.sender, amount)"),
+  ("collect(assetA, a)", "collect(assetB, a)"), ("reserveA += amount", "reserveA -= amount"),
+  ("reservesA() = reserveA", "reservesA() = reserveB"), ("return dy", "return 0"),
+  ("Swap(msg.sender, input, dx, dy)", "Swap(msg.sender, output, dx, dy)")]
+#guard changed lp Examples.Liquidity [
+  ("10^36", "10^35"), ("shares - 1", "shares - 2"), ("src.units = ?", "src.units -= amount"),
+  ("reserveB -= b", "reserveB += b"), ("buy(assetA, assetB", "buy(assetB, assetA")]
+
+#guard [("guard transient",""), ("certified Token","assuming Token"), ("links distinct","links"),
+    ("let net", "let dx"), ("reserveA += amount", "amount += amount"),
+    ("call asset.transferFrom", "call pool.transferFrom"),
+    ("require x > 0", "require minimum >= unknown"), ("require shares == 0", "require shares == true"),
+    ("pool, amount)", "pool, pool)"), ("amount, minimum)", "amount)"),
+    ("require x > 0", "settle(assetA,assetB,x,y)"), ("let net", "let net: Nat"),
+    ("collect(input, dx)", "collect(lp, dx)"), ("return dx", "return dx return dx"),
+    ("let lp = Provider(msg.sender)", "let lp = pool")].all fun (a,b) => (decode (v1.replace a b)).isNone
+#guard [("reserveB, amount, minimum)", "reserveA, amount, minimum)"),
+    ("x: storage Nat", "x: Nat"), ("y: storage Nat", "y: storage Provider"),
+    ("reserveA, reserveB, amount", "reserveA, amount, amount")].all fun (a,b) =>
+  (decode (lp.replace a b)).isNone
+#guard (decode (v1 ++ "\n#eval IO.println 42")).isNone
+#guard (decode (lp ++ "\nend FormalEVM")).isNone
+
+end PoolSourceTests

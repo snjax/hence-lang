@@ -1,6 +1,6 @@
 namespace FormalEVM.@PROFILE@
-set_option maxRecDepth 32000
-set_option maxHeartbeats 12000000
+set_option maxRecDepth @DEPTH@
+set_option maxHeartbeats @BUDGET@
 
 /-- Exact file bytes, supplied as data to the same parser as the CLI. -/
 def projectSource : List Nat := @SOURCE@
@@ -9,12 +9,12 @@ def projectSource : List Nat := @SOURCE@
     bounds apply to the pool constructor with an empty access list and to
     the deposited pool runtime. See delivered for the token and call proofs. -/
 theorem requested :
-    PoolPlan.accepts projectSource .@FAMILY@ @ADDRESSES@ @SENDER@ @NONCE@ @TOTAL@ @SIZE@ = true ∧
-    DSL.Examples.@PROFILE@.links.addresses = @ADDRESSES@ ∧
+    PoolPlan.accepts @PLAN@ .@FAMILY@ @ADDRESSES@ @SENDER@ @NONCE@ @TOTAL@ @SIZE@ = true ∧
+    @SOURCECLAIM@DSL.Examples.@PROFILE@.links.addresses = @ADDRESSES@ ∧
     suppliedRuntime.length = @SIZE@ ∧
     Proof.Deployment.Price DSL.Examples.@PROFILE@ suppliedInit suppliedRuntime @BASE@ @TOTAL@ ∧
     Implements suppliedRuntime@CREATED@ := by
-  exact ⟨by decide +kernel, delivered.1, rfl, deployment, certified@EVIDENCE@⟩
+  exact ⟨by decide +kernel,@PARSED@ delivered.1, rfl, deployment, certified@EVIDENCE@⟩
 
 end FormalEVM.@PROFILE@
 #print axioms FormalEVM.@PROFILE@.requested
