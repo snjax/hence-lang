@@ -9,6 +9,7 @@ remaining allowance. The public view returns the remaining allowance in both pha
 | --- | ---: | ---: | --- |
 | `quota` | 251 | 226 | Both phases in one contract, also the first delegated implementation |
 | `quota2` | 143 | 118 | Spending and views for the second delegated implementation |
+| `quota3` | 229 | 204 | Alternative second implementation for V2 consumption and a further V3 migration |
 | `proxy` | 93 | 68 | Dispatch by version to two fixed addresses |
 
 ## Reproduce
@@ -17,7 +18,7 @@ Run from the repository root.
 
 ```sh
 python3 FormalEVM/Upgrade/build.py --check
-lake build FormalEVM.Upgrade.Proxy.Migration
+lake build FormalEVM.Upgrade.Proxy.Migration FormalEVM.Upgrade.Third.Scenario
 python3 scripts/upgrade.py --link 0x401 0x402 --image FormalEVM/Upgrade/proxy.init.hex
 ```
 
@@ -38,6 +39,39 @@ addresses while keeping the same bytes must fail. The linker performs no
 network operation. Binding to the deployed code requires the addresses to
 contain the certified images. [Creation](Proxy/Creation.lean) constructs that
 ledger with three verified deployment receipts at distinct vacant addresses.
+
+## Optional third phase
+
+For a new proxy with reporting, deploy `quota.init.hex` and `quota3.init.hex`
+before linking the same 68-byte proxy. This profile must be chosen at
+deployment. Existing proxies linked to `quota2` retain their original behavior.
+
+The [reporting DSL](../DSL/Examples/QuotaReport.lean) exposes remaining
+units and expenditure in thousandths. The administrator invokes `rebase()`
+once after `upgrade()`. The migration sets bit 160 of the admin word.
+Slot 0 stays at 2 to keep routing to the pinned second implementation.
+Every old pair of counters immediately admits a new interpretation.
+For a grant of 99 and a debit of 9, the new `available` is 90 and
+`spentMilli` is 9000. A subsequent debit of 90 returns the same empty
+success data as before and makes the report 99000. The new units affect
+reporting only. Spending still accepts whole units.
+
+[Rebase](Third/Rebase.lean) defines the storage relation directly over
+the new schema. `ReportRep.agree` proves uniqueness of every account field.
+`Ready.migrated` proves authorization, the one-word frame and preservation
+of all remaining rights. [After.rights and After.reports](Third/Migration.lean)
+count successful calls beginning with the V1 upgrade, including all V2
+expenditure before migration. They cover all later inputs and give the
+exact return bytes and success threshold for each recognized request.
+[Scenario](Third/Scenario.lean) exercises two users, both migrations, views,
+static calls and refusals in the executable world evaluator.
+
+The reusable [proxy run theorem](Proxy/Execute.lean) takes a selected
+implementation image and a bound on return data. The [gas transformer](Proxy/Access.lean)
+lifts the implementation's own threshold to the complete delegated call.
+The reporting profile proves those obligations without re-proving proxy opcodes.
+Both verified implementations require an empty revert or a result of at most
+32 bytes for this forwarding sequence.
 
 ## Proof boundaries
 
@@ -63,9 +97,10 @@ ledger with three verified deployment receipts at distinct vacant addresses.
   It gives both the remaining entitlement and the exact returned view bytes.
 
 The proof covers a predefined pair of implementations. There is no facility
-to replace an implementation with an arbitrary new image. `quota2` is only
-certified under the phase-2 storage invariant supplied by the proxy. Direct
-calls to the implementation address use its own storage. The proxy theorem
+to replace an implementation with an arbitrary new image. The second
+implementation is certified under its phase and storage invariants supplied
+by the proxy. Direct calls to the implementation address use its own storage.
+The proxy theorem
 assumes its own frame has the proxy as storage owner and code address.
 Between invocations, the transaction environment may refresh gas accounting,
 warm sets and unrelated accounts while retaining the three code images and

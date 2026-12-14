@@ -31,6 +31,12 @@ ROOTS = [
     "Upgrade.Third.spendRemap", "Upgrade.Third.consumeV3", "Upgrade.Third.readV3",
     "Upgrade.Third.reportV3", "Upgrade.Third.rebaseV3", "Upgrade.Third.rebaseProfile",
     "Upgrade.Third.reportProfile", "Upgrade.Third.legacyProfile",
+    "Upgrade.Proxy.runCode", "Upgrade.Proxy.availableCode", "Upgrade.Proxy.launchedCode",
+    "Upgrade.Third.deployment", "Upgrade.Third.launched", "Upgrade.Third.History.live",
+    "Upgrade.Third.Ready.selected", "Upgrade.Third.Ready.run", "Upgrade.Third.Ready.available",
+    "Upgrade.Third.Ready.applied", "Upgrade.Third.Ready.rollback", "Upgrade.Third.Ready.unchanged",
+    "Upgrade.Third.ReportRep.agree", "Upgrade.Third.Ready.migrated", "Upgrade.Third.Ready.progress",
+    "Upgrade.Third.After.held", "Upgrade.Third.After.rights", "Upgrade.Third.After.reports",
 ]
 
 
