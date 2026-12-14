@@ -1,0 +1,5 @@
+contract NextD {
+  external checked nextD(a: Nat, b: Nat, c: Nat, u: Nat, v: Nat, d: Nat) =
+    (u + 3 * (d * d / a * d / b * d / c)) * d /
+    (v * d + 4 * (d * d / a * d / b * d / c))
+}

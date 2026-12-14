@@ -146,6 +146,97 @@ class Graph:
         seq.extend([("pop",)] * len(self.args))
         return tuple(seq)
 
+    def dag(self, beam=64):
+        """Schedule each binary node once. Track last use of every operand.
+
+        A bounded beam explores different topological orders and both
+        commutative orientations. Each transition brings two operands to
+        the top, preserving any that are needed by later nodes.
+        """
+        todo = tuple(i for i, node in enumerate(self.nodes) if len(node) == 3)
+        if not todo:
+            return None
+        used = {j for i in todo for j in self.nodes[i][1:]}
+        initial, prefix = list(self.args), []
+        for i in self.args:
+            if i not in used:
+                k = initial.index(i)
+                if k:
+                    initial[0], initial[k] = initial[k], initial[0]
+                    prefix.append(("swap", k))
+                del initial[0]
+                prefix.append(("pop",))
+
+        def prepare(stack, x, y, live):
+            ops, words = [], list(stack)
+
+            def swap(k):
+                if not k:
+                    return
+                if k > 16:
+                    raise OverflowError
+                words[0], words[k] = words[k], words[0]
+                ops.append(("swap", k))
+
+            def copy(i):
+                if len(words) >= 18:
+                    raise OverflowError
+                if self.nodes[i][0] == "lit" and i not in words:
+                    ops.append(self.steps[i])
+                else:
+                    pos = words.index(i) + 1
+                    if pos > 16:
+                        raise OverflowError
+                    ops.append(("dup", pos))
+                words.insert(0, i)
+
+            take_x = x in words and x not in live
+            take_y = y in words and y not in live and x != y
+            if take_y and take_x:
+                if words[1] != y:
+                    swap(words.index(y))
+                    swap(1)
+                swap(words.index(x))
+            elif take_x:
+                swap(words.index(x))
+                copy(y)
+                if x != y:
+                    swap(1)
+            else:
+                if take_y:
+                    swap(words.index(y))
+                else:
+                    copy(y)
+                copy(x)
+            return tuple(ops), tuple(words[2:])
+
+        frontier = {(todo, tuple(initial)): (0, tuple(prefix))}
+        while frontier:
+            choices = {}
+            for (todo, stack), (overhead, seq) in frontier.items():
+                if not todo:
+                    return seq
+                for i in todo:
+                    op, a, b = self.nodes[i]
+                    if any(v not in stack and self.nodes[v][0] != "lit" for v in (a, b)):
+                        continue
+                    left = tuple(t for t in todo if t != i)
+                    live = {v for t in left for v in self.nodes[t][1:]}
+                    operands = [(a, b, self.steps[i])]
+                    if op in ("add", "mul") and a != b:
+                        operands.append((b, a, _step(op, True)))
+                    for x, y, step in operands:
+                        try:
+                            pre, rest = prepare(stack, x, y, live)
+                        except OverflowError:
+                            continue
+                        key = left, (i,) + rest
+                        cost = overhead + sum(_cost(s)[0] for s in pre)
+                        if key not in choices or cost < choices[key][0]:
+                            choices[key] = cost, seq + pre + (step,)
+            frontier = dict(sorted(choices.items(), key=lambda pair: pair[1][0])[:beam])
+        return None
+
     def search(self, budget):
         """Bounded A* with a gas lower bound over the remaining subexpressions."""
         prices = {i: _cost(op)[0] for i, op in self.steps.items()}
@@ -233,6 +324,9 @@ def compile_ast(arity, expr, *, optimize=True, budget=12000):
     except OverflowError:
         pass
     if optimize:
+        plan = graph.dag()
+        if plan is not None:
+            candidates.append(Block(arity, plan))
         plan = graph.search(budget)
         if plan is not None:
             candidates.append(Block(arity, plan))
