@@ -345,8 +345,13 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     if router in ("compact", "fused") or (router is None and len(tags) <= 3):
         try:
             mode = router or "fused"
+            # Prefer nonpayable writes before reads in the comparison chain.
+            # Preserve the final arm and index entries by source position.
+            last = len(tags) - 1
+            order = sorted(range(last), key=lambda k: methods[k]["mutability"] != "nonpayable")
             code, entries, starts = auto_compact.make(
-                tags, [len(m["inputs"]) for m in methods], body, denied=denial, fused=mode == "fused")
+                tags, [len(m["inputs"]) for m in methods], body, denied=denial,
+                order=order+[last], fused=mode == "fused", masked=mode == "fused")
             return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors)
         except ValueError:
             if router is not None:

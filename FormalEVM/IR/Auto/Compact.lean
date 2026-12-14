@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Fused
+import FormalEVM.IR.Auto.Mask
 import FormalEVM.IR.Auto.StaticFailure
 
 namespace FormalEVM.IR.Auto
@@ -179,6 +179,42 @@ theorem route (ks : List α) (h : dispatch entry width consume c dest pc ks = tr
     obtain ⟨pos,arm⟩ := Bool.and_eq_true_iff.mp a
     exact viaBranch entry width consume drop gateOk (of_decide_eq_true pos) arm (ih more) reject free
 
+/-- Selector zero cannot reach a handler on a masked entry. This includes
+    both possible lengths of the last comparison and all calldata sizes. -/
+theorem missZero (ks : List α)
+    (h : dispatch entry width consume c dest pc ks = true)
+    (nonzero : ∀ k ∈ ks, (entry k).tag ≠ 0)
+    (reject : Region.reject c dest = true) :
+    ∃ fee ≤ 22*ks.length+8, ∃ xs : List Nat, xs.length ≤ 1 ∧
+      Path c i ⟨pc,[0],[]⟩ fee ⟨dest,xs,[]⟩ := by
+  induction ks generalizing pc with
+  | nil => simp [dispatch] at h
+  | cons k ks ih =>
+    have skip := Ne.symm (nonzero k (by simp))
+    rw [dispatch] at h
+    by_cases drop : consume k = true
+    · rw [ite_eq_left drop,Bool.and_eq_true] at h
+      obtain ⟨last,op⟩ := h
+      have nil : ks = [] := by simpa using last
+      subst ks
+      have p := fusedWith (x := 0) (i := i) op reject
+      simp only [skip,false_and,↓reduceIte] at p
+      exact ⟨_,by split <;> simp,[],by simp,p⟩
+    rw [ite_eq_right drop] at h
+    by_cases last : ks = []
+    · subst ks
+      rw [ite_eq_left (by rfl)] at h
+      have p := Region.Compact.terminal (i := i) (x := 0) (fun j => (entry j).tag)
+        (fun j => (entry j).pc) (m := k) (c := c) (pc := pc) (dest := dest) h
+      rw [ite_eq_right skip] at p
+      exact ⟨22,by simp,[0],by simp,p⟩
+    rw [ite_eq_right (by simpa using last)] at h
+    obtain ⟨a,more⟩ := Bool.and_eq_true_iff.mp h
+    have p := branch (i := i) (x := 0) (Bool.and_eq_true_iff.mp a).2
+    rw [ite_eq_right skip] at p
+    obtain ⟨fee,cap,xs,len,tail⟩ := ih more (fun j hj => nonzero j (List.mem_cons_of_mem _ hj))
+    exact ⟨22+fee,by rw [List.length_cons]; omega,xs,len,p.trans tail⟩
+
 end Compact
 
 /-- ABI rows retain their source order. A separately checked order
@@ -190,9 +226,11 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   entry : α → Bucket.Method
   method : α → DSL.Method
   fail : Nat
-  header : Region.Compact.entry c fail = true
+  mask : Bool := false
+  header : (if mask then Compact.maskEntry c && order.all (fun k => decide ((entry k).tag ≠ 0))
+            else Region.Compact.entry c fail) = true
   consume : α → Bool := fun _ => false
-  checked : Compact.dispatch entry (fun k => size (method k)) consume c fail 9 order = true
+  checked : Compact.dispatch entry (fun k => size (method k)) consume c fail (if mask then 8 else 9) order = true
   bounded : order.length ≤ 8
   reject : Region.reject c fail = true
   gates : ∀ k, (consume k || Compact.gate c (entry k) (size (method k)) fail) = true
@@ -203,6 +241,31 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   names : ∀ k, d.method (method k).name = some (method k)
   uints : ∀ k ty, ty ∈ (method k).inputs → ty = .uint
 
+private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : i.value = 0) :
+    ∃ g ≤ 26, Path c i {} g ⟨if r.mask then 8 else 9,[sig i],[]⟩ := by
+  have h := r.header
+  cases mode : r.mask <;> simp only [mode,Bool.false_eq_true,↓reduceIte] at h ⊢
+  · exact ⟨26,by decide,Region.Compact.entered h r.reject free⟩
+  · have p := Compact.masked (i := i) (Bool.and_eq_true_iff.mp h).1
+    rw [ite_eq_left free] at p
+    exact ⟨21,by decide,p⟩
+
+private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (paid : i.value ≠ 0)
+    (e : Storage.Env) (s : Storage.State) : Finished c i e s 300 true [] s := by
+  have h := r.header
+  have ok := r.checked
+  cases mode : r.mask <;> simp only [mode,Bool.false_eq_true,↓reduceIte] at h ok
+  · exact ⟨20,20,by decide,by decide,Region.Compact.nonpayable h r.reject paid e s⟩
+  obtain ⟨head,nonzero⟩ := Bool.and_eq_true_iff.mp h
+  simp only [List.all_eq_true,decide_eq_true_eq] at nonzero
+  have p := Compact.masked (i := i) head
+  rw [ite_eq_right paid] at p
+  obtain ⟨cost,cap,xs,len,path⟩ := Compact.missZero (i := i) r.entry
+    (fun k => size (r.method k)) r.consume r.order ok nonzero r.reject
+  have bound : 21 + cost ≤ 235 := by have := r.bounded; omega
+  have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (p.trans path)) bound
+  exact q.abort r.reject (by omega) (by decide)
+
 theorem Compact.runtime {α d c l} (r : Compact α d c)
     (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
       else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)))) :
@@ -212,8 +275,9 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
   · let tag := fun k => (r.entry k).tag
     obtain ⟨cost,cap,xs,len,path⟩ := Compact.route r.entry (fun k => size (r.method k))
       r.consume r.order r.checked r.gates r.reject free
-    have p := (Region.Compact.entered r.header r.reject free).trans path
-    have bound : 26 + cost ≤ 235 := by have := r.bounded; omega
+    obtain ⟨base,limit,pre⟩ := r.start free
+    have p := pre.trans path
+    have bound : base + cost ≤ 235 := by have := r.bounded; omega
     cases chosen : lookup tag (sig i) r.order with
     | none =>
       rw [chosen] at p
@@ -254,7 +318,6 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
         intro m mem h
         cases only m mem h
         exact ok h.2.1
-  · exact .inl ⟨fun _ _ h => free h.2.1.1,20,20,by decide,by decide,
-      Region.Compact.nonpayable r.header r.reject free e s⟩
+  · exact .inl ⟨fun _ _ h => free h.2.1.1,r.denyPaid free e s⟩
 
 end FormalEVM.IR.Auto
