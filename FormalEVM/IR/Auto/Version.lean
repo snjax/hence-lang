@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Parameter
+import FormalEVM.IR.Auto.Batch
 import FormalEVM.IR.Auto.Transactions
 
 namespace FormalEVM.IR.Auto
@@ -17,6 +18,16 @@ theorem Parameterized.fresh {entry key bits sender addr value gas access c paid 
   rw [Storage.State.store_other _ _ (show k ≠ key from fun eq => free (eq.symm ▸ v.inBounds))]
   rfl
 
+theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
+    (v : Constructed raw d entry l bs init rt) (caller : sender < 2^160)
+    (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
+    c = rt ∧ Ready d l s := by
+  obtain ⟨_,_,bound,rfl,rfl⟩ := v.created h
+  refine ⟨rfl,(v.initializes sender addr access _ caller bound).2,?_⟩
+  intro k free
+  rw [Batch.untouched (fun h => free (v.inBounds k h))]
+  rfl
+
 /-- An implementation with either a closed or a parameterized constructor.
     The tag is part of the statement requested by the independent checker. -/
 inductive Version (raw : List Nat) (d : DSL.Contract) (l : Layout) (init rt : Bytes) :
@@ -24,11 +35,14 @@ inductive Version (raw : List Nat) (d : DSL.Contract) (l : Layout) (init rt : By
   | fixed {xs} : Verified raw d l xs init rt → Version raw d l init rt false
   | parameter {entry key bits} :
       Parameterized raw d entry l key bits init rt → Version raw d l init rt true
+  | batch {entry bs} :
+      Constructed raw d entry l bs init rt → Version raw d l init rt true
 
 theorem Version.runtime (v : Version raw d l init rt param) : Runtime d l rt := by
   cases v with
   | fixed f => exact f.runtime
   | parameter p => exact p.runtime
+  | batch b => exact b.runtime
 
 theorem Version.fresh {sender addr value gas access c paid data}
     (v : Version raw d l init rt param) (caller : sender < 2^160)
@@ -40,6 +54,7 @@ theorem Version.fresh {sender addr value gas access c paid data}
     rw [suffix rfl,List.append_nil] at h
     exact f.fresh caller h
   | parameter p => exact p.fresh caller h
+  | batch b => exact b.fresh caller h
 
 /-- After a successful deployment with *any* suffix, every sequence
     of calls reaches an admissible state of the replacement. The new
