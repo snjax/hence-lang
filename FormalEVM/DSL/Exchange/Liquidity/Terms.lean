@@ -29,22 +29,26 @@ def contribute (tokens minted : Expr) : List Action := [
   event "AddLiquidity" [.address,.uint,.uint] [sender,value,tokens],
   event "Transfer" [.address,.address,.uint] [addr 0,sender,minted]]
 
-def fresh : Body := .finish ([
-  demand ((scalar "factory").ne (addr 0)),demand (asset.ne (addr 0)),
-  demand ((lit (10^9)).le value),
-  request (scalar "factory") registry [asset],demand ((response 0).eq who),
-  act (.write shares (.assign cash)),act (.write units (.assign cash))] ++
-    contribute (arg 1) cash) [cash]
+def seed : List Action := act (.write shares (.assign cash)) ::
+  act (.write units (.assign cash)) :: contribute (arg 1) cash
+
+def fresh : Body := .finish (
+  demand ((scalar "factory").ne (addr 0)) :: demand (asset.ne (addr 0)) ::
+  demand ((lit (10^9)).le value) ::
+  request (scalar "factory") registry [asset] :: demand ((response 0).eq who) :: seed) [cash]
 
 def deposit := ((value.mul (response 0)).div (cash.sub value)).add (lit 1)
 def minted := (value.mul shares).div (cash.sub value)
 
-def funded : Body := .finish ([
-  demand ((lit 0).lt (arg 0)),check (cash.sub value),readReserve,
-  fits (value.mul (response 0)),fits (value.mul shares),check deposit,check minted,
-  demand (deposit.le (arg 1)),demand ((arg 0).le minted),fits (shares.add minted),
-  act (.write units (.credit minted)),act (.write shares (.credit minted))] ++
-    contribute deposit minted) [minted]
+def mint : List Action := act (.write units (.credit minted)) ::
+  act (.write shares (.credit minted)) :: contribute deposit minted
+
+def price : List Action :=
+  fits (value.mul (response 0)) :: fits (value.mul shares) :: check deposit :: check minted ::
+  demand (deposit.le (arg 1)) :: demand ((arg 0).le minted) :: fits (shares.add minted) :: mint
+
+def funded : Body := .finish (
+  demand ((lit 0).lt (arg 0)) :: check (cash.sub value) :: readReserve :: price) [minted]
 
 def issuance : Entry :=
   ⟨"addLiquidity",[.uint,.uint,.uint],[.uint],true,
