@@ -13,10 +13,23 @@ Each cell below gives the candidate value and the lowest reference value for the
 | [Inventory, sized, store only `right`](OneInventory.tsv) | 116 / 119 | 78377 / 79029 | 815347 / 815529 | 893724 / 894762 |
 | [Warehouse, standard](base-Warehouse.tsv) | 249 / 189 | 151276 / 138520 | 1216424 / 1215885 | 1367700 / 1355354 |
 | [Warehouse, sized](SizedWarehouse.tsv) | 188 / 189 | 138300 / 138520 | 1215666 / 1215885 | 1353966 / 1355354 |
+| [Warehouse, sized, derive `shelf`](DerivedWarehouse.tsv) | 173 / 182 | 112874 / 114810 | 1183207 / 1183447 | 1296081 / 1299162 |
+| [Four, sized, derive `shelf`](Four.tsv) | 188 / 197 | 138300 / 140242 | 1237925 / 1238165 | 1376225 / 1379312 |
+| [Solo, sized, derive `dock`](Solo.tsv) | 41 / 31 | 62195 / 60009 | 211859 / 211641 | 274054 / 271650 |
 
 Both standard routers lose on deploy and on the entire history. The Inventory views save 10 to 11 gas per call. Warehouse saves 42 to 54 gas on positive `stock` and `restock` but adds 34 on `refund`. The TSVs include every win, tie and loss. A positive `delta` means the candidate paid more.
 
-The three sized builds save gas on deployment and over the whole trace. Per-method results vary. For positive transfers with both balances stored, `toRight` saves 14 gas. Storing only `right` makes the same transfers cost 19 more than Lithe. Both versions tie Solar on `toLeft`. In Warehouse, plain `onHand` and `returned` cost 22 and 21 more than Solar. The sized router tests move selectors on view calls with an extra 32 bytes, where all three builds cost 43 to 88 extra gas relative to the best reference.
+The first three sized builds save gas on deployment and over the whole trace. Per-method results vary. For positive transfers with both balances stored, `toRight` saves 14 gas. Storing only `right` makes the same transfers cost 19 more than Lithe. Both versions tie Solar on `toLeft`. In Warehouse, plain `onHand` and `returned` cost 22 and 21 more than Solar. The sized router tests move selectors on view calls with an extra 32 bytes, where all three builds cost 43 to 88 extra gas relative to the best reference.
+
+## Reconstructing one balance
+
+The optional `--derive shelf` computes `shelf = total - (dock + recovery)` in Warehouse. The [Lean theorem](../../../FormalEVM/Proof/Inventory/Derived.lean) covers an arbitrary number of fields within the layout and routing limits. Every partial sum is bounded by the conserved total. Constructor writes skip the omitted field. Transfers between stored fields use the ordinary two-write body. When the omitted field funds a transfer, the code reuses the loaded destination balance in the funding check and writes just that destination.
+
+For Warehouse, deriving `shelf` saves 25,426 gas on deployment and 32,459 over the 50 calls compared to the sized three-slot layout. Each plain `onHand` call costs 2,111 more because of the second cold read and additional arithmetic. Compared with references that also omit `shelf`, positive `stock` and `restock` cost 16 more than Lithe, while positive `refund` saves 3 against Solar.
+
+[Four](Four.fem) also exercises a transfer between two physical slots while the third stored slot remains untouched. [Solo](Solo.fem) has one view, a fixed total and no physical storage. It pays 2,186 extra gas on deploy and 27 extra per successful call relative to Solar. The general router still checks argument size and the read body computes the difference from zero.
+
+`--derive` uses the sized router. It requires a view method, nonzero final selector bytes for all views, one-byte jump targets and at most 256 distinct physical slots. It cannot be combined with `--kept` or a standard router. The default layout is unchanged.
 
 ## Reproduction
 
@@ -29,9 +42,12 @@ python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/Wareho
 python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/SizedInventory --router sized --order toLeft toRight leftBalance rightBalance
 python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/OneInventory --router sized --order toLeft toRight leftBalance rightBalance --kept right
 python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/SizedWarehouse --router sized --order refund stock restock inbound onHand returned
+python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/DerivedWarehouse --router sized --order refund stock restock inbound onHand returned --derive shelf
+python3 scripts/inventory.py bench/results/inventory/Four.fem --out .work/Four --derive shelf
+python3 scripts/inventory.py bench/results/inventory/Solo.fem --out .work/Solo --derive dock
 python3 bench/inventory.py .work/Inventory --check bench/results/inventory/base-Inventory
 python3 bench/inventory.py .work/Warehouse --check bench/results/inventory/base-Warehouse
-for pkg in SizedInventory OneInventory SizedWarehouse; do
+for pkg in SizedInventory OneInventory SizedWarehouse DerivedWarehouse Four Solo; do
   python3 bench/inventory.py ".work/$pkg" --check "bench/results/inventory/$pkg"
 done
 ```
@@ -45,6 +61,6 @@ The benchmark accepts other packages in this format. Use `--write PREFIX` to sav
 * The [toolchain](../../toolchain.py) pins Anvil 1.4.4, solc 0.9.0, Solar 0.3.1 and Lithe 0.7.0. The 17 reference builds use solc via IR and legacy with CBOR disabled, Solar gas and size modes, each at 1, 200, 10000 and 1000000 runs, plus Lithe targeting Prague. All executions use the same private Cancun node. Identical init and runtime images share a run.
 * Each JSON holds the reference Solidity and Lithe generated from the plan, compiler labels, image hashes, calls, expected outputs, intermediate balances and raw per-build gas. Reference code checks available funds before using unchecked arithmetic. The fixed total fits one uint256, so adding a valid amount to a different field cannot overflow. All selectors are recomputed from ABI signatures.
 * A Python integer model computes expected outcomes and applies each successful transfer. After each transaction the harness checks all physical fields and view methods. It compares raw return or revert data, status, emitted logs and nested calls. Each variant starts from the same snapshot. The charged gas is the receipt's `gasUsed`, including intrinsic gas and any capped refund. The extra constructor rejection with value is reported separately.
-* Inventory covers 35 calls and Warehouse covers 50. The sequences include malformed, unknown and value-bearing requests, missing and truncated arguments, both one-byte and full-word view suffixes, zero amounts, partial and full transfers, insufficient funds and a uint256 maximum. For arbitrary input plans the generator reports transfers that its history could not fund in `unexercisedPositive`.
+* Inventory covers 35 calls, Warehouse and Four cover 50 each and Solo covers 10. The sequences include malformed, unknown and value-bearing requests, missing and truncated arguments, both one-byte and full-word view suffixes, zero amounts, partial and full transfers, insufficient funds and a uint256 maximum. For arbitrary input plans the generator reports transfers that its history could not fund in `unexercisedPositive`.
 * Every zero-value case is separately traced as a STATICCALL using a temporary caller supplied only to `debug_traceCall`. Its address and calldata match the ordinary test. Successful reads, empty reverts and the static-write exception are distinguished. These probes contribute no gas to the transaction totals.
 * These are fixed histories with many refusals. Their totals depend on method order, initial balances, calldata, state transitions and the frequency of each operation. The comparisons cover the specific generated references and settings above.

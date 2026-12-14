@@ -21,7 +21,10 @@ def validate(plan, abi, rpc):
     slots = plan["slots"]
     layout = plan["layout"]
     assert slots and all(isinstance(k, str) for k in slots) and len(set(slots)) == len(slots)
-    if plan.get("kept") is None:
+    if "derived" in plan:
+        assert "kept" not in plan and plan["derived"] in slots
+        assert set(layout) == set(slots) - {plan["derived"]}
+    elif plan.get("kept") is None:
         assert set(slots) == set(layout)
     else:
         assert len(slots) == 2 and plan["kept"] in slots and layout == {plan["kept"]: 0}
@@ -59,11 +62,15 @@ def sources(plan, layout):
     fields = {k: f"v{i}" for k, i in layout.items()}
     sol = ["// SPDX-License-Identifier: MIT", "pragma solidity >=0.8.34 <0.10.0;", "contract Reference {"]
     lithe = ['import "std/uint";', "storage is record {"]
-    for i in range(max(layout.values()) + 1):
+    for i in range(max(layout.values(), default=-1) + 1):
         sol.append(f"  uint256 private v{i};")
         lithe.append(f"  v{i} : uint;")
     sol.append("  constructor() {")
-    lithe += ["}", "deploy() is {"]
+    if layout:
+        lithe.append("}")
+    else:
+        lithe.pop()
+    lithe.append("deploy() is {")
     for k, n in plan["initial"]:
         if k in fields and n:
             sol.append(f"    {fields[k]} = {n};")
@@ -252,8 +259,8 @@ def run(pkg, omit, only, *, draft=False):
         check_manifest(pkg, source, init, runtime)
     layout = plan["layout"]
     if omit is not None:
-        if len(layout) < 2 or omit not in layout or only:
-            raise ValueError("--omit requires a comparator and one of at least two slots")
+        if len(layout) < 2 or len(layout) != len(plan["slots"]) or omit not in layout or only:
+            raise ValueError("--omit requires comparators and at least two direct slots")
         kept = sorted((k for k in layout if k != omit), key=layout.get)
         layout = {k: i for i, k in enumerate(kept)}
     with chain.anvil() as rpc:
