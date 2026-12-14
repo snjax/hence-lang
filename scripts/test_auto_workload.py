@@ -1,0 +1,154 @@
+"""Check scalar tuning, gas receipts, constructor inputs and selection replay."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import auto_tune
+import auto_workload
+from verify_auto import ROOT, WORK, obj, parse
+
+EXAMPLES = ROOT / "examples/auto"
+SOURCE = EXAMPLES / "Redemption.fem"
+PROFILE = EXAMPLES / "Redemption.workload.json"
+BENCH = ROOT / "bench/results"
+
+
+def rejected(action, expected):
+    try:
+        action()
+    except ValueError as error:
+        assert expected in str(error), (expected, error)
+    else:
+        raise AssertionError(f"accepted invalid input, expected {expected}")
+
+
+def score(report):
+    profile = report["profile"]
+    for result in report["candidates"].values():
+        total = dict(deploy=profile["deployWeight"] * result["deploy"], success=0, revert=0)
+        for key in report["sequence"]:
+            outcome = report["observed"]["calls"][key]["result"]
+            total[outcome] += result["gas"][key] * profile["calls"][key]["weight"]
+        assert result["weighted"] == total and sum(total.values()) == result["total"]
+    best = report["candidates"][report["winner"]]
+    assert (best["total"], best["runtimeBytes"]) == min(
+        (v["total"], v["runtimeBytes"]) for v in report["candidates"].values())
+    return best
+
+
+def scenarios():
+    raw = SOURCE.read_bytes()
+    parsed = parse(raw)
+    users = ["0x"+f"{i:040x}" for i in range(10)]
+
+    def invalid(data, expected):
+        rejected(lambda: auto_workload.decode(data, parsed, users, raw), expected)
+
+    invalid(b'{"version":1,"version":1,"calls":[]}', "Duplicate")
+    invalid(obj({"version": 1, "deployWeight": 0, "calls": []}), "positive")
+    invalid(obj({"version": 1, "calls": [], "creator": 10}), "creator")
+    for item, msg in ((dict(method="absent"), "unknown"), (dict(method="redeem", args=[True]), "uint256"),
+                      (dict(input="0xa"), "hex"), (dict(input="0x", method="available"), "combined"),
+                      (dict(input="0x", wieght=2), "field"), (dict(input="0x", weight=-1), "weight")):
+        invalid(obj(dict(version=1, calls=[item])), msg)
+    sample = (BENCH / "denials.json").read_bytes()
+    archive = json.loads(sample)["Redemption"]
+    recorded = auto_workload.imported(sample, "Redemption")
+    rejected(lambda: auto_workload.decode(recorded, parsed, users, raw+b" "), "different source")
+
+    def profile(data, declaration=raw, ast=parsed):
+        with TemporaryDirectory(dir=WORK) as tmp:
+            _, report = auto_tune.select(Path(tmp), declaration, ast, data)
+            best = score(report)
+            print(f"{report['winner']} {best['total']} gas")
+            return report, best
+
+    report, best = profile(recorded)
+    assert report["sequence"] == list(archive["cases"])
+    for name, record in archive["measurements"].items():
+        if name == "before":
+            continue
+        plan = report["candidates"]["default" if name == "after" else name]
+        assert plan["gas"] == record["gas"] and plan["deploy"] == record["deploy"]
+        assert plan["runtimeSHA256"] == record["runtime_sha256"]
+    assert best["total"] < report["candidates"]["default"]["total"]
+    assert best["total"] < min(row["deploy"] + sum(row["gas"].values())
+                                for row in archive["references"])
+    scalar_bench = (BENCH / "auto.json").read_bytes()
+    for name in ("Allocation", "Reserve"):
+        recorded = auto_workload.imported(scalar_bench, name)
+        other = (EXAMPLES / f"{name}.fem").read_bytes()
+        result, _ = profile(recorded, other, parse(other))
+        default = result["candidates"]["default"]
+        history = json.loads(scalar_bench)[name]["measurements"]
+        baseline = next(row for row in history if "auto" in row["labels"])
+        assert default["gas"] == baseline["gas"] and default["deploy"] == baseline["deploy"]
+    example, weighted = profile(PROFILE.read_bytes())
+    assert weighted["gas"]["empty"] + 2000 < example["candidates"]["default"]["gas"]["empty"]
+    assert best["runtimeSHA256"] != weighted["runtimeSHA256"]
+    counterfactual = json.loads(PROFILE.read_bytes())
+    for item in counterfactual["calls"]:
+        item["weight"] = 0
+    cold, launch = profile(obj(counterfactual))
+    assert launch["total"] == launch["deploy"] < weighted["deploy"]
+    assert cold["observed"] == example["observed"]
+    counterfactual["calls"][0]["expect"] = "revert"
+    rejected(lambda: profile(obj(counterfactual)), "expected outcome")
+
+    def user(i):
+        return {"account": i}
+
+    data = obj(dict(version=1, creator=3, constructor=[user(1), 314, user(2)], calls=[
+        dict(name="denied", method="redirect", args=[user(4)], sender=3, expect="revert"),
+        dict(name="ok", method="redirect(address)", args=[user(4)], sender=1, expect="success"),
+        dict(name="read", method="treasury", output="0x"+"00"*12+report["accounts"][4][2:])]))
+    raw = (EXAMPLES / "Treasury.fem").read_bytes()
+    treasury, _ = profile(data, raw, parse(raw))
+    values = treasury["observed"]["initial"]["fields"]
+    assert values["founder"] == int(report["accounts"][3], 16) and values["funds"] == 314
+    raw = (EXAMPLES / "Authority.fem").read_bytes()
+    authority, _ = profile(obj(dict(version=1, calls=[
+        dict(name="claim", method="claim", expect="success"),
+        dict(name="denied", method="rotate", args=[user(1), False], expect="revert"),
+        dict(name="rotate", method="rotate", args=[user(1), True], expect="success")])), raw, parse(raw))
+    assert [len(authority["observed"]["calls"][k]["logs"]) for k in authority["sequence"]] == [1, 0, 1]
+
+
+def replay():
+    with TemporaryDirectory(dir=WORK) as tmp:
+        target = Path(tmp) / "delivery"
+        report = target.with_suffix(".gas.json")
+
+        def cli(action, *more, reject=None):
+            proc = subprocess.run([sys.executable, "scripts/fem.py", action, SOURCE, target,
+                                   "--engine", "auto", "--workload", PROFILE, *more],
+                                  cwd=ROOT, capture_output=True, text=True)
+            if reject:
+                assert proc.returncode and reject in proc.stderr, proc.stdout + proc.stderr
+            else:
+                assert proc.returncode == 0 and "Verified Redemption manifest" in proc.stdout, (
+                    proc.stdout + proc.stderr)
+
+        cli("build", "--router", "linear", reject="--workload requires auto")
+        cli("build")
+        cli("verify")
+        score(json.loads(report.read_bytes()))
+        for file, reason in ((report, "report differs"), (target / "runtime.hex", "delivered runtime.hex"),
+                             (target / "AutoProof.lean", "proof")):
+            original = file.read_bytes()
+            file.write_bytes(original+b"\n")
+            cli("verify", reject=reason)
+            file.write_bytes(original)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linked", action="store_true", help="also rebuild and replay a fresh package")
+    args = parser.parse_args()
+    scenarios()
+    if args.linked:
+        replay()
+    print("Scalar workloads passed")
