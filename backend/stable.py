@@ -59,7 +59,9 @@ def check_limits():
         raise ValueError("inconsistent profile constants")
 
 
-def runtime(hints=True):
+def runtime(hints=True, *, assets=None, pool=POOL):
+    A, B, C = assets if assets is not None else ASSETS.values()
+    coins = dict(zip("ABC", (A, B, C)))
     check_limits()
     methods, table = dispatch()
     code = Image()
@@ -144,11 +146,14 @@ def runtime(hints=True):
     # Coin keys are valid addresses. The all-ones slot is disjoint.
     method("totalShares")
     emit("0 NOT SLOAD 160 SHL 160 SHR reply: DEST 0 STORE 32 0 RETURN")
-    for a, i in ASSETS.items():
-        for b, j in ASSETS.items():
+    for a, i in coins.items():
+        for b, j in coins.items():
             if i != j:
                 method(f"swap{a}{b}")
-                emit(f"{A+B+C-i-j} {j} {i} @exchange JUMP")
+                if assets is None:
+                    emit(f"{A+B+C-i-j} {j} {i} @exchange JUMP")
+                else:
+                    emit(f"@order{a}{b} @coins JUMP")
 
     method("seed")
     emit("0 NOT SLOAD 4 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
@@ -168,6 +173,12 @@ def runtime(hints=True):
 
     emit("token: DEST GAS CALL ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI JUMP")
 
+    if assets is not None:
+        # Share one address triple between the six selectors. SWAP3 puts the
+        # continuation at the top, with A, B and C directly underneath it.
+        emit(f"coins: DEST {B} {A} {C} SWAP3 JUMP")
+        emit("orderCB: DEST SWAP1 orderCA: DEST SWAP2 orderAC: DEST SWAP1")
+        emit("orderBC: DEST SWAP2 orderBA: DEST SWAP1 orderAB:")
     emit("exchange: DEST 4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
     emit(f"DUP1 {IN} STORE SLOAD DUP1 {PX} STORE {LOW} DUP1 ISZERO @reject JUMPI {X} STORE")
     emit(f"DUP1 {OUT} STORE SLOAD DUP1 {PY} STORE {LOW} DUP1 ISZERO @reject JUMPI {Y} STORE")
@@ -211,12 +222,12 @@ def runtime(hints=True):
 
     solver()
     raw = code.link(table)
-    return raw, dict(methods=methods, table=table, labels=code.labels, pool=POOL, assets=[A, B, C],
+    return raw, dict(methods=methods, table=table, labels=code.labels, pool=pool, assets=[A, B, C],
                      supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints)
 
 
-def artifacts(hints=True):
-    raw, metadata = runtime(hints)
+def artifacts(hints=True, *, assets=None, pool=POOL):
+    raw, metadata = runtime(hints, assets=assets, pool=pool)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")
