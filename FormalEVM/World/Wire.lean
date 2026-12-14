@@ -1,33 +1,20 @@
 import FormalEVM.World.Dependency
+import FormalEVM.EVM.Bytes
 
 namespace FormalEVM.World.Wire
 
-/-- Big-endian encoding. The caller proves or checks width at the boundary. -/
-def pack : Nat → Nat → Bytes
-  | 0, _ => []
-  | w + 1, n => UInt8.ofNat (n / 256^w) :: pack w (n % 256^w)
+abbrev pack := EVM.write
 
-def number : Bytes → Nat
-  | [] => 0
-  | x :: xs => 256^xs.length * x.toNat + number xs
-
-@[simp] theorem pack_length (w n : Nat) : (pack w n).length = w := by
-  induction w generalizing n with
-  | zero => rfl
-  | succ _ ih => simp [pack, ih]
-
-theorem unpack (w n : Nat) (fits : n < 256^w) : number (pack w n) = n := by
-  induction w generalizing n with
-  | zero => simp at fits; exact fits.symm
-  | succ w ih =>
-    have pos : 0 < 256^w := Nat.pow_pos (by decide)
-    have hi : n / 256^w < 2^8 := by
-      rw [Nat.pow_succ, Nat.mul_comm] at fits
-      exact (Nat.div_lt_iff_lt_mul pos).mpr fits
-    have high : (UInt8.ofNat (n / 256^w)).toNat = n / 256^w :=
-      Nat.mod_eq_of_lt hi
-    simp only [pack, number, pack_length, high, ih _ (Nat.mod_lt _ pos)]
-    exact Nat.div_add_mod _ _
+theorem read_word (n : Nat) (fits : n < 256^32) (tail : Bytes) :
+    EVM.read 32 (pack 32 n ++ tail) = n := by
+  have prefix_read (front : Bytes) :
+      EVM.read front.length (front ++ tail) = EVM.read front.length front := by
+    induction front with
+    | nil => rfl
+    | cons _ _ ih => simp [EVM.read, ih]
+  have first := prefix_read (pack 32 n)
+  simp only [pack, EVM.write_length, EVM.read_write] at first
+  exact first.trans (Nat.mod_eq_of_lt fits)
 
 abbrev Selector := Fin (2^32)
 abbrev Selectors := String → Selector
@@ -56,7 +43,7 @@ theorem arguments_layout {ts vs bs} (ok : arguments ts vs = some bs) :
         have ⟨arity, width⟩ := ih h
         simp [arguments, h] at ok
         obtain ⟨_,rfl⟩ := ok
-        simp [arity, width, Nat.mul_add, Nat.add_comm]
+        simp [arity, width, Nat.mul_add, Nat.add_comm, pack]
 
 structure Outgoing where
   target : Address
@@ -99,7 +86,7 @@ def decode (ty : DSL.Ty) : Exit → Decoded
       else if bs.isEmpty then .empty
       else if bs.length < 32 then .malformed bs
       else
-        let n := number (bs.take 32)
+        let n := EVM.read 32 bs
         if ty.fits n then .value n else .malformed bs
   | .reverted bs => .reverted bs
   | .exception => .exception
@@ -109,12 +96,10 @@ theorem decode_word {t : DSL.Ty} (notVoid : t ≠ .unit) {n : Nat} (good : t.fit
     (tail : Bytes) : decode t (.returned (pack 32 n ++ tail)) = .value n := by
   have fits : n < 256^32 := by
     cases t <;> simp [DSL.Ty.fits] at good notVoid ⊢ <;> omega
-  have len : (pack 32 n ++ tail).length = 32 + tail.length := by simp
+  have len : (pack 32 n ++ tail).length = 32 + tail.length := by simp [pack]
   have full : (pack 32 n ++ tail).isEmpty = false := by
     cases h : pack 32 n ++ tail <;> simp_all
-  have first : (pack 32 n ++ tail).take 32 = pack 32 n := by
-    rw [List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simp [decode, notVoid, full, len, first, unpack _ _ fits, good]
+  simp [decode, notVoid, full, len, read_word _ fits, good]
 
 /-- A successful low-level return of false is never confused with true. -/
 theorem bool_false (tail : Bytes) : decode .bool (.returned (pack 32 0 ++ tail)) = .value 0 :=
