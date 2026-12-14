@@ -1,3 +1,6 @@
+import FormalEVM.IR.Auto.Remote.Sparse
+import FormalEVM.ThreePool.Sequence
+import FormalEVM.ThreePool.VirtualHints
 import FormalEVM.IR.Auto.Remote.Sequence.Consequences
 import FormalEVM.ThreePool.Prices
 import FormalEVM.ThreePool.SequencePaths

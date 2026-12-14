@@ -36,6 +36,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.prices", "ThreePool.dyFormula", "ThreePool.underlyingFormula",
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
+    "ThreePool.sequences", "IR.Auto.FrameProof.Remote.Sequence.Handles.result",
+    "IR.Auto.FrameProof.Remote.Sequence.Handles.rollback", "IR.Auto.FrameProof.Remote.Sequence.Handles.missing",
+    "IR.Auto.FrameProof.Remote.Through.path", "IR.Auto.FrameProof.Arithmetic.paths",
     "ThreePool.remotes", "IR.Auto.FrameProof.Chain.sound", "IR.Auto.FrameProof.Chain.agrees",
     "IR.Auto.FrameProof.Chain.probe_sound", "IR.Auto.FrameProof.Chain.counterexample",
     "IR.Auto.FrameProof.Kernel.resume", "World.Execution.AbiCall.Site.execute",
@@ -392,7 +395,8 @@ def audit(tmp):
                  "IR.Auto.FrameProof.Linked ThreePool.code ThreePool.plan ThreePool.storage d := ThreePool.localWrites")
     for claim, proof in (("eventSet", "applyEvents"), ("proposalSet", "proposalEvents"),
                          ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule"),
-                         ("remoteSet", "remotes"), ("quotes", "prices")):
+                         ("remoteSet", "remotes"), ("quotes", "prices"),
+                         ("sequenceSet", "sequences")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
@@ -643,6 +647,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
+    run(sys.executable, "-B", "scripts/test_lift_sequence.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
     run(sys.executable, "backend/flash_client.py")
