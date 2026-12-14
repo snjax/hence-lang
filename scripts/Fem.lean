@@ -1,6 +1,7 @@
 import FormalEVM.DSL.Source.CheckedUpdate
 import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
+import FormalEVM.DSL.Source.Factory
 import Lean.Data.Json
 
 /- Select the most specific recognized source language. Discovery is advisory.
@@ -35,9 +36,12 @@ private def discover (raw : List Nat) : Json :=
             | .ok s => profile "inventory" s.name (s.methods.map (·.name))
             | .error inventory =>
               match Source.parse raw with
-              | .error e => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
-                  ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
-                  ("update", toJson update), ("inventory", toJson inventory)]
+              | .error e =>
+                match Source.Factory.parse raw with
+                | .ok f => profile "auto" f.program.contract.name (f.program.contract.methods.map (·.name))
+                | .error _ => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
+                    ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
+                    ("update", toJson update), ("inventory", toJson inventory)]
               | .ok p =>
                 match Ledger.recognize p with
                 | .ok d => profile "ledger" d.name (d.rows.map (·.name))
