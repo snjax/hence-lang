@@ -425,7 +425,8 @@ end FormalEVM.ThreePool
                                     name="proposals")
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
-    calls = lift_kernel.module(ns, runtime_code, [amp], imports=[f"{ns}.Solvers"],
+    calls = lift_kernel.module(ns, runtime_code, [amp, *lift_kernel.solvers(runtime_code)],
+                               imports=[f"{ns}.Solvers"],
                                queries={"ampReads": [labels["A.body"]]},
                                actions={"ampStops": [labels["stop_ramp_A.body"]],
                                         "ampChanges": [labels["ramp_A.body"]]})
