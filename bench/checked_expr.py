@@ -73,17 +73,19 @@ def requests(name, selector):
         yield "abi", raw, value, None
 
 
-def lean_bills(source, plan, requests):
+def lean_bills(source, plan, requests, *, solver=False):
     """Compute the exact bill used by Certified.source on every input."""
     cases = ",".join(f"⟨{list(data)},{n}⟩" for _, data, n, _ in requests)
-    code = f"""import FormalEVM.IR.Checked.Contract
+    module = "Solver" if solver else "Contract"
+    profile = "Checked.Solver" if solver else "Checked"
+    code = f"""import FormalEVM.IR.Checked.{module}
 open FormalEVM
 def inputs : List EVM.Input := [{cases}]
 #eval show IO Unit from do
-  let .ok s := DSL.Checked.parse {list(source)} | throw (IO.userError "source")
+  let .ok s := DSL.{profile}.parse {list(source)} | throw (IO.userError "source")
   let plan : List IR.Checked.Step := {checked.hint(plan)}
   for input in inputs do
-    let b := IR.Checked.bill s plan input
+    let b := IR.{profile}.bill s plan input
     IO.println (toString b.cost ++ " " ++ toString b.reverted ++ " " ++ toString (EVM.read 32 b.data))
 """
     with TemporaryDirectory(dir=checked.WORK) as tmp:
@@ -99,30 +101,31 @@ def inputs : List EVM.Input := [{cases}]
     return bills
 
 
-def prepare(path, mode, packages):
+def prepare(path, mode, packages, *, solver=False):
     source = path.read_bytes()
-    proposed = checked.propose(source, checked.describe(source), optimize=mode == "opt")
+    proposed = checked.propose(source, checked.describe(source, solver=solver), optimize=mode == "opt")
     if packages is None:
-        return checked.check(source, proposed)
+        return checked.check(source, proposed, solver=solver)
     folder = packages / mode / path.stem
     saved = {k: (folder / k).read_bytes().decode() for k in checked.FILES}
     assert all(v == saved[k] for k, v in proposed.items())
-    assert saved["Certificate.lean"] == checked.documents(source, saved)[0]
+    assert saved["Certificate.lean"] == checked.documents(source, saved, solver=solver)[0]
     return saved
 
 
-def measure(rpc, path, pkg):
+def measure(rpc, path, pkg, *, solver=False, requests_for=requests):
     init, runtime = (bytes.fromhex(pkg[f"{k}.hex"]) for k in ("creation", "runtime"))
     meter = checked.loads(pkg["meter.json"])
     abi, = checked.loads(pkg["abi.json"])
     assert abi["stateMutability"] == "pure" and abi["type"] == "function"
     assert [x["type"] for x in abi["outputs"]] == ["uint256"]
     args = [x["type"] for x in abi["inputs"]]
-    assert args == ["uint256"] * len(CASES[path.stem][1][0])
+    assert args and args == ["uint256"] * len(args)
     selector = rpc.keccak((abi["name"] + "(" + ",".join(args) + ")").encode())[:10]
     assert int(selector, 16) == meter["selector"]
-    cases = list(requests(path.stem, bytes.fromhex(selector[2:])))
-    fees = lean_bills(path.read_bytes(), pkg["plan.json"], cases)
+    cases = list(requests_for(path.stem, bytes.fromhex(selector[2:])))
+    assert len(cases[0][1]) == 4 + 32 * len(args)
+    fees = lean_bills(path.read_bytes(), pkg["plan.json"], cases, solver=solver)
     base = {"from": rpc.call("eth_accounts")[0], "gas": hex(1_000_000)}
     create = dict(base, data="0x" + init.hex())
     failed = execute(rpc, dict(create, value="0x1"), (False, "0x"))
@@ -144,6 +147,8 @@ def measure(rpc, path, pkg):
                 assert edge["status"] == hex(int(cap == used)) and int(edge["gasUsed"], 16) == cap
         groups[kind].append(fee)
     assert set(groups["abi"]) == {54}
+    if solver:
+        return [len(init), len(runtime), meter["deployment"]], cases, fees
     assert set(groups["success"]) == {meter["successFrame"]}
     faults = groups["fault"]
     return [len(init), len(runtime), meter["deployment"], len(groups["success"]),
