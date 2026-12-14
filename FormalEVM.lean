@@ -36,6 +36,11 @@ import FormalEVM.DSL.Examples.BoundaryChecks
 import FormalEVM.DSL.Examples.StableComplete
 import FormalEVM.World.Execution
 import FormalEVM.Token.History
+import FormalEVM.Token.Scope
+import FormalEVM.World.ExecutionStorage
+import FormalEVM.V1.Code
+import FormalEVM.V1.Guard
+import FormalEVM.DSL.Examples.StableTotal
 
 namespace FormalEVM.Certificates.Add
 

@@ -15,6 +15,8 @@ OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
     "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
+    "Token.checkedHistory", "Token.mismatch_collision",
+    "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
     "DSL.Examples.StableMath.no_dilution", "DSL.Examples.Stable.swap_success_iff",
     "DSL.Examples.Stable.Priced.level",
     "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
