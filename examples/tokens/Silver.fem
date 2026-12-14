@@ -1,0 +1,6 @@
+contract Silver is FixedToken {
+  name = "S"
+  symbol = "X"
+  decimals = 0
+  supply = 1234567
+}
