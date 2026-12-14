@@ -108,7 +108,7 @@ structure Receipt (k : Token.Scope) (s : DSL.State) (j : State) (f : Frame)
   installed : r.pending.ledger.code = j.ledger.code
   depth : r.pending.depth = j.depth
 
-private theorem receipt (ok : Allowed (phaseWord j f) f .repay)
+theorem receipt (ok : Allowed (phaseWord j f) f .repay)
     (pool : f.owner.val = 256) (info : (route f).Result k s (prepare j f) a)
     (yes : a.exit.success = true) :
     let q := (route f).after (prepare j f) a

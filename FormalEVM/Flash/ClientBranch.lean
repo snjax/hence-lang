@@ -51,16 +51,20 @@ def after : Route → Nat | .probe => 33 | .principal _ => 62 | .premium _ => 91
 def charge : Route → Nat | .probe => 13 | _ => 16
 def proceed := next p c.charge ⟨c.after,[],c.memory⟩ p.journal
 
-theorem branch (installed : image p = code)
+theorem branchStraight (installed : image p = code)
     (cpu : p.cpu = ⟨c.pc+1,[if c.pays then 1 else 0],c.memory⟩) :
-    V1.Abort p ∨ Path p (c.proceed p) := by
-  apply V1.aborted (cost := c.charge)
+    Straight p c.charge (c.proceed p) := by
   apply Straight.unchanged
   rw [cpu,installed]
   cases c
   · exact Block.probeAfter _ _ _ 0 _
   · exact Block.principalAfter _ _ _ 1 _
   · exact Block.feeAfter _ _ _ 1 _
+
+theorem branch (installed : image p = code)
+    (cpu : p.cpu = ⟨c.pc+1,[if c.pays then 1 else 0],c.memory⟩) :
+    V1.Abort p ∨ Path p (c.proceed p) :=
+  V1.aborted (c.branchStraight p installed cpu)
 
 theorem revertEmpty {p : Process} {mem : Bytes} (installed : image p = code)
     (cpu : p.cpu = ⟨99,[],mem⟩) : V1.Abort p := by

@@ -18,7 +18,7 @@ def cost : Method → Nat
 def Accepts (lock : Nat) (i : Input) (e : Env) (m : Method) :=
   Decodes m i ∧ Gate lock e.caller m
 
-private theorem matchActive (lock : Nat) (i : Input) (e : Env) (s : State) :
+theorem matchActive (lock : Nat) (i : Input) (e : Env) (s : State) :
     Plain code i e ⟨76,[lock],[]⟩ s 55
       ⟨if (id .repay = read 4 i.data ∧ 36 ≤ i.data.length ∧ i.value = 0 ∧ e.caller = lock)
         then 101 else 72,[],[]⟩ s := by

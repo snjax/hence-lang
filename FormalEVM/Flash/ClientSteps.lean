@@ -60,15 +60,16 @@ theorem second (h : Ready k s z p) (cpu : p.cpu = ⟨62,[],(Route.principal n).m
   rw [show EVM.read 4 (code.drop 63) = Flash.id .repay by decide +kernel,amount] at op
   exact op
 
-theorem done (h : Ready k s z p) (cpu : p.cpu = ⟨91,[],(Route.premium b).memory⟩) :
-    V1.Abort p ∨ ∀ j, eval j p = some ⟨p.journal,.returned (EVM.write 32 1),
+theorem doneExact (h : Ready k s z p) (cpu : p.cpu = ⟨91,[],(Route.premium b).memory⟩) :
+    (p.env.gas < 13 ∧ V1.Abort p) ∨ ∀ j, eval j p = some ⟨p.journal,.returned (EVM.write 32 1),
       p.env.gas-13,p.observations⟩ := by
   let q := next p 13 ⟨98,[0,32],scratch [1,b]⟩ p.journal
   have path : Straight p 13 q := Straight.unchanged (by
     rw [h.program,cpu]
     exact Block.done _ _ _ _ _)
-  rcases V1.aborted path with stop|tail
-  · exact .inl stop
+  by_cases low : p.env.gas < 13
+  · exact .inl ⟨low,.exception (path.low low)⟩
+  have tail := path.path (Nat.le_of_not_gt low)
   have fits : 0 + 32 ≤ (scratch [1,b]).length := by simp
   have ret := halt_pure (p := q) (revert := false) (cost := 0) (data := EVM.write 32 1) (by
     rw [show image q = code from h.program]
@@ -76,5 +77,10 @@ theorem done (h : Ready k s z p) (cpu : p.cpu = ⟨91,[],(Route.premium b).memor
     rw [EVM.paidMemory fits,EVM.sliceTaken fits]
     rfl) (Nat.zero_le _)
   exact .inr (fun j => tail j _ (halt ret j))
+
+theorem done (h : Ready k s z p) (cpu : p.cpu = ⟨91,[],(Route.premium b).memory⟩) :
+    V1.Abort p ∨ ∀ j, eval j p = some ⟨p.journal,.returned (EVM.write 32 1),
+      p.env.gas-13,p.observations⟩ := by
+  exact (doneExact h cpu).imp_left And.right
 
 end FormalEVM.Flash.Client
