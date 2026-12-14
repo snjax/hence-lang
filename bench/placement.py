@@ -34,12 +34,13 @@ def load(rpc, folder):
     return ids, {**meter, "library": library}
 
 
-def deploy(rpc, folder, sender, meter):
+def deploy(rpc, folder, sender, meter, *, addresses=ADDRESSES, client=None):
     records = []
     cert = (folder / "Certificate.lean").read_text()
     check_source("PoolMath", cert, (toolchain.ROOT / "examples/libraries/PoolMath.fem").read_bytes())
-    for nonce, (kind, addr) in enumerate(ADDRESSES.items()):
-        init, rt = (hexfile(folder / f"{kind}-{suffix}.hex") for suffix in ("creation", "runtime"))
+    for nonce, (kind, addr) in enumerate(addresses.items()):
+        prefix = "" if kind == client else kind + "-"
+        init, rt = (hexfile(folder / f"{prefix}{suffix}.hex") for suffix in ("creation", "runtime"))
         for key, raw in (("init", init), ("rt", rt)):
             assert f"def {key} : Bytes := {list(raw)}\n" in cert
         fees = meter[kind]
@@ -84,10 +85,10 @@ def check_exit(out, expected):
     assert out.get("error") == (None if expected[0] else "execution reverted"), out
 
 
-def measure(rpc, sender, meter, ids, kind, warm=False):
-    base = {"from": sender, "to": ADDRESSES[kind]}
+def measure(rpc, sender, meter, ids, kind, warm=False, *, addresses=ADDRESSES):
+    base = {"from": sender, "to": addresses[kind]}
     if warm:
-        base["accessList"] = [dict(address=ADDRESSES["library"], storageKeys=[])]
+        base["accessList"] = [dict(address=addresses["library"], storageKeys=[])]
     groups = {}
     for label, data, value in vectors(ids):
         expected = oracle(ids[NAME], data, value, METHODS[NAME])
@@ -111,7 +112,7 @@ def measure(rpc, sender, meter, ids, kind, warm=False):
         if linked:
             child, = calls
             assert child["type"] == "STATICCALL" and not child.get("calls")
-            assert child["from"].lower() == base["to"] and child["to"].lower() == ADDRESSES["library"]
+            assert child["from"].lower() == base["to"] and child["to"].lower() == addresses["library"]
             assert child["input"] == "0x" + data[:68].hex()
             assert int(child.get("value", "0x0"), 16) == 0
             check_exit(child, expected)
