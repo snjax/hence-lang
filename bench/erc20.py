@@ -23,6 +23,40 @@ def digests(creation, runtime):
     return hashlib.sha256(creation).hexdigest(), hashlib.sha256(runtime).hexdigest()
 
 
+def check_decoder(rpc, init):
+    """Exercise all length cutoffs and selector bits separately from gas totals."""
+    with isolated(rpc):
+        deployment = rpc.send(init)
+        assert deployment["status"] == "0x1"
+        base = {"from": init["from"], "to": deployment["contractAddress"], "gas": hex(1_000_000)}
+
+        def query(data):
+            return rpc.query(dict(base, data="0x" + data))
+
+        def unknown(selector, args):
+            raw = f"{selector:08x}"
+            assert raw not in SELECTORS.values()
+            assert query(raw + args) == (False, "0x"), raw
+
+        for entry in ABI:
+            if entry["type"] != "function":
+                continue
+            selector = SELECTORS[chain.signature(entry)]
+            args = "".join(chain.word(init["from"] if arg["type"] == "address" else 0)
+                           for arg in entry["inputs"])
+            full = selector + args
+            canonical = query(full)
+            assert canonical[0] and query(full + "0180ff") == canonical, entry
+            for size in range(0, len(full), 2):
+                assert query(full[:size]) == (False, "0x"), (entry, size // 2)
+            for bit in range(32):
+                unknown(int(selector, 16) ^ (1 << bit), args)
+
+        # Exercise all five-bit table slots with enough calldata for any method.
+        for slot in range(32):
+            unknown((slot << 27) + 1, chain.word(init["from"]) * 2 + chain.word(0))
+
+
 def measure(rpc, creation, runtime):
     token = {"creation": "0x" + creation.hex(), "runtime": "0x" + runtime.hex(),
              "abi": ABI, "selectors": SELECTORS}
@@ -35,6 +69,7 @@ def measure(rpc, creation, runtime):
         assert rpc.query({**init, "from": chain.ZERO, "value": "0x1"}) == (False, "0x")
         failure = execute(rpc, dict(init, value="0x1"), (False, "0x"))
 
+    check_decoder(rpc, init)
     # Each of these starts at the same snapshot and checks the exact installed
     # runtime, every return and revert, logs, views and storage at every step.
     scenarios = chain.measure(rpc, token, CONFIG)
@@ -94,6 +129,27 @@ def run(creation, runtime, verify_identity):
             "matches_fixed_digests": digests(creation, runtime) == FIXED, "results": results}
 
 
+def compare(rows, require_group_win):
+    candidate = rows[0]
+    # Repeated bytecode from a different compiler counts as a tie.
+    others = rows if len(candidate["settings"]) > 1 else rows[1:]
+    failures = []
+    if candidate["deploy"] >= min(row["deploy"] for row in others):
+        failures.append("deploy")
+    for group, calls in candidate["calls"].items():
+        assert all(calls.keys() == row["calls"][group].keys() for row in others)
+        gaps = {key: gas - min(row["calls"][group][key] for row in others)
+                for key, gas in calls.items()}
+        wins = sum(gap < 0 for gap in gaps.values())
+        worst = max(gaps, key=gaps.get)
+        print(f"{group}: cheaper in {wins}/{len(calls)}, largest gas delta vs best "
+              f"{worst} {gaps[worst]:+d}")
+        if candidate["totals"][group] >= min(row["totals"][group] for row in others):
+            failures.append(group)
+    if failures and require_group_win:
+        raise ValueError(f"candidate is not cheaper in {failures}")
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Assertions required. Run without -O.")
@@ -102,6 +158,8 @@ def main():
     parser.add_argument("--runtime", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", type=Path, help="require identical reference JSON")
+    parser.add_argument("--require-group-win", action="store_true",
+                        help="require lower deployment and lower write, read and revert totals")
     args = parser.parse_args()
     if bool(args.creation) != bool(args.runtime):
         parser.error("pass both --creation and --runtime or neither")
@@ -111,6 +169,7 @@ def main():
         raise ValueError(f"measurement changed from {args.check}")
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")
+    compare(report["results"], args.require_group_win)
 
 
 if __name__ == "__main__":

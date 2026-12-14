@@ -1,0 +1,8 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function sub(const x : uint; const y : uint) : uint raises forwarded is {
+  if x < y then { const reason : bytes := 0x; forward reason; }
+} with Uint.wrappingSub(x, y)
