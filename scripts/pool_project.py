@@ -109,10 +109,9 @@ class Plan:
 
 def check_contracts(plan, sources):
     """Preflight the full contract with the same parser as the kernel."""
-    if plan.stable:
-        raise ValueError("full pool sources currently support V1 and Liquidity")
     lp.run(lp.ROOT, "build", "FormalEVM.DSL.PoolSource",
-           "FormalEVM.DSL.Contracts.V1", "FormalEVM.DSL.Contracts.Liquidity")
+           "FormalEVM.DSL.Contracts.V1", "FormalEVM.DSL.Contracts.Liquidity",
+           "FormalEVM.DSL.Contracts.Stable")
     with TemporaryDirectory(dir=lp.WORK) as tmp:
         paths = []
         for i, source in enumerate(sources):

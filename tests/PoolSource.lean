@@ -1,6 +1,7 @@
 import FormalEVM.DSL.PoolSource
 import FormalEVM.DSL.Examples.V1
 import FormalEVM.DSL.Examples.Liquidity
+import FormalEVM.DSL.Examples.Stable
 
 open FormalEVM.DSL
 
@@ -8,6 +9,8 @@ namespace PoolSourceTests
 
 def v1 := include_str "../examples/pools/projects/FullV1.fem"
 def lp := include_str "../examples/pools/projects/FullLiquidity.fem"
+
+def stable := include_str "../examples/pools/projects/FullStable.fem"
 
 def decode (text : String) (links := [256,30,40]) :=
   (PoolSource.parse (text.toUTF8.data.toList.map UInt8.toNat) links).toOption
@@ -25,9 +28,10 @@ def decode (text : String) (links := [256,30,40]) :=
 #guard (decode v1 [32,33,10]).isNone
 
 /-- Each edit preserves the ABI. The parser must reflect it in the AST. -/
-def changed (text : String) (contract : Contract) (edits : List (String × String)) : Bool :=
+def changed (text : String) (contract : Contract) (edits : List (String × String))
+    (links := [256,30,40]) : Bool :=
   edits.all fun (a,b) =>
-    match decode (text.replace a b) with
+    match decode (text.replace a b) links with
     | none => false
     | some c => c != contract && c.abi == contract.abi
 
@@ -57,5 +61,26 @@ def changed (text : String) (contract : Contract) (edits : List (String × Strin
   (decode (lp.replace a b)).isNone
 #guard (decode (v1 ++ "\n#eval IO.println 42")).isNone
 #guard (decode (lp ++ "\nend FormalEVM")).isNone
+
+def coins := [257,30,40,50]
+
+#guard decode stable coins == some Examples.Stable
+#guard decode (stable.replace "scale" "scaleB") coins == some Examples.Stable
+#guard decode stable [41,42,43,44] == some (Examples.Stable.bind ⟨41,42,43,44⟩ (by decide +kernel))
+#guard (decode stable).isNone
+#guard changed stable Examples.Stable [
+  ("2500", "2000"), ("10^12", "10^11"), ("fee / 2", "fee / 3"),
+  ("output.accrued += admin", "input.accrued += admin"),
+  ("provider = msg.sender", "provider = pool"), ("t*t*t*t", "t*t*t"),
+  ("boundary t <= 2*", "boundary t <= 3*"), ("27*u*t*z", "28*u*t*z"),
+  ("5999*shares", "5998*shares"), ("coinC, 1, scale", "coinC, 1, 1"),
+  ("adminFees(token: Coin) = token.accrued", "adminFees(token: Coin) = token.reserve")] coins
+#guard [("boundary t", "boundary x"), ("boundary t", "boundary w"),
+    ("let u = x+dx", "let u = x+t"), ("input.reserve", "input.units"),
+    ("provider = msg.sender", "provider = quantity"),
+    ("asset: Coin", "asset: Asset"), ("token: Coin", "token: Provider"),
+    ("5999*t*w", "5999*t*unknown"), ("27*u*t*z", "27*u*t*y*dx*third"),
+    ("require call asset.transferFrom", "require call pool.transferFrom")].all fun (a,b) =>
+  (decode (stable.replace a b) coins).isNone
 
 end PoolSourceTests

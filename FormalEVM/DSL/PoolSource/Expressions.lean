@@ -1,6 +1,6 @@
 import FormalEVM.DSL.BinarySource
 
-/- Expressions for two-asset pool declarations. Arithmetic is over Nat.
+/- Expressions for pool declarations. Arithmetic is over Nat.
    The environment distinguishes asset endpoints, LP owners, read-only
    values and writable reserve locations even where ABI types coincide. -/
 namespace FormalEVM.DSL.PoolSource
@@ -40,7 +40,7 @@ def tokens (raw : List Nat) : Except String Tokens := do
   scan (raw.drop prefixBytes.length) [] []
 
 inductive Kind where
-  | nat | account | asset | address | bool
+  | nat | account | asset | coin | address | bool
   deriving BEq, Repr
 
 def Kind.wire : Kind → Ty
@@ -59,7 +59,8 @@ abbrev Bindings := List (String × Value)
 def fresh (env : Bindings) (name : String) : Except String Unit := do
   unless BinarySource.identifier name && (env.lookup name).isNone &&
       !["zero","true","false","let","msg","Provider","Asset","storage","address","call",
-        "emit","view","return","state","require","transition","invariant","event"].contains name do
+        "emit","view","return","state","require","transition","invariant","event","Coin",
+        "const","boundary","links","endpoint","distinct"].contains name do
     throw ("invalid or shadowed name " ++ name)
 
 def resolve (env : Bindings) (name : String) : Except String Value :=
@@ -76,19 +77,22 @@ def literal (token : String) : Except String Nat := do
     throw "expected a decimal number"
   return digits.foldl (fun n c => 10*n + (c.toNat - 48)) 0
 
-/-- An LP field has its own target. Only scalar storage names and explicit
+/-- An entity field has its own target. Only scalar storage names and explicit
     field access can be used for assignment. A let always loses writability. -/
 def atom (env : Bindings) : Tokens → Except String (Value × Tokens)
   | "msg" :: "." :: "sender" :: ts => .ok (⟨.address,.sender,false⟩,ts)
-  | "Provider" :: "(" :: "msg" :: "." :: "sender" :: ")" :: ts =>
-    .ok (⟨.account,.sender,false⟩,ts)
+  | "Provider" :: "(" :: "msg" :: "." :: "sender" :: ")" :: ts => do
+    unless (env.lookup "assetA").isSome do throw "no Provider in this pool"
+    return (⟨.account,.sender,false⟩,ts)
   | "zero" :: ts => .ok (⟨.address,.addr 0,false⟩,ts)
   | "true" :: ts => .ok (⟨.bool,.boolean true,false⟩,ts)
   | "false" :: ts => .ok (⟨.bool,.boolean false,false⟩,ts)
-  | x :: "." :: "units" :: ts => do
+  | x :: "." :: field :: ts => do
     let v ← resolve env x
-    unless v.kind == .account do throw "units belongs to Provider"
-    return (⟨.nat,.field "units" v.expr,true⟩,ts)
+    unless (v.kind == .account && field == "units") ||
+        (v.kind == .coin && (field == "reserve" || field == "accrued")) do
+      throw ("unknown entity field " ++ x ++ "." ++ field)
+    return (⟨.nat,.field field v.expr,true⟩,ts)
   | x :: ts => do
     if x.toList.head?.any Char.isDigit then return (⟨.nat,.lit (← literal x),false⟩,ts)
     return (← resolve env x, ts)
@@ -145,5 +149,17 @@ def condition (env : Bindings) (ts : Tokens) : Except String (Expr × Tokens) :=
   | ">" => return (.lt y x,rest)
   | "<" => return (.lt x y,rest)
   | _ => throw "expected comparison"
+
+/-- A boundary binds its test variable after the external arguments.
+    Inner transitions use the arity of the enclosing method. Neither the
+    witness nor the local name is exposed to the EVM caller. -/
+def localValue (arity : Nat) (env : Bindings) : Tokens → Except String (Value × Tokens)
+  | "boundary" :: x :: "<=" :: ts => do
+    fresh env x
+    let (limit,"{" :: more) ← value env ts | throw "expected boundary predicate"
+    let inner := (x,Value.mk .nat (.arg arity) false) :: env
+    let (test,"}" :: rest) ← condition inner more | throw "unterminated boundary"
+    return (⟨.nat,.boundary arity (← limit.nat) test,false⟩,rest)
+  | ts => value env ts
 
 end FormalEVM.DSL.PoolSource
