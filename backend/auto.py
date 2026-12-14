@@ -239,7 +239,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None):
     if m["output"] == "unit":
         emit("STOP")
     else:
-        emit(0, "STORE", 32, 0, "RETURN")
+        emit(0, "STORE", "MSIZE", 0, "RETURN")
     return bytes(code)
 
 

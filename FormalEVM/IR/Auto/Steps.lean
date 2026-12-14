@@ -25,22 +25,45 @@ theorem branch (p : Reached c i e s cap ⟨pc,k::x::xs,[]⟩ t)
   rw [ite_eq_right h] at q
   exact .inr ⟨h,q⟩
 
+private theorem replyWord {gas endPC : Nat}
+    (p : Reached c i e s cap ⟨pc,x::xs,[]⟩ t)
+    (a : (c[pc]?.getD 0).toNat = 0x5f)
+    (b : (c[pc+1]?.getD 0).toNat = 0x52)
+    (g : (c[endPC]?.getD 0).toNat = 0xf3)
+    (tail : Path c i ⟨pc+2,xs,write 32 x⟩ gas ⟨endPC,0::32::xs,write 32 x⟩)
+    (room : xs.length ≤ 1022) : Finished c i e s (cap+(8+gas)) false (write 32 x) t := by
+  have h := tick p 2 (pc+1) (0::x::xs) (by simp only [step,a]) (by simp; omega)
+  have w : Storage.Plain c i e ⟨pc+1,0::x::xs,[]⟩ t 6 ⟨pc+2,xs,write 32 x⟩ t :=
+    Storage.one (Storage.mstore b rfl rfl (by simp [put,slice])) (by simp; omega)
+  refine ((h.fixed w).fixed (Storage.Path.ofPure tail)).halt (Storage.step_halt ?_) (by omega)
+  simp only [step,g]
+  change Action.halt (expand (write 32 x) 0 32) false (write 32 x) = _
+  simp [expand,memCost,words]
+
 /-- Cached values below the return word need no POPs at a terminal. -/
 theorem answer (p : Reached c i e s cap ⟨pc,x::xs,[]⟩ t) (op : wordReturn c pc = true)
     (room : xs.length ≤ 1022) : Finished c i e s (cap+13) false (write 32 x) t := by
   simp only [wordReturn,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at op
   obtain ⟨a,b,⟨d,v⟩,f,g,_⟩ := op
-  have h := tick p 2 (pc+1) (0::x::xs) (by simp only [step,a]) (by simp; omega)
-  have w : Storage.Plain c i e ⟨pc+1,0::x::xs,[]⟩ t 6 ⟨pc+2,xs,write 32 x⟩ t := by
-    exact Storage.one (Storage.mstore b rfl rfl (by simp [put,slice])) (by simp; omega)
-  have tail : Path c i ⟨pc+2,xs,write 32 x⟩ 5 ⟨pc+5,0::32::xs,write 32 x⟩ := by
-    refine Path.first (Proof.Steps.push1 d v) (by simp;omega) ?_
-    refine .cons (g := 2) ?_ (by simp;omega) (.refl _)
-    simp only [step,f]
-  refine ((h.fixed w).fixed (Storage.Path.ofPure tail)).halt (Storage.step_halt ?_) (by omega)
-  simp only [step,g]
-  change Action.halt (expand (write 32 x) 0 32) false (write 32 x) = _
-  simp [expand,memCost,words]
+  refine replyWord (gas := 5) (endPC := pc+5) p a b g ?_ room
+  refine Path.first (Proof.Steps.push1 d v) (by simp;omega) ?_
+  refine .cons (g := 2) ?_ (by simp;omega) (.refl _)
+  simp only [step,f]
+
+def sizedReturn (c : Bytes) (pc : Nat) :=
+  Region.sees c pc [.op 0x5f,.op 0x52,.op 0x59,.op 0x5f,.op 0xf3]
+
+/-- MSIZE returns exactly 32 after writing a word into initially empty memory. -/
+theorem answerSized (p : Reached c i e s cap ⟨pc,x::xs,[]⟩ t) (op : sizedReturn c pc = true)
+    (room : xs.length ≤ 1022) : Finished c i e s (cap+12) false (write 32 x) t := by
+  simp only [sizedReturn,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at op
+  obtain ⟨a,b,d,f,g,_⟩ := op
+  refine replyWord (gas := 4) (endPC := pc+4) p a b g ?_ room
+  refine Path.first (g := 2) (b := ⟨pc+3,32::xs,write 32 x⟩) ?_ (by simp;omega) ?_
+  · simp only [step,d]
+    simp [words]
+  refine .cons (g := 2) ?_ (by simp;omega) (.refl _)
+  simp only [step,f]
 
 theorem uintArg (i : Input) (n : Nat) : read 32 (i.data.drop n) < 2^256 :=
   read_lt 32 _
