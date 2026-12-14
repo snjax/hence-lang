@@ -32,22 +32,66 @@ def package(name, folder, verify):
                      stateMutability="view" if m == "available" else "nonpayable")
                 for m, (count, returns) in METHODS[name].items()]
     assert json.loads((path / "abi.json").read_bytes()) == expected
-    layout = json.loads((path / "plan.json").read_bytes())["slots"]
-    assert layout.keys() == START[name].keys()
-    return layout, (hexfile(path / "creation.hex"), hexfile(path / "runtime.hex"))
+    plan = json.loads((path / "plan.json").read_bytes())
+    slots, derived = plan["slots"], plan["derived"]
+    assert slots.keys().isdisjoint(derived) and slots.keys() | derived.keys() == START[name].keys()
+    return slots, derived, (hexfile(path / "creation.hex"), hexfile(path / "runtime.hex"))
 
 
-def images(rpc, name, compiled):
+def decode(tree, stored):
+    match tree:
+        case ["lit", n]:
+            return n
+        case ["scalar", name]:
+            return stored[name]
+        case ["add", a, b]:
+            return decode(a, stored) + decode(b, stored)
+        case ["sub", a, b]:
+            return max(0, decode(a, stored) - decode(b, stored))
+        case _:
+            raise ValueError(f"unsupported derived field {tree}")
+
+
+def references(name, reduced):
+    if not reduced:
+        yield from toolchain.builds(name)
+        return
+    # Let every compiler compete on both hand-written layouts. Fees are
+    # unobservable except through the invariant and the available balance.
+    assert name == "Allocation"
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for ext, declaration, effect in (
+            ("sol", "    uint256 private fees;", "            fees += fee;"),
+            ("lithe", " fees : uint;", "  storage.fees := Uint.wrappingAdd(storage.fees, fee);"),
+        ):
+            path = toolchain.HERE / f"{name}.{ext}"
+            content = path.read_text()
+            assert content.count(declaration) == content.count(effect) == 1
+            (folder / path.name).write_text(content.replace(declaration, "").replace(effect, ""))
+        yield from toolchain.builds(name, folder)
+
+
+def images(rpc, name):
     tags = {}
     for method, (n, _) in METHODS[name].items():
         signature = method + "(" + ",".join(["uint256"] * n) + ")"
         tags[signature] = rpc.keccak(signature.encode())[2:10]
-    variants = {compiled: ["auto"]}
-    for label, (init, rt, actual) in toolchain.builds(name):
-        assert actual == tags, (name, label, actual, tags)
-        image = bytes.fromhex(init), bytes.fromhex(rt)
-        variants.setdefault(image, []).append(label)
-    return {k.split("(")[0]: bytes.fromhex(v) for k, v in tags.items()}, variants
+    tags_by_name = {k.split("(")[0]: bytes.fromhex(v) for k, v in tags.items()}
+    variants = []
+    for reduced in ([False, True] if name == "Allocation" else [False]):
+        group = {}
+        for label, (init, rt, actual) in references(name, reduced):
+            assert actual == tags, (name, label, actual, tags)
+            image = bytes.fromhex(init), bytes.fromhex(rt)
+            group.setdefault(image, []).append(("derived/" if reduced else "") + label)
+        slots = {key: i for i, key in enumerate(START[name])}
+        decoder = {}
+        if reduced:
+            slots.pop("fees")
+            decoder["fees"] = ["sub", ["lit", LIMIT], ["add", ["scalar", "free"], ["scalar", "reserved"]]]
+        variants.extend((slots, decoder, code, labels) for code, labels in group.items())
+    return tags_by_name, variants
 
 
 def available(state):
@@ -134,7 +178,7 @@ def scenario(name, tags):
     return cases
 
 
-def measure(rpc, init, rt, layout, state, tags, cases):
+def measure(rpc, init, rt, layout, derived, state, tags, cases):
     users = rpc.call("eth_accounts")
     base = {"from": users[0], "gas": hex(2_000_000)}
     launch = dict(base, data="0x"+init.hex())
@@ -144,9 +188,12 @@ def measure(rpc, init, rt, layout, state, tags, cases):
     assert rpc.call("eth_getCode", address, "latest") == "0x"+rt.hex()
 
     def check(values):
-        reads = [("eth_getStorageAt", [address, raw(i), "latest"], raw(values[k])) for k, i in layout.items()]
+        stored = {k: int(rpc.call("eth_getStorageAt", address, raw(i), "latest"), 16)
+                  for k, i in layout.items()}
+        decoded = {k: decode(tree, stored) for k, tree in derived.items()}
+        assert stored | decoded == values, (stored, decoded, values)
         view = {"to": address, "data": "0x"+tags["available"].hex()}
-        reads += [("eth_call", [view, "latest"], raw(available(values))),
+        reads = [("eth_call", [view, "latest"], raw(available(values))),
                   ("eth_getBalance", [address, "latest"], "0x0")]
         rpc.check(reads, "committed storage, view and balance")
 
@@ -173,17 +220,16 @@ def digest(data):
 
 
 def compare(rpc, name, package):
-    layout, compiled = package
-    tags, variants = images(rpc, name, compiled)
+    tags, variants = images(rpc, name)
+    variants.insert(0, (*package, ["auto"]))
     cases = scenario(name, tags)
     results = []
-    for (init, rt), labels in variants.items():
-        slots = layout if "auto" in labels else {key: i for i, key in enumerate(START[name])}
+    for slots, derived, (init, rt), labels in variants:
         print(name, labels[0], end=" ", flush=True)
         with isolated(rpc):
-            row = measure(rpc, init, rt, slots, START[name], tags, cases)
+            row = measure(rpc, init, rt, slots, derived, START[name], tags, cases)
         print(row["runtime_bytes"], row["deploy"], *(row["gas"][k] for k in ("initial", "first", "again")))
-        results.append(dict(labels=labels, slots=slots, **row))
+        results.append(dict(labels=labels, slots=slots, derived=derived, **row))
     files = [source(name)] + [toolchain.HERE / f"{name}.{ext}" for ext in ("sol", "lithe")]
     return dict(source_sha256={str(p.relative_to(ROOT)): digest(p.read_bytes()) for p in files},
                 initial=START[name], cases=cases, measurements=results)

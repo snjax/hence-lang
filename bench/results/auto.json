@@ -241,26 +241,45 @@
           "auto"
         ],
         "slots": {
-          "fees": 2,
           "free": 0,
           "reserved": 1
         },
-        "init_bytes": 125,
-        "runtime_bytes": 102,
-        "init_sha256": "cdd5fdceec8adc65e76221450003473f01e5413a49a581aea54cb27485423388",
-        "runtime_sha256": "f8438982a1b991630b71ff05fc6fa2668fadc891677da331f71a8b9d773097c5",
-        "deploy_value": 54994,
-        "deploy": 97536,
+        "derived": {
+          "fees": [
+            "sub",
+            [
+              "lit",
+              10000
+            ],
+            [
+              "add",
+              [
+                "scalar",
+                "free"
+              ],
+              [
+                "scalar",
+                "reserved"
+              ]
+            ]
+          ]
+        },
+        "init_bytes": 118,
+        "runtime_bytes": 95,
+        "init_sha256": "803ad345f4e087453f8188b8bca1c51df12686df3536b1961945a25cdb39bac6",
+        "runtime_sha256": "832305584c92c08152bb89a2d1e017070f5f4fdbd5ab6b1a88d94d3fde0a377e",
+        "deploy_value": 54882,
+        "deploy": 96018,
         "gas": {
           "initial": 23252,
-          "first": 70723,
-          "again": 36523,
-          "zero": 28087,
-          "feeOnly": 33719,
+          "first": 48611,
+          "again": 31511,
+          "zero": 25875,
+          "feeOnly": 28707,
           "maxAmount": 23913,
-          "maxFee": 23947,
-          "excessFee": 23587,
-          "all": 31723,
+          "maxFee": 23944,
+          "excessFee": 23584,
+          "all": 26711,
           "empty": 23529,
           "final": 23284,
           "allocate.short": 21383,
@@ -282,6 +301,7 @@
           "reserved": 1,
           "fees": 2
         },
+        "derived": {},
         "init_bytes": 162,
         "runtime_bytes": 133,
         "init_sha256": "aab741d7eea15a312c72fc17c3203bd8e0a405421f86bd66db673fdf3151e2ca",
@@ -321,6 +341,7 @@
           "reserved": 1,
           "fees": 2
         },
+        "derived": {},
         "init_bytes": 204,
         "runtime_bytes": 173,
         "init_sha256": "6a8378c9e276f29a3df186b8fc4531482b7182d5b2f11f873b99e81e118ae562",
@@ -364,6 +385,7 @@
           "reserved": 1,
           "fees": 2
         },
+        "derived": {},
         "init_bytes": 116,
         "runtime_bytes": 94,
         "init_sha256": "562b646a3e33fff4eb4aea6b637c040d52afabf8d311e92c6fc4c8e9a1a10319",
@@ -401,6 +423,7 @@
           "reserved": 1,
           "fees": 2
         },
+        "derived": {},
         "init_bytes": 222,
         "runtime_bytes": 193,
         "init_sha256": "3f63ece21648ab2413a01b31a55f2b4f36b1ecccb94233179dd4f4b84d32595a",
@@ -437,6 +460,7 @@
           "reserved": 1,
           "fees": 2
         },
+        "derived": {},
         "init_bytes": 134,
         "runtime_bytes": 107,
         "init_sha256": "e6bf18b12ddbb4021494bfa4fb36e29fca9e586355589e611d076102505d739a",
@@ -453,6 +477,293 @@
           "maxFee": 23956,
           "excessFee": 23596,
           "all": 31734,
+          "empty": 23535,
+          "final": 23282,
+          "allocate.short": 21391,
+          "allocate.value": 21351,
+          "allocate.unknown": 21395,
+          "available.short": 21123,
+          "available.value": 21095,
+          "available.unknown": 21139,
+          "noSelector": 21075
+        }
+      },
+      {
+        "labels": [
+          "derived/solc/viaIR/1",
+          "derived/solc/viaIR/200"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1
+        },
+        "derived": {
+          "fees": [
+            "sub",
+            [
+              "lit",
+              10000
+            ],
+            [
+              "add",
+              [
+                "scalar",
+                "free"
+              ],
+              [
+                "scalar",
+                "reserved"
+              ]
+            ]
+          ]
+        },
+        "init_bytes": 152,
+        "runtime_bytes": 123,
+        "init_sha256": "b54dde3e1f5eb7ba0bbd9dea631ec554b7ec5e9e5fcc61832ba616086c730b5a",
+        "runtime_sha256": "f34fd2f352b423a12254d6b1cdc68c8182be1690c927640122f53f468e39fade",
+        "deploy_value": 55484,
+        "deploy": 102228,
+        "gas": {
+          "initial": 23324,
+          "first": 48664,
+          "again": 31564,
+          "zero": 25928,
+          "feeOnly": 28760,
+          "maxAmount": 23980,
+          "maxFee": 24011,
+          "excessFee": 23651,
+          "all": 26764,
+          "empty": 23596,
+          "final": 23356,
+          "allocate.short": 21444,
+          "allocate.value": 21418,
+          "allocate.unknown": 21420,
+          "available.short": 21095,
+          "available.value": 21181,
+          "available.unknown": 21164,
+          "noSelector": 21047
+        }
+      },
+      {
+        "labels": [
+          "derived/solc/legacy/1",
+          "derived/solc/legacy/200",
+          "derived/solc/legacy/10000",
+          "derived/solc/legacy/1000000"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1
+        },
+        "derived": {
+          "fees": [
+            "sub",
+            [
+              "lit",
+              10000
+            ],
+            [
+              "add",
+              [
+                "scalar",
+                "free"
+              ],
+              [
+                "scalar",
+                "reserved"
+              ]
+            ]
+          ]
+        },
+        "init_bytes": 192,
+        "runtime_bytes": 161,
+        "init_sha256": "e212d72f6d84af79f9a056c63366cfe2a450c25dc32b0c7a5221ed435bfb122c",
+        "runtime_sha256": "557d52572bb1c25e7ba74b5d6f3eb916c982a69fb279c04dc9ad9ff740375898",
+        "deploy_value": 78220,
+        "deploy": 110462,
+        "gas": {
+          "initial": 23330,
+          "first": 48761,
+          "again": 31661,
+          "zero": 26025,
+          "feeOnly": 28857,
+          "maxAmount": 24057,
+          "maxFee": 24092,
+          "excessFee": 23732,
+          "all": 26861,
+          "empty": 23673,
+          "final": 23362,
+          "allocate.short": 21475,
+          "allocate.value": 21363,
+          "allocate.unknown": 21443,
+          "available.short": 21116,
+          "available.value": 21107,
+          "available.unknown": 21187,
+          "noSelector": 21068
+        }
+      },
+      {
+        "labels": [
+          "derived/solar/gas/1",
+          "derived/solar/size/1",
+          "derived/solar/gas/200",
+          "derived/solar/size/200",
+          "derived/solar/gas/10000",
+          "derived/solar/size/10000",
+          "derived/solar/gas/1000000",
+          "derived/solar/size/1000000"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1
+        },
+        "derived": {
+          "fees": [
+            "sub",
+            [
+              "lit",
+              10000
+            ],
+            [
+              "add",
+              [
+                "scalar",
+                "free"
+              ],
+              [
+                "scalar",
+                "reserved"
+              ]
+            ]
+          ]
+        },
+        "init_bytes": 105,
+        "runtime_bytes": 83,
+        "init_sha256": "05fc8c177ec93dc520fd4292f94a37f411c85b5809c042b2530b2f9223f225f6",
+        "runtime_sha256": "89925a0c3aac13ece82f49c7f0fb037cbe014496ba0615420adce69efc1d939f",
+        "deploy_value": 54708,
+        "deploy": 93442,
+        "gas": {
+          "initial": 23250,
+          "first": 48603,
+          "again": 31503,
+          "zero": 25867,
+          "feeOnly": 28699,
+          "maxAmount": 23954,
+          "maxFee": 23954,
+          "excessFee": 23594,
+          "all": 26703,
+          "empty": 23570,
+          "final": 23282,
+          "allocate.short": 21391,
+          "allocate.value": 21340,
+          "allocate.unknown": 21395,
+          "available.short": 21123,
+          "available.value": 21084,
+          "available.unknown": 21139,
+          "noSelector": 21075
+        }
+      },
+      {
+        "labels": [
+          "derived/solc/viaIR/10000",
+          "derived/solc/viaIR/1000000"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1
+        },
+        "derived": {
+          "fees": [
+            "sub",
+            [
+              "lit",
+              10000
+            ],
+            [
+              "add",
+              [
+                "scalar",
+                "free"
+              ],
+              [
+                "scalar",
+                "reserved"
+              ]
+            ]
+          ]
+        },
+        "init_bytes": 212,
+        "runtime_bytes": 183,
+        "init_sha256": "c2a9109f4221e2d36e4e9ec7a1d2fceec7c18b9d6ef1e23a0cdeaf7c3250c7e4",
+        "runtime_sha256": "7c77d2b2c0457f92abef85c2e5bcfcbe64cdd092555015e34a09a6817282f1a3",
+        "deploy_value": 56448,
+        "deploy": 115204,
+        "gas": {
+          "initial": 23321,
+          "first": 48661,
+          "again": 31561,
+          "zero": 25925,
+          "feeOnly": 28757,
+          "maxAmount": 23977,
+          "maxFee": 24008,
+          "excessFee": 23648,
+          "all": 26761,
+          "empty": 23593,
+          "final": 23353,
+          "allocate.short": 21441,
+          "allocate.value": 21418,
+          "allocate.unknown": 21420,
+          "available.short": 21095,
+          "available.value": 21181,
+          "available.unknown": 21164,
+          "noSelector": 21047
+        }
+      },
+      {
+        "labels": [
+          "derived/lithe/prague"
+        ],
+        "slots": {
+          "free": 0,
+          "reserved": 1
+        },
+        "derived": {
+          "fees": [
+            "sub",
+            [
+              "lit",
+              10000
+            ],
+            [
+              "add",
+              [
+                "scalar",
+                "free"
+              ],
+              [
+                "scalar",
+                "reserved"
+              ]
+            ]
+          ]
+        },
+        "init_bytes": 124,
+        "runtime_bytes": 97,
+        "init_sha256": "821e66d1bb80f1aafcc756bf9e9483be5cb2c7076945984674017769583686e3",
+        "runtime_sha256": "5663f385a4101f71ef5c8f52b25c64c5a1e5dc3586440dab40e8f82c6779d531",
+        "deploy_value": 54988,
+        "deploy": 96581,
+        "gas": {
+          "initial": 23250,
+          "first": 48619,
+          "again": 31519,
+          "zero": 25883,
+          "feeOnly": 28715,
+          "maxAmount": 23919,
+          "maxFee": 23956,
+          "excessFee": 23596,
+          "all": 26719,
           "empty": 23535,
           "final": 23282,
           "allocate.short": 21391,
@@ -705,6 +1016,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 154,
         "runtime_bytes": 136,
         "init_sha256": "0c93d5689a54657c3507b32ea68905857a658c59af1a3b89fe05b7abe240bb48",
@@ -744,6 +1056,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 189,
         "runtime_bytes": 165,
         "init_sha256": "1b9fd82e95588f2f459a96e0ebc4db9af1f15b5fdb3dbbc4357c74243d0ecddc",
@@ -785,6 +1098,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 225,
         "runtime_bytes": 199,
         "init_sha256": "d7b69fae34c1c1aab6049ec1a3c96d2db0fbc57d4b4452f0c60f6de680341e08",
@@ -827,6 +1141,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 125,
         "runtime_bytes": 108,
         "init_sha256": "5faa6bb4e9e6e2250d9deaef287b83a606c5539354073d86e68724be612d9d8a",
@@ -867,6 +1182,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 127,
         "runtime_bytes": 110,
         "init_sha256": "093f2511b2b51ffec72a753073d49ffa705817a77c201a58836b3e4a53e468da",
@@ -906,6 +1222,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 293,
         "runtime_bytes": 267,
         "init_sha256": "efd92e3642264a8ae4acfe89c98fbec218bdcb7b2a6a1da9868d29dc386eb9c9",
@@ -944,6 +1261,7 @@
         "slots": {
           "held": 0
         },
+        "derived": {},
         "init_bytes": 144,
         "runtime_bytes": 122,
         "init_sha256": "d5c8882783bfb9065fa3c88491268a5c44595e790d130b56a054407019f52bc8",
