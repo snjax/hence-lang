@@ -555,6 +555,11 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                     yield f"  rw [exact{pc}] at {hyp}"
                     cost, t = None, value
             else:
+                if pending is None:
+                    for hint in hints.comparison(pc, x, y):
+                        facts.append((None, hint))
+                        if math is not None:
+                            math.facts.append((None, hint))
                 sym = {0x10:"<", 0x11:">", 0x14:"="}[op]
                 t = f"flag ({x} {sym} {y})"
             stack.insert(0, f"({t})")

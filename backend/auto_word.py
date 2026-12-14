@@ -54,6 +54,8 @@ def upper(t, bounds):
             return min(cap, product // y[1])
         return min(cap, limit // y[1] if limit <= MAX else limit)
     a = upper(x, bounds)
+    if op == "mod" and y[0] == "lit" and y[1]:
+        return min(a, y[1] - 1, cap)
     if op == "sub":
         return min(cap, max(0, a - y[1]) if a <= MAX and y[0] == "lit" else a)
     if op == "div":
@@ -141,6 +143,28 @@ def rate(t, bounds, premises):
             return value, multiplier, b, d
 
 
+def limbs(t, bounds):
+    """Expand both factors when neither can safely multiply the residue.
+
+    For x = q*d+r and y = p*d+s,
+    floor(x*y/d) = q*y + (p*r + floor(r*s/d)).
+    The parenthesized term is floor(r*y/d), hence no larger than y.
+    """
+    if t[0] != "div" or t[1][0] != "mul":
+        return
+    _, body, d = t
+    _, x, y = body
+    if d[0] != "lit" or not 2 <= d[1] <= 2**128:
+        return
+    if upper(body, bounds) <= MAX or max(upper(x, bounds), upper(y, bounds)) > MAX:
+        return
+    if x[0] == "lit" or y[0] == "lit":
+        return
+    q, r = ("div", x, d), ("mod", x, d)
+    p, s = ("div", y, d), ("mod", y, d)
+    return ("mul", q, y), ("add", ("mul", p, r), ("div", ("mul", r, s), d))
+
+
 def checks(result, premises):
     if result[0] not in ("add", "mul", "div"):
         return
@@ -154,6 +178,11 @@ def checks(result, premises):
             cap = ((MAX+1)*d[1] - 1 - b) // k[1]
             if upper(x, bounds) > cap:
                 yield "le", x, ("lit", cap)
+            return
+        if t[0] == "div" and (parts := limbs(t, bounds)):
+            head, carry = parts
+            yield "le", head, ("lit", MAX)
+            yield "le", head, ("sub", ("lit", MAX), carry)
             return
         if t[0] not in ("add", "mul") or upper(t, bounds) <= MAX:
             return
@@ -226,6 +255,14 @@ def quotient(t, premises):
         if b:
             rem = "add", rem, ("lit", b)
         return "add", part, ("div", rem, d)
+    if parts := limbs(t, bounds):
+        # The dispatch may visit this expression earlier in a typed guard
+        # or its failure payload, before the ABI range checks have run.
+        head, carry = parts
+        if (("le", head, ("lit", MAX)) in premises and
+                ("le", head, ("sub", ("lit", MAX), carry)) in premises):
+            return "add", *parts
+        return t
     if total[0] != "add" or d[0] != "lit" or not 2 <= d[1] <= 2**255:
         return t
     _, x, y = total

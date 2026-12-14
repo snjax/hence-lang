@@ -151,6 +151,27 @@ class Hints:
                        f"rw [Nat.mul_comm {p} {q}]; exact Nat.div_lt_of_lt_mul "
                        "(Nat.mul_lt_mul_of_pos_right (by omega) (by omega))")
 
+    def comparison(self, pc, left, right):
+        """Expose the leading product bound even on a branch that aborts
+        before either residue is computed. Only use actually divided values."""
+        for z, k in ((left, right), (right, left)):
+            if z in self.div_args and self.div_args[z][0] == str(MAX):
+                divisor = self.div_args[z][1]
+                for q, y in ((divisor, k), (k, divisor)):
+                    if q not in self.div_args:
+                        continue
+                    x, d = self.div_args[q]
+                    if not d.isdigit() or d == "0":
+                        continue
+                    yield f"have major{pc} := Nat.mul_le_mul_right {y} (Nat.div_mul_le_self {x} {d})"
+                    yield f"rw [Nat.mul_right_comm {q} {d} {y}] at major{pc}"
+                    yield f"have mid{pc} := (Nat.le_div_iff_mul_le (show 0 < {d} by decide)).2 major{pc}"
+                    yield f"have midComm{pc} := Nat.mul_comm {q} {y}"
+                    yield f"have originalComm{pc} := Nat.mul_comm {x} {y}"
+                    return
+        if left.startswith("(modulus-1-") or right.startswith("(modulus-1-"):
+            yield from self.scaled(pc, left, right)
+
     def scaled(self, pc, left, right):
         """Expose the linear relation between a scaled quotient, its
         scaled residue and their original numerator. Only facts derived

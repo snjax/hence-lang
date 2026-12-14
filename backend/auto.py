@@ -315,7 +315,7 @@ def expressions(slots, derived, entry=()):
 
     def compute(x):
         k = x[0]
-        if x in stack[:16] and k != "lit":
+        if x in stack[:16] and (k != "lit" or x[1] > 255):
             emit(f"DUP{stack.index(x)+1}")
         elif k in ("lit", "addr", "boolean"):
             emit(int(x[1]))
@@ -565,14 +565,23 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             visit(t[1])
             visit(t[2])
 
-    for t in checks + implicit + list(dict.fromkeys(outputs)):
+    for test in checks + implicit:
+        condition = auto_stack.condition(test)
+        visit(condition if condition[0] == "product" else test)
+    for t in dict.fromkeys(outputs):
         visit(t)
+    # Keep a common long radix for DIV and MOD on the fallback path
+    # when the full stack search exhausted its exploration budget.
+    divisors = Counter(t[2] for t in users if t[0] in ("div", "mod")
+                       and t[2][0] == "lit" and t[2][1] > 255)
 
     def shared(t):
+        if divisors[t] >= 3 and t not in stack and len(stack) < 8:
+            compute(t)
         if len(t) == 3 and t not in stack:
             shared(t[2])
             shared(t[1])
-            if t[0] in ("mul", "div", "add", "sub") and users[t] > 1 and len(stack) < 10:
+            if t[0] in ("mul", "div", "mod", "add", "sub") and users[t] > 1 and len(stack) < 10:
                 compute(t)
 
     def cache(roots):
@@ -587,7 +596,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         code.extend(planned)
     else:
         for test in checks + implicit:
-            cache([test])
+            # Materialize only the guard operands. A product guard tests
+            # y <= MAX/x, so x*y may only be cached on its success path.
+            condition = auto_stack.condition(test)
+            cache(condition[1:] if condition[0] == "product" else [test])
             guard(test, test in implicit)
         cache(outputs)
         for x in outputs:
