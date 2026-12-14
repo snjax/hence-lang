@@ -54,6 +54,7 @@ def controls(source, package):
     if count != 1:
         raise AssertionError("Expected a one-line let binding in this example")
     yield "formula", changed, package
+    yield "spelling", source + "\n", package
 
 
 def reject(source, package, folder):
@@ -121,7 +122,7 @@ def main():
     cli.add_argument("package", type=Path)
     args = cli.parse_args()
     verify.WORK.mkdir(exist_ok=True)
-    source, package = args.source.read_text(), verify.read(args.package)
+    source, package = args.source.read_bytes().decode("utf-8"), verify.read(args.package)
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         verify_cell.check(source, package, Path(tmp))
         reject(source, package, Path(tmp))

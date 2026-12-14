@@ -20,7 +20,7 @@ class Input:
 
     @staticmethod
     def read(path, folder=None):
-        source = path.read_text()
+        source = path.read_bytes().decode("utf-8")
         return Input(source, verify.read(folder or verify.WORK / verify_cell.contract(source)))
 
 
@@ -33,7 +33,7 @@ def revision(number, item):
         raise ValueError("Empty code")
     meter = json.loads(item.package["meter.json"], object_pairs_hook=verify.unique)
     spec, link = verify_cell.obligation(item.source, init, runtime, inline, meter,
-                                        namespace=ns, proofs=proofs)
+                                        namespace=ns, proofs=proofs, models=f"Models{number}")
     root, flag, _ = verify_cell.profile(meter["layout"])
     if not root.startswith("Proof.Account"):
         raise ValueError("Account package required")

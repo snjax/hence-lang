@@ -55,8 +55,12 @@ end FormalEVM.Request
 """, f"""import Expected
 import Certificate
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨FormalEVM.Examples.{name}.translated, _,_, FormalEVM.Certificates.{name}.certified, FormalEVM.Certificates.{name}.deployment,
+theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
+  refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.Request.target.sourceBytes
+    FormalEVM.Examples.{name}.translated ?_ ?_
+  decide +kernel
+  intro translated
+  exact ⟨translated, _,_, FormalEVM.Certificates.{name}.certified, FormalEVM.Certificates.{name}.deployment,
     FormalEVM.Certificates.{name}.inlined,
     FormalEVM.Proof.Binary.substitute FormalEVM.Certificates.{name}.certified
       FormalEVM.Certificates.{name}.inlined⟩
@@ -145,7 +149,12 @@ import Certificate
 
 set_option maxRecDepth 12000
 theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨FormalEVM.Examples.{name}.translated, rfl,FormalEVM.Certificates.{name}.creation,FormalEVM.Certificates.{name}.certified⟩
+  (by
+      refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.Request.target.sourceBytes
+        FormalEVM.Examples.{name}.translated ?_ ?_
+      decide +kernel
+      intro translated
+      exact ⟨translated, rfl, FormalEVM.Certificates.{name}.creation, FormalEVM.Certificates.{name}.certified⟩)
 
 #print axioms FormalEVM.Request.delivered
 """

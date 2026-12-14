@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from audit import check_bytes, fields
+from audit import check_bytes, check_source, fields
 from cell import FORMULAS, digests
 from report import FAMILIES, OUT, WORK, check_report, metrics, snapshot
 from run import MAX, hexfile, intrinsic, word
@@ -86,8 +86,8 @@ def audit(name, report, artifacts):
             assert manifest[label] == {"bytes": len(code), "file": f"{name}/{label}.hex",
                                        "sha256": hashlib.sha256(code).hexdigest()}
     proof = (folder / "Certificate.lean").read_text()
-    source = (ROOT / "examples/cells" / (name + ".fem")).read_text()
-    assert source.strip() in proof
+    source = (ROOT / "examples/cells" / (name + ".fem")).read_bytes()
+    check_source(name, proof, source)
     meter = json.loads((folder / "meter.json").read_text())
     for label, code in (("init", init), ("rt", runtime), ("fragment", fragment)):
         literal = fields(proof, rf"^def {label} : Bytes := (\[[0-9, ]+\])$")

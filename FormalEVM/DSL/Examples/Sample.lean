@@ -1,20 +1,18 @@
 import FormalEVM.DSL.Cell.Mean
-import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.CellSource
 
 namespace FormalEVM.DSL.Examples
-open scoped FormalEVM.DSL.Syntax
 
-/- Elaborate the same single-contract source that is passed to the CLI.
-   The following Shape proof checks the complete resulting AST. -/
-open Lean Elab Command in
-run_cmd
-  let source := include_str "../../../examples/cells/Sample.fem"
-  match Parser.runParserCategory (← getEnv) `command source with
-  | .ok stx =>
-    match stx with
-    | `(contract $_:ident { $_:fItem* }) => elabCommand stx
-    | _ => throwError "expected one DSL contract"
-  | .error why => throwError why
+set_option maxRecDepth 12000
+
+def Sample.sourceBytes : List Nat :=
+  (include_str "../../../examples/cells/Sample.fem").toUTF8.data.toList.map UInt8.toNat
+
+def Sample : Contract :=
+  (CellSource.parse Sample.sourceBytes).toOption.getD {name := "", methods := []}
+
+theorem Sample.translated : CellSource.Translation Sample.sourceBytes Sample :=
+  ⟨by decide +kernel⟩
 
 namespace Sample
 open Cell.Mean
