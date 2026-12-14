@@ -46,4 +46,11 @@ theorem scratch_write (xs : List Nat) (k x : Nat) :
       show k*32-min k xs.length*32 = (k-xs.length)*32 by omega,scratch_zero]
   simp only [scratch,List.flatMap_append,List.flatMap_cons,List.flatMap_nil,List.append_nil]
 
+/-- A store within a known memory prefix preserves arbitrary following words. -/
+theorem scratch_replace (xs : List Nat) (k x : Nat) (fits : k < xs.length) :
+    put (scratch xs) (k*32) (write 32 x) =
+    scratch (xs.take k ++ [x] ++ xs.drop (k+1)) := by
+  rw [scratch_write, Nat.sub_eq_zero_of_le (Nat.le_of_lt fits), List.replicate_zero,
+    List.append_nil]
+
 end FormalEVM.Stable
