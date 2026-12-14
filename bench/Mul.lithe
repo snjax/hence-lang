@@ -1,0 +1,9 @@
+import "std/uint";
+
+storage is record {}
+deploy() is {}
+
+external pure function mul(const x : uint; const y : uint) : uint raises forwarded is {
+  const z : uint := Uint.wrappingMul(x, y);
+  if x <> 0 and z / x <> y then { const reason : bytes := 0x; forward reason; }
+} with z

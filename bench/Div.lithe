@@ -1,0 +1,6 @@
+storage is record {}
+deploy() is {}
+
+external pure function div(const x : uint; const y : uint) : uint raises forwarded is {
+  if y = 0 then { const reason : bytes := 0x; forward reason; }
+} with x / y
