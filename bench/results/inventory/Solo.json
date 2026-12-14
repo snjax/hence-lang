@@ -1,0 +1,352 @@
+{
+  "history": [
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.0",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.1",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a02",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.2",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a0262",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "short.3",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x000000000000000000000000000000000000000000000000000000000000000000000001",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "unknown",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a026227",
+      "group": "invalid",
+      "ok": false,
+      "output": "0x",
+      "tag": "inbound.value",
+      "value": 1
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a026227",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000007b",
+      "tag": "inbound.initial",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a026227ff",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000007b",
+      "tag": "inbound.tail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a026227ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000007b",
+      "tag": "inbound.wordTail",
+      "value": 0
+    },
+    {
+      "balances": {
+        "dock": 123
+      },
+      "data": "0x4a026227",
+      "group": "read",
+      "ok": true,
+      "output": "0x000000000000000000000000000000000000000000000000000000000000007b",
+      "tag": "inbound.final",
+      "value": 0
+    }
+  ],
+  "plan": {
+    "abi": [
+      {
+        "inputs": [],
+        "name": "inbound",
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ],
+    "balances": [
+      123
+    ],
+    "derived": "dock",
+    "fail": 37,
+    "initial": [
+      [
+        "dock",
+        123
+      ]
+    ],
+    "layout": {},
+    "methods": [
+      {
+        "name": "inbound",
+        "op": "read",
+        "selector": 1241670183,
+        "signature": "inbound()",
+        "src": "dock"
+      }
+    ],
+    "name": "Solo",
+    "offsets": {
+      "inbound": 27
+    },
+    "order": [
+      "inbound"
+    ],
+    "router": "sized",
+    "slots": [
+      "dock"
+    ],
+    "total": 123
+  },
+  "referenceLayout": {},
+  "referenceSources": {
+    "Reference.lithe": "import \"std/uint\";\ndeploy() is {\n}\nexternal view function inbound() : uint is 123\n",
+    "Reference.sol": "// SPDX-License-Identifier: MIT\npragma solidity >=0.8.34 <0.10.0;\ncontract Reference {\n  constructor() {\n  }\n  function inbound() external view returns (uint256) {\n    unchecked { return 123; }\n  }\n}\n"
+  },
+  "rows": [
+    {
+      "creation": "fef6462245fec1dda0a04e432de883a6971bc05cc8893698c87b3d85602b12a7",
+      "metrics": {
+        "deploy": 62195,
+        "deploy.value": 53970,
+        "init.bytes": 59,
+        "invalid.inbound.value": 21084,
+        "invalid.short.0": 21075,
+        "invalid.short.1": 21091,
+        "invalid.short.2": 21107,
+        "invalid.short.3": 21123,
+        "invalid.unknown": 21231,
+        "read.inbound.final": 21155,
+        "read.inbound.initial": 21155,
+        "read.inbound.tail": 21171,
+        "read.inbound.wordTail": 21667,
+        "runtime.bytes": 41,
+        "total.calls": 211859,
+        "total.deploy+calls": 274054,
+        "total.invalid": 126711,
+        "total.read": 85148
+      },
+      "runtime": "c97b00a7581372cb35a0971532369fc2274e0b1ec1628b21cee24ac675fdc317",
+      "settings": [
+        "candidate"
+      ]
+    },
+    {
+      "creation": "c7561f8166e21ab777c4b7d4a9926b180b63b10c96c78d9f3471e2037411c868",
+      "metrics": {
+        "deploy": 66635,
+        "deploy.value": 54408,
+        "init.bytes": 85,
+        "invalid.inbound.value": 21159,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.unknown": 21234,
+        "read.inbound.final": 21203,
+        "read.inbound.initial": 21203,
+        "read.inbound.tail": 21219,
+        "read.inbound.wordTail": 21715,
+        "runtime.bytes": 61,
+        "total.calls": 212017,
+        "total.deploy+calls": 278652,
+        "total.invalid": 126677,
+        "total.read": 85340
+      },
+      "runtime": "7315d9c6b0916284cdf48e01e2812919ccdf86d2caac0a1a38b42bec51c6bddd",
+      "settings": [
+        "solc/viaIR/1",
+        "solc/viaIR/200"
+      ]
+    },
+    {
+      "creation": "2c139b1d0a4ca39d41e2a06d9629fce8ad919c7e1fff6572713b19c5242f6b99",
+      "metrics": {
+        "deploy": 66878,
+        "deploy.value": 54457,
+        "init.bytes": 88,
+        "invalid.inbound.value": 21107,
+        "invalid.short.0": 21068,
+        "invalid.short.1": 21084,
+        "invalid.short.2": 21100,
+        "invalid.short.3": 21116,
+        "invalid.unknown": 21257,
+        "read.inbound.final": 21209,
+        "read.inbound.initial": 21209,
+        "read.inbound.tail": 21225,
+        "read.inbound.wordTail": 21721,
+        "runtime.bytes": 62,
+        "total.calls": 212096,
+        "total.deploy+calls": 278974,
+        "total.invalid": 126732,
+        "total.read": 85364
+      },
+      "runtime": "f1f9863a5772a82568e1dfb236005ace6ce46f86109bbac688613e229bcbce05",
+      "settings": [
+        "solc/legacy/1",
+        "solc/legacy/200",
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ]
+    },
+    {
+      "creation": "f1c8350418ea94dde7491e7a820fff04fad5be9767d0673c9fc5c1769c81dde8",
+      "metrics": {
+        "deploy": 60009,
+        "deploy.value": 53792,
+        "init.bytes": 48,
+        "invalid.inbound.value": 21084,
+        "invalid.short.0": 21053,
+        "invalid.short.1": 21069,
+        "invalid.short.2": 21085,
+        "invalid.short.3": 21101,
+        "invalid.unknown": 21209,
+        "read.inbound.final": 21128,
+        "read.inbound.initial": 21128,
+        "read.inbound.tail": 21144,
+        "read.inbound.wordTail": 21640,
+        "runtime.bytes": 31,
+        "total.calls": 211641,
+        "total.deploy+calls": 271650,
+        "total.invalid": 126601,
+        "total.read": 85040
+      },
+      "runtime": "9ac1c280819efb492ce18d4f706a2a0115d588f5ab849081ce133d9249e29598",
+      "settings": [
+        "solar/gas/1",
+        "solar/size/1",
+        "solar/gas/200",
+        "solar/size/200",
+        "solar/gas/10000",
+        "solar/size/10000",
+        "solar/gas/1000000",
+        "solar/size/1000000"
+      ]
+    },
+    {
+      "creation": "1531abb46e9b24b29a50f6612217fb1689b430927015678ec7e7d9fb6dfccdfd",
+      "metrics": {
+        "deploy": 73123,
+        "deploy.value": 54890,
+        "init.bytes": 115,
+        "invalid.inbound.value": 21159,
+        "invalid.short.0": 21047,
+        "invalid.short.1": 21063,
+        "invalid.short.2": 21079,
+        "invalid.short.3": 21095,
+        "invalid.unknown": 21234,
+        "read.inbound.final": 21200,
+        "read.inbound.initial": 21200,
+        "read.inbound.tail": 21216,
+        "read.inbound.wordTail": 21712,
+        "runtime.bytes": 91,
+        "total.calls": 212005,
+        "total.deploy+calls": 285128,
+        "total.invalid": 126677,
+        "total.read": 85328
+      },
+      "runtime": "d6f839caa31b8d467d896ac3220adb0358ca2267f708b12c25f116ca4edf609e",
+      "settings": [
+        "solc/viaIR/10000",
+        "solc/viaIR/1000000"
+      ]
+    },
+    {
+      "creation": "3dfc5fa931ee8276a38c0e03c70f1bb351ae33d3b1810f8ca9a06dd692cf8d0f",
+      "metrics": {
+        "deploy": 60358,
+        "deploy.value": 53888,
+        "init.bytes": 54,
+        "invalid.inbound.value": 21095,
+        "invalid.short.0": 21053,
+        "invalid.short.1": 21069,
+        "invalid.short.2": 21085,
+        "invalid.short.3": 21101,
+        "invalid.unknown": 21209,
+        "read.inbound.final": 21129,
+        "read.inbound.initial": 21129,
+        "read.inbound.tail": 21145,
+        "read.inbound.wordTail": 21641,
+        "runtime.bytes": 32,
+        "total.calls": 211656,
+        "total.deploy+calls": 272014,
+        "total.invalid": 126612,
+        "total.read": 85044
+      },
+      "runtime": "4f4d958203d4f631d2e3b0b35930d20a59003c1e48b43424f276816f4e25bc9f",
+      "settings": [
+        "lithe/prague"
+      ]
+    }
+  ],
+  "source": "56afdc989c2c7025fcf3b07fb909121b20ec864ac0c8a2c9157a4a64ba9ed330",
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "unexercisedPositive": []
+}

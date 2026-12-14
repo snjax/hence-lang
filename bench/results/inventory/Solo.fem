@@ -1,0 +1,6 @@
+contract Solo {
+  state dock: Nat
+  constructor() { dock = 123 }
+  invariant dock == 123
+  external view inbound() = dock
+}
