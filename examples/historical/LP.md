@@ -172,3 +172,24 @@ lake build FormalEVM.Exchange.Liquidity
 lake env lean --trust=0 --run tests/ExchangeLiquidity.lean
 lake env leanchecker -v FormalEVM.DSL.Exchange.Liquidity.{Spec,Terms,Run,Settle,Ledger,Branch,Funded,Fresh,Add,Remove} FormalEVM.Exchange.Liquidity
 ```
+
+### Direct exchanges
+
+`DSL.Exchange.Full.Trade.admits_iff` uses one order type for the eight
+ETH/token swap and transfer methods and empty calldata. It covers exact
+input and output, nonpayable and deadline failures, price arithmetic,
+slippage, optional change, token replies, ETH sends and logs. Success and
+failure both preserve the local LP ledger. The service trace records
+external effects for the world to execute. A successful ETH transfer
+accepts arbitrary return bytes, while a token transfer must return true.
+
+`Exchange.Trade.direct` links the same order to a placement of the price
+subroutine after a successful balance read. The ambient ETH balance
+includes the payment at entry. The ETH-to-token formula subtracts that
+payment to obtain the input reserve.
+
+```sh
+lake build FormalEVM.Exchange.Trade
+lake env lean --trust=0 --run tests/ExchangeTrade.lean
+lake env leanchecker -v FormalEVM.DSL.Exchange.Trade.{Spec,Terms,Price,Step,Settle,Tail,Reserve,Entry,Admits} FormalEVM.Exchange.Trade
+```
