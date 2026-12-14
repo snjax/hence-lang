@@ -12,7 +12,7 @@ theorem Scenario.watched (h : Scenario r p c a b d e z t) :
     WatchedSeries Isolated script r.world [p,c,a,b,d,e] e.pending :=
   isolatedSeries h.activation.deployed.pool h.activation.deployed.borrower h.run
 
-private theorem concat {left right : List Invocation} {start middle last : State}
+theorem concat {left right : List Invocation} {start middle last : State}
     {before after : List Outcome} (head : series left start = some (before,middle))
     (tail : series right middle = some (after,last)) :
     series (left ++ right) start = some (before ++ after,last) := by
