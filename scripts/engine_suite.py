@@ -32,6 +32,7 @@ EXAMPLES = {
     "PipelineQuote": ("pipeline", "examples/checked/pipeline/Quote.fem"),
     "LedgerSplit": ("ledger", "examples/ledgers/Split.fem"),
     "LedgerCredits": ("ledger", "examples/ledgers/Credits.fem"),
+    "LedgerRestricted": ("ledger", "examples/ledgers/Restricted.fem"),
     "LedgerLiquidity": ("ledger", "examples/historical/LiquidityToken.fem"),
 }
 MIGRATIONS = {

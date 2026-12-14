@@ -32,10 +32,14 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Trace.sound", "IR.Auto.FrameProof.Remote.link",
     "IR.Auto.FrameProof.symbolic", "ThreePool.localWrites", "ThreePool.applyEvents",
     "ThreePool.proposalEvents", "ThreePool.amplification", "ThreePool.freeze",
+    "ThreePool.schedule", "IR.Auto.FrameProof.Arithmetic.resume",
     "IR.Checked.Update.sound", "IR.Checked.Update.cut", "IR.Checked.Update.certify",
     "IR.Checked.Pipeline.execute", "IR.Checked.Pipeline.certify",
     "IR.Checked.Loop.execute", "IR.Checked.Solver.certify", "Proof.Ledger.runtime",
-    "Proof.Ledger.Package.installed",
+    "Proof.Ledger.Package.installed", "Proof.Ledger.certify", "DSL.Ledger.Condition.execute",
+    "DSL.Ledger.admits_iff", "IR.Ledger.Policy.path", "IR.Ledger.Table.refuse",
+    "IR.Auto.FrameProof.Remote.certify", "IR.Auto.FrameProof.Remote.Handles.result",
+    "IR.Auto.FrameProof.Remote.Handles.missing", "IR.Auto.FrameProof.Remote.Handles.rollback",
     "DSL.Examples.Stable.Priced.separated", "DSL.Examples.Stable.Journal.noRoundTrip",
     "DSL.Examples.Stable.Journal.lossA", "DSL.Examples.Stable.Journal.accounting",
     "DSL.Examples.Stable.History.noReturn", "DSL.Examples.Stable.Triangle.issued",
@@ -378,7 +382,7 @@ def audit(tmp):
                  "∀ d ∈ IR.Auto.FrameProof.pick DSL.ThreePool.methods [15,18,22,23], "
                  "IR.Auto.FrameProof.Linked ThreePool.code ThreePool.plan ThreePool.storage d := ThreePool.localWrites")
     for claim, proof in (("eventSet", "applyEvents"), ("proposalSet", "proposalEvents"),
-                         ("ampQuery", "amplification"), ("ampAction", "freeze")):
+                         ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())

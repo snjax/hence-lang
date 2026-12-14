@@ -67,13 +67,22 @@ theorem realize {pc g : Nat} (op : Op) (fits : op.fits g = true)
     exact LP.RealizationFrom.success (of_decide_eq_true fits) v rep .none
       (LP.reply f.toShared entry (.inl rfl) (by decide))
 
+/-- A valid ABI request that fails a precondition is still a request to
+    this method. The first failing branch determines its exact gas threshold. -/
+def Satisfied (d : Scheme) (m : Entry) (c : Bytes) (live : LP.Scope) (e : Storage.Env)
+    (i : Input) (st : Storage.State) (s : DSL.State) (result : DSL.Outcome × DSL.State) :=
+  if m.allowed e.caller (arg i 4) (arg i 36) (arg i 68) then
+    Executed c live e i m.op st s result
+  else result = DSL.LP.failed .empty s ∧ entryFee d m i e + 5 ≤ 512 ∧
+    ∀ gas, Storage.run c i e gas st = Region.denied st (entryFee d m i e + 5) gas
+
 def Matches (d : Scheme) (c : Bytes) (live : LP.Scope) (i : Input) (e : Storage.Env)
     (st : Storage.State) (s : DSL.State) :=
   (∃ m, Accepts d i m ∧ (∀ n, Accepts d i n → n = m) ∧ ∃ out t,
     (∀ o u, d.contract.admits m.name
       {sender := e.caller, read := s, static := e.static,
        args := m.op.arguments (arg i 4) (arg i 36) (arg i 68)} [] o u ↔ (o,u) = (out,t)) ∧
-      d.Fixed t ∧ Executed c live e i m.op st s (out,t)) ∨
+      d.Fixed t ∧ Satisfied d m c live e i st s (out,t)) ∨
   ((∀ m, ¬ Accepts d i m) ∧ ∃ cost, cost ≤ 512 ∧ ∀ gas,
     Storage.run c i e gas st = Region.denied st cost gas)
 
@@ -87,13 +96,22 @@ theorem runtime (ok : d.check = true) (checked : r.check d client = true) :
   intro live i e st s who v fixed rep sep used
   by_cases h : ∃ m, Accepts d i m
   · obtain ⟨m,legal⟩ := h
-    have body := realize m.op ((Scheme.checked ok).2.2 m legal.1).1
-      (fixed m legal.1) (((Table.checked checked).2.2.2 m legal.1).2.2)
-      (Table.accept checked legal e st) who legal.2.2.2 v rep sep (used m legal)
-    exact .inl ⟨m,legal,fun _ hn => Table.unique checked hn legal,_,_,
-      fun _ _ => admits_iff ok legal.1 v fixed who legal.2.2.2 (read_lt 32 _) (read_lt 32 _),
-        fixed_next fixed m.op, body⟩
+    have equiv := fun o u => admits_iff (z := arg i 68) (out := o) (t := u) (static := e.static) ok legal.1
+      v fixed who legal.2.2.2 (read_lt 32 _) (read_lt 32 _)
+    cases pass : m.allowed e.caller (arg i 4) (arg i 36) (arg i 68) with
+    | true =>
+      simp only [pass,↓reduceIte] at equiv
+      refine .inl ⟨m,legal,fun _ hn => Table.unique checked hn legal,_,_,equiv,fixed_next fixed m.op,?_⟩
+      rw [Satisfied,ite_eq_left pass]
+      exact realize m.op ((Scheme.checked ok).2.2 m legal.1).1
+        (fixed m legal.1) (((Table.checked checked).2.2.2 m legal.1).2.2.2.2)
+        (Table.accept ok checked legal e st pass) who legal.2.2.2 v rep sep (used m legal)
+    | false =>
+      simp only [pass,Bool.false_eq_true,↓reduceIte] at equiv
+      refine .inl ⟨m,legal,fun _ hn => Table.unique checked hn legal,_,s,equiv,fixed,?_⟩
+      rw [Satisfied,pass]
+      exact ⟨rfl,Table.refuse ok checked legal e st pass⟩
   have bad : ∀ m, ¬ Accepts d i m := fun m ok => h ⟨m,ok⟩
-  exact .inr ⟨bad,Table.deny checked bad e st⟩
+  exact .inr ⟨bad,Table.deny ok checked bad e st⟩
 
 end FormalEVM.Proof.Ledger

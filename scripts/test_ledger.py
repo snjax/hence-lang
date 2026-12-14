@@ -145,15 +145,79 @@ def rejection_tests(folder, parsed):
     print("Ledger rejected substituted source, ABI, plan, images and proof")
 
 
-def reject_image(raw, plan, bad, label):
+def policy_tests(folder):
+    raw = (ROOT / "examples/ledgers/Restricted.fem").read_bytes()
+    window = (raw.replace(b"contract Restricted", b"contract Windowed")
+              .replace(b"const cap = 100000", b"const cap = 25000")
+              .replace(b"require amount <= cap", b"require 5 < amount && amount <= cap")
+              .replace(b"require spender != msg.sender", b"require spender == msg.sender"))
+    split = (ROOT / "examples/ledgers/Split.fem").read_bytes().replace(
+        b"let sender =", b"require collector != to && amount <= 2^255\n    let sender =")
+    yes = [raw, window, split]
+    no = [
+        raw.replace(b"require to != zero", b"require to != unknown"),
+        raw.replace(b"require to != zero", b"require to != amount"),
+        raw.replace(b"require to != zero", b"require to != zero else Undeclared"),
+        raw.replace(b"require to != zero", b"require 0 < to.units"),
+        raw.replace(b"require amount <= cap", b"require amount + 1 <= cap"),
+        raw.replace(b"let sender = Provider(msg.sender)",
+                    b"let sender = Provider(msg.sender)\n    require sender != to"),
+        raw.replace(b"limit(owner, spender) = amount",
+                    b"limit(owner, spender) = amount\n    require spender != owner"),
+        raw.replace(b"const cap = 100000", b"const cap = 2^256"),
+        raw.replace(b"require to != zero", b"require to != zero\n    " * 6),
+    ]
+    paths = []
+    for i, src in enumerate(yes + no):
+        path = folder / f"policy{i}.fem"
+        path.write_bytes(src)
+        paths.append(str(path))
+    data = [json.loads(row) for row in run(ROOT, "env", "lean", "--run",
+                                           "scripts/Ledger.lean", *paths).splitlines()]
+    assert len(data) == len(paths)
+    assert all("error" not in x for x in data[:len(yes)]), data[:len(yes)]
+    assert all("error" in x for x in data[len(yes):]), data[len(yes):]
+    assert "entry budget" in data[-1]["error"]
+    assert data[0]["methods"][-1]["conditions"] == [
+        ["ne", ["arg", 0], ["addr", 0]], ["ne", ["arg", 1], ["addr", 0]],
+        ["le", ["arg", 2], ["lit", 100000]]]
+    assert data[1]["methods"][-2]["conditions"][-1] == ["eq", ["arg", 0], ["sender"]]
+    assert data[1]["methods"][-1]["conditions"][-2] == ["lt", ["lit", 5], ["arg", 2]]
+    assert data[2]["methods"][-1]["conditions"][-1] == ["le", ["arg", 2], ["lit", 2**255]]
+    artifacts = [(src, *ledger.assemble(p)) for src, p in zip(yes, data)]
+    assert artifacts[0][2] != artifacts[1][2] and data[0]["abi"] == data[1]["abi"]
+    print(f"Ledger policies accepted {len(yes)} forms and rejected {len(no)} unsupported sources")
+    return artifacts
+
+
+def policy_proofs(artifacts):
+    for src, plan, rt in artifacts:
+        proof = checker.certificate(src, plan, ledger.creation(plan, rt), rt)
+        checker.replay(proof.encode(), "LedgerBundle", "LedgerBundle.delivered")
+        print("Kernel checked policy of", plan["name"])
+    src, plan, rt = artifacts[0]
+    pc = plan["offsets"]["transferFrom"] + 11
+    first, second, last = [ledger.guard(g, 9) for g in plan["methods"][-1]["conditions"]]
+    assert rt[pc:].startswith(first + second + last)
+    # Keep the same stack, jump destinations and total success price.
+    reject_image(src, plan, rt[:pc] + second + first + rt[pc+len(first+second):], "policy order")
+    reject_image(src, plan, rt[:pc] + second + rt[pc+len(first):], "policy ABI argument")
+    cap = pc + len(first+second) + last.index((100000).to_bytes(3, "big"))
+    reject_image(src, plan, rt[:cap] + (100001).to_bytes(3, "big") + rt[cap+3:], "policy limit")
+    # Reuse the exact bytes under a modified declaration to test the source link.
+    other = src.replace(b"const cap = 100000", b"const cap = 100001")
+    reject_image(other, plan, rt, "policy source", check="DSL.Source.parse")
+
+
+def reject_image(raw, plan, bad, label, check="decide (table.check scheme client = true)"):
     # Regenerate creation and the expected proof for the altered image.
     # All envelope checks are bypassed. Only the Lean runtime check can reject.
     cert = checker.certificate(raw, plan, ledger.creation(plan, bad), bad)
     try:
-        checker.replay(cert.encode())
+        checker.replay(cert.encode(), "LedgerBundle", "LedgerBundle.delivered")
     except SystemExit as err:
         if ("(kernel) application type mismatch" not in str(err)
-                or "decide (table.check scheme client = true)" not in str(err)):
+                or check not in str(err)):
             raise
     else:
         raise AssertionError(f"kernel accepted altered {label}")
@@ -190,5 +254,7 @@ if __name__ == "__main__":
     with TemporaryDirectory(dir=WORK) as tmp:
         parsed, panel, split = parser_tests(Path(tmp))
         rejection_tests(Path(tmp), parsed)
+        policies = policy_tests(Path(tmp))
     if args.proof:
         proof_test(parsed, panel, split)
+        policy_proofs(policies)

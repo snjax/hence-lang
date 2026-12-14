@@ -119,6 +119,30 @@ class Bundle(unittest.TestCase):
                         release.export_trace(self.root, Path(tmp), evidence)
                     self.write(key, files[name])
 
+    def test_ledger_policy_export(self):
+        label = "LedgerRestricted"
+        engine, src = engine_suite.EXAMPLES[label]
+        self.assertEqual(engine, "ledger")
+        text = (engine_suite.ROOT / src).read_text()
+        self.write(src, text)
+        self.write("scripts/engine_suite.py", Path(engine_suite.__file__).read_text() +
+                   f"\nEXAMPLES = {{{label!r}: ({engine!r}, {src!r})}}\n")
+        files = {"LedgerBundle.lean": "-- replay", "source.fem": text, "abi.json": "[]",
+                 "plan.json": "{}", "creation.hex": "0x01", "runtime.hex": "0x02", "manifest.json": "{}"}
+        hashes = {n: release.sha(content.encode()) for n, content in files.items()}
+        evidence = [f"Replayed {label}. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n, content in files.items():
+            self.write(f".work/{label}/{n}", content)
+        with tempfile.TemporaryDirectory() as tmp:
+            info = release.export_engines(self.root, Path(tmp), evidence)[label]
+            self.assertEqual(info["source_sha256"], hashes["source.fem"])
+            self.assertEqual(info["theorem"], "LedgerBundle.delivered")
+            self.assertEqual((Path(tmp) / info["proof"]).read_text(), files["LedgerBundle.lean"])
+        # The ABI did not change. The approved policy did.
+        self.write(src, text.replace("const cap = 100000", "const cap = 100001"))
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "source changed"):
+            release.export_engines(self.root, Path(tmp), evidence)
+
     def test_engine_migrations(self):
         # Generate matching image evidence and a separate joint proof with
         # its own evidence. The pair must bind the actual exported inputs.

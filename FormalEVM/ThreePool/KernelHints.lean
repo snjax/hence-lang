@@ -1,6 +1,7 @@
 -- Generated from linked subroutines by backend/lift_kernel.py.
 import FormalEVM.IR.Auto.QueryLink
 import FormalEVM.IR.Auto.ActionTable
+import FormalEVM.ThreePool.Math.Kernel
 import FormalEVM.ThreePool.Solvers
 
 namespace FormalEVM.ThreePool
@@ -19,6 +20,16 @@ def amplifier : Kernel where
     intro i m tail ret args target room size words
     rcases args with _|⟨x0,_|⟨x1,_|⟨x2,_|⟨x3,_|⟨x4,_|⟨_,_⟩⟩⟩⟩⟩⟩ <;> try (simp at size; done)
     exact ⟨_,Math.runRamp checkTime target room words⟩
+
+def invariantD : Kernel :=
+  FormalEVM.ThreePool.Math.invariantKernel (c := code)
+    (pc := 7910) (start := 7943) (reject := 56)
+    FormalEVM.ThreePool.Math.reference checkInv
+
+def solveY : Kernel :=
+  FormalEVM.ThreePool.Math.reserveKernel (c := code)
+    (pc := 8268) (reject := 56)
+    FormalEVM.ThreePool.Math.reference checkOut
 
 def ampReads : List Query.Trace :=
   [(.next (.push 2 603) (.clock (.next (.push 1 13) (.next .load (.next (.push 1 12) (.next .load (.next (.push 1 11) (.next .load (.next (.push 1 10) (.next .load (.next (.push 2 7265) (.go 7265 (.invoke amplifier 603 (.next .label .word))))))))))))))]
