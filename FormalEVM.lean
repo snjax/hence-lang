@@ -102,6 +102,9 @@ import FormalEVM.Proof.Library
 import FormalEVM.Proof.LibraryABI
 import FormalEVM.Proof.LibraryPaths
 import FormalEVM.Proof.LibraryHash
+import FormalEVM.Proof.LibraryFast
+import FormalEVM.Proof.LibraryCall
+import FormalEVM.Proof.LibraryClient
 import FormalEVM.DSL.Json
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
