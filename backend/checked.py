@@ -269,29 +269,42 @@ class Graph:
             frontier = dict(sorted(choices.items(), key=lambda pair: pair[1][0])[:beam])
         return None
 
-    def search(self, budget):
+    def search(self, budget, ceiling=None):
         """Bounded A* with a gas lower bound over the remaining subexpressions."""
         goal = (self.root,) + (self.args if self.keep else ())
-        prices = {i: _cost(op)[0] for i, op in self.steps.items()}
+        prices = {i: _cost(op) for i, op in self.steps.items()}
+        # Every word still absent from the stack after mandatory operators
+        # requires at least a DUP or a literal. PUSH0 is the one exception.
+        grow_fee = 2 if ("lit", 0) in self.nodes else 3
         cap = min(18, max(6, len(self.args) + 3))
 
         @lru_cache(maxsize=20000)
         def pending(present):
-            todo, fee, delta = set(goal), 0, 0
+            todo, fee, size, delta = set(goal), 0, 0, 0
+            operands = set()
             for i in range(len(self.nodes) - 1, -1, -1):
                 if i not in todo or i in present:
                     continue
                 if i not in self.steps:
                     return None  # impossible to recover a discarded input
-                fee += prices[i]
+                fee += prices[i][0]
+                size += prices[i][1]
                 if self.nodes[i][0] == "lit":
                     delta += 1
                 else:
                     todo.update(self.nodes[i][1:])
+                    operands.update(self.nodes[i][1:])
                     delta -= 1
-            return fee, delta, todo
+            return fee, delta, todo, size, operands
 
-        def successors(stack, needed):
+        def lower_bound(cost, stack, rem):
+            fee, delta, _, size, _ = rem
+            extra = len(stack) + delta - len(goal)
+            price = 2 if extra > 0 else grow_fee
+            return cost[0] + fee + price*abs(extra), cost[1] + size + abs(extra)
+
+        def successors(stack, rem):
+            _, _, needed, _, operands = rem
             if stack:
                 yield ("pop",), stack[1:]
                 if stack[0] in needed:
@@ -306,9 +319,12 @@ class Graph:
                     if i in needed and i not in stack[:16]:
                         yield self.steps[i], (i,) + stack
                 for k, i in enumerate(stack[:16], 1):
-                    if i in needed and i not in stack[:k-1]:
+                    if (i in operands or i == self.root) and i not in stack[:k-1]:
                         yield ("dup", k), (i,) + stack
 
+        initial = pending(frozenset(self.args))
+        if ceiling and lower_bound((0, 0), self.args, initial) >= ceiling:
+            return None
         heap = [(0, 0, 0, self.args)]
         previous = {}
         best = {self.args: (0, 0)}
@@ -323,7 +339,7 @@ class Graph:
                     ops.append(op)
                 return tuple(reversed(ops))
             budget -= 1
-            for step, target in successors(stack, pending(frozenset(stack))[2]):
+            for step, target in successors(stack, pending(frozenset(stack))):
                 g, size = _cost(step)
                 cost = gas + g, length + size
                 if target in best and best[target] <= cost:
@@ -331,9 +347,10 @@ class Graph:
                 rem = pending(frozenset(target))
                 if rem is None:
                     continue
-                fee, delta, _ = rem
-                # Any other surplus word must be eliminated at least as cheaply as POP.
-                estimate = cost[0] + fee + 2 * max(0, len(target) + delta - len(goal))
+                bound = lower_bound(cost, target, rem)
+                if ceiling and bound >= ceiling:
+                    continue
+                estimate = bound[0]
                 best[target] = cost
                 previous[target] = (stack, step)
                 heappush(heap, (estimate, *cost, target))
@@ -364,7 +381,11 @@ def schedule(arity, graph, optimize, budget):
         plan = graph.dag()
         if plan is not None:
             candidates.append(Block(arity, plan))
-        plan = graph.search(budget)
+        ceiling = None
+        if candidates:
+            gas, size = min(block.score() for block in candidates)
+            ceiling = gas - 12, size - 3  # remove constant entry/return charge
+        plan = graph.search(budget, ceiling)
         if plan is not None:
             candidates.append(Block(arity, plan))
     if not candidates:
