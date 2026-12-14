@@ -260,7 +260,7 @@ class Bundle(unittest.TestCase):
             self.assertIn(target, smoke)
             self.assertIn(target, verify)
             self.assertNotIn("--check", generate)
-            self.assertTrue("--check" in verify or verify[0] == "scripts/verify_link.py")
+            self.assertTrue("--check" in verify or verify[0] in ("scripts/verify_link.py", "scripts/verify_token_proxy.py"))
             with patch.object(check_linked, "run", side_effect=ValueError("replay failed")) as run:
                 with self.assertRaisesRegex(ValueError, "replay failed"):
                     check_linked.check_profile(name, self.root, False, True)

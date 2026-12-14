@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-PROFILES = ("V1", "Liquidity", "Stable", "Flash")
+PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
 def sha(data):
@@ -375,7 +375,7 @@ def inventory(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit to compile, ignoring local edits")
-    parser.add_argument("--linked", action="store_true", help="also replay and package all four CREATE examples")
+    parser.add_argument("--linked", action="store_true", help="also replay and package all five deployment bundles")
     args = parser.parse_args()
     # Only the extracted revision and its pinned toolchain supply modules.
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):

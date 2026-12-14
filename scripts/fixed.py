@@ -1,6 +1,6 @@
 """Generate and recheck a fixed-supply ERC20 instance, including exact init and runtime bytes."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import hashlib
 import json
@@ -14,8 +14,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-sys.path.insert(0, str(ROOT / "backend"))
-from generate import SUPPLY, constructor, runtime
+SUPPLY = 10**24
 
 
 @dataclass(frozen=True)
@@ -81,6 +80,8 @@ def replace_push(image, pc, width, previous, value):
 
 
 def compile_images(p):
+    sys.path.insert(0, str(ROOT / "backend"))
+    from generate import constructor, runtime
     original, meta = runtime()
     code = bytearray(original)
     at = meta["labels"]
@@ -141,11 +142,12 @@ def specialized(module):
     return module.startswith(VM) or module.startswith(DSL) and module != DSL + "Interfaces"
 
 
-def library(folder, source, stable=False):
-    p = parse(source)
+def library(folder, source, stable=False, *, alias=None, candidate=None):
+    request = parse(source)
+    p = replace(request, contract=alias) if alias else request
     if stable and (p.decimals != 6 or p.supply != SUPPLY):
         raise ValueError("The Stable pool specialization requires decimals=6 and supply=10^24")
-    init, code = compile_images(p)
+    init, code = compile_images(p) if candidate is None else candidate
     package = "Fixed" + p.contract
     built = set()
 
@@ -160,6 +162,8 @@ def library(folder, source, stable=False):
         original = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
         if module == DSL + "Token":
             text = declaration(source, p)
+            if alias:
+                text = text.replace(f'⟨"{alias}", ', f'⟨"{request.contract}", ')
         elif module == VM + "Image":
             text = image(p, init, code)
         else:
@@ -180,14 +184,21 @@ def library(folder, source, stable=False):
         path.write_text(text)
         return output
 
-    entry = emit(VM + "ExternalBool")
+    if alias:
+        emit(VM + "Certified")
+        emit(VM + "Deployment")
+    else:
+        entry = emit(VM + "ExternalBool")
     key = f"FormalEVM.{p.contract}"
     roots = [key + "." + suffix for suffix in (
         "certified", "Creation.deployment", "Creation.ready", "lifetime",
         "External.certificate", "External.Summary.boolean",
     )]
     bridge = (ROOT / "scripts/FixedProfile.lean.in").read_text()
-    if p.supply == SUPPLY:
+    if alias:
+        bridge = bridge.replace("import FixedStableB.VM.ExternalBool\nimport FormalEVM.Token.Issue",
+                                "import FixedStableB.VM.Certified\nimport FixedStableB.VM.Deployment")
+    if p.supply == SUPPLY and not alias:
         roots.extend([key + ".profile", key + ".issued"])
     else:
         # The Stable/V1 state-history adapters require the existing issuance.
@@ -196,6 +207,8 @@ def library(folder, source, stable=False):
     entry = package + ".Bridge"
     built.add(entry)
     roots.append(key + ".conforms")
+    if alias:
+        return package
     if stable:
         pool = (ROOT / "scripts/FixedPool.lean.in").read_text().replace("StableB", p.contract)
         (folder / package / "Pool.lean").write_text(pool)

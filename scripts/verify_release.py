@@ -108,7 +108,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="unpacked directory containing SHA256SUMS")
     parser.add_argument("--revision", default="HEAD", help="independently trusted local Git revision")
-    parser.add_argument("--linked", action="store_true", help="require the four extra CREATE deployments")
+    parser.add_argument("--linked", action="store_true", help="require the five extra deployment bundles")
     args = parser.parse_args()
     # Check and replay only locally built modules.
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
