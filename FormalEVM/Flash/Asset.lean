@@ -81,16 +81,12 @@ structure Read (c : Outbound) (k : Token.Scope) (s : DSL.State)
   logs : (c.after p r).journal.ledger.state.logs = p.journal.ledger.state.logs
   asset : Asset k s (c.after p r).journal
 
-theorem query (installed : image p = code) (asset : Asset k s p.journal)
-    (target : c.target = 30) (args : Pure.input (c.child p) = account) :
-    V1.Abort (c.atCall p) ∨ ∃ r, Read c k s p r := by
+theorem Checked.read (asset : Asset k s p.journal)
+    (target : c.target = 30) (args : Pure.input (c.child p) = account)
+    {a : Outcome} (result : Checked c k s p a) :
+    Read c k s p a := by
   have decode : Token.Decodes .balanceOf (Pure.input (c.child p)) := args.symm ▸ balanceQuery
   have key : Token.arg (Pure.input (c.child p)) 4 = 256 := by rw [args]; rfl
-  rcases execute installed asset target (by
-    intro m ok
-    rw [Token.unambiguous ok decode,Token.Covers,key]
-    exact asset.tracked) with stop|⟨a,result⟩
-  · exact .inl stop
   let frame := c.child p
   have owner : frame.owner = 30 := target
   have codeAt : frame.codeAt = 30 := target
@@ -111,11 +107,23 @@ theorem query (installed : image p = code) (asset : Asset k s p.journal)
     rw [post]; cases dataEq
     funext other
     by_cases h : other = 30 <;> simp [patch,Journal.touch,project,EVM.Storage.State.touch,h]
-  refine .inr ⟨_,result,?_,current,?_,asset.move result.installed (congrFun current 30)⟩
+  refine ⟨result,?_,current,?_,asset.move result.installed (congrFun current 30)⟩
   · cases dataEq
     change EVM.read 32 (EVM.write 32 (s (bal 256))) = _
     rw [EVM.read_write,Nat.mod_eq_of_lt fit]
   · rw [post]; cases dataEq; rfl
+
+theorem query (installed : image p = code) (asset : Asset k s p.journal)
+    (target : c.target = 30) (args : Pure.input (c.child p) = account) :
+    V1.Abort (c.atCall p) ∨ ∃ r, Read c k s p r := by
+  have decode : Token.Decodes .balanceOf (Pure.input (c.child p)) := args.symm ▸ balanceQuery
+  have key : Token.arg (Pure.input (c.child p)) 4 = 256 := by rw [args]; rfl
+  rcases execute installed asset target (by
+    intro m ok
+    rw [Token.unambiguous ok decode,Token.Covers,key]
+    exact asset.tracked) with stop|⟨a,result⟩
+  · exact .inl stop
+  exact .inr ⟨a,result.read asset target args⟩
 
 structure Sent (k : Token.Scope) (s : DSL.State) (p : Process) (a : Address) (n due : Nat)
     (r : Outcome) (t : DSL.State) (events : List DSL.Effect) : Prop where
@@ -126,6 +134,39 @@ structure Sent (k : Token.Scope) (s : DSL.State) (p : Process) (a : Address) (n 
   asset : Asset k t ((send a n due).after p r).journal
   logs : Token.Trace (context p.journal ((send a n due).child p)) (project p.journal 30)
     events ((send a n due).after p r).journal.ledger.state.logs
+
+theorem Checked.sent (asset : Asset k s p.journal)
+    (pool : p.env.owner.val = 256) (rw : p.env.readOnly = false)
+    (fits : n < EVM.modulus)
+    (info : Checked (send a n due) k s p r) :
+    ∃ t events, Sent k s p a n due r t events := by
+  let packet : V1.Packet := ⟨false,a,256,n,0⟩
+  let c := send a n due
+  have wire : Pure.input (c.child p) = packet.input := rfl
+  have decode : Token.Decodes .transfer (Pure.input (c.child p)) := by
+    rw [wire]; exact packet.decodes fits
+  have args : Token.arguments .transfer (Pure.input (c.child p)) = [a.val,n] := by
+    rw [wire]; exact packet.amount_args fits
+  have ready := info.1.boolean (by rw [c.entry]; exact asset.installed)
+    decode rfl info.2.1.1
+  obtain ⟨events,t,unique,valid,rep,logs⟩ := ready.transition
+  have spec := (unique ⟨.success 1,events⟩ t).mpr ⟨rfl,rfl⟩
+  have sender : (context (c.ticket p).entry (c.child p)).caller = 256 := pool
+  have static : (context (c.ticket p).entry (c.child p)).static = false := rw
+  rw [Token.Admits,args,sender,static] at spec
+  change DSL.Examples.Token.admits "transfer"
+    (DSL.Examples.Token.sendContext s 256 a.val n false) [] ⟨.success 1,events⟩ t at spec
+  have post := c.journal p r info.2.1
+  refine ⟨t,events,info,?_,spec,⟨?_,valid,?_,asset.tracked⟩,?_⟩
+  · intro hz
+    have ok := ((DSL.Examples.Token.transfer_iff asset.valid.valid.1 (by decide)
+        a.isLt fits).mp spec).1
+    simp [DSL.Examples.Token.sendPlan,hz] at ok
+  · rw [info.installed]; exact asset.installed
+  · rw [post]; exact rep
+  · rw [post]
+    rw [c.entry] at logs
+    exact logs
 
 theorem disburse (installed : image p = code) (asset : Asset k s p.journal)
     (pool : p.env.owner.val = 256) (rw : p.env.readOnly = false)
@@ -145,25 +186,6 @@ theorem disburse (installed : image p = code) (asset : Asset k s p.journal)
     rw [Token.unambiguous ok decode,Token.Covers,key,caller]
     exact layout) with stop|⟨r,info⟩
   · exact .inl stop
-  have ready := info.1.boolean (by rw [c.entry]; exact asset.installed)
-    decode rfl info.2.1.1
-  obtain ⟨events,t,unique,valid,rep,logs⟩ := ready.transition
-  have spec := (unique ⟨.success 1,events⟩ t).mpr ⟨rfl,rfl⟩
-  have sender : (context (c.ticket p).entry (c.child p)).caller = 256 := pool
-  have static : (context (c.ticket p).entry (c.child p)).static = false := rw
-  rw [Token.Admits,args,sender,static] at spec
-  change DSL.Examples.Token.admits "transfer"
-    (DSL.Examples.Token.sendContext s 256 a.val n false) [] ⟨.success 1,events⟩ t at spec
-  have post := c.journal p r info.2.1
-  refine .inr ⟨r,t,events,info,?_,spec,⟨?_,valid,?_,asset.tracked⟩,?_⟩
-  · intro hz
-    have ok := ((DSL.Examples.Token.transfer_iff asset.valid.valid.1 (by decide)
-        a.isLt fits).mp spec).1
-    simp [DSL.Examples.Token.sendPlan,hz] at ok
-  · rw [info.installed]; exact asset.installed
-  · rw [post]; exact rep
-  · rw [post]
-    rw [c.entry] at logs
-    exact logs
+  exact .inr ⟨r,info.sent asset pool rw fits⟩
 
 end FormalEVM.Flash.Loan

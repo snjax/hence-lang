@@ -32,7 +32,7 @@ variable {p : Process} {a n due b : Nat}
 
 private theorem unlock (installed : image p = code) (rw : p.env.readOnly = false)
     (cpu : p.cpu = ⟨450,[0,0],mem n due b⟩) :
-    V1.Abort p ∨ ∀ entry, eval entry p = some
+    (V1.Abort p ∧ p.env.gas < 106) ∨ ∀ entry, eval entry p = some
       ⟨writeTransient p.journal p.env.owner 0 0,.returned (EVM.write 32 (fee n)),
         p.env.gas-106,p.observations⟩ := by
   let r := next p 100 ⟨451,[],mem n due b⟩ (writeTransient p.journal p.env.owner 0 0)
@@ -43,8 +43,9 @@ private theorem unlock (installed : image p = code) (rw : p.env.readOnly = false
   have unlock : Straight p 100 r := .single h (by decide) (by simp)
   have ret : Straight r 6 t := Straight.unchanged (by
     rw [show image r = code from installed]; exact Block.done _ _ _ _)
-  rcases V1.aborted (unlock.trans ret) with abort|path
-  · exact .inl abort
+  by_cases low : p.env.gas < 106
+  · exact .inl ⟨.exception ((unlock.trans ret).low low),low⟩
+  have path := (unlock.trans ret).path (Nat.le_of_not_gt low)
   have stop := halt_pure (p := t) (revert := false) (cost := 0)
     (data := EVM.write 32 (fee n)) (by
       rw [show image t = code from installed]; exact paid _ n due b) (Nat.zero_le _)
@@ -54,10 +55,11 @@ private theorem unlock (installed : image p = code) (rw : p.env.readOnly = false
   rw [gas] at stop
   exact .inr (fun entry => path entry _ (halt stop entry))
 
-theorem release (installed : image p = code) (rw : p.env.readOnly = false)
+theorem releaseExact (installed : image p = code) (rw : p.env.readOnly = false)
     (cpu : p.cpu = ⟨392,[],mem n due b⟩) (addr : arg (Pure.input p.env) 4 = a)
     (word : n < EVM.modulus) (low : tally p + fee n < EVM.modulus) :
-    V1.Abort p ∨ ∀ entry, eval entry p =
+    (V1.Abort p ∧ (p.env.gas < (meter (project p.journal p.env.owner)
+      (context p.journal p.env) n).need ∨ p.env.gas < price p n)) ∨ ∀ entry, eval entry p =
       some ⟨final p a n,.returned (EVM.write 32 (fee n)),p.env.gas - price p n,p.observations⟩ := by
   let s := project p.journal p.env.owner
   let e := context p.journal p.env
@@ -69,11 +71,14 @@ theorem release (installed : image p = code) (rw : p.env.readOnly = false)
     rw [addr] at h
     rw [installed,cpu]; exact h
   by_cases small : p.env.gas < m.need
-  · exact .inl (.exception (storage_short proof small))
+  · exact .inl ⟨.exception (storage_short proof small),.inl small⟩
   let q := applyStorage p m.cost done after
   have path : Path p q := .storage proof (Nat.le_of_not_gt small)
   rcases unlock (p := q) (n := n) (due := due) (b := b) installed rw rfl with abort|success
-  · exact .inl (abort.prev path)
+  · have left : p.env.gas - m.cost < 106 := abort.2
+    exact .inl ⟨abort.1.prev path,.inr (by
+      change p.env.gas < m.cost + 106
+      omega)⟩
   have gas : q.env.gas - 106 = p.env.gas - price p n := by
     change p.env.gas - m.cost - 106 = _
     rw [Nat.sub_sub]
@@ -81,6 +86,13 @@ theorem release (installed : image p = code) (rw : p.env.readOnly = false)
   refine .inr (fun entry => path entry _ ?_)
   rw [← gas]
   exact success entry
+
+theorem release (installed : image p = code) (rw : p.env.readOnly = false)
+    (cpu : p.cpu = ⟨392,[],mem n due b⟩) (addr : arg (Pure.input p.env) 4 = a)
+    (word : n < EVM.modulus) (low : tally p + fee n < EVM.modulus) :
+    V1.Abort p ∨ ∀ entry, eval entry p =
+      some ⟨final p a n,.returned (EVM.write 32 (fee n)),p.env.gas - price p n,p.observations⟩ := by
+  exact (releaseExact installed rw cpu addr word low).imp_left And.left
 
 theorem unpaid (installed : image p = code) (cpu : p.cpu = ⟨456,[],mem n due b⟩)
     (fits : due < EVM.modulus) (word : b < EVM.modulus) :

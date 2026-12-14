@@ -156,4 +156,28 @@ theorem denyAll (native : precompile f.codeAt = false)
     (installed : j.ledger.code f.codeAt = code) (held : phaseWord j f = closed) : Refused j f :=
   rejected native installed (by rw [held]; exact sealed f)
 
+/-- The active phase always rejects a fees read at exactly the same cost.
+    This bound makes the caller's continuation after STATICCALL checkable. -/
+theorem noReadFunded (native : precompile f.codeAt = false)
+    (installed : j.ledger.code f.codeAt = code) (active : phaseWord j f ≠ 0)
+    (read : Decodes .fees (Pure.input f)) (funded : 178 ≤ f.gas) :
+    run j f = some ⟨j,.reverted [],f.gas-178,[]⟩ := by
+  let i := Pure.input f
+  let e := context j f
+  let state := project j f.owner
+  have a := Entry.phase i e state (phaseWord j f)
+  have b := matchActive (phaseWord j f) i e state
+  have diff : Flash.id .repay ≠ EVM.read 4 i.data := by
+    have sig : Flash.id .fees = EVM.read 4 i.data := ((fees_iff _).mp read).2.2
+    rw [←sig]; decide
+  rw [ite_eq_right active] at a
+  rw [ite_eq_right (fun yes => diff yes.1)] at b
+  have path := through installed (EVM.Storage.join (EVM.Storage.join a b) (Entry.deny i e state))
+  let p := next (loaded j f) 76 ⟨75,[0,0],[]⟩ j
+  have stop := halt_pure (p := p) (revert := true) (cost := 0) (data := [])
+    (by rw [show image p = code from installed]; rfl) (Nat.zero_le _)
+  have result := run_of_path native (path.path funded) (halt stop j)
+  simpa only [close,Exit.success,p,next,loaded,Nat.sub_sub,Nat.sub_zero,
+    Bool.false_eq_true,↓reduceIte] using result
+
 end FormalEVM.Flash
