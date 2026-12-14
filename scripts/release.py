@@ -87,6 +87,17 @@ def export_upgrade(source, target, evidence):
             "theorem": "FormalEVM.upgradeChecked", "scope": "code rebinding at call boundaries"}
 
 
+def export_proxy(source, target, evidence):
+    names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade", "Placement", "Plan")
+    files = {name + ".lean" for name in names} | {"plan.json", "Implementations.abi.json", "Proxy.abi.json"}
+    files.update(role + "." + kind + ".hex" for role in ("First", "Second", "Proxy")
+                 for kind in ("creation", "runtime"))
+    export_checked(source, target, evidence, "SumProxy", files)
+    return {"before": "SumAccount", "after": "CheckedAccount", "proof": "SumProxy/Plan.lean",
+            "theorem": "FormalEVM.AccountBundle.prepared", "abi": "SumProxy/Proxy.abi.json",
+            "plan": "SumProxy/plan.json"}
+
+
 def example_sources(source):
     examples = source / "examples"
     # Each stateful example ships a matching template for Consequences.lean.
@@ -167,6 +178,8 @@ def export(source, target, revision, evidence):
         images["FlashAllowance"] = export_allowance(source, target, evidence)
     if (source / "scripts/account_upgrade.py").is_file():
         additions["migrations"] = {"SumUpgrade": export_upgrade(source, target, evidence)}
+    if (source / "scripts/account_proxy.py").is_file():
+        additions["migrations"]["SumProxy"] = export_proxy(source, target, evidence)
     dump(target / "manifest.json", {
         **additions,
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),

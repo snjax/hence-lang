@@ -1,5 +1,5 @@
 import FormalEVM.EVM.CreateAddress
-import FormalEVM.Proof.Account.Proxy.Code
+import FormalEVM.Proof.Account.Proxy.Certified
 import FormalEVM.Liquidity.HistoryWorld.Attribution
 import FormalEVM.Upgrade.Third.Audit
 import FormalEVM.Proof.Account.Reachable

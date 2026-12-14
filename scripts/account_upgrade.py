@@ -175,14 +175,17 @@ def suite():
     examples = verify.ROOT / "examples/accounts"
     total, guarded, mean = [Input.read(examples / (name + ".fem"))
                             for name in ("SumAccount", "CheckedAccount", "SampleAccount")]
-    files = checked(total, guarded)
-    out = verify.WORK / "SumUpgrade"
-    out.mkdir(exist_ok=True)
-    for name, text in files.items():
-        (out / name).write_text(text)
-    compare(files, out)
-    digests = {name: hashlib.sha256(data.encode()).hexdigest() for name, data in files.items()}
-    print("Replayed SumUpgrade. SHA256 " + json.dumps(digests, sort_keys=True))
+    import account_proxy
+    proxy = account_proxy.suite(total, guarded)
+    files = {name + ".lean": proxy[name + ".lean"] for name in modules(total, guarded)}
+    for label, data in (("SumUpgrade", files), ("SumProxy", proxy)):
+        out = verify.WORK / label
+        out.mkdir(exist_ok=True)
+        for name, text in data.items():
+            (out / name).write_text(text)
+        compare(data, out)
+        digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in data.items()}
+        print(f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True))
     try:
         checked(mean, guarded)
     except Rejected as exc:

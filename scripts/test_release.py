@@ -140,6 +140,29 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete SumUpgrade proof"):
             release.export_upgrade(self.root, self.root / "artifacts", evidence)
 
+    def test_proxy_export(self):
+        names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade", "Placement", "Plan")
+        files = {n + ".lean": f"-- {n}\n" for n in names}
+        files.update({n: "{}" for n in ("plan.json", "Implementations.abi.json", "Proxy.abi.json")})
+        for role in ("First", "Second", "Proxy"):
+            for kind in ("creation", "runtime"):
+                files[f"{role}.{kind}.hex"] = "00"
+        hashes = {n: release.sha(text.encode()) for n, text in files.items()}
+        evidence = ["Replayed SumProxy. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        for n, text in files.items():
+            self.write(".work/SumProxy/" + n, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            info = release.export_proxy(self.root, Path(tmp), evidence)
+            self.assertEqual(info["theorem"], "FormalEVM.AccountBundle.prepared")
+            for n, text in files.items():
+                self.assertEqual((Path(tmp) / "SumProxy" / n).read_text(), text)
+        for n in files:
+            key = ".work/SumProxy/" + n
+            self.write(key, files[n] + " ")
+            with self.subTest(name=n), self.assertRaisesRegex(ValueError, "Unexpected SumProxy proof"):
+                release.export_proxy(self.root, self.root / "artifacts", evidence)
+            self.write(key, files[n])
+
     def test_flash_allowance_export(self):
         files = {"creation.hex": "6001", "runtime.hex": "01", "scenario.json": "{}", "Certificate.lean": ""}
         hashes = {n: release.sha(text.encode()) for n, text in files.items()}
