@@ -72,7 +72,7 @@ theorem lpOK (ok : Decodes m i) (link : inherited m = some k) : LP.Decodes k i :
   rw [eq,args,len] at ok
   exact ⟨ok.2.1.1,ok.2.1.2,ok.1,ok.2.2⟩
 
-private theorem agreement (link : inherited m = some k)
+theorem agreement (link : inherited m = some k)
     (ok : LP.Decodes k i) (v : DSL.Exchange.Valid s) (who : e.caller < 2^160) (o : DSL.Outcome) :
     admits s e i m o t ↔ (o,t) = LP.result s e i k := by
   have present : (DSL.Exchange.ledger.method (method m).name).isSome = true := by
