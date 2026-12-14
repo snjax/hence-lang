@@ -19,7 +19,7 @@ OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Property.Claim.histories", "IR.Auto.Verified.histories", "IR.Checked.Prepared.certify",
-    "IR.Auto.Compatible.migrate", "IR.Auto.Verified.fresh",
+    "IR.Auto.productFits", "IR.Auto.Compatible.migrate", "IR.Auto.Verified.fresh",
     "IR.Auto.Grouped.runtime", "IR.Auto.Grouped.route",
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
     "IR.Auto.Parameterized.installed", "IR.Auto.Parameterized.progress", "IR.Auto.Parameter.run",
@@ -781,6 +781,9 @@ def checks(args):
                 run(sys.executable, "-B", "scripts/test_auto_arguments.py")
                 run(sys.executable, "-B", "scripts/test_auto_word.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_packing.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_select.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_quotient.py", "--linked")
+                run(sys.executable, "-B", "scripts/test_auto_product.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_view_link.py", "--controls", "--wide")

@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Word
 import FormalEVM.IR.Auto.Power
 import FormalEVM.Proof.ViewRouter.Linked
 import FormalEVM.ThreePool.Imbalance
