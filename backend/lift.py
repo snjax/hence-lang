@@ -28,16 +28,35 @@ RELEASE = bytes.fromhex("5f5f5d00")
 EFFECTS = {0x55: ("store", 2, 0), 0x42: ("clock", 0, 1), 0x18: ("xor", 2, 1)}
 
 
-def trace(code, start, *, fuel=256, effects=False):
-    """Follow constant jumps, including chained return addresses on stack."""
+def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None):
+    """Follow constant jumps, including chained return addresses on stack.
+
+    In a World action or query, kernels maps an entry PC to (Lean name, arity).
+    This is a cut point, not an allowlist. Lean requires a proof of the entire
+    body and checks the stack, concrete linked image and actual return address.
+    """
+    if effects and query:
+        raise ValueError("a query cannot acquire the transient lock")
+    if kernels and not (effects or query):
+        raise ValueError("World context required for subroutines")
     left = fuel
 
     def walk(pc, stack, visited):
         nonlocal left
         left -= 1
-        if left < 0 or pc in visited or not 0 <= pc < len(code):
+        key = (pc, stack) if kernels else pc
+        if left < 0 or key in visited or not 0 <= pc < len(code):
             raise ValueError(f"no finite lift at pc {pc}")
-        seen = visited | {pc}
+        seen = visited | {key}
+        if kernels and pc in kernels:
+            name, arity = kernels[pc]
+            if arity < 0 or len(stack) <= arity:
+                raise ValueError(f"invalid subroutine frame at pc {pc}")
+            ret = stack[-1-arity]
+            if ret is None or not 0 <= ret < len(code) or code[ret] != 0x5b:
+                raise ValueError(f"invalid subroutine return at pc {pc}")
+            out = stack[:-1-arity] + (None,)
+            return f"(.invoke {name} {ret} {walk(ret, out, seen)})"
         if effects and code.startswith(RELEASE, pc):
             return ".done"
         if not effects and code.startswith(RETURN_WORD, pc):
@@ -50,7 +69,7 @@ def trace(code, start, *, fuel=256, effects=False):
             hint = lift_emit.shuffle(out, op, pc)
             return f"(.pre ({hint}) {walk(pc + 1, tuple(out), seen)})"
         if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
-            hint, used = lift_emit.scan(code, pc, stack, visited=visited, fuel=left + 1,
+            hint, used = lift_emit.scan(code, pc, stack, visited=() if kernels else visited, fuel=left + 1,
                                         release=RELEASE, ops=OPS, effects=EFFECTS)
             left -= used - 1
             return hint
@@ -70,7 +89,7 @@ def trace(code, start, *, fuel=256, effects=False):
             no = walk(pc + 1, stack[:-2], seen)
             yes = walk(dest, stack[:-2], seen)
             return f"(.branch {dest} {no} {yes})"
-        elif effects and op in EFFECTS:
+        elif (effects and op in EFFECTS) or (query and op == 0x42):
             name, pop, push = EFFECTS[op]
             if len(stack) < pop:
                 raise ValueError(f"underflow at pc {pc}")
