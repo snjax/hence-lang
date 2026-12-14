@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Examples.Liquidity
 import FormalEVM.DSL.Examples.QuotaReport
 import FormalEVM.Examples.Binary
 import FormalEVM.DSL.Examples.Flash
@@ -10,6 +11,6 @@ import FormalEVM.DSL.Json
 open FormalEVM.DSL Lean
 
 def main : IO Unit := do
-  let contracts := [Examples.Token,Examples.V1,Examples.Stable,Examples.Quota,Examples.QuotaReport,Examples.QuotaRebase,Examples.Flash,
+  let contracts := [Examples.Liquidity,Examples.Token,Examples.V1,Examples.Stable,Examples.Quota,Examples.QuotaReport,Examples.QuotaRebase,Examples.Flash,
     FormalEVM.Examples.Add,FormalEVM.Examples.Sub,FormalEVM.Examples.Mul,FormalEVM.Examples.Div]
   IO.println (Json.mkObj (contracts.map fun c => (c.name, abiJson c.abi))).compress

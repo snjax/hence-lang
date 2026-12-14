@@ -32,7 +32,7 @@ def export(source, target, revision, evidence):
     for name, entries in abi.items():
         dump(target / (name + ".abi.json"), entries)
     entries = {}
-    for name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash"):
+    for name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client"):
         src = source / (".work" if name in ("add", "sub", "mul", "div") else "backend")
         entries[name] = (src / (name + ".creation.hex"), src / (name + ".runtime.hex"))
     for path in sorted((source / "FormalEVM/Upgrade").glob("*.init.hex")):
@@ -74,10 +74,14 @@ def export(source, target, revision, evidence):
                 raise ValueError(file)
             (target / f"{name}.{label}.hex").write_text("0x" + raw.hex() + "\n")
             info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}.{label}.hex"}
-        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash"):
+        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity"):
             info["abi"] = name.capitalize() + ".abi.json"
             if not (target / info["abi"]).is_file():
                 raise ValueError(info["abi"])
+        if name == "liquidity":
+            info["coverage"] = "partial: deployment, dispatch, reads and pricing, see README"
+        if name == "flash_client":
+            info["coverage"] = "callback image for Flash.Client.verified, see profile preconditions"
         images[name] = info
     dump(target / "manifest.json", {
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
