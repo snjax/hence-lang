@@ -6,53 +6,54 @@ open Token (arg)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 850000
 
-variable {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
+variable {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
   {a b n : Nat}
 
 /-- This block runs after both balance writes. Empty REVERT restores the
     original state including logs, warmth, and the refund counter. -/
-private theorem deduct (p : Reached code i e st 49000 ⟨488,[a,b,n],[]⟩ t)
+private theorem deduct (p : Reached c i e st 49500 ⟨r.spend,[a,b,n],[]⟩ t)
     (rw : e.static = false) (fit : t.current (limit a e.caller) < modulus) :
-    if n > t.current (limit a e.caller) then Finished code i e st reserve true [] st
-    else Finished code i e st reserve false (write 32 1)
+    if n > t.current (limit a e.caller) then Finished c i e st reserve true [] st
+    else Finished c i e st reserve false (write 32 1)
       (logged (spent t e a n) e "Transfer" a b n) := by
   let k := limit a e.caller
   let x := t.current k
   let u := t.touch k
-  have get : Reached code i e st (49000+85)
-      ⟨507,[k,k,a,b,n],write 32 a ++ write 32 e.caller⟩ t :=
-    p.fixed (Paths.getCeiling i e t a b n)
-  have read := get.load rfl (by simp)
-  have check := read.fixed (Paths.permitted i e u x k a b n a e.caller)
+  have get : Reached c i e st (49500+85)
+      ⟨r.ceiling,[k,k,a,b,n],write 32 a ++ write 32 e.caller⟩ t :=
+    p.fixed (r.getCeiling i e t a b n)
+  have read := get.load r.ceilingOp (by simp)
+  have check := read.fixed (r.permitted i e u x k a b n a e.caller)
   by_cases lack : n > x
   · rw [ite_eq_left lack] at check ⊢
-    exact check.abort rejectValid (by simp) (by decide)
+    exact check.abort r.rejectValid (by simp) (by decide)
   rw [ite_eq_right lack] at check ⊢
-  have debit := Paths.decrease i e u x k a b n a e.caller
+  have debit := r.decrease i e u x k a b n a e.caller
   have fits : x < modulus := fit
   rw [subWord fits (Nat.le_of_not_gt lack)] at debit
-  have store := (check.fixed debit).store rfl rw (by simp)
+  have store := (check.fixed debit).store r.spendWriteOp rw (by simp)
   let after := spent t e a n
-  have q := store.fixed (Paths.deducted i e after a b n a e.caller)
-  have pay := q.fixed (Paths.paidFrom i e after a b n a e.caller)
-  rw [transferTopic] at pay
-  exact pay.logTrue emitValid rw (by decide)
+  have q := store.fixed (r.deducted i e after a b n a e.caller)
+  have pay := q.fixed (r.paidFrom i e after a b n a e.caller)
+  rw [r.transferTopic] at pay
+  exact pay.logTrue r.emitValid rw (by decide)
 
-theorem transferFrom (ok : Decodes .transferFrom i) (v : DSL.LP.Valid s)
+theorem transferFrom (entry : Reached c i e st 512 ⟨r.fromPair,[arg i 4,arg i 36,1],[]⟩ st)
+    (ok : Decodes .transferFrom i) (v : DSL.LP.Valid s)
     (rep : Represents live st s) (sep : Separate live) (pair : live (arg i 4) e.caller) :
-    Realizes live e i .transferFrom st s
+    Realization c live e i .transferFrom st s
       (DSL.LP.spendResult s (arg i 4) (arg i 36) e.caller (arg i 68) e.static) := by
   let a := arg i 4
   let b := arg i 36
   let n := arg i 68
   have ha : a < 2^160 := ok.first (by simp)
   have hb : b < 2^160 := ok.second (by simp)
-  have start : Reached code i e st 136 ⟨404,[n,a,b,1],[]⟩ st :=
-    (beginCall ok e st).fixed (Paths.fromArgs i e st a b)
-  change Reached code i e st 136 ⟨404,[arg i 68,a,b,1],[]⟩ st at start
+  have start : Reached c i e st 529 ⟨r.movePC,[n,a,b,1],[]⟩ st :=
+    entry.fixed (r.fromArgs i e st a b)
+  change Reached c i e st 529 ⟨r.movePC,[arg i 68,a,b,1],[]⟩ st at start
   clear n
   generalize hn : arg i 68 = n at start ⊢
-  have exec := move start rep v ha hb
+  have exec := move r start rep v ha hb
   unfold DSL.LP.spendResult
   by_cases short : n > DSL.LP.balance s a
   · rw [ite_eq_left short] at exec ⊢
@@ -70,7 +71,7 @@ theorem transferFrom (ok : Decodes .transferFrom i) (v : DSL.LP.Valid s)
     have read : u.current (limit a e.caller) = DSL.LP.allowance s a e.caller := by
       exact (after.limits _ _ pair).trans (DSL.LP.allowance_transfer ..)
     have fit : u.current (limit a e.caller) < modulus := read ▸ v.limits _ _
-    have run := deduct exec ro fit
+    have run := deduct r exec ro fit
     by_cases lack : n > DSL.LP.allowance s a e.caller
     · rw [ite_eq_left lack]
       rw [ite_eq_left (show n > u.current (limit a e.caller) by rw [read]; exact lack)] at run

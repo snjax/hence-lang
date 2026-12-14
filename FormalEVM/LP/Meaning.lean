@@ -48,17 +48,19 @@ inductive Emitted (e : Storage.Env) (s : Storage.State) : List DSL.Effect → Li
         DSL.LP.contract.events) :
       Emitted e s [.log name [a,b,n]] (s.logs ++ [⟨e.self,[topic name,a,b],write 32 n⟩])
 
-inductive Realizes (live : Scope) (e : Storage.Env) (i : Input) (m : Method)
+inductive Realization (c : Bytes) (live : Scope) (e : Storage.Env) (i : Input) (m : Method)
     (st : Storage.State) (s : DSL.State) : DSL.Outcome × DSL.State → Prop
   | success {t : DSL.State} {x : Nat} {trace : List DSL.Effect}
       (fits : x < modulus) (valid : DSL.LP.Valid t) (rep : Represents live (commit st e i m) t)
       (logs : Emitted e st trace (commit st e i m).logs)
-      (done : Finished code i e st reserve false (write 32 x) (commit st e i m)) :
-      Realizes live e i m st s (⟨.success x,trace⟩,t)
-  | failure (done : Finished code i e st reserve true [] st) :
-      Realizes live e i m st s (DSL.LP.failed .empty s)
-  | staticViolation (ro : e.static = true) (done : ∀ gas, Storage.run code i e gas st = (.exception,st)) :
-      Realizes live e i m st s (DSL.LP.failed .staticViolation s)
+      (done : Finished c i e st reserve false (write 32 x) (commit st e i m)) :
+      Realization c live e i m st s (⟨.success x,trace⟩,t)
+  | failure (done : Finished c i e st reserve true [] st) :
+      Realization c live e i m st s (DSL.LP.failed .empty s)
+  | staticViolation (ro : e.static = true) (done : ∀ gas, Storage.run c i e gas st = (.exception,st)) :
+      Realization c live e i m st s (DSL.LP.failed .staticViolation s)
+
+abbrev Realizes := Realization code
 
 theorem beginCall {m : Method} {i : Input} (ok : Decodes m i) (e : Storage.Env) (st : Storage.State) :
     Reached code i e st 119 ⟨resume m,stack m i,[]⟩ st :=

@@ -32,6 +32,12 @@ def runtime():
     emit("0x554e492d5631 208 SHL @reply JUMP endSymbol:")
     method("decimals")
     emit("18 @reply JUMP endDecimals:")
+    ledger(emit, method)
+    return image.link(table), image.labels
+
+
+def ledger(emit, method):
+    """Shared storage convention and method bodies for an embedded LP ledger."""
     method("totalSupply")
     emit("1 total: SLOAD totalRead: @reply JUMP endTotal:")
     method("balanceOf")
@@ -60,7 +66,29 @@ def runtime():
     emit(f"spend: DEST DUP1 0 STORE CALLER 32 STORE {key} DUP1 ceiling: SLOAD")
     emit("allowed: DUP5 DUP2 LT @reject JUMPI deduct: DUP5 SWAP1 SUB SWAP1")
     emit("spendWrite: SSTORE spent: @sent JUMP endSpend:")
-    return image.link(table), image.labels
+
+
+def binding(namespace, labels):
+    """Instantiate reusable ledger proofs at the linked program counters."""
+    lines = ["import FormalEVM.LP.Fragment", f"import {namespace}.Segments", "",
+             f"namespace {namespace}", "open FormalEVM", "set_option maxRecDepth 48000",
+             "set_option maxHeartbeats 4000000", "", "def fragment : LP.Fragment code where"]
+    rename = {"totalSupply.body": "supply", "move": "movePC", "limit": "limitPC"}
+    for key in ("reject reply totalSupply.body total owner balance pair limit spender approveWrite "
+                "fromPair receiver move funds debit debitWrite current creditWrite sent log spend "
+                "ceiling deduct spendWrite").split():
+        lines.append(f"  {rename.get(key, key)} := {labels[key]}")
+    lines.append(f"  approvalData := {labels['approval']+3}")
+    lines.append(f"  transferData := {labels['sent']+6}")
+    for field in ("rejectValid emitValid replyDest replyValid approvalTopic transferTopic "
+                  "totalOp balanceOp limitOp fundsOp currentOp ceilingOp approveWriteOp "
+                  "debitWriteOp creditWriteOp spendWriteOp").split():
+        lines.append(f"  {field} := by decide +kernel")
+    for field in ("getTotal sendTotal getBalance sendBalance getLimit sendLimit setLimit approved "
+                  "fromArgs sendArgs getFunds enough subtract getCurrent increase delegated paid "
+                  "paidFrom getCeiling permitted decrease deducted").split():
+        lines.append(f"  {field} := Paths.{field}")
+    return "\n".join(lines + ["", f"end {namespace}", ""])
 
 
 def artifacts():
@@ -71,6 +99,7 @@ def artifacts():
     yield "backend/lp.json", json.dumps(labels, indent=2) + "\n"
     yield "FormalEVM/LP/Code.lean", lean_module("LP", rt, init, labels["reject"])
 
+    yield "FormalEVM/LP/Binding.lean", binding("FormalEVM.LP", labels)
     def path(name, start, end, stack="", memory=()):
         return name, labels[start], labels[end], stack, memory
 
@@ -78,6 +107,17 @@ def artifacts():
         path("readName", "name.body", "endName"),
         path("readSymbol", "symbol.body", "endSymbol"),
         path("readDecimals", "decimals.body", "endDecimals"),
+    ] + ledger_paths(labels)
+    yield "FormalEVM/LP/Segments.lean", render(
+        "FormalEVM.LP.Paths", fragments, code=rt,
+        imports=["FormalEVM.LP.Code", "FormalEVM.Proof.Blocks"])
+
+
+def ledger_paths(labels):
+    def path(name, start, end, stack="", memory=()):
+        return name, labels[start], labels[end], stack, memory
+
+    return [
         path("getTotal", "totalSupply.body", "total"),
         path("sendTotal", "totalRead", "endTotal", "v"),
         path("checkBalance", "balanceOf.body", "owner"),
@@ -106,9 +146,6 @@ def artifacts():
         path("decrease", "deduct", "spendWrite", "v k a b n", ["x","y"]),
         path("deducted", "spent", "endSpend", "a b n", ["x","y"]),
     ]
-    yield "FormalEVM/LP/Segments.lean", render(
-        "FormalEVM.LP.Paths", fragments, code=rt,
-        imports=["FormalEVM.LP.Code", "FormalEVM.Proof.Blocks"])
 
 
 if __name__ == "__main__":

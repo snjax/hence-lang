@@ -7,55 +7,51 @@ open Token (arg)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 1400000
 
-theorem approvalTopic : read 32 (code.drop 293) = topic "Approval" := by decide +kernel
-theorem transferTopic : read 32 (code.drop 443) = topic "Transfer" := by decide +kernel
+variable {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st : Storage.State} {s : DSL.State}
 
-theorem emitValid : IR.logTrue code 475 = true := by decide +kernel
-
-variable {live : Scope} {i : Input} {e : Storage.Env} {st : Storage.State} {s : DSL.State}
-
-theorem approve (ok : Decodes .approve i) (v : DSL.LP.Valid s) (rep : Represents live st s)
+theorem approve (entry : Reached c i e st 512 ⟨r.spender,[arg i 4],[]⟩ st) (v : DSL.LP.Valid s) (rep : Represents live st s)
     (sep : Separate live) (pair : live e.caller (arg i 4)) :
-    Realizes live e i .approve st s (DSL.LP.approveResult s e.caller (arg i 4) (arg i 36) e.static) := by
+    Realization c live e i .approve st s (DSL.LP.approveResult s e.caller (arg i 4) (arg i 36) e.static) := by
   let a := e.caller
   let b := arg i 4
   let n := arg i 36
   let k := limit a b
-  have q : Reached code i e st (119+93) ⟨289,[k,n,n,a,b],write 32 a ++ write 32 b⟩ st :=
-    (beginCall ok e st).fixed (Paths.setLimit i e st b)
+  have q : Reached c i e st (512+93) ⟨r.approveWrite,[k,n,n,a,b],write 32 a ++ write 32 b⟩ st :=
+    entry.fixed (r.setLimit i e st b)
   unfold DSL.LP.approveResult
   cases ro : e.static with
-  | true => exact .staticViolation ro (q.staticWrite rfl ro)
+  | true => exact .staticViolation ro (q.staticWrite r.approveWriteOp ro)
   | false =>
     have fits : n < 2^256 := read_lt 32 _
     have h := rep.approve sep pair e n
     refine .success (by decide) (v.approve a b fits) (h.same rfl) (.event (by decide)) ?_
-    have put := q.store rfl ro (by simp)
-    have done := put.fixed (Paths.approved i e (st.store e k n) n a b a b)
-    rw [approvalTopic] at done
-    exact done.logTrue emitValid ro (by decide)
+    have put := q.store r.approveWriteOp ro (by simp)
+    have done := put.fixed (r.approved i e (st.store e k n) n a b a b)
+    rw [r.approvalTopic] at done
+    exact done.logTrue r.emitValid ro (by decide)
 
 private theorem plainLog {cap a b n : Nat} {t : Storage.State}
-    (q : Reached code i e st cap ⟨475,[topic "Transfer",a,b],write 32 n⟩ t)
+    (q : Reached c i e st cap ⟨r.log,[topic "Transfer",a,b],write 32 n⟩ t)
     (rw : e.static = false) (room : cap + 1775 ≤ reserve) :
-    Finished code i e st reserve false (write 32 1) (logged t e "Transfer" a b n) := by
-  apply Reached.logTrue (n := n) (tail := []) _ emitValid rw room
+    Finished c i e st reserve false (write 32 1) (logged t e "Transfer" a b n) := by
+  apply Reached.logTrue (n := n) (tail := []) _ r.emitValid rw room
   rw [List.append_nil]
   exact q
 
-theorem transfer (ok : Decodes .transfer i) (v : DSL.LP.Valid s) (rep : Represents live st s)
+theorem transfer (entry : Reached c i e st 512 ⟨r.receiver,[arg i 4,0],[]⟩ st)
+    (ok : Decodes .transfer i) (v : DSL.LP.Valid s) (rep : Represents live st s)
     (caller : e.caller < 2^160) :
-    Realizes live e i .transfer st s (DSL.LP.sendResult s e.caller (arg i 4) (arg i 36) e.static) := by
+    Realization c live e i .transfer st s (DSL.LP.sendResult s e.caller (arg i 4) (arg i 36) e.static) := by
   let a := e.caller
   let b := arg i 4
   let n := arg i 36
   have hb : b < 2^160 := ok.first (by simp)
-  have start : Reached code i e st 136 ⟨404,[n,a,b,0],[]⟩ st :=
-    ((beginCall ok e st).fixed (Paths.sendArgs i e st b)).relax (by decide)
-  change Reached code i e st 136 ⟨404,[arg i 36,a,b,0],[]⟩ st at start
+  have start : Reached c i e st 529 ⟨r.movePC,[n,a,b,0],[]⟩ st :=
+    (entry.fixed (r.sendArgs i e st b)).relax (by decide)
+  change Reached c i e st 529 ⟨r.movePC,[arg i 36,a,b,0],[]⟩ st at start
   clear n
   generalize hn : arg i 36 = n at start ⊢
-  have exec := move start rep v caller hb
+  have exec := move r start rep v caller hb
   unfold DSL.LP.sendResult
   by_cases short : n > DSL.LP.balance s a
   · rw [ite_eq_left short] at exec ⊢
@@ -72,8 +68,8 @@ theorem transfer (ok : Decodes .transfer i) (v : DSL.LP.Valid s) (rep : Represen
     have after := rep.move caller hb e n
     refine .success (by decide) (v.transfer b (Nat.le_of_not_gt short))
       (after.same rfl) (.event (by decide)) ?_
-    have pay := exec.fixed (Paths.paid i e (moved st e a b n) a b n)
-    rw [transferTopic] at pay
-    exact plainLog pay ro (by decide)
+    have pay := exec.fixed (r.paid i e (moved st e a b n) a b n)
+    rw [r.transferTopic] at pay
+    exact plainLog r pay ro (by decide)
 
 end FormalEVM.LP

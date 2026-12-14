@@ -17,12 +17,12 @@ theorem realize (ok : Decodes m i) (who : e.caller < 2^160)
   | name => exact name ok v rep
   | symbol => exact symbol ok v rep
   | decimals => exact decimals ok v rep
-  | totalSupply => exact totalSupply ok v rep
-  | balanceOf => exact balanceOf ok v rep
-  | allowance => exact allowance ok v rep used
-  | approve => exact approve ok v rep sep used
-  | transfer => exact transfer ok v rep who
-  | transferFrom => exact transferFrom ok v rep sep used
+  | totalSupply => exact totalSupply fragment ((beginCall ok e st).relax (by decide)) v rep
+  | balanceOf => exact balanceOf fragment ((beginCall ok e st).relax (by decide)) ok v rep
+  | allowance => exact allowance fragment ((beginCall ok e st).relax (by decide)) v rep used
+  | approve => exact approve fragment ((beginCall ok e st).relax (by decide)) v rep sep used
+  | transfer => exact transfer fragment ((beginCall ok e st).relax (by decide)) ok v rep who
+  | transferFrom => exact transferFrom fragment ((beginCall ok e st).relax (by decide)) ok v rep sep used
 
 /-- Dispatch is exhaustive. A well-formed call has exactly one DSL outcome,
     including any failure. Actual execution agrees for every gas limit with
