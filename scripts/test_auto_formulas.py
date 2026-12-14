@@ -56,7 +56,7 @@ def measure(name, raw, parsed, image, init):
     print(name, gas, flush=True)
 
 
-def main(linked, gas):
+def main(linked, gas, history=False):
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", "FormalEVM.DSL.Source.Factory", "FormalEVM.DSL.Service.Source",
         "FormalEVM.DSL.Bounded.Source")
@@ -89,8 +89,12 @@ def main(linked, gas):
                     raise AssertionError("accepted different source with identical AST and bytecode")
             if gas:
                 measure(name, raw, parsed, image, literal(folder, "creation.hex", 49152))
-            if linked:
+            if linked or (history and name == "Pair"):
                 audit(folder, raw, parsed, create=True)
+            if history and name == "Pair":
+                from property_proof import prove
+                prove(raw, b"product()", package=folder)
+            if linked:
                 if name == "Seats":
                     changed = trial(base / "group", "Changed formula in both branches",
                                     raw.replace(b"groups * 4", b"groups * 7"))
@@ -106,5 +110,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="replay packages and edited formulas in Lean")
     parser.add_argument("--gas", action="store_true", help="check stateful calls on a local Anvil")
+    parser.add_argument("--history", action="store_true", help="prove product monotonicity on all finite runs")
     opts = parser.parse_args()
-    main(opts.linked, opts.gas)
+    main(opts.linked, opts.gas, opts.history)
