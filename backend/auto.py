@@ -494,12 +494,41 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     fields = [auto_word.quotient(t, premises) for t in fields]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
-    def candidate(order):
+    # For a large binary radix, the remainder can use a short generated
+    # mask (smaller init code) or PUSHn (lower execution cost). Compare
+    # their emitted bytes to DIV/MOD, which can share a single divisor.
+    # The workload search tries both priorities on actual transactions.
+    wide = auto_stack.wide_radices(outputs) if not packing else set()
+
+    def attempt(order, **opts):
         heads, exits = set(), []
         plan = auto_stack.plan(slots, order, implicit, writes, answers, denied, reject, heads,
                                fields=fields, reasons=reasons, edges=exits, entry=entry,
-                               facts=m.get("path_conditions", ()), derived=derived)
+                               facts=m.get("path_conditions", ()), derived=derived, **opts)
         return plan, heads, exits
+
+    def candidate(order):
+        direct = attempt(order)
+        if not wide:
+            return direct
+        choices = [direct]
+        before = tuple(auto_guards.path_charges(direct[0])) if direct[0] is not None else ()
+        for compact in (True, False):
+            trial = attempt(order, wide=wide, compact_masks=compact)
+            body = trial[0]
+            if body is None:
+                continue
+            if before:
+                after = tuple(auto_guards.path_charges(body))
+                if (len(body) > len(direct[0]) or len(after) != len(before)
+                        or any(x > y for x, y in zip(after, before))):
+                    continue
+            choices.append(trial)
+
+        def rank(choice):
+            n, cost = len(choice[0]), auto_guards.path_charge(choice[0])
+            return (cost, n) if early_exits else (n, cost)
+        return min((c for c in choices if c[0] is not None), key=rank, default=direct)
 
     planned, heads, edges = candidate(checks)
     if fast_guards:

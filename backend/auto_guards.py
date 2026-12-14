@@ -142,16 +142,22 @@ def short_guard(test, inputs):
     return None
 
 
-def path_charge(code):
-    """Compare successful straight-line stack plans with the same writes.
+def path_charges(code):
+    """Compare straight-line stack plans at each guard and on success.
 
     SSTORE costs and the first cold charge per distinct accessed key are
     common. Include every jump, PUSH width and repeated storage read.
     """
-    fee = {0x02: 5, 0x04: 5, 0x33: 2, 0x54: 100, 0x55: 0, 0x57: 10, 0x5f: 2}
+    fee = {0x02: 5, 0x04: 5, 0x06: 5, 0x33: 2, 0x54: 100, 0x55: 0, 0x57: 10, 0x5f: 2}
     total = pc = 0
     while pc < len(code):
         op = code[pc]
         total += fee.get(op, 3)
+        if op == 0x57:
+            yield total
         pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
-    return total
+    yield total
+
+
+def path_charge(code):
+    return tuple(path_charges(code))[-1]

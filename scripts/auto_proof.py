@@ -20,7 +20,7 @@ def header(raw, data, image, closed):
 
     if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
         yield "import FormalEVM.IR.Auto.Word"
-    if image.packing:
+    if image.packing or 0x16 in opcodes(image.runtime, min(image.starts)):
         yield "import FormalEVM.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
@@ -412,7 +412,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         # Recover arithmetic from actual opcodes and the current stack.
         # The layout can never supply the amount of a shift or the mask.
         shifted = None
-        if op in (0x1b, 0x1c) and image.packing:
+        if op in (0x1b, 0x1c):
             if not stack[0].isdigit() or int(stack[0]) >= 256:
                 raise ValueError("shift expects a literal bit count below 256")
             if not (op == 0x1c and stack[1].isdigit()):
@@ -463,16 +463,19 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             st = f"({st}.store e {slot} {value})"
             hints.stored[slot] = value
             cost = None
-        elif op == 0x1c and image.packing:
+        elif op == 0x1c:
             stack[:2] = [str(int(stack[1]) >> int(stack[0]))]
-        elif op == 0x16 and image.packing:
+        elif op == 0x16:
             for n, v in enumerate(stack[:2]):
                 if v.isdigit() and (int(v)+1).bit_count() == 1:
                     break
             else:
                 raise ValueError("AND expects a literal low mask")
             k = int(v).bit_length()
-            stack[:2] = [f"({stack[1-n]}%{1 << k})"]
+            x = stack[1-n]
+            stack[:2] = [f"({x}%{1 << k})"]
+            if not image.packing:
+                hints.terms[stack[0]] = "mod", hints.lookup(x), ("lit", 1 << k)
             rule = "tickMaskRight" if n else "tickMask"
             yield f"  have {hyp} := {rule} {k} {path} (by rfl) (by simp)"
             yield f"  rw [show (2:Nat)^{k} = {1 << k} by decide] at {hyp}"

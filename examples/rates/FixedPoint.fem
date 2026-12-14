@@ -1,0 +1,8 @@
+contract FixedPoint {
+  const radix = 2^96
+
+  external quote(x: Nat, k: Nat) {
+    require k < radix
+    return x * k / radix
+  }
+}

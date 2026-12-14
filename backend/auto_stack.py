@@ -76,7 +76,7 @@ def leaf(x, slots):
         # PUSH0 NOT gives the full mask. A single shift trims the excess.
         n = 256 - v.bit_length()
         return (b"\x5f\x19" + push(n) + b"\x1c", 11) if n else (b"\x5f\x19", 5)
-    if k == "lit":
+    if k in ("lit", "bits"):
         return push(v), (2 if v == 0 else 3)
     if k == "arg":
         return push(4 + 32*v) + b"\x35", 6
@@ -122,7 +122,7 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
     stages = [x[1:] for x, _ in tests] + [
         tuple(x for _, x in todo) + answer for todo in pending]
     parts = [Counter(v for x in stage for v in nodes(x)) for stage in stages]
-    allowed = {"scalar", "arg", "lit", "masklit", "sender", *ARITH}
+    allowed = {"scalar", "arg", "lit", "bits", "masklit", "sender", *ARITH}
     if (sum(map(len, parts[:done+1])) > 32 or any(x[0] not in FAIL for x, _ in tests)
             or any(x[0] not in allowed or (x[0] == "scalar" and x[1] not in slots)
                    for group in parts for x in group)):
@@ -253,8 +253,24 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
     return None
 
 
+def wide_radices(outputs):
+    """Large literal powers used as both quotient and residue divisors.
+
+    Avoid multiplying search work for ordinary DIVs and small literals.
+    Short masks cost eleven gas, so a shorter plan can still lose.
+    """
+    div, mod = set(), set()
+    for expr in outputs:
+        for v in nodes(expr):
+            if v[0] in ("div", "mod") and v[2][0] == "lit":
+                d = v[2][1]
+                if 2**48 <= d < 2**256 and d.bit_count() == 1:
+                    (div if v[0] == "div" else mod).add(d)
+    return div & mod
+
+
 def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=(),
-         reasons=None, edges=None, entry=(), facts=(), derived=None):
+         reasons=None, edges=None, entry=(), facts=(), derived=None, wide=(), compact_masks=True):
     """Leave the entire suffix in consumption order, with logs above the return.
 
     A field expression depends on entry storage even when its event is
@@ -264,7 +280,8 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     packed = any(t[0] == "mod" and t[1][0] == "word" for t in (derived or {}).values())
 
     def literal(n):
-        if packed and 48 <= n.bit_length() <= 256 and (n + 1).bit_count() == 1:
+        compact = packed or (compact_masks and n + 1 in wide)
+        if compact and 48 <= n.bit_length() <= 256 and (n + 1).bit_count() == 1:
             return "masklit", n
         return "lit", n
 
@@ -282,13 +299,20 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
             return literal(term[1])
         if len(term) == 3:
             a, b = physical(term[1]), physical(term[2])
-            if packed:
+            # x < 2^n iff the upper bits vanish. For x <= mask use a
+            # local shift count so a rejected call pays no extra DUP.
+            if wide and term[2][0] == "lit" and len(checks) + len(implicit) == 1:
+                if term[0] == "lt" and term[2][1] in wide:
+                    return "zero", ("shr", ("lit", term[2][1].bit_length()-1), a)
+                if term[0] == "le" and term[2][1] + 1 in wide:
+                    return "zero", ("shr", ("bits", term[2][1].bit_length()), a)
+            if packed or (b[0] == "lit" and b[1] in wide):
                 if term[0] == "mod" and power(b):
                     return "mask", literal(b[1]-1), a
                 if term[0] == "div" and power(b):
                     return "shr", literal(b[1].bit_length()-1), a
-                if term[0] == "mul" and power(a):
-                    return "shl", literal(a[1].bit_length()-1), b
+            if packed and term[0] == "mul" and power(a):
+                return "shl", literal(a[1].bit_length()-1), b
             if term[0] == "sub":
                 return remainder(a, b) or ("sub", a, b)
             return term[0], a, b
