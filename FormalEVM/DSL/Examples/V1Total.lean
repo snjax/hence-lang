@@ -78,11 +78,11 @@ theorem Solved.seed (pre : Valid s) (user : sender < 2^160)
   change args = [a,b] at h
   subst args
   have checks := Method.required exec returned
-  simp [seedMethod,Contract.method,V1,Required,Signature.accepts,Ty.fits,Expr.eval,pull_def,
+  simp [seedMethod,Contract.method,V1,guardCalls,Required,Signature.accepts,Ty.fits,Expr.eval,pull_def,
     wireArgs,Expr.output,user,pull] at checks
   obtain ⟨⟨ha,hb⟩,noShares,pa,pb,other,rest⟩ := checks
   simp [ha,hb] at rest
-  obtain ⟨_,_,rfl,rfl,_,_,rfl,rfl,rfl,rfl⟩ := rest
+  obtain ⟨_,_,_,rfl,rfl,_,_,rfl,rfl,rfl,rfl⟩ := rest
   have init : s = empty := pre.2.resolve_right (by omega)
   subst s
   have seededExec := execute_seed user other ha hb (Nat.pos_of_ne_zero pa) (Nat.pos_of_ne_zero pb)

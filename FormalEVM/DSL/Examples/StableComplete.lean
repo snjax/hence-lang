@@ -48,7 +48,7 @@ theorem swap_required
   have upper := fee_bound (p.y s - v)
   unfold fee at upper
   simp [Terms.eval_v p hd,hv,wire,Nat.le_of_lt gain,upper,Nat.ne_of_gt (unit_pos p.output)] at rest
-  obtain ⟨enough,_,_,rfl,rfl,check,_,_,rfl,rfl,mutable,rfl⟩ := rest
+  obtain ⟨enough,_,_,_,rfl,rfl,check,_,_,rfl,rfl,mutable,rfl⟩ := rest
   split at check
   · exact ⟨other,rfl,mutable,d,v,hx,hy,hz,solveD_iff.mp hd,(solveY_iff hu hz dp).mp hv,
       Nat.pos_of_ne_zero amountNe,Nat.pos_of_ne_zero minNe,gain,enough,wire,by assumption⟩
