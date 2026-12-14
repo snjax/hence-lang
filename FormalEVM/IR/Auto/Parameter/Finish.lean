@@ -25,7 +25,7 @@ theorem abortWithMemory (arm : reject c pc = true) (lim : stack.length ≤ 1022)
     Storage.stop (Storage.Path.ofPure (path.trans pre)) (Storage.step_halt ?_) budget) gas
   simp [step,f,expand,slice]
 
-private theorem release (op : (c[pc]?.getD 0).toNat = 0xf3) (rt data : Bytes) :
+theorem release (op : (c[pc]?.getD 0).toNat = 0xf3) (rt data : Bytes) :
     step c i ⟨pc,[0,rt.length],rt ++ data⟩ = .halt 0 false rt := by
   have le : words rt.length ≤ words (rt ++ data).length := by
     simp only [words,List.length_append]

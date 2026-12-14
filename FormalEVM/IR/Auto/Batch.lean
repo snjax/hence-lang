@@ -1,0 +1,82 @@
+import FormalEVM.IR.Auto.Batch.Deploy
+import FormalEVM.IR.Auto.Deploy
+
+namespace FormalEVM.IR.Auto
+open EVM
+
+/-- A constructor is universally quantified over its declared ABI.
+    The deployment image does not contain any concrete arguments. -/
+structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
+    (layout : Layout) (bindings : List Batch.Binding) (init rt : Bytes) : Prop where
+  source : DSL.Source.Factory.Translation raw ⟨⟨d,[]⟩,entry⟩
+  size : init.length + 32*entry.inputs.length ≤ 49152
+  creation : ∀ data sender addr value gas access,
+    Deployment.run (init ++ data) sender addr value gas access =
+      Batch.receipt init rt entry.inputs bindings data sender addr value gas access
+  initializes : ∀ sender addr access args, sender < 2^160 → entry.toSignature.accepts args = true →
+    let s := Batch.apply sender args bindings (Deployment.initial addr access)
+    DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0} (state layout s)
+      ∧ Good d layout s
+  runtime : Runtime d layout rt
+  inBounds : ∀ k ∈ bindings.map Batch.Binding.key, k ∈ occupied layout
+
+namespace Constructed
+variable {raw d entry layout bindings init rt}
+
+theorem created (v : Constructed raw d entry layout bindings init rt)
+    {data sender addr value gas access code s paid}
+    (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
+    let args := Batch.decode entry.inputs.length data
+    value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
+      code = rt ∧ s = Batch.apply sender args bindings (Deployment.initial addr access) := by
+  rw [v.creation] at ok
+  simp only [Batch.receipt, Deployment.install, Deployment.reject] at ok
+  split at ok
+  · cases ok
+  split at ok
+  · next valid =>
+    split at ok
+    · next bound =>
+      split at ok
+      · cases ok
+      split at ok
+      · cases ok
+      cases ok
+      exact ⟨valid.1,valid.2,bound,rfl,rfl⟩
+    · split at ok <;> first | cases ok | split at ok <;> cases ok
+  · split at ok <;> first | cases ok | split at ok <;> cases ok
+
+theorem installed (v : Constructed raw d entry layout bindings init rt)
+    {data sender addr value gas access code s paid} (caller : sender < 2^160)
+    (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
+    let args := Batch.decode entry.inputs.length data
+    value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
+      code = rt ∧ DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0}
+        (state layout s) ∧ Good d layout s ∧ Runtime d layout code := by
+  obtain ⟨rfl,size,bound,rfl,rfl⟩ := v.created ok
+  have h := v.initializes sender addr access _ caller bound
+  exact ⟨rfl,size,bound,rfl,h.1,h.2,v.runtime⟩
+
+/-- Every ABI-valid tuple can be deployed. The bound counts the actual
+    access list and word contents, including zero bytes and zero stores. -/
+theorem progress (v : Constructed raw d entry layout bindings init rt)
+    (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
+    (valid : entry.toSignature.accepts args = true) :
+    let s := Deployment.initial addr access
+    let data := Batch.encode args
+    let base := Deployment.base (init ++ data) + Deployment.accessFee access
+    let required := base + Batch.cost rt entry.inputs bindings args sender s + Deployment.deposit rt
+    ∀ gas ≥ required, Deployment.run (init ++ data) sender addr 0 gas access =
+      .created rt (Batch.apply sender args bindings s) required := by
+  have clean : Batch.clean entry.inputs args = true := valid
+  have len : args.length = entry.inputs.length := (eq_of_beq (Bool.and_eq_true_iff.mp clean).1).symm
+  have small := v.size
+  dsimp only
+  intro gas enough
+  rw [v.creation]
+  simp only [Batch.receipt,Batch.roundtrip clean,List.length_append,Batch.encode_length,len,
+    Nat.not_lt_of_ge small,clean,and_self,Deployment.install,Nat.not_lt_of_ge enough,↓reduceIte]
+  rw [ite_eq_right (by omega)]
+
+end Constructed
+end FormalEVM.IR.Auto
