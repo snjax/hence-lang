@@ -299,7 +299,29 @@ def prefix(tags, entries, mode):
     return bucket.prefix(dict(zip(tags, entries)), None, mode)
 
 
-def compile_ast(data, *, router=None, compact=True, smt=None):
+def allocate(spec, invariants, compact, pinned):
+    """Keep physical slots by field name. This proposes a layout, not an upgrade proof."""
+    derived = project(spec, invariants) if compact else {}
+    if not isinstance(pinned, dict) or not set(pinned) <= set(spec["scalars"]):
+        raise ValueError("an earlier physical field is missing")
+    if (any(type(k) is not int or not 0 <= k < 256 for k in pinned.values())
+            or len(set(pinned.values())) != len(pinned)):
+        raise ValueError("invalid fixed slots")
+    derived = {k: v for k, v in derived.items() if k not in pinned}
+    free = iter(i for i in range(256) if i not in pinned.values())
+    slots = {}
+    for name in spec["scalars"]:
+        if name in pinned:
+            slots[name] = pinned[name]
+        elif name not in derived:
+            i = next(free, None)
+            if i is None:
+                raise ValueError("no free scalar slots")
+            slots[name] = i
+    return slots, derived
+
+
+def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -308,8 +330,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
-    derived = project(spec, invariants) if compact else {}
-    slots = {k: i for i, k in enumerate(k for k in spec["scalars"] if k not in derived)}
+    slots, derived = allocate(spec, invariants, compact, {} if pinned is None else pinned)
     skip = None
     if smt is not None:
         from backend.auto_guards import redundant

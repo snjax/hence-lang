@@ -385,7 +385,7 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
         pad = "    "
     proofs.append(pad + "constructor")
-    proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
+    proofs.append(pad + "· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ | refine touchValid ?_ | omega | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega)")
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values()))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"

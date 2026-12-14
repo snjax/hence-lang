@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Payload
+import FormalEVM.IR.Auto.Upgrade
 import FormalEVM.IR.Checked.Pipeline.Contract
 import FormalEVM.IR.Checked.Pipeline.Json
 import FormalEVM.IR.Checked.Prepared.Json
