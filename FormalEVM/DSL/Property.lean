@@ -111,6 +111,14 @@ theorem Writes.check {p : Expr} (t : Writes c rs us) :
   repeat' split at run
   all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
 
+theorem Writes.emit {n : Notice} (t : Writes c rs us) :
+    Writes c (⟨[],.emit n⟩::rs) us := by
+  apply cons (vs := []) _ t
+  intro a b ha run hb
+  simp [Frame.step,enabled,Frame.apply,ha] at run
+  repeat' split at run
+  all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
+
 theorem Writes.write {k : String} {eff : Change} {u : Update}
     (compute : ∀ x, eff.update {c with responses := []} (.scalar k) = some x → x = u)
     (t : Writes c rs us) : Writes c (⟨[],.write (.scalar k) eff⟩::rs) (u::us) := by
