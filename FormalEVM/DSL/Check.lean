@@ -102,7 +102,9 @@ private def validate (s : Scope) (guarded : Bool) : Clause → Bool
   | .emit n => s.mutability == .nonpayable && argsMatch s n.args n.inputs &&
     s.contract.events.any (fun e => e.name == n.name && e.inputs == n.inputs)
   | .call i =>
-    !guarded && s.mutability == .nonpayable && i.target.typeOf s == some .address &&
+    !guarded && (s.mutability == .nonpayable ||
+      (s.mutability == .view && i.method.mutability != .nonpayable)) &&
+    i.target.typeOf s == some .address &&
     i.method.valid && i.method.output != .string && argsMatch s i.args i.method.inputs && i.policy.valid s.contract &&
     ((!s.contract.transient && i.method.mutability == .nonpayable) || i.policy == .closed) &&
     match i.dependency with

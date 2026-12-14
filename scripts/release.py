@@ -81,6 +81,23 @@ def export_allowance(source, target, evidence):
     return info
 
 
+def export_oracle(source, target, evidence, label):
+    files = {"abi.json", "meter.json", "Certificate.lean", "creation.hex", "runtime.hex"}
+    data = export_checked(source, target, evidence, label, files)
+    meter = json.loads(data["meter.json"])
+    if meter["target"] != "0x"+"22"*20 or meter["assumed"] != (label == "Proportional"):
+        raise ValueError(f"Unexpected dependency for {label}")
+    info = {"source": f"examples/oracle/{label}.fem", "abi": f"{label}/abi.json",
+            "proof": f"{label}/Certificate.lean", "meter": f"{label}/meter.json",
+            "theorem": "FormalEVM.Certificates.Adapter.certified",
+            "target": meter["target"], "mode": "assumed" if meter["assumed"] else "abi"}
+    for kind in ("creation", "runtime"):
+        path = kind + ".hex"
+        raw = bytes.fromhex(data[path].decode())
+        info[kind] = {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
+    return info
+
+
 def export_library(source, target, evidence):
     label = "PoolMath"
     methods = ("average", "difference", "total", "ratio")
@@ -276,6 +293,9 @@ def export(source, target, revision, evidence, *, linked=False):
         additions["linked"] = export_linked(source, target, evidence)
     if "scripts/library.py" in (source / "scripts/check.py").read_text():
         images["PoolMath"] = export_library(source, target, evidence)
+    if "scripts/oracle.py" in (source / "scripts/check.py").read_text():
+        for label in ("Quote", "Proportional"):
+            images[label] = export_oracle(source, target, evidence, label)
     if "scripts/place.py" in (source / "scripts/check.py").read_text():
         additions["placements"] = {"Ratio": export_placement(source, target, evidence)}
     if (source / "scripts/allowance.py").is_file():

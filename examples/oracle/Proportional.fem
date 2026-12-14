@@ -1,0 +1,4 @@
+contract Proportional {
+  external view quote(x: Nat, y: Nat) via Market
+  assume result = x / y
+}

@@ -73,7 +73,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryABI.fused", "Proof.LibraryABI.slots",
     "Proof.LibraryABI.Branch.key_eq", "Proof.LibraryABI.Branch.firstBill",
     "Proof.LibraryABI.Branch.miss", "Proof.LibraryABI.Branch.checkedBill", "Proof.LibraryABI.Branch.add",
-    "Proof.OracleClient.execute", "Proof.OracleClient.result", "Proof.OracleClient.remote_frame",
+    "DSL.Forward.admits", "EVM.writeRead", "Proof.calldata_words",
+    "Proof.OracleClient.checked", "Proof.OracleClient.certify", "Proof.OracleClient.unique",
+    "Proof.OracleClient.dispatchFor", "Proof.OracleClient.promise", "Proof.OracleClient.exit",
+    "Proof.OracleClient.Refines.isolated", "Proof.OracleClient.Refines.returned",
+    "Proof.OracleClient.linked", "Proof.OracleClient.execute", "Proof.OracleClient.result", "Proof.OracleClient.remote_frame",
     "Proof.LibraryCall.checked", "Proof.LibraryCall.short", "Proof.LibraryClient.execute",
     "Proof.LibraryClient.pair", "Proof.LibraryClient.Paired.agree",
     "Proof.LibraryClient.Ready.history", "Proof.LibraryClient.report_unchanged",
@@ -447,7 +451,7 @@ def checks(args):
     run(sys.executable, "backend/flash_client.py")
     run(sys.executable, "backend/stable.py")
     run(sys.executable, "backend/flash.py")
-    run(sys.executable, "scripts/test_fixed.py")
+    run(sys.executable, "scripts/test_fixed.py", "--sources")
     run(sys.executable, "scripts/test_release.py")
     run(sys.executable, "scripts/test_liquidity_trace.py")
     upgrade.check()
@@ -500,6 +504,9 @@ def checks(args):
                 run(sys.executable, "scripts/test_binary_source.py")
                 run(sys.executable, "scripts/test_library_fast.py")
                 run(sys.executable, "scripts/test_pool_project.py")
+                for label in ("Quote", "Proportional"):
+                    run(sys.executable, "scripts/oracle.py", f"examples/oracle/{label}.fem",
+                        "--at", "0x" + "22"*20, "--controls", "--output", WORK / label)
                 run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.fem",
                     "--method", "ratio", "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
                     "--controls", "--output", WORK / "Ratio")
