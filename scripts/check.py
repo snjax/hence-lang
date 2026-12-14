@@ -16,6 +16,7 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
+    "Flash.Anvil.protectedDeployment", "Flash.LenderGuard.series", "Flash.Client.inactiveAt",
     "Flash.Demo.protectedScenario", "Flash.Demo.Scenario.guarded", "Flash.Isolated.hidden",
     "Flash.protectedHistory", "Flash.repaymentOnly", "Flash.isolatedSeries",
     "Flash.Grant.launch", "Flash.Anvil.deployment", "Flash.Anvil.address",
