@@ -1,11 +1,11 @@
 import FormalEVM.DSL.Inventory.Core
-import FormalEVM.DSL.PoolSource
+import FormalEVM.DSL.Source.Methods
 
 /- Parse only data. Shared expression, binding, transition and ABI rules
    produce an ordinary Contract before the supported actions are recognized.
    The final comparison retains every statement, including all guards. -/
 namespace FormalEVM.DSL.Inventory
-open PoolSource
+open Source
 
 private def assignments (xs : List String) :
     Nat → Tokens → Except String (List (String × Nat) × Tokens)
@@ -37,14 +37,14 @@ private def totalAssertion (xs : List String) (total : Nat) (ts : Tokens) :
 
 def declarations (raw : List Nat) : Except String (Contract × List (String × Nat)) := do
   let "contract" :: name :: "{" :: ts ← tokenize raw | throw "expected contract name {"
-  fresh [] name
-  let (slots,addresses,env,ts) ← state (ts.length+1) [] ts
+  fresh {} [] name
+  let (slots,addresses,env,ts) ← state {} (ts.length+1) [] ts
   unless !slots.isEmpty && addresses.isEmpty && !slots.contains "constructor" do
     throw "expected state declarations of type Nat"
   let (ps,ts) ← start slots ts
   let total := balance slots (initialState ps)
   let ts ← totalAssertion slots total ts
-  let ms ← methods env (ts.length+1) [] ts
+  let ms ← plainMethods {} false env (ts.length+1) ts
   unless !ms.isEmpty && ms.all (·.name != "constructor") do throw "expected external methods"
   return ({name, scalars := slots, creation := ps.map assign, methods := ms,
            invariants := [.holds (.eq (sumExpr slots) (.lit total))]},ps)

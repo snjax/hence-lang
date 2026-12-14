@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Examples.Interfaces
+import FormalEVM.DSL.Standard
 
 /- The certified target for this backend. Extended source is parsed independently
    and must denote this contract. No source-level Lean quotation is involved. -/
@@ -62,7 +62,7 @@ abbrev model (p : Parameters) : Contract :=
          nonzero a "Approver" :: nonzero .sender "Spender" ::
          ⟨[.ne n (.lit 0),.ne allowance (.lit (2^256-1))],.write allowance (.debit n)⟩ ::
          move a b n,.boolean true⟩]
-    events := Examples.TokenABI.events
-    errors := Examples.TokenABI.errors }
+    events := Standard.TokenABI.events
+    errors := Standard.TokenABI.errors }
 
 end FormalEVM.DSL.TokenSource
