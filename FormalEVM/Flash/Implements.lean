@@ -31,15 +31,18 @@ structure HookSpec (k : Token.Scope) (s : DSL.State) (j : State) (f : Frame)
     ∃ r, run j f = some r ∧ Client.Trace k s u (Client.funds j) j f n b r ∧
       f.gas ≤ r.gasLeft + Client.reserve
 
+section
+variable [ClientSite]
+
 /-- The lender's ledger represents the unique state produced by the DSL.
     Both token balances and all four logs are fixed by the concrete calls. -/
 structure Settled (k : Token.Scope) (s z : DSL.State) (j : State) (f : Frame)
     (n : Nat) (w : DSL.State) (out : Outcome) : Prop where
   checked : Client.Complete k s j f n w out
   rep : View.Matches out.pending f (Loan.accrue z n)
-  model : ∀ o t, DSL.Examples.Flash.admits "loan" (Loan.request z f.sender.val 20 n)
+  model : ∀ o t, DSL.Examples.Flash.admits "loan" (Loan.request z f.sender.val borrowerId n)
     (Loan.replies (s (bal 256)) (Loan.owed s n)) o t ↔
-    o = (Loan.plan 20 n (s (bal 256)) (Loan.owed s n)).toOutcome ∧ t = Loan.accrue z n
+    o = (Loan.plan borrowerId n (s (bal 256)) (Loan.owed s n)).toOutcome ∧ t = Loan.accrue z n
 
 structure LoanSpec (k : Token.Scope) (s z : DSL.State) (j : State) (f : Frame)
     (n : Nat) : Prop where
@@ -72,13 +75,13 @@ private theorem settle (owner : f.owner = 256) (rep : View.Matches j f z)
       (same (.balance 256) done.asset.tracked).trans done.balances.lender
     intro o t
     have h := receipt.dsl z o t
-    rw [paid,show (20 : Address).val = 20 from rfl] at h
+    rw [paid] at h
     simpa only [Loan.settled, Loan.owed,Nat.le_refl,ite_true] using h
 
 theorem loanChecked (profile : Client.Profile k j f)
     (installed : j.ledger.code f.codeAt = code) (ok : Allowed (phaseWord j f) f .loan)
     (asset : Loan.Asset k s j) (rep : View.Matches j f z)
-    (addr : arg (Pure.input f) 4 = 20) (amount : arg (Pure.input f) 36 = n) :
+    (addr : arg (Pure.input f) 4 = borrowerId) (amount : arg (Pure.input f) 36 = n) :
     LoanSpec k s z j f n := by
   have old : Client.funds j = View.fees z := by
     unfold Client.funds
@@ -95,6 +98,8 @@ theorem loanChecked (profile : Client.Profile k j f)
     exact ⟨r,w,ran,settle profile.lender rep done,cost⟩
   · rw [← old]
     exact Client.success_iff profile installed ok asset addr amount
+
+end
 
 /-- The two deployment images and every runtime entry. Arbitrary recipients
     use an explicit external contract on the callback. At 20 the proof

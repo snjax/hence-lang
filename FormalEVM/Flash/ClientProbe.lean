@@ -20,6 +20,8 @@ def Denied (p q : Process) : Prop :=
     r.exit.success = false ∧ data r.exit = [] ∧ r.observed = [] ∧
     q.observations = p.observations ++ [⟨.staticCall,probe.child p,r.exit,r.gasLeft⟩]
 
+variable [ClientSite]
+
 structure Probed (k : Token.Scope) (s : DSL.State) (z : Nat) (p q : Process) : Prop where
   path : Path (probe.atCall p) q
   ready : Ready k s z q
@@ -42,7 +44,7 @@ private theorem silent (h : Ready k s z p) :
     ∃ r, run (probe.ticket p).entry (probe.child p) = some r ∧
       r.exit.success = false ∧ data r.exit = [] ∧ r.observed = [] := by
   have active : phaseWord (probe.ticket p).entry (probe.child p) ≠ 0 := by
-    rw [h.lock]; decide
+    rw [h.lock]; exact borrowerNZ
   rcases noRead (by rfl) (h.lender probe) active (read p) with stop|⟨_,_,rev⟩
   · exact ⟨_,stop,rfl,rfl,rfl⟩
   · exact ⟨_,rev,rfl,rfl,rfl⟩

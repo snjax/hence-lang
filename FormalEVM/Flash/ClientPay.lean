@@ -17,6 +17,8 @@ theorem abortRun (native : precompile f.codeAt = false) (h : V1.Abort (start j f
     exact done j
   · rcases kind with ⟨rfl,_⟩|rfl <;> rfl
 
+variable [ClientSite]
+
 /-- The two visits to repay are independent CALLs. Each visit runs the
     lender's bytecode and the token's transferFrom and appends its own
     child observations. The receipt also fixes the precise callback amount. -/

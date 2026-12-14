@@ -6,6 +6,7 @@ namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
 open Loan
 open DSL.Examples.Token (bal)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 720000
 
@@ -20,7 +21,7 @@ variable {k : Token.Scope} {s : DSL.State} {j : State} {f : Frame} {n : Nat}
 theorem progress (profile : Profile k j f)
     (installed : j.ledger.code f.codeAt = Flash.code)
     (ok : Allowed (phaseWord j f) f .loan) (asset : Loan.Asset k s j)
-    (addr : arg (Pure.input f) 4 = 20) (amount : arg (Pure.input f) 36 = n)
+    (addr : arg (Pure.input f) 4 = borrowerId) (amount : arg (Pure.input f) 36 = n)
     (valid : Solvent s n) (fit : funds j + fee n < EVM.modulus)
     (room : j.depth + 3 ≤ 1024) (funded : loanReserve ≤ f.gas) :
     ∃ out w, run j f = some out ∧ Complete k s j f n w out ∧
@@ -57,7 +58,7 @@ theorem progress (profile : Profile k j f)
 theorem success_iff (profile : Profile k j f)
     (installed : j.ledger.code f.codeAt = Flash.code)
     (ok : Allowed (phaseWord j f) f .loan) (asset : Loan.Asset k s j)
-    (addr : arg (Pure.input f) 4 = 20) (amount : arg (Pure.input f) 36 = n)
+    (addr : arg (Pure.input f) 4 = borrowerId) (amount : arg (Pure.input f) 36 = n)
     (room : j.depth + 3 ≤ 1024) (funded : loanReserve ≤ f.gas) :
     (∃ out, run j f = some out ∧ out.exit.success = true) ↔
       Solvent s n ∧ funds j + fee n < EVM.modulus := by

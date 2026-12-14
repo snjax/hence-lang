@@ -5,6 +5,7 @@ namespace FormalEVM.Flash.Client
 open World World.Execution World.Calls
 open Loan
 open DSL.Examples.Token (bal)
+variable [ClientSite]
 set_option maxRecDepth 12000
 set_option maxHeartbeats 600000
 
@@ -15,15 +16,15 @@ variable {k : Token.Scope} {s t : DSL.State} {j : State} {f : Frame} {n : Nat}
 theorem fundLive (profile : Profile k j f)
     (installed : j.ledger.code f.codeAt = Flash.code)
     (ok : Allowed (phaseWord j f) f .loan) (asset : Asset k s j)
-    (addr : arg (Pure.input f) 4 = 20) (amount : arg (Pure.input f) 36 = n)
+    (addr : arg (Pure.input f) 4 = borrowerId) (amount : arg (Pure.input f) 36 = n)
     (nz : n ≠ 0) (limit : n ≤ s (bal 256))
-    (child : V1.Child s "transfer" [20,n] t)
+    (child : V1.Child s "transfer" [borrowerId,n] t)
     (room : j.depth + 1 ≤ 1024) (funded : 45000 ≤ f.gas) :
-    ∃ p, Funded k s j f 20 n p ∧ Request k s t j f n p ∧
+    ∃ p, Funded k s j f borrowerSite n p ∧ Request k s t j f n p ∧
       p.journal.depth = j.depth ∧ f.gas ≤ p.env.gas + 42604 := by
   have pool : f.owner.val = 256 := congrArg Fin.val profile.lender
   have move := profile.keys.move
-  have layout : Token.Move.Layout k 256 20 :=
+  have layout : Token.Move.Layout k 256 borrowerId :=
     ⟨move.dest,move.source,move.credit,move.debit⟩
   have rw : f.readOnly = false := ok.2.2.resolve_left (by decide)
   have word : n < EVM.modulus := amount ▸ EVM.read_lt 32 _
@@ -46,28 +47,28 @@ theorem fundLive (profile : Profile k j f)
   have qCode := info.checked.program installed
   have qCPU : q.cpu = ⟨210,[],(cash n).output (s (bal 256))⟩ :=
     returnedCPU rfl info.amount
-  have two := (offerExact (n := n) (a := 20) qCode qCPU (qFrame.arg addr)
+  have two := (offerExact (n := n) (a := borrowerSite) qCode qCPU (qFrame.arg addr)
     (qFrame.arg amount) asset.bound).resolve_left (by
       rintro ⟨_,low|big⟩
       · change q.env.gas < 126 at low; omega
       · exact Nat.not_lt_of_le limit big)
   have path₃ := path₂.trans two.2
-  let c := send 20 n (owed s n)
+  let c := send borrowerSite n (owed s n)
   let u := lending j f n x
   have uFrame : FrameOf u f := qFrame.move 126
   have depth : u.journal.depth = j.depth := rfl
   have gas : u.env.gas = q.env.gas - 126 := rfl
-  obtain ⟨y,events,sent,spent⟩ := sendLive (p := u) (due := owed s n) (a := 20)
+  obtain ⟨y,events,sent,spent⟩ := sendLive (p := u) (due := owed s n) (a := borrowerSite)
     qCode info.asset (uFrame.address pool) uFrame.mutable word layout child
     (by omega) (by omega)
-  let out := recipient s j f 20 n x y
+  let out := recipient s j f borrowerSite n x y
   change _ ≤ out.env.gas + 37141 at spent
   have outFrame := uFrame.after c y
   have path₄ : Path (start j f) out := path₃.trans sent.checked.2.2
   have outCode := sent.checked.program qCode
   have outCPU : out.cpu = ⟨285,[],c.output 1⟩ :=
     returnedCPU (c := c) (p := u) (x := y) rfl (sent.checked.2.1.2.2 rfl)
-  have path₅ := (expose (a := 20) (n := n) (due := owed s n) outCode outFrame.mutable outCPU
+  have path₅ := (expose (a := borrowerSite) (n := n) (due := owed s n) outCode outFrame.mutable outCPU
     (outFrame.arg addr) (outFrame.arg amount) sent.nonzero word).path (by change 180 ≤ out.env.gas; omega)
   refine ⟨out,⟨nz,limit,dueFits asset.bound limit,⟨x,y,t,events,info,sent,rfl⟩,
     ?_,outFrame.owner,outFrame.codeAt,outFrame.mutable,outCode,outFrame.arg addr,path₄.trans path₅⟩,
