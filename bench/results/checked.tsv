@@ -1,0 +1,13 @@
+example	mode	init_B	runtime_B	deploy_gas	successes	success_frame	faults	fault_min	fault_max	abi_rejects	abi_frame
+NextD	base	333	315	121357	4	986	7	169	951	5	54
+NextD	opt	248	231	103179	4	698	7	154	678	5	54
+NextY	base	150	133	82011	4	361	5	176	330	5	54
+NextY	opt	144	127	80709	4	347	5	170	327	5	54
+Ratio	base	124	107	76399	4	285	4	114	256	5	54
+Ratio	opt	118	101	75103	4	270	4	111	250	5	54
+Split	base	96	79	70355	5	190	2	133	133	5	54
+Split	opt	85	68	67979	5	155	2	124	124	5	54
+Spread	base	107	90	72721	4	231	2	111	204	5	54
+Spread	opt	91	74	69263	4	181	2	105	161	5	54
+Square	base	103	86	71869	4	219	2	105	192	5	54
+Square	opt	89	72	68843	4	175	2	99	155	5	54
