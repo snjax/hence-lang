@@ -158,11 +158,13 @@ def verify(path, paths, dirs, packages, token=False):
             print(f"Token {part} ({len(raw)} bytes) sha256 {hashlib.sha256(raw).hexdigest()}",
                   flush=True)
         build("TokenBytes", token_proofs(ROOT / "backend"))
-        for module in ("TokenLink", "TokenLiteral"):
+        links = ["TokenLink", "TokenLiteral", "TokenState", "TokenCreate"]
+        for module in links:
             build(module, (HERE / (module + ".lean")).read_text())
-        generated.extend([*TOKEN, "TokenBytes", "TokenLink", "TokenLiteral"])
+        generated.extend([*TOKEN, "TokenBytes", *links])
         roots.update({"Keccak.agrees", "Keccak.abi", "Keccak.verified", "Slots.Token.Runtime.equivalent",
-                      "Slots.Token.Creation.equivalent", "ERC20.classified", "ERC20.initializes"})
+                      "Slots.Token.Creation.equivalent", "ERC20.classified", "ERC20.initializes",
+                      "ERC20.effective", "ERC20.activate"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
