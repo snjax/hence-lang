@@ -36,6 +36,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.prices", "ThreePool.dyFormula", "ThreePool.underlyingFormula",
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
+    "ThreePool.virtual", "ThreePool.virtualPaths", "IR.Auto.FrameProof.Remote.Sequence.Handles.events",
+    "IR.Auto.FrameProof.Remote.askStep", "IR.Auto.FrameProof.arithmeticDiv", "IR.Auto.FrameProof.arithmeticSub",
     "ThreePool.sequences", "IR.Auto.FrameProof.Remote.Sequence.Handles.result",
     "IR.Auto.FrameProof.Remote.Sequence.Handles.rollback", "IR.Auto.FrameProof.Remote.Sequence.Handles.missing",
     "IR.Auto.FrameProof.Remote.Through.path", "IR.Auto.FrameProof.Arithmetic.paths",
@@ -397,7 +399,7 @@ def audit(tmp):
     for claim, proof in (("eventSet", "applyEvents"), ("proposalSet", "proposalEvents"),
                          ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule"),
                          ("remoteSet", "remotes"), ("quotes", "prices"),
-                         ("sequenceSet", "sequences")):
+                         ("sequenceSet", "sequences"), ("virtualSet", "virtual")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
@@ -651,6 +653,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
+    run(sys.executable, "-B", "scripts/test_lift_graph.py")
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")

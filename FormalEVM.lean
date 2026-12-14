@@ -1,3 +1,6 @@
+import FormalEVM.ThreePool.EstimateHints
+import FormalEVM.ThreePool.SingleHints
+import FormalEVM.ThreePool.Virtual
 import FormalEVM.Proof.Account.Early.Backend
 import FormalEVM.IR.Auto.Remote.Sparse
 import FormalEVM.ThreePool.Sequence
