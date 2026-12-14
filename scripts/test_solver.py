@@ -1,0 +1,61 @@
+"""Relocate bounded loops, reprove fresh update bodies and test untrusted hints."""
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import checked
+from test_checked import formulas, lean_expr
+
+
+def claims():
+    yield """import FormalEVM.IR.Checked.Solver
+open FormalEVM.IR.Checked
+-- Logical parameter 1 is at physical index 2 because index 1 is private.
+example : Loop.keep 1 (.arg 1) [.dup 3] = true := by decide +kernel
+example : Loop.keep 1 (.arg 1) [.dup 2] = false := by decide +kernel
+-- Correct top value, lost or modified counter / fixed arguments.
+example : Loop.keep 1 (.arg 0) [.dup 1,.swap 2,.swap 1] = false := by decide +kernel
+example : Loop.keep 1 (.arg 0) [.swap 2,.pop,.dup 2] = false := by decide +kernel"""
+    yield checked.SETTINGS
+    for i, (arity, expr) in enumerate(formulas()):
+        if arity == 16:
+            expr = ("arg", 0)  # maximum arity, sixteen POPs in cleanup
+        limit = (1, 2, 99, 255)[i % 4]
+        image = checked.Image()
+        image.emit("STOP " * (0, 247, 301)[i % 3])
+        image.emit("fail: DEST 0 0 REVERT")
+        loop = checked.compile_loop(arity, expr, limit, budget=200)
+        loop.emit(image, label="do", reject="fail")
+        rt = image.link()
+        pc, fail = image.labels["do"], image.labels["fail"]
+        args = f"{pc} {fail} {arity} {limit} {lean_expr(expr)} {loop.plan_lean()}"
+        yield f"def c{i} : FormalEVM.EVM.Bytes := {list(rt)}"
+        yield f"example : Loop.block c{i} {args} = true := by decide +kernel"
+        # Alter both short and wide encodings of the back edge.
+        back = len(rt) - arity - 5
+        yield f"example : Loop.block (c{i}.set {back} 0) {args} = false := by decide +kernel"
+
+    raw = b"contract Test { external checked f(x: Nat, p: Nat) = iterate(x, 9, x + p) }"
+    package = checked.propose(raw, checked.describe(raw, solver=True))
+    meter = checked.loads(package["meter.json"])
+    rt = bytes.fromhex(package["runtime.hex"])
+    args = f"{list(rt)} {meter['selector']} 9 {checked.hint(package['plan.json'])}"
+    for src in (raw, raw.replace(b"9", b"10"), raw.replace(b"9", b"256"),
+                raw.replace(b"9", b"0"), raw.replace(b"(x, 9", b"(p, 9"),
+                raw.replace(b"+", b"-"), raw.replace(b"checked", b"pure")):
+        ok = str(src == raw).lower()
+        yield f"example : Solver.validates {list(src)} {args} = {ok} := by decide +kernel"
+
+
+def main():
+    checked.build()
+    with TemporaryDirectory(dir=checked.WORK) as tmp:
+        f = Path(tmp) / "SolverTests.lean"
+        f.write_text("\n".join(claims())+"\n")
+        subprocess.run(["lean", "--trust=0", f], cwd=checked.ROOT, check=True,
+                       env=checked.verify.environment(tmp))
+    print("Kernel checked loop hints, labels, bounds and edited solver sources.")
+
+
+if __name__ == "__main__":
+    main()
