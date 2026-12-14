@@ -53,6 +53,46 @@ theorem extend_cons_next (w k : Nat) (ws : List Nat) :
     Sparse.extend (w::ws) (k+1) = w::Sparse.extend ws k := by
   simp [Sparse.extend]
 
+/-- A checked machine step. The program parameter stays outside the continuation
+until its head operation has been matched. This keeps the two tails opaque. -/
+def edge {α} (prior : Prop) (res : Option Nat) (k : Nat → DSL.Fixed.Flow α → Prop) (p : DSL.Fixed.Flow α) :=
+  prior ∧ (res = none → p = .fail) ∧ ∀ z, res = some z → z < modulus → k z p
+
+/-- Eliminate both failure branches and continue with a fresh bounded word. -/
+theorem paired {α} {x y : Option Nat} {prior : Prop} {prog : Nat → DSL.Fixed.Flow α} {k : Nat → DSL.Fixed.Flow α → Prop}
+    (ready : prior) (same : x = y) (success : ∀ z, z < modulus → k z (prog z)) :
+    edge prior x k (DSL.Fixed.Flow.bind (liftM y) prog) := by
+  subst y
+  refine ⟨ready, ?_, ?_⟩
+  · intro h
+    rw [h]
+    rfl
+  intro z h hz
+  rw [h]
+  exact success z hz
+
+section
+variable {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
+    {clock : Nat} {held : Bool} {Q : Postcondition σ} {tail : Trace}
+    {ws xs : List Nat} {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
+
+theorem binEdge {op : DSL.Checked.Bin} {d x y : Nat} :
+    Trace.eval data i e clock held Q (.calc op d tail) (x::y::xs) t ws prog =
+    edge (x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024) (op.eval x y)
+      (fun z => tail.eval data i e clock held Q (z::xs) t ws) prog := by
+  simp only [Trace.eval,edge,Arithmetic.eval,and_assoc]
+
+theorem kernelEdge {k : Kernel} {ret : Nat} :
+    Trace.eval data i e clock held Q (.kernel k ret tail) xs t ws prog =
+    let args := xs.take k.arity
+    let rest := xs.drop (k.arity + 1)
+    edge (xs = args ++ ret::rest ∧ args.length = k.arity ∧ Checked.Words args ∧ k.accepts args ∧
+      rest.length + k.reserve ≤ 1024) (k.apply args)
+      (fun z => tail.eval data i e clock held Q (z::rest) t ws) prog := by
+  simp only [Trace.eval,edge,Kernel.eval,and_assoc]
+
+end
+
 macro "linearize_remote" p:ident "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 120000}) [admitted,
     fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
