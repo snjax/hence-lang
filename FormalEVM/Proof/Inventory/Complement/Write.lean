@@ -26,7 +26,7 @@ def response (s : Storage.State) (e : Storage.Env) (paid total : Nat) (other : B
     else (.done false [] (gas-b.spent),updated other s e n)
   else denied s (questionFee s paid total other + 5) gas
 
-private theorem arithmetic (op : (c[pc]?.getD 0).toNat = if other then 1 else 3)
+theorem arithmetic (op : (c[pc]?.getD 0).toNat = if other then 1 else 3)
     (le : v ≤ total) (fits : total < modulus) (ok : n ≤ project total other v) :
     step c i ⟨pc,[v,n,x],[]⟩ = .next 3 ⟨pc+1,[changed other v n,x],[]⟩ := by
   cases other
@@ -39,7 +39,7 @@ private theorem arithmetic (op : (c[pc]?.getD 0).toNat = if other then 1 else 3)
     simp only [step,op,Nat.mod_eq_of_lt (show v+n < modulus by omega)]
     rfl
 
-private theorem singleWrite {a b : Frame} {t u : Storage.State} {fee : Nat}
+theorem singleWrite {a b : Frame} {t u : Storage.State} {fee : Nat}
     (pre : Storage.Plain c i e {} s paid a t)
     (write : Storage.Path c i e a t fee (max 2301 fee) b u)
     (stop : step c i b = .halt 0 false []) (gas : Nat) :
