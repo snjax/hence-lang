@@ -69,14 +69,14 @@ def Settles (q : Request) (code : Bytes) (r : Storage.Outcome) : Prop :=
 
 variable {q : Request} {code : Bytes} {r : Storage.Outcome}
 
-private def settle (q : Request) (endState : Exit) : Reply :=
+def settle (q : Request) (endState : Exit) : Reply :=
   match endState with
   | .error _ => (q.accounts, ⟨0⟩, q.journal, false, .empty)
   | .ok (.revert g data) => (q.accounts, g, q.journal, false, data)
   | .ok (.success (σ,g,A) data) =>
       if σ == ∅ then (q.accounts, g, q.journal, false, data) else (σ, g, A, true, data)
 
-private theorem send_eq (h : Pure.Installed q.accounts q.target code) :
+theorem send_eq (h : Pure.Installed q.accounts q.target code) :
     q.send = settle q (q.xi code) := by
   obtain ⟨a, found, _⟩ := h.found
   rw [Request.send, h.resolve, Ethereum.EVM.Θ]
