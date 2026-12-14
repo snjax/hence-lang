@@ -130,10 +130,9 @@ def benchmark(folder, source):
             m = meter["methods"][name]
             assert m["selector"] == int.from_bytes(selector, "big")
             assert m["plain"] == (name == "average")
-            if routing and (not m["plain"] or m["revertFrame"]):
+            assert (m["revertFrame"] == 0) == m["plain"]
+            if routing and not m["plain"]:
                 assert m["revertFrame"] == routing["refusal"][route(routing, selector)]
-            else:
-                assert (m["revertFrame"] == 0) == m["plain"]
         variants = {candidate: ["candidate"]}
         for label, (init, code, methods) in toolchain.builds("PoolMath"):
             assert methods == ids

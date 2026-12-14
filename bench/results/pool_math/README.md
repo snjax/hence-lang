@@ -29,17 +29,38 @@
 
 Создание дороже минимума Solar на 2 814 газа. Два первых метода дешевле лучших альтернатив на 3 и 8 газа, два последних дороже на 17 и 35. При усечении аргументов и передаче ETH затраты совпадают с лучшей альтернативой. При неизвестном селекторе и арифметических ошибках цена выше на 6–52 газа.
 
-### Повторить из корня проекта
+## Вычисляемый переход
 
-Замеры линейной версии закреплены за сборщиком и сертификатом из `a9729c5`. Стенд запускается в текущей ревизии, сборщик в отдельном рабочем дереве.
+[Умножение](multiply/pool_math.tsv) · [Все настройки](multiply/pool_math.json) · [Сдвиг](shift/pool_math.tsv) · [Все настройки](shift/pool_math.json)
+
+Первая версия вычисляет адрес перехода как `28 + ((selector * 31) & 48)`, вторая как `76 - ((selector >> 7) & 48)`. Обе проверяют селектор целиком. Цена любого отказа зависит от двух битов маршрута. При длине меньше четырёх байт стенд дополняет селектор нулями справа, как делает `CALLDATALOAD`.
+
+| Показатель | Умножение | Сдвиг | solc | Solar | Lithe |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Код исполнения, байт | 111 | 111 | 207 | 117 | 201 |
+| Создание, газ | 77 311 | 77 311 | 98 211 | 78 609 | 96 897 |
+| average | 141 | 139 | 209 | 114 | 122 |
+| difference | 141 | 139 | 287 | 154 | 148 |
+| total | 141 | 139 | 268 | 142 | 167 |
+| ratio | 143 | 141 | 245 | 148 | 205 |
+
+Создание дешевле на 1 298 газа относительно Solar. У версии со сдвигом успешные вызовы `difference`, `total`, `ratio` выигрывают 9, 3 и 7 газа у ближайшего конкурента. `average` дороже на 25. При переполнении суммы сдвиг экономит 2 газа. В остальных отказах проигрыш достигает 103 газа из-за отложенной проверки входа.
+
+## Повторить из корня проекта
+
+При проверке сравнивается и хеш сертификата. Для каждой версии сборщик запускается в отдельном рабочем дереве, стенд в текущей ревизии.
 
 ```sh
-git worktree add --detach ../formal-evm-linear a9729c5
-(cd ../formal-evm-linear && python3 scripts/library.py examples/libraries/PoolMath.fem)
 python3 bench/toolchain.py
-python3 bench/pool_math.py ../formal-evm-linear/.work/PoolMath \
-  --source ../formal-evm-linear/examples/libraries/PoolMath.fem \
-  --check bench/results/pool_math/linear
+for version in linear:a9729c5 multiply:c16783e shift:39b98af; do
+  model=${version%:*}
+  tree=../formal-evm-$model
+  git worktree add --detach "$tree" "${version#*:}"
+  (cd "$tree" && python3 scripts/library.py examples/libraries/PoolMath.fem)
+  python3 bench/pool_math.py "$tree/.work/PoolMath" \
+    --source "$tree/examples/libraries/PoolMath.fem" \
+    --check "bench/results/pool_math/$model"
+done
 ```
 
-Для нового пакета замените `--check bench/results/pool_math/linear` на `--write .work/math-measured`. Путь к другому экземпляру исходника можно передать параметром `--source`.
+Для нового пакета используйте `python3 bench/pool_math.py .work/PoolMath --write .work/math-measured`.
