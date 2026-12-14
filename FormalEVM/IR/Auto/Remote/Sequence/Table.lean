@@ -1,0 +1,59 @@
+import FormalEVM.IR.Auto.Remote.Sequence.Link
+import FormalEVM.IR.Auto.OffsetFlow
+
+/-! The view flag in a hint is independently matched to the ABI header.
+    Byte comparisons use memoized 64-byte pages of the exact linked image. -/
+namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+open EVM DSL.Fixed
+set_option maxHeartbeats 1600000
+
+def Semantics (pre : σ → Storage.State → Prop) (encode : σ → List Nat)
+    (d : Endpoint σ) (t : Trace) :=
+  d.header.view = false ∧ Implements pre encode d t
+
+theorem certify {σ : Type} {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
+    {labels tags indices : List Nat} {ts : List Trace} {ds : List (Endpoint σ)}
+    {pre : σ → Storage.State → Prop} {encode : σ → List Nat}
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (count : (pick ds indices).length = indices.length)
+    (bytes : verifyWith check c p labels (pick ds indices) (pick tags indices) ts = true)
+    (proofs : obligations (Semantics pre encode) (pick ds indices) ts) :
+    (pick ds indices).length = indices.length ∧ ∀ d ∈ pick ds indices, Linked c p pre encode d := by
+  apply certifyWith check ok scan wire count bytes proofs
+  intro d tag t h m s id checked imp
+  exact link h m s id imp.1 checked imp.2
+
+open Offset
+
+def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
+  | .op inst tail, pc => emitOp c labels pc inst && fast c labels tail (inst.after pc)
+  | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
+      fast c labels no (pc+1) && fast c labels yes d
+  | .self tail, pc => test c pc [.op 48] && fast c labels tail (pc+1)
+  | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
+  | .invoke d ret tail, pc => readCheck c labels pc d ret && fast c labels tail ret
+  | .move mode d ret tail, pc => Token.check mode c labels pc d ret && fast c labels tail ret
+  | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
+  | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
+
+theorem fast_eq (c : Bytes) (labels : List Nat) (tr : Trace) (pc : Nat) :
+    tr.check c labels pc = fast c labels tr pc := by
+  induction tr generalizing pc <;>
+    simp only [Trace.check, fast, test_eq, emitOp_eq, *]
+
+def cached (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Trace) :=
+  p.methods.any fun m =>
+    let atPC := Bucket.body m.pc size
+    decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p) &&
+    test c atPC [.lit 1 1,.op 95,.op 93] && fast c labels t (atPC+4)
+
+theorem cached_eq : check = cached := by
+  funext c p labels tag size t
+  simp only [check, cached, FrameProof.guards, gate_eq, test_eq, fast_eq]
+
+macro "verify_sequence_paths" : tactic =>
+  `(tactic| (rw [cached_eq]; decide +kernel))
+
+end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

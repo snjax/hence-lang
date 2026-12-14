@@ -55,12 +55,12 @@ private theorem rebase {stack : List Nat}
   · rw [anchor];rfl
   · rw [clean,patch_project]
 
-theorem move (ready : Ready j f true) (abi : Token.valid req = true)
+theorem move (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs) (abi : Token.valid req = true)
     (ok : Token.check mode (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
     (room : (mode.rest req.target ret xs).length ≤ 1017)
     (policy : resume = Token.resume mode.compat (resume (.returned [1])))
     (cont : ∀ k, Ready k f true → k.ledger.code f.codeAt = j.ledger.code f.codeAt →
-      context k f = context j f → ∀ v u, u.current = t.current →
+      context k f = context j f → ∀ v u, u.current = t.current → u.logs = k.ledger.state.logs →
       At init k f Q ret xs (v::(req.args++scratch)) u (resume (.returned [1]))) :
     At init j f Q pc (Token.stack req mode ret xs) (Token.words req scratch) t (.call req resume) := by
   intro p h _
@@ -74,7 +74,7 @@ theorem move (ready : Ready j f true) (abi : Token.valid req = true)
   next enough =>
     obtain ⟨locked,cut,gate⟩ := h.protected ready rfl
     have sent : Sent j f p.observations req p target (.move mode) :=
-      ⟨rfl,rfl,⟨_,_,_,_,h⟩,locked,Nat.le_of_not_lt enough,_,_,_,_,_,site⟩
+      ⟨rfl,rfl,⟨_,_,_,_,h,journal⟩,locked,Nat.le_of_not_lt enough,_,_,_,_,_,site⟩
     split
     next deep =>
       apply Handles.deep sent (by rw [←h.depth];exact deep)
@@ -101,7 +101,7 @@ theorem move (ready : Ready j f true) (abi : Token.valid req = true)
             next fund =>
               have ans := site.answer gate locked rfl ⟨paid,fits⟩ ran yes (Nat.le_of_not_lt fund)
               obtain ⟨ready',img,ctx,slots,pt⟩ := rebase h ready ans
-              exact cont _ ready' img ctx _ _ slots _ pt (by intro h;contradiction)
+              exact cont _ ready' img ctx _ _ slots (by simp [Kind.after,writeTransient,project,ans.pending]) _ pt (by intro h;contradiction)
           · exact Handles.rejected rfl _
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

@@ -46,7 +46,7 @@ structure Sent (j : State) (f : World.Frame) (obs : List Observation)
     (req : Request) (p : Process) (target : Address) (kind : Kind) : Prop where
   address : req.target = target.val
   seen : p.observations = obs
-  before : ∃ pc xs ws t, Point j f true pc xs ws t p
+  before : ∃ pc xs ws t, Point j f true pc xs ws t p ∧ t.logs = j.ledger.state.logs
   locked : Gate.locked p.journal p.env.owner
   site : kind.site p target req
 
@@ -61,6 +61,7 @@ inductive Handles (entry : State) (f : World.Frame) (Q : Postcondition σ) :
   | returned {j obs res t k gas}
       (depth : k.depth = j.depth)
       (state : k.ledger = (patch j f.owner t).ledger)
+      (continuity : t.logs = j.ledger.state.logs)
       (ok : Q res t []) :
       Handles entry f Q j obs (.done res) (some ⟨k,.returned [],gas,obs⟩)
   | deep {j obs req resume out p target kind}

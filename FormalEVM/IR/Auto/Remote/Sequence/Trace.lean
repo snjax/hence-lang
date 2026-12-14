@@ -1,0 +1,167 @@
+import FormalEVM.IR.Auto.Remote.Sequence.Read
+import FormalEVM.IR.Auto.Remote.Sequence.Move
+import FormalEVM.IR.Auto.Remote.Trace
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+open EVM World World.Execution DSL.Fixed WP
+set_option maxHeartbeats 1600000
+set_option maxRecDepth 16000
+
+/-- A proof hint, decoded from final linked bytes. An invoke instruction
+    checks a whole strict-call helper but never trusts an external selector,
+    return value, access list or jump target supplied by the hint. -/
+inductive Trace where
+  | op (step : EmitOp) (tail : Trace)
+  | branch (d : Nat) (no yes : Trace)
+  | self (tail : Trace)
+  | word (k : Nat) (tail : Trace)
+  | invoke (d ret : Nat) (tail : Trace)
+  | move (mode : AbiCall.Ack) (d ret : Nat) (tail : Trace)
+  | done | revert
+  deriving Repr
+
+def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
+  | .op inst tail, pc => inst.check c labels pc && tail.check c labels (inst.after pc)
+  | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
+      no.check c labels (pc+1) && yes.check c labels d
+  | .self tail, pc => Region.sees c pc [.op 48] && tail.check c labels (pc+1)
+  | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
+  | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
+  | .move mode d ret tail, pc => Token.check mode c labels pc d ret && tail.check c labels ret
+  | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
+  | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
+
+variable {σ : Type}
+
+def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
+    (logs : List Storage.Log) (Q : Postcondition σ) :
+    Trace → List Nat → Storage.State → List Nat → DSL.Fixed.Flow (Result σ) → Prop
+  | .op inst tail, xs, t, ws, prog =>
+    safeOp true inst ∧ inst.eval data i e time
+      (fun ys u zs => tail.eval data i e time logs Q ys u zs prog) xs t ws
+  | .branch d no yes, k::x::xs, t, ws, prog =>
+    if k = d ∧ xs.length ≤ 1024 then
+      (x = 0 → no.eval data i e time logs Q xs t ws prog) ∧
+      (x ≠ 0 → yes.eval data i e time logs Q xs t ws prog)
+    else False
+  | .self tail, xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time logs Q (e.self::xs) t ws prog else False
+  | .word k tail, off::v::xs, t, ws, prog =>
+    if off = 32*k ∧ k ≤ ws.length ∧ xs.length ≤ 1024 then
+      tail.eval data i e time logs Q xs t (putWord ws k v) prog
+    else False
+  | .invoke _ ret tail, xs, t, ws, .call req resume =>
+    let rest := xs.drop 6
+    let scratch := ws.drop (req.args.length+1)
+    t.logs = logs ∧ readOK req ∧ xs = operands req ret rest ∧ ws = Token.words req scratch ∧ rest.length ≤ 1017 ∧
+    resume .reverted = .fail ∧ resume .malformed = .fail ∧
+    ∀ n, n < 2^256 → ∀ warm,
+      tail.eval data i e time logs Q (n::rest) {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
+  | .move mode _ ret tail, xs, t, ws, .call req resume =>
+    let rest := xs.drop (if mode.compat then 8 else 7)
+    let scratch := ws.drop (req.args.length+1)
+    t.logs = logs ∧ Token.valid req = true ∧ xs = Token.stack req mode ret rest ∧ ws = Token.words req scratch ∧
+      (mode.rest req.target ret rest).length ≤ 1017 ∧
+      resume = Token.resume mode.compat (resume (.returned [1])) ∧
+      ∀ clk first warm refund events,
+        tail.eval data i e clk events Q rest {t with warm,refund,logs:=events}
+          (first::(req.args++scratch)) (resume (.returned [1]))
+  | .done, xs, t, _, .done res =>
+    if xs.length ≤ 1022 then t.logs = logs ∧ Q res t [] else False
+  | .revert, xs, _, _, prog => xs.length ≤ 1022 ∧ prog = .fail
+  | _, _, _, _, _ => False
+
+variable {init j : State} {f : World.Frame} {Q : Postcondition σ}
+  {pc : Nat} {xs ws labels : List Nat} {c : EVM.Bytes} {tr : Trace}
+  {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
+
+def Models (j : State) (f : World.Frame) (Q : Postcondition σ)
+    (tr : Trace) (xs : List Nat) (t : Storage.State) (ws : List Nat)
+    (prog : DSL.Fixed.Flow (Result σ)) :=
+  tr.eval (words (Pure.input f)) (Pure.input f) (context j f)
+    j.ledger.state.timestamp.val j.ledger.state.logs Q xs t ws prog
+
+theorem revert (h : Gate.Deny (j.ledger.code f.codeAt) pc)
+    (lim : xs.length ≤ 1022) (denied : prog = .fail) : At init j f Q pc xs ws t prog := by
+  intro p pt _
+  rw [←pt.code] at h
+  have path : EVM.Path (image p) (Pure.input p.env) p.cpu 0 ⟨pc,xs,payload ws⟩ := by
+    rw [pt.cpu];exact .refl _
+  change Handles init f Q j p.observations prog (eval init p)
+  rw [h.eval path lim]
+  exact Handles.rejected denied _
+
+theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+    (ready : Ready j f true) (ok : tr.check c labels pc = true)
+    (proof : Models j f Q tr xs t ws prog) : At init j f Q pc xs ws t prog := by
+  subst labels
+  unfold Models at proof
+  induction tr generalizing pc xs t ws prog j with
+  | op step tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    exact Through.emitOp ready proof.1 (by rw [img];exact first) proof.2 (fun _ _ _ h => ih img ready h last)
+  | branch d no yes ih jh =>
+    rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,room⟩ := h
+      have path := Proof.Steps.conditional (i := World.Pure.input f)
+        (s := xs) (x := x) (mem := payload ws) ok.1.1.1 ok.1.1.2
+      by_cases eq : x = 0
+      · rw [ite_eq_left eq] at path
+        exact Through.pureOp (ih img ready (proof.1 eq) ok.1.2) (by rw [img];exact path) (by decide) room
+      rw [ite_eq_right eq] at path
+      exact Through.pureOp (jh img ready (proof.2 eq) ok.2) (by rw [img];exact path) (by decide) room
+  | self tail ih =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact Through.self (ih img ready proof ok.2) (by rw [img];exact ok.1) (by assumption)
+  | word k tail ih =>
+    rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,bound,room⟩ := h
+      exact Through.mstore (ih img ready proof ok.2) (by rw [img];exact ok.1) bound room
+  | invoke d ret tail ih =>
+    cases prog <;> try contradiction
+    obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    obtain ⟨journal,abi,stk,mem,room,denied,bad,cont⟩ := proof
+    rw [stk,mem]
+    exact Sequence.invoke (d:=d) ready journal abi (by rw [img]; exact call) room denied bad
+      (fun n hn w => ih img ready (cont n hn w) last)
+  | move mode d ret tail ih =>
+    cases prog <;> try contradiction
+    obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    obtain ⟨journal,abi,stk,mem,room,policy,cont⟩ := proof
+    rw [stk,mem]
+    refine Sequence.move (d:=d) ready journal abi (by rw [img];exact call) room policy ?_
+    intro k ready' code same v u cur logs
+    refine ih (code.trans img) ready' ?_ last
+    rw [same,←logs]
+    have eq : {t with warm:=u.warm,refund:=u.refund,logs:=u.logs} = u := by
+      cases u;cases t;simp only [Storage.State.mk.injEq,and_true];exact cur.symm
+    simpa only [eq] using cont k.ledger.state.timestamp.val v u.warm u.refund u.logs
+  | done =>
+    cases prog <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next room =>
+      rw [←img] at ok
+      exact Through.done ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room
+        (fun _ _ _ hd eq => Handles.returned hd eq proof.1 proof.2)
+  | revert =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    rw [←img] at ok
+    exact Sequence.revert ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ proof.1 proof.2
+
+end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

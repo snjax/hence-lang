@@ -51,7 +51,7 @@ private theorem resumed {target : Address} {a : Outcome}
     rw [overwritten mem (Nat.le_of_eq full.symm)]
   · exact fun free => ledger.trans (staged free)
 
-theorem invoke (ready : Ready j f true) (abi : readOK req)
+theorem invoke (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs) (abi : readOK req)
     (ok : readCheck (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
     (room : xs.length ≤ 1017)
     (reverted : resume .reverted = .fail) (malformed : resume .malformed = .fail)
@@ -71,7 +71,7 @@ theorem invoke (ready : Ready j f true) (abi : readOK req)
   next enough =>
     obtain ⟨locked,cut,gate⟩ := h.protected ready rfl
     have sent : Sent j f p.observations req p target .read :=
-      ⟨rfl,rfl,⟨_,_,_,_,h⟩,locked,abi,Nat.le_of_not_lt enough,_,site⟩
+      ⟨rfl,rfl,⟨_,_,_,_,h,journal⟩,locked,abi,Nat.le_of_not_lt enough,_,site⟩
     split
     next deep =>
       apply Handles.deep sent (by rw [←h.depth];exact deep)
