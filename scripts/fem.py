@@ -242,13 +242,16 @@ def perform(args, source):
         if (folder.is_symlink() or not folder.is_dir() or
                 any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
             raise ValueError("expected a package directory of regular files")
-    if args.workload is not None:
+    if args.workload is not None or args.auto_pack:
+        if args.auto_pack and getattr(args, "pack", False):
+            raise ValueError("choose either --auto-pack or --pack")
         if engine != "auto" or any(getattr(args, k, None) is not None for k in (
                 "layout", "layout_from", "smt", "at", "peer", "peer_package", "router")):
-            raise ValueError("--workload requires auto without a fixed router, layout, peer or SMT solver")
+            flag = "--auto-pack" if args.auto_pack else "--workload"
+            raise ValueError(f"{flag} requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
         auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust,
-                      candidate=candidate, pack=getattr(args, "pack", False))
+                      candidate=candidate, pack=getattr(args, "pack", False), auto_pack=args.auto_pack)
     elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer,
                 peer_package=peer_package, trust=args.trust, views=views)
@@ -287,6 +290,8 @@ def main():
                                   "For a certified scalar peer, repeat its exact build policy")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
+            cmd.add_argument("--auto-pack", action="store_true",
+                             help="auto only: compare storage layouts on Anvil using --workload or sample calls")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
             cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
             cmd.add_argument("--peer", type=Path, help="approved source for via ... certified")
