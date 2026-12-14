@@ -52,19 +52,19 @@ private theorem one (v : DSL.LP.Valid s) (rep : Represents live st s) (sep : Sep
     | success _ valid after _ done =>
       obtain ⟨_,need,_,_,eq⟩ := done
       by_cases gas : q.gas < need
-      · simp only [Request.response,applyCall,eq,gas,↓reduceIte,kept,ite_self,
+      · simp only [Request.response,applyCall,Storage.run,eq,gas,↓reduceIte,kept,ite_self,
           Bool.false_eq_true]
         exact ⟨by simp,v,ready⟩
-      cases keep : q.commit <;> simp only [Request.response,applyCall,eq,gas,↓reduceIte,kept,
+      cases keep : q.commit <;> simp only [Request.response,applyCall,Storage.run,eq,gas,↓reduceIte,kept,
         keep,Bool.false_eq_true]
       · exact ⟨by simp,v,ready⟩
       · exact ⟨by simp,valid,after⟩
     | failure done =>
       obtain ⟨_,need,_,_,eq⟩ := done
-      by_cases gas : q.gas < need <;> simp only [Request.response,applyCall,eq,gas,↓reduceIte,
+      by_cases gas : q.gas < need <;> simp only [Request.response,applyCall,Storage.run,eq,gas,↓reduceIte,
         kept,ite_self,Bool.false_eq_true] <;> exact ⟨by simp,v,ready⟩
     | staticViolation _ eq =>
-      simp only [Request.response,applyCall,eq,kept,ite_self,Bool.false_eq_true,↓reduceIte]
+      simp only [Request.response,applyCall,Storage.run,eq,kept,ite_self,Bool.false_eq_true,↓reduceIte]
       exact ⟨by simp,v,ready⟩
   · refine ⟨s,.inl ⟨bad,rfl,cost,lim,run⟩,?_⟩
     by_cases gas : q.gas < cost <;>
