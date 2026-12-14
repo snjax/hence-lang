@@ -270,16 +270,17 @@ def compile_ast(data, *, router=None, compact=True, smt=None):
         tests.append([t for t in dict.fromkeys(costs) if not proven(t, checks)
                       and not (skip(t, checks) if skip else smaller_share(t, (*invariants, *checks)))])
     debit = any(tests)
-    if router == "compact" or (router is None and len(tags) <= 3):
+    if router in ("compact", "fused") or (router is None and len(tags) <= 3):
         methods = spec["methods"]
         def body(k, denied, reject):
             return schedule(methods[k], slots, denied, invariants, reject, derived, tests[k])
         try:
+            mode = router or "fused"
             code, entries, starts = auto_compact.make(
-                tags, [len(m["inputs"]) for m in methods], body, denied=debit)
-            return Image(code, slots, "compact", entries, starts, derived)
+                tags, [len(m["inputs"]) for m in methods], body, denied=debit, fused=mode == "fused")
+            return Image(code, slots, mode, entries, starts, derived)
         except ValueError:
-            if router == "compact":
+            if router is not None:
                 raise
     # Compare the average price of 11 + 22*k for a chain with a bucket hit.
     # A trailing zero requires a length check before accepting the selector.

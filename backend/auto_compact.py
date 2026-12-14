@@ -1,11 +1,11 @@
 """Short nonpayable dispatcher checked by FormalEVM.IR.Auto.Compact.
 
-The handler inherits [selector] at the bottom of the stack. All offsets
-are indexed by source position, even when the jump order is changed.
+Handlers inherit [selector] except the fused last arm, whose stack is empty.
+All offsets are indexed by source position, even after reordering.
 """
 
 
-def make(tags, arities, emit, *, denied=False, order=None):
+def make(tags, arities, emit, *, denied=False, order=None, fused=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -24,9 +24,12 @@ def make(tags, arities, emit, *, denied=False, order=None):
         raise ValueError("expected one branch per method")
     entries, starts = [0]*n, [0]*n
     last = order[-1]
-    head_size = 9 + 10*n
+    # Fused last arm consumes the selector instead of duplicating it.
+    # XOR and the optional length predicate share the same conditional jump.
+    fold_size = fused and arities[last] != 0
+    head_size = 9 + 10*n - int(fused) + 5*int(fold_size)
     immediate = emit(last, 1, 1)
-    tail = head_size + (7 if arities[last] else 0) + len(immediate)
+    tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
     reject = tail + (4 if denied else 0)
     if reject > 255:
         raise ValueError("compact rejection offset exceeds one byte")
@@ -34,7 +37,7 @@ def make(tags, arities, emit, *, denied=False, order=None):
 
     def handler(k):
         entries[k] = len(rt)
-        if arities[k]:
+        if arities[k] and not (fused and k == last):
             rt.extend((0x60, 4 + 32*arities[k], 0x36, 0x10, 0x60, reject, 0x57))
         starts[k] = len(rt)
         rt.extend(emit(k, tail, reject))
@@ -54,10 +57,15 @@ def make(tags, arities, emit, *, denied=False, order=None):
     head = bytearray((0x34, 0x60, reject, 0x57))
     head.extend(bytes.fromhex("5f3560e01c"))
     for k in order:
-        head.extend((0x80, 0x63))
+        if not (fused and k == last):
+            head.append(0x80)
+        head.append(0x63)
         head.extend(tags[k].to_bytes(4, "big"))
         if k == last:
-            head.extend((0x18, 0x60, reject, 0x57))
+            head.append(0x18)
+            if fold_size:
+                head.extend((0x60, 4 + 32*arities[k], 0x36, 0x10, 0x17))
+            head.extend((0x60, reject, 0x57))
         else:
             head.extend((0x14, 0x60, entries[k]-1, 0x57))
     assert len(head) == head_size
