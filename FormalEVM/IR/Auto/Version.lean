@@ -1,0 +1,70 @@
+import FormalEVM.IR.Auto.Parameter
+import FormalEVM.IR.Auto.Transactions
+
+namespace FormalEVM.IR.Auto
+open EVM
+
+variable {d d' : DSL.Contract} {l l' : Layout} {s t : Storage.State}
+  {raw raw' : List Nat} {init rt init' rt' : Bytes} {param param' : Bool}
+
+theorem Parameterized.fresh {entry key bits sender addr value gas access c paid data}
+    (v : Parameterized raw d entry l key bits init rt) (caller : sender < 2^160)
+    (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
+    c = rt ∧ Ready d l s := by
+  obtain ⟨_,_,bound,rfl,rfl⟩ := v.created h
+  refine ⟨rfl,(v.initializes sender addr access _ caller bound).2,?_⟩
+  intro k free
+  rw [Storage.State.store_other _ _ (show k ≠ key from fun eq => free (eq.symm ▸ v.inBounds))]
+  rfl
+
+/-- An implementation with either a closed or a parameterized constructor.
+    The tag is part of the statement requested by the independent checker. -/
+inductive Version (raw : List Nat) (d : DSL.Contract) (l : Layout) (init rt : Bytes) :
+    Bool → Prop where
+  | fixed {xs} : Verified raw d l xs init rt → Version raw d l init rt false
+  | parameter {entry key bits} :
+      Parameterized raw d entry l key bits init rt → Version raw d l init rt true
+
+theorem Version.runtime (v : Version raw d l init rt param) : Runtime d l rt := by
+  cases v with
+  | fixed f => exact f.runtime
+  | parameter p => exact p.runtime
+
+theorem Version.fresh {sender addr value gas access c paid data}
+    (v : Version raw d l init rt param) (caller : sender < 2^160)
+    (suffix : param = false → data = [])
+    (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
+    c = rt ∧ Ready d l s := by
+  cases v with
+  | fixed f =>
+    rw [suffix rfl,List.append_nil] at h
+    exact f.fresh caller h
+  | parameter p => exact p.fresh caller h
+
+/-- After a successful deployment with *any* suffix, every sequence
+    of calls reaches an admissible state of the replacement. The new
+    constructor does not run on the old storage. All old fields retain
+    their logical value at the switch, new fields read zero. -/
+theorem Compatible.migrateVersion {sender addr value gas access c paid data u}
+    (upgrade : Compatible d l d' l')
+    (stable : Durable l) (stable' : Durable l')
+    (before : Version raw d l init rt param) (after : Version raw' d' l' init' rt' param')
+    (caller : sender < 2^160) (suffix : param = false → data = [])
+    (created : Deployment.run (init ++ data) sender addr value gas access = .created c s paid)
+    (earlier : Transactions c s t) (later : Transactions rt' t u) :
+    Ready d' l' t ∧
+    (∀ k ∈ d'.scalars ++ d'.addresses, state l' t (.scalar k) =
+      if k ∈ d.scalars ++ d.addresses then state l t (.scalar k) else 0) ∧ Ready d' l' u := by
+  obtain ⟨rfl,start⟩ := before.fresh caller suffix created
+  obtain ⟨a,b⟩ := upgrade.2 t (before.runtime.transactions stable start earlier)
+  exact ⟨a,b,after.runtime.transactions stable' a later⟩
+
+def ReplacementFor (first second : Bool)
+    (a : List Nat) (createA rtA : Bytes) (b : List Nat) (createB rtB : Bytes) : Prop :=
+  ∃ left fromLayout right toLayout,
+    Version a left fromLayout createA rtA first ∧
+    Version b right toLayout createB rtB second ∧
+    Durable fromLayout ∧ Durable toLayout ∧
+    Compatible left fromLayout right toLayout
+
+end FormalEVM.IR.Auto
