@@ -349,9 +349,10 @@ def roots(link, origin):
     return result
 
 
-def delivery(link, init, runtime, token_init, token_runtime, origin):
+def delivery(link, init, runtime, token_init, token_runtime, origin, *, net_permille=None):
     _, base, total = gas(init, runtime)
     bindings = {
+        "PARAMS": "" if net_permille is None else f" (netPermille := {net_permille})",
         "MODULE": "V1.Scope" if link.v1 else "Liquidity.HistoryWorld.Attribution",
         "PROFILE": link.profile, "HISTORY": "" if link.v1 else " HistoryWorld",
         "POOL_STEP": "" if link.v1 else "Pool ", "ASSET": "token" if link.v1 else "asset",
@@ -424,7 +425,7 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
         return out
 
     emit(V1 + "Scope" if link.v1 else LP + "HistoryWorld.Attribution")
-    top = delivery(link, init, runtime, token_init, token_runtime, origin)
+    top = delivery(link, init, runtime, token_init, token_runtime, origin, net_permille=net_permille)
     (folder / "PoolLink.lean").write_text(top)
     (folder / "lakefile.toml").write_text(
         f'name = "linked"\ndefaultTargets = ["{PACKAGE}"]\n\n[[lean_lib]]\nname = "{PACKAGE}"\n'

@@ -75,6 +75,7 @@ class Projects(unittest.TestCase):
             top = (folder / "PoolLink.lean").read_text()
             self.assertIn(f"projectSource : List Nat := {lp.literal(source)}", top)
             self.assertIn(f"PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.V1 995", top)
+            self.assertIn("(by decide +kernel) (netPermille := 995) ∧", top)
             self.assertIn("(1000 * x + 995 * dx) * dy ≤ 995 * dx * y", top)
             self.assertIn("1000 * (x * dy) < 995 * (dx * (y - dy))", top)
             self.assertNotIn("const netPermille", top)
