@@ -1,10 +1,14 @@
 import FormalEVM.ThreePool.Ready
+import FormalEVM.ThreePool.CreationBytes
 
 /-! The proof steps refer to the actual method predicates. Changes in a
 method's assumptions must be visible at these regression checks. -/
 namespace TestProjection
 open FormalEVM EVM IR.Auto IR.Auto.FrameProof ThreePool DSL.ThreePool
 variable {a : Pool} {s : Storage.State}
+
+example : Batch.Timed.checked init code creationPlan = true ∧
+    init.length + 32 * creationPlan.types.length ≤ 49152 := constructorBytes
 
 example : methods.length = 38 := by decide
 example : ∀ d ∈ methods, ∃ g ∈ groups, d ∈ pick methods g.indices ∧

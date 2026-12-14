@@ -488,6 +488,11 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
     if compiler_only:
         if linked or not trusted:
             raise ValueError("compiler-only requires trusted and excludes linked")
+        # Older --revision targets predate the standalone compiler controls.
+        # Full builds already run the extended version through check.py --bundle.
+        controls = "scripts/compiler_regressions.py"
+        if (source / controls).is_file():
+            subprocess.run([sys.executable, "-B", controls], cwd=source, check=True)
         target.mkdir()
         manifest = {"commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
                     "compilerOnly": True, "scope": "Scalar compiler certificate suite"}

@@ -23,6 +23,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Grouped.runtime", "IR.Auto.Grouped.route",
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
     "IR.Auto.Parameterized.installed", "IR.Auto.Parameterized.progress", "IR.Auto.Parameter.run",
+    "IR.Auto.Constructed.created", "IR.Auto.Constructed.installed", "IR.Auto.Constructed.progress",
+    "IR.Auto.Batch.Timed.run", "IR.Auto.Batch.Timed.Verified.deployed",
+    "IR.Auto.Batch.Timed.Verified.progress", "IR.Auto.Batch.Timed.Verified.denied",
     "IR.Auto.Genesis.run", "IR.Auto.Genesis.fresh", "IR.Checked.Update.Certified.refines",
     "Proof.StaticForward.exactRun", "Proof.StaticForward.unsupported",
     "Proof.StaticForward.certify", "Proof.StaticForward.Standalone.assumed", "Proof.StaticForward.link",
@@ -38,6 +41,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
+    "ThreePool.constructorBytes", "ThreePool.projection", "ThreePool.represents_iff",
+    "ThreePool.Ready.supplied", "ThreePool.readyMethods",
     "IR.Auto.Coverage.verify", "IR.Auto.Coverage.Complete.dispatch", "ThreePool.complete", "ThreePool.dispatch",
     "IR.Auto.FrameProof.Remote.Sequence.receiptJoin", "ThreePool.depositPaths", "ThreePool.deposited",
     "ThreePool.changeNames", "ThreePool.changePaths", "ThreePool.imbalancePaths", "ThreePool.unbalanced",
@@ -688,6 +693,8 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_graph.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
+    run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")

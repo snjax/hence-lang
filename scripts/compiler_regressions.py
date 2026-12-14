@@ -1,0 +1,110 @@
+"""Compiler-only controls. No protocol, SMT solver, Anvil or benchmark fixtures."""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from backend.constructor import creation, lean_plan
+
+
+def constructor_probe(infer):
+    # Same input copied twice, an untouched slot, a caller, a literal, two
+    # nonzero guards and a block-relative deadline. No protocol-specific code.
+    runtime = bytes.fromhex("602a5f5260205ff3") + bytes(8)
+    types = ["uint", "address", "address"]
+    writes = [(2, "arg", 0), (3, "arg", 0), (1, "arg", 1), (0, "sender", 0), (6, "lit", 42)]
+    options = dict(nonzero=[0, 2], deadline=(5, 86400))
+
+    def emit(**changes):
+        plan = dict(runtime=runtime, types=types, bindings=writes, **options)
+        return creation(**(plan | changes))
+
+    init = emit()
+    controls = [
+        emit(types=["uint", "uint", "address"]),
+        emit(nonzero=[0, 1]),
+        emit(deadline=(5, 86401)),
+        emit(bindings=[(4, "arg", 0)] + writes[1:]),
+        emit(bindings=[(2, "arg", 1)] + writes[1:]),
+        init.replace(bytes.fromhex("9111600b57"), bytes.fromhex("9110600b57"), 1),
+        emit(runtime=runtime[:-1] + b"\x01"),
+    ]
+    if any(len(b) != len(init) for b in controls[1:]) or len(set([init, *controls])) != 1 + len(controls):
+        raise AssertionError("constructor controls did not create distinct mutations")
+    ns = "FormalEVM.ConstructorProbe"
+    source = lean_plan(ns, types, writes, **options)
+    # Keep the fixed-DSL inference pass out of the small release. It depends
+    # on FrameLink and its full symbolic execution machinery.
+    if infer:
+        source = "import FormalEVM.IR.Auto.Batch.Infer\n" + source
+    source += f"""
+namespace {ns}
+open IR.Auto.Batch
+set_option maxRecDepth 4096
+set_option maxHeartbeats 2000000
+
+def runtime : EVM.Bytes := {list(runtime)}
+def init : EVM.Bytes := {list(init)}
+
+-- Check the supplied plan independently of the Python renderer.
+example : creationPlan =
+    ⟨[.uint, .address, .address], [0,2], 86400, 5,
+      [⟨2,.arg 0⟩, ⟨3,.arg 0⟩, ⟨1,.arg 1⟩, ⟨0,.caller⟩, ⟨6,.lit 42⟩]⟩ := rfl
+"""
+    if infer:
+        source += """
+open DSL.Fixed
+
+def exampleCtor : Constructor (List Nat) :=
+  boot [.scalar .uint, .scalar .address, .scalar .address] fun c x a b => show Flow (List Nat) from do
+    require (x ≠ 0 ∧ b ≠ 0)
+    return [c.sender, a, x, x, 0, c.time + 86400, 42]
+
+-- Executable inference is a separate proposal, never a proof premise.
+#guard (Timed.propose exampleCtor id).map (Timed.checked init runtime) == some true
+"""
+    return source + f"""
+theorem accepted : Timed.checked init runtime creationPlan = true := by decide +kernel
+
+example (data : EVM.Bytes) (r : World.Execution.Creation.Request) :
+    World.Execution.Creation.run (init ++ data) r =
+      Timed.receipt init runtime creationPlan data r :=
+  Timed.run accepted data r
+
+example : ({[list(b) for b in controls]} : List EVM.Bytes).all
+    (fun c => !Timed.checked c runtime creationPlan) = true := by decide +kernel
+end {ns}
+"""
+
+
+def run(*cmd):
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linked", action="store_true",
+                        help="also replay arithmetic certificates and CLI constructor controls")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("assertions must be enabled")
+    work = ROOT / ".work"
+    work.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=work) as tmp:
+        probe = Path(tmp) / "ConstructorProbe.lean"
+        probe.write_text(constructor_probe(args.linked))
+        run("lake", "build", "FormalEVM.IR.Auto.Batch." + ("Infer" if args.linked else "Timed"))
+        run("lake", "env", "lean", "--trust=0", probe)
+    print("timed constructor and seven byte mutations checked", flush=True)
+    for script in ("test_auto_radix.py", "test_auto_limbs.py"):
+        run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
+    if args.linked:
+        run(sys.executable, "-B", "scripts/test_auto_parameter.py")
+        run(sys.executable, "-B", "scripts/test_auto_batch.py")
+
+
+if __name__ == "__main__":
+    main()

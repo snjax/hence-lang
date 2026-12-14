@@ -434,6 +434,19 @@ class Bundle(unittest.TestCase):
             self.assertEqual(manifest["trusted"]["sha256"],
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
 
+    def test_compiler_only_runs_short_controls_from_pinned_source(self):
+        source = self.root / "current"
+        (source / "scripts").mkdir(parents=True)
+        (source / "lean-toolchain").write_text("toolchain")
+        (source / "scripts/compiler_regressions.py").touch()
+        # Failed controls must prevent certification, including on --revision.
+        with patch.object(release.subprocess, "run", side_effect=RuntimeError("failed")) as run:
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/compiler_regressions.py"],
+                                    cwd=source, check=True)
+        self.assertFalse((source / "artifacts").exists())
+
     def test_peer_version_and_rehashed_tampering(self):
         pinned = {"TRUSTED_FORMAT": release.TRUSTED_FORMAT}
         trusted = self.root / "artifacts/Trusted"
