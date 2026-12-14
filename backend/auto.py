@@ -460,6 +460,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     # then indexed topics, in declaration order under the pending writes.
     fields = [arg for mask, _, args in emissions for indexed in (False, True)
               for flag, arg in zip(mask, args) if flag == indexed]
+    premises = (*invariants, *m.get("path_conditions", ()), *checks, *implicit)
+    answers = [auto_word.quotient(t, premises) for t in answers]
+    writes = {k: auto_word.quotient(t, premises) for k, t in writes.items()}
+    fields = [auto_word.quotient(t, premises) for t in fields]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
     def candidate(order):

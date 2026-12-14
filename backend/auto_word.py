@@ -146,3 +146,24 @@ def checks(result, premises):
             yield "le", t, ("lit", MAX)
 
     yield from descend(result)
+
+
+def quotient(t, premises):
+    """Divide a potentially 257-bit sum without ever materializing it.
+
+    Split both inputs into quotient and remainder. The partial quotients
+    sum to at most 2*floor(MAX/d) and the carry numerator to 2*(d-1).
+    Preserve the direct ADD/DIV if the premises already imply it is safe.
+    """
+    if t[0] != "div" or t[1][0] != "add" or t[2][0] != "lit":
+        return t
+    _, total, d = t
+    if not 2 <= d[1] <= 2**255:
+        return t
+    _, x, y = total
+    bounds = ranges(premises)
+    if upper(total, bounds) <= MAX or max(upper(x, bounds), upper(y, bounds)) > MAX:
+        return t
+    parts = ("add", ("div", x, d), ("div", y, d))
+    carry = ("div", ("add", ("mod", x, d), ("mod", y, d)), d)
+    return "add", parts, carry
