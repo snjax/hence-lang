@@ -91,6 +91,10 @@ def segment(name, start, end, stack, memory=(), *, code, token=False):
         elif op in (1, 2, 3, 4, 6, 0x16, 0x17, 0x18, 0x1a, 0x1b, 0x1c):
             push(binary(op, pop(), pop()))
             cost = 5 if op in (2, 4, 6) else 3
+        elif op == 0x09:
+            a, b, m = pop(), pop(), pop()
+            push(f"(if {m} = 0 then 0 else ({a} * {b}) % {m})")
+            cost = 8
         elif op in (0x10, 0x11, 0x14, 0x15):
             a = pop()
             b = "0" if op == 0x15 else pop()
