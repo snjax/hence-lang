@@ -13,7 +13,7 @@ python3 -B bench/v1_market.py --check
 
 The [runner](../../v1_market.py) checks the SHA-256 hashes of the original creation bytes, ABI and Vyper source from [Uniswap/v1-contracts c10c08d](https://github.com/Uniswap/v1-contracts/tree/c10c08d81d6114f694baa8bd32f555a40f6264da). It links the candidate again, checks available hex files and compares all five generated data files byte for byte. Use `--write` to refresh the measurements after changing an implementation. The [record](record.json) contains exact image digests, addresses, event topics, method selectors, hashes of observed calls and a decoded trace of the empty payable fallback.
 
-Each trial starts at nonce zero from the same fresh snapshot. Five transactions deploy two [ERC-20 tokens](../../../backend/token.runtime.hex), two exchanges and an immutable two-entry registry. The registry forwards setup to the matching exchange and implements `getExchange(address)`. This fixture omits the historical factory's creation and administration features. The runner verifies creation results, deployed code and initial mint logs. It uses no code, storage or balance overrides. Ordinary token transfers and approvals fund the second user. Real liquidity deposits establish the reserves.
+Each trial starts at nonce zero from the same fresh snapshot. Five transactions deploy two [ERC-20 tokens](../../../backend/token.runtime.hex), two exchanges and an immutable [two-entry registry](../../../backend/registry.py). The registry forwards setup to the matching exchange and implements `getExchange(address)`. This fixture omits the historical factory's creation and administration features. The runner verifies creation results, deployed code and initial mint logs. It uses no code, storage or balance overrides. Ordinary token transfers and approvals fund the second user. Real liquidity deposits establish the reserves.
 
 ## Results
 
@@ -27,14 +27,14 @@ The [receipt table](gas.tsv) includes all five deployments and six ERC-20 fundin
 
 | Phase | Calls | Reverts | Market | Historical V1 | Delta |
 |---|---:|---:|---:|---:|---:|
-| Setup and getters | 22 | 4 | 606,944 | 761,148 | −154,204 |
+| Setup and getters | 22 | 4 | 606,920 | 761,124 | −154,204 |
 | Four price methods | 20 | 12 | 546,920 | 575,090 | −28,170 |
-| Add and remove liquidity | 18 | 11 | 874,563 | 884,546 | −9,983 |
+| Add and remove liquidity | 18 | 11 | 874,581 | 884,564 | −9,983 |
 | LP ledger | 28 | 4 | 890,830 | 922,818 | −31,988 |
-| Direct swaps and receive | 38 | 27 | 1,230,280 | 1,277,114 | −46,834 |
-| Two-exchange swaps | 33 | 25 | 1,624,304 | 1,742,012 | −117,708 |
+| Direct swaps and receive | 38 | 27 | 1,230,295 | 1,277,129 | −46,834 |
+| Two-exchange swaps | 33 | 25 | 1,624,406 | 1,742,114 | −117,708 |
 | Invalid address and value | 2 | 2 | 43,449 | 44,260 | −811 |
-| **Total** | **161** | **85** | **5,817,290** | **6,206,988** | **−389,698** |
+| **Total** | **161** | **85** | **5,817,401** | **6,207,099** | **−389,698** |
 
 The [per-method table](methods.tsv) shows each success and revert range separately. Market used less gas on 76 of 76 successes and 83 of 85 reverts. Both losses were `addLiquidity` reverts after the first deposit. With zero ETH, gas was 24,004 against 21,846. With zero maximum tokens, gas was 23,920 against 21,762. The candidate reads the LP supply before checking those arguments. Moving the deadline check earlier lets an expired deposit revert before that read.
 
