@@ -79,7 +79,7 @@ variable {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
 theorem binEdge {op : DSL.Checked.Bin} {d x y : Nat} :
     Trace.eval data i e clock held Q (.calc op d tail) (x::y::xs) t ws prog =
     edge (x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024) (op.eval x y)
-      (fun z => tail.eval data i e clock held Q (z::xs) t ws) prog := by
+      (fun z p => tail.eval data i e clock held Q (z::xs) t ws p) prog := by
   simp only [Trace.eval,edge,Arithmetic.eval,and_assoc]
 
 theorem kernelEdge {k : Kernel} {ret : Nat} :
@@ -88,10 +88,27 @@ theorem kernelEdge {k : Kernel} {ret : Nat} :
     let rest := xs.drop (k.arity + 1)
     edge (xs = args ++ ret::rest ∧ args.length = k.arity ∧ Checked.Words args ∧ k.accepts args ∧
       rest.length + k.reserve ≤ 1024) (k.apply args)
-      (fun z => tail.eval data i e clock held Q (z::rest) t ws) prog := by
+      (fun z p => tail.eval data i e clock held Q (z::rest) t ws p) prog := by
   simp only [Trace.eval,edge,Kernel.eval,and_assoc]
 
 end
+
+/-- Match one external read as a unit, retaining the stale scratch suffix.
+    Failures and malformed replies must have the same rollback in the DSL. -/
+theorem matchingCall {σ : Type} {ret : Nat} {xs ws : List Nat} {req : Request}
+    {resume : Reply → DSL.Fixed.Flow (Result σ)}
+    {k : Nat → (Nat → Bool) → DSL.Fixed.Flow (Result σ) → Prop}
+    (ready : readOK req ∧ xs = operands req ret (xs.drop 6) ∧
+      ws = encoded req ++ ws.drop (req.args.length+1) ∧ (xs.drop 6).length ≤ 1017 ∧
+      resume .reverted = .fail ∧ resume .malformed = .fail)
+    (success : ∀ n, n < 2^256 → ∀ warm, k n warm (resume (.returned [n]))) :
+    asks ret xs ws k (.call req resume) := by
+  simp only [asks]
+  exact ⟨ready.1,ready.2.1,ready.2.2.1,ready.2.2.2.1,ready.2.2.2.2.1,ready.2.2.2.2.2,success⟩
+
+theorem mulComm (x y : Nat) : DSL.Checked.mul x y = DSL.Checked.mul y x := by
+  unfold DSL.Checked.mul
+  rw [Nat.mul_comm]
 
 macro "linearize_remote" p:ident "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 120000}) [admitted,
