@@ -75,26 +75,26 @@ private theorem cap (μ : Ethereum.MachineState) (g : μ.gasAvailable = s.machin
   rw [Cgascap, extra, g, ite_eq_left (show s.machineState.gasAvailable.toNat ≥ price s a from funded), Ethereum.Sat256.subNat_toNat]
   exact Nat.min_eq_left ((bounded s a).trans (Nat.sub_le _ _))
 
-private theorem low (h : gas s < price s a) :
+theorem low (h : gas s < price s a) :
     s.machineState.gasAvailable.toNat <
       Ccall .cancun a a ⟨0⟩ s.machineState.gasAvailable.toUInt256
         s.accountMap s.machineState s.substate := by
   rw [Ccall, extra]
   exact Nat.lt_of_lt_of_le h (Nat.le_add_left _ _)
 
-private theorem cost (h : price s a ≤ gas s) :
+theorem cost (h : price s a ≤ gas s) :
     Ccall .cancun a a ⟨0⟩ s.machineState.gasAvailable.toUInt256
       s.accountMap s.machineState s.substate = grant s a + price s a := by
   rw [Ccall, cap _ rfl h, extra]
 
-private theorem callGas (h : price s a ≤ gas s) :
+theorem callGas (h : price s a ≤ gas s) :
     Ccallgas .cancun a a ⟨0⟩ s.machineState.gasAvailable.toUInt256 s.accountMap
       {s.machineState with execLength := s.machineState.execLength + 1} s.substate = grant s a := by
   rw [Ccallgas, ite_eq_left rfl]
   exact cap _ rfl h
 
-private theorem zeroLE (v : UInt256) : (⟨0⟩ : UInt256) ≤ v := Nat.zero_le _
-private theorem noNegative (v : UInt256) : ¬(⟨0⟩ : UInt256) > v := Nat.not_lt_zero _
+theorem zeroLE (v : UInt256) : (⟨0⟩ : UInt256) ≤ v := Nat.zero_le _
+theorem noNegative (v : UInt256) : ¬(⟨0⟩ : UInt256) > v := Nat.not_lt_zero _
 
 private theorem message (lib : Implements code quote) (h : Installed s.accountMap a code) :
     Ethereum.EVM.Θ .cancun s.accountMap (s.substate.addAccessedAccount a)
@@ -109,7 +109,7 @@ private theorem message (lib : Implements code quote) (h : Installed s.accountMa
   rw [lib.message h _ _ _ _ small, UInt256.toNat_ofNat_of_lt (fits _ _), padded]
   rfl
 
-private theorem touched (s : State) (a : AccountAddress) :
+theorem touched (s : State) (a : AccountAddress) :
     Ethereum.EVM.callSubstate .cancun s.accountMap a s.substate =
       s.substate.addAccessedAccount a := rfl
 
