@@ -25,6 +25,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     *upgrade.ROOTS,
     "Stable.certified", "Stable.Trade.certified", "Stable.Seed.certified",
     "Stable.Trade.resolve", "Stable.Seed.resolve", "Stable.Trade.settle",
+    "DSL.Examples.V1.progress", "V1.noDilution", "Stable.noDilution", "Stable.surplusHistory",
     "Stable.binding", "V1.binding", "Stable.Creation.checkedLifetime", "V1.Creation.checkedLifetime",
     "Stable.history", "Stable.Creation.lifetime",
     "V1.history", "V1.Creation.lifetime",
@@ -49,6 +50,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.malformed", "Token.Metadata.certified", "Token.balanceOfCertified", "Token.allowanceCertified",
     "DSL.Examples.V1.total", "DSL.Examples.V1.deploy_iff", "DSL.Examples.V1.seed_iff", "DSL.Examples.V1.swap_iff",
     "DSL.Examples.V1.buy_iff", "DSL.Examples.V1.swap_success_iff", "DSL.Examples.V1.buy_success_iff", "World.Examples.Quota.migrate", "World.Examples.Quota.switchStorage",
+    "Flash.complete", "Flash.binding", "Flash.unique", "Flash.active_iff",
+    "Flash.enter", "Flash.rejected", "Flash.lockedBeforeEffects", "Flash.duringFlash",
+    "Flash.noRead", "Flash.noDirectRepay", "Flash.denyAll",
     "World.Examples.Flash.guarded", "World.Examples.ExternalAdd.inline_block",
     "World.Examples.ExternalAdd.receipt", "World.Examples.ExternalAdd.linked",
 ]
@@ -78,6 +82,8 @@ def audit(tmp):
     for name, kind in [("code","runtime"), ("init","creation")]:
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
+        flash = literal(ROOT / f"backend/flash.{kind}.hex")
+        lines.append(f"example : Flash.{name} = {flash} := by decide +kernel")
         pool = literal(ROOT / f"backend/v1.{kind}.hex")
         lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
         stable = literal(ROOT / f"backend/stable.{kind}.hex")
@@ -172,11 +178,13 @@ def main():
     run(sys.executable, "backend/generate.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/stable.py")
+    run(sys.executable, "backend/flash.py")
     upgrade.check()
     run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
     segments = {
+        "scripts/flash_entry": "Flash/EntryPaths",
         "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
         "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
         "scripts/stable_setup": "Stable/SetupPaths",
