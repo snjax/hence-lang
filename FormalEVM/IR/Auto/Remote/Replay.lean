@@ -117,6 +117,22 @@ theorem booleanCases {P : Nat → Prop} (bad : ∀ n, ¬ n < 2 → n < 2^256 →
   · rcases (show n = 0 ∨ n = 1 by omega) with rfl | rfl <;> assumption
   exact bad n h hn
 
+/-- Split the raw ABI word before decoding it. This also covers noncanonical
+encodings and negative signed indices outside the allowed array range. -/
+theorem indexCases (limit : Nat) {P : Nat → Prop}
+    (bad : ∀ n, ¬ n < limit → n < 2^256 → P n)
+    (ok : ∀ n, n < limit → P n) : ∀ n, n < 2^256 → P n := by
+  by_cases b : limit = 2
+  · subst limit
+    exact booleanCases bad (ok 0 (by decide)) (ok 1 (by decide))
+  exact fun n hn => if h : n < limit then ok n h else bad n h hn
+
+theorem deniedIndex {n limit : Nat} (bad : ¬ n < limit)
+    (fits : n < 2^256) :
+    DSL.Fixed.index (signed n) limit = none := by
+  unfold DSL.Fixed.index signed
+  split <;> split <;> first | rfl | omega
+
 theorem guardDomain {P Q : Nat → Prop} {k : Nat}
     (valid : ∀ i, i<k → P i) (invalid : ∀ i, k ≤ i → Q i) :
     ∀ i, (i<k → P i) ∧ (k ≤ i → Q i) := fun i => ⟨valid i, invalid i⟩
