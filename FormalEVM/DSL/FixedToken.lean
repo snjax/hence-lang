@@ -1,8 +1,8 @@
 import FormalEVM.DSL.Syntax
-import FormalEVM.DSL.Examples.Interfaces
+import FormalEVM.DSL.Standard
 
 namespace FormalEVM.DSL.FixedToken
-open FormalEVM.DSL.Examples
+open FormalEVM.DSL.Standard
 open scoped FormalEVM.DSL.Syntax
 
 /- The implementation is one ordinary DSL contract. Its parameters are DSL

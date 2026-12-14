@@ -120,8 +120,8 @@ def declarations (name : String) (ts : Tokens) : Except String Contract := do
   let c : Contract := {
     name, fields := ["balance"], relations := ["limit"],
     invariants := [.sum "balance" (← expect total .uint)], creation := creation.rules, methods,
-    events := Examples.TokenABI.events, errors := Examples.TokenABI.errors}
-  unless c.implementsABI Examples.TokenABI do throw "invalid body or incompatible TokenABI"
+    events := Standard.TokenABI.events, errors := Standard.TokenABI.errors}
+  unless c.implementsABI Standard.TokenABI do throw "invalid body or incompatible TokenABI"
   return c
 
 def parse (raw : List Nat) : Except String Contract := do
