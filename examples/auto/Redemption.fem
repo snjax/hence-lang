@@ -24,4 +24,10 @@ contract Redemption {
     require 0 < flag else Closed()
     remaining -= amount
   }
+
+  external withdraw(amount: Nat) {
+    require amount <= remaining else Invalid(amount)
+    require 0 < amount else Closed()
+    remaining -= amount
+  }
 }

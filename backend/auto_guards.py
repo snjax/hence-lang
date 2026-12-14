@@ -86,27 +86,36 @@ def redundant(engine, invariants):
 def early_checks(reasons, slots):
     """Move calldata-only failures ahead of potentially cold scalar reads.
 
-    Only commute total leaf comparisons in the pre-write prefix. The entire
-    Notice (including payload expressions) has to be identical, so the
-    priority of distinguishable failures stays unchanged. Never bring a
-    partial operation or a payload lookup across its own preconditions.
+    Only commute total leaf comparisons in the pre-write prefix. The whole
+    Notice (including payload expressions) must match unless failing the
+    early guard implies success of every skipped guard. Never bring partial
+    operations or payload lookups across their own preconditions.
     """
     pure = {"arg", "lit", "boolean", "addr", "sender"}
+
+    def leaf(x):
+        return x[0] in pure or (x[0] == "scalar" and x[1] in slots)
+
+    def incompatible(test, prior):
+        # A failed positivity test forces n = 0. Over Nat, every n ≤ s
+        # then holds, for any slot s, independently of its value.
+        _, n, _ = prior
+        return (prior[0] == "le" and n[0] == "arg" and
+                test in (("lt", ("lit", 0), n), ("ne", n, ("lit", 0)), ("ne", ("lit", 0), n)))
+
     tests, pending = [], []
     for test, why in reasons.items():
-        if pending and reasons[pending[0]] != why:
-            tests.extend(pending)
-            pending.clear()
-        if (test[0] in ("lt", "le", "eq", "ne")
-                and (why is None or all(x[0] in pure for x in why.args))
-                and all(x[0] in pure or (x[0] == "scalar" and x[1] in slots) for x in test[1:])):
+        if (test[0] in ("lt", "le", "eq", "ne") and all(map(leaf, test[1:]))
+                and (why is None or all(map(leaf, why.args)))):
             if any(x[0] == "scalar" for x in test[1:]):
                 pending.append(test)
                 continue
-            if any(x[0] == "arg" for x in test[1:]):
+            if (any(x[0] == "arg" for x in test[1:])
+                    and (why is None or all(x[0] in pure for x in why.args))
+                    and all(reasons[p] == why or incompatible(test, p) for p in pending)):
                 tests.append(test)
                 continue
-        # A partial expression, derived slot or distinct payload is a barrier.
+        # Partial expressions, derived slots and ambiguous errors are barriers.
         tests.extend(pending)
         pending.clear()
         tests.append(test)
