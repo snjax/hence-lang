@@ -1,3 +1,4 @@
+import FormalEVM.World.CallLink
 import FormalEVM.Exchange.Factory
 
 open FormalEVM FormalEVM.World FormalEVM.World.Calls FormalEVM.World.Execution
@@ -28,13 +29,13 @@ private def call (code : Bytes) (gas depth : Nat) (warm : Bool) : Process :=
    journal := journal code depth warm}
 
 example (code : Bytes) (gas depth : Nat) (warm : Bool) :
-    Exchange.Factory.Site (call code gas depth warm) target asset [999] :=
-  ⟨rfl,rfl,rfl,rfl,by change 32 ≤ 36; decide,by decide⟩
+    Exchange.Factory.Site (call code gas depth warm) target asset [999] ∧
+    StaticRead.Guard (image (call code gas depth warm)) 2 26 :=
+  StaticRead.site (p := call code gas depth warm) (c := parent) (pc := 0) (dst := 26)
+    (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl
+    (by change 32 ≤ 36; decide) (by decide)
 
-example (code : Bytes) (gas depth : Nat) (warm : Bool) :
-    StaticRead.Guard (image (call code gas depth warm)) 2 26 := by
-  change StaticRead.Guard parent 2 26
-  constructor <;> first | rfl | decide +kernel
+example : StaticRead.scanSite (parent.set 15 161) 0 26 = false := by decide +kernel
 
 private def check (code : Bytes) (gas := 42000) (depth := 0) (warm := false) :=
   (eval (journal code depth warm) (call code gas depth warm)).map fun a =>

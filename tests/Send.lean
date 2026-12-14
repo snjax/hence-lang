@@ -1,3 +1,4 @@
+import FormalEVM.World.CallLink
 import FormalEVM.World.Send
 
 open FormalEVM.World FormalEVM.World.Calls FormalEVM.World.Execution
@@ -23,12 +24,12 @@ private def call (code : Bytes) (n gas depth : Nat) (ro : Bool) : Process :=
    journal := journal code depth}
 
 example (code : Bytes) (n gas depth : Nat) (ro : Bool) :
-    Send.Site (call code n gas depth ro) recipient n [] := ⟨rfl,rfl,rfl,by decide⟩
+    Send.Site (call code n gas depth ro) recipient n [] ∧
+    Send.Guard (image (call code n gas depth ro)) 0 6 :=
+  Send.site (p := call code n gas depth ro) (c := parent) (pc := 0) (dst := 6)
+    (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl (by decide)
 
-example (code : Bytes) (n gas depth : Nat) (ro : Bool) :
-    Send.Guard (image (call code n gas depth ro)) 0 6 := by
-  change Send.Guard parent 0 6
-  constructor <;> first | rfl | decide +kernel
+example : Send.scanSite parent 0 7 = false := by decide +kernel
 
 private def check (code : Bytes) (n : Nat) (ro := false) (depth := 0) (gas := 42000) :=
   (eval (journal code depth) (call code n gas depth ro)).map fun a =>
