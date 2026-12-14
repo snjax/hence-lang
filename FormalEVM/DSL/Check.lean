@@ -16,6 +16,10 @@ private def matchTy (x : Option Ty) (a b : Ty) : Option Ty :=
 def Expr.typeOf : Expr → Scope → Option Ty
   | .arg i, s => s.inputs[i]?
   | .response i, s => s.responses[i]?
+  | .boundary slot upper predicate, s =>
+    if slot ≤ s.inputs.length && upper.typeOf s == some .uint then
+      matchTy (predicate.typeOf {s with inputs := s.inputs.take slot ++ [.uint]}) .bool .uint
+    else none
   | .lit _, _ => some .uint
   | .byte n, _ => if Ty.uint8.fits n then some .uint8 else none
   | .text _, _ => none -- only literal view returns may be dynamic

@@ -1,0 +1,45 @@
+# Straight-line paths
+
+Run `python3 scripts/segments.py` to regenerate the checked-in Token move and
+approval fragments. Use `--check` to compare without writing. The CLI accepts a
+custom JSON specification. For example, save the following as `.work/demo.json`.
+
+```json
+{
+  "runtime": "../backend/token.runtime.hex",
+  "namespace": "FormalEVM.Token.Example",
+  "imports": ["FormalEVM.Token.Address", "FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["checkCaller", 517, 522, "dst", []],
+    ["prepare", 527, 556, "dst", []]
+  ]
+}
+```
+
+```sh
+lake build FormalEVM.Token.Address FormalEVM.Proof.Blocks
+python3 scripts/segments.py --spec .work/demo.json --output .work/demo.lean
+lake env lean .work/demo.lean
+```
+
+The runtime path is relative to the JSON file. Each fragment supplies a theorem
+name, inclusive entry PC, exclusive end PC, a space-separated stack (top first)
+and memory as whole 32-byte words (low offsets first). Alphabetic identifiers
+become parameters and decimal literals are concrete. Use `["*"]` for arbitrary
+untouched memory. End the fragment after a jump, before effects that change
+storage or before a terminal instruction. Generate alternatives for different
+memory sizes at the same PC when expansion gas varies.
+
+Import `FormalEVM.Proof.Blocks` and the contract module defining `code : Bytes`
+and `destinations : jumpdests code = ...` for jumps. Use a namespace nested in
+`FormalEVM` where these are in scope. The Python API is `render(namespace,
+fragments, code=bytes_value, imports=modules)`. The default emits direct EVM
+expressions for calldata and hashes. The built-in Token entries use the
+definitionally equivalent `arg` and `mapSlot` abbreviations.
+
+The untrusted generator computes concrete PCs, stack expressions, memory
+updates and gas, and emits a `Storage.Plain` theorem. Lean checks each step
+against the imported bytecode. Regeneration by itself proves nothing. Compose
+the checked theorem with other paths using `Storage.join` and the terminal
+rules in `FormalEVM.Proof.Segments`. See `FormalEVM/Token/Approve.lean` for the
+separate obligations at writes, branch exits, logs and return.

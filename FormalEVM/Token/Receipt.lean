@@ -45,23 +45,25 @@ inductive ReturnData : DSL.Ty → Nat → Bytes → Prop where
 /-- A single cost, threshold and post-state work simultaneously for all gas
     budgets. The exceptional case is reserved for static-context violations.
     All other errors must carry exactly the declared ABI payload. -/
-inductive Receipt (keys : Scope) (ty : DSL.Ty) (i : Input) (e : Storage.Env)
+inductive ReceiptFor (image : Bytes) (keys : Scope) (ty : DSL.Ty) (i : Input) (e : Storage.Env)
     (entry : Storage.State) (s : DSL.State) : DSL.Outcome → DSL.State → Prop where
   | commit {v : Nat} {trace : List DSL.Effect} {next : DSL.State}
       {data : Bytes} {post : Storage.State} {cost need : Nat}
       (encoded : ReturnData ty v data) (logs : Trace e entry trace post.logs)
       (rep : Represents keys post next) (enough : cost ≤ need)
-      (run : ∀ gas, Storage.run code i e gas entry = if gas < need then (.exception,entry)
+      (run : ∀ gas, Storage.run image i e gas entry = if gas < need then (.exception,entry)
         else (.done false data (gas-cost), post)) :
-      Receipt keys ty i e entry s ⟨.success v,trace⟩ next
+      ReceiptFor image keys ty i e entry s ⟨.success v,trace⟩ next
   | revert {failure : DSL.Failure} {data : Bytes} {cost need : Nat}
       (wire : ErrorData failure data) (enough : cost ≤ need)
-      (run : ∀ gas, Storage.run code i e gas entry = if gas < need then (.exception,entry)
+      (run : ∀ gas, Storage.run image i e gas entry = if gas < need then (.exception,entry)
         else (.done true data (gas-cost), entry)) :
-      Receipt keys ty i e entry s ⟨.failure failure,[]⟩ s
+      ReceiptFor image keys ty i e entry s ⟨.failure failure,[]⟩ s
   | readonly (static : e.static = true)
-      (run : ∀ gas, Storage.run code i e gas entry = (.exception,entry)) :
-      Receipt keys ty i e entry s ⟨.failure .staticViolation,[]⟩ s
+      (run : ∀ gas, Storage.run image i e gas entry = (.exception,entry)) :
+      ReceiptFor image keys ty i e entry s ⟨.failure .staticViolation,[]⟩ s
+
+abbrev Receipt := ReceiptFor code
 
 theorem Receipt.ofRevert {keys : Scope} {ty : DSL.Ty} {i : Input} {e : Storage.Env}
     {entry st : Storage.State} {s : DSL.State} {reason : DSL.Failure} {data : Bytes}
