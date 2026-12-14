@@ -1,0 +1,112 @@
+import FormalEVM.IR.Auto.QueryPath
+
+/-! World view replay with certified pure subroutines. The trace deliberately
+has no STORE or LOG instruction and cannot invoke an external contract. -/
+namespace FormalEVM.IR.Auto.FrameProof.Query
+open EVM World.Execution
+set_option maxHeartbeats 1600000
+
+inductive Trace where
+  | next (op : WP.Op) (tail : Trace)
+  | go (dest : Nat) (tail : Trace)
+  | branch (dest : Nat) (no yes : Trace)
+  | clock (tail : Trace)
+  | invoke (kernel : Kernel) (ret : Nat) (tail : Trace)
+  | word | revert
+  deriving Repr
+
+def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
+  | .next op tail, pc => Region.sees c pc [op.insn] && tail.check c labels (pc+op.bytes)
+  | .go d tail, pc => Region.sees c pc [.op 86] && decide (d ∈ labels) && tail.check c labels d
+  | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
+      no.check c labels (pc+1) && yes.check c labels d
+  | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
+  | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
+  | .word, pc => wordReturn c pc
+  | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
+
+def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
+    (s : Storage.State) (Q : WP.Post) : Trace → List Nat → Storage.State → Prop
+  | .next op tail, xs, t =>
+    match op.exec data i e xs t with
+    | some (ys,u) => if ys.length ≤ 1024 then tail.eval data i e time s Q ys u else False
+    | none => False
+  | .go d tail, k::xs, t =>
+    if k = d ∧ xs.length ≤ 1024 then tail.eval data i e time s Q xs t else False
+  | .branch d no yes, k::x::xs, t =>
+    if k = d ∧ xs.length ≤ 1024 then
+      (x = 0 → no.eval data i e time s Q xs t) ∧ (x ≠ 0 → yes.eval data i e time s Q xs t)
+    else False
+  | .clock tail, xs, t =>
+    if xs.length < 1024 then tail.eval data i e time s Q (time::xs) t else False
+  | .invoke kernel ret tail, xs, t =>
+    kernel.eval ret xs (Q true [] s) (fun ys => tail.eval data i e time s Q ys t)
+  | .word, [x], t => Q false (write 32 x) t
+  | .revert, xs, _ => if xs.length ≤ 1022 then Q true [] s else False
+  | _, _, _ => False
+
+variable {j : State} {f : World.Frame} {pc : Nat} {xs labels : List Nat}
+    {t : Storage.State} {Q : WP.Post} {c : Bytes} {tr : Trace}
+
+theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+    (ok : tr.check c labels pc = true)
+    (proof : tr.eval (WP.words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val (project j f.owner) Q xs t) : From j f ⟨pc,xs,[]⟩ t Q := by
+  subst c labels
+  induction tr generalizing pc xs t with
+  | next op tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next ys u eq =>
+      split at proof <;> try contradiction
+      next lim =>
+        obtain ⟨g,pos,step⟩ := WP.Op.simulate first eq
+        exact (ih (ok := last) proof).localOp step pos lim
+  | go d tail ih =>
+    cases xs with
+    | nil => contradiction
+    | cons k xs =>
+      simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        obtain ⟨rfl,room⟩ := h
+        exact (ih (ok := ok.2) proof).pure (Checked.jump room ok.1.1 ok.1.2)
+  | branch d no yes ih jh =>
+    rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,room⟩ := h
+      have path := Proof.Steps.conditional (i := World.Pure.input f)
+        (s := xs) (x := x) (mem := []) ok.1.1.1 ok.1.1.2
+      by_cases eq : x = 0
+      · rw [ite_eq_left eq] at path
+        exact (ih (ok := ok.1.2) (proof.1 eq)).pure (.cons path (by simp [room]) (.refl _))
+      rw [ite_eq_right eq] at path
+      exact (jh (ok := ok.2) (proof.2 eq)).pure (.cons path (by simp [room]) (.refl _))
+  | clock tail ih =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact From.clock ok.1 (by assumption) (ih (ok := ok.2) proof)
+  | invoke kernel ret tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    apply Kernel.resume (World.Pure.input f) [] first proof
+    · intro paid ys path fail lim bad
+      exact (deny fail lim bad).pure path
+    · intro paid ys path model
+      exact (ih (ok := last) model).pure path
+  | word =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    exact answer ok proof
+  | revert =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact deny ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ (by assumption) proof
+
+end FormalEVM.IR.Auto.FrameProof.Query
