@@ -26,14 +26,8 @@ def entries():
     return {name: rows[name] for name in ORDER}
 
 
-def runtime():
-    rows = entries()
-    tags = [tag for tag, _ in rows.values()]
-    mode = bucket.choose(tags, False)
-    size = len(bucket.prefix(dict.fromkeys(tags, 0), None, mode))
-    image = Image()
-    emit = image.emit
-    emit("0 " * 48 + "reject: " + "0 " * (size - 48))
+def base(emit, rows, *, indirect=False):
+    """Link the 16 common methods, with an optional shared price continuation."""
     emit("reply: DEST 0 STORE 32 0 halt: RETURN")
 
     def method(name):
@@ -61,6 +55,8 @@ def runtime():
         emit(f"0 {name}Slot: SLOAD {name}Read: ISZERO ISZERO {value} MUL @reply JUMP {name}End:")
     for name in ORDER[12:]:
         method(name)
+        if indirect:
+            emit("@reply")
         emit(f"@{name}.price @reserve JUMP {name}.price: DEST")
         emit("0 MLOAD SELFBALANCE" if "EthToToken" in name else "SELFBALANCE 0 MLOAD")
         emit("@priceInput JUMP" if "Input" in name else "@priceOutput JUMP")
@@ -68,6 +64,17 @@ def runtime():
     emit("query: 0x70a08231 224 SHL 0 STORE identity: ADDRESS account: 4 STORE")
     emit("32 0 36 0 0 reserveToken: SLOAD getGas: GAS queryCall: STATICCALL")
     emit("answered: ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI priced: SWAP1 JUMP")
+
+
+def runtime():
+    rows = entries()
+    tags = [tag for tag, _ in rows.values()]
+    mode = bucket.choose(tags, False)
+    size = len(bucket.prefix(dict.fromkeys(tags, 0), None, mode))
+    image = Image()
+    emit = image.emit
+    emit("0 " * 48 + "reject: " + "0 " * (size - 48))
+    base(emit, rows)
     price.emit(image)
     payload = image.link()
     labels = image.labels
