@@ -48,6 +48,17 @@ def fast():
     print("Verified original images, fixed-width limits and profile restrictions")
 
 
+def rejected_lean(text, *messages):
+    with TemporaryDirectory(dir=fixed.ROOT) as root:
+        path = Path(root) / "Request.lean"
+        path.write_text(text)
+        proc = subprocess.run(["lake", "env", "lean", "--trust=0", path],
+                              cwd=fixed.ROOT, text=True, capture_output=True)
+        output = proc.stdout + proc.stderr
+        assert proc.returncode != 0 and all(m in output for m in messages), output
+        return output
+
+
 def sources():
     """Test the ordinary declaration, byte fidelity and the two inert input paths."""
     example = fixed.ROOT / "examples/tokens/OpenToken.fem"
@@ -61,6 +72,9 @@ def sources():
         assert "unsupported implementation of transferFrom" in str(error), error
     else:
         raise AssertionError("Wrong transfer accepted")
+    # Even when the producer skips the previous check and proposes the
+    # original model, the kernel must reject the changed body at Translation.
+    rejected_lean(fixed.declaration(bad_body, p), "TokenSource.parse sourceBytes", "is false")
     # Check that both ordinary and abbreviated programs go into Expected as
     # inert data even if an extra command follows the final declaration.
     for source in (full, SAMPLE):
@@ -80,14 +94,8 @@ def sources():
             raise AssertionError("Trailing command accepted")
         text = verify_fixed.expected(changed, token.contract)
         assert marker not in text and marker not in fixed.declaration(changed, token)
-        with TemporaryDirectory(dir=fixed.ROOT) as root:
-            path = Path(root) / "Request.lean"
-            path.write_text(text)
-            proc = subprocess.run(["lake", "env", "lean", "--trust=0", path],
-                                  cwd=fixed.ROOT, text=True, capture_output=True)
-            output = proc.stdout + proc.stderr
-            assert proc.returncode != 0 and marker not in output, output
-            assert "unexpected character in token contract" in output, output
+        output = rejected_lean(text, "unexpected character in token contract")
+        assert marker not in output, output
     print("Verified full declaration, rejected changed transfer and extra Lean commands")
 
 
