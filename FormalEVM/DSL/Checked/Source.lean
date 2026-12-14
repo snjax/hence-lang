@@ -61,12 +61,16 @@ private def parseTail (xs : List String) (minPrec : Nat) :
     parseTail xs minPrec fuel (.bin b lhs rhs) rest
 end
 
-def head (raw : List Nat) (marker : String := "=") : Except String (String × String × List String × List String) := do
-  let (contract,ts) ← BinarySource.header raw
+def methodHead (ts : List String) (marker : String) : Except String (String × List String × List String) := do
   let "external"::"checked"::method::"("::rest := ts | throw "expected external checked method(...)"
   unless binder method do throw "invalid method name"
   let (names,t::expr) ← params 16 rest [] | throw ("expected " ++ marker)
   unless t == marker do throw ("expected " ++ marker)
+  return (method,names,expr)
+
+def head (raw : List Nat) (marker : String := "=") : Except String (String × String × List String × List String) := do
+  let (contract,ts) ← BinarySource.header raw
+  let (method,names,expr) ← methodHead ts marker
   return (contract, method, names, expr)
 
 def expression (names tokens : List String) : Except String (Expr × List String) :=

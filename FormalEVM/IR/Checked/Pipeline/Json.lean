@@ -4,7 +4,7 @@ import FormalEVM.IR.Checked.Prepared.Json
 namespace FormalEVM.DSL.Source.Pipeline
 open Prepared (ast)
 
-private def stage (s : Checked.Stage) : Lean.Json :=
+def stage (s : Checked.Stage) : Lean.Json :=
   Lean.Json.mkObj [("arity", Lean.toJson s.solve.names.length),
     ("ast",ast s.solve.result), ("seed",ast s.solve.seed),
     ("fixed",Lean.toJson (s.solve.fixed.map ast)),
