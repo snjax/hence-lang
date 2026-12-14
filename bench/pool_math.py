@@ -43,6 +43,8 @@ def price(meter, name, data, value, ok):
         return method["successFrame"]
     if "routing" in meter:
         routing = meter["routing"]
+        if "invalid" in routing and (value or len(data) < 68):
+            return routing["invalid"]
         return routing["refusal"][route(routing, data)]
     if value or len(data) < 68:
         return meter["invalid"]
@@ -125,7 +127,11 @@ def benchmark(folder, source):
         if routing:
             assert ("shift" in routing) != ("multiplier" in routing)
             assert routing["mask"] == 48 and len(routing["refusal"]) == 4
-            assert {route(routing, s) for s in selectors.values()} == set(range(4))
+            if "invalid" in routing:
+                assert routing["invalid"] == routing["refusal"][0]
+                assert {route(routing, s) for k, s in selectors.items() if k != "average"} == {1, 2, 3}
+            else:
+                assert {route(routing, s) for s in selectors.values()} == set(range(4))
             assert "unknown" not in meter and "invalid" not in meter
         for name, selector in selectors.items():
             m = meter["methods"][name]
