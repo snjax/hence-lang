@@ -10,7 +10,7 @@ set_option maxHeartbeats 650000
 variable {c : Bytes} (r : Fragment c) {live : Scope} {i : Input} {e : Storage.Env} {st t : Storage.State} {s : DSL.State}
   {x cap : Nat}
 
-private theorem reply {m : Bytes} (p : Reached c i e st cap ⟨r.reply,[x],m⟩ t)
+theorem reply {m : Bytes} (p : Reached c i e st cap ⟨r.reply,[x],m⟩ t)
     (shape : m = [] ∨ ∃ a b, m = write 32 a ++ write 32 b) (room : cap ≤ 3000) :
     Finished c i e st reserve false (write 32 x) t := by
   have beginReply : Storage.Plain c i e ⟨r.reply,[x],m⟩ t 1 ⟨r.reply+1,[x],m⟩ t :=
