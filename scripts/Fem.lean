@@ -3,6 +3,7 @@ import FormalEVM.DSL.Inventory.Source
 import FormalEVM.DSL.Ledger.Core
 import FormalEVM.IR.Auto.Export
 import FormalEVM.DSL.LibraryForward
+import FormalEVM.DSL.ViewReport
 import Lean.Data.Json
 
 /- Select the most specific recognized source language. Discovery is advisory.
@@ -54,16 +55,23 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                       | .abi => "abi"
                       | .assumed _ => "assumed"
                       | .certified => "certified"
+                    let details := match ViewRouter.readViews raw with
+                      | .ok g => [("evidence", ViewRouter.report g)]
+                      | .error _ => []
                     profile "static" s.name [s.method]
-                      [("mode",toJson mode),("peer",toJson s.target),("arity",toJson s.arity)]
+                      ([("mode",toJson mode),("peer",toJson s.target),("arity",toJson s.arity)] ++ details)
                   | .error forward =>
                     match LibraryForward.parse raw with
                     | .ok s => profile "static" s.name s.methods
                         [("mode",toJson "certified"),("peer",toJson s.target),("arity",toJson 2)]
-                    | .error library => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
-                        ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
-                        ("update", toJson update), ("inventory", toJson inventory),
-                        ("static", toJson (forward ++ " / " ++ library))]
+                    | .error library =>
+                      match ViewRouter.parse raw with
+                      | .ok g => profile "static" g.name (g.rows.map (·.method))
+                          [("mode",toJson "views"),("peer",toJson g.target),("evidence",ViewRouter.report g)]
+                      | .error group => Json.mkObj [("error", toJson e), ("checked", toJson arithmetic),
+                          ("solver", toJson solver), ("prepared", toJson prepared), ("pipeline", toJson pipeline),
+                          ("update", toJson update), ("inventory", toJson inventory),
+                          ("static", toJson (forward ++ " / " ++ library ++ " / " ++ group))]
               | .ok p =>
                 match Ledger.recognize p with
                 | .ok d => profile "ledger" d.name (d.rows.map (·.name))
