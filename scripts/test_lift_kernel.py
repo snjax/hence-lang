@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import lift, lift_kernel, three_pool
+from backend import generate, lift, lift_kernel, three_math, three_pool
 
 
 def refuses(fn, *args, **kwargs):
@@ -70,11 +70,50 @@ def controls():
     assert lift.trace(rt, view, query=True, kernels=table) == lift.trace(
         altered, view, query=True, kernels=table)
 
+    inv, out = lift_kernel.solvers(rt)
+    assert (inv.pc, inv.start, out.pc, inv.reject) == tuple(
+        labels[k] for k in ("getD", "getD.init", "solveY", "reject"))
+    for reject in (0, 15, 257):
+        # Recover JUMPI destinations from PUSH0, PUSH1 and PUSH2 respectively.
+        pair = generate.Image()
+        pair.emit("0 " * reject + "reject: DEST 0 0 REVERT")
+        three_math.emit_y(pair)
+        three_math.emit_d(pair)
+        d, y = lift_kernel.solvers(pair.link())
+        assert (d.pc, d.start, y.pc, d.reject) == (
+            pair.labels["getD"], pair.labels["getD.init"], pair.labels["solveY"], reject)
+    refuses(lift_kernel.solvers, rt[:out.pc])
+    refuses(lift_kernel.solvers, rt + rt)
+    for pc in (inv.pc, inv.start, out.pc):
+        refuses(lift_kernel.solvers, rt[:pc] + b"\x00" + rt[pc+1:])
+
+    # A changed opcode *inside* each loop passes discovery. The checked
+    # adapter still refuses the new image at the call boundary.
+    for tag in ("getD.loop", "solveY.loop"):
+        off = labels[tag] + 1
+        assert lift_kernel.solvers(rt[:off] + b"\x00" + rt[off+1:]) == (inv, out)
+
     return f"""import FormalEVM.ThreePool.Kernels
+import FormalEVM.ThreePool.Math.Kernel
 namespace FormalEVM.ThreePool
 open EVM IR.Auto.FrameProof
 set_option maxRecDepth 64000
 set_option maxHeartbeats 6500000
+
+namespace TestKernels
+{inv.declaration()}
+
+{out.declaration()}
+
+example (x y z a : Nat) :
+    invariantD.apply [x,y,z,a] = DSL.ThreePool.Math.getD ⟨x,y,z⟩ a := by rfl
+example (x z a d : Nat) :
+    solveY.apply [x,z,a,d] = DSL.ThreePool.Math.solveY x z a d := by rfl
+example : invariantD.check (code.set {labels["getD.loop"]+1} 0) (jumpdests code) {inv.pc} {up} = false := by
+  rw [destinations]; decide +kernel
+example : solveY.check (code.set {labels["solveY.loop"]+1} 0) (jumpdests code) {out.pc} {up} = false := by
+  rw [destinations]; decide +kernel
+end TestKernels
 
 def mutated := code.set {changed} {altered[changed]}
 
