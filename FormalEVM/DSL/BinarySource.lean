@@ -10,20 +10,22 @@ private def push (word : List Char) (ts : List String) : List String :=
 
 private def lex : List Nat → List Char → List String → Except String (List String)
   | [], word, ts => .ok (push word ts).reverse
+  | 60 :: 61 :: bs, word, ts => lex bs [] ("<=" :: push word ts)
   | b :: bs, word, ts => do
     if b == 9 || b == 10 || b == 13 || b == 32 then
       return ← lex bs [] (push word ts)
     unless b < 128 do throw "expected ASCII"
     let c := Char.ofNat b
     if c.isAlphanum || c == '_' then return ← lex bs (c :: word) ts
-    unless ['{','}','(',')',':',',','=','+','-','*','/'].contains c do
-      throw "unexpected character in a pure contract"
+    unless ['{','}','(',')',':',',','=','+','-','*','/','.','^'].contains c do
+      throw "unexpected character in contract"
     lex bs [] (String.singleton c :: push word ts)
 
-private def identifier (s : String) : Bool :=
+def identifier (s : String) : Bool :=
   match s.toList with
   | [] => false
-  | c :: _ => (c.isAlpha || c == '_') && !["contract", "external", "pure", "Nat"].contains s
+  | c :: rest => (c.isAlpha || c == '_') && rest.all (fun t => t.isAlphanum || t == '_') &&
+    !["contract", "external", "pure", "Nat"].contains s
 
 private def atom (x y s : String) : Except String Expr := do
   if s == x then return .arg 0
@@ -65,6 +67,10 @@ private def operators (x y : String) (prec : Nat) :
     operators x y prec fuel (op lhs rhs) rest
 end
 
+/-- Parse one expression, leaving any subsequent statements for the enclosing grammar. -/
+def formula (x y : String) (ts : List String) : Except String (Expr × List String) :=
+  expression x y 1 (2 * ts.length + 2) ts
+
 private def methods : Nat → List String → List Method → Except String (List Method)
   | 0, _, _ => .error "method list exceeds token budget"
   | _+1, ["}"], acc =>
@@ -79,10 +85,14 @@ private def methods : Nat → List String → List Method → Except String (Lis
     methods fuel rest (m :: acc)
   | _, _, _ => .error "expected external pure method(x: Nat, y: Nat) = expression or final }"
 
-def parse (raw : List Nat) : Except String Contract := do
-  unless raw.length ≤ 4096 do throw "pure contract exceeds 4096 bytes"
+def header (raw : List Nat) : Except String (String × List String) := do
+  unless raw.length ≤ 4096 do throw "contract exceeds 4096 bytes"
   let "contract" :: name :: "{" :: ts ← lex raw [] [] | throw "expected contract Name { ... }"
-  unless identifier name do throw "invalid contract name"
+  unless identifier name && name.toList.head?.any Char.isAlpha do throw "invalid contract name"
+  return (name, ts)
+
+def parse (raw : List Nat) : Except String Contract := do
+  let (name, ts) ← header raw
   let ms ← methods (2 * ts.length + 2) ts []
   return {name, methods := ms}
 
@@ -90,5 +100,12 @@ def parse (raw : List Nat) : Except String Contract := do
     Distinct spellings cannot share the same witness by definitional equality. -/
 structure Translation (raw : List Nat) (model : Contract) : Prop where
   decoded : (parse raw).toOption = some model
+
+/-- Check the byte index first, before elaborating potentially expensive model
+    conversions. Shared by the pure and stateful profile certificates. -/
+theorem exactSource {raw : List Nat} {model : Contract} {P : List Nat → Contract → Prop}
+    {goal : Prop} (target : List Nat) (parsed : P raw model)
+    (same : raw = target) (finish : P target model → goal) : goal :=
+  finish (same ▸ parsed)
 
 end FormalEVM.DSL.BinarySource
