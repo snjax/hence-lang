@@ -49,6 +49,9 @@ import FormalEVM.V1.ViewWorld
 import FormalEVM.V1.QuoteEntry
 import FormalEVM.V1.CallProof
 import FormalEVM.V1.Custody
+import FormalEVM.V1.CommitWorld
+import FormalEVM.V1.CheckedCall
+import FormalEVM.V1.SeedEntry
 import FormalEVM.DSL.Examples.Arithmetic
 import FormalEVM.Token.External
 import FormalEVM.DSL.Examples.StableChecks

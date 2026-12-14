@@ -21,6 +21,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "V1.unambiguous", "V1.deployment", "V1.representation",
     "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
     "V1.Quote.buy_iff", "V1.Site.executed", "V1.Custody.call",
+    "V1.Seed.prepare", "V1.Seed.denied", "V1.Seed.readonly", "V1.Seed.success_iff",
+    "V1.Commit.seedExec", "V1.Commit.tradeExec", "V1.Site.checkedCall", "V1.StorageRep.call",
     "DSL.Examples.StableMath.no_dilution", "DSL.Examples.Stable.swap_success_iff",
     "DSL.Examples.Stable.Priced.level",
     "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
@@ -149,6 +151,10 @@ def main():
     run(sys.executable, "scripts/segments.py", "--check")
     run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_views.json",
         "--output", "FormalEVM/V1/ViewPaths.lean", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_commit.json",
+        "--output", "FormalEVM/V1/CommitPaths.lean", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "backend/v1-seed.json",
+        "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:
