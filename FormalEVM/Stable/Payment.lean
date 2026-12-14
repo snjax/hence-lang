@@ -18,7 +18,7 @@ theorem pay (installed : image p = code) (pool : p.env.owner.val = 257)
     (cert : t.site.Enabled k s p) (fresh : t.target ∉ targets)
     (fund : R → 37800 ≤ q.env.gas ∧ p.journal.depth+1 ≤ 1024 ∧ t.Verified s) :
     (V1.Abort q ∧ ¬R) ∨ ∃ r, Path q r ∧ Flow p r (targets ++ [t.target]) ∧
-      One t k s p q r ∧ (R → q.env.gas ≤ r.env.gas + 37249) := by
+      One t k s p q r cost ∧ (R → q.env.gas ≤ r.env.gas + 37249) := by
   by_cases low : q.env.gas < cost
   · refine .inl ⟨.exception (prep.low low),?_⟩
     intro h

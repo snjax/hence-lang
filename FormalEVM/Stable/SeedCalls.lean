@@ -7,17 +7,21 @@ set_option maxHeartbeats 1100000
 
 variable {p : Process} {ka kb kc : Token.Scope} {sa sb sc : DSL.State}
 
+def SeedWitness (ka kb kc : Token.Scope) (sa sb sc : DSL.State) (p q : Process) : Prop :=
+  ∃ qa qb, One (a p) ka sa p (seedStart p) qa 92 ∧
+    One (b p) kb sb p qa qb 54 ∧ One (c p) kc sc p qb q 42
+
 /-- Three ERC-20 transfers from the same sender into the pool. A failure
     in any one of them restores the original checkpoint, including logs.
     The overflow branch is certified separately by `overflow`. -/
-theorem seed (installed : image p = code) (cpu : p.cpu = ⟨341,[0,1],[]⟩)
+theorem seedDetailed (installed : image p = code) (cpu : p.cpu = ⟨341,[0,1],[]⟩)
     (pool : p.env.owner.val = 257) (bound : fits (Pure.input p.env))
     (certA : (a p).site.Enabled ka sa p) (certB : (b p).site.Enabled kb sb p)
     (certC : (c p).site.Enabled kc sc p) (R : Prop)
     (funded : R → 114000 ≤ p.env.gas ∧ p.journal.depth+1 ≤ 1024 ∧
       p.env.readOnly = false ∧ (a p).Verified sa ∧ (b p).Verified sb ∧ (c p).Verified sc) :
     (V1.Abort p ∧ ¬R) ∨ ∃ q, Path p q ∧ SeedPaid ka kb kc sa sb sc p q ∧
-      (R → p.env.gas ≤ q.env.gas + 114000) := by
+      SeedWitness ka kb kc sa sb sc p q ∧ (R → p.env.gas ≤ q.env.gas + 114000) := by
   have prep (h : R) : 135 ≤ p.env.gas ∧ p.env.readOnly = false :=
     ⟨Nat.le_trans (by decide) (funded h).1,(funded h).2.2.1⟩
   rcases start installed cpu (.inl rfl) (fun rw => entered installed cpu rw bound) prep with
@@ -52,7 +56,8 @@ theorem seed (installed : image p = code) (cpu : p.cpu = ⟨341,[0,1],[]⟩)
       (by decide) vc certC (by change (50 : Address) ∉ [30,40]; decide) fundC with
     ⟨fail,no⟩|⟨q,pathC,flowC,oneC,capC⟩
   · exact .inl ⟨fail.prev chainB,no⟩
-  refine .inr ⟨q,chainB.trans pathC,⟨flowC.finish oneC ?_,mutable,flowC.gas,?_⟩,?_⟩
+  refine .inr ⟨q,chainB.trans pathC,⟨flowC.finish oneC ?_,mutable,flowC.gas,?_⟩,
+    ⟨qa,qb,oneA,oneB,oneC⟩,?_⟩
   · change p.env.owner ∉ ([30,40,50] : List Address)
     rw [show p.env.owner = 257 from Fin.ext pool]
     decide
@@ -69,5 +74,18 @@ theorem seed (installed : image p = code) (cpu : p.cpu = ⟨341,[0,1],[]⟩)
     have r := capB h
     have d := capC h
     omega
+
+theorem seed (installed : image p = code) (cpu : p.cpu = ⟨341,[0,1],[]⟩)
+    (pool : p.env.owner.val = 257) (bound : fits (Pure.input p.env))
+    (certA : (a p).site.Enabled ka sa p) (certB : (b p).site.Enabled kb sb p)
+    (certC : (c p).site.Enabled kc sc p) (R : Prop)
+    (funded : R → 114000 ≤ p.env.gas ∧ p.journal.depth+1 ≤ 1024 ∧
+      p.env.readOnly = false ∧ (a p).Verified sa ∧ (b p).Verified sb ∧ (c p).Verified sc) :
+    (V1.Abort p ∧ ¬R) ∨ ∃ q, Path p q ∧ SeedPaid ka kb kc sa sb sc p q ∧
+      (R → p.env.gas ≤ q.env.gas + 114000) := by
+  rcases seedDetailed installed cpu pool bound certA certB certC R funded with
+    fail|⟨q,path,paid,_,limit⟩
+  · exact .inl fail
+  · exact .inr ⟨q,path,paid,limit⟩
 
 end FormalEVM.Stable.Batch
