@@ -1,3 +1,4 @@
+import FormalEVM.Flash.GrantIsolation
 import FormalEVM.Proof.Cell.Smoother
 import FormalEVM.Flash.GrantAddress
 import FormalEVM.Proof.Substitution
