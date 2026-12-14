@@ -7,6 +7,9 @@ namespace FormalEVM.IR.Auto.FrameProof.Remote
 open EVM DSL.Fixed
 set_option maxHeartbeats 3000000
 
+theorem Sparse.put_nil_next (v k : Nat) : Sparse.put [] (k+1) v = 0 :: Sparse.put [] k v := by
+  simp [Sparse.put,Sparse.extend,List.replicate_succ]
+
 theorem wordBound (data : Bytes) : EVM.read 32 data < 2^256 := read_lt _ _
 theorem addrBound (a : World.Address) : a.val < 2^160 := a.isLt
 
