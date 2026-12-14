@@ -5,7 +5,7 @@ All offsets are indexed by source position, even after reordering.
 """
 
 
-def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False):
+def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False, local=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -24,10 +24,14 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         raise ValueError("expected one branch per method")
     entries, starts = [0]*n, [0]*n
     last = order[-1]
+    # A local CALLVALUE check shares each arm's existing rejection branch.
+    # Nonterminal zero-argument arms have no such branch.
+    if local and (not fused or masked or any(not arities[k] for k in order[:-1])):
+        raise ValueError("local nonpayable checks require a length gate or a fused terminal")
     # Fused last arm consumes the selector instead of duplicating it.
     # XOR and the optional length predicate share the same conditional jump.
     fold_size = fused and arities[last] != 0
-    head_size = 9 - int(masked) + 10*n - int(fused) + 5*int(fold_size)
+    head_size = (7 if local else 9 - int(masked)) + 10*n - int(fused) + 5*int(fold_size)
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
     if type(denied) is bool:
@@ -40,7 +44,10 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     def handler(k):
         entries[k] = len(rt)
         if arities[k] and not (fused and k == last):
-            rt.extend((0x60, 4 + 32*arities[k], 0x36, 0x10, 0x60, reject, 0x57))
+            rt.extend((0x60, 4 + 32*arities[k], 0x36, 0x10))
+            if local:
+                rt.extend((0x34, 0x17))
+            rt.extend((0x60, reject, 0x57))
         starts[k] = len(rt)
         rt.extend(emit(k, tail, reject))
 
@@ -55,7 +62,9 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         rt.append(0x5b)
         handler(k)
 
-    if masked:
+    if local:
+        head = bytearray.fromhex("5f3560e01c")
+    elif masked:
         # CALLVALUE ISZERO MUL maps all payable requests to the absent tag 0.
         head = bytearray.fromhex("5f3560e01c341502")
     else:
@@ -70,6 +79,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
             head.append(0x18)
             if fold_size:
                 head.extend((0x60, 4 + 32*arities[k], 0x36, 0x10, 0x17))
+            if local:
+                head.extend((0x34, 0x17))
             head.extend((0x60, reject, 0x57))
         else:
             head.extend((0x14, 0x60, entries[k]-1, 0x57))

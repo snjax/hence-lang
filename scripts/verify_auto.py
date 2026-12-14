@@ -42,10 +42,10 @@ def checked_image(package, parsed):
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
         raise ValueError("expected one distinct slot per scalar")
-    if mode not in ("high", "low", "linear", "compact", "fused") and not (type(mode) is int and 1 <= mode <= 32):
+    if mode not in ("high", "low", "linear", "compact", "fused", "local") and not (type(mode) is int and 1 <= mode <= 32):
         raise ValueError("invalid index function")
     rt = literal(package, "runtime.hex", 24576)
-    if mode in ("compact", "fused") and len(rt) < 3:
+    if mode in ("compact", "fused", "local") and len(rt) < 3:
         raise ValueError("truncated compact header")
     methods = spec["methods"]
     if (not isinstance(entries, list) or len(entries) != len(methods) or not entries
