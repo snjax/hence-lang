@@ -27,7 +27,7 @@ private theorem authorize (d : Config) (i : Input) (e : Storage.Env) (s : Storag
   have zero : i.value ||| deny = 0 ↔ d.admin.val = e.caller ∧ i.value = 0 := by
     rw [Nat.or_eq_zero_iff]
     by_cases h : d.admin.val = e.caller <;> simp [deny,ok,flag,h]
-  rw [Storage.branchWord rfl (by rw [d.jumps]; decide)]
+  rw [Storage.branchWord rfl (by rw [d.jumps]; split <;> decide)]
   by_cases ok : d.admin.val = e.caller ∧ i.value = 0
   · rw [ite_eq_left (zero.mpr ok),ite_eq_left ok]
   · rw [ite_eq_right (mt zero.mp ok),ite_eq_right ok]

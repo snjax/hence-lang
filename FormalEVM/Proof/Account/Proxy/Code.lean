@@ -31,23 +31,52 @@ structure Config where
   admin : Address
   first : Address
   second : Address
+  wide : Bool := false
 
 namespace Config
 
 variable (d : Config)
 def delta := (d.second.val + 2^160 - d.first.val) % 2^160
 
+/-- The compact ABI returns one word. The wide ABI also carries typed reverts
+    and accepts up to three words following a four-byte error selector. -/
+def width : Nat := if d.wide then 100 else 32
+def failurePC : Nat := if d.wide then 119 else 79
+def sizeBytes : Nat := if d.wide then 123 else 119
+
+theorem width_ge : 32 ≤ d.width := by unfold width; split <;> decide
+
 def runtime : Bytes :=
-  [95,53,96,224,28,99,213,94,198,151,20,96,83,87,54,95,95,55,96,32,95,54,95,95,25,84,115] ++
+  [95,53,96,224,28,99,213,94,198,151,20,96,83,87,54,95,95,55,96,UInt8.ofNat d.width,95,54,95,95,25,84,115] ++
   EVM.write 20 d.delta ++ [2,115] ++ EVM.write 20 d.first.val ++
-  [1,90,244,21,96,79,87,61,95,243,91,95,95,253,91,51,115] ++
-  EVM.write 20 d.admin.val ++ [20,21,52,23,96,79,87,96,1,95,25,85,0]
+  [1,90,244,21,96,UInt8.ofNat d.failurePC,87,61,95,243,91,95,95,253,91,51,115] ++
+  EVM.write 20 d.admin.val ++ [20,21,52,23,96,79,87,96,1,95,25,85,0] ++
+  if d.wide then [91,61,95,253] else []
 
 def creation : Bytes :=
-  [52,96,13,87,96,119,128,96,17,95,57,95,243,91,95,95,253] ++ d.runtime
+  [52,96,13,87,96,UInt8.ofNat d.sizeBytes,128,96,17,95,57,95,243,91,95,95,253] ++ d.runtime
 
-theorem jumps : EVM.jumpdests d.runtime = [83,79] := by rfl
-theorem size : d.runtime.length = 119 := by rfl
+theorem jumps : EVM.jumpdests d.runtime =
+    (if d.wide then [119,83,79] else [83,79]) := by
+  rcases d with ⟨_,_,_,w⟩
+  cases w <;> rfl
+
+theorem size : d.runtime.length = d.sizeBytes := by
+  rcases d with ⟨_,_,_,w⟩
+  cases w <;> rfl
+
+theorem readWidth : EVM.read 1 (d.runtime.drop 19) = d.width := by
+  rcases d with ⟨_,_,_,w⟩
+  cases w <;> rfl
+
+theorem readFailure : EVM.read 1 (d.runtime.drop 74) = d.failurePC := by
+  rcases d with ⟨_,_,_,w⟩
+  cases w <;> rfl
+
+theorem failureDest : d.failurePC ∈ EVM.jumpdests d.runtime := by
+  rw [d.jumps]
+  unfold failurePC
+  split <;> decide
 
 def word (v : Nat) := (d.first.val + d.delta * v % EVM.modulus) % EVM.modulus
 theorem link (v : Bool) :

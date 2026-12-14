@@ -18,7 +18,7 @@ def before (d : Config) (j : State) (f : Frame) : Process :=
   let left := f.gas - prepareFee j f
   let st := localState j f
   { env := {f with gas := left}, journal := patch j f.owner st
-    cpu := ⟨71,[left,d.word (st.current tag),0,f.data.length,0,32],f.data⟩ }
+    cpu := ⟨71,[left,d.word (st.current tag),0,f.data.length,0,d.width],f.data⟩ }
 
 private theorem copyData (xs : Bytes) : EVM.put [] 0 (EVM.slice xs 0 xs.length) = xs := by
   simp [EVM.slice,EVM.put]
@@ -45,17 +45,17 @@ private theorem addressPath (d : Config) (i : EVM.Input) (e : EVM.Storage.Env)
     (st : EVM.Storage.State) :
     EVM.Storage.Plain d.runtime i e ⟨18,[],i.data⟩ st
       (14 + EVM.Storage.sloadCost (st.warm tag) + 14)
-      ⟨70,[d.word (st.current tag),0,i.data.length,0,32],i.data⟩ (st.touch tag) := by
+      ⟨70,[d.word (st.current tag),0,i.data.length,0,d.width],i.data⟩ (st.touch tag) := by
   have p : EVM.Storage.Plain d.runtime i e ⟨18,[],i.data⟩ st 14
-      ⟨25,[tag,0,i.data.length,0,32],i.data⟩ st := by
-    refine EVM.Storage.first (g := 3) (b := ⟨20,[32],i.data⟩) (t := st) (EVM.Storage.step_next (push1 rfl rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨21,[0,32],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[20]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨22,[i.data.length,0,32],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[21]?.getD 0).toNat = 54 from rfl] <;> rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨23,[0,i.data.length,0,32],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[22]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨24,[0,0,i.data.length,0,32],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[23]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
+      ⟨25,[tag,0,i.data.length,0,d.width],i.data⟩ st := by
+    refine EVM.Storage.first (g := 3) (b := ⟨20,[d.width],i.data⟩) (t := st) (EVM.Storage.step_next (push1 rfl d.readWidth)) (by simp) ?_
+    refine EVM.Storage.first (g := 2) (b := ⟨21,[0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[20]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
+    refine EVM.Storage.first (g := 2) (b := ⟨22,[i.data.length,0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[21]?.getD 0).toNat = 54 from rfl] <;> rfl)) (by simp) ?_
+    refine EVM.Storage.first (g := 2) (b := ⟨23,[0,i.data.length,0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[22]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
+    refine EVM.Storage.first (g := 2) (b := ⟨24,[0,0,i.data.length,0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[23]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
     exact EVM.Storage.one (EVM.Storage.step_next (by simp only [EVM.step,show (d.runtime[24]?.getD 0).toNat = 25 from rfl] <;> rfl)) (by simp)
   have q := EVM.Storage.join p (EVM.Storage.loadStep rfl (by simp))
-  let tail := [0,i.data.length,0,32]
+  let tail := [0,i.data.length,0,d.width]
   let n := st.current tag
   let x := d.delta * n % EVM.modulus
   refine EVM.Storage.join q ?_
@@ -81,7 +81,7 @@ theorem prepare (ordinary : EVM.read 4 f.data ≠ selector) (loaded : j.ledger.c
   rw [← loaded] at addr
   have mid := left.trans (Straight.storage (p := q) addr)
   let r := applyStorage q (14 + EVM.Storage.sloadCost (j.warmSlot f.owner tag) + 14)
-    ⟨70,[d.word ((project j f.owner).current tag),0,f.data.length,0,32],f.data⟩ (localState j f)
+    ⟨70,[d.word ((project j f.owner).current tag),0,f.data.length,0,d.width],f.data⟩ (localState j f)
   have op : opcode r = 0x5a := by rw [opcode,show image r = d.runtime from loaded]; rfl
   have finish := mid.trans (Straight.single (step_gas op) (by decide) (by exact (show 6 ≤ 1024 by decide)))
   simp only [p,q,applyStorage,next,start,project,Nat.sub_sub] at finish
