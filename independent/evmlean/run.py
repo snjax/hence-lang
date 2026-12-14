@@ -22,7 +22,7 @@ REPOSITORY = "https://github.com/lefterislazar/EVMLean.git"
 LOCAL = ["FormalEVM/EVM/" + name for name in ("Bytes", "Machine", "Replay", "Path", "Wide")]
 LOCAL.append("FormalEVM/Stable/Code")
 BRIDGE = ["Word", "Frame", "Step", "Block", "Stable", "Encoding", "Pure", "Inputs",
-          "Branches", "Output", "Copy", "Table", "Transport"]
+          "Branches", "Output", "Copy", "Table", "Transport", "Span"]
 CALL = ["Static", "StaticStep", "StaticMemory", "StaticWorld", "ClientSpan", "ClientGate",
         "ClientMemory", "ClientPrefix", "ClientSuffix", "Client", "ClientFrame"]
 TOKEN = ["Slots", "Effects", "StorageStep", "Stateful", "Control", "Memories", "MemoryStep",
@@ -174,12 +174,13 @@ def verify(path, paths, dirs, packages, token=False):
                   flush=True)
         build("TokenBytes", token_proofs(ROOT / "backend"))
         links = ["TokenLink", "TokenLiteral", "TokenState", "TokenCreate", "Static", "StaticStep",
-                 "Message", "TokenMessage", "TokenCall", "TokenSite"]
+                 "Message", "TokenMessage", "TokenCall", "TokenSite",
+                 "TokenCheck", "TokenGate", "TokenAfter", "TokenPass"]
         for module in links:
             build(module, (HERE / (module + ".lean")).read_text())
         v1 = bytes.fromhex((ROOT / "backend/v1.runtime.hex").read_text().strip().removeprefix("0x"))
         print(f"V1 runtime ({len(v1)} bytes) sha256 {hashlib.sha256(v1).hexdigest()}", flush=True)
-        build("V1Literal", f"""import TokenSite
+        build("V1Literal", f"""import TokenPass
 set_option maxRecDepth 4096
 theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
 """)
@@ -191,7 +192,10 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
                       "ERC20.Pool.Ready.gasStep", "ERC20.Pool.Ready.callStep",
                       "ERC20.Pool.Ready.dispatch", "ERC20.Pool.Ready.isolated",
                       "ERC20.Pool.Ready.span", "ERC20.Pool.Ready.entered",
-                      "ERC20.Pool.Ready.moves", "ERC20.Pool.Ready.refused"})
+                      "ERC20.Pool.Ready.moves", "ERC20.Pool.Ready.refused",
+                      "ERC20.Pool.Check.run", "ERC20.Pool.Ready.validate",
+                      "ERC20.Pool.Ready.passes", "ERC20.Pool.Ready.fails",
+                      "ERC20.Pool.Ready.accepted", "ERC20.Pool.Ready.rejected"})
     pairs = () if token and not dirs and not packages else inputs(dirs, packages)
     for name, pair, spec in pairs:
         module = "Bytes" + name
