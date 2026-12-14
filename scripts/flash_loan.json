@@ -4,6 +4,7 @@
   "imports": ["FormalEVM.Flash.Memory"],
   "scratch_store": true,
   "fragments": [
+    ["denyOne",72,75,"v",["*"]],
     ["jump",59,62,""],
     ["principal",165,174,""],
     ["cash",174,199,"n",["scratch"]],

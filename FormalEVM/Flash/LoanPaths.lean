@@ -6,6 +6,17 @@ open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
+theorem denyOne (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) (m : Bytes) :
+    Storage.Plain code i e ⟨72,[v],m⟩ s 5
+      ⟨75,[0,0,v],m⟩ s := by
+  refine Storage.first (g := 1) (b := ⟨73,[v],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨74,[0,v],m⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨75,[0,0,v],m⟩) (t := s)
+    rfl (by simp) ?_
+  exact Storage.Path.refl _ _
+
 theorem jump (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨59,[],[]⟩ s 11
       ⟨165,[],[]⟩ s := by
