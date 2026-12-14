@@ -83,7 +83,9 @@ theorem zero (nonpayable : i.value = 0) (gas : Nat) :
     refine Path.first (g := 3) (b := ⟨90,[36],m⟩) rfl (by simp) ?_
     refine Path.first (g := 3) (b := ⟨92,[28,36],m⟩) rfl (by simp) (.refl _)
   exact (Storage.join pre (.ofPure rest)).terminal (g := 3) (r := true) (d := invalidReceiver)
-    (by apply Storage.step_halt; change Action.halt (expand m 28 36) true (slice m 28 36) = _; congr 1 <;> decide +kernel) (Nat.lt_succ_self gas)
+    (by apply Storage.step_halt
+        change Action.halt (expand m 28 36) true (slice m 28 36) = _
+        congr 1 <;> decide +kernel) (Nat.lt_succ_self gas)
 
 
 private def atKey (creator : Nat) : Frame :=
@@ -135,6 +137,7 @@ private theorem store (fresh : s.current (balanceSlot sender) = 0) :
       cases s.warm (balanceSlot sender) <;> rfl
     · simp; omega
   rwa [Nat.max_eq_right bound] at h
+
 private def eventMem := write 32 supply ++ write 32 0
 
 private theorem event :
@@ -208,5 +211,90 @@ theorem accepted (nonpayable : i.value = 0) (good : sender ≠ 0)
   rw [total] at path
   rw [Storage.stop path (returned i _ _)]
   rfl
+
+/-- Every representable cell is initially zero. Access-list warmth and
+    any earlier logs or refunds are independent parameters. -/
+def Fresh (state : Storage.State) : Prop := ∀ k, k < modulus → state.current k = 0
+
+/-- Per observed balance or allowance, this is the exact physical
+    separation needed to represent the abstract initialized state.
+    No global hash injectivity hypothesis is introduced. -/
+theorem cell (good : sender ≠ 0) (fresh : Fresh s) (c : Cell) :
+    c.Matches (installed sender addr s) (deployed sender) ↔ c.Separate (.balance sender) := by
+  rw [deployed,ite_eq_right good]
+  let issue := Cell.balance sender
+  change c.Matches (s.store (env sender addr) issue.slot supply)
+    (DSL.replace DSL.empty issue.key supply) ↔ c.Separate issue
+  constructor
+  · intro matched distinct collision
+    unfold Cell.Matches at matched
+    rw [collision, Storage.State.store_at, DSL.replace,ite_eq_right distinct] at matched
+    exact (by decide : supply ≠ 0) matched
+  · intro separate
+    have empty : c.Matches s DSL.empty := fresh c.slot c.slot_lt
+    exact empty.store _ _ separate
+
+def charge (creator : Nat) (state : Storage.State) :=
+  if creator = 0 then 54 else cost creator state
+
+/-- This relation reads the actual bytes, log topics and written amount
+    from the DSL outcome and post-state. Out-of-gas rolls back the whole
+    operation. The separate nonpayable guard handles attached ETH. -/
+def Realizes (creator address gas : Nat) (before : Storage.State)
+    (out : DSL.Outcome) (next : DSL.State) (result : Storage.Outcome) : Prop :=
+  let need := charge creator before
+  if gas < need then result = (.exception,before) else
+  (match out.result, out.trace with
+   | .failure (.typed "ERC20InvalidReceiver" [a]), [] =>
+     result = (.done true (write 4 (methodID "ERC20InvalidReceiver(address)") ++ write 32 a)
+       (gas-need), before)
+   | .success 0, [.log "Transfer" [src,dst,amount]] =>
+     let log : Storage.Log :=
+       ⟨address,[keccak "Transfer(address,address,uint256)".toUTF8.toList,src,dst],write 32 amount⟩
+     let written := before.store (env creator address) (balanceSlot creator) (next (bal creator))
+     result = (.done false code (gas-need),{written with logs := before.logs ++ [log]})
+   | _, _ => False) ∧
+  ∀ c : Cell, c.Matches result.2 next ↔ creator = 0 ∨ c.Separate (.balance creator)
+
+/-- Every admitted DSL initialization determines the actual execution,
+    including the precise minimum gas, log, return bytes and all storage
+    observations. Coverage is supplied independently by deploy_iff. -/
+theorem conforms (caller : sender < 2^160) (fresh : Fresh s) (nonpayable : i.value = 0)
+    (gas : Nat) {out : DSL.Outcome} {next : DSL.State}
+    (spec : DSL.Examples.Token.initializes sender [] out next) :
+    Realizes sender addr gas s out next (Storage.run init i (env sender addr) gas s) := by
+  obtain ⟨rfl,rfl⟩ := (deploy_iff caller).mp spec
+  unfold Realizes charge
+  dsimp only
+  by_cases good : sender = 0
+  · subst sender
+    rw [zero i addr s nonpayable]
+    simp only [deployPlan,deployed,ite_true,← signatures.2.1]
+    split
+    · rfl
+    · refine ⟨rfl,?_⟩
+      intro c
+      exact iff_of_true (fresh c.slot c.slot_lt) (Or.inl trivial)
+  · have unused : s.current (balanceSlot sender) = 0 :=
+      fresh _ (Cell.slot_lt (.balance sender))
+    rw [accepted i sender addr s nonpayable good unused]
+    simp only [deployPlan,ite_eq_right good]
+    split
+    · rfl
+    · refine ⟨?_,?_⟩
+      · have val : deployed sender (bal sender) = supply := by
+          simp [deployed,good,DSL.replace]
+        simp only [val,← signatures.1]
+        rfl
+      · intro c
+        exact (cell sender addr s good fresh c).trans
+          ⟨Or.inr,fun h => h.resolve_left good⟩
+
+theorem complete (caller : sender < 2^160) (fresh : Fresh s) (nonpayable : i.value = 0)
+    (gas : Nat) :
+    ∃ out next, DSL.Examples.Token.initializes sender [] out next ∧
+      Realizes sender addr gas s out next (Storage.run init i (env sender addr) gas s) := by
+  have spec := (deploy_iff caller).mpr ⟨rfl,rfl⟩
+  exact ⟨_,_,spec,conforms i sender addr s caller fresh nonpayable gas spec⟩
 
 end FormalEVM.Token.Creation
