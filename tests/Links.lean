@@ -1,5 +1,6 @@
 import FormalEVM.World.Calls
 import FormalEVM.DSL.Examples.V1
+import FormalEVM.DSL.Examples.Liquidity
 import FormalEVM.DSL.Examples.Stable
 import FormalEVM.DSL.Examples.Flash
 
@@ -25,6 +26,13 @@ example : DefaultV1 = V1 := rfl
 example : PricedV1.abi = V1.abi := rfl
 example : PricedV1.links.addresses = V1.links.addresses := rfl
 example : PricedV1 ≠ V1 := by decide +kernel
+
+link Liquidity as DefaultLiquidity { pool := 256, assetA := 30, assetB := 40 } with netPermille := 997
+link Liquidity as PricedLiquidity { pool := 256, assetA := 30, assetB := 40 } with netPermille := 995
+example : DefaultLiquidity = Liquidity := rfl
+example : PricedLiquidity.abi = Liquidity.abi := rfl
+example : PricedLiquidity.links.addresses = Liquidity.links.addresses := rfl
+example : PricedLiquidity ≠ Liquidity := by decide +kernel
 
 contract Ratio {
   parameter multiplier = 3
