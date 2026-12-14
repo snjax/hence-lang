@@ -1,0 +1,28 @@
+contract Reservoir {
+  state stored: Nat
+  event Drawn(indexed Nat, Nat)
+  error Limit(Nat)
+
+  constructor() { stored = 800 }
+
+  external view remaining() = stored
+
+  external draw(units: Nat) {
+    if units <= stored {
+      require units < 300 else Limit(units)
+      stored -= units
+      emit Drawn(units, stored - units)
+    }
+  }
+
+  external drain(units: Nat) {
+    if stored < units { stored = 0 }
+    if units <= stored { stored -= units }
+  }
+
+  external deduct(fee: Nat, active: bool) {
+    if active == true {
+      if fee < stored { stored -= fee }
+    }
+  }
+}
