@@ -81,7 +81,7 @@ private def method (base : Bindings) (defs : List Transition) (ts : Tokens) :
   let sig : Signature := ⟨name,ps.map (·.kind.wire),ty,if view then .view else .nonpayable⟩
   return (⟨sig,guardCalls b.rules,result⟩,b.rest)
 
-private def methods (base : Bindings) : Nat → List Transition → Tokens → Except String (List Method)
+def methods (base : Bindings) : Nat → List Transition → Tokens → Except String (List Method)
   | 0, _, _ => .error "too many methods"
   | _, _, ["}"] => .ok []
   | n+1, defs, "transition" :: name :: ts => do
