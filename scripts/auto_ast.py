@@ -60,6 +60,36 @@ def rules(body):
             raise ValueError(f"unsupported clause {op}")
 
 
+def obligations(tree):
+    """Definedness of a DSL expression, in dependency order."""
+    if len(tree) == 3:
+        op, x, y = tree
+        yield from obligations(x)
+        yield from obligations(y)
+        if op == "sub":
+            yield "le", y, x
+        elif op == "div":
+            yield "ne", y, ("lit", 0)
+
+
+def preconditions(items):
+    """Collect guards up to the first effect. First failure fixes the payload."""
+    tests = {}
+    active = False
+    for op, key, x in items:
+        if op == "require" and active:
+            raise ValueError("put preconditions before writes and events")
+        if op not in ("require", "check"):
+            active = True
+        if active:
+            continue
+        for test in obligations(x):
+            tests.setdefault(test, (False, None))
+        if op == "require":
+            tests.setdefault(x, (True, key))
+    return tests
+
+
 def initial(d):
     values = {}
     for op, name, x in rules(d["creation"]):

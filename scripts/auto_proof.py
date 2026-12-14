@@ -1,6 +1,7 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints
-from auto_ast import formula, initial, rules
+from auto_ast import formula, initial, preconditions, rules
+import auto_parameter
 from copy import deepcopy
 from auto_spec import quote, seq, model, error, event
 
@@ -20,6 +21,8 @@ def header(raw, data, image):
         rhs = decode(formula(tree, image.slots))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     layout = seq(locations)
+    if "constructor" in data:
+        yield "import FormalEVM.IR.Auto.Parameter"
     if d["events"]:
         yield "import FormalEVM.IR.Auto.Events"
     else:
@@ -38,7 +41,7 @@ set_option linter.unusedVariables false"""
     yield f"def source : List Nat := {seq(raw)}"
     yield f"def code : Bytes := {seq(image.runtime)}"
     yield f"def layout : Layout := {layout}"
-    yield from model(d)
+    yield from model(d, data.get("constructor"))
     ids = range(len(ms))
     rows = seq(f".k{j}" for j in ids)
     keys = " | ".join(f"k{j}" for j in ids)
@@ -216,14 +219,12 @@ def execution(j, m, image, proofs, contract):
             yield f"  have a{n} : {load(n)} < 2^{WIDTH[ty]} := ranges{'.2'*prev}.1"
             prev += 1
         yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
-    reasons = {}
-    for op, reason, x in rules(m["body"]):
-        if op == "require":
-            reasons.setdefault(x, reason)
+    guards = preconditions(list(rules(m["body"])))
+    reasons = (r for _, r in guards.values() if r is not None)
     hints.errors = bool(contract["errors"])
     decls = {d["name"]: d for d in contract["events"]}
     hints.events = [decls[e.name] for op, e, _ in rules(m["body"]) if op == "emit"]
-    yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", iter(reasons.values()))
+    yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", reasons)
 
 
 def starts_pair(code, pc):
@@ -368,7 +369,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
             facts.append((f"g{pc}", condition + " ≠ 0"))
-            why = next(reasons, None)
+            # Empty branches, including inferred checks before a require,
+            # have no error payload. Only a relocated handler consumes one.
+            why = next(reasons, None) if dest != str(image.reject) else None
             if why is not None:
                 at = int(dest)+1
                 yield f"    have d0 := tick q 1 {at} {seq(stack)} (by rfl) (by simp)"
@@ -437,8 +440,6 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             # If guard one fails we still execute guard two. Its intermediate
             # arithmetic may wrap, so replay raw words until OR forces REVERT.
             # Only use guard one's bound on the complementary path.
-            if next(reasons, None) is not None:
-                raise ValueError("typed guard cannot share an empty failure")
             joined = f"guard{pc}"
             yield f"  by_cases {joined} : {stack[0]} = 0"
             yield "  case neg =>"
@@ -593,7 +594,9 @@ theorem runtime : Runtime spec layout code := by
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by decide +kernel)"
     yield ""
-    if init is not None:
+    if init is not None and "constructor" in data:
+        yield from auto_parameter.certificate(data, image, init)
+    elif init is not None:
         pairs = initial(data["ast"]["contract"])
         fixed = seq(f"({quote(k)}, {v})" for k, v in pairs if v is not None)
         callers = seq(quote(k) for k, v in pairs if v is None)

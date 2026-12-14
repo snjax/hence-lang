@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Parameter
+import FormalEVM.IR.Auto.Suffix
 import FormalEVM.IR.Checked.Update.ABI
 import FormalEVM.Proof.StaticForward.Certified
 import FormalEVM.DSL.StaticForward
