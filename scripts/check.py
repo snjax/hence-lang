@@ -515,6 +515,7 @@ def checks(args):
             run(sys.executable, "bench/token_proxy_compare.py", "--offline")
             mutation(tmp)
             if bundle:
+                run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
                     "--controls", "--output", WORK / "PoolMath")
