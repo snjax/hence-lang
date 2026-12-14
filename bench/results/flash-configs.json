@@ -332,7 +332,7 @@
       "backend/flash.py": "1b476e831a9f68c6ab90d2c95b50b98019800b01cb4f16e131513c9e1cdad63e",
       "backend/flash.runtime.hex": "9457e4b59c5d85f5c5cbcc76985283d219b61accaa55dede81fb34419f309bc4",
       "backend/flash_client.runtime.hex": "46f78c0892fc390b2e4e0056139c1601f93d18b12d454ba4dd82daa33f23c69a",
-      "backend/generate.py": "61dbd25fcc55301b7eff3cf4849fd0a7b004a863f6de800243364d8ddd97005e",
+      "backend/generate.py": "971c1e8cbc57a9b256519c7f5a350c44e4923700b8715f2c9efdd4f73c9b3b8a",
       "backend/token.creation.hex": "5db2fa139c86c1f75a24890ab81542f93f598bf5984b63739c4d79778dddc216",
       "backend/token.runtime.hex": "742169cc5915f3361b18180923a3d34a255247684b4bc5cc618304bc0e004daa",
       "bench/Flash.lithe": "b5442b45b9c5e5571039c7eadae341f289b7e32389cc4be74b9ed5fbd2abfce4",
