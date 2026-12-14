@@ -38,36 +38,41 @@ private theorem test (x : UInt256) : (x != (⟨0⟩ : UInt256)) = true ↔ x.toN
   | false => exact False.elim (h ((Word.eq_nat _ _).mp (Ethereum.UInt256_bne_zero_eq_false_eq _ eq)))
   | true => rfl
 
+theorem branchTransition (hit : code[pc]? = some 0x57) (valid : Destination code d)
+    (height : st.length ≤ 1024) :
+    Transition code i ⟨pc,d::c::st,m⟩ 10 ⟨if c = 0 then pc+1 else d,st,m⟩ := by
+  intro s ready
+  obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
+  obtain ⟨x,u,hx,addr,u⟩ := map_cons stack
+  obtain ⟨y,t,hy,cond,rest⟩ := map_cons u
+  rw [hy] at hx
+  have op : (image s)[(frame s).pc]? = some 0x57 := by
+    rw [ready.installed,ready.projected]; exact hit
+  have small := pcSmall (by rw [ready.installed]; exact ready.size) op
+  let out := {advance s 10 t with machineState.pc :=
+    if y != (⟨0⟩ : UInt256) then x else s.machineState.pc + (⟨1⟩ : UInt256)}
+  refine ⟨out,?_,⟨ready.installed,ready.args,?_,ready.active,ready.size,ready.bound⟩,
+    Ethereum.Sat256.subNat_toNat _ _,rfl,rfl,rfl⟩
+  · rw [refStep,Ethereum.EVM.step_jumpi s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),hx]
+    have len : ¬ (x::y::t).length - 2 + 0 > 1024 := by
+      rw [← rest, List.length_map] at height
+      simp only [List.length_cons]; omega
+    dsimp only
+    rw [ite_eq_right (not_and.mpr (fun _ hn => hn (accepts ready.installed valid addr))),
+      ite_eq_right len]
+    rfl
+  · simp only [frame,out,advance,rest,mem,test,cond]
+    by_cases zero : c = 0
+    · rw [ite_eq_left zero,ite_eq_right (not_not.mpr zero),Word.add,
+        show (⟨1⟩ : UInt256).toNat = 1 from rfl,Nat.mod_eq_of_lt small,pos]
+    · rw [ite_eq_right zero,ite_eq_left zero,addr]
+
 theorem branch (hit : code[pc]? = some 0x57) (valid : Destination code d)
     (height : st.length ≤ 1024)
     (fall : Complete code i ⟨pc+1,st,m⟩) (taken : Complete code i ⟨d,st,m⟩) :
     Complete code i ⟨pc,d::c::st,m⟩ := by
   apply proceed (fee:=10) (b:=⟨if c = 0 then pc+1 else d,st,m⟩) _ ⟨by decide,height⟩
-  · intro _ _ s ready
-    obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
-    obtain ⟨x,u,hx,addr,u⟩ := map_cons stack
-    obtain ⟨y,t,hy,cond,rest⟩ := map_cons u
-    rw [hy] at hx
-    have op : (image s)[(frame s).pc]? = some 0x57 := by
-      rw [ready.installed,ready.projected]; exact hit
-    have small := pcSmall (by rw [ready.installed]; exact ready.size) op
-    let out := {advance s 10 t with machineState.pc :=
-      if y != (⟨0⟩ : UInt256) then x else s.machineState.pc + (⟨1⟩ : UInt256)}
-    refine ⟨out,?_,⟨ready.installed,ready.args,?_,ready.active,ready.size,ready.bound⟩,
-      Ethereum.Sat256.subNat_toNat _ _,rfl,rfl,rfl⟩
-    · rw [refStep,Ethereum.EVM.step_jumpi s (by unfold Ethereum.EVM.decode; rw [lookup op]; rfl),hx]
-      have len : ¬ (x::y::t).length - 2 + 0 > 1024 := by
-        rw [← rest, List.length_map] at height
-        simp only [List.length_cons]; omega
-      dsimp only
-      rw [ite_eq_right (not_and.mpr (fun _ hn => hn (accepts ready.installed valid addr))),
-        ite_eq_right len]
-      rfl
-    · simp only [frame,out,advance,rest,mem,test,cond]
-      by_cases zero : c = 0
-      · rw [ite_eq_left zero,ite_eq_right (not_not.mpr zero),Word.add,
-          show (⟨1⟩ : UInt256).toNat = 1 from rfl,Nat.mod_eq_of_lt small,pos]
-      · rw [ite_eq_right zero,ite_eq_left zero,addr]
+  · intros; exact branchTransition hit valid height
   · split <;> assumption
   · unfold step
     rw [hit]
