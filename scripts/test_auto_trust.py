@@ -40,6 +40,12 @@ class Trust(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unapproved"):
                 Audit("z3").collect({name}, self.query(name=name), self.facts(name))
 
+    def test_scope(self):
+        name = self.native.replace("Generated", "ModelCertificate")
+        with self.assertRaisesRegex(ValueError, "unapproved"):
+            Audit("native").collect({name}, "", self.facts(name))
+        Audit("native", ("ModelCertificate",)).collect({name}, "", self.facts(name))
+
     def test_inconsistent(self):
         with self.assertRaisesRegex(ValueError, "inconsistent"):
             Audit("z3").collect({self.name}, self.query(), "")

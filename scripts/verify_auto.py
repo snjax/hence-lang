@@ -9,7 +9,6 @@ import auto_parameter
 import auto_trust
 from auto_ast import Image, body_offset, formula
 from auto_proof import generate
-from verify import replay
 from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, obj
 
@@ -103,14 +102,9 @@ theorem delivered : Delivery :=
 #print axioms delivered
 end FormalEVM.Request
 """
-    audit = None
-    if trust is not None:
-        audit = auto_trust.Audit(trust)
-        binding = ("import Lean\n" + binding.replace("#print axioms delivered", "") +
-                   "#print axioms FormalEVM.Request.delivered\n" + auto_trust.REPORT)
     with TemporaryDirectory(dir=WORK) as tmp:
-        replay({"Certificate.lean": proof.decode(), "abi.json": abi}, Path(tmp), expected, binding, trust_audit=audit)
-    return audit.report if audit else None
+        return auto_trust.check({"Certificate.lean": proof.decode(), "abi.json": abi},
+                                Path(tmp), expected, binding, trust, ("Generated",))
 
 
 def evidence(package, raw, parsed, *, create=False, trust=None):
@@ -163,6 +157,16 @@ def audit(package, raw, parsed, *, create=False, trust=None):
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)
+
+    return init, runtime, proof, manifest
+
+
+def linked_evidence(package, raw, parsed, trust):
+    # A strict package can also feed a trusted proof. Before combining proofs,
+    # independently re-establish each input package's own trust receipt.
+    if trust and (package / "trust.json").exists():
+        return audit(package, raw, parsed, trust=trust)
+    return evidence(package, raw, parsed)
 
 
 def verify(source: Path, bundle: Path, *, trust=None):

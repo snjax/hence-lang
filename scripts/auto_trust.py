@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 
-from verify import ALLOWED
+from verify import ALLOWED, replay
 
 POLICIES = ("native", "z3", "cvc5")
 
@@ -37,10 +37,11 @@ def _rows(text, marker):
 
 
 class Audit:
-    def __init__(self, policy):
+    def __init__(self, policy, namespaces=("Generated",)):
         if policy not in POLICIES:
             raise ValueError("invalid trust policy")
         self.policy = policy
+        self.namespaces = frozenset(namespaces)
         self.report = None
 
     def collect(self, used, certificate, binding):
@@ -50,11 +51,14 @@ class Audit:
             raise ValueError(f"inconsistent Lean axiom reports: {sorted(set(facts) ^ used)}")
         entries = []
         for name in sorted(used - ALLOWED):
+            parts = name.split(".")
+            if len(parts) < 3 or parts[0] != "FormalEVM" or parts[1] not in self.namespaces:
+                raise ValueError(f"unapproved assumption {name}")
             entry = dict(name=name, claim=facts[name]["claim"])
-            if re.fullmatch(r"FormalEVM\.Generated\.\w+\._native\.native_decide\.ax(?:_\d+)+", name):
+            if re.fullmatch(r"FormalEVM\.\w+\.\w+\._native\.native_decide\.ax(?:_\d+)+", name):
                 entry["provider"] = "native_decide"
             elif (self.policy != "native" and name in queries
-                  and re.fullmatch(rf"FormalEVM\.Generated\.\w+\._fem_{self.policy}(?:_\d+)+", name)
+                  and re.fullmatch(rf"FormalEVM\.\w+\.\w+\._fem_{self.policy}(?:_\d+)+", name)
                   and queries[name]["solver"] == self.policy):
                 query = queries[name]["query"]
                 if not isinstance(query, str) or not query:
@@ -66,3 +70,44 @@ class Audit:
             entries.append(entry)
         self.report = dict(policy=self.policy, theorem="FormalEVM.Request.delivered",
                            standard=sorted(used & ALLOWED), additional=entries)
+
+
+def check(package, folder, expected, binding, trust, namespaces):
+    audit = None
+    if trust is not None:
+        audit = Audit(trust, namespaces)
+        binding = ("import Lean\n" + binding.replace("#print axioms delivered", "") +
+                   "#print axioms FormalEVM.Request.delivered\n" + REPORT)
+    replay(package, folder, expected, binding, trust_audit=audit)
+    return audit.report if audit else None
+
+
+def check_output(out, trust):
+    if out is None:
+        return
+    paths = [out]
+    if trust:
+        paths.append(out.with_name(out.name + ".trust.json"))
+    for path in paths:
+        if path.is_symlink() or path.exists():
+            raise FileExistsError(path)
+
+
+def publish(out, proof, report):
+    """The sidecar covers the entire delivered theorem, including linked programs."""
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("x") as f:
+            f.write(proof)
+    if report is not None:
+        from collections import Counter
+        report["sourceProofSHA256"] = hashlib.sha256(proof.encode()).hexdigest()
+        encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
+        if out is None:
+            print(encoded, end="")
+        else:
+            sidecar = out.with_name(out.name + ".trust.json")
+            with sidecar.open("x") as f:
+                f.write(encoded)
+            counts = Counter(r["provider"] for r in report["additional"])
+            print(f"Trusted facts  {dict(counts)}  see {sidecar}", flush=True)

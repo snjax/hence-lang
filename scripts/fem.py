@@ -248,15 +248,18 @@ def main():
     up.add_argument("later", type=Path, help="replacement source")
     up.add_argument("second", type=Path, help="replacement package")
     up.add_argument("--out", type=Path, help="write the joint Lean proof on success")
+    for command in (prop, up):
+        command.add_argument("--trust", choices=("native", "z3", "cvc5"),
+                             help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
     try:
         if args.command == "upgrade":
             from auto_upgrade import upgrade
-            return upgrade(args.earlier, args.first, args.later, args.second, args.out)
+            return upgrade(args.earlier, args.first, args.later, args.second, args.out, trust=args.trust)
         if args.command == "prove":
             from property_proof import prove
             try:
-                return prove(args.source.read_bytes(), args.nondecreasing.encode(), args.out, args.package)
+                return prove(args.source.read_bytes(), args.nondecreasing.encode(), args.out, args.package, trust=args.trust)
             except SystemExit as exc:
                 if "omega could not prove" in str(exc):
                     parser.exit(1, "fem: search did not establish the property. No counterexample was verified.\n"

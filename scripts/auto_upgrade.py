@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 
 import auto_parameter
 import verify_auto as checker
-from verify import replay
+import auto_trust
+from auto_proof import Tactics
 
 
 @dataclass
@@ -32,10 +33,10 @@ class Artifact:
         return ".batch" if self.batch else ".parameter" if self.parameterized else ".fixed"
 
     @classmethod
-    def read(cls, source, package):
+    def read(cls, source, package, *, trust=None):
         raw = source.read_bytes()
         parsed = checker.parse(raw)
-        init, runtime, proof, _ = checker.evidence(package, raw, parsed)
+        init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
         slots = checker.checked_image(package, parsed).slots
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), slots, auto_parameter.batch(parsed))
 
@@ -45,11 +46,14 @@ def interface(a, b):
     return "FormalEVM.IR.Auto.Version", "ReplacementFor " + flags
 
 
-def assemble(a, b):
+def assemble(a, b, *, trust=None):
+    tactics = Tactics(trust)
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     module, claim = interface(a, b)
     imports = {"import " + module}
+    if tactics.solver:
+        imports.add("import FormalEVM.Automation.Solver")
     witness = f"""⟨Earlier.spec, Earlier.layout, Later.spec, Later.layout,
     {a.introduction} Earlier.verified, {b.introduction} Later.verified,
     stableEarlier, stableLater, compatible⟩"""
@@ -60,9 +64,9 @@ def assemble(a, b):
         code.append(f"namespace FormalEVM.{name}\n" +
                     body.replace("end FormalEVM.Generated", f"end FormalEVM.{name}"))
     fresh = sorted(set(b.slots.values()) - set(a.slots.values()))
-    hints = "\n".join(f"  have free{k} := zero {k} (by decide +kernel)" for k in fresh)
+    hints = "\n".join(f"  have free{k} := zero {k} (by {tactics.closed})" for k in fresh)
     facts = "".join(f", free{k}" for k in fresh)
-    proof = """
+    proof = f"""
 namespace FormalEVM.AutoUpgrade
 open DSL IR.Auto
 set_option maxHeartbeats 8000000
@@ -70,18 +74,18 @@ set_option maxRecDepth 32000
 set_option linter.unusedSimpArgs false
 
 theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.layout := by
-  refine ⟨by decide +kernel, ?_⟩
+  refine ⟨by {tactics.closed}, ?_⟩
   intro s ready
   obtain ⟨⟨valid,inv⟩,zero⟩ := ready
-  have subset : ∀ k ∈ occupied Earlier.layout, k ∈ occupied Later.layout := by decide +kernel
+  have subset : ∀ k ∈ occupied Earlier.layout, k ∈ occupied Later.layout := by {tactics.closed}
 """ + hints + f"""
   simp [Earlier.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
     List.lookup,bind,Option.bind,pure] at inv
   refine ⟨⟨⟨valid,?_⟩,?_⟩,?_⟩
   · simp [Later.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Later.layout,
-      List.lookup,bind,Option.bind,pure{facts}] <;> omega
+      List.lookup,bind,Option.bind,pure{facts}] <;> {tactics.arithmetic}
   · exact fun k h => zero k (fun old => h (subset _ old))
-  · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> omega
+  · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> {tactics.arithmetic}
 
 theorem stableEarlier : Durable Earlier.layout := by
   simp [Durable, Earlier.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
@@ -98,7 +102,7 @@ end FormalEVM.AutoUpgrade
     return "\n".join([*sorted(imports), "", *code, proof])
 
 
-def certify(a, b, proof):
+def certify(a, b, proof, *, trust=None):
     module, claim = interface(a, b)
     expected = f"""import {module}
 import FormalEVM.DSL.Source.Json
@@ -124,21 +128,21 @@ theorem delivered : Delivery := AutoUpgrade.verified
 end FormalEVM.Request
 """
     with TemporaryDirectory(dir=checker.WORK) as tmp:
-        replay({"Certificate.lean": proof, "abi.json": json.dumps([a.abi, b.abi])},
-               Path(tmp), expected, binding)
+        return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps([a.abi, b.abi])},
+                                Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"))
 
 
-def upgrade(old, first, new, second, out=None):
-    if out is not None and (out.exists() or out.is_symlink()):
-        raise FileExistsError(out)
-    a, b = Artifact.read(old, first), Artifact.read(new, second)
-    checker.run(checker.ROOT, "build", interface(a, b)[0])
-    proof = assemble(a, b)
+def upgrade(old, first, new, second, out=None, *, trust=None):
+    auto_trust.check_output(out, trust)
+    a = Artifact.read(old, first, trust=trust)
+    b = Artifact.read(new, second, trust=trust)
+    imports = [interface(a, b)[0]]
+    if Tactics(trust).solver:
+        imports.append("FormalEVM.Automation.Solver")
+    checker.run(checker.ROOT, "build", *imports)
+    proof = assemble(a, b, trust=trust)
     print("Checking both code images and storage compatibility", flush=True)
-    certify(a, b, proof)
-    if out is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("x") as f:
-            f.write(proof)
+    report = certify(a, b, proof, trust=trust)
+    auto_trust.publish(out, proof, report)
     print("Proved in-place storage compatibility for all reachable states.")
     print("The switch of implementation and its authorization are outside this certificate.")

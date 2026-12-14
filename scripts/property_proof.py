@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 from auto_ast import expr, rules
 from auto_bounds import polynomial
 from auto_spec import model, quote, seq, term
-from verify import replay
+import auto_trust
+from auto_proof import Tactics
 from verify_fixed import ROOT, run
 
 WORK = ROOT / ".work"
@@ -47,7 +48,7 @@ def project(tree, quotients):
     return f"({a}{symbol}{b})", f"(Projects.{op} {pa} {pb})"
 
 
-def obligation(j, method, fields):
+def obligation(j, method, fields, tactics):
     quotients = {}
     updates, steps, facts = [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
@@ -109,14 +110,17 @@ def obligation(j, method, fields):
         atoms = {f"field{i}": f"ctx.read {key(name)}" for i, name in enumerate(fields)}
         for i in range(len(method["inputs"])):
             atoms[f"arg{i}"] = f"ctx.args[{i}]?.getD 0"
-        yield "    first | omega |"
+        yield "    first | " + tactics.arithmetic + " |"
         for line in polynomial(quotients, atoms, ["inv"]):
             yield "      " + line
     else:
-        yield "    omega"
+        yield "    " + tactics.arithmetic
 
 
-def generate(raw, query, parsed):
+def generate(raw, query, parsed, *, trust=None):
+    tactics = Tactics(trust)
+    if tactics.solver:
+        yield "import FormalEVM.Automation.Solver"
     d = parsed["ast"]["contract"]
     if not d["methods"] or not d["scalars"]:
         raise ValueError("expected at least one scalar and one method")
@@ -130,15 +134,15 @@ set_option linter.unusedVariables false
 def source : List Nat := {seq(raw)}
 def query : List Nat := {seq(query)}
 def measure : Expr := {term(expr(parsed["measure"]))}"""
-    yield from model(d)
+    yield from model(d, closed=tactics.closed)
     for j, m in enumerate(d["methods"]):
-        yield from obligation(j, m, d["scalars"])
+        yield from obligation(j, m, d["scalars"], tactics)
     cases = " | ".join("rfl" for _ in d["methods"])
     yield f"""theorem certified : Claim source query := by
   have total : ∀ s, Ordered measure s s := by
     intro s
     simp [Ordered,measure,Expr.eval,bind,Option.bind,pure]
-  refine ⟨⟨spec,[]⟩,measure,parsed,by decide +kernel,total,sound total ?_⟩
+  refine ⟨⟨spec,[]⟩,measure,parsed,by {tactics.closed},total,sound total ?_⟩
   intro m hm
   simp [spec] at hm
   rcases hm with {cases}"""
@@ -147,7 +151,10 @@ def measure : Expr := {term(expr(parsed["measure"]))}"""
     yield "end FormalEVM.ModelCertificate"
 
 
-def certify(raw, query, abi, proof, package=None):
+def certify(raw, query, abi, proof, package=None, *, trust=None):
+    scopes = ["ModelCertificate"]
+    if Tactics(trust).solver:
+        run(ROOT, "build", "FormalEVM.Automation.Solver")
     # Submit the requested formula independently of AST recovery and proof search.
     if package is None:
         imports = "import FormalEVM.DSL.Property"
@@ -155,7 +162,8 @@ def certify(raw, query, abi, proof, package=None):
         witness = "ModelCertificate.certified"
     else:
         import verify_auto
-        init, runtime, contract, _ = verify_auto.evidence(package, raw, verify_auto.parse(raw))
+        scopes.append("Generated")
+        init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, verify_auto.parse(raw), trust)
         run(ROOT, "build", "FormalEVM.IR.Auto.Property")
         imports = "import FormalEVM.IR.Auto.Property"
         statement = f"""DSL.Property.Claim raw {list(query)} ∧
@@ -169,8 +177,9 @@ def certify(raw, query, abi, proof, package=None):
   exact ⟨ModelCertificate.certified, Generated.spec, Generated.layout, Generated.assignments,
     ModelCertificate.measure, Generated.verified, parsed, fun _ _ =>
       Generated.verified.histories ModelCertificate.certified parsed⟩"""
-        proof = (imports + "\n" + contract.decode() + "\n" +
-                 proof.removeprefix("import FormalEVM.DSL.Property\n"))
+        preamble, body = proof.split("namespace FormalEVM.ModelCertificate", 1)
+        proof = (imports + "\n" + preamble + contract.decode() + "\n" +
+                 "namespace FormalEVM.ModelCertificate" + body)
     expected = f"""{imports}
 import FormalEVM.DSL.Source.Json
 namespace FormalEVM.Request
@@ -192,19 +201,16 @@ theorem delivered : Delivery := {witness}
 end FormalEVM.Request
 """
     with TemporaryDirectory(dir=WORK) as tmp:
-        replay({"Certificate.lean": proof, "abi.json": json.dumps(abi)}, Path(tmp), expected, binding)
+        return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps(abi)},
+                                Path(tmp), expected, binding, trust, scopes)
 
 
-def prove(raw, query, out=None, package=None):
-    if out is not None and (out.is_symlink() or out.exists()):
-        raise FileExistsError(out)
+def prove(raw, query, out=None, package=None, *, trust=None):
+    auto_trust.check_output(out, trust)
     parsed = parse(raw, query)
-    proof = "\n".join(generate(raw, query, parsed)) + "\n"
-    certify(raw, query, parsed["abi"], proof, package)
-    if out is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("x") as f:
-            f.write(proof)
+    proof = "\n".join(generate(raw, query, parsed, trust=trust)) + "\n"
+    report = certify(raw, query, parsed["abi"], proof, package, trust=trust)
+    auto_trust.publish(out, proof, report)
     if package is not None:
         print(f"Proved for every finite run of the verified code in {package}")
     d = parsed["ast"]["contract"]
