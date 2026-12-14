@@ -1,3 +1,4 @@
+import FormalEVM.LP.Decode
 import FormalEVM.Proof.Inventory.Derived
 import FormalEVM.LP.Layout
 import FormalEVM.LP.Segments
