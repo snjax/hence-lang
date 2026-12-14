@@ -19,6 +19,8 @@ def nextState (z : System) (who a : Address) (n : Nat) : System :=
 def effects (who a : Address) (n : Nat) : List DSL.Effect :=
   [.log "Transfer" [who.val,a.val,n]]
 
+variable [ClientSite]
+
 structure Payment (k : Token.Scope) (j : State) (z : System) (who a : Address) (n : Nat)
     (out : Outcome) : Prop where
   run : Execution.run j (frame who a n) = some out
