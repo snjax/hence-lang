@@ -56,7 +56,7 @@ def reference(name, before, now, args, static):
         return "revert", before
 
 
-def lean_check(name, raw, package, vectors):
+def lean_check(name, raw, package, vectors, *, prefix="", bill="IR.Checked.Update.bill s plan j f"):
     """Evaluate the very same bill used by the replayed theorem, including faults."""
     rows = ",\n".join(f"({list(pre)},{time},{str(ro).lower()},{list(data)},{gas})"
                      for pre,time,ro,data,gas,_,_,_ in vectors)
@@ -77,7 +77,7 @@ def lean_check(name, raw, package, vectors):
       unless actual == price.map (fun n => [n]) do
         throw (IO.userError ("historical pricing disagrees " ++ toString args))
 """
-    script = f"""import FormalEVM.IR.Checked.Update.Contract
+    script = f"""{prefix}import FormalEVM.IR.Checked.Update.Contract
 import FormalEVM.DSL.ThreePool.Math
 set_option maxRecDepth 65536
 set_option maxHeartbeats 20000000
@@ -92,7 +92,7 @@ def cases : List (List Nat × Nat × Bool × EVM.Bytes × Nat) := [{rows}]
     let j : World.Execution.State := {{ledger := {{state := {{timestamp := t, current := read, original := read}}}}}}
     let addr : World.Address := ⟨100,by decide⟩
     let f : World.Frame := ⟨addr,addr,addr,0,data,budget,ro⟩
-    let some a := IR.Checked.Update.bill s plan j f | throw (IO.userError "unsupported")
+    let some a := {bill} | throw (IO.userError "unsupported")
     let result := match a.exit with
       | .returned data => toString (EVM.read 32 data)
       | .reverted _ => "revert"
@@ -139,21 +139,28 @@ def run(rpc, name, package):
     signature = fn + "(" + ",".join(x["type"] for x in inputs_abi) + ")"
     assert rpc.keccak(signature.encode())[:10] == wire(tag)
     init, rt = [bytes.fromhex(package[k+".hex"]) for k in ("creation","runtime")]
-    base = {"from":rpc.call("eth_accounts")[0], "gas":hex(1_500_000)}
+    return run_cases(rpc, name, keys, tag, init, rt, tuple(0 for _ in keys), meter["deployment"])
+
+
+def run_cases(rpc, name, keys, tag, init, rt, before, expected_deploy=None, probe=None):
+    base = {"from":rpc.call("eth_accounts")[0], "gas":hex(5_000_000)}
 
     def deploy(init, rt):
         receipt = execute(rpc, dict(base,data=wire(init)), (True,wire(rt)))
         return receipt["contractAddress"], int(receipt["gasUsed"],16)
 
     target, spent = deploy(init,rt)
-    assert spent == meter["deployment"]
+    if expected_deploy is not None:
+        assert spent == expected_deploy
+    assert rpc.call("eth_getCode", target, "latest") == wire(rt)
+    if probe:
+        probe(rpc, target, base)
     wrappers = [wrapper(target,static) for static in (False,True)]
     callers = [deploy(checked.initcode(w),w)[0] for w in wrappers]
 
     def storage():
         return tuple(int(rpc.call("eth_getStorageAt", target, wire(word(k)), "latest"),16) for k in keys)
 
-    before = tuple(0 for _ in keys)
     assert storage() == before
     vectors = []
     details = []

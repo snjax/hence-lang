@@ -80,3 +80,38 @@ with Anvil's storage setter. Its six ordered pairs and failure cases are
 compared with `DSL.ThreePool.Math.ramp` and `getDy` on the measured inputs.
 This is a differential test of one view. It covers neither a pool
 initialization procedure nor swaps or a complete historical deployment.
+
+## A source method in a 38-method runtime
+
+The separate linker embeds the same `PoolView.fem` into the three-asset
+candidate. The requested slot map is part of the input to both commands.
+
+```sh
+python3 scripts/linked_update.py examples/checked/update/PoolView.fem --layout examples/checked/update/PoolView.layout.json --out .work/LinkedUpdate
+python3 scripts/linked_update.py examples/checked/update/PoolView.fem --layout examples/checked/update/PoolView.layout.json --verify .work/LinkedUpdate --controls
+python3 bench/gated_update.py .work/LinkedUpdate --check
+```
+
+The linker inserts the generated method before resolving jump labels.
+The verifier rebuilds the Lean statement from source bytes, runtime bytes,
+the approved field keys and an untrusted plan. It checks the resulting ABI,
+proof dependencies and replay with `leanchecker`. The optional `--controls`
+checks reject four alterations to the transient guard, method entry and
+return. The statement
+`IR.Checked.Update.Gated.Certified` covers the transient lock, the routing
+table and the value and length guards for all 38 selectors. For `get_dy`
+it also covers execution from PC 0 through the ABI response for every gas
+budget with the installed runtime at a non-precompile address and stored
+values in the word range. Unknown selectors are handled by
+`IR.FixedEntry.Checked.unknown` on an open gate.
+
+The 37 other method bodies, event semantics and creation procedure are
+outside this certificate. Rechecking a changed image can succeed if only
+unconstrained bytes changed. The [measurement table](../../../bench/results/gated_update.tsv)
+pins the default generated image. Its Anvil test deploys with eight constructor
+arguments, probes `A`, `fee` and `balances`, and exercises the lock using a
+delegate frame with a transient flag set. It repeats the same synthetic
+reserve and ramp cases as above. The comparison against
+`DSL.ThreePool.Math` is limited to the tested inputs. The benchmark checks
+a supplied package against the default proposal and runs the gas model.
+Use the separate `--verify` step for kernel replay.
