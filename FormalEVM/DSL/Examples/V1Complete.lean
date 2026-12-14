@@ -19,14 +19,14 @@ theorem swap_required (d : Direction)
     minimum ≤ exactIn x y dx ∧ sender ≠ 256 ∧ exactIn x y dx < 2^256 ∧
     rs = replies ∧ static = false := by
   have h := Method.required exec returned
-  cases d <;> simp [Direction.swapMethod,Direction.swap,Contract.method,V1,Required,
+  cases d <;> simp [Direction.swapMethod,Direction.swap,Contract.method,V1,guardCalls,Required,
     Signature.accepts,Ty.fits,Expr.eval,pull_def,push_def,wireArgs,Expr.output,user,pull,push,
     Direction.input,Direction.output,replies,exactIn] at h ⊢
   all_goals
     obtain ⟨⟨wire,limit⟩,hx,positive,rest⟩ := h
     have nz := Nat.ne_of_gt (Nat.mul_pos (by decide : 0 < 1000) (Nat.pos_of_ne_zero hx))
     simp [wire,nz] at rest
-    obtain ⟨enough,other,_,_,rfl,rfl,check,_,_,rfl,rfl,mutable,rfl⟩ := rest
+    obtain ⟨enough,other,_,_,_,rfl,rfl,check,_,_,rfl,rfl,mutable,rfl⟩ := rest
     split at check
     · exact ⟨wire,limit,Nat.pos_of_ne_zero hx,Nat.pos_of_ne_zero positive,enough,other,
         by assumption,rfl,mutable⟩
@@ -41,14 +41,14 @@ theorem buy_required (d : Direction)
     dy < 2^256 ∧ maximum < 2^256 ∧ 0 < x ∧ 0 < dy ∧ dy < y ∧
     exactOut x y dy ≤ maximum ∧ sender ≠ 256 ∧ rs = replies ∧ static = false := by
   have h := Method.required exec returned
-  cases d <;> simp [Direction.buyMethod,Direction.buy,Contract.method,V1,Required,
+  cases d <;> simp [Direction.buyMethod,Direction.buy,Contract.method,V1,guardCalls,Required,
     Signature.accepts,Ty.fits,Expr.eval,pull_def,push_def,wireArgs,Expr.output,user,pull,push,
     Direction.input,Direction.output,replies,exactOut] at h ⊢
   all_goals
     obtain ⟨⟨wire,limit⟩,hx,positive,hy,rest⟩ := h
     have nz := Nat.ne_of_gt (Nat.mul_pos (by decide : 0 < 997) (Nat.sub_pos_of_lt hy))
     simp [wire,nz,Nat.le_of_lt hy] at rest
-    obtain ⟨enough,other,_,_,_,rfl,rfl,_,_,rfl,rfl,mutable,rfl⟩ := rest
+    obtain ⟨enough,other,_,_,_,_,rfl,rfl,_,_,rfl,rfl,mutable,rfl⟩ := rest
     exact ⟨wire,limit,Nat.pos_of_ne_zero hx,Nat.pos_of_ne_zero positive,hy,enough,other,rfl,mutable⟩
 
 

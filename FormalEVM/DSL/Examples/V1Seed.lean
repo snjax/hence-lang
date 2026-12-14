@@ -66,7 +66,7 @@ set_option maxHeartbeats 2000000 in
 theorem execute_seed (sender : lp < 2^160) (other : lp ≠ 256)
     (fitsA : a < 2^256) (fitsB : b < 2^256) (ha : 0 < a) (hb : 0 < b) :
     seedMethod.execute (request empty lp a b) replies = some (seedPlan lp a b) := by
-  simp [seedMethod,Contract.method,V1,request,replies,empty,Method.execute,Signature.accepts,
+  simp [seedMethod,Contract.method,V1,guardCalls,request,replies,empty,Method.execute,Signature.accepts,
     Ty.fits,fitsA,fitsB,List.foldlM,Frame.step,Frame.apply,enabled,Expr.eval,ha,hb,other,pull_def,
     Frame.interact,wireArgs,Expr.output,sender,Frame.close,Expr.key,Change.update,Method.outputValue,
     underfunded,Equation.underfunded,equation,Update.target,seedPlan,pull]

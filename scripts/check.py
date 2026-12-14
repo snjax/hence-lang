@@ -15,6 +15,14 @@ OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
     "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
+    "Token.checkedHistory", "Token.mismatch_collision",
+    "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
+    "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",
+    "V1.unambiguous", "V1.deployment", "V1.representation",
+    "V1.View.certified", "V1.Quote.price", "V1.Quote.rejected", "V1.Quote.swap_iff",
+    "V1.Quote.buy_iff", "V1.Site.executed", "V1.Custody.call",
+    "V1.Seed.prepare", "V1.Seed.denied", "V1.Seed.readonly", "V1.Seed.success_iff",
+    "V1.Commit.seedExec", "V1.Commit.tradeExec", "V1.Site.checkedCall", "V1.StorageRep.call",
     "DSL.Examples.StableMath.no_dilution", "DSL.Examples.Stable.swap_success_iff",
     "DSL.Examples.Stable.Priced.level",
     "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
@@ -51,6 +59,8 @@ def audit(tmp):
     for name, kind in [("code","runtime"), ("init","creation")]:
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
+        pool = literal(ROOT / f"backend/v1.{kind}.hex")
+        lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
     runtime = literal(ROOT / "backend/token.runtime.hex")
     lines.append(f"example : Token.Implements {runtime} := Token.certified")
     for name in ROOTS:
@@ -111,16 +121,40 @@ def replay(tmp, sources):
     print(f"Replayed {len(seen)} local modules", flush=True)
 
 
+def check_imports(sources):
+    # A stray olean from a previous build can otherwise enter replay.
+    paths = {".".join(p.relative_to(ROOT).with_suffix("").parts): p for p in sources}
+    pending, seen = ["FormalEVM"], set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for dep in re.findall(r"^\s*(?:public\s+)?import\s+(FormalEVM[.\w]*)", paths[name].read_text(), re.M):
+            pending.append(dep)
+    if missing := sorted(paths.keys() - seen):
+        raise SystemExit(f"Not imported by FormalEVM.lean: {missing}")
+
+
 def main():
     os.chdir(ROOT)
     WORK.mkdir(exist_ok=True)
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
+    check_imports(sources)
     run("lake", "build")
     run("lake", "env", "lean", "--run", "scripts/Emit.lean")
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
+    run(sys.executable, "backend/v1.py")
+    run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_views.json",
+        "--output", "FormalEVM/V1/ViewPaths.lean", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "scripts/v1_commit.json",
+        "--output", "FormalEVM/V1/CommitPaths.lean", "--check")
+    run(sys.executable, "scripts/segments.py", "--spec", "backend/v1-seed.json",
+        "--output", "FormalEVM/V1/SeedPaths.lean", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
         run("lake", "env", "lean", file)
     with TemporaryDirectory(dir=WORK) as folder:

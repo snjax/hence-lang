@@ -1,0 +1,18 @@
+{
+  "runtime": "../backend/v1.runtime.hex",
+  "namespace": "FormalEVM.V1.Commit",
+  "imports": ["FormalEVM.V1.Code","FormalEVM.Proof.Blocks"],
+  "fragments": [
+    ["seedData",387,406,"",["1","sender","pool","amount"]],
+    ["shareKey",407,409,"v",["*"]],
+    ["ownerKey",410,413,"",["*"]],
+    ["seedTopics",414,451,"",["*"]],
+    ["seedUnlock",452,454,"",["*"]],
+    ["tradeData",686,729,"dx dy x y asset mode",["1","sender","dy","dx"]],
+    ["changeReserves",730,743,"dx dy x y asset mode",["*"]],
+    ["rev",743,744,"a b asset mode",["*"]],
+    ["pack",744,750,"b a asset mode",["*"]],
+    ["tradeUnlock",751,754,"asset mode",["*"]],
+    ["choose",755,764,"mode",["*"]]
+  ]
+}

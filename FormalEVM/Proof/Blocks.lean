@@ -19,6 +19,14 @@ theorem branchFlag {cond : Prop} [Decidable cond]
   simp only [EVM.step,op,ite_eq_left dst]
   by_cases h : cond <;> simp [flag,h]
 
+theorem branchWord {word : Nat} (op : (code[pc]?.getD 0).toNat = 0x57)
+    (dst : dest ∈ jumpdests code) :
+    step code i e ⟨pc,dest::word::stk,mem⟩ s =
+      .next 10 0 ⟨if word = 0 then pc+1 else dest,stk,mem⟩ s := by
+  apply step_next
+  simp only [EVM.step,op,ite_eq_left dst]
+  by_cases h : word = 0 <;> simp only [h,ite_true,ite_false]
+
 theorem mstore (op : (code[pc]?.getD 0).toNat = 0x52)
     (len : mem.length = n) (price : 3 + (memCost (offset+32) - memCost n) = g)
     (data : put mem offset (write 32 x) = mem') :

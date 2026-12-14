@@ -63,7 +63,7 @@ theorem execute_in (d : Direction)
   cases d <;>
     simp [Direction.input, Direction.output, exactIn] at hx enough nonzero fit covered
   all_goals
-    simp [Direction.swapMethod,Direction.swap,Contract.method,V1,request,replies,
+    simp [Direction.swapMethod,Direction.swap,Contract.method,V1,guardCalls,request,replies,
       Method.execute,Signature.accepts,Ty.fits,wire,limit,List.foldlM,Frame.step,Frame.apply,
       enabled,Expr.eval,nonzero,hx,positive,enough,other,pull_def,push_def,Frame.interact,
       wireArgs,Expr.output,user,fit,Frame.close,Expr.key,Change.update,Method.outputValue,
@@ -87,7 +87,7 @@ theorem execute_out (d : Direction)
   cases d <;>
     simp [Direction.input, Direction.output, exactOut] at hx hy enough nonzero fit fits covered
   all_goals
-    simp [Direction.buyMethod,Direction.buy,Contract.method,V1,request,replies,
+    simp [Direction.buyMethod,Direction.buy,Contract.method,V1,guardCalls,request,replies,
       Method.execute,Signature.accepts,Ty.fits,wire,limit,List.foldlM,Frame.step,Frame.apply,
       enabled,Expr.eval,nonzero,hx,hy,positive,enough,other,pull_def,push_def,Frame.interact,
       wireArgs,Expr.output,user,fit,Frame.close,Expr.key,Change.update,Method.outputValue,
