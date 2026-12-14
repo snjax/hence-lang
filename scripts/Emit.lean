@@ -1,3 +1,4 @@
+import FormalEVM.Flash.GrantCode
 import FormalEVM.Examples.Binary
 import FormalEVM.IR
 
@@ -9,6 +10,8 @@ def hex (bs : EVM.Bytes) : String :=
 
 def main : IO Unit := do
   IO.FS.createDirAll ".work"
+  IO.FS.writeFile ".work/flash_grant.creation.hex" (hex Flash.Grant.init ++ "\n")
+  IO.FS.writeFile ".work/flash_grant.runtime.hex" (hex Flash.Client.code ++ "\n")
   for (contract,sig) in [(Examples.Add,0x771602f7),(Examples.Sub,0xb67d77c5),(Examples.Mul,0xc8a4ac9c),(Examples.Div,0xa391c15b)] do
     let some b := IR.compile contract sig | throw (IO.userError s!"Cannot lower {contract.name}")
     let base := ".work/" ++ contract.name.toLower

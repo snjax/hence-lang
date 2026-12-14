@@ -1,3 +1,6 @@
+import FormalEVM.Proof.Cell.History
+import FormalEVM.Proof.Cell.Tight.Certified
+import FormalEVM.Flash.GrantBoot
 import FormalEVM.Proof.Cell.Certified
 import FormalEVM.Proof.Cell.Tight.Code
 import FormalEVM.Proof.InlineResult

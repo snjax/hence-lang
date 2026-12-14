@@ -16,7 +16,9 @@ LIB = ROOT / ".lake/build/lib/lean"
 OPS = {"Add": ("771602f7", 43, 89, 81), "Sub": ("b67d77c5", 43, 95, 87),
        "Mul": ("c8a4ac9c", 43, 116, 108), "Div": ("a391c15b", 43, 88, 80)}
 ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
-    "Proof.Cell.certify", "Proof.Cell.closed", "Proof.Cell.live",
+    "Proof.Cell.Exact.rejects", "Proof.Cell.Refines.history", "Proof.Cell.Package.lifetime",
+    "Flash.Grant.bootstrap", "Flash.Grant.execute", "Flash.Grant.spec",
+    "Proof.Cell.certify", "Proof.Cell.Tight.certify", "Proof.Cell.closed", "Proof.Cell.live",
     "DSL.Examples.Sample.history", "DSL.Examples.Sample.executable",
     "DSL.Examples.Sample.errors", "DSL.Examples.Sample.sharpness",
     "DSL.Examples.CheckedSum.History.exact", "DSL.Examples.CheckedSum.result",
@@ -150,6 +152,9 @@ def audit(tmp):
         lines.append(f"example : Flash.{name} = {flash} := by decide +kernel")
         client = literal(ROOT / f"backend/flash_client.{kind}.hex")
         lines.append(f"example : Flash.Client.{name} = {client} := by decide +kernel")
+        grant = literal(WORK / f"flash_grant.{kind}.hex")
+        definition = "Flash.Grant.init" if kind == "creation" else "Flash.Client.code"
+        lines.append(f"example : {definition} = {grant} := by decide +kernel")
         lp = literal(ROOT / f"backend/liquidity.{kind}.hex")
         lines.append(f"example : Liquidity.{name} = {lp} := by decide +kernel")
         pool = literal(ROOT / f"backend/v1.{kind}.hex")

@@ -32,8 +32,8 @@ def export(source, target, revision, evidence):
     for name, entries in abi.items():
         dump(target / (name + ".abi.json"), entries)
     entries = {}
-    for name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client"):
-        src = source / (".work" if name in ("add", "sub", "mul", "div") else "backend")
+    for name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client", "flash_grant"):
+        src = source / (".work" if name in ("add", "sub", "mul", "div", "flash_grant") else "backend")
         entries[name] = (src / (name + ".creation.hex"), src / (name + ".runtime.hex"))
     for path in sorted((source / "FormalEVM/Upgrade").glob("*.init.hex")):
         name = path.name.split(".")[0]
@@ -75,14 +75,16 @@ def export(source, target, revision, evidence):
                 raise ValueError(file)
             (target / f"{name}.{label}.hex").write_text("0x" + raw.hex() + "\n")
             info[label] = {"bytes": len(raw), "sha256": sha(raw), "file": f"{name}.{label}.hex"}
-        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client"):
-            info["abi"] = ("FlashClient" if name == "flash_client" else name.capitalize()) + ".abi.json"
+        if name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client", "flash_grant"):
+            info["abi"] = ("FlashClient" if name in ("flash_client", "flash_grant") else name.capitalize()) + ".abi.json"
             if not (target / info["abi"]).is_file():
                 raise ValueError(info["abi"])
         if name == "liquidity":
             info["coverage"] = "Liquidity.certified, 12 methods, fixed asset profiles and scoped storage keys"
         if name == "flash_client":
-            info["coverage"] = "callback image for Flash.Client.verified, see profile preconditions"
+            info["coverage"] = "Flash.Client.verified with no initial approval. See Flash.Creation.noLoans."
+        if name == "flash_grant":
+            info["coverage"] = "Flash.Grant.bootstrap at 20, approved 31 on token 30 for lender 256. Fixed constructor budget."
         images[name] = info
     dump(target / "manifest.json", {
         "commit": revision, "toolchain": (source / "lean-toolchain").read_text().strip(),
