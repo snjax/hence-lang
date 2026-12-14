@@ -21,6 +21,18 @@ CASES = {
 }
 
 
+ADD, SWAP = "add_liquidity", "exchange"
+REMOVE, IMBALANCE, SINGLE = "remove_liquidity", "remove_liquidity_imbalance", "remove_liquidity_one_coin"
+# Signature, nodes, joins, #reads, #calls, and event memory window.
+WRITES = {
+    ADD: ("(uint256[3],uint256)", 865, 12, 7, 7, 608, 256),
+    SWAP: ("(int128,int128,uint256,uint256)", 522, 2, 2, 3, 0, 128),
+    REMOVE: ("(uint256,uint256[3])", 226, 1, 1, 4, 608, 224),
+    IMBALANCE: ("(uint256[3],uint256)", 507, 7, 1, 4, 608, 256),
+    SINGLE: ("(uint256,int128,uint256)", 454, 6, 1, 2, 0, 64),
+}
+
+
 def relocated():
     """Place all method bodies and helpers at different PCs, including the two solver loops."""
     methods, events = three_pool.catalogue()
@@ -92,6 +104,10 @@ def controls():
     assert graph.lean("Remote").count("let g") == 45
     refuse(lambda: lift_graph.lift(code, 0, fuel=len(graph.nodes)-1))
     refuse(lambda: graph.lean("Remote.Sequence"))
+    # A symbolic scratch address must be checked for alignment during replay.
+    scratch = lift_graph.lift(bytes.fromhex("5f5f35525f5160205ff3"), 0)
+    assert ".mstore (.op (.next .zero) (.mload " in scratch.lean("Remote")
+    refuse(lambda: scratch.lean("Remote.Sequence"))
     # Distinct callers through the same helper have distinct returns.
     image = generate.Image()
     image.emit("@a @f JUMP a: DEST @b @f JUMP b: DEST 32 0 RETURN f: DEST JUMP")
@@ -161,6 +177,28 @@ def graphs(code):
     term = g.lean("Remote.Sequence")
     assert term.count(".move ") == 3 and term.count(".invoke ") == 3
     assert len(term) < len(lift_remote.trace(code, pc, effects=True, mixed=True, fuel=4096)) // 2
+    for name, (_, size, joins, reads, moves, off, length) in WRITES.items():
+        pc = starts[name]
+        g = lift_graph.lift(code, pc, kernels=ks, effects=True)
+        count = Counter(n.kind for n in g.nodes)
+        assert (len(g.nodes), len(g.joins), count["invoke"], count["move"]) == (size,joins,reads,moves)
+        assert count["reason"] == count["log"] == count["done"] == 1
+        event = next(n for n in g.nodes if n.kind == "log")
+        assert event.stack[-2:] == (length,off) and event.args == (2,)
+        tail = event
+        for kind in ("next", "go", "next", "done"):
+            tail = g.nodes[tail.edges[0]]
+            assert tail.kind == kind
+        reason = next(n for n in g.nodes if n.kind == "reason")
+        assert reason.stack[-2:] in ((100,28), (132,28))
+        term = g.lean("Remote.Sequence")
+        assert term.count(".move ") == moves and term.count(".invoke ") == reads
+        assert term.count("let g") == joins
+        refuse(lambda: g.lean("Remote"))
+        for node in (event, reason, next(n for n in g.nodes if n.kind == "move")):
+            wrong = code[:node.pc] + b"\xfe" + code[node.pc+1:]
+            refuse(lambda: lift_graph.lift(wrong, pc, kernels=ks, effects=True))
+        result[name] = g
     return result
 
 
@@ -172,28 +210,76 @@ def history(code):
         try:
             bench.keccak256 = lru_cache(None)(lambda b:bytes.fromhex(node.rpc("web3_sha3", "0x"+b.hex())[2:]))
             if code is None:
-                pool, *_ = bench.setup(node, "baseline")
+                pool, coins, lp, _ = bench.setup(node, "baseline")
             else:
                 files = {"pool.init":"0x"+three_pool.creation(code).hex(), "pool.runtime":"0x"+code.hex()}
                 bench.bytecode = lambda n: files[n] if n in files else read(n)
-                pool, *_ = bench.setup(node, "pool")
+                pool, coins, lp, _ = bench.setup(node, "pool")
             units = bench.UNIT
             whole = units[0]
             rows = []
 
-            def test(name, args=(), ok=True):
-                payload = bench.data(name+CASES[name][0], *args)
+            previous = bench.observe(node, pool, coins, lp)
+
+            def test(name, args=(), ok=True, *, earlier=None):
+                nonlocal previous
+                payload = bench.data(name+(CASES if name in CASES else WRITES)[name][0], *args)
                 receipt = node.tx(pool, payload, success=ok)
-                assert not receipt["logs"]
-                trace = node.rpc("debug_traceTransaction", receipt["transactionHash"],
-                                 {"disableMemory":True, "disableStorage":True})
-                assert trace["failed"] == (not ok)
-                assert trace["returnValue"] == ("0x" if not ok else node.call(pool, payload))
+                after = bench.observe(node, pool, coins, lp)
+                if name in CASES or not ok:
+                    assert not receipt["logs"] and after == previous
+                previous = after
+                wire = node.rpc("debug_traceTransaction", receipt["transactionHash"], {"tracer":"callTracer"})
+                assert ("error" in wire) == (not ok)
+                if code is None:
+                    trace = {"failed":not ok, "returnValue":wire.get("output","0x")}
+                else:
+                    trace = node.rpc("debug_traceTransaction", receipt["transactionHash"],
+                                     {"disableMemory":True, "disableStorage":True})
+                    assert trace["failed"] == (not ok)
+                    trace["structLogs"] = [(r["pc"], r["op"], tuple(int(x,16) for x in r["stack"]))
+                                           for r in trace["structLogs"] if r["depth"] == 1]
+                if name in CASES:
+                    assert trace["returnValue"] == ("0x" if not ok else node.call(pool, payload))
+                trace["calls"] = bench.normalized(wire)["calls"]
+                if code is None:
+                    # Vyper uses the identity precompile for memory copies.
+                    calls = []
+                    for sub in trace["calls"]:
+                        if int(sub["to"],16) == 4:
+                            assert sub["input"] == sub["output"] and sub.get("value", "0x0") == "0x0"
+                            assert not sub["calls"] and "error" not in sub
+                        else:
+                            calls.append(sub)
+                    trace["calls"] = calls
+                # A few invalid indices are rejected before the first token
+                # access, unlike the historic runtime. Keep the discrepancy
+                # explicit and check the omitted call rather than ignoring it.
+                if earlier:
+                    assert not ok
+                    to, data = earlier
+                    if code is None:
+                        sub, = trace["calls"]
+                        assert sub["to"] == to and sub["input"] == data and not sub["calls"]
+                        assert sub["type"] == ("STATICCALL" if to == lp else "CALL")
+                    else:
+                        assert not trace["calls"]
+                trace["earlier"] = earlier
+                trace["pool"] = pool
+                trace["events"] = [{k:entry[k] for k in ("address", "topics", "data")} for entry in receipt["logs"]]
+                # Historical and lifted pools use different storage layouts.
+                # Compare getters across versions, and full storage roots for
+                # unchanged state and rollback inside each version above.
+                trace["state"] = {**after, "roots":after["roots"][1:],
+                                  "public":{k:node.read(pool,k+"()") for k in three_pool.SCALARS},
+                                  "coins":[node.read(pool,"coins(uint256)",i) for i in range(3)]}
                 rows.append((name, trace))
 
+            supply = lp, bench.data("totalSupply()")
             test(PRICE, (), False)
-            node.tx(pool, bench.data("add_liquidity(uint256[3],uint256)",
-                                    *((10**6+i*1337)*u for i,u in enumerate(units)), 0))
+            test(IMBALANCE, (1,0,0,bench.MAX), False)
+            test(ADD, (1, 0, 0, 0), False)
+            test(ADD, (*((10**6+i*1337)*u for i,u in enumerate(units)), 0))
             test(PRICE)
             test(TOKENS, (1, 0, 0, 2), False)
             for direction in (0, 1):
@@ -201,8 +287,27 @@ def history(code):
                 test(TOKENS, (bench.MAX, 0, 0, direction), False)
             for j in range(3):
                 test(ONE, (2000*whole, j))
-            test(ONE, (1,3), False)
+            test(ONE, (1,3), False, earlier=supply)
             test(ONE, (bench.MAX,0), False)
+            test(ADD, (1200*whole, 0, 0, bench.MAX), False)
+            test(ADD, (1200*whole, 0, 0, 1))
+            test(ADD, (0, units[1], units[2], 1))
+            transfer = bench.data("transferFrom(address,address,uint256)", node.sender, pool, units[1])
+            test(SWAP, (1, 1, units[1], 0), False, earlier=(coins[1],transfer))
+            for i in range(3):
+                dx, j = 123*units[i], (i+1)%3
+                test(SWAP, (i, j, dx, bench.MAX), False)
+                test(SWAP, (i, j, dx, 1))
+            test(REMOVE, (1000*whole, 0, 0, bench.MAX), False)
+            test(REMOVE, (1000*whole, 0, 0, 0))
+            test(IMBALANCE, (0, 0, 0, bench.MAX), False)
+            test(IMBALANCE, (0, 700*units[1], 0, 0), False)
+            test(IMBALANCE, (0, 700*units[1], 0, bench.MAX))
+            test(IMBALANCE, (whole, 0, units[2], bench.MAX))
+            test(SINGLE, (whole, 3, 0), False, earlier=supply)
+            test(SINGLE, (whole, 0, bench.MAX), False)
+            for i in range(3):
+                test(SINGLE, (2000*whole, i, 1))
             return rows
         finally:
             bench.bytecode, bench.keccak256 = read, digest
@@ -212,25 +317,46 @@ def verify_trace(graph, trace):
     """Check the actual outer frame at each node. Kernels are cut points:
     only their entry, continuation, stack suffix and outcome are checked.
     """
-    log = [step for step in trace["structLogs"] if step["depth"] == 1]
+    log = trace["structLogs"]
     def words(i):
-        return tuple(int(x,16) for x in log[i]["stack"])
+        return log[i][2]
     n = graph.entry
-    index = next(i for i,row in enumerate(log) if row["pc"] == graph.nodes[n].pc)
+    index = next(i for i,row in enumerate(log) if row[0] == graph.nodes[n].pc)
     seen, memory = set(), {}
+    calls = iter(trace["calls"])
+    events = []
+
+    def window(off, size):
+        blob = b"".join(memory.get(k, 0).to_bytes(32, "big") for k in range(0,off+size,32))
+        return "0x" + blob[off:off+size].hex()
+
     while True:
         op = graph.nodes[n]
         stack = words(index)
-        assert log[index]["pc"] == op.pc, (log[index], op)
+        assert log[index][0] == op.pc, (log[index], op)
         assert len(op.stack) == len(stack)
         assert all(k is None or k == actual for k,actual in zip(op.stack,stack))
         seen.add(n)
+        if op.kind == "done":
+            assert not trace["failed"] and trace["returnValue"] == "0x"
+            assert [r[1] for r in log[index:]] == ["PUSH0", "PUSH0", "TSTORE", "STOP"]
+            break
+        if op.kind == "reason":
+            assert trace["failed"] and index == len(log)-1 and log[index][1] == "REVERT"
+            assert trace["returnValue"] == window(stack[-1], stack[-2])
+            assert trace["returnValue"].startswith("0x08c379a0")
+            break
+        if op.kind == "log":
+            k, = op.args
+            assert log[index][1] == f"LOG{k}"
+            topics = [f"0x{v:064x}" for v in stack[:-2][::-1][:k]]
+            events.append(dict(address=trace["pool"], topics=topics, data=window(stack[-1], stack[-2])))
         if op.kind == "reply":
             assert not trace["failed"] and index == len(log)-1
             assert trace["returnValue"] == "0x"+memory[0].to_bytes(32, "big").hex()
             break
         if op.kind == "revert":
-            assert trace["failed"] and index == len(log)-4 and log[-1]["op"] == "REVERT"
+            assert trace["failed"] and index == len(log)-4 and log[-1][1] == "REVERT"
             break
         next_id = op.edges[int(op.kind == "branch" and stack[-2] != 0)]
         pc = graph.nodes[next_id].pc
@@ -239,26 +365,41 @@ def verify_trace(graph, trace):
             name, reject = op.args
             y, x = stack[-2:]
             out = {"sub": x-y, "add": x+y, "mul": x*y, "div": x//y if y else -1}[name]
-            while log[index]["op"] != "JUMPI":
+            while log[index][1] != "JUMPI":
                 index += 1
             index += 1
             if not 0 <= out < 2**256:
-                assert log[index]["pc"] == reject and trace["failed"] and index == len(log)-4
+                assert log[index][0] == reject and trace["failed"] and index == len(log)-4
                 break
             assert words(index) == stack[:-2]+(out,)
-        elif op.kind in ("kernel", "invoke"):
-            removed = op.args[-1]+1 if op.kind == "kernel" else 6
-            if op.kind == "invoke":
-                assert log[index]["op"] == "STATICCALL"
-            assert stack[-removed] == op.args[1] == pc
-            while log[index]["pc"] != pc:
+        elif op.kind in ("kernel", "invoke", "move"):
+            internal = op.kind == "kernel"
+            move = op.kind == "move"
+            removed = op.args[-1]+1 if internal else (7 + (op.args[0] != ".strict") if move else 6)
+            if not internal:
+                sub = next(calls)
+                assert sub["type"] == log[index][1] == ("CALL" if move else "STATICCALL")
+                assert int(sub["to"],16) == stack[-1]
+                assert sub["input"] == window(stack[-2-int(move)], stack[-3-int(move)])
+                response = bytes.fromhex(sub.get("output","0x")[2:])
+                if response:
+                    assert len(response) == 32
+                    memory[0] = int.from_bytes(response, "big")
+            assert stack[-removed] == op.args[2 if move else 1] == pc
+            while log[index][0] != pc:
                 index += 1
-            assert words(index)[:-1] == stack[:-removed]
-            if op.kind == "invoke":
-                memory[0] = words(index)[-1]
-        elif op.kind == "word":
-            assert stack[-1] == 32 * op.args[0]
+            if move:
+                assert words(index) == stack[:-removed]
+            else:
+                assert words(index)[:-1] == stack[:-removed]
+                if not internal:
+                    assert words(index)[-1] == memory[0]
+        elif op.kind in ("word", "mstore"):
+            assert stack[-1] % 32 == 0
+            if op.kind == "word":
+                assert stack[-1] == 32 * op.args[0]
             memory[stack[-1]] = stack[-2]
+            assert words(index) == stack[:-2]
         elif op.kind == "mload":
             assert stack[-1] % 32 == 0
             assert words(index) == stack[:-1]+(memory.get(stack[-1], 0),)
@@ -267,6 +408,8 @@ def verify_trace(graph, trace):
             out = (y << x if x < 256 else 0) if op.kind == "shl" else y*x
             assert words(index) == stack[:-2]+(out % 2**256,)
         n = next_id
+    assert not list(calls)
+    assert events == [e for e in trace["events"] if e["address"] == trace["pool"]]
     return seen
 
 
@@ -274,9 +417,13 @@ def compare(code, paths, reference):
     coverage = {name:set() for name in paths}
     for (name, trace), (other, original) in zip(history(code), reference, strict=True):
         assert name == other and (trace["failed"], trace["returnValue"]) == (original["failed"], original["returnValue"])
+        for key in ("events", "state", "earlier"):
+            assert trace[key] == original[key], (name, key, trace[key], original[key])
+        if not trace["earlier"]:
+            assert trace["calls"] == original["calls"], (name, trace["calls"], original["calls"])
         visited = verify_trace(paths[name], trace)
         coverage[name].update(visited)
-        if not trace["failed"]:
+        if name in CASES and not trace["failed"]:
             # A changed continuation and a different arithmetic operator
             # must both invalidate the correspondence with the actual trace.
             g = paths[name]
@@ -293,15 +440,153 @@ def compare(code, paths, reference):
                     pass
                 else:
                     raise AssertionError(f"accepted wrong {kind}")
+    # Only collect(0), collect(1), collect(2) have infeasible alternatives.
+    # All three go through DUP1 PUSH1 2 EQ PUSH2 target JUMPI. Retain
+    # both branches in the hints, and independently account for omissions.
     for name, seen in coverage.items():
-        assert len(seen) == len(paths[name].nodes), (name, len(seen),len(paths[name].nodes))
-    print("Anvil", len(code), "bytes:", len(reference), "traces,", sum(map(len,coverage.values())), "nodes visited")
+        nodes = paths[name].nodes
+        if name != ADD:
+            assert len(seen) == len(nodes), (name, len(seen), len(nodes))
+            continue
+        fixed = set()
+        for i in seen:
+            step = nodes[i]
+            if any(e not in seen for e in step.edges):
+                pc = step.pc
+                assert code[pc-7:pc-2] == bytes.fromhex("8060021461") and step.kind == "branch"
+                coin = step.stack[-3]
+                assert coin in (0,1,2) and step.edges[int(coin == 2)] in seen
+                fixed.add(coin)
+        assert fixed == {0,1,2} and len(nodes) - len(seen) == 190
+    missing = [name for name,row in reference if row["earlier"]]
+    assert missing == [ONE, SWAP, SINGLE]
+    print("Anvil", len(code), "bytes:", len(reference), "traces,", sum(map(len,coverage.values())),
+          "nodes visited, 190 constant-index alternatives. Earlier refusals:", *missing)
+
+
+def altered(graph, kind, edit):
+    nodes = list(graph.nodes)
+    i = next(i for i in reversed(range(len(nodes))) if nodes[i].kind == kind)
+    nodes[i] = replace(nodes[i], args=edit(*nodes[i].args))
+    return lift_graph.Graph(tuple(nodes))
+
+
+def replay_source(code, paths, move):
+    """Prove byte checks on the selected graphs and their negative controls.
+
+    The alternate image has no module or supplied symbol table. Discover
+    and check the new D/y/amplification offsets before checking any graph.
+    """
+    ns = "FormalEVM.GraphRelocated" if move else "FormalEVM.ThreePool"
+    sections = ["""import FormalEVM.IR.Auto.Remote.Table
+import FormalEVM.IR.Auto.Remote.Sequence.Table
+import FormalEVM.ThreePool.KernelHints
+"""]
+    if move:
+        inv, y = lift_kernel.solvers(code)
+        ramp, live, up, reject = lift_kernel.amplification(code)
+        assert ramp > min(inv.pc, y.pc) and reject == inv.reject
+        pcs = {"getD":inv.pc, "getD.init":inv.start, "solveY":y.pc, "reject":reject}
+        text = three_math.binding(ns, pcs, window=True, runtime=code)
+        amp = lift_kernel.Kernel(AMP, ramp, reject, 5, 25,
+                                 "DSL.ThreePool.Math.ramp", "ThreePool.Math.runRamp", "checkTime")
+        sections.extend([text[text.index("namespace "):], f"""
+namespace {ns}
+open IR.Auto.FrameProof ThreePool.Math
+set_option maxHeartbeats 16000000
+set_option maxRecDepth 64000
+theorem checkTime : checkRamp code {ramp} {live} {up} {reject} = true := by
+  verify_regions destinations from regionStart using
+    checkRamp, Ramp.liveCheck, IR.Checked.label, IR.Checked.fork, IR.Checked.finish
+{amp.declaration()}
+{inv.declaration()}
+{y.declaration()}
+end {ns}
+"""])
+    sections.append(f"""namespace {ns}.GraphTests
+open IR.Auto.FrameProof EVM
+set_option maxHeartbeats 32000000
+set_option maxRecDepth 64000
+""")
+    checks = []
+
+    def check(name, graph, ok, profile="Remote"):
+        pc = graph.nodes[graph.entry].pc
+        sections.append(f"""def {name} : {profile}.Trace := {graph.lean(profile)}
+theorem {name}_checked : {name}.check code (jumpdests code) {pc} = {str(ok).lower()} := by
+  rw [destinations, {profile}.fast_eq]
+  decide +kernel
+#print axioms {name}_checked
+""")
+        checks.append(f"{ns}.GraphTests.{name}_checked")
+
+    g = paths[PRICE]
+    check("virtualPrice", g, True)
+    check("tokenAmount", paths[TOKENS], True)
+    check("withdrawOne", paths[ONE], True)
+    nodes = list(paths[TOKENS].nodes)
+    i = next(i for i, n in enumerate(nodes) if n.kind == "branch")
+    nodes[i] = replace(nodes[i], edges=nodes[i].edges[::-1])
+    check("swappedArms", lift_graph.Graph(tuple(nodes)), False)
+    check("badFormula", altered(g, "calc", lambda op, bad: ("sub" if op == "mul" else "mul", bad)), False)
+    check("wrongSolver", altered(g, "kernel", lambda _, ret, n: (Y,ret,n)), False)
+    check("badResume", altered(g, "kernel", lambda k, _, n: (k,0,n)), False)
+    # A *valid* new graph from a different slot must fail on the old bytes.
+    slot = next(n.pc+1 for n in g.nodes if n.kind == "next" and n.args == ("(.push 1 9)",))
+    other = code[:slot] + b"\x08" + code[slot+1:]
+    check("otherSlot", lift_graph.lift(other, locate(other)[PRICE], kernels=kernels(other)), False)
+    if not move:
+        start = locate(code)["withdraw_admin_fees"]
+        seq = lift_graph.lift(code, start, effects=True, arithmetic=False)
+        check("mixed", seq, True, "Remote.Sequence")
+        strict = altered(seq, "move", lambda _, bad, ret: (".strict",bad,ret))
+        check("wrongAck", strict, False, "Remote.Sequence")
+        full = lift_remote.trace(code, start, effects=True, mixed=True, fuel=4096)
+        sections.append(f"example : mixed = ({full} : Remote.Sequence.Trace) := by rfl")
+    sections.append(f"end {ns}.GraphTests")
+    return "\n".join(sections), set(checks)
+
+
+def replay(sources):
+    import re
+    import subprocess
+    from tempfile import TemporaryDirectory
+    import verify
+
+    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Remote.Table",
+                    "FormalEVM.IR.Auto.Remote.Sequence.Table", "FormalEVM.ThreePool.KernelHints"],
+                   cwd=ROOT, check=True)
+    verify.WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=verify.WORK) as folder:
+        env = verify.environment(folder)
+
+        def run(*cmd):
+            p = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True)
+            if p.returncode:
+                raise RuntimeError(p.stdout + p.stderr)
+            return p.stdout
+
+        for mod, (source, expected) in sources.items():
+            src = Path(folder) / (mod+".lean")
+            src.write_text(source)
+            checked = run("lean", "--trust=0", f"--root={folder}", "-o", src.with_suffix(".olean"), src)
+            found = set()
+            for name, axioms in re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", checked, re.M):
+                if set(axioms.split(", ")) - verify.ALLOWED:
+                    raise RuntimeError(f"unexpected axioms in {name}: {axioms}")
+                found.add(name)
+            if expected != found:
+                raise RuntimeError(f"unexpected graph theorem set {expected ^ found}\n{checked[:1000]}")
+            if f"replaying {mod}" not in run("leanchecker", "-v", mod).splitlines():
+                raise RuntimeError(f"missing replay of {mod}")
+            print(f"Lean replayed {len(expected)} graph checks on {mod}.")
 
 
 def main():
     if not __debug__:
         raise RuntimeError("run with assertions enabled")
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--replay", action="store_true", help="Lean-check baseline and relocated byte hints")
     p.add_argument("--anvil", action="store_true")
     p.add_argument("--view", type=Path, help="Also test a linked update package.")
     args = p.parse_args()
@@ -310,11 +595,16 @@ def main():
     if args.view:
         candidates.append(bytes.fromhex((args.view/"runtime.hex").read_text()))
     ref = history(None) if args.anvil else None
-    for code in candidates:
+    probes = {}
+    for index, code in enumerate(candidates):
         paths = graphs(code)
         print(len(code), "bytes,", {name:g.nodes[g.entry].pc for name,g in paths.items()})
         if args.anvil:
             compare(code, paths, ref)
+        if args.replay and index < 2:
+            probes["RelocatedGraph" if index else "BaselineGraph"] = replay_source(code, paths, index == 1)
+    if args.replay:
+        replay(probes)
 
 
 if __name__ == "__main__":
