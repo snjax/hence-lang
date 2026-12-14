@@ -21,6 +21,19 @@ theorem writeTouched (s : State) (e : Env) (key value : Nat) :
   rw [writePrice,show (s.touch key).warm key = true by simp [State.touch]]
   exact warmed _ _ _
 
+/-- A debit of a positive amount cannot be a fresh zero-to-nonzero
+    allocation. The preceding read also warmed the key. -/
+theorem writeDebit (s : State) (e : Env) (key value : Nat) (funds : s.current key ≠ 0) :
+    writePrice (s.touch key) e key value ≤ 2900 := by
+  rw [writePrice,show (s.touch key).warm key = true by simp [State.touch]]
+  change sstoreCost true _ (s.current key) _ ≤ _
+  rw [sstoreCost,ite_eq_left (show true = true from rfl)]
+  split
+  · decide
+  next eq =>
+    rw [ite_eq_right (show e.original key ≠ 0 by intro zero; exact eq (.inr (by rwa [zero])))]
+    decide
+
 namespace Meter
 
 def Within (m : Meter) (n : Nat) : Prop := m.cost ≤ n ∧ m.need ≤ n
