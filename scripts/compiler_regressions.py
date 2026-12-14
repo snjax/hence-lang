@@ -39,7 +39,7 @@ def constructor_probe(infer):
     # Keep the fixed-DSL inference pass out of the small release. It depends
     # on FrameLink and its full symbolic execution machinery.
     if infer:
-        source = "import FormalEVM.IR.Auto.Batch.Infer\n" + source
+        source = "import FormalEVM.IR.Auto.Batch.Infer\nimport FormalEVM.IR.Auto.Batch.Replay\n" + source
     source += f"""
 namespace {ns}
 open IR.Auto.Batch
@@ -61,7 +61,14 @@ open DSL.Fixed
 def exampleCtor : Constructor (List Nat) :=
   boot [.scalar .uint, .scalar .address, .scalar .address] fun c x a b => show Flow (List Nat) from do
     require (x ≠ 0 ∧ b ≠ 0)
-    return [c.sender, a, x, x, 0, c.time + 86400, 42]
+    let untilTime ← DSL.Checked.add c.time (24 * 3600)
+    return [c.sender, a, x, x, 0, untilTime, 42]
+
+def encode (xs : List Nat) := xs
+def inv (_ : List Nat) := True
+theorem certified : Timed.Verified init runtime creationPlan exampleCtor encode inv := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩
+  replay_constructor creationPlan, exampleCtor, encode, 7 with [inv]
 
 -- Executable inference is a separate proposal, never a proof premise.
 #guard (Timed.propose exampleCtor id).map (Timed.checked init runtime) == some true
@@ -96,10 +103,11 @@ def main():
     with TemporaryDirectory(dir=work) as tmp:
         probe = Path(tmp) / "ConstructorProbe.lean"
         probe.write_text(constructor_probe(args.linked))
-        run("lake", "build", "FormalEVM.IR.Auto.Batch." + ("Infer" if args.linked else "Timed"))
+        modules = ["Infer", "Replay"] if args.linked else ["Timed"]
+        run("lake", "build", *("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
         run("lake", "env", "lean", "--trust=0", probe)
     print("timed constructor and seven byte mutations checked", flush=True)
-    for script in ("test_auto_radix.py", "test_auto_limbs.py"):
+    for script in ("test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     if args.linked:
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")

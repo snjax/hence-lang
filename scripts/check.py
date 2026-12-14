@@ -41,7 +41,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
-    "ThreePool.constructorBytes", "ThreePool.projection", "ThreePool.represents_iff",
+    "ThreePool.constructorVerified", "ThreePool.constructorBytes", "ThreePool.projection", "ThreePool.represents_iff",
     "ThreePool.Ready.supplied", "ThreePool.readyMethods",
     "DSL.Fixed.Preserves.run", "DSL.Fixed.Invariant.history",
     "ThreePool.initialized", "ThreePool.preserved", "ThreePool.reachable",
@@ -696,6 +696,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_graph.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))

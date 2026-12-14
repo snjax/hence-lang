@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.History
+import FormalEVM.ThreePool.Creation
 import FormalEVM.ThreePool.Preservation
 import FormalEVM.ThreePool.CreationBytes
 import FormalEVM.ThreePool.Ready
