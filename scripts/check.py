@@ -54,6 +54,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Flash.enter", "Flash.rejected", "Flash.lockedBeforeEffects", "Flash.duringFlash",
     "Flash.noRead", "Flash.noDirectRepay", "Flash.denyAll",
     "Flash.Repay.packet", "Flash.Repay.collect", "Flash.Site.inspect", "Flash.revertEmpty",
+    "Flash.Repay.checked", "Flash.Outbound.begin", "Flash.Block.solvent", "Flash.Block.underpaid",
     "World.Examples.Flash.guarded", "World.Examples.ExternalAdd.inline_block",
     "World.Examples.ExternalAdd.receipt", "World.Examples.ExternalAdd.linked",
 ]
@@ -187,6 +188,7 @@ def main():
     segments = {
         "scripts/flash_entry": "Flash/EntryPaths",
         "scripts/flash_calls": "Flash/CallPaths",
+        "scripts/flash_loan": "Flash/LoanPaths",
         "scripts/v1_views": "V1/ViewPaths", "scripts/v1_commit": "V1/CommitPaths",
         "backend/v1-seed": "V1/SeedPaths", "scripts/stable_views": "Stable/ViewPaths",
         "scripts/stable_setup": "Stable/SetupPaths",
