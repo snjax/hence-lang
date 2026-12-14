@@ -1,7 +1,8 @@
 # Deploying a pool from one file
 
-Choose the contract family and its deployment in one ASCII file. The family
-selects a complete pool specification and certified fixed-supply ERC20s.
+Choose a full declaration to review the contract and its deployment in
+one ASCII file. Each example starts with a deployment block. You can also
+supply just this block to use the built-in specification.
 
 ```
 deploy V1 {
@@ -15,9 +16,9 @@ deploy V1 {
 Run these from the repository root with the pinned Lean toolchain.
 
 ```sh
-python3 scripts/pool_project.py examples/pools/projects/V1.fem --plan
-python3 scripts/pool_project.py examples/pools/projects/V1.fem --out .work/ProjectV1
-python3 scripts/pool_project.py examples/pools/projects/V1.fem --check .work/ProjectV1
+python3 scripts/pool_project.py examples/pools/projects/FullV1.fem --plan
+python3 scripts/pool_project.py examples/pools/projects/FullV1.fem --out .work/ProjectV1
+python3 scripts/pool_project.py examples/pools/projects/FullV1.fem --check .work/ProjectV1
 ```
 
 `--plan` previews addresses, CREATE order, image hashes and cost before the
@@ -30,11 +31,11 @@ These commands run locally without sending transactions.
 
 ## Families
 
-| Example | Operations | Assets in creation order | Fee rule |
-| --- | --- | --- | --- |
-| [V1](V1.fem) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
-| [Liquidity](Liquidity.fem) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
-| [Stable](Stable.fem) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
+| Full contract | Short form | Operations | Assets in creation order | Fee rule |
+| --- | --- | --- | --- | --- |
+| [FullV1](FullV1.fem) | [V1](V1.fem) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
+| [FullLiquidity](FullLiquidity.fem) | [Liquidity](Liquidity.fem) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
+| [FullStable](FullStable.fem) | [Stable](Stable.fem) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
 
 The pool is created last. The ERC20 instances have separate ledgers with
 10^24 base units each. V1 and Liquidity use 18-decimal assets. Stable uses
@@ -44,6 +45,41 @@ the Lean specifications for [V1](../../../FormalEVM/DSL/Contracts/V1.lean),
 [Stable](../../../FormalEVM/DSL/Contracts/Stable.lean). Changing a formula
 requires a new implementation proof. An unknown field such as `fee` is
 rejected.
+
+## Contract source
+
+The full form continues after the deployment block with `contract V1 { ... }`,
+`contract Liquidity { ... }` or `contract Stable { ... }`. For example, the
+pricing transition in [FullV1](FullV1.fem) reads as follows.
+
+```
+transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
+  require x > 0
+  require minimum > 0
+  let net = 997 * dx
+  let dy = net * y / (1000 * x + net)
+  require dy >= minimum
+  return dy
+}
+```
+
+An `external` method defines an ABI entry. A `transition` has lexical scope
+and may invoke earlier transitions. Arguments and local bindings are
+read-only values. A `storage Nat` parameter can refer to a named scalar
+state variable. Two such parameters in one invocation must refer to
+different variables. The `guard transient` policy closes the pool to
+callbacks while it interacts with the linked ERC20s. Calls use their
+certified ABI. The Stable contract uses `boundary` to specify local
+integer choices inside the pricing formula.
+
+The [contract parser](../../../FormalEVM/DSL/PoolSource.lean) builds the
+typed DSL contract from the full source, substituting the linked addresses.
+The current backend can certify the three built-in contract trees. Renaming
+a local variable or reversing a comparison with its operands can yield the
+same tree. Changing the fee, the recipient of a token payment, or a storage
+write changes the tree even when the ABI stays the same. In that case the
+CLI identifies the affected methods or declarations and stops. It can also
+reject mathematically equivalent rewrites that yield different trees.
 
 ## Linking
 
@@ -64,9 +100,10 @@ rejected.
   runtime. Both are checked in the final theorem. Omit them for a first
   preview if you change addresses.
 - Use decimal or `0x` hexadecimal integers. Each field may occur once in
-  any order. Separate assignments by spaces or newlines. Files are limited
-  to 1024 bytes. Comments, expressions, imports and extra declarations
-  are rejected.
+  any order. Separate assignments by spaces or newlines. The deployment
+  block is limited to 1024 bytes and accepts literal values. A full project
+  can contain up to 6144 bytes. Comments, imports, Lean commands and
+  trailing declarations are rejected.
 
 ## What a package proves
 
@@ -75,8 +112,10 @@ rejected.
 original bytes as a list of numbers. Its `requested` theorem checks the
 same [parser](../../../scripts/PoolPlan.lean) in the Lean kernel and ties
 the chosen family, address constraints and deployment limits to the
-certified runtime and constructor. Where a creator is present, the theorem
-includes the computed CREATE sequence. A one-byte source edit requires
+certified runtime and constructor. For a full declaration the same theorem
+also proves `DSL.PoolSource.Translation`. Parsing the supplied file at these
+addresses yields exactly the contract used by the implementation proof.
+Where a creator is present, the theorem includes the computed CREATE sequence. A one-byte source edit requires
 a new package even if it leaves the addresses unchanged.
 
 The `delivered` theorem covers the actual token and pool images. The
@@ -94,3 +133,7 @@ Stable additionally reconstructs its fixed six-decimal token from the local
 Lean toolchain and shared library definitions are inputs to verification.
 Run `python3 scripts/test_pool_project.py` to check the parser, limits,
 source binding and rejection of altered packages.
+Run `python3 scripts/test_pool_source.py` to check the full example sources
+and three edited bodies in the kernel, independently of the CLI preflight.
+The script uses the small reference addresses for each family. Each actual
+package repeats the positive check with its own deployment addresses.

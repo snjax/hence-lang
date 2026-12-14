@@ -1,0 +1,46 @@
+"""Exercise each full pool translation directly in the kernel, bypassing CLI preflight."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import link_proof as lp
+
+
+def main():
+    variants = {
+        "V1": (b"997 * dx", b"998 * dx"),
+        "Liquidity": (b"shares - 1", b"shares - 2"),
+        "Stable": (b"dy / 2500", b"dy / 2501"),
+    }
+    imports = ["FormalEVM.DSL.PoolSource", *("FormalEVM.DSL.Examples." + k for k in variants)]
+    lp.run(lp.ROOT, "build", *imports)
+    lp.WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=lp.WORK) as folder:
+        for name, (before, after) in variants.items():
+            source = (lp.ROOT / f"examples/pools/projects/Full{name}.fem").read_bytes()
+            if before not in source:
+                raise ValueError(f"missing mutation site for {name}")
+            # Only closed names and arrays of naturals enter Lean. Verifying
+            # the AST of an edited source does not require writing EVM code.
+            module = Path(folder) / (name + ".lean")
+            module.write_text(f"""import FormalEVM.DSL.PoolSource
+import FormalEVM.DSL.Examples.{name}
+
+open FormalEVM.DSL
+set_option maxRecDepth 96000
+set_option maxHeartbeats 48000000
+
+def src : List Nat := {lp.literal(source)}
+def edited : List Nat := {lp.literal(source.replace(before, after))}
+abbrev links := Examples.{name}.links.addresses
+
+example : PoolSource.Translation src links Examples.{name} := ⟨by decide +kernel⟩
+
+example : (PoolSource.parse edited links).toOption ≠ some Examples.{name} := by
+  decide +kernel
+""")
+            lp.run(lp.ROOT, "env", "lean", "--trust=0", str(module))
+            print(f"{name}: kernel checked the source and distinguished its mutation", flush=True)
+
+
+if __name__ == "__main__":
+    main()
