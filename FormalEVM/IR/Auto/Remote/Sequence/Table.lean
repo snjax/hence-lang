@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Remote.Sequence.Link
 import FormalEVM.IR.Auto.OffsetFlow
 
-/-! The view flag in a hint is independently matched to the ABI header.
+/-! The endpoint must have a non-view header and acquire the guard.
     Byte comparisons use memoized 64-byte pages of the exact linked image. -/
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed
@@ -33,7 +33,14 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
       fast c labels no (pc+1) && fast c labels yes d
   | .self tail, pc => test c pc [.op 48] && fast c labels tail (pc+1)
   | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
+  | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
+  | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && fast c labels tail ret
+  | .kernel k ret tail, pc => k.check c labels pc ret && fast c labels tail ret
+  | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
+      fast c labels tail (Arithmetic.nextPC pc reject binOp)
+  | .mul tail, pc => test c pc [.op 2] && fast c labels tail (pc+1)
+  | .shl tail, pc => test c pc [.op 27] && fast c labels tail (pc+1)
   | .move mode d ret tail, pc => Token.check mode c labels pc d ret && fast c labels tail ret
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
