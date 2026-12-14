@@ -30,7 +30,7 @@ inductive WriteSpec (t : Job) (k : Scopes) (z : System) (j : State) (f : Frame) 
       (exec : Job.Rollback j f ∨ t.Success k z j f)
       (progress : j.depth + 1 ≤ 1024 → ∀ sa sb,
         Committed (t.plan f z.pool).toOutcome z.left z.right sa sb →
-        ∃ need, ∀ gas, need ≤ gas → t.Success k z j {f with gas})
+        ∀ gas, t.cost j f z.pool + (Order.reserve + Commit.reserve) ≤ gas → t.Success k z j {f with gas})
 
 inductive Response (k : Scopes) (z : System) (j : State) (f : Frame) : Method → Prop
   | read (q : View.Query) (spec : ViewSpec q z.pool j f) : Response k z j f q.method

@@ -33,13 +33,13 @@ theorem live (h : Linked k p.journal z) (loc : AtPool p.env)
     (cpu : p.cpu = (t.order p.env z.pool).ready)
     (rw : p.env.readOnly = false) (room : p.journal.depth + 1 ≤ 1024)
     (allowed : Committed (t.plan p.env z.pool).toOutcome z.left z.right sa sb) :
-    ∃ need, ∀ gas, need ≤ gas → ∀ entry,
+    ∀ gas, Order.reserve + Commit.reserve ≤ gas → ∀ entry,
       ∃ r, eval entry (refill p gas) = some r ∧ t.success k z (refill p gas) r := by
   obtain ⟨ca,cb⟩ := enabled h loc scope ok
   obtain ⟨ha,hb⟩ := (children_iff (t := t) (z := z) loc).mpr allowed
-  obtain ⟨need,cost,fixed,_,budget⟩ := Order.live (valid t _ _) (h.image loc) cpu
+  obtain ⟨need,cost,fixed,limit,small,budget⟩ := Order.liveBound (valid t _ _) (h.image loc) cpu
     ca cb loc.fixed rw room ha hb
-  refine ⟨max need (cost + Commit.reserve),fun gas funds entry => ?_⟩
+  intro gas funds entry
   obtain ⟨a,b,yes,path,left,_⟩ := budget gas (by omega)
   have yes' : t.paid k z (refill p gas) a b := by
     rw [paid,refill]; dsimp only; rw [sameOrder]; exact yes
@@ -102,14 +102,14 @@ theorem sufficient (h : Linked k j z) (loc : AtPool f) (scope : Tracked k f.send
     (free : Free j f) (dec : Decodes t.api (Pure.input f)) (ok : t.allowed f z.pool)
     (rw : f.readOnly = false) (room : j.depth + 1 ≤ 1024)
     (allowed : Committed (t.plan f z.pool).toOutcome z.left z.right sa sb) :
-    ∃ need, ∀ gas, need ≤ gas → t.Success k z j {f with gas} := by
+    ∀ gas, t.cost j f z.pool + (Order.reserve + Commit.reserve) ≤ gas → t.Success k z j {f with gas} := by
   have funds : Committed (t.plan (t.stage j f z.pool).env z.pool).toOutcome z.left z.right sa sb := by
     rw [stageEnv,samePlan]; exact allowed
   have mutable : (t.stage j f z.pool).env.readOnly = false := by rw [stageEnv]; exact rw
   have depth : (t.stage j f z.pool).journal.depth + 1 ≤ 1024 := by cases t <;> exact room
-  obtain ⟨need,proof⟩ := live (stageLinked h) (stageLoc t j _ loc) (stageScope t j _ scope)
+  have proof := live (stageLinked h) (stageLoc t j _ loc) (stageScope t j _ scope)
     (stageAllowed j ok) (stageReady j ok) mutable depth funds
-  refine ⟨t.cost j f z.pool + need,fun gas enough => ?_⟩
+  intro gas enough
   have accept : t.allowed {f with gas} z.pool := by rw [sameAllowed]; exact ok
   have lead := prepare (f := {f with gas}) h ⟨loc.owner,loc.target⟩ free dec accept
   have enough' : t.cost j {f with gas} z.pool ≤ gas := by
