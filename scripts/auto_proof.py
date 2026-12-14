@@ -147,7 +147,8 @@ def hypotheses(image, facts, proofs):
         if name is None:
             proofs.append("  " + pred)
         else:
-            proofs.append(f"  simp [flag] at {name}")
+            if "flag" in pred:
+                proofs.append(f"  simp [flag] at {name}")
             if pred.endswith(" = 0)) = 0"):
                 # ISZERO compiles both «x != 0» and «0 != x».
                 proofs.append(f"  try have {name}Rev := Ne.symm {name}")
@@ -181,7 +182,40 @@ class Arithmetic:
         return f"  have {names} := {call}"
 
 
-def execution(j, m, image, proofs, contract):
+def guard_cases(guards, slots):
+    """Prove early exits by splitting a still undecided source comparison.
+
+    Derive candidate cases from the DSL alone. Never assume that runtime
+    branches are ordered like the source, or that two reasons agree.
+    """
+    def term(x):
+        op, v, *_ = x
+        if op == "arg":
+            return argument(v)
+        if op == "scalar" and v in slots:
+            return f"(s.current {slots[v]})"
+        if op == "sender":
+            return "e.caller"
+        if op in ("lit", "addr", "boolean"):
+            return str(int(v))
+
+    # Cases are needed only for a storage comparison with a later test
+    # of calldata in the same error group. Match on syntax as a heuristic;
+    # Lean still checks the failure and every payload word in each branch.
+    deferred, cases = set(), []
+    for test, (_, why) in reversed(guards.items()):
+        if len(test) != 3:
+            continue
+        if any(x[0] == "scalar" for x in test[1:]):
+            if test[0] in ("lt", "le", "eq", "ne") and term(test[1]) and term(test[2]) and why in deferred:
+                sym = {"lt": "<", "le": "≤", "eq": "=", "ne": "="}[test[0]]
+                cases.append(f"{term(test[1])} {sym} {term(test[2])}")
+        elif any(x[0] == "arg" for x in test[1:]):
+            deferred.add(why)
+    return cases[::-1]
+
+
+def execution(j, m, image, proofs, contract, error_tags):
     hints = Hints(contract, m, image.slots, argument)
     facts = []
     pc = image.starts[j]
@@ -223,6 +257,9 @@ def execution(j, m, image, proofs, contract):
     guards = preconditions(list(rules(m["body"])))
     reasons = (r for _, r in guards.values() if r is not None)
     hints.errors = bool(contract["errors"])
+    tags = {d["name"]: tag for d, tag in zip(contract["errors"], error_tags, strict=True)}
+    hints.typed = {tags[r.name]: r for _, r in guards.values() if r is not None}
+    hints.cases = guard_cases(guards, image.slots)
     decls = {d["name"]: d for d in contract["events"]}
     hints.events = [decls[e.name] for op, e, _ in rules(m["body"]) if op == "emit"]
     yield from walk(j, m, image, proofs, hints, facts, pc, stack, "s", "start", reasons)
@@ -257,6 +294,11 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         op = 0 if pc == len(code) else code[pc]
         if failure is not None:
             if op == 0x63 and code[pc+5:pc+7] == b"\x59\x52":
+                # Order of early exits can differ from declaration order.
+                # Use the selector in the actual handler as a proof hint.
+                # Auto.typed still checks the block and Meets its priority.
+                tag = int.from_bytes(code[pc+1:pc+5], "big")
+                failure = hints.typed.get(tag, failure)
                 n = len(failure.inputs)
                 decl = error(failure.name, failure.inputs)
                 yield (f"  have failed := Auto.typed (m := m{j}) (errors := spec.errors) {decl} "
@@ -272,7 +314,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             return
         nxt, cost = pc+1, 3
         hyp = f"p{pc}"
-        if 0x5f <= op <= 0x7f:
+        if op == 0x5b and failure is not None:
+            cost = 1  # fall-through to an encoder shared with another guard
+        elif 0x5f <= op <= 0x7f:
             nxt += op-0x5f
             stack.insert(0, str(int.from_bytes(code[pc+1:nxt], "big")))
             cost = 2 if op == 0x5f else 3
@@ -517,6 +561,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
     proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
     hypotheses(image, facts, proofs)
+    for n, ty in enumerate(m["inputs"]):
+        if ty == "bool" and any(pred.startswith((f"(flag (param{n} = 0)", f"param{n} "))
+                                for name, pred in facts if name is not None):
+            proofs.append(f"  try have bit{n} : param{n} = 1 := by omega")
     pad = "  "
     if any(name is None for name, _ in facts):
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
@@ -550,6 +598,9 @@ def discharge(j, kind, indent, hints, slots):
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+    if kind in ("empty", "typed"):
+        for n, pred in enumerate(hints.cases):
+            yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"
     if hints.errors or hints.events:
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
         yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
@@ -575,7 +626,7 @@ def generate(raw, data, image, init=None):
     yield from header(raw, data, image)
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         proofs = []
-        parts = list(execution(j, m, image, proofs, data["ast"]["contract"]))
+        parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", [])))
         body = [part.emit(proofs) if isinstance(part, Arithmetic) else part for part in parts]
         yield from proofs
         yield from body

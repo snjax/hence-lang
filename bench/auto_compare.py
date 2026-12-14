@@ -72,9 +72,11 @@ def references(name, reduced):
         yield from toolchain.builds(name, folder)
 
 
-def images(rpc, name):
+def images(rpc, name, *, methods=None, initial=None):
+    methods = METHODS[name] if methods is None else methods
+    initial = START[name] if initial is None else initial
     tags = {}
-    for method, (n, _) in METHODS[name].items():
+    for method, (n, _) in methods.items():
         signature = method + "(" + ",".join(["uint256"] * n) + ")"
         tags[signature] = rpc.keccak(signature.encode())[2:10]
     tags_by_name = {k.split("(")[0]: bytes.fromhex(v) for k, v in tags.items()}
@@ -85,7 +87,7 @@ def images(rpc, name):
             assert actual == tags, (name, label, actual, tags)
             image = bytes.fromhex(init), bytes.fromhex(rt)
             group.setdefault(image, []).append(("derived/" if reduced else "") + label)
-        slots = {key: i for i, key in enumerate(START[name])}
+        slots = {key: i for i, key in enumerate(initial)}
         decoder = {}
         if reduced:
             slots.pop("fees")
@@ -95,6 +97,8 @@ def images(rpc, name):
 
 
 def available(state):
+    if "remaining" in state:
+        return state["remaining"]
     return LIMIT - state["held"] if "held" in state else state["free"]
 
 
@@ -207,7 +211,7 @@ def measure(rpc, init, rt, layout, derived, state, tags, cases):
         if mode:
             reading = mode == "return"
             static(rpc, tx, users[2], dict(ok=mode != "revert", group="read" if reading else "write",
-                                           output=case["output"] if reading else "0x"))
+                                           output=case["output"] if reading or mode == "revert" else "0x"))
         receipt = execute(rpc, tx, (case["status"], case["output"]))
         check(case["state"])
         gas[key] = int(receipt["gasUsed"], 16)

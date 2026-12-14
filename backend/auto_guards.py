@@ -1,4 +1,4 @@
-"""Propose redundant implicit debit checks using path constraints.
+"""Schedule guards and propose redundant implicit debit checks using path constraints.
 
 Only the optimizer imports a solver. The independent bytecode proof still
 has to derive each omitted inequality from the source and the path.
@@ -81,3 +81,77 @@ def redundant(engine, invariants):
                         and implies(lib, premises, ("lt", ("lit", 0), balance)))
         return False
     return check
+
+
+def early_checks(reasons, slots):
+    """Move calldata-only failures ahead of potentially cold scalar reads.
+
+    Only commute total leaf comparisons in the pre-write prefix. The whole
+    Notice (including payload expressions) must match unless failing the
+    early guard implies success of every skipped guard. Never bring partial
+    operations or payload lookups across their own preconditions.
+    """
+    pure = {"arg", "lit", "boolean", "addr", "sender"}
+
+    def leaf(x):
+        return x[0] in pure or (x[0] == "scalar" and x[1] in slots)
+
+    def incompatible(test, prior):
+        # A failed positivity test forces n = 0. Over Nat, every n ≤ s
+        # then holds, for any slot s, independently of its value.
+        _, n, _ = prior
+        return (prior[0] == "le" and n[0] == "arg" and
+                test in (("lt", ("lit", 0), n), ("ne", n, ("lit", 0)), ("ne", ("lit", 0), n)))
+
+    tests, pending = [], []
+    for test, why in reasons.items():
+        if (test[0] in ("lt", "le", "eq", "ne") and all(map(leaf, test[1:]))
+                and (why is None or all(map(leaf, why.args)))):
+            if any(x[0] == "scalar" for x in test[1:]):
+                pending.append(test)
+                continue
+            if (any(x[0] == "arg" for x in test[1:])
+                    and (why is None or all(x[0] in pure for x in why.args))
+                    and all(reasons[p] == why or incompatible(test, p) for p in pending)):
+                tests.append(test)
+                continue
+        # Partial expressions, derived slots and ambiguous errors are barriers.
+        tests.extend(pending)
+        pending.clear()
+        tests.append(test)
+    return tests + pending
+
+
+def short_guard(test, inputs):
+    """Return a word and whether it needs ISZERO before the failure JUMPI."""
+    if len(test) != 3:
+        return None
+    op, x, y = test
+    if op in ("eq", "ne"):
+        if x[0] in ("lit", "addr", "boolean"):
+            x, y = y, x
+        if x[0] in ("arg", "sender", "scalar"):
+            if y[0] in ("lit", "addr", "boolean") and not y[1]:
+                return x, op == "ne"
+            # The independent proof must obtain the range from the ABI
+            # screen. This reduction would be wrong for unrestricted words.
+            if y == ("boolean", True) and x[0] == "arg" and inputs[x[1]] == "bool":
+                return x, op == "eq"
+    if op == "lt" and x == ("lit", 0):
+        return y, True
+    return None
+
+
+def path_charge(code):
+    """Compare successful straight-line stack plans with the same writes.
+
+    SSTORE costs and the first cold charge per distinct accessed key are
+    common. Include every jump, PUSH width and repeated storage read.
+    """
+    fee = {0x02: 5, 0x04: 5, 0x33: 2, 0x54: 100, 0x55: 0, 0x57: 10, 0x5f: 2}
+    total = pc = 0
+    while pc < len(code):
+        op = code[pc]
+        total += fee.get(op, 3)
+        pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+    return total

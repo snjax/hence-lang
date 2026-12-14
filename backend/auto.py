@@ -7,7 +7,7 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
 from scripts.auto_ast import Image, expr, initial, obligations, preconditions, rules
-from backend import bucket, auto_affine, auto_compact, auto_stack
+from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards
 from backend.generate import OPS, push
 
 
@@ -164,14 +164,14 @@ def conditions(m, invariants, skip=None):
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None):
+             failures=None, events=None, fast_guards=True):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
         raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
     reasons, implicit, assignments = conditions(m, invariants) if needed is None else needed
     checks, writes = list(reasons), assignments.copy()
-    edges, emissions = [], []
+    emissions = []
     for op, name, _ in rules(m["body"]):
         if op == "emit":
             mask, tag = events[name.name]
@@ -220,7 +220,14 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     # Implicit debit checks occur after the static-write check in the DSL.
     # On static calls, failure must be exceptional even if underfunded.
     def guard(test, static_sensitive=False):
-        if test[0] in ("le", "ne"):
+        unary = auto_guards.short_guard(test, m["inputs"]) if fast_guards else None
+        if unary:
+            x, inverted = unary
+            compute(x)
+            if inverted:
+                emit("ISZERO")
+            stack.pop(0)
+        elif test[0] in ("le", "ne"):
             compute(test[2])
             compute(test[1])
             emit("GT" if test[0] == "le" else "EQ")
@@ -246,8 +253,24 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
               for flag, arg in zip(mask, args) if flag == indexed]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
-    planned = auto_stack.plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads,
-                              fields=fields, reasons=reasons, edges=edges)
+    def candidate(order):
+        heads, exits = set(), []
+        plan = auto_stack.plan(slots, order, implicit, writes, answers, denied, reject, heads,
+                               fields=fields, reasons=reasons, edges=exits)
+        return plan, heads, exits
+
+    planned, heads, edges = candidate(checks)
+    if fast_guards:
+        early = auto_guards.early_checks(reasons, slots)
+        if early != checks:
+            trial, warmed, exits = candidate(early)
+            # An OR-joined branch can be cheaper than splitting around
+            # SLOAD. Avoid trading away the successful call in this case.
+            if planned is None or (trial is not None and
+                                   auto_guards.path_charge(trial) <= auto_guards.path_charge(planned)):
+                planned, heads, edges, checks = trial, warmed, exits, early
+    if debit_heads is not None:
+        debit_heads.update(heads)
 
     def leaves(x):
         if x[0] in ("scalar", "arg"):
@@ -299,28 +322,61 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             stack[:] = live
             code.clear()
             emit("DEST")
-            for arg in reversed(reason.args):
-                compute(arg)
+            # A terminating encoder consumes the top of the stack. A
+            # matching payload already there needs no defensive DUP.
+            if not fast_guards or tuple(live[:len(reason.args)]) != reason.args:
+                for arg in reversed(reason.args):
+                    compute(arg)
             failures.append((position, bytes(code), reason))
     elif edges and debit_heads is None:
         raise ValueError("typed guards require relocation")
     return trunk
 
 
-def link_errors(image, handlers, tags):
+def link_errors(image, handlers, tags, *, fast_guards=True):
     code, positions = bytearray(image.runtime), {}
+    def trailer(why):
+        n = len(why.args)
+        tag = tags[why.name]
+        # PUSH4 tag, append all words, skip the 28 selector pad bytes.
+        return (b"\x63" + tag.to_bytes(4, "big")
+                + b"\x59\x52" * (n+1) + push(4+32*n) + push(28) + b"\xfd")
+
+    # The same calldata payload can be live at different stack depths
+    # after scheduling. A shared loader avoids duplicating the encoder.
+    encoders = {}
+    if fast_guards:
+        for failures in handlers:
+            for _, edge, why in failures:
+                if all(arg[0] == "arg" for arg in why.args):
+                    encoders.setdefault(why, set()).add(edge)
+    common, shared = {}, {}
+    for why, paths in encoders.items():
+        if len(paths) > 1:
+            loader = b"\x5b" + b"".join(push(4 + 32*j) + b"\x35" for _, j in reversed(why.args))
+            if len(paths) == 2 and b"\x5b" in paths:
+                # Two entries share one trailer: a preceding stack
+                # adjustment falls through to an already ordered entry.
+                prefix, = paths - {b"\x5b"}
+                if len(prefix) + 1 <= len(loader):
+                    shared[why] = prefix
+                    continue
+            if len(loader) < sum(map(len, paths)) + (len(paths)-1) * len(trailer(why)):
+                common[why] = loader
     for pc, failures in zip(image.starts, handlers):
         for position, prologue, why in failures:
-            n = len(why.args)
-            tag = tags[why.name]
-            # PUSH4 tag, append all words, skip the 28 selector pad bytes.
-            pad = (prologue + b"\x63" + tag.to_bytes(4, "big")
-                   + b"\x59\x52" * (n+1) + push(4+32*n) + push(28) + b"\xfd")
+            if why in shared:
+                prefix = shared[why]
+                pad = prefix + b"\x5b" + trailer(why)
+                delta = 0 if prefix == prologue else len(prefix)
+            else:
+                pad = common.get(why, prologue) + trailer(why)
+                delta = 0
             if pad not in positions:
                 positions[pad] = len(code)
                 code.extend(pad)
             offset = pc + position
-            code[offset:offset+2] = positions[pad].to_bytes(2, "big")
+            code[offset:offset+2] = (positions[pad] + delta).to_bytes(2, "big")
     image.runtime = bytes(code)
     return image
 
@@ -354,7 +410,7 @@ def allocate(spec, invariants, compact, pinned):
     return slots, derived
 
 
-def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
+def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -370,8 +426,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     slots, derived = allocate(spec, invariants, compact, {} if pinned is None else pinned)
     skip = None
     if smt is not None:
-        from backend.auto_guards import redundant
-        skip = redundant(smt, invariants)
+        skip = auto_guards.redundant(smt, invariants)
     tests = [conditions(m, invariants, skip) for m in spec["methods"]]
     # On overdraw, a static call must still fail exceptionally. Check for
     # a warm slot whose old value is already at the top of every incoming
@@ -380,7 +435,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     heads = set()
     for m, needed in zip(spec["methods"], tests):
         if needed[1]:
-            schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events)
+            schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
+                     fast_guards=fast_guards)
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
@@ -399,7 +455,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
                 screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
         failures = []
         code = schedule(methods[k], slots, denied, invariants, reject, derived, tests[k],
-                        failures=failures, events=events)
+                        failures=failures, events=events, fast_guards=fast_guards)
         handlers[k] = [(len(screen) + pc, edge, reason) for pc, edge, reason in failures]
         return bytes(screen) + code
 
@@ -410,7 +466,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
         if (not any(handlers) and tail["output"] == "unit" and code.endswith(b"\x55\x00")
                 and not any("emit" in r["clause"] for r in tail["body"])):
             code = code[:-1]
-        return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors)
+        return link_errors(Image(code, slots, mode, entries, starts, derived), handlers, errors,
+                           fast_guards=fast_guards)
 
     if router in ("compact", "fused", "local") or (router is None and len(tags) <= 3):
         try:

@@ -55,6 +55,7 @@ def check(folder):
         top = 2**160 - 1
         call("last", bob, encode(rotate, top, 1), top, ok=True, out=raw(top), events=[event(b, top)])
         print("Authority gas including transaction", gas)
+        return gas
 
 
 if __name__ == "__main__":

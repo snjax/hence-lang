@@ -11,13 +11,13 @@ from inventory_boot import creation
 import verify_auto as checker
 
 
-def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None):
+def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True):
     if "constructor" in parsed:
         pinned = auto_parameter.reserve(parsed, pinned)
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
-        image = compile_ast(parsed, smt=smt, pinned=pinned, router=router)
+        image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
@@ -42,7 +42,7 @@ def previous(package):
     return plan["slots"]
 
 
-def build(source: Path, out: Path, *, smt=None, pinned=None, router=None):
+def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -52,7 +52,7 @@ def build(source: Path, out: Path, *, smt=None, pinned=None, router=None):
     with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
-        prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router)
+        prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards)
         checker.audit(package, raw, parsed, create=True)
         package.rename(out)
     return out

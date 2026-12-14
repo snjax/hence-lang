@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import bucket, generate, lift, lift_graph, lift_kernel, lift_remote, three_math, three_pool
+from backend import bucket, generate, lift, lift_graph, lift_kernel, lift_remote, regions, three_math, three_pool
 
 
 # Method, ABI signature, counts of (nodes, joins, branches, checked ops), kernel sequence.
@@ -52,7 +52,7 @@ def relocated():
     return bucket.prefix(targets, None, mode, gate=True) + data[n:]
 
 
-def locate(code):
+def catalogue(code):
     """Use only public wire selectors, dispatcher bytes and the guard at each entry."""
     methods, _ = three_pool.catalogue()
     targets, starts = {}, {}
@@ -67,8 +67,14 @@ def locate(code):
         guard += b"\x60\x38\x57"
         assert code.startswith(guard, pc), (name, pc)
         starts[name] = pc + len(guard)
-    assert any(code.startswith(bucket.prefix(targets, None, mode, gate=True)) for mode in bucket.MODES)
-    return starts
+    for mode in bucket.MODES:
+        if code.startswith(bucket.prefix(targets, None, mode, gate=True)):
+            return methods, targets, starts, mode
+    raise ValueError("unrecognized dispatcher")
+
+
+def locate(code):
+    return catalogue(code)[2]
 
 
 def kernels(code):
@@ -481,20 +487,28 @@ def replay_source(code, paths, move):
     sections = ["""import FormalEVM.IR.Auto.Remote.Table
 import FormalEVM.IR.Auto.Remote.Sequence.Table
 import FormalEVM.ThreePool.KernelHints
+import FormalEVM.ThreePool.Entry
 """]
+    methods, targets, starts, mode = catalogue(code)
     if move:
         inv, y = lift_kernel.solvers(code)
         ramp, live, up, reject = lift_kernel.amplification(code)
         assert ramp > min(inv.pc, y.pc) and reject == inv.reject
-        pcs = {"getD":inv.pc, "getD.init":inv.start, "solveY":y.pc, "reject":reject}
-        text = three_math.binding(ns, pcs, window=True, runtime=code)
+        anchors = {"getD":inv.pc, "getD.init":inv.start, "solveY":y.pc, "reject":reject}
+        text = three_math.binding(ns, anchors, window=True, runtime=code)
+        pcs = [targets[tag] for tag,_,_ in methods.values()]
+        rows = ", ".join(f"⟨{tag}, {targets[tag]}⟩" for tag,_,_ in methods.values())
+        key = f".divisor {mode}" if type(mode) is int else "." + mode
+        entry = bucket.fixed_entry(methods, pcs, "ThreePool", route="plan")
         amp = lift_kernel.Kernel(AMP, ramp, reject, 5, 25,
                                  "DSL.ThreePool.Math.ramp", "ThreePool.Math.runRamp", "checkTime")
         sections.extend([text[text.index("namespace "):], f"""
 namespace {ns}
-open IR.Auto.FrameProof ThreePool.Math
-set_option maxHeartbeats 16000000
+open IR.Auto.FrameProof ThreePool.Math EVM IR DSL.Fixed
+set_option maxHeartbeats 80000000
 set_option maxRecDepth 64000
+def plan : Bucket.Plan := {{ mode := {key}, methods := [{rows}], fallback := none }}
+{entry}
 theorem checkTime : checkRamp code {ramp} {live} {up} {reject} = true := by
   verify_regions destinations from regionStart using
     checkRamp, Ramp.liveCheck, IR.Checked.label, IR.Checked.fork, IR.Checked.finish
@@ -509,21 +523,34 @@ set_option maxHeartbeats 32000000
 set_option maxRecDepth 64000
 """)
     checks = []
+    rules = ["destinations", "Remote.fast_eq", "Remote.cached_eq", "Remote.Sequence.cached_eq"]
+    if not move:
+        rules.append("Remote.Sequence.fast_eq")
+        # Require the imported baseline to be precisely the input to the lifter,
+        # including its dead bytes and methods outside the chosen subgraph.
+        literal = regions.image(code, min(kernels(code))).split("theorem regionStart")[0]
+        sections.append(f"namespace Image\n{literal}end Image")
 
-    def check(name, graph, ok, profile="Remote"):
+    def check(name, graph, ok, profile="Remote", *, method=None):
         pc = graph.nodes[graph.entry].pc
-        sections.append(f"""def {name} : {profile}.Trace := {graph.lean(profile)}
-theorem {name}_checked : {name}.check code (jumpdests code) {pc} = {str(ok).lower()} := by
-  rw [destinations, {profile}.fast_eq]
-  decide +kernel
-#print axioms {name}_checked
-""")
-        checks.append(f"{ns}.GraphTests.{name}_checked")
+        sections.append(f"def {name} : {profile}.Trace := {graph.lean(profile)}")
+        if method:
+            # The control flow starts at the wire selector. Both the ABI
+            # size gate and (on writes) lock acquisition must be present.
+            _, argc, view = methods[method]
+            assert view == (profile == "Remote")
+            signature = method + (CASES | WRITES)[method][0]
+            prefix = "Remote.validate" if view else "Remote.Sequence.check"
+            tr = f"(true, {name})" if view else name
+            goal = f'{prefix} code plan (jumpdests code) (methodID "{signature}") {4+32*argc} {tr}'
+        else:
+            goal = f"{name}.check code (jumpdests code) {pc}"
+        checks.append(f"{goal} = {str(ok).lower()}")
 
     g = paths[PRICE]
-    check("virtualPrice", g, True)
-    check("tokenAmount", paths[TOKENS], True)
-    check("withdrawOne", paths[ONE], True)
+    check("virtualPrice", g, True, method=PRICE)
+    check("tokenAmount", paths[TOKENS], True, method=TOKENS)
+    check("withdrawOne", paths[ONE], True, method=ONE)
     nodes = list(paths[TOKENS].nodes)
     i = next(i for i, n in enumerate(nodes) if n.kind == "branch")
     nodes[i] = replace(nodes[i], edges=nodes[i].edges[::-1])
@@ -535,16 +562,41 @@ theorem {name}_checked : {name}.check code (jumpdests code) {pc} = {str(ok).lowe
     slot = next(n.pc+1 for n in g.nodes if n.kind == "next" and n.args == ("(.push 1 9)",))
     other = code[:slot] + b"\x08" + code[slot+1:]
     check("otherSlot", lift_graph.lift(other, locate(other)[PRICE], kernels=kernels(other)), False)
+    for name in WRITES:
+        check(name, paths[name], True, "Remote.Sequence", method=name)
     if not move:
-        start = locate(code)["withdraw_admin_fees"]
+        # Confirm a different signature or ABI size cannot select the same proof.
+        checks.extend([
+            'Remote.validate code plan (jumpdests code) (methodID "get_virtual_price()") 36 (true, virtualPrice) = false',
+            'Remote.validate code plan (jumpdests code) (methodID "A()") 4 (true, virtualPrice) = false',
+        ])
+        # Changing LOG arity and replacing the reason with a plain revert
+        # are both well-typed traces. Neither matches this image.
+        check("wrongTopics", altered(paths[SINGLE], "log", lambda _: (3,)), False, "Remote.Sequence")
+        nodes = tuple(replace(n, kind="revert") if n.kind == "reason" else n
+                      for n in paths[REMOVE].nodes)
+        check("wrongReason", lift_graph.Graph(nodes), False, "Remote.Sequence")
+        start = starts["withdraw_admin_fees"]
         seq = lift_graph.lift(code, start, effects=True, arithmetic=False)
         check("mixed", seq, True, "Remote.Sequence")
         strict = altered(seq, "move", lambda _, bad, ret: (".strict",bad,ret))
         check("wrongAck", strict, False, "Remote.Sequence")
         full = lift_remote.trace(code, start, effects=True, mixed=True, fuel=4096)
         sections.append(f"example : mixed = ({full} : Remote.Sequence.Trace) := by rfl")
-    sections.append(f"end {ns}.GraphTests")
-    return "\n".join(sections), set(checks)
+    # One kernel reduction per image lets sibling checks share reductions
+    # for each cursor page, jump table and callee image comparison.
+    goals = " ∧\n    ".join(checks)
+    image = "" if move else "code = Image.code ∧ "
+    evidence = "" if move else "rfl, "
+    sections.append(f"""theorem checked :
+    {image}IR.FixedEntry.Checked code plan DSL.ThreePool.abi.methods rows ∧
+    {goals} := by
+  refine ⟨{evidence}entries, ?_⟩
+  simp only [{", ".join(rules)}]
+  decide +kernel
+#print axioms checked
+end {ns}.GraphTests""")
+    return "\n".join(sections), {f"{ns}.GraphTests.checked"}, len(checks)
 
 
 def replay(sources):
@@ -554,7 +606,8 @@ def replay(sources):
     import verify
 
     subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Remote.Table",
-                    "FormalEVM.IR.Auto.Remote.Sequence.Table", "FormalEVM.ThreePool.KernelHints"],
+                    "FormalEVM.IR.Auto.Remote.Sequence.Table", "FormalEVM.ThreePool.KernelHints",
+                    "FormalEVM.ThreePool.Entry"],
                    cwd=ROOT, check=True)
     verify.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=verify.WORK) as folder:
@@ -566,7 +619,7 @@ def replay(sources):
                 raise RuntimeError(p.stdout + p.stderr)
             return p.stdout
 
-        for mod, (source, expected) in sources.items():
+        for mod, (source, expected, count) in sources.items():
             src = Path(folder) / (mod+".lean")
             src.write_text(source)
             checked = run("lean", "--trust=0", f"--root={folder}", "-o", src.with_suffix(".olean"), src)
@@ -579,7 +632,7 @@ def replay(sources):
                 raise RuntimeError(f"unexpected graph theorem set {expected ^ found}\n{checked[:1000]}")
             if f"replaying {mod}" not in run("leanchecker", "-v", mod).splitlines():
                 raise RuntimeError(f"missing replay of {mod}")
-            print(f"Lean replayed {len(expected)} graph checks on {mod}.")
+            print(f"Lean replayed {count} graph checks on {mod}.")
 
 
 def main():

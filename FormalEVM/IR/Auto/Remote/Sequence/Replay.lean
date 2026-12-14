@@ -137,20 +137,6 @@ theorem viaWord {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : �
   rw [same] at h
   exact h
 
-theorem indexCases (limit : Nat) {P : Nat → Prop}
-    (bad : ∀ n, ¬ n < limit → n < 2^256 → P n)
-    (ok : ∀ n, n < limit → P n) : ∀ n, n < 2^256 → P n := by
-  by_cases b : limit = 2
-  · subst limit
-    exact booleanCases bad (ok 0 (by decide)) (ok 1 (by decide))
-  exact fun n hn => if h : n < limit then ok n h else bad n h hn
-
-theorem deniedIndex {n limit : Nat} (bad : ¬ n < limit)
-    (fits : n < 2^256) :
-    DSL.Fixed.index (signed n) limit = none := by
-  unfold DSL.Fixed.index signed
-  split <;> split <;> first | rfl | omega
-
 /-- Split a single byte offset and prove the same machine trace both on
 admitted values and on all other words, including negative signed inputs. -/
 macro "guard_sequence" atByte:num "cases" limit:num "[" rules:ident,* "]" : tactic => `(tactic|
