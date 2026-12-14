@@ -1,0 +1,152 @@
+"""Compile and certify a one-slot contract with a getter and a unary update."""
+import json
+import re
+
+import formula
+import inline
+import prove
+import verify_cell
+
+
+def producer(name, source):
+    """Elaborate the source, invert the state binding, and plan the two-word expression."""
+    return f"""import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.Cell
+import FormalEVM.IR.Formula
+{source}
+open FormalEVM
+{formula.BYTES}
+
+def main : IO Unit := do
+  let c := Examples.{name}
+  let [slot] := c.scalars | throw (IO.userError "expected one Nat state variable")
+  let [getter,update] := c.methods | throw (IO.userError "expected a view followed by an update")
+  let some e := DSL.Cell.unbind slot update.result
+    | throw (IO.userError "unsupported expression in update")
+  let guarded := update.body.length == 3
+  unless decide (DSL.Cell.Shape c slot getter.name update.name e guarded) do
+    throw (IO.userError "expected a getter and a single write of the returned expression")
+  let some p := IR.Formula.plan e
+    | throw (IO.userError "unsupported formula or an intermediate result needs a wider representation")
+  IO.println ("SLOT " ++ slot)
+  IO.println ("VIEW " ++ getter.name)
+  IO.println ("UPDATE " ++ update.name)
+  IO.println ("READSIG " ++ toString (EVM.methodID getter.toSignature.canonical))
+  IO.println ("WRITESIG " ++ toString (EVM.methodID update.toSignature.canonical))
+  IO.println ("GUARDED " ++ toString guarded)
+  IO.println ("MODE " ++ (if p.checked then "checked" else "plain"))
+  IO.println ("PROOF " ++ p.hint)
+  IO.println ("BODY " ++ bytes (IR.emit p.ops))
+"""
+
+
+def linker(layout, read, update, fragment):
+    root, flag, _ = verify_cell.profile(layout)
+    return f"""import FormalEVM.IR
+import FormalEVM.{root}.Code
+open FormalEVM
+{formula.BYTES}
+
+def main : IO Unit := do
+  let rt := {root}.runtime{flag} {read} {update} {list(fragment)}
+  unless rt.length < 256 do throw (IO.userError "runtime exceeds the short initcode layout")
+  IO.println ("CODE " ++ bytes rt)
+  IO.println ("INIT " ++ bytes (IR.initcode rt))
+"""
+
+
+def outputs(file, src, names):
+    file.write_text(src)
+    out = formula.lean("--run", file)
+    values = {}
+    for key in names.split():
+        hits = re.findall(rf"^{key} (.+)$", out, re.M)
+        if len(hits) != 1:
+            raise SystemExit(f"Missing or ambiguous {key} in {file.name}")
+        values[key] = hits[0]
+    return values
+
+
+def certificate(name, source, plan, local, rt, init, meter):
+    slot, getter, update = (plan[key] for key in ("SLOT", "VIEW", "UPDATE"))
+    guarded = plan["GUARDED"]
+    root, flag, _ = verify_cell.profile(meter["layout"])
+    specialization = f" (plain :={flag})" if flag else ""
+    return f"""import FormalEVM.{root}.Certified
+import FormalEVM.Proof.Relocate
+import FormalEVM.Proof.Guarded
+import FormalEVM.Proof.Average
+import FormalEVM.DSL.Syntax
+
+{source}
+namespace FormalEVM.Certificates.{name}
+open EVM Proof
+set_option maxRecDepth 8000
+
+def slot := "{slot}"
+def viewName := "{getter}"
+def updateName := "{update}"
+def guarded := {guarded}
+
+def expression := DSL.Cell.unbind slot (Examples.{name}.methods[1]'(by decide +kernel)).result
+
+def method : DSL.Method :=
+  {{name := "binary", inputs := [.uint,.uint], output := .uint, mutability := .pure,
+    result := expression.get (by decide +kernel)}}
+
+theorem shape : DSL.Cell.Shape Examples.{name} slot viewName updateName method.result guarded :=
+  by decide +kernel
+
+end FormalEVM.Certificates.{name}
+{local}
+namespace FormalEVM.Certificates.{name}
+open EVM Proof
+set_option maxRecDepth 8000
+set_option maxHeartbeats 5000000
+
+def rt : Bytes := {list(rt)}
+def init : Bytes := {list(init)}
+
+{prove.boot_proof(len(rt))}
+
+theorem certified : {root}.Certified{flag} Examples.{name} init rt
+    {meter["creationIntrinsic"]} {meter["deployment"]} {meter["inlineGas"]} :=
+  {root}.certify{specialization} (m := method) (fragment := fragment) (slot := slot)
+    (viewName := viewName) (updateName := updateName) (guarded := guarded)
+    (readSelector := {meter["readSelector"]}) (updateSelector := {meter["updateSelector"]})
+    shape inlined (by decide +kernel) creation (by decide +kernel)
+
+end FormalEVM.Certificates.{name}
+"""
+
+
+def checked(body, folder):
+    name = verify_cell.contract(body)
+    source = formula.unit(body)
+    plan = outputs(folder / "Plan.lean", producer(name, source),
+                   "SLOT VIEW UPDATE READSIG WRITESIG GUARDED MODE PROOF BODY")
+    if any(not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", plan[key]) for key in ("SLOT", "VIEW", "UPDATE")):
+        raise SystemExit("Unsupported slot or method name")
+    read, update = int(plan["READSIG"]), int(plan["WRITESIG"])
+    if read == update:
+        raise SystemExit("Colliding ABI selectors")
+    plain = plan["MODE"] == "plain"
+    layout = "standard"
+    hint = ("InRange.finish " if plain else "") + plan["PROOF"]
+    fragment, fee, peak, local = inline.render(name, bytes.fromhex(plan["BODY"]), plain, hint)
+    code = outputs(folder / "Link.lean", linker(layout, read, update, fragment), "CODE INIT")
+    rt, init = (bytes.fromhex(code[key]) for key in ("CODE", "INIT"))
+    base, boot, paid = prove.prices(rt, init)
+    meter = {"layout": layout, "readSelector": read, "updateSelector": update, "inlineGas": fee, "inlinePeak": peak,
+             "creationIntrinsic": base, "creationFrame": boot, "deployment": paid}
+    package = {"Certificate.lean": certificate(name, source, plan, local, rt, init, meter),
+               "runtime.hex": rt.hex()+"\n", "creation.hex": init.hex()+"\n", "inline.hex": fragment.hex()+"\n",
+               "meter.json": json.dumps(meter, indent=2, sort_keys=True)+"\n"}
+    package["abi.json"] = verify_cell.check(body, package, folder)
+    print(f"{name}.{plan['VIEW']} 0x{read:08x}  {name}.{plan['UPDATE']} 0x{update:08x}  "
+          f"init {len(init)} B  runtime {len(rt)} B  inline {len(fragment)} B/{fee} gas  deploy {paid}")
+    return package
+
+
+if __name__ == "__main__":
+    formula.cli(__doc__, checked, "FormalEVM.Proof.Cell.Certified")
