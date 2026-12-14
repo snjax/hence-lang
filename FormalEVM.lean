@@ -107,6 +107,7 @@ import FormalEVM.Proof.LibraryCall
 import FormalEVM.Proof.LibraryClient
 import FormalEVM.Proof.LibraryPlacement
 import FormalEVM.DSL.Json
+import FormalEVM.DSL.BinarySource
 import FormalEVM.Upgrade.Third.Extension
 import FormalEVM.Upgrade.Third.Scenario
 import FormalEVM.Upgrade.Template

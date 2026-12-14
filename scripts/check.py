@@ -407,7 +407,7 @@ def formula_suite(tmp):
 
     def one(example):
         with TemporaryDirectory(dir=tmp) as folder:
-            package = checked(example.read_text(), Path(folder))
+            package = checked(example.read_bytes().decode("utf-8"), Path(folder))
         if example.parent == ROOT / "examples":
             out = WORK / example.stem
             out.mkdir(exist_ok=True)
@@ -492,6 +492,12 @@ def checks(args):
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
                     "--controls", "--output", WORK / "PoolMath")
+                run(sys.executable, "scripts/test_binary_source.py")
+                run(sys.executable, "scripts/test_library_fast.py")
+                run(sys.executable, "scripts/test_pool_project.py")
+                run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.fem",
+                    "--method", "ratio", "--at", "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+                    "--controls", "--output", WORK / "Ratio")
                 bundle.result()
                 trace.result()
                 cells.result()

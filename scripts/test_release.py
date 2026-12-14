@@ -141,6 +141,27 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete SumUpgrade proof"):
             release.export_upgrade(self.root, self.root / "artifacts", evidence)
 
+    def test_placement_export(self):
+        methods = ("average", "difference", "total", "ratio")
+        files = {"Certificate.lean":"-- proof", "abi.json":"[]", "library-meter.json":"{}",
+                 "meter.json":json.dumps({"target":"0x5fbdb2315678afecb367f032d93f642f64180aa3",
+                                          "method":"ratio"}),
+                 **{kind+"-"+role+".hex":"60" for kind in ("static","inline","library")
+                    for role in ("runtime","creation")},
+                 **{"library-inline-"+n+".hex":"01" for n in methods}}
+        evidence = ["Replayed Ratio. SHA256 " + json.dumps(
+            {n:release.sha(text.encode()) for n,text in files.items()}, sort_keys=True)]
+        for n,text in files.items():
+            self.write(".work/Ratio/"+n,text)
+        with tempfile.TemporaryDirectory() as tmp:
+            image = release.export_placement(self.root, Path(tmp), evidence)
+            self.assertEqual(image["static"]["runtime"]["bytes"], 1)
+        for n,text in files.items():
+            self.write(".work/Ratio/"+n,text+" ")
+            with self.subTest(name=n), self.assertRaisesRegex(ValueError, "Unexpected Ratio proof"):
+                release.export_placement(self.root, self.root / "artifacts", evidence)
+            self.write(".work/Ratio/"+n,text)
+
     def test_library_export(self):
         names = ("average", "difference", "total", "ratio")
         files = {"creation.hex":"6001", "runtime.hex":"01", "Certificate.lean":"-- proof",
