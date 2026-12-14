@@ -15,7 +15,7 @@ def smoke(folder):
     if plan["name"] == "LiquidityToken":
         assert plan["grant"] is None
     else:
-        assert plan["name"] in {"Credits", "Panel"} and plan["grant"] == 1_000_000
+        assert plan["name"] in {"Credits", "Panel", "Rewards"} and plan["grant"] == 1_000_000
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         alice, bob, carol, helper = rpc.call("eth_accounts")[:4]
@@ -57,6 +57,17 @@ def smoke(folder):
             assert log["address"] == addr and log["topics"] == [topic, *map(raw, pair)]
             assert log["data"] == raw(args[-1])
 
+        if plan["name"] == "Rewards":
+            change(alice, "pay", [a, 1_000_000], "Transfer")
+            change(alice, "pay", [b, 37], "Transfer")
+            change(bob, "pay", [c, 38], None, funded=False)
+            for first, x in ((a, 999963), (b, 37), (c, 0)):
+                for second, y in ((a, 999963), (b, 37), (c, 0)):
+                    read("net", first, second, expected=3*x + y - 3*x//10)
+                    read("carry", first, second, expected=y)
+            print("Rewards passed aliased arithmetic, rounding, logs and rollback")
+            return
+
         if plan["name"] == "LiquidityToken":
             read("name", expected=int.from_bytes(b"Uniswap V1".ljust(32, b"\0"), "big"))
             read("symbol", expected=int.from_bytes(b"UNI-V1".ljust(32, b"\0"), "big"))
@@ -75,7 +86,25 @@ def smoke(folder):
                                          (alice, "transfer", [2**160, 0]),
                                          (alice, "allowance", [a, 2**160])]:
                 assert rpc.query(call(sender, method, *args)) == (False, "0x")
-            print("LiquidityToken passed zero issuance, all nine methods, logs and rollback")
+            # This stand-alone ABI has no mint. Exercise the runtime theorem
+            # on one valid funded state like those supplied by an exchange.
+            rpc.call("anvil_setStorageAt", addr, raw(1), raw(1_000_000))
+            rpc.call("anvil_setStorageAt", addr, raw(2+a), raw(1_000_000))
+            read("totalSupply", expected=1_000_000)
+            read("balanceOf", a, expected=1_000_000)
+            change(alice, "transfer", [a, 1_000_000], "Transfer")
+            change(alice, "transfer", [b, 999_950], "Transfer")
+            change(bob, "transferFrom", [a, a, 10], "Transfer")
+            read("balanceOf", a, expected=50)
+            read("allowance", a, b, expected=13)
+            change(bob, "transferFrom", [a, c, 14], None)
+            read("allowance", a, b, expected=13)
+            read("balanceOf", a, expected=50)
+            change(bob, "transferFrom", [a, c, 13], "Transfer")
+            read("balanceOf", c, expected=13)
+            read("balanceOf", a, expected=37)
+            read("allowance", a, b, expected=0)
+            print("LiquidityToken passed all nine methods on initial and synthetic funded states")
             return
 
         read("name", expected=int.from_bytes(b"Studio Credits".ljust(32, b"\0"), "big"))

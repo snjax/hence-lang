@@ -22,6 +22,10 @@ def parser_tests(folder):
         return head + lines + b"\n}\n"
 
     panel = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
+    rewards = (ROOT / "examples/ledgers/Rewards.fem").read_bytes()
+    def query(formula):
+        return add(b"external view net(a: Provider, b: Provider) = " + formula)
+
     yes = [
         raw,
         (ROOT / "examples/historical/LiquidityToken.fem").read_bytes(),
@@ -34,8 +38,19 @@ def parser_tests(folder):
         panel,
         panel.replace(b"b.units) / 4", b"b.units + 1) / 4"),
         add(b"external view half(a: Provider) = a.units / 2"),
+        rewards,
+        query(b"a.units - a.units"),
+        query(b"b.units + a.units * 3 - (2 * a.units + a.units)"),
+        query(b"a.units + b.units - (a.units - a.units / 2)"),
+        query(b"3 * a.units + b.units - a.units / 2 * 2"),
+        query(b"a.units * b.units + a.units - a.units * b.units"),
     ]
     no = [
+        query(b"a.units - b.units"),
+        query(b"b.units + a.units * 3 - (2 * a.units + 2 * a.units)"),
+        query(b"3 * a.units + b.units - (2 * b.units + a.units)"),
+        query(b"a.units - b.units / 2"),
+        query(b"a.units + b.units - (b.units + 1)"),
         panel.replace(b"b.units) / 4", b"b.units) / 0"),
         panel.replace(b"shares - a.units", b"a.units - shares"),
         # Non-disjoint ABI addresses can designate the same balance twice.
