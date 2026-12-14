@@ -2,6 +2,7 @@
 import json
 import re
 
+from auto_bounds import Hints
 from auto_ast import expr, formula, initial, node, rules
 
 
@@ -137,15 +138,79 @@ theorem jump : {image.reject} ∈ jumpdests code := by decide +kernel"""
 
 
 def argument(n):
+    return f"param{n}"
+
+
+def load(n):
     return f"(read 32 (i.data.drop {4+32*n}))"
 
 
-def execution(j, m, image, proofs):
+def binders(lemma, m, proofs, facts):
+    args = [f"param{n}" for n in range(len(m["inputs"]))]
+    actuals = [f"a{n}" for n in range(len(args))]
+    formals = [f"(a{n} : {a} < 2^256)" for n, a in enumerate(args)]
+    if args:
+        proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env) ({' '.join(args)} : Nat)")
+    else:
+        proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env)")
+    proofs.append("    (good : Good spec layout s)")
+    for name, pred in facts:
+        if name is None:
+            continue
+        actuals.append(name)
+        formals.append(f"({name} : {pred})")
+    return args, actuals, formals
+
+
+def hypotheses(image, facts, proofs):
+    proofs.append("  have inv := good.2")
+    proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
+    proofs.append(f"  have word : modulus = {2**256} := rfl")
+    for slot in image.slots.values():
+        proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
+    for name, pred in facts:
+        if name is None:
+            proofs.append("  " + pred)
+        else:
+            proofs.append(f"  simp [flag] at {name}")
+
+
+class Arithmetic:
+    """One word-equivalence lemma per straight-line segment of the input code.
+
+    Keep omega away from EVM frames, calldata, and the chain of execution
+    witnesses. The only branch assumptions are those already reached when
+    entering this segment. All other facts are proof attempts.
+    """
+    def __init__(self, j, pc, m, image, facts):
+        self.name = f"arithmetic{j}_{pc}"
+        self.m = m
+        self.image = image
+        self.facts = list(facts)
+        self.goals = {}
+
+    def emit(self, proofs):
+        args, actuals, formals = binders(self.name, self.m, proofs, self.facts)
+        proofs.append("    " + " ".join(formals) + " :")
+        proofs.append("    " + " ∧ ".join(f"({t})" for t in self.goals.values()) + " := by")
+        hypotheses(self.image, self.facts, proofs)
+        names = ", ".join(self.goals)
+        call = " ".join([self.name, "s", "e", *args, "good", *actuals])
+        if len(self.goals) > 1:
+            proofs.append(f"  exact ⟨{names}⟩")
+            return f"  obtain ⟨{names}⟩ := {call}"
+        proofs.append(f"  exact {names}")
+        return f"  have {names} := {call}"
+
+
+def execution(j, m, image, proofs, contract):
+    hints = Hints(contract, m, image.slots, argument)
     facts = []
+    math = None
     code = image.runtime
     pc = image.starts[j]
     stack, st, path, static = [], "s", "start", False
-    inputs = seq(argument(a) for a in range(len(m["inputs"])))
+    inputs = seq(load(a) for a in range(len(m["inputs"])))
     handler = "Handler"
     if image.mode == "compact":
         handler = "Auto.Compact.Handler"
@@ -154,15 +219,10 @@ def execution(j, m, image, proofs):
   intro i e s env good accepted start
   change Reached code i e s 235 ⟨{pc},{seq(stack)},[]⟩ s at start
   change ∃ t r, Refines spec layout code m{j} i e s t r
-  have inputs : StaticABI.args m{j} i = {inputs} := rfl
-  have word : modulus = {2**256} := rfl
-  have inv := good.2
-  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout,
-    List.lookup, bind, Option.bind, pure] at inv"""
+  have inputs : StaticABI.args m{j} i = {inputs} := rfl"""
     for n in range(len(m["inputs"])):
         yield f"  have a{n} := uintArg i {4+32*n}"
-    for slot in image.slots.values():
-        yield f"  have v{slot} := good.1 {slot} (by decide)"
+        yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
     while True:
         op = code[pc]
         nxt, cost = pc+1, 3
@@ -174,7 +234,13 @@ def execution(j, m, image, proofs):
         elif 0x80 <= op <= 0x8f:
             stack.insert(0, stack[op-0x80])
         elif op == 0x35:
-            stack[0] = f"(read 32 (i.data.drop {stack[0]}))"
+            n = (int(stack[0])-4) // 32
+            if n not in range(len(m["inputs"])):
+                raise ValueError("invalid argument load")
+            stack[0] = argument(n)
+            yield f"  have {hyp} := tick {path} 3 {nxt} {seq([load(n)]+stack[1:])} (by rfl) (by simp)"
+            yield f"  rw [arg{n}] at {hyp}"
+            cost = None
         elif op == 0x54:
             slot = stack[0]
             stack[0] = f"(s.current {slot})"
@@ -202,9 +268,20 @@ def execution(j, m, image, proofs):
                 cost = 5 if op in (2, 4) else 3
                 if op != 4:
                     value = {1:f"{x}+{y}", 2:f"{x}*{y}", 3:f"{x}-{y}"}[op]
+                else:
+                    value = t
+                for hint in hints.add(pc, op, x, y, f"({value})"):
+                    facts.append((None, hint))
+                    if math is not None:
+                        math.facts.append((None, hint))
+                if op != 4:
                     proof = ("subWord (by omega) (by omega)" if op == 3 else
                              "Nat.mod_eq_of_lt (by omega)")
-                    yield f"  have exact{pc} : {t} = {value} := {proof}"
+                    if math is None:
+                        math = Arithmetic(j, pc, m, image, facts)
+                        yield math
+                    math.goals[f"exact{pc}"] = f"{t} = {value}"
+                    math.facts.append((None, f"have exact{pc} : {t} = {value} := {proof}"))
                     yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(['('+t+')']+stack)} (by rfl) (by simp)"
                     yield f"  rw [exact{pc}] at {hyp}"
                     cost, t = None, value
@@ -236,8 +313,7 @@ def execution(j, m, image, proofs):
     have failed := d3.abort (by decide +kernel) (by simp) (Nat.le_refl _)"""
             yield from finish(j, m, image, proofs, facts, "empty", "s", None, "    ", dest != str(image.reject))
             facts[-1] = (f"g{pc}", condition + " = 0")
-            yield f"  have passed{pc} := g{pc}"
-            yield f"  simp [flag] at passed{pc}"
+            math = None
             cost = None
         elif op == 0:
             yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
@@ -249,7 +325,11 @@ def execution(j, m, image, proofs):
             return
         else:
             raise ValueError(f"unsupported instruction {op} at {pc}")
-        if cost:
+        if 0x63 <= op <= 0x7f:
+            raw = f"(read {op-0x5f} (code.drop {pc+1}))"
+            yield f"  have {hyp} := tick {path} 3 {nxt} {seq([raw]+stack[1:])} (by rfl) (by simp)"
+            yield f"  rw [show {raw} = {stack[0]} by decide +kernel] at {hyp}"
+        elif cost:
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
 
@@ -261,52 +341,35 @@ def finish(j, m, image, proofs, facts, kind, st, value, indent, guarded=False):
                "view": "⟨rfl,fun _ => rfl,_,paid⟩"}[kind]
     yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st} := {receipt}"
     lemma = f"obligation{j}_{len(proofs)}"
-    args = [f"param{n}" for n in range(len(m["inputs"]))]
-    def abstract(text):
-        for n, a in enumerate(args):
-            text = text.replace(argument(n), a)
-        return text
-
-    actuals = [f"(uintArg i {4+32*n})" for n in range(len(args))]
-    formals = [f"(a{n} : {a} < 2^256)" for n, a in enumerate(args)]
-    if args:
-        proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env) ({' '.join(args)} : Nat)")
-    else:
-        proofs.append(f"theorem {lemma} (s : Storage.State) (e : Storage.Env)")
-    proofs.append("    (good : Good spec layout s)")
-    for name, pred in facts:
-        actuals.append(name)
-        formals.append(f"({name} : {abstract(pred)})")
+    args, actuals, formals = binders(lemma, m, proofs, facts)
     static = kind == "static"
     if static or kind == "write" or guarded:
         actuals.append("hs" if static else "writable")
         formals.append(f"(hs : e.static = {str(static).lower()})")
     proofs.append("    " + " ".join(formals) + " :")
-    proofs.append(f"    {abstract(st)}.Valid ∧ Meets m{j}")
+    proofs.append(f"    {st}.Valid ∧ Meets m{j}")
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
-    proofs.append(f"      spec (state layout s) (state layout {abstract(st)}) ({abstract(result)}) := by")
-    proofs.append("  have inv := good.2")
-    proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
-    proofs.append(f"  have word : modulus = {2**256} := rfl")
-    for slot in image.slots.values():
-        proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
-    for name, _ in facts:
-        proofs.append(f"  simp [flag] at {name}")
-    proofs.append("  constructor")
-    proofs.append("  · repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | omega")
-    proofs.extend(discharge(j, kind, "  "))
+    proofs.append(f"      spec (state layout s) (state layout {st}) ({result}) := by")
+    hypotheses(image, facts, proofs)
+    pad = "  "
+    if any(name is None for name, _ in facts):
+        proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
+        pad = "    "
+    proofs.append(pad + "constructor")
+    proofs.append(pad + "· repeat' first | exact good.1 | apply Storage.State.Valid.store | apply touchValid | exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by omega) | omega")
+    proofs.extend(discharge(j, kind, pad))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"exact combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)})"
 
 
 def discharge(j, kind, indent):
-    yield indent + f"""simp [Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
+    yield indent + f"""simp [-Nat.add_eq_zero_iff, Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
 {indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
-    yield indent + "all_goals try simp (disch := omega) [leYes, leNo, ltYes, ltNo]"
+    yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if kind in ("view", "write"):
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals first | apply namedEquations | omega"
@@ -318,7 +381,8 @@ def generate(raw, data, image, init=None):
     yield from header(raw, data, image)
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         proofs = []
-        body = list(execution(j, m, image, proofs))
+        parts = list(execution(j, m, image, proofs, data["ast"]["contract"]))
+        body = [part.emit(proofs) if isinstance(part, Arithmetic) else part for part in parts]
         yield from proofs
         yield from body
     yield """
@@ -349,7 +413,7 @@ theorem verified : Verified source spec layout assignments creation code := by
     constructor
     · simp [Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
         Deployment.initial, Storage.State.touch, slot, layout, List.lookup, modulus]
-      all_goals intro k _ <;> split <;> decide
+      all_goals intro k _ <;> repeat' first | split | decide
     · simp [Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant,
         Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure]

@@ -55,7 +55,9 @@ def checked_package(source, folder, verify, *, solver):
         print(f"Gas  deployment {meter['deployment']}, successful call frame {meter['successFrame']}")
 
 
-def process(engine, source, folder, verify):
+def process(engine, source, folder, verify, *, smt=None):
+    if smt and engine != "auto":
+        raise ValueError("--smt requires a scalar contract (auto)")
     if engine in ("checked", "solver"):
         checked_package(source, folder, verify, solver=engine == "solver")
     elif engine == "ledger":
@@ -80,7 +82,7 @@ def process(engine, source, folder, verify):
             replay(source, folder)
         else:
             from auto import build
-            build(source, folder)
+            build(source, folder, smt=smt)
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -124,7 +126,7 @@ def perform(args, source):
         folder.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=folder.parent) as tmp:
             target = Path(tmp) / "package"
-            process(engine, source, target, False)
+            process(engine, source, target, False, smt=args.smt)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -144,6 +146,9 @@ def main():
         cmd.add_argument("source", type=Path, help=".fem source or explicit bundle manifest")
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
+        if name == "build":
+            cmd.add_argument("--smt", choices=("z3", "cvc5"),
+                             help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,
                          help="require this profile. JSON deployment plans require bundle.")
     args = parser.parse_args()

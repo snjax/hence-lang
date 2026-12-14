@@ -1,3 +1,4 @@
+import FormalEVM.ThreePool.Math.Auto
 import FormalEVM.IR.Auto.Compact
 import FormalEVM.IR.Checked.Solver
 import FormalEVM.CurveLP.IssueBlocks

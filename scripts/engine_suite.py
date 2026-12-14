@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 EXAMPLES = {
     "AutoReserve": ("auto", "examples/auto/Reserve.fem"),
+    "AutoProduct": ("auto", "examples/auto/Product.fem"),
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
     "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
     "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.fem"),
