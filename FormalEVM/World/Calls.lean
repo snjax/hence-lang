@@ -17,7 +17,8 @@ structure Ledger (S : Type) where
 structure Journal (S : Type) where
   ledger : Ledger S
   warm : Address → Bool := fun _ => false
-  warmSlot : Address → Word → Bool := fun _ _ => false
+  /-- Same word representation as EVM.Storage.State.warm. -/
+  warmSlot : Address → Nat → Bool := fun _ _ => false
   depth : Nat := 0
 
 /-- env.gas is the parent's remaining gas at this instruction, and is
