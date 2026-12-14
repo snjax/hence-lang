@@ -62,6 +62,9 @@ theorem transferFromReceipt (ok : Decodes .transferFrom i)
     Receipt keys .bool i e st s
       (fromPlan s (arg i 4) (arg i 36) e.caller (arg i 68) e.static).toOutcome
       (fromNext s (arg i 4) (arg i 36) e.caller (arg i 68) e.static) := by
+  have debits : Writable i e (balanceSlot (arg i 4)) := .inr (.inr ⟨ok,.inl rfl⟩)
+  have credits : Writable i e (balanceSlot (arg i 36)) := .inr (.inr ⟨ok,.inr (.inl rfl)⟩)
+  have grants : Writable i e (allowanceSlot (arg i 4) e.caller) := .inr (.inr ⟨ok,.inr (.inr rfl)⟩)
   have slot := rep _ reads
   simp only [Cell.Matches,Cell.key,Cell.slot] at slot
   by_cases lack : s (limit (arg i 4) e.caller) < arg i 68
@@ -78,14 +81,14 @@ theorem transferFromReceipt (ok : Decodes .transferFrom i)
       exact Receipt.ofBill (From.badSpender i e st ok zero bad forbidden) (.address (name := "ERC20InvalidSpender") (a := 0) (by decide +kernel))
     refine afterSpend (e := e) (src := arg i 4) (dst := arg i 36) (n := arg i 68) enough bad forbidden (.inl zero) ?_
     rw [show spend s (arg i 4) e.caller (arg i 68) = s by simp [spend,zero]]
-    exact Move.execute (s := s) (mid := s) (src := arg i 4) (dst := arg i 36) (n := arg i 68) (From.zero i e st ok zero bad forbidden) (.inl rfl) rfl rep layout valid.valid.1
+    exact Move.execute (s := s) (mid := s) (src := arg i 4) (dst := arg i 36) (n := arg i 68) (From.zero i e st ok zero bad forbidden) (.inl rfl) rfl rep layout (fun _ _ => rfl) debits credits valid.valid.1
   obtain ⟨owner,caller⟩ := valid.positive_allowance (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero zero) enough)
   by_cases full : s (limit (arg i 4) e.caller) = unlimited
   · refine afterSpend (e := e) (src := arg i 4) (dst := arg i 36) (n := arg i 68) enough owner caller (.inr (.inl full)) ?_
     rw [show spend s (arg i 4) e.caller (arg i 68) = s by simp [spend,full]]
     exact Move.execute (s := s) (mid := s) (src := arg i 4) (dst := arg i 36) (n := arg i 68) (From.infinite i e st ok slot zero full)
       (.inr ⟨e.caller,allowanceRoot (arg i 4),rfl⟩) rfl
-      (fun k hk => (rep k hk).touch _) layout valid.valid.1
+      (fun k hk => (rep k hk).touch _) layout (fun _ _ => rfl) debits credits valid.valid.1
   have finite : s (limit (arg i 4) e.caller) < 2^256 - 1 := by
     have bound := (valid.valid.2 (arg i 4) e.caller).1
     unfold unlimited at full
@@ -101,7 +104,8 @@ theorem transferFromReceipt (ok : Decodes .transferFrom i)
   dsimp only
   rw [ite_eq_right (fun h => full (h.resolve_left zero))]
   refine Move.execute path (.inr ⟨e.caller,allowanceRoot (arg i 4),rfl⟩) rfl ?_
-    layout (DSL.Examples.Token.field_unchanged valid.valid.1 _ _ _)
+    layout ?_ debits credits (DSL.Examples.Token.field_unchanged valid.valid.1 _ _ _)
   exact fun k hk => ((rep k hk).touch _).approve e _ (sep k hk)
+  exact Preserves.store (st := st.touch (allowanceSlot (arg i 4) e.caller)) (fun _ _ => rfl) grants _
 
 end FormalEVM.Token

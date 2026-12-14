@@ -125,11 +125,12 @@ theorem approveReceipt {i : Input} {keys : Scope} {s : DSL.State} {st : Storage.
       Bool.false_eq_true,ite_false,ite_true]
     let fee := approveCost e st (arg i 4) (arg i 36)
     refine .commit (cost := 2068+fee) (need := 288 + max 2301 (fee+1780))
-      (post := approveAfter e st (arg i 4) (arg i 36)) .yes ?_ ?_ (by omega)
+      (post := approveAfter e st (arg i 4) (arg i 36)) .yes ?_ ?_ ?_ (by omega)
       (approveWrite ok e st owner spender stop)
     · exact .event (name := "Approval") (a := e.caller) (b := arg i 4) (n := arg i 36)
         (by decide +kernel)
     · intro a member
       exact (rep a member).approve e _ (sep a member)
+    · exact Preserves.store (st := st) (fun _ _ => rfl) (.inr (.inl ⟨ok,rfl⟩)) (arg i 36)
 
 end FormalEVM.Token

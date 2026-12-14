@@ -113,6 +113,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.Deployment.add", "Proof.Deployment.sub", "Proof.Deployment.mul", "Proof.Deployment.div",
     "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
     "Token.checkedHistory", "Token.mismatch_collision",
+    "Token.History.reserved", "Token.Fixed.Runtime.preserves",
     "Vault.Asset.outside", "Token.External.Ready.direct",
     "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
     "Token.External.standard", "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",

@@ -31,6 +31,8 @@ theorem execute
     (p : Storage.Path code i e {} entry cost need ⟨599,[n,src,dst],m⟩ st)
     (mem : Shaped m) (logs : st.logs = entry.logs)
     (rep : Represents keys st mid) (layout : Layout keys src dst)
+    (keeps : Preserves i e entry st)
+    (debits : Writable i e (balanceSlot src)) (credits : Writable i e (balanceSlot dst))
     (valid : DSL.Examples.Token.invariant mid) :
     Expected keys i e entry s mid src dst n := by
   have source := rep _ layout.source
@@ -49,7 +51,7 @@ theorem execute
     · rw [ite_eq_left zero] at test
       have funds : n ≤ mid (bal src) := by omega
       rw [ite_eq_right (Nat.not_lt.mpr funds)]
-      apply emit ((p.trans checked).trans test) mem logs
+      apply emit ((p.trans checked).trans test) mem logs keeps
       exact fun k hk => (rep k hk).skip funds (.inl zero)
     rw [ite_eq_right zero] at test
     obtain ⟨_,key⟩ := keyPath i e st n src dst mem
@@ -57,6 +59,7 @@ theorem execute
     have load := ready.trans (Storage.loadStep rfl (by simp))
     let a := balanceSlot src
     let u := st.touch a
+    have untouched : Preserves i e entry u := fun k h => keeps k h
     let m' := write 32 src ++ write 32 0
     have checkFunds := check i e u (st.current a) a n src dst m'
     split
@@ -74,10 +77,10 @@ theorem execute
       by_cases alias : dst = src
       · rw [ite_eq_left alias] at eq
         have done := ((load.trans checkFunds).trans eq).trans (self i e u _ _ _ _ _ _)
-        apply emit done (.inr ⟨src,0,rfl⟩) logs
+        apply emit done (.inr ⟨src,0,rfl⟩) logs untouched
         exact fun k hk => ((rep k hk).touch a).skip funds (.inr alias.symm)
       rw [ite_eq_right alias] at eq
-      apply pay (st := u) (src := src) (dst := dst) (n := n) ((load.trans checkFunds).trans eq) logs
+      apply pay (st := u) (src := src) (dst := dst) (n := n) ((load.trans checkFunds).trans eq) logs untouched debits credits
       intro k hk
       exact ((rep k hk).touch a).move e valid funds source
         ((rep _ layout.dest).touch a) (layout.debit _ layout.dest)

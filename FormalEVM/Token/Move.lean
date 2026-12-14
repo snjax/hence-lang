@@ -42,6 +42,7 @@ def Paid (keys : Scope) (i : Input) (e : Storage.Env) (entry : Storage.State)
 theorem emit
     (p : Storage.Path code i e {} entry cost need ⟨655,[n,src,dst],m⟩ st)
     (mem : Shaped m) (logs : st.logs = entry.logs)
+    (keeps : Preserves i e entry st)
     (rep : Represents keys st (DSL.move mid (bal src) (bal dst) n)) :
     Paid keys i e entry s mid src dst n := by
   obtain ⟨_,tail,q⟩ := prepare i e st n src dst mem
@@ -53,7 +54,7 @@ theorem emit
   | false =>
     have done := ready.trans (logPath i e st _ _ _ _ tail ro)
     refine ReceiptFor.commit (post := logged st e (eventTopic "Transfer") src dst n)
-      .yes ?_ rep done.cost_le_need ?_
+      .yes ?_ rep keeps done.cost_le_need ?_
     · simp only [logged,logs]
       exact .event (by decide)
     · intro gas
@@ -72,6 +73,8 @@ theorem pay
     (p : Storage.Path code i e {} entry cost need
       ⟨637,[st.current (balanceSlot src),balanceSlot src,n,src,dst],write 32 src ++ write 32 0⟩ st)
     (logs : st.logs = entry.logs)
+    (keeps : Preserves i e entry st)
+    (debits : Writable i e (balanceSlot src)) (credits : Writable i e (balanceSlot dst))
     (written : Represents keys (Cell.moveWords st e src dst n) (DSL.move mid (bal src) (bal dst) n)) :
     Paid keys i e entry s mid src dst n := by
   let a := balanceSlot src
@@ -91,6 +94,9 @@ theorem pay
     have add := load.trans (credit i e (u.touch b) (u.current b) b n src dst _)
     have store := add.trans (Storage.writeStep rfl ro (by simp))
     apply emit store (.inr ⟨dst,0,rfl⟩) logs
+    · intro k outside
+      change (u.store e b ((n + u.current b) % modulus)).current k = _
+      exact (keeps.store debits debitWord).store credits ((n + u.current b) % modulus) k outside
     intro k hk
     change (u.store e b ((n + u.current b) % modulus)).current k.slot = _
     rw [Nat.add_comm n]

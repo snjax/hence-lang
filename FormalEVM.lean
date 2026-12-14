@@ -241,6 +241,7 @@ import FormalEVM.DSL.Examples.StableComplete
 import FormalEVM.World.Execution
 import FormalEVM.Token.History
 import FormalEVM.Token.Scope
+import FormalEVM.Token.Reserved
 import FormalEVM.World.ExecutionStorage
 import FormalEVM.V1.Certified
 import FormalEVM.Token.MoveBound

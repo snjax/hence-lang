@@ -48,8 +48,8 @@ private theorem liftTrace {trace logs} (events : Trace e st trace logs) :
 private theorem bridge {ty out next} (r : Receipt (keys k) ty i e st s out next) :
     Token.ReceiptFor code k ty i e st s out next := by
   cases r with
-  | commit wire logs post cost run =>
-    refine .commit ?_ (liftTrace logs) (down post) cost run
+  | commit wire logs post keeps cost run =>
+    refine .commit ?_ (liftTrace logs) (down post) keeps cost run
     cases wire with
     | yes => exact .yes
     | uint fit => exact .uint fit

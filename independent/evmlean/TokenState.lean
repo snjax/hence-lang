@@ -101,7 +101,8 @@ inductive Report (keys : Scope) (s : State) (z : DSL.State) (ty : DSL.Ty) :
       {data : Bytes} {cost need : Nat}
       (encoded : ReturnData ty v data) (enough : cost ≤ need)
       (exec : Commits s cost need data (fun t => Resident keys t next ∧
-        Trace (env s) (project s) trace (journal t))) :
+        Trace (env s) (project s) trace (journal t) ∧
+        ∀ k : UInt256, ¬ Writable (Pure.input s) (env s) k.toNat → storage t k = storage s k)) :
       Report keys s z ty ⟨.success v,trace⟩ next
   | revert {failure : DSL.Failure} {data : Bytes} {cost need : Nat}
       (wire : ErrorData failure data) (enough : cost ≤ need)
@@ -116,10 +117,14 @@ private theorem report {keys : Scope} {ty : DSL.Ty} {z next : DSL.State} {out : 
     (r : Receipt img keys ty (Pure.input s) (env s) (project s) z out next) :
     Report keys s z ty out next := by
   cases r with
-  | commit encoded logs rep enough exec =>
+  | commit encoded logs rep keeps enough exec =>
     refine .commit encoded enough ((commits entry owner exec).map ?_)
     intro t h
-    exact ⟨⟨h.existsOwner,fun c k => (reading h c _).mpr (rep c k)⟩,by rw [journal,←h.logs]; exact logs⟩
+    refine ⟨⟨h.existsOwner,fun c k => (reading h c _).mpr (rep c k)⟩,?_,?_⟩
+    · rw [journal,←h.logs]
+      exact logs
+    · intro k outside
+      exact (h.current k).symm.trans ((keeps k.toNat outside).trans ((projected owner).current k))
   | revert wire enough exec => exact .revert wire enough (reverts entry owner exec)
   | readonly static exec =>
     refine .readonly (by simpa [env] using static) ?_

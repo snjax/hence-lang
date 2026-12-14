@@ -67,7 +67,7 @@ theorem Reported.preserves {image : EVM.Bytes} {st : EVM.Storage.State} {m : Mes
   | plain explanation => exact explanation.preserves valid rep
   | view _ _ _ receipt =>
     cases receipt with
-    | commit _ _ post _ run =>
+    | commit _ _ post _ _ run =>
       rw [Message.eval,run]
       split
       · exact ⟨by nofun,valid,rep⟩

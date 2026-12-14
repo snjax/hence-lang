@@ -78,7 +78,7 @@ theorem Explains.preserves {a : Message} {next : DSL.State}
       .call valid ((spec out t).mpr ⟨rfl,rfl⟩)
     unfold Message.eval
     cases receipt with
-    | commit _ _ post _ run =>
+    | commit _ _ post _ _ run =>
       rw [run]
       split
       · exact ⟨by nofun,valid,rep⟩

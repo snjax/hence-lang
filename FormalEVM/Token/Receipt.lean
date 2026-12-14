@@ -1,3 +1,4 @@
+import FormalEVM.Token.Address
 import FormalEVM.Token.Cells
 import FormalEVM.Token.Metadata
 import FormalEVM.Proof.Segments
@@ -42,6 +43,23 @@ inductive ReturnData : DSL.Ty → Nat → Bytes → Prop where
   | yes : ReturnData .bool 1 (write 32 1)
   | string (v : String) : ReturnData .string (DSL.packUTF8 v) (abiString v)
 
+/-- An upper bound on raw writes, independent of the logical keys being
+    tracked. Calldata which fails ABI decoding grants no write authority. -/
+def Writable (i : Input) (e : Storage.Env) (k : Nat) : Prop :=
+  (Decodes .transfer i ∧ (k = balanceSlot e.caller ∨ k = balanceSlot (arg i 4))) ∨
+  (Decodes .approve i ∧ k = allowanceSlot e.caller (arg i 4)) ∨
+  (Decodes .transferFrom i ∧ (k = balanceSlot (arg i 4) ∨ k = balanceSlot (arg i 36) ∨
+    k = allowanceSlot (arg i 4) e.caller))
+
+def Preserves (i : Input) (e : Storage.Env) (entry post : Storage.State) : Prop :=
+  ∀ k, ¬ Writable i e k → post.current k = entry.current k
+
+theorem Preserves.store {i : Input} {e : Storage.Env} {entry st : Storage.State}
+    {k : Nat} (h : Preserves i e entry st) (write : Writable i e k) (v : Nat) :
+    Preserves i e entry (st.store e k v) := by
+  intro x outside
+  exact (Storage.State.store_other st e (k := k) (x := x) (v := v) (fun eq => outside (eq.symm ▸ write))).trans (h x outside)
+
 /-- A single cost, threshold and post-state work simultaneously for all gas
     budgets. The exceptional case is reserved for static-context violations.
     All other errors must carry exactly the declared ABI payload. -/
@@ -50,7 +68,7 @@ inductive ReceiptFor (image : Bytes) (keys : Scope) (ty : DSL.Ty) (i : Input) (e
   | commit {v : Nat} {trace : List DSL.Effect} {next : DSL.State}
       {data : Bytes} {post : Storage.State} {cost need : Nat}
       (encoded : ReturnData ty v data) (logs : Trace e entry trace post.logs)
-      (rep : Represents keys post next) (enough : cost ≤ need)
+      (rep : Represents keys post next) (keeps : Preserves i e entry post) (enough : cost ≤ need)
       (run : ∀ gas, Storage.run image i e gas entry = if gas < need then (.exception,entry)
         else (.done false data (gas-cost), post)) :
       ReceiptFor image keys ty i e entry s ⟨.success v,trace⟩ next

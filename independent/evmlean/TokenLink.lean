@@ -30,7 +30,7 @@ inductive Receipt (image : Bytes) (keys : Scope) (ty : DSL.Ty) (i : Input) (e : 
   | commit {v : Nat} {trace : List DSL.Effect} {next : DSL.State}
       {data : Bytes} {post : Storage.State} {cost need : Nat}
       (encoded : ReturnData ty v data) (logs : Trace e entry trace post.logs)
-      (rep : Represents keys post next) (enough : cost ≤ need)
+      (rep : Represents keys post next) (keeps : Preserves i e entry post) (enough : cost ≤ need)
       (check : Executes image i e entry (fun budget => if budget < need then (.exception,entry)
         else (.done false data (budget-cost), post))) :
       Receipt image keys ty i e entry s ⟨.success v,trace⟩ next
@@ -47,8 +47,8 @@ private theorem liftReceipt {image keys ty i e st s out next} (equiv : Equivalen
     (r : ReceiptFor image keys ty i e st s out next) :
     Receipt image keys ty i e st s out next := by
   cases r with
-  | commit encoded logs rep enough run =>
-    exact .commit encoded logs rep enough (liftRun equiv run)
+  | commit encoded logs rep keeps enough run =>
+    exact .commit encoded logs rep keeps enough (liftRun equiv run)
   | revert wire enough run => exact .revert wire enough (liftRun equiv run)
   | readonly static run => exact .readonly static (liftRun equiv run)
 

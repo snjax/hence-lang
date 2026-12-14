@@ -18,7 +18,7 @@ theorem Metadata.receipt (a : Metadata) (ok : Decodes a.methodTag i)
     | decimals => exact .uint8 (by decide +kernel)
     | totalSupply => exact .uint (by decide +kernel)
   refine .commit (post := st) (cost := fee a.methodTag + a.cost) (need := fee a.methodTag + a.cost)
-    data .none rep (Nat.le_refl _) ?_
+    data .none rep (fun _ _ => rfl) (Nat.le_refl _) ?_
   intro gas
   rw [(a.certified ok.1 e st s valid caller).2 gas,Bill.settle]
   split <;> rfl
@@ -28,7 +28,7 @@ private theorem readReceipt (rep : Represents keys st s) {base slot v : Nat}
     Receipt keys .uint i e st s {result := .success v} s := by
   let cost := base + Storage.sloadCost (st.warm slot)
   exact .commit (post := st.touch slot) (cost := cost) (need := cost)
-    (.uint bound) .none (fun k hk => (rep k hk).touch _) (Nat.le_refl _) run
+    (.uint bound) .none (fun k hk => (rep k hk).touch _) (fun _ _ => rfl) (Nat.le_refl _) run
 
 theorem balanceOfReceipt (ok : Decodes .balanceOf i) (valid : DSL.Examples.Token.Reachable s)
     (caller : e.caller < 2^160) (rep : Represents keys st s) (member : keys (.balance (arg i 4))) :

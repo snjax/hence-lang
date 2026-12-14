@@ -37,7 +37,8 @@ theorem transferReceipt {i : Input} {keys : Scope} {s : DSL.State} {st : Storage
     exact Receipt.ofRevert ((prefixPath.trans check).trans path) halt wire
   rw [ite_eq_right bad] at check
   have p := (prefixPath.trans check).trans (Move.start i e st (arg i 4))
-  have result := Move.execute (s := s) p (.inl rfl) rfl rep layout pre
+  have result := Move.execute (s := s) p (.inl rfl) rfl rep layout (fun _ _ => rfl)
+    (.inl ⟨ok,.inl rfl⟩) (.inl ⟨ok,.inr rfl⟩) pre
   exact send bad result
 
 end FormalEVM.Token
