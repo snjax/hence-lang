@@ -15,6 +15,8 @@ theorem acceptedTransfer {a v : Nat} (addr : a < 2^160) (bound : v < 2^256) :
     DSL.Fixed.accepts [.address,.uint] [a,v] = true := by
   simp [DSL.Fixed.accepts, Atom.accepts, addr, bound]
 
+theorem reducedWord {x : Nat} (h : x < 2^256) : x % 2^256 = x := Nat.mod_eq_of_lt h
+
 theorem positive (v : Nat) : 0 < v ↔ v ≠ 0 := Nat.pos_iff_ne_zero
 
 /-- Compute the ABI payload in word units, including a possible zero suffix.
@@ -31,12 +33,47 @@ theorem alignedWindow (ws : List Nat) (off n : Nat)
 theorem emptyWindow (data : EVM.Bytes) (off : Nat) :
     EVM.slice data off 0 = [] := by simp [EVM.slice]
 
+
+/-- Keep the unvisited continuation as data until the instruction has produced
+its stack. Premature simplification under a hypothetical stack was quadratic
+in the suffix length, and repeated arithmetic branches aggravated it. -/
+def continueStep {σ : Type} (data : Nat → Nat) (i : EVM.Input) (e : Storage.Env)
+    (time : Nat) (logs : List Storage.Log) (Q : Postcondition σ) (tail : Trace)
+    (ws : List Nat) (prog : DSL.Fixed.Flow (Result σ)) : Option (List Nat × Storage.State) → Prop
+  | some (ys,u) => if ys.length ≤ 1024 then tail.eval data i e time logs Q ys u ws prog else False
+  | none => False
+
+theorem nextStep {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
+    {time : Nat} {logs : List Storage.Log} {Q : Postcondition σ} {tail : Trace}
+    {ws xs : List Nat} {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)} {op : WP.Op} :
+    Trace.eval data i e time logs Q (.op (.next op) tail) xs t ws prog =
+      continueStep data i e time logs Q tail ws prog (op.exec data i e xs t) := by
+  simp only [Trace.eval,safeOp,EmitOp.eval,true_and]
+  cases op.exec data i e xs t <;> rfl
+
+
+/-- An ABI Error(string) can start at byte 28 and end on a word
+boundary. Discarding the suffix keeps arbitrary scratch data symbolic. -/
+theorem leadingWindow (ws : List Nat) (off n : Nat)
+    (size : (off + n) % 32 = 0) (bound : off + n ≤ 32 * ws.length) :
+    EVM.slice (payload ws) off n = (payload (ws.take ((off+n)/32))).drop off := by
+  have endAt : (payload (ws.take ((off+n)/32))).length = off+n := by
+    rw [payload_size,List.length_take]
+    omega
+  rw [EVM.sliceTaken (by rw [payload_size]; exact bound)]
+  have h : (payload ws).take (off+n) = payload (ws.take ((off+n)/32)) := by
+    have whole : payload ws = payload (ws.take ((off+n)/32)) ++ payload (ws.drop ((off+n)/32)) := by
+      rw [payload,payload,payload,← List.flatMap_append,List.take_append_drop]
+    rw [whole]
+    simpa only [endAt] using List.take_left (l₁ := payload (ws.take ((off+n)/32))) (l₂ := payload (ws.drop ((off+n)/32)))
+  simpa [List.drop_take] using congrArg (List.drop off) h
+
 macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {contextual := true, implicitDefEqProofs := false, maxSteps := 300000}) [Models, program, Agrees, asks, sends,
-    -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
+    -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, WP.words, -Nat.reducePow,
     List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord,
     Sparse.put_nil_next, Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record,
-    ↓emptyWindow, ↓alignedWindow, Eventful.encodeLog, Eventful.select, wellFormed,
+    ↓emptyWindow, ↓alignedWindow, ↓leadingWindow, Eventful.encodeLog, Eventful.select, wellFormed,
     payload,
     World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
     Storage.State.touch, stored, logs, storeOverlay, cover,
@@ -44,24 +81,30 @@ macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
     Endpoint.admit, action, query, Header.accepts, Header.layout, DSL.Fixed.accepts,
     applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
     Surface.params, Surface.message, overlay, modulus, wordBound, addrBound, DSL.Checked.sub,
-    subGuard, subValue, subBound, $[$rules:ident],*]))
+    reducedWord, subGuard, subValue, subBound, $[$rules:ident],*]))
 
 macro "ack_cases" : tactic => `(tactic|
   (funext r
    cases r with
    | returned vals =>
      match vals with
-     | [] => rfl
-     | [1] => rfl
+     | [] => first | rfl | (simp only [DSL.Fixed.Flow.bind,Token.resume, *,ite_false,ite_true]; try rfl)
+     | [1] => first | rfl | (simp only [DSL.Fixed.Flow.bind,Token.resume, *,ite_false,ite_true]; try rfl)
      | 1 :: _ :: _ => rfl
      | 0 :: _ => rfl
      | (_+2) :: _ => rfl
    | _ => rfl))
 
+macro "sequence_payload" : tactic => `(tactic|
+  (event_accepts
+   conv => lhs; arg 1; cbv
+   simp [DSL.Fixed.accepts,Atom.accepts,addrBound,quotientBound,subBound,-Nat.reducePow, *]
+   done))
+
 macro "finish_sequence" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
    all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | (exact tokenTransferTag) |
-     (apply acceptedTransfer <;> omega) | rfl | (simp; done) | ack_cases))
+     (exact tokenSupplyTag) | sequence_payload | decide +kernel | rfl | (simp; done) | ack_cases))
 
 theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
     {d : Endpoint σ} {Q : Postcondition σ} {t : Trace} {s : Storage.State}
@@ -124,7 +167,7 @@ macro "one_index_sequence" atByte:num limit:num "[" rules:ident,* "]" : tactic =
 
 /-- Decode the DSL and reduce the machine independently. This avoids
     re-expanding the program beneath every opcode and call continuation. -/
-macro "one_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
+macro "one_sequence" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : tactic => `(tactic|
   (refine ⟨rfl,?_⟩
    intro j f a s history ready
    obtain ⟨fits,bounds⟩ := ready
@@ -135,7 +178,7 @@ macro "one_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
         Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
    intro data bound
    generalize hp : transition _ _ _ _ _ = prog
-   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [↓askStep, ↓sendStep, AbiCall.Ack.compat, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, -Nat.reducePow,
+   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [↓arithmeticMul, ↓arithmeticDiv, ↓arithmeticSub, ↓arithmeticAdd, ↓nextStep, continueStep, ↓askStep, ↓sendStep, AbiCall.Ack.compat, ↓Trace.eval, safeOp, ↓WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, -Nat.reducePow,
       List.getElem?_cons_zero, List.getElem?_cons_succ, putWord, Sparse.put_nil_next,
       Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record, emptyWindow, alignedWindow,
       World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
@@ -146,11 +189,22 @@ macro "one_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
        $[$rules:ident],*] at hp
    subst prog
 
-   all_goals sequence_simp [bound,bounds,history,$[$rules:ident],*]
+   all_goals sequence_simp [bound,bounds,history,$[$rules:ident],*, $[$semRules:ident],*]
    all_goals finish_sequence))
+
+macro "one_sequence" "[" rules:ident,* "]" : tactic =>
+  `(tactic| one_sequence [$[$rules:ident],*] model [])
 
 macro "replay_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat' apply addWrite
-   all_goals first | exact True.intro | one_sequence [$[$rules:ident],*]))
+   all_goals first | exact True.intro | one_sequence [$[$rules:ident],*] model []))
+
+macro "replay_sequence_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro |
+     one_sequence [Kernel.eval, arithmeticMul, arithmeticDiv, arithmeticAdd, arithmeticSub,
+       timeBound,modulus,Checked.words_cons,Checked.words_nil,$[$rules:ident],*]
+       model [DSL.Checked.mul,DSL.Checked.div,DSL.Checked.add,Option.bind_eq_bind,
+         checkedBind,refusedBind,quotientBound,decimalStep,$[$semRules:ident],*]))
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

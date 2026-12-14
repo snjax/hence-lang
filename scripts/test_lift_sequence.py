@@ -38,9 +38,13 @@ def controls():
         raise AssertionError(f"invalid policy accepted {options}")
     # A second image path exercises checked arithmetic, remote scratch, ABI
     # Error(string) and actual LOG2 bytes. This checks the instruction trace.
-    # Semantics of this method are a separate proof obligation.
+    # FormalEVM.ThreePool.Remove separately replays its semantic obligations.
     entry = labels["remove_liquidity.body"]
     route = lift_remote.trace(code, entry, effects=True, mixed=True, arithmetic=True)
+    remove = lift_remote.module("FormalEVM.ThreePool", code, {"removeBody": (entry, True)},
+                                mixed=True, arithmetic=True)
+    if remove != (ROOT / "FormalEVM/ThreePool/RemoveHints.lean").read_text():
+        raise AssertionError("stale checked arithmetic path in RemoveHints.lean")
     for part, count in {".invoke ": 1, ".move ": 4, ".reason": 3, ".log 2 ": 1, ".calc ": 10}.items():
         if route.count(part) != count:
             raise AssertionError(f"unexpected decoded occurrences of {part}")
