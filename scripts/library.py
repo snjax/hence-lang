@@ -5,6 +5,7 @@ import json
 import subprocess
 import re
 
+import binary_source
 import formula
 import inline
 import library_hash
@@ -29,7 +30,7 @@ class Method:
 
 def plan(name, source, folder, *, compact=False):
     search = folder / "Proposal.lean"
-    search.write_text(f"""import FormalEVM.DSL.Syntax
+    search.write_text(f"""import FormalEVM.DSL.BinarySource
 import FormalEVM.IR.Formula
 
 {source}
@@ -224,7 +225,7 @@ def render(name, source, rows, rt, init, reject, meter):
 import FormalEVM.Proof.Relocate
 import FormalEVM.Proof.Guarded
 import FormalEVM.Proof.Average
-import FormalEVM.DSL.Syntax
+import FormalEVM.DSL.BinarySource
 
 {source}
 {''.join(m.proof for m in rows)}
@@ -264,8 +265,8 @@ end FormalEVM.Certificates.{name}
 
 
 def package(body, folder, *, compact=True):
-    name = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", body, re.M)[1]
-    source = formula.unit(body)
+    name = binary_source.name(body)
+    source = binary_source.unit(body)
     rows = plan(name, source, folder, compact=compact)
     choice = library_hash.search(rows) if compact else None
     if choice:
@@ -287,74 +288,7 @@ def package(body, folder, *, compact=True):
 
 
 
-def obligation(source, files):
-    """Only the source and the artifact fields enter the independent goal."""
-    name = re.search(r"^\s*contract\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\{", source, re.M)[1]
-    meter = json.loads(files["meter.json"], object_pairs_hook=verify.unique)
-
-    def nat(n):
-        if type(n) is not int or n < 0:
-            raise ValueError("Expected a natural number")
-        return n
-
-    def code(key):
-        return list(bytes.fromhex(files[key + ".hex"]))
-
-    if "routing" in meter:
-        route = meter["routing"]
-        if nat(route["mask"]) != 48 or len(route["refusal"]) != 4:
-            raise ValueError("Unknown routing policy")
-        if set(route) == {"shift","mask","refusal"}:
-            index = f"(.shr {nat(route['shift'])})"
-        elif set(route) == {"multiplier","mask","refusal"}:
-            index = f"(.mul {nat(route['multiplier'])})"
-        else:
-            raise ValueError("Unknown selector index")
-        cost = f"(Proof.LibraryABI.cost {index} " + " ".join(str(nat(n)) for n in route['refusal']) + ")"
-        policy = cost + " " + cost
-    else:
-        policy = f"(fun _ => {nat(meter['invalid'])}) (fun _ => {nat(meter['unknown'])})"
-    rows, names = [], []
-    for j, key in enumerate(meter["order"]):
-        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
-            raise ValueError("Unsupported method")
-        m = meter["methods"][key]
-        if type(m["plain"]) is not bool:
-            raise ValueError("Expected a Boolean")
-        rows.append(f"""⟨{name}.methods[{j}]'(by decide +kernel),{nat(m['selector'])},
-      {nat(m['successFrame'])},{nat(m['revertFrame'])},{code('inline-'+key)},
-      {str(m['plain']).lower()},{nat(m['inlineGas'])},{nat(m['inlinePeak'])}⟩""")
-        names.append(f'"{key}"')
-    return f"""import FormalEVM.DSL.Syntax
-import FormalEVM.DSL.Json
-import FormalEVM.Proof.LibraryHash
-
-namespace FormalEVM.Request
-open scoped FormalEVM.DSL.Syntax
-
-{source.strip()}
-
-set_option maxRecDepth 12000
-
-def Delivery : Prop :=
-  ({name}.methods.map (·.name) = [{','.join(names)}]) ∧
-  (∀ i gas, EVM.run {code("creation")} i gas =
-    (Proof.boot {code("runtime")} {nat(meter['creationFrame'])} i).settle gas) ∧
-  Proof.LibraryABI.Certified {name} {code("creation")} {code("runtime")}
-    {nat(meter['creationIntrinsic'])} {nat(meter['deployment'])}
-    {policy} [{','.join(rows)}]
-
-#eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
-end FormalEVM.Request
-""", f"""import Expected
-import Certificate
-
-set_option maxRecDepth 12000
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨rfl,FormalEVM.Certificates.{name}.creation,FormalEVM.Certificates.{name}.certified⟩
-
-#print axioms FormalEVM.Request.delivered
-"""
+obligation = verify.library_obligation
 
 
 def checked(source, folder, *, compact=True):
@@ -364,7 +298,7 @@ def checked(source, folder, *, compact=True):
     print(f"Replayed {len(meter['methods'])} external methods and inline derivations, "
           f"{len(bytes.fromhex(files['runtime.hex']))} B, deployment {meter['deployment']}")
     digests = {key:hashlib.sha256(value.encode()).hexdigest() for key,value in files.items()}
-    label = re.search(r"^\s*contract\s+(\w+)", source, re.M)[1]
+    label = binary_source.name(source)
     print(f"Replayed {label}. SHA256 " + json.dumps(digests, sort_keys=True))
     return files
 
