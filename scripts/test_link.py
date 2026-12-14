@@ -99,7 +99,15 @@ class LinkTests(unittest.TestCase):
                 "mismatching bytes and sources should fail before Lean is invoked")):
             folder = Path(tmp)
             proof(folder, source, images)
-            for rel in ["PoolLink.lean", "link.fem", f"PoolLink/{link.profile}/Certified.lean",
+            binding = f"PoolLink/DSL/Examples/{link.profile}.lean"
+            # The canonical algorithm must stay in the trusted checkout. The
+            # package imports that family and supplies only the selected link.
+            self.assertEqual((folder / binding).read_text().split(), (
+                f"import FormalEVM.DSL.Contracts.{link.profile} "
+                "namespace FormalEVM.DSL.Examples open scoped FormalEVM.DSL.Syntax "
+                f"{source} end FormalEVM.DSL.Examples").split())
+            self.assertFalse((folder / "PoolLink/DSL/Contracts").exists())
+            for rel in ["PoolLink.lean", "link.fem", binding, f"PoolLink/{link.profile}/Certified.lean",
                         "lakefile.toml"] + [k + ".hex" for k in link.images]:
                 path = folder / rel
                 content = path.read_bytes()
