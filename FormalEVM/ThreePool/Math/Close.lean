@@ -1,6 +1,7 @@
-import FormalEVM.ThreePool.Math.Program
+import FormalEVM.IR.Checked.Program
 
 namespace FormalEVM.ThreePool.Math
+open IR.Checked
 open EVM IR.Region
 
 def close (v w : Nat) : Prop := v ≤ w+1 ∧ w ≤ v+1

@@ -10,6 +10,8 @@
 
 [Exchange Uniswap V1](examples/historical/Exchange.md) проходит проверку по 34 именованным методам и `receive`. [Сертификат Market](FormalEVM/Market/Delivery.lean) связывает три файла DSL, создание и историю поддержанных вызовов. [Стенд с двумя пулами](bench/results/v1-market/README.md) измеряет тот же байткод и отдельно показывает расхождения при декодировании.
 
+[Curve 3pool](examples/historical/ThreePool.md) имеет декларации всех 38 методов и отдельный [LP-токен](examples/historical/CurveLP.fem). Проверены совместные переходы DSL на архивной истории и байткод двух математических блоков. Сертификат исполнения всего пула остаётся в работе.
+
 ## Быстрый старт
 
 Нужны Python 3.11 или новее и Lean с Lake из [lean-toolchain](lean-toolchain). Для сборки архива также нужны Git, GNU tar и sha256sum. Базовая проверка не скачивает пакеты Mathlib и не вызывает внешний SMT-решатель.

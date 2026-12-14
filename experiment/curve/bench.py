@@ -7,7 +7,10 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from vyper.utils import keccak256
+def keccak256(payload):
+    from vyper.utils import keccak256 as digest
+    return digest(payload)
+
 
 if not __debug__:
     raise RuntimeError('Run without -O to enable the assertions')

@@ -1,21 +1,13 @@
-import FormalEVM.DSL.ThreePool.Math
+import FormalEVM.DSL.Checked
 import FormalEVM.Proof.Arithmetic
 import FormalEVM.IR.Dispatch
 
 /-! Checked, stack-only arithmetic. Every operator leaves a fault flag
     above its value and transfers to the common rollback arm on failure. -/
-namespace FormalEVM.ThreePool.Math
+namespace FormalEVM.IR.Checked
 open EVM IR.Region
 
-inductive Bin where
-  | add | sub | mul | div
-  deriving DecidableEq, Repr
-
-def Bin.eval : Bin → Nat → Nat → Option Nat
-  | .add => DSL.ThreePool.Math.add
-  | .sub => DSL.ThreePool.Math.sub
-  | .mul => DSL.ThreePool.Math.mul
-  | .div => DSL.ThreePool.Math.div
+abbrev Bin := DSL.Checked.Bin
 
 def Bin.word : Bin → Nat → Nat → Nat
   | .add,x,y => (y+x)%modulus
@@ -56,7 +48,7 @@ theorem Bin.correct (op : Bin) {x y : Nat} (hx : x < modulus) (hy : y < modulus)
     · rw [Nat.mod_eq_of_lt bound]; simp [bound]
     · rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
       rw [ite_eq_right bound,ite_eq_right (by omega)]
-  · simp only [eval,DSL.ThreePool.Math.sub,bad,word,Proof.flag_zero]
+  · simp only [DSL.Checked.Bin.eval,DSL.Checked.sub,bad,word,Proof.flag_zero]
     by_cases bound : y ≤ x
     · rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
       rw [ite_eq_left bound,ite_eq_left (by omega)]
@@ -70,7 +62,7 @@ theorem Bin.correct (op : Bin) {x y : Nat} (hx : x < modulus) (hy : y < modulus)
     split
     · rw [Nat.mod_eq_of_lt (by assumption)]
     · rfl
-  · simp only [eval,DSL.ThreePool.Math.div,bad,word,Proof.flag_zero,ite_not]
+  · simp only [DSL.Checked.Bin.eval,DSL.Checked.div,bad,word,Proof.flag_zero,ite_not]
 
 def Bin.ops : Bin → List Insn
   | .add => [.op 0x81,.op 1,.op 0x90,.op 0x81,.op 0x10]
@@ -106,4 +98,4 @@ theorem Bin.path {c : Bytes} {pc : Nat} {i : Input} {m : Bytes} {tail : List Nat
     tick a;tick b;tick d;tick e;tick f
     exact .refl _
 
-end FormalEVM.ThreePool.Math
+end FormalEVM.IR.Checked

@@ -38,6 +38,7 @@ def payload():
     events = {e.wire: e for e in pool_abi.values() if e.kind == "event"}
     token_abi = index(read(OUT / "curve_lp.abi.json"))
     tokens = {e.wire: e for e in token_abi.values() if e.kind == "function"}
+    token_events = {e.wire: e for e in token_abi.values() if e.kind == "event"}
     first = obs["initial_add"]["trace"]
     pool, sender = first["to"], first["from"]
     # Fixed deployment order and timestamp from experiment/curve/bench.py.
@@ -68,12 +69,22 @@ def payload():
                               static=c["type"] == "STATICCALL", args=words("0x" + c["input"][10:]),
                               output=words(c["output"])))
         logs = [event(events[e["topics"][0]], e) for e in row["logs"] if e["address"] == pool]
+        child_logs = []
+        for item in row["logs"]:
+            if item["address"] == pool:
+                assert item == row["logs"][-1]
+                continue
+            desc = token_events[item["topics"][0]]
+            _, values = event(desc, item)
+            child_logs.append([int(item["address"], 16), [desc.name, values]])
         data = t.get("output", "0x")
         entries.append(dict(label=label, signature=sig, args=words("0x" + t["input"][10:]),
                             timestamp=row["timestamp"], success=row["success"],
                             reason="" if row["success"] else reason(data),
                             output=words(data) if row["success"] else [],
-                            calls=calls, logs=logs, reserves=row["state"]["reserves"]))
+                            calls=calls, logs=logs, childLogs=child_logs, **{
+                                k: row["state"][k] for k in
+                                ("reserves", "wallet", "inPool", "lpBalance", "lpSupply")}))
     assert len(entries) == 34
     print(sum(len(x["calls"]) for x in entries), "token calls,", copies, "identity copies,",
           sum(len(x["logs"]) for x in entries), "pool events", flush=True)
