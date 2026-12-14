@@ -58,16 +58,23 @@ theorem entry (img : image p = code) (cpu : p.cpu = ⟨k.pc,[sig],[]⟩)
     simpa only [q,Kind.cost,Kind.enter,Gate.acquire,Gate.write,next,Nat.sub_sub]
       using (path.trans marked).trans body
 
+theorem inactive_eq (img : image p = code) (cpu : p.cpu = ⟨k.pc,[sig],[]⟩)
+    (off : ¬ k.Ready (snapshot p)) (j : State) :
+    k.frontFee (snapshot p) ≤ k.fee ∧ eval j p = Gate.rejected j p (k.frontFee (snapshot p)+5) := by
+  cases front k (snapshot p) sig with
+  | passed ok => exact (off ok).elim
+  | @denied _ gas xs paid cheap room path =>
+    rw [←paid]
+    let q := next p gas ⟨63,xs,[]⟩ p.journal
+    have deny : Gate.Deny (image q) 63 := by rw [show image q = code from img]; exact Guards.deny
+    exact ⟨cheap,
+      deny.linear (path p img rfl cpu) (s:=xs) (m:=[]) rfl (by omega) j⟩
+
 theorem inactive (img : image p = code) (cpu : p.cpu = ⟨k.pc,[sig],[]⟩)
     (off : ¬ k.Ready (snapshot p)) (j : State) :
     ∃ gas, gas ≤ k.fee+5 ∧ eval j p = Gate.rejected j p gas := by
-  cases front k (snapshot p) sig with
-  | passed ok => exact (off ok).elim
-  | @denied _ gas xs cheap room path =>
-    let q := next p gas ⟨63,xs,[]⟩ p.journal
-    have deny : Gate.Deny (image q) 63 := by rw [show image q = code from img]; exact Guards.deny
-    exact ⟨_,Nat.add_le_add_right cheap 5,
-      deny.linear (path p img rfl cpu) (s:=xs) (m:=[]) rfl (by omega) j⟩
+  obtain ⟨cost,eq⟩ := inactive_eq img cpu off j
+  exact ⟨_,Nat.add_le_add_right cost 5,eq⟩
 
 theorem readOnly (img : image p = code) (cpu : p.cpu = ⟨k.pc,[sig],[]⟩)
     (ok : k.Ready (snapshot p)) (ro : p.env.readOnly = true) (j : State) :

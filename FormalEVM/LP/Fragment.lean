@@ -4,10 +4,10 @@ import FormalEVM.IR.WordReturn
 namespace FormalEVM.LP
 open EVM IR
 
-/-- Positions and checked basic blocks for the six ledger methods. The host
-    supplies entry paths separately. It may use a different dispatcher, add
-    methods and change every jump offset without redoing the ledger proof. -/
-structure Fragment (c : Bytes) where
+/-- Positions and checked blocks independent of the issuer and allowance
+    policy. Hosts can reuse view, movement and event proofs with different
+    dispatchers, storage guards and jump offsets. -/
+structure Shared (c : Bytes) where
   reject : Nat
   reply : Nat
   supply : Nat
@@ -68,9 +68,6 @@ structure Fragment (c : Bytes) where
   sendLimit : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) (v x y : Nat),
     Storage.Plain c i e ⟨limitPC+1,[v],write 32 x ++ write 32 y⟩ s 11
       ⟨reply,[v],write 32 x ++ write 32 y⟩ s
-  setLimit : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat),
-    Storage.Plain c i e ⟨spender,[a],[]⟩ s 93
-      ⟨approveWrite,[(limit e.caller a),(Token.arg i 36),(Token.arg i 36),e.caller,a],write 32 e.caller ++ write 32 a⟩ s
   approved : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) (n a b x y : Nat),
     Storage.Plain c i e ⟨approveWrite+1,[n,a,b],write 32 x ++ write 32 y⟩ s 19
       ⟨log,[(read 32 (c.drop approvalData)),a,b],write 32 n ++ write 32 y⟩ s
@@ -104,6 +101,12 @@ structure Fragment (c : Bytes) where
   paidFrom : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) (a b n x y : Nat),
     Storage.Plain c i e ⟨sent,[a,b,n],write 32 x ++ write 32 y⟩ s 15
       ⟨log,[(read 32 (c.drop transferData)),a,b],write 32 n ++ write 32 y⟩ s
+
+/-- V1 permits replacing an allowance directly, and charges every delegated transfer. -/
+structure Fragment (c : Bytes) extends Shared c where
+  setLimit : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat),
+    Storage.Plain c i e ⟨spender,[a],[]⟩ s 93
+      ⟨approveWrite,[(limit e.caller a),(Token.arg i 36),(Token.arg i 36),e.caller,a],write 32 e.caller ++ write 32 a⟩ s
   getCeiling : ∀ (i : Input) (e : Storage.Env) (s : Storage.State) (a b n : Nat),
     Storage.Plain c i e ⟨spend,[a,b,n],[]⟩ s 85
       ⟨ceiling,[(limit a e.caller),(limit a e.caller),a,b,n],write 32 a ++ write 32 e.caller⟩ s

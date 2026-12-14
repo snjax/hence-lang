@@ -7,41 +7,59 @@ namespace FormalEVM.Market.Direct
 open EVM World.Execution DSL.Exchange DSL.Exchange.Full.Trade
 
 /-- All side exits in these blocks have a common REVERT handler. The
-    live stack after a rejection can contain partial results. -/
-def Reaches (d : Snapshot) (a b : Frame) (ok : Bool) (cost : Nat) : Prop :=
+    live stack after a rejection can contain partial results. A branch has
+    two exact costs. The abort cost stops at the first failed test, just
+    before entering the five-gas REVERT block. -/
+def Reaches (d : Snapshot) (a b : Frame) (ok : Bool) (cost : Nat) (abort : Nat := cost) : Prop :=
   if ok then ReadPath code d a cost b
-  else ∃ g, g ≤ cost ∧ ∃ xs, xs.length ≤ 1022 ∧ ReadPath code d a g ⟨63,xs,a.memory⟩
+  else abort ≤ cost ∧ ∃ xs, xs.length ≤ 1022 ∧ ReadPath code d a abort ⟨63,xs,a.memory⟩
 
 namespace Reaches
 variable {d : Snapshot} {a b z : Frame} {u v : Bool} {g h : Nat}
 
-theorem thenDo (first : Reaches d a b u g) (mem : b.memory = a.memory)
-    (second : Reaches d b z v h) : Reaches d a z (u && v) (g+h) := by
+variable {firstFee secondFee : Nat}
+
+theorem thenDo (first : Reaches d a b u g firstFee) (mem : b.memory = a.memory)
+    (second : Reaches d b z v h secondFee) :
+    Reaches d a z (u && v) (g+h) (if u then g+secondFee else firstFee) := by
   cases u
-  · obtain ⟨k,cap,xs,len,p⟩ := first
-    exact ⟨k,by omega,xs,len,p⟩
+  · obtain ⟨cap,xs,len,p⟩ := first
+    exact ⟨by simp only [Bool.false_eq_true,↓reduceIte]; omega,xs,len,p⟩
   cases v
-  · obtain ⟨k,cap,xs,len,p⟩ := second
+  · obtain ⟨cap,xs,len,p⟩ := second
     rw [mem] at p
-    exact ⟨g+k,by omega,xs,len,ReadPath.trans first p⟩
+    exact ⟨Nat.add_le_add_left cap g,xs,len,ReadPath.trans first p⟩
+  exact ReadPath.trans first second
+
+theorem extend (first : Reaches d a b u g firstFee) (second : ReadPath code d b h z) :
+    Reaches d a z u (g+h) firstFee := by
+  cases u
+  · obtain ⟨cap,xs,len,p⟩ := first
+    exact ⟨by omega,xs,len,p⟩
   exact ReadPath.trans first second
 
 theorem guarded {pc : Nat} {xs : List Nat} (len : xs.length ≤ 1022)
     (h : ReadPath code d a g ⟨if u then pc else 63,xs,a.memory⟩) :
     Reaches d a ⟨pc,xs,a.memory⟩ u g := by
   cases u
-  · exact ⟨g,Nat.le_refl _,xs,len,h⟩
+  · exact ⟨Nat.le_refl _,xs,len,h⟩
   · exact h
 
 theorem arrived (h : ReadPath code d a g b) : Reaches d a b true g := h
 
-theorem rejected (h : Reaches d a b u g) (bad : u = false)
+theorem rejectedExact (h : Reaches d a b u g firstFee) (bad : u = false)
+    {p : Process} (img : image p = code) (view : snapshot p = d) (cpu : p.cpu = a)
+    (j : State) : firstFee ≤ g ∧ eval j p = Gate.rejected j p (firstFee+5) := by
+  subst u
+  obtain ⟨cap,xs,len,path⟩ := h
+  exact ⟨cap,Gate.Deny.linear (by exact (show Gate.Deny (image p) 63 by
+    rw [img]; exact Guards.deny)) (path p img view cpu) rfl len j⟩
+
+theorem rejected (h : Reaches d a b u g firstFee) (bad : u = false)
     {p : Process} (img : image p = code) (view : snapshot p = d) (cpu : p.cpu = a)
     (j : State) : ∃ k, k ≤ g+5 ∧ eval j p = Gate.rejected j p k := by
-  subst u
-  obtain ⟨k,cap,xs,len,path⟩ := h
-  exact ⟨k+5,by omega,Gate.Deny.linear (by exact (show Gate.Deny (image p) 63 by
-    rw [img]; exact Guards.deny)) (path p img view cpu) rfl len j⟩
+  obtain ⟨bound,eq⟩ := h.rejectedExact bad img view cpu j
+  exact ⟨firstFee+5,by omega,eq⟩
 
 end Reaches
 
