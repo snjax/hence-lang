@@ -20,19 +20,20 @@ structure Price (c : DSL.Contract) (init rt : Bytes) (intrinsic paid : Nat) : Pr
           rt (initial addr access)
       else reject gas (intrinsic + accessFee access) (intrinsic + 20 + accessFee access) []
 
-theorem derived {c : DSL.Contract} {init rt : Bytes} {name : String}
-    {sig cost successFee failure intrinsic paid : Nat} {m : DSL.Method}
-    (cert : Binary c name sig init rt cost successFee failure m)
+theorem ofBoot {c : DSL.Contract} {init rt : Bytes} {cost intrinsic paid : Nat}
+    (initSpec : ∀ sender, DSL.Ty.address.fits sender = true → ∀ out s,
+      c.initializes sender [] out s ↔ out = DSL.Outcome.ofValue (some 0) ∧ s = DSL.empty)
+    (deploy : ∀ i gas, EVM.run init i gas = (boot rt cost i).settle gas)
     (prices : init.length ≤ 49152 ∧ validCode rt = true ∧ base init = intrinsic ∧
       intrinsic + cost + deposit rt = paid) : Price c init rt intrinsic paid := by
   obtain ⟨small,valid,basePrice,total⟩ := prices
-  refine ⟨cert.initSpec,?_⟩
+  refine ⟨initSpec,?_⟩
   intro sender addr value gas access
   have path (budget : Nat) :
       Storage.run init ⟨[],value⟩ {caller := sender,self := addr} budget (initial addr access) =
         ((boot rt cost ⟨[],value⟩).settle budget,initial addr access) := by
-    rw [Storage.run_ofPure,cert.deploy]
-    rw [cert.deploy,Bill.settle]
+    rw [Storage.run_ofPure,deploy]
+    rw [deploy,Bill.settle]
     split <;> nofun
   split
   next zero =>
@@ -52,6 +53,13 @@ theorem derived {c : DSL.Contract} {init rt : Bytes} {name : String}
         by_cases ample : budget < 20 <;> simp [boot,nonzero,Bill.settle,ample]) gas
     rw [basePrice,Nat.add_right_comm intrinsic (accessFee access) 20] at h
     exact h
+
+theorem derived {c : DSL.Contract} {init rt : Bytes} {name : String}
+    {sig cost successFee failure intrinsic paid : Nat} {m : DSL.Method}
+    (cert : Binary c name sig init rt cost successFee failure m)
+    (prices : init.length ≤ 49152 ∧ validCode rt = true ∧ base init = intrinsic ∧
+      intrinsic + cost + deposit rt = paid) : Price c init rt intrinsic paid :=
+  ofBoot cert.initSpec cert.deploy prices
 
 theorem add : Price Examples.Add Add.init Add.rt 53964 62607 :=
   derived Add.certified (by decide +kernel)

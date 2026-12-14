@@ -17,6 +17,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Token.Creation.deployment", "Token.Creation.ready", "Token.certified", "Token.lifetime",
     "Token.checkedHistory", "Token.mismatch_collision",
     "DSL.Examples.Stable.total", "DSL.Examples.Stable.History.progress", "V1.locked",
+    "Token.External.certificate", "V1.complete", "V1.checked", "V1.enter", "V1.rejected",
+    "V1.unambiguous", "V1.deployment", "V1.representation",
     "DSL.Examples.StableMath.no_dilution", "DSL.Examples.Stable.swap_success_iff",
     "DSL.Examples.Stable.Priced.level",
     "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
@@ -53,6 +55,8 @@ def audit(tmp):
     for name, kind in [("code","runtime"), ("init","creation")]:
         bs = literal(ROOT / f"backend/token.{kind}.hex")
         lines.append(f"example : Token.{name} = {bs} := by decide +kernel")
+        pool = literal(ROOT / f"backend/v1.{kind}.hex")
+        lines.append(f"example : V1.{name} = {pool} := by decide +kernel")
     runtime = literal(ROOT / "backend/token.runtime.hex")
     lines.append(f"example : Token.Implements {runtime} := Token.certified")
     for name in ROOTS:
@@ -121,6 +125,8 @@ def main():
     run("lake", "env", "lean", "--run", "scripts/Emit.lean")
     run(sys.executable, "scripts/prove.py", "--check")
     run(sys.executable, "backend/generate.py")
+    run(sys.executable, "backend/v1.py")
+    run(sys.executable, "scripts/router.py", "--check")
     run(sys.executable, "scripts/token_dispatch.py", "--check")
     run(sys.executable, "scripts/segments.py", "--check")
     for file in sorted((ROOT / "tests").glob("*.lean")):
