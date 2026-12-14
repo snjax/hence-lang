@@ -103,6 +103,9 @@ import FormalEVM.Proof.LibraryABI
 import FormalEVM.Proof.LibraryPaths
 import FormalEVM.Proof.LibraryHash
 import FormalEVM.Proof.LibraryFast
+import FormalEVM.Proof.LibraryBranch
+import FormalEVM.Proof.OracleClient
+import FormalEVM.Proof.OracleRun
 import FormalEVM.Proof.LibraryCall
 import FormalEVM.Proof.LibraryClient
 import FormalEVM.Proof.LibraryPlacement

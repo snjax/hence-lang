@@ -56,7 +56,7 @@ def main():
         folder = Path(tmp)
         source = folder / "Accounting.fem"
         source.write_text(SOURCE)
-        subprocess.run([sys.executable, "scripts/library.py", source, "--output", folder],
+        subprocess.run([sys.executable, "scripts/library.py", source, "--fast", "--output", folder],
                        cwd=verify.ROOT, check=True)
         meter = json.loads((folder / "meter.json").read_text())
         assert meter["routing"] == {"multiplier": 20, "mask": 48, "refusal": [128, 128, 128, 119]}

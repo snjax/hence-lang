@@ -95,7 +95,7 @@ theorem grant_le (p : Process) (a : Address) : grant p a ≤ p.env.gas - fee p a
 private def message (p : Process) (a : Address) : Message :=
   ⟨.staticCall,a,p.env.gas,0,68,0,32,[]⟩
 
-private def ticket (p : Process) (a : Address) (raw : Bytes) : Call :=
+def ticket (p : Process) (a : Address) (raw : Bytes) : Call :=
   let paused : Process :=
     { env := {p.env with gas := p.env.gas - fee p a - grant p a}
       cpu := ⟨p.cpu.pc+1,[],buffer raw⟩
@@ -103,7 +103,7 @@ private def ticket (p : Process) (a : Address) (raw : Bytes) : Call :=
       observations := p.observations }
   ⟨paused,message p a,child p a raw⟩
 
-private def declined (p : Process) (a : Address) (raw : Bytes) : Process :=
+def declined (p : Process) (a : Address) (raw : Bytes) : Process :=
   finishCall (ticket p a raw) ⟨p.journal.touch a,.refused,grant p a,[]⟩
 
 variable (op : (image p)[p.cpu.pc]? = some 0xfa)
@@ -111,7 +111,7 @@ variable (op : (image p)[p.cpu.pc]? = some 0xfa)
     (memory : p.cpu.memory = mem raw)
 
 include op stack memory in
-private theorem dispatch :
+theorem dispatch :
     beginCall p = if p.env.gas < fee p a then .exception
       else if p.journal.depth + 1 > 1024 then .refused (declined p a raw)
       else .entered (ticket p a raw) := by
@@ -147,7 +147,7 @@ private theorem dispatch :
   simp only [Nat.not_lt_zero,or_false]
 
 include op stack memory in
-private theorem execute :
+theorem execute :
     step p = if p.env.gas < fee p a then .halt .exception 0
       else if p.journal.depth + 1 > 1024 then .next (declined p a raw)
       else .enter (ticket p a raw) := by

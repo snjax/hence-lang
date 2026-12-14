@@ -13,10 +13,17 @@ open Account.Proxy (push1 push4 push20 conditional)
 set_option maxRecDepth 9000
 set_option maxHeartbeats 900000
 
-def runtime (sig : Nat) (a : Address) : Bytes :=
+/-- The short variant is only used after proving an exact return width.
+    The general ABI adapter checks the return width on every success. -/
+def handler (guarded : Bool) (sig : Nat) (a : Address) : Bytes :=
   [0x60,68,0x36,0x10,0x34,0x17,0x5f,0x35,0x60,224,0x1c,0x63] ++ EVM.write 4 sig ++
-  [0x18,0x17,0x60,58,0x57,0x60,68,0x5f,0x5f,0x37,0x60,32,0x5f,0x60,68,0x5f,0x73] ++
-  EVM.write 20 a.val ++ [0x5a,0xfa,0x60,62,0x57,0x5b,0x5f,0x5f,0xfd,0x5b,0x60,32,0x5f,0xf3]
+  [0x18,0x17,0x60,if guarded then 63 else 58,0x57,0x60,68,0x5f,0x5f,0x37,0x60,32,0x5f,0x60,68,0x5f,0x73] ++
+  EVM.write 20 a.val ++ (0x5a :: 0xfa :: if guarded then
+    [0x3d,0x60,31,0x10,0x16,0x60,67,0x57,0x5b,0x5f,0x5f,0xfd,0x5b,0x60,32,0x5f,0xf3]
+    else [0x60,62,0x57,0x5b,0x5f,0x5f,0xfd,0x5b,0x60,32,0x5f,0xf3])
+
+abbrev runtime := handler false
+abbrev guardedRuntime := handler true
 
 def accepts (sig : Nat) (i : EVM.Input) := LibraryABI.allowed i ∧ EVM.read 4 i.data = sig
 instance (sig : Nat) (i : EVM.Input) : Decidable (accepts sig i) := by unfold accepts; infer_instance
@@ -24,17 +31,20 @@ instance (sig : Nat) (i : EVM.Input) : Decidable (accepts sig i) := by unfold ac
 variable {sig : Nat} {a : Address} {j : State} {f : Frame}
 theorem jumps : EVM.jumpdests (runtime sig a) = [62,58] := rfl
 
-private theorem readID (bound : sig < 2^32) : EVM.read 4 ((runtime sig a).drop 12) = sig := by
-  have split : (runtime sig a).drop 12 = EVM.write 4 sig ++ (runtime sig a).drop 16 := rfl
+variable {guarded : Bool}
+theorem guardedJumps : EVM.jumpdests (guardedRuntime sig a) = [67,63] := rfl
+
+private theorem readID (bound : sig < 2^32) : EVM.read 4 ((handler guarded sig a).drop 12) = sig := by
+  have split : (handler guarded sig a).drop 12 = EVM.write 4 sig ++ (handler guarded sig a).drop 16 := rfl
   rw [split,Inline.read_prefix,EVM.read_write,Nat.mod_eq_of_lt bound]
 
-private theorem readLink : EVM.read 20 ((runtime sig a).drop 33) = a.val := by
-  have split : (runtime sig a).drop 33 = EVM.write 20 a.val ++ (runtime sig a).drop 53 := rfl
+private theorem readLink : EVM.read 20 ((handler guarded sig a).drop 33) = a.val := by
+  have split : (handler guarded sig a).drop 33 = EVM.write 20 a.val ++ (handler guarded sig a).drop 53 := rfl
   rw [split,Inline.read_prefix,EVM.read_write,Nat.mod_eq_of_lt a.isLt]
 
 open EVM (read flag)
 private theorem gate (i : EVM.Input) (bound : sig < 2^32) :
-    EVM.Path (runtime sig a) i {} 46 ⟨if accepts sig i then 21 else 58,[],[]⟩ := by
+    EVM.Path (handler guarded sig a) i {} 46 ⟨if accepts sig i then 21 else if guarded then 63 else 58,[],[]⟩ := by
   let short := flag (i.data.length < 68)
   let bad := i.value ||| short
   let mismatch := sig ^^^ read 4 i.data
@@ -58,28 +68,35 @@ private theorem gate (i : EVM.Input) (bound : sig < 2^32) :
     (push4 rfl (readID bound)) (by simp) ?_
   refine EVM.Path.first (g := 3) (b := ⟨17,[mismatch,bad],[]⟩) rfl (by simp) ?_
   refine EVM.Path.first (g := 3) (b := ⟨18,[mismatch ||| bad],[]⟩) rfl (by simp) ?_
-  refine EVM.Path.first (g := 3) (b := ⟨20,[58,mismatch ||| bad],[]⟩) (push1 rfl rfl) (by simp) ?_
+  refine EVM.Path.first (g := 3) (b := ⟨20,[if guarded then 63 else 58,mismatch ||| bad],[]⟩)
+    (push1 rfl (by cases guarded <;> rfl)) (by simp) ?_
   simp only [← eq]
-  exact EVM.Path.first (g := 10) (conditional rfl (by rw [jumps]; decide)) (by simp) (.refl _)
+  have destination : (if guarded then 63 else 58) ∈ EVM.jumpdests (handler guarded sig a) := by
+    cases guarded
+    · change 58 ∈ EVM.jumpdests (runtime sig a)
+      rw [jumps]; decide
+    · change 63 ∈ EVM.jumpdests (guardedRuntime sig a)
+      rw [guardedJumps]; decide
+  exact EVM.Path.first (g := 10) (conditional rfl destination) (by simp) (.refl _)
 
 def prepared (j : State) (f : Frame) (a : Address) : Process :=
   { env := {f with gas := f.gas - 89}, journal := j
     cpu := ⟨54,[f.gas-89,a.val,0,68,0,32],EVM.put [] 0 (EVM.slice f.data 0 68)⟩ }
 
 private theorem load (i : EVM.Input) (m : Bytes) :
-    EVM.Path (runtime sig a) i ⟨26,[],m⟩ 13 ⟨53,[a.val,0,68,0,32],m⟩ := by
+    EVM.Path (handler guarded sig a) i ⟨26,[],m⟩ 13 ⟨53,[a.val,0,68,0,32],m⟩ := by
   refine EVM.Path.first (g := 3) (b := ⟨28,[32],m⟩) (push1 rfl rfl) (by simp) ?_
   refine EVM.Path.first (g := 2) (b := ⟨29,[0,32],m⟩) rfl (by simp) ?_
   refine EVM.Path.first (g := 3) (b := ⟨31,[68,0,32],m⟩) (push1 rfl rfl) (by simp) ?_
   refine EVM.Path.first (g := 2) (b := ⟨32,[0,68,0,32],m⟩) rfl (by simp) ?_
   exact EVM.Path.first (g := 3) (push20 rfl readLink) (by simp) (.refl _)
 
-theorem prepare (bound : sig < 2^32) (accepted : accepts sig (Pure.input f))
-    (installed : j.ledger.code f.codeAt = runtime sig a) :
+theorem prepareHandler (bound : sig < 2^32) (accepted : accepts sig (Pure.input f))
+    (installed : j.ledger.code f.codeAt = handler guarded sig a) :
     Straight (start j f) 89 (prepared j f a) := by
   have first : EVM.Path (image (start j f)) (Pure.input f) {} 53 ⟨25,[0,0,68],[]⟩ := by
-    rw [show image (start j f) = runtime sig a from installed]
-    have h := gate (a := a) (Pure.input f) bound
+    rw [show image (start j f) = handler guarded sig a from installed]
+    have h := gate (guarded := guarded) (a := a) (Pure.input f) bound
     rw [ite_eq_left accepted] at h
     refine EVM.Path.trans h (extra := 7) ?_
     refine EVM.Path.first (g := 3) (b := ⟨23,[68],[]⟩) (push1 rfl rfl) (by simp) ?_
@@ -90,9 +107,9 @@ theorem prepare (bound : sig < 2^32) (accepted : accepts sig (Pure.input f))
   let q := next p 21 ⟨26,[],mem⟩ j
   have copied : Straight p 21 q := by
     have op : step p = copy p f.data 0 0 68 [] := by
-      rw [step,EVM.Storage.step,EVM.step,show image p = runtime sig a from installed]
+      rw [step,EVM.Storage.step,EVM.step,show image p = handler guarded sig a from installed]
       change extra p = _
-      rw [extra,show image p = runtime sig a from installed]
+      rw [extra,show image p = handler guarded sig a from installed]
       rfl
     apply Straight.single _ (by decide) (by simp)
     rw [op,copy]
@@ -101,14 +118,19 @@ theorem prepare (bound : sig < 2^32) (accepted : accepts sig (Pure.input f))
     next low => rw [Execution.advance,ite_eq_left (.inl low)]
     next => rfl
   let t := next q 13 ⟨53,[a.val,0,68,0,32],mem⟩ j
-  have h := load (sig := sig) (a := a) (Pure.input f) mem
+  have h := load (guarded := guarded) (sig := sig) (a := a) (Pure.input f) mem
   rw [← installed] at h
-  have op : opcode t = 0x5a := by rw [opcode,show image t = runtime sig a from installed]; rfl
+  have op : opcode t = 0x5a := by rw [opcode,show image t = handler guarded sig a from installed]; rfl
   have endPath := (((Straight.plain (p := start j f) first).trans copied).trans
     (Straight.plain (p := q) h)).trans (Straight.single (step_gas op) (by decide)
       (show 6 ≤ 1024 by decide))
   simp only [q,p,next,start,Nat.sub_sub] at endPath
   exact endPath
+
+theorem prepare (bound : sig < 2^32) (accepted : accepts sig (Pure.input f))
+    (installed : j.ledger.code f.codeAt = runtime sig a) :
+    Straight (start j f) 89 (prepared j f a) :=
+  prepareHandler bound accepted installed
 
 
 def refuse (j : State) (gas fee : Nat) (seen : List Observation) : Outcome :=
@@ -139,9 +161,32 @@ private theorem refused {p : Process} {g : Nat} {m : Bytes}
 theorem invalid (bound : sig < 2^32) (bad : ¬accepts sig (Pure.input f))
     (installed : j.ledger.code f.codeAt = runtime sig a) :
     eval j (start j f) = some (refuse j f.gas 51 []) := by
-  have h := gate (a := a) (Pure.input f) bound
+  have h := gate (guarded := false) (a := a) (Pure.input f) bound
   rw [ite_eq_right bad] at h
   exact refused (p := start j f) (a := a) (sig := sig) installed (h.trans (deny _ _))
+
+theorem guardedInvalid (bound : sig < 2^32) (bad : ¬ accepts sig (Pure.input f))
+    (installed : j.ledger.code f.codeAt = guardedRuntime sig a) :
+    eval j (start j f) = some (refuse j f.gas 51 []) := by
+  have h := gate (guarded := true) (a := a) (Pure.input f) bound
+  rw [ite_eq_right bad] at h
+  have path : EVM.Path (guardedRuntime sig a) (Pure.input f) ⟨63,[],[]⟩ 5 ⟨66,[0,0],[]⟩ := by
+    refine EVM.Path.first (g := 1) (b := ⟨64,[],[]⟩) rfl (by simp) ?_
+    refine EVM.Path.first (g := 2) (b := ⟨65,[0],[]⟩) rfl (by simp) ?_
+    exact EVM.Path.first (g := 2) rfl (by simp) (.refl _)
+  have full := EVM.Path.trans h path
+  change j.ledger.code f.codeAt = handler true sig a at installed
+  rw [← installed] at full
+  have s := Straight.plain (p := start j f) full
+  unfold refuse
+  split
+  next low => exact s.low low j
+  next enough =>
+    let q := next (start j f) 51 ⟨66,[0,0],[]⟩ j
+    have stop : EVM.step (image q) (Pure.input q.env) q.cpu = .halt 0 true [] := by
+      rw [show image q = guardedRuntime sig a from installed]
+      rfl
+    exact s.path (show 51 ≤ f.gas by omega) j _ (Execution.halt (halt_pure stop (Nat.zero_le _)) j)
 
 def finish (entry post : State) (gas : Nat) (ok : Bool) (data : Bytes) (seen : List Observation) :
     Outcome :=
@@ -162,7 +207,7 @@ private theorem accept (m : Bytes) (i : EVM.Input) :
   refine EVM.Path.first (g := 3) (b := ⟨65,[32],m⟩) (push1 rfl rfl) (by simp) ?_
   exact EVM.Path.first (g := 2) rfl (by simp) (.refl _)
 
-private theorem echo (m data : Bytes) (size : data.length = 32) :
+theorem echo (m data : Bytes) (size : data.length = 32) :
     EVM.expand (EVM.put m 0 (data.take 32)) 0 32 = 0 ∧
     EVM.slice (EVM.put m 0 (data.take 32)) 0 32 = data := by
   rw [List.take_of_length_le (Nat.le_of_eq size)]
