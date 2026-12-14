@@ -17,10 +17,12 @@ def block (c : Bytes) (a : Address) (g : Group) (s : Spec) : Bool :=
   let pc := arm g s
   IR.Region.gate c pc w.wire.toNat (bad g) && send c (pc+11) a w && resume c (pc+11+35)
 
-def declared (g : Group) (a : Address) (s : Spec) : Bool :=
-  (s.contract a.val).valid && decide (s.arity ≤ 7) && decide (level s.mode < 2) &&
+def declaredFor (linked : Bool) (g : Group) (a : Address) (s : Spec) : Bool :=
+  (s.contract a.val).valid && decide (s.arity ≤ 7) && decide ((level s.mode == 2) = linked) &&
   decide ((g.contract a.val).method s.method = some (s.forward a.val)) &&
   decide (lookup selector (selector s) g.rows = some s)
+
+abbrev declared := declaredFor false
 
 def program (c : Bytes) (a : Address) (g : Group) : Bool :=
   IR.Region.header c && IR.Region.dispatch selector (arm g) c (bad g) 5 g.rows &&
@@ -33,9 +35,9 @@ def Eligible (g : Group) (f : Frame) (s : Spec) : Prop :=
   lookup selector (sig (Pure.input f)) g.rows = some s ∧
   IR.Region.allowed (widths s.arity).wire.toNat (Pure.input f)
 
-variable {c : Bytes} {a : Address} {g : Group} {s : Spec} {j : State} {f : Frame}
+variable {linked : Bool} {c : Bytes} {a : Address} {g : Group} {s : Spec} {j : State} {f : Frame}
 
-theorem matched (ok : g.rows.all (declared g a) = true) {i : EVM.Input} :
+theorem matched (ok : g.rows.all (declaredFor linked g a) = true) {i : EVM.Input} :
     Surface.Single (g.contract a.val) i ↔
     ∃ s, lookup selector (sig i) g.rows = some s ∧
       IR.Region.allowed (widths s.arity).wire.toNat i := by
@@ -44,7 +46,7 @@ theorem matched (ok : g.rows.all (declared g a) = true) {i : EVM.Input} :
       lookup selector (sig i) g.rows = some s ∧
       IR.Region.allowed (widths s.arity).wire.toNat i := by
     have h := List.all_eq_true.mp ok s mem
-    simp only [declared,Bool.and_eq_true,decide_eq_true_eq] at h
+    simp only [declaredFor,Bool.and_eq_true,decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨_,small⟩,_⟩,_⟩,hit⟩ := h
     have args := DSL.StaticForward.accepts (s := s) (StaticForward.args s i)
     have len : s.signature.inputs.length = s.arity := by simp [Spec.signature]
@@ -71,7 +73,7 @@ theorem matched (ok : g.rows.all (declared g a) = true) {i : EVM.Input} :
 
 /-- Unknown selectors, dirty value and truncated calls are rejected locally,
 including when the peer itself has unsupported bytecode. -/
-theorem closed (h : program c a g = true) (ok : g.rows.all (declared g a) = true) :
+theorem closed (h : program c a g = true) (ok : g.rows.all (declaredFor linked g a) = true) :
     Surface.Closed (g.contract a.val) c := by
   intro j f native loaded invalid
   simp only [program,Bool.and_eq_true] at h
@@ -98,7 +100,7 @@ theorem closed (h : program c a g = true) (ok : g.rows.all (declared g a) = true
     rw [ite_eq_right (fun valid => invalid ((matched ok).mpr ⟨s,hit,valid⟩))] at gate
     exact deny (first.trans gate)
 
-theorem runtime (h : program c a g = true) (ok : g.rows.all (declared g a) = true)
+theorem runtime (h : program c a g = true) (ok : g.rows.all (declaredFor linked g a) = true)
     (native : Calls.precompile f.codeAt = false) (loaded : j.ledger.code f.codeAt = c)
     (hit : Eligible g f s) :
     Refines s a j (charged g f) f := by
@@ -108,7 +110,7 @@ theorem runtime (h : program c a g = true) (ok : g.rows.all (declared g a) = tru
   have mem : s ∈ g.rows := List.mem_of_find?_eq_some selected
   have armOk := List.all_eq_true.mp blocks s mem
   have decl := List.all_eq_true.mp ok s mem
-  simp only [block,declared,Bool.and_eq_true,decide_eq_true_eq] at armOk decl
+  simp only [block,declaredFor,Bool.and_eq_true,decide_eq_true_eq] at armOk decl
   obtain ⟨⟨gate,site⟩,resume⟩ := armOk
   obtain ⟨⟨⟨⟨single,small⟩,_⟩,_⟩,_⟩ := decl
   have first := IR.Region.start selector (arm g) g.rows (i := Pure.input f) head dispatch
@@ -125,11 +127,11 @@ theorem runtime (h : program c a g = true) (ok : g.rows.all (declared g a) = tru
   exact perform (sig := selector s) (offset := charge selector (sig (Pure.input f)) g.rows - 6) small site resume loaded
     (first.trans last) (by omega) ⟨accepted,of_decide_eq_true same⟩
 
-structure Delivery (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat) : Prop where
+structure Delivery (raw : List Nat) (a : Address) (init rt : Bytes) (base total : Nat) (linked : Bool := false) : Prop where
   parsed : (DSL.ViewRouter.parse raw).toOption = some (description raw)
   valid : ((description raw).contract a.val).valid = true
   creation : Deployment.Price ((description raw).contract a.val) init rt base total
-  selected : (description raw).rows.all (declared (description raw) a) = true
+  selected : (description raw).rows.all (declaredFor linked (description raw) a) = true
   checked : program rt a (description raw) = true
   closed : Surface.Closed ((description raw).contract a.val) rt
   calls : ∀ (j : State) (f : Frame) (s : Spec), Calls.precompile f.codeAt = false →
@@ -138,6 +140,15 @@ structure Delivery (raw : List Nat) (a : Address) (init rt : Bytes) (base total 
 
 variable {raw : List Nat} {init rt : Bytes} {base total : Nat}
 
+theorem certifyFor
+    (parsed : (DSL.ViewRouter.parse raw).toOption = some (description raw))
+    (valid : ((description raw).contract a.val).valid = true)
+    (creation : Deployment.Price ((description raw).contract a.val) init rt base total)
+    (selected : (description raw).rows.all (declaredFor linked (description raw) a) = true)
+    (checked : program rt a (description raw) = true) :
+    Delivery raw a init rt base total linked :=
+  ⟨parsed,valid,creation,selected,checked,closed checked selected,fun _ _ _ => runtime checked selected⟩
+
 theorem certify
     (parsed : (DSL.ViewRouter.parse raw).toOption = some (description raw))
     (valid : ((description raw).contract a.val).valid = true)
@@ -145,10 +156,10 @@ theorem certify
     (selected : (description raw).rows.all (declared (description raw) a) = true)
     (checked : program rt a (description raw) = true) :
     Delivery raw a init rt base total :=
-  ⟨parsed,valid,creation,selected,checked,closed checked selected,fun _ _ _ => runtime checked selected⟩
+  certifyFor parsed valid creation selected checked
 
 namespace Delivery
-variable (d : Delivery raw a init rt base total)
+variable (d : Delivery raw a init rt base total linked)
 include d
 
 theorem dispatch (i : EVM.Input) :
@@ -163,7 +174,7 @@ theorem method (hit : Eligible (description raw) f s) {context : DSL.Context}
     ((description raw).contract a.val).admits s.method context [r] out st ↔
       (s.contract a.val).admits s.method context [r] out st := by
   have h := List.all_eq_true.mp d.selected s (List.mem_of_find?_eq_some hit.1)
-  simp only [declared,Bool.and_eq_true,decide_eq_true_eq] at h
+  simp only [declaredFor,Bool.and_eq_true,decide_eq_true_eq] at h
   exact DSL.ViewRouter.admits d.valid h.1.1.1.1 h.1.2 out st
 
 /-- Only the secondary arithmetic claim is conditional. The runtime theorem

@@ -31,21 +31,26 @@ private def views : Nat → List String → Group → Except String Group
     unless ps.length ≤ 7 && ps.all (·.kind == .nat) do throw "expected up to seven Nat parameters"
     let env ← Source.parameters {} [] ps false
     let (mode,claim,tail) ← match ts with
+      | "certified" :: rest => pure (Mode.certified,[],rest)
       | "assume" :: "result" :: "=" :: xs => do
         let (v,rest) ← Source.value {} env xs
         pure (Mode.assumed (← v.nat),xs.take (xs.length-rest.length),rest)
       | _ => pure (Mode.abi,[],ts)
     let item : View := ⟨⟨s.name,method,ps.length,target,mode⟩,ps.map (·.name),claim⟩
     views fuel tail {s with target, entries := item :: s.entries}
-  | _, _, _ => .error "expected external view method(args) via Peer [assume result = expression]"
+  | _, _, _ => .error "expected external view method(args) via Peer [certified | assume result = expression]"
 
 def readViews (raw : List Nat) : Except String Group := do
   let (name,ts) ← BinarySource.header raw
   views (ts.length+1) ts ⟨name,"",[]⟩
 
+def Group.linked (g : Group) := g.entries.all (·.spec.mode == .certified)
+
 def parse (raw : List Nat) : Except String Group := do
   let g ← readViews raw
   if g.entries.length < 2 then throw "expected multiple external views"
+  if !g.linked && g.entries.any (·.spec.mode == .certified) then
+    throw "all forwarded views must be certified when linking a peer package"
   return g
 
 def description (raw : List Nat) := (parse raw).toOption.getD ⟨"","",[]⟩
