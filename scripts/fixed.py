@@ -1,6 +1,7 @@
 """Generate and recheck a fixed-supply ERC20 instance, including exact init and runtime bytes."""
 import argparse
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -26,9 +27,24 @@ class Parameters:
     supply: int
 
 
+@lru_cache(maxsize=16)
 def parse(source):
-    # Deliberately restrict the accepted syntax. Every accepted source is
-    # also passed verbatim to Lean, including the original supply expression.
+    # Short declarations are also used by the fast, standalone image checks.
+    # Both forms need a kernel witness for their exact bytes in the package.
+    if len(source.encode("utf-8")) > 4096 or not source.isascii():
+        raise ValueError("Expected an ASCII token contract of at most 4096 bytes")
+    if re.match(r"\s*contract\s+[A-Z][A-Za-z0-9_]*\s+implements\s+TokenABI\s*\{", source):
+        subprocess.run(["lake", "build", "FormalEVM.DSL.TokenSource"], cwd=ROOT,
+                       stdout=subprocess.DEVNULL, check=True)
+        proc = subprocess.run(["lake", "env", "lean", "--trust=0", "--run", "scripts/TokenProfile.lean"],
+                              cwd=ROOT, input=source.encode("ascii"), capture_output=True)
+        if proc.returncode:
+            raise ValueError((proc.stderr + proc.stdout).decode("utf-8", "replace").strip())
+        p = Parameters(**json.loads(proc.stdout))
+        # Keep the proof namespace under the caller's original header.
+        if not re.match(r"\s*contract\s+" + re.escape(p.contract) + r"\s+implements", source):
+            raise ValueError("Mismatched token name")
+        return allowed(p)
     match = re.fullmatch(r'''\s*contract\s+([A-Z][a-zA-Z0-9_]*)\s+is\s+FixedToken\s*\{
         \s*name\s*=\s*"([A-Za-z0-9 ._-]{1,12})"
         \s*symbol\s*=\s*"([A-Za-z0-9]{1,3})"
@@ -41,9 +57,19 @@ def parse(source):
     supply = int(base) ** int(exponent or "1")
     if not 0 < supply < 2**80 or int(places) >= 256:
         raise ValueError("Fixed layout needs 0 < supply < 2^80 and decimals < 256")
-    if key in {"Token", "TokenABI", "EVM", "DSL", "World", "Stable", "V1", "Vault"}:
-        raise ValueError(f"{key} is reserved by the proof library")
-    return Parameters(key, name, symbol, int(places), supply)
+    return allowed(Parameters(key, name, symbol, int(places), supply))
+
+
+def allowed(p):
+    if (not re.fullmatch(r"[A-Z][A-Za-z0-9_]*", p.contract)
+            or not re.fullmatch(r"[A-Za-z0-9 ._-]{1,12}", p.name)
+            or not re.fullmatch(r"[A-Za-z0-9]{1,3}", p.symbol)
+            or type(p.decimals) is not int or not 0 <= p.decimals < 256
+            or type(p.supply) is not int or not 0 < p.supply < 2**80):
+        raise ValueError("Unsupported token parameters")
+    if p.contract in {"Token", "TokenABI", "EVM", "DSL", "World", "Stable", "V1", "Vault"}:
+        raise ValueError(f"{p.contract} is reserved by the proof library")
+    return p
 
 
 def replace_push(image, pc, width, previous, value):
@@ -71,14 +97,22 @@ def compile_images(p):
     return bytes(init), bytes(code)
 
 
-def declaration(source, namespace):
-    return f"""namespace {namespace}
-open FormalEVM.DSL.Examples
-open scoped FormalEVM.DSL.Syntax FormalEVM.DSL.FixedToken
+def declaration(source, p):
+    return f"""import FormalEVM.DSL.TokenSource
 
-{source.rstrip()}
+namespace FormalEVM.DSL.Examples
 
-end {namespace}
+set_option maxRecDepth 64000
+set_option maxHeartbeats 24000000
+
+def {p.contract}.sourceBytes : List Nat := {list(source.encode("utf-8"))}
+def {p.contract} := TokenSource.model
+  ⟨"{p.contract}", {json.dumps(p.name)}, {json.dumps(p.symbol)}, {p.decimals}, {p.supply}⟩
+theorem {p.contract}.translated :
+    TokenSource.Translation {p.contract}.sourceBytes {p.contract} := ⟨by decide +kernel⟩
+theorem {p.contract}.checked : {p.contract}.implementsABI TokenABI = true := by decide +kernel
+
+end FormalEVM.DSL.Examples
 """
 
 
@@ -125,7 +159,7 @@ def library(folder, source, stable=False):
         built.add(output)
         original = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
         if module == DSL + "Token":
-            text = "import FormalEVM.DSL.FixedToken\n\n" + declaration(source, "FormalEVM.DSL.Examples")
+            text = declaration(source, p)
         elif module == VM + "Image":
             text = image(p, init, code)
         else:
@@ -188,17 +222,11 @@ def hexcode(folder, kind):
 
 
 def delivery(folder, source, name):
-    init = list(hexcode(folder, "creation"))
-    runtime = list(hexcode(folder, "runtime"))
-    return declaration(source, "FormalEVM.Request") + f"""
-set_option maxRecDepth 16000 in
-theorem FormalEVM.Request.{name}.delivered :
-    FormalEVM.Token.Fixed.Conforms FormalEVM.Request.{name} {init} {runtime} :=
-  FormalEVM.{name}.conforms
-
-#eval IO.println ("ABI " ++ (FormalEVM.DSL.abiJson FormalEVM.Request.{name}.abi).compress)
-
-"""
+    # Regenerate the statement from public inputs. No Lean source is interpolated.
+    import verify_fixed
+    return (verify_fixed.expected(source, name, imports=False)
+            + verify_fixed.binding(name, hexcode(folder, "creation"), hexcode(folder, "runtime"),
+                                   audit=False))
 
 
 def run(folder, *args):
@@ -275,4 +303,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from error

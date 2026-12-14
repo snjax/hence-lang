@@ -32,7 +32,7 @@ def assemble(link):
     import fixed
     from stable import artifacts
     stable = artifacts(assets=link.coins, pool=link.pool)
-    six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.fem").read_text()))
+    six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")))
     images = {}
     for i, kind in enumerate(("creation", "runtime")):
         images["stable." + kind] = bytes.fromhex(stable["stable." + kind + ".hex"].strip()[2:])

@@ -43,7 +43,7 @@ theorem delivered :
     Implements suppliedRuntime ∧ Token.Implements suppliedTokenRuntime ∧
     Token.Fixed.Conforms Request.StableB suppliedSixInit suppliedSixRuntime :=
   ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,by decide +kernel,by decide +kernel,
-    deployment,certified,Token.certified,Request.StableB.delivered⟩
+    deployment,certified,Token.certified,Request.StableB.delivered.2⟩
 
 theorem deliveryHistory (pool a b c : Creation.Request) (calls : List Invocation)
     (ok : applicable pool a b c calls = true) :
