@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Remote.Sequence.Log
 import FormalEVM.IR.Auto.Remote.Sequence.Read
 import FormalEVM.IR.Auto.Remote.Sequence.Move
 import FormalEVM.IR.Auto.Remote.Sequence.Reason
@@ -12,6 +13,7 @@ set_option maxRecDepth 16000
     checks a whole strict-call helper but never trusts an external selector,
     return value, access list or jump target supplied by the hint. -/
 inductive Trace where
+  | log (count : Nat) (tail : Trace)
   | op (step : EmitOp) (tail : Trace)
   | branch (d : Nat) (no yes : Trace)
   | self (tail : Trace)
@@ -29,6 +31,8 @@ inductive Trace where
   deriving Repr
 
 def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
+  | .log k tail, pc => decide (k ≤ 4) && Region.sees c pc [.op (160+k)] &&
+      tail.check c labels (pc+1)
   | .op inst tail, pc => inst.check c labels pc && tail.check c labels (inst.after pc)
   | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
       no.check c labels (pc+1) && yes.check c labels d
@@ -49,6 +53,10 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
 
 variable {σ : Type}
 
+local instance (ws : List Nat) (off n : Nat) : Decidable (Journal.fits ws off n) := by
+  unfold Journal.fits
+  infer_instance
+
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     (logs : List Storage.Log) (Q : Postcondition σ) :
     Trace → List Nat → Storage.State → List Nat → DSL.Fixed.Flow (Result σ) → Prop
@@ -58,6 +66,11 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .shl tail, x::y::xs, t, ws, prog =>
     if xs.length < 1024 then
       tail.eval data i e time logs Q ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws prog
+    else False
+  | .log k tail, off::n::xs, t, ws, prog =>
+    if k ≤ xs.length ∧ (xs.drop k).length ≤ 1024 ∧ Journal.fits ws off n then
+      tail.eval data i e time logs Q (xs.drop k)
+        (Journal.record e.self k xs (payload ws) off n t) (Journal.grow ws off n) prog
     else False
   | .op inst tail, xs, t, ws, prog =>
     safeOp true inst ∧ inst.eval data i e time
@@ -103,7 +116,8 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .calc binOp _ tail, x::y::xs, t, ws, prog =>
     Arithmetic.eval binOp x y xs (prog = .fail) (fun ys => tail.eval data i e time logs Q ys t ws prog)
   | .done, xs, t, _, .done res =>
-    if xs.length ≤ 1022 then t.logs = logs ∧ Q res t [] else False
+    if xs.length ≤ 1022 then
+      t.logs = logs ++ res.logs.map (Eventful.encodeLog e.self) ∧ Q res t [] else False
   | .reason, off::len::_, _, ws, .reason msg =>
     off + len ≤ 32*ws.length ∧ EVM.slice (payload ws) off len = reasonData msg
   | .revert, xs, _, _, prog => xs.length ≤ 1022 ∧ prog = .fail
@@ -149,6 +163,14 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     split at proof <;> try contradiction
     refine Through.pureOp (ih img ready proof ok.2) (g:=3) ?_ (by decide) (by simp; omega)
     simp only [img,EVM.step,ok.1]
+  | log k tail ih =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      exact Through.log (ih img ready proof ok.2) ready (by rw [img]; exact ok.1.2)
+        ok.1.1 h.1 h.2.1 h.2.2
   | op step tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof

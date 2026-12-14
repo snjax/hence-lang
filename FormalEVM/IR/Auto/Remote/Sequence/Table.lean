@@ -28,6 +28,8 @@ theorem certify {σ : Type} {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntr
 open Offset
 
 def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
+  | .log k tail, pc => decide (k ≤ 4) && test c pc [.op (160+k)] &&
+      fast c labels tail (pc+1)
   | .op inst tail, pc => emitOp c labels pc inst && fast c labels tail (inst.after pc)
   | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
       fast c labels no (pc+1) && fast c labels yes d
