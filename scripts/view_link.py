@@ -1,13 +1,8 @@
 """Link a whitelist of uint256 views to a strict scalar peer at a fixed address."""
 import hashlib
-from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
 
 import checked
-import prove
 import static_forward
-import verify
 import verify_auto
 import view_router
 
@@ -102,41 +97,14 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
     parsed = verify_auto.parse(other)
     select(views, parsed)
     boot, server, proof, _ = verify_auto.evidence(peer_package, other, parsed)
-    rows = views["evidence"]
-    rt = view_router.router(address, rows)
-    init = checked.initcode(rt)
-    base, _, total = prove.prices(rt, init)
-    cert, expected, binding = documents(raw, address, init, rt, base, total, other, boot, server, proof)
-    package = {
-        "runtime.hex": rt.hex() + "\n",
-        "creation.hex": init.hex() + "\n",
+    package, expected, binding, total = view_router.compile_router(
+        raw, address, views, conditions(views, address, server), documents, other, boot, server, proof)
+    package.update({
         "peer-runtime.hex": "0x" + server.hex() + "\n",
         "peer-creation.hex": "0x" + boot.hex() + "\n",
         "peer-abi.json": checked.dumps(parsed["abi"]),
-        "meter.json": checked.dumps(dict(creationIntrinsic=base, deployment=total, target=address)),
-        "assumptions.json": checked.dumps(conditions(views, address, server)),
-        "Certificate.lean": cert,
-    }
-    if verify_only:
-        if {p.name for p in folder.iterdir()} != {*package, "abi.json"}:
-            raise ValueError("unexpected or missing scalar forwarding files")
-        for k, v in package.items():
-            if (folder / k).read_bytes() != v.encode():
-                raise ValueError(f"scalar forwarding differs from reconstruction in {k}")
-    subprocess.run(["lake", "build", MODULE, view_router.REPORT], cwd=checked.ROOT, check=True)
-    with TemporaryDirectory(dir=checked.WORK) as tmp:
-        reports = verify.replay(package, Path(tmp), expected, binding)
-    abi, selected, name, peer_abi = checked.loads(reports)
-    if (checked.dumps(selected) != checked.dumps(rows) or name != views["peer"]
-            or checked.dumps(peer_abi) != package["peer-abi.json"]):
-        raise ValueError("peer or method list differs from the independent verification report")
-    package["abi.json"] = checked.dumps(abi)
-    if verify_only:
-        verify.compare_abi({"abi.json": (folder / "abi.json").read_text()}, abi)
-    else:
-        folder.mkdir()
-        for k, v in package.items():
-            (folder / k).write_text(v)
+    })
+    view_router.deliver(folder, views, MODULE, package, expected, binding, verify_only=verify_only)
     print(f"Strict replay completed for both contracts. Target  {address}\nGas  client deployment {total}")
     print(f"Peer package matched  {peer_package}")
     print("Assumes installed runtimes, valid peer storage and 256-bit original values.")
