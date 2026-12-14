@@ -118,7 +118,7 @@ class Iteration:
 
 class Graph:
     """Intern strict subexpressions once. Nodes follow their dependencies."""
-    def __init__(self, arity, expr, *, keep=False):
+    def __init__(self, arity, expr, *, keep=False, outputs=()):
         self.keep = keep
         self.args = tuple(range(arity))
         self.nodes = [("arg", i) for i in self.args]
@@ -140,6 +140,7 @@ class Graph:
             return index[key]
 
         self.root = intern(expr)
+        self.roots = (self.root,) + tuple(intern(e) for e in outputs)
         self.rules = {}
         self.literals = []
         self.steps = {}
@@ -158,7 +159,7 @@ class Graph:
             if x != y and op in ("add", "mul"):
                 self.rules.setdefault((y, x), []).append((i, _step(op, True)))
 
-    def tree(self, optimize):
+    def tree(self, optimize, *, collect=None):
         # Keep every input live until the result has been computed. A simple
         # reference for small expressions, also a fallback when search times out.
         stack, seq = list(self.args), []
@@ -181,6 +182,10 @@ class Graph:
             if len(stack) > 18:
                 raise OverflowError
 
+        if collect is not None:
+            for node in reversed(self.roots):
+                visit(node)
+            return collect(tuple(stack), tuple(seq))
         visit(self.root)
         if self.keep:
             return tuple(seq)
@@ -188,7 +193,7 @@ class Graph:
         seq.extend([("pop",)] * len(self.args))
         return tuple(seq)
 
-    def dag(self, beam=64):
+    def dag(self, beam=64, *, collect=None, preload=()):
         """Schedule each binary node once. Track last use of every operand.
 
         A bounded beam explores different topological orders and both
@@ -196,11 +201,13 @@ class Graph:
         the top, preserving any that are needed by later nodes.
         """
         todo = tuple(i for i, node in enumerate(self.nodes) if len(node) == 3)
-        if not todo:
+        if not todo and collect is None:
             return None
         used = {j for i in todo for j in self.nodes[i][1:]}
-        if self.keep:
-            used.update(self.args)
+        retain = set(self.args if self.keep else ())
+        if collect is not None:
+            retain.update(self.roots)
+        used.update(retain)
         initial, prefix = list(self.args), []
         for i in self.args:
             if i not in used:
@@ -210,6 +217,13 @@ class Graph:
                     prefix.append(("swap", k))
                 del initial[0]
                 prefix.append(("pop",))
+
+        # A preloaded literal trades one longer PUSH for several cheap copies.
+        for i in preload:
+            if len(initial) == 18:
+                return None
+            initial.insert(0, i)
+            prefix.append(self.steps[i])
 
         def prepare(stack, x, y, live):
             ops, words = [], list(stack)
@@ -259,15 +273,17 @@ class Graph:
             choices = {}
             for (todo, stack), (overhead, seq) in frontier.items():
                 if not todo:
-                    return seq
+                    if collect is None:
+                        return seq
+                    collect(stack, seq)
+                    continue
                 for i in todo:
                     op, a, b = self.nodes[i]
                     if any(v not in stack and self.nodes[v][0] != "lit" for v in (a, b)):
                         continue
                     left = tuple(t for t in todo if t != i)
                     live = {v for t in left for v in self.nodes[t][1:]}
-                    if self.keep:
-                        live.update(self.args)
+                    live.update(retain)
                     operands = [(a, b, self.steps[i])]
                     if op in ("add", "mul") and a != b:
                         operands.append((b, a, _step(op, True)))
