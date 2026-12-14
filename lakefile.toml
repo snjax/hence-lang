@@ -3,3 +3,25 @@ defaultTargets = ["FormalEVM"]
 
 [[lean_lib]]
 name = "FormalEVM"
+
+# Each include_str dependency belongs only to the module that consumes it.
+# Keep the specific roots after FormalEVM so edits do not rebuild the EVM.
+[[input_file]]
+name = "sampleSource"
+path = "examples/cells/Sample.fem"
+text = true
+
+[[lean_lib]]
+name = "SampleProof"
+roots = ["FormalEVM.DSL.Examples.Sample"]
+needs = ["sampleSource"]
+
+[[input_file]]
+name = "checkedSumSource"
+path = "examples/cells/CheckedSum.fem"
+text = true
+
+[[lean_lib]]
+name = "CheckedSumProof"
+roots = ["FormalEVM.DSL.Examples.CheckedSum"]
+needs = ["checkedSumSource"]
