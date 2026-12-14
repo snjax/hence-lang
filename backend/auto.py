@@ -63,17 +63,61 @@ def project(spec, invariants, pinned):
     return auto_affine.project(invariants, fixed, groups, choices)
 
 
+def simultaneous(items):
+    """Plan the Nat equation for each target. A credit never funds a debit.
+
+    Compare each debit to the balance left after earlier debits. This works
+    even if their mathematical sum would itself overflow an EVM word. Equal
+    positive/negative terms cancel only in the final expression. Each guard
+    stays in the proof and every target still issues a store on static paths.
+    """
+    groups = {}
+    for op, name, term in items:
+        if op not in ("credit", "debit", "assign", "unknown"):
+            continue
+        bases, plus, minus = groups.setdefault(name, ([], [], []))
+        if op == "credit":
+            plus.append(term)
+        elif op == "debit":
+            minus.append(term)
+        else:
+            bases.append(term)
+    costs, writes = [], {}
+    for name, (bases, plus, minus) in groups.items():
+        if len(bases) > 1:
+            raise ValueError(f"multiple bases for {name}")
+        base = bases[0] if bases else ("scalar", name)
+        if base is None:
+            if plus or minus:
+                raise ValueError(f"cannot mix an inferred base and deltas for {name}")
+            writes[name] = None
+            continue
+        remaining = result = base
+        for debit in minus:
+            costs.append(("le", debit, remaining))
+            remaining = ("sub", remaining, debit)
+            if debit in plus:
+                plus.remove(debit)
+            else:
+                result = ("sub", result, debit)
+        for credit in plus:
+            result = ("add", result, credit)
+        writes[name] = result
+    return costs, writes
+
+
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
              failures=None, events=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
         raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
-    checks, costs, writes = [], [], {}
+    items = list(rules(m["body"]))
+    checks, writing = [], False
     reasons, edges, emissions = {}, [], []
-    for op, name, x in rules(m["body"]):
+    for op, name, x in items:
         if op == "require":
-            if writes or emissions:
+            if writing or emissions:
                 raise ValueError("put preconditions before writes and events")
             checks.append(x)
             reasons.setdefault(x, name)  # the first failure wins
@@ -84,15 +128,9 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             emissions.append((mask, tag, name.args))
         elif op == "check":
             continue  # a discarded let still needs proof that it is total
-        elif name in writes:
-            raise ValueError("combine repeated writes to a scalar")
-        elif op in ("assign", "unknown"):
-            writes[name] = x
         else:
-            start = ("scalar", name)
-            if op == "debit":
-                costs.append(("le", x, start))
-            writes[name] = ("sub" if op == "debit" else "add", start, x)
+            writing = True
+    costs, writes = simultaneous(items)
     if any(x is None and name not in derived for name, x in writes.items()):
         writes.update(auto_affine.solve(writes, invariants))
     for name in derived:
@@ -294,7 +332,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None):
     for m in spec["methods"]:
         items = list(rules(m["body"]))
         checks = tuple(x for op, _, x in items if op == "require")
-        costs = [("le", x, ("scalar", k)) for op, k, x in items if op == "debit"]
+        costs, _ = simultaneous(items)
         tests.append([t for t in dict.fromkeys(costs) if not proven(t, checks)
                       and not (skip(t, checks) if skip else smaller_share(t, (*invariants, *checks)))])
     # On overdraw, a static call must still fail exceptionally. Check for

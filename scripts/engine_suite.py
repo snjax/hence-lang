@@ -15,6 +15,7 @@ EXAMPLES = {
     "AutoBooking": ("auto", "examples/auto/Booking.fem"),
     "AutoAuthority": ("auto", "examples/auto/Authority.fem"),
     "AutoRegistration": ("auto", "examples/auto/Registration.fem"),
+    "AutoSettlement": ("auto", "examples/auto/Settlement.fem"),
     "AutoProduct": ("auto", "examples/auto/Product.fem"),
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
     "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
