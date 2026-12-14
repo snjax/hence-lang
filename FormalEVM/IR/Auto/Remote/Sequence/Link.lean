@@ -19,7 +19,7 @@ def Agrees (encode : σ → List Nat) (h : Header) (s : Storage.State) : Postcon
 
 def Implements (pre : σ → Storage.State → Prop) (encode : σ → List Nat)
     (d : Endpoint σ) (tr : Trace) :=
-  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), pre a s →
+  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), s.logs = j.ledger.state.logs → pre a s →
     Models j f (Agrees encode d.header s) tr [] s [] (program d a j f)
 
 def Receipt (j : State) (f : World.Frame)  (Q : Postcondition σ)
@@ -103,7 +103,7 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
   split
   next allow =>
     have route := dispatch ok img free member gate (hit.trans (sig.trans eq.symm)) allow
-    have proof := model j f a _ rep
+    have proof := model j f a _ rfl rep
     apply fromPrefix route native
     have acq := acquireOf lock
     rw [←img] at acq
