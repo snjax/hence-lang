@@ -10,11 +10,11 @@ from inventory_boot import creation
 import verify_auto as checker
 
 
-def prepare(folder, raw, parsed, *, smt=None, pinned=None):
+def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None):
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
-        image = compile_ast(parsed, smt=smt, pinned=pinned)
+        image = compile_ast(parsed, smt=smt, pinned=pinned, router=router)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
@@ -36,7 +36,7 @@ def previous(package):
     return plan["slots"]
 
 
-def build(source: Path, out: Path, *, smt=None, pinned=None):
+def build(source: Path, out: Path, *, smt=None, pinned=None, router=None):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -46,7 +46,7 @@ def build(source: Path, out: Path, *, smt=None, pinned=None):
     with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
-        prepare(package, raw, parsed, smt=smt, pinned=pinned)
+        prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router)
         checker.audit(package, raw, parsed, create=True)
         package.rename(out)
     return out
@@ -57,5 +57,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--smt", choices=("z3", "cvc5"))
+    parser.add_argument("--router", choices=("local", "fused", "compact", "linear"))
     args = parser.parse_args()
-    build(args.source, args.out, smt=args.smt)
+    build(args.source, args.out, smt=args.smt, router=args.router)
