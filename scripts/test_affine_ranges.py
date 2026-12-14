@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from auto_ast import formula
 from test_auto import WORK, auto, checked_image, literal, parse, sample, trial
+from test_auto_branches import ops
 from test_affine import compile_ast, fail
 from verify_auto import audit, obj
 
@@ -113,6 +114,16 @@ def layouts(base, name, linked, gas):
         image = checked_image(folder, parsed)
         assert image.slots == (pins if forced else {next(iter(pins)): 0})
         assert set(image.derived) == set(pins) - set(image.slots)
+        if not forced:
+            # The decoder and the surrounding getter may share a leaf.
+            # Count only real opcodes, stopping at each getter's RETURN.
+            for start in image.starts[1:]:
+                loads = 0
+                for _, op in ops(image.runtime, start):
+                    if op == 0xf3:
+                        break
+                    loads += op == 0x54
+                assert op == 0xf3 and loads == 1, (folder.name, start, loads)
         print(folder.name, len(image.runtime), "runtime bytes", flush=True)
         if gas:
             measure(name, raw, parsed, image, literal(folder, "creation.hex", 49152))
