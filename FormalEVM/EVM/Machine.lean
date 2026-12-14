@@ -48,6 +48,9 @@ def jumpdests (code : Bytes) : List Nat :=
 
 def flag (p : Prop) [Decidable p] : Nat := if p then 1 else 0
 
+def byteAt (index word : Nat) : Nat :=
+  if index < 32 then (word >>> (8*(31-index))) % 256 else 0
+
 def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   let go := fun (g : Nat) (s : List Nat) =>
     Action.next g ⟨f.pc+1,s,f.memory⟩
@@ -69,6 +72,7 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   | 0x17, x::y::s => go 3 ((x ||| y)::s)
   | 0x18, x::y::s => go 3 ((x ^^^ y)::s)
   | 0x19, x::s => go 3 ((modulus-1-x)::s)
+  | 0x1a, x::y::s => go 3 (byteAt x y::s)
   | 0x1b, x::y::s => go 3 ((if x < 256 then (y <<< x)%modulus else 0)::s)
   | 0x1c, x::y::s => go 3 ((y >>> x)::s)
   | 0x34, s => go 2 (i.value::s)
