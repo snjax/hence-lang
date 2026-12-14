@@ -65,7 +65,7 @@ def runtime():
         emit("0 MLOAD SELFBALANCE" if "EthToToken" in name else "SELFBALANCE 0 MLOAD")
         emit("@priceInput JUMP" if "Input" in name else "@priceOutput JUMP")
     emit("reserve: DEST 4 LOAD DUP1 ISZERO @reject JUMPI")
-    emit("query: 0x70a08231 224 SHL 0 STORE ADDRESS 4 STORE")
+    emit("query: 0x70a08231 224 SHL 0 STORE identity: ADDRESS account: 4 STORE")
     emit("32 0 36 0 0 reserveToken: SLOAD getGas: GAS queryCall: STATICCALL")
     emit("answered: ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI priced: SWAP1 JUMP")
     price.emit(image)
@@ -171,6 +171,13 @@ def artifacts():
     yield "FormalEVM/Exchange/Prices.lean", price.binding("FormalEVM.Exchange", labels)
     yield "FormalEVM/Exchange/Table.lean", table(labels, mode)
     yield "FormalEVM/Exchange/Binding.lean", lp.binding("FormalEVM.Exchange", labels)
+    queries = [(name, labels[name + ".body"], labels[name + ".price"], "", ())
+               for name in ORDER[12:]]
+    queries.extend([("amount", labels["reserve"], labels["query"], "r", ()),
+                    ("selector", labels["query"], labels["identity"], "n r", ())])
+    yield "FormalEVM/Exchange/QueryPaths.lean", lp.render(
+        "FormalEVM.Exchange.QueryPaths", queries, code=rt,
+        imports=["FormalEVM.Exchange.Code", "FormalEVM.Proof.Blocks"])
     yield "FormalEVM/Exchange/Segments.lean", lp.render(
         "FormalEVM.Exchange.Paths", sections(labels), code=rt,
         imports=["FormalEVM.Exchange.Code", "FormalEVM.Proof.Blocks"])
