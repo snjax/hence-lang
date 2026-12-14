@@ -2,9 +2,9 @@
 import csv
 
 if __package__:
-    from . import bucket, generate, three_math
+    from . import bucket, generate, regions, three_math
 else:
-    import bucket, generate, three_math
+    import bucket, generate, regions, three_math
 
 
 def catalogue():
@@ -384,16 +384,14 @@ def artifacts():
     code = code.replace("threepool.py","three_pool.py").replace("12000 in","64000 in").replace(
         "3000000 in","16000000 in")
     first, last = code.index("def code"), code.index("def init")
-    chunks = [runtime_code[k:k+512] for k in range(0,len(runtime_code),512)]
-    definitions = [f"private def bytes_{i} : EVM.Bytes := [\n  "+
-                   ",\n  ".join(",".join(map(str,b[k:k+24])) for k in range(0,len(b),24))+"]"
-                   for i,b in enumerate(chunks)]
-    linked = " ++ ".join(f"bytes_{i}" for i in range(len(chunks)))
-    code = code[:first]+"\n\n".join(definitions)+f"\n\ndef code : EVM.Bytes := {linked}\n\n"+code[last:]
+    anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
+    code = code[:first] + regions.image(runtime_code, anchor) + code[last:]
     ns = "FormalEVM.ThreePool"
-    solvers = three_math.binding(ns,labels).replace(f"import {ns}.Math",f"import {ns}.Math.Ramp\nimport {ns}.Math")
+    solvers = three_math.binding(ns,labels,window=True).replace(f"import {ns}.Math",f"import {ns}.Math.Ramp\nimport {ns}.Math")
     solvers = solvers.replace(f"end {ns}",f"""theorem checkTime :
-    checkRamp code {labels['ramp']} {labels['ramp.live']} {labels['ramp.up']} reject = true := by decide +kernel
+    checkRamp code {labels['ramp']} {labels['ramp.live']} {labels['ramp.up']} reject = true := by
+  verify_regions destinations from regionStart using
+    checkRamp, Ramp.liveCheck, IR.Checked.label, IR.Checked.fork, IR.Checked.finish
 
 end {ns}""")
     widths = ", ".join(str(4+32*n) for _,n,_ in methods.values())
