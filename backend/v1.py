@@ -54,9 +54,9 @@ def emit_call(emit, name, size, target):
     emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI {name}.ok:")
 
 
-def emit_trades(emit, call):
+def emit_trades(emit, call, a=A, b=B):
     # Stack in comments is bottom to top. For swaps flag=0, for buys flag=1.
-    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {A} EQ @ordered JUMPI SWAP1")
+    emit(f"quote: DEST 0 SLOAD DUP1 128 SHR SWAP1 128 SHL 128 SHR DUP3 {a} EQ @ordered JUMPI SWAP1")
     emit("ordered: DEST DUP1 ISZERO CALLER ADDRESS EQ OR @reject JUMPI DUP4 @buy JUMPI")
     # flag, inputAsset, y, x. For dx >= 2^161, exactIn = y-1 for positive y.
     # Clamp only the quote. The token sees the full unmodified amount.
@@ -74,9 +74,9 @@ def emit_trades(emit, call):
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE DUP1 96 STORE")
     call("collect", 100, "DUP10")
     emit("0xa9059cbb 0 STORE DUP2 64 STORE")
-    call("send", 68, f"DUP10 {A ^ B} XOR")
+    call("send", 68, f"DUP10 {a ^ b} XOR")
     emit(f"DUP1 32 STORE DUP5 CALLER {SWAP} 64 32 LOG3")
-    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {A} EQ @pack JUMPI SWAP1")
+    emit(f"SWAP1 SWAP2 ADD SWAP2 SUB DUP3 {a} EQ @pack JUMPI SWAP1")
     # flag, inputAsset, reserveA, reserveB. Both <= SUPPLY by the certified Token profile.
     emit("pack: DEST 128 SHL OR 0 SSTORE POP 0 0 trade.release: TSTORE")
     emit("32 SWAP1 5 SHL 64 SUB RETURN")
