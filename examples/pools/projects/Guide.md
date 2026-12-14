@@ -34,17 +34,52 @@ These commands run locally without sending transactions.
 | Full contract | Short form | Operations | Assets in creation order | Fee rule |
 | --- | --- | --- | --- | --- |
 | [FullV1](FullV1.fem) | [V1](V1.fem) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
+| [FeeV1](FeeV1.fem) | Full source only | Same operations as FullV1 | assetA, assetB | Configurable input factor, example 995/1000 |
 | [FullLiquidity](FullLiquidity.fem) | [Liquidity](Liquidity.fem) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
 | [FullStable](FullStable.fem) | [Stable](Stable.fem) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
 
 The pool is created last. The ERC20 instances have separate ledgers with
 10^24 base units each. V1 and Liquidity use 18-decimal assets. Stable uses
-18/6/6 decimals. The linked implementations and fee formulas are fixed by
-the Lean specifications for [V1](../../../FormalEVM/DSL/Contracts/V1.lean),
+18/6/6 decimals. The Lean specifications for
+[V1](../../../FormalEVM/DSL/Contracts/V1.lean),
 [Liquidity](../../../FormalEVM/DSL/Contracts/Liquidity.lean) and
-[Stable](../../../FormalEVM/DSL/Contracts/Stable.lean). Changing a formula
-requires a new implementation proof. An unknown field such as `fee` is
-rejected.
+[Stable](../../../FormalEVM/DSL/Contracts/Stable.lean) fix the linked
+implementations. A V1 project can specialize its pricing at build time.
+
+## Choosing a V1 fee
+
+Edit the single line after `guard transient` in [FeeV1](FeeV1.fem).
+
+```
+const netPermille = 995
+```
+
+The fraction of input used for pricing is 995/1000, giving a fee of 0.5%.
+Both `exactInput` and `exactOutput` use this value in both directions.
+The pool receives the entire input. The coefficient is fixed in the
+deployed code and consumes no storage. The default [FullV1](FullV1.fem)
+uses 997/1000. Its literal formulas still have to match that specification.
+
+Use a decimal integer from 343 to 999. The lower limit comes from the
+optimized exact-input quote. For positive reserves at most 10^24 and
+input at least 2^161, the quote is always the output reserve minus one. The proof
+uses `1000 * (10^24)^2 ≤ netPermille * 2^161`, which first holds at 343.
+The upper limit requires a positive fee. Rates outside these bounds,
+a mismatched factor in either formula, or a `fee` field in `deploy` are
+rejected. Other economic formulas still require implementation proofs.
+
+```sh
+python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --plan
+python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --out .work/FeeV1
+python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --check .work/FeeV1
+```
+
+The preview and manifest include `netPermille` and `feePermille`.
+Each build specializes the rounding, reserve and word-size proofs and
+checks both pricing paths against the actual instructions. To compare
+equivalent implementations on a local Anvil with this example's CREATE
+addresses, run `python3 bench/linked_compare.py .work/FeeV1 --write .work/FeeReports`.
+The same coefficient is used for all reference compilers.
 
 ## Contract source
 
@@ -74,12 +109,13 @@ integer choices inside the pricing formula.
 
 The [contract parser](../../../FormalEVM/DSL/PoolSource.lean) builds the
 typed DSL contract from the full source, substituting the linked addresses.
-The current backend can certify the three built-in contract trees. Renaming
-a local variable or reversing a comparison with its operands can yield the
-same tree. Changing the fee, the recipient of a token payment, or a storage
-write changes the tree even when the ABI stays the same. In that case the
-CLI identifies the affected methods or declarations and stops. It can also
-reject mathematically equivalent rewrites that yield different trees.
+The backend compares this tree with the family instantiated at the same
+addresses and pricing parameters. Renaming a local variable or reversing
+a comparison with its operands can yield the same tree. Changing the
+recipient of a payment or a storage write changes the tree even when the
+ABI stays the same. In that case the CLI identifies the affected methods
+or declarations and stops. It can also reject mathematically equivalent
+rewrites that yield different trees.
 
 ## Linking
 
@@ -113,10 +149,15 @@ original bytes as a list of numbers. Its `requested` theorem checks the
 same [parser](../../../scripts/PoolPlan.lean) in the Lean kernel and ties
 the chosen family, address constraints and deployment limits to the
 certified runtime and constructor. For a full declaration the same theorem
-also proves `DSL.PoolSource.Translation`. Parsing the supplied file at these
+also proves `DSL.PoolSource.Translation` or, for a declared rate,
+`DSL.PoolSource.PricedTranslation`. Parsing the supplied file at these
 addresses yields exactly the contract used by the implementation proof.
-Where a creator is present, the theorem includes the computed CREATE sequence. A one-byte source edit requires
-a new package even if it leaves the addresses unchanged.
+The latter also binds the coefficient to the source. The theorem states
+the exact integer inequalities for both rounding directions. Exact-output
+trades add one to the input quotient even for exact division.
+Where a creator is present, the theorem includes the computed CREATE
+sequence. A one-byte source edit requires a new package even if it leaves
+the addresses unchanged.
 
 The `delivered` theorem covers the actual token and pool images. The
 history guarantees retain the family's `applicable` conditions, including
@@ -135,5 +176,7 @@ Run `python3 scripts/test_pool_project.py` to check the parser, limits,
 source binding and rejection of altered packages.
 Run `python3 scripts/test_pool_source.py` to check the full example sources
 and three edited bodies in the kernel, independently of the CLI preflight.
+It also checks that the contract with the new fee differs from the default
+and that the default rate fails to describe the same source.
 The script uses the small reference addresses for each family. Each actual
 package repeats the positive check with its own deployment addresses.

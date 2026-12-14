@@ -59,6 +59,95 @@ class Projects(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "exact project source"):
                     project.prove(replace(plan, source=source + b"\n"), folder, check=True)
 
+    def test_fee_source(self):
+        source = (EXAMPLES / "FeeV1.fem").read_bytes()
+        plan = project.resolve(source)
+        self.assertEqual(plan.addresses, self.plans["V1"].addresses)
+        self.assertEqual(plan.net_permille, 995)
+        images = project.compile_images(plan)
+        preview = plan.preview(images)
+        self.assertEqual((preview["netPermille"], preview["feePermille"]), (995, 5))
+        self.assertEqual((preview["pool_deploy_gas_empty_access_list"], preview["pool_runtime_bytes"]),
+                         PRICES["V1"])
+        with TemporaryDirectory(dir=lp.WORK) as directory:
+            folder = Path(directory)
+            project.write(folder, plan, images)
+            top = (folder / "PoolLink.lean").read_text()
+            self.assertIn(f"projectSource : List Nat := {lp.literal(source)}", top)
+            self.assertIn(f"PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.V1 995", top)
+            self.assertIn("(1000 * x + 995 * dx) * dy ≤ 995 * dx * y", top)
+            self.assertIn("1000 * (x * dy) < 995 * (dx * (y - dy))", top)
+            self.assertNotIn("const netPermille", top)
+            # Reconstruct only the pre-audit comparison here. The independent
+            # kernel test in test_pool_source.py checks both declarations.
+            with patch.object(project, "audit", side_effect=RuntimeError("ready for kernel")), \
+                    patch.object(project, "compile_images", side_effect=AssertionError("assembled in check")):
+                with self.assertRaisesRegex(RuntimeError, "ready for kernel"):
+                    project.prove(plan, folder, check=True)
+                with self.assertRaisesRegex(ValueError, "exact project source"):
+                    project.prove(replace(plan, source=source.replace(b"995", b"997")), folder, check=True)
+                for filename in ("PoolLink.lean", "PoolLink/DSL/Examples/V1.lean",
+                                 "PoolLink/DSL/Examples/V1Math.lean", "PoolLink/V1/QuotePaths.lean"):
+                    path = folder / filename
+                    text = path.read_bytes()
+                    self.assertIn(b"995", text)
+                    path.write_bytes(text.replace(b"995", b"997", 1))
+                    with self.subTest(file=filename), self.assertRaisesRegex(ValueError, "package mismatch"):
+                        project.prove(plan, folder, check=True)
+                    path.write_bytes(text)
+                for key in ("v1.creation", "v1.runtime"):
+                    (folder / (key + ".hex")).write_text("0x" + self.images["V1"][key].hex() + "\n")
+                with self.assertRaisesRegex(ValueError, "package mismatch"):
+                    project.prove(plan, folder, check=True)
+
+    def test_fee_grammar(self):
+        source = (EXAMPLES / "FeeV1.fem").read_bytes()
+        fixed = (EXAMPLES / "FullV1.fem").read_bytes()
+        valid = [343, 995, 997, 999]
+        new = [source.replace(b"995", str(n).encode()) for n in valid]
+        bad = [
+            *(source.replace(b"995", n) for n in (b"0", b"342", b"1000", b"1001", b"-3", b"995 + 1")),
+            source.replace(b"const netPermille = 995", b""),
+            source.replace(b"995", b"995 const netPermille = 997"),
+            source.replace(b"netPermille * dx", b"997 * dx"),
+            source.replace(b"netPermille * (y - dy)", b"997 * (y - dy)"),
+            fixed.replace(b"997", b"995"),
+        ]
+        lines = project.check_contracts(self.plans["V1"], new + bad)
+        self.assertEqual(lines[:len(valid)], [f"ok {n}" for n in valid])
+        for i, line in enumerate(lines[len(valid):]):
+            with self.subTest(index=i):
+                self.assertTrue(line.startswith("error "), line)
+
+    def test_fee_operand_relocation(self):
+        # ADDRESS, PUSH2 operands and jump destinations can have the same
+        # numeric value. Check the entire image, including both token images.
+        from link import compile_images
+        self.assertLess(342 * 2**161, 1000 * 10**48)
+        self.assertGreater(343 * 2**161, 1000 * 10**48)
+        paths = (lp.ROOT / "FormalEVM/V1/QuotePaths.lean").read_text()
+        for link in (self.plans["V1"].link, lp.Link(514, 997, 995, "V1")):
+            fixed = compile_images(link)
+            for n in (343, 405, 481, 512, 514, 547, 558, 598, 746, 767, 768, 940, 995, 997, 999):
+                with self.subTest(link=link, rate=n):
+                    expected = dict(fixed)
+                    code = bytearray(fixed["v1.runtime"])
+                    for pc in map(link.pc, (516, 576)):
+                        self.assertEqual(code[pc-1:pc+3], bytes.fromhex("6103e502"))
+                        code[pc:pc+2] = n.to_bytes(2, "big")
+                    expected["v1.runtime"] = bytes(code)
+                    expected["v1.creation"] = fixed["v1.creation"][:-len(code)] + code
+                    candidate = compile_images(link, net_permille=n)
+                    self.assertEqual(candidate, expected)
+                    proof = lp.quote_paths(paths, link, candidate["v1.runtime"])
+                    self.assertIn(f"⟨{link.pc(518)},[{n},n,", proof)
+                    self.assertIn(f"⟨{link.pc(578)},[{n},((y", proof)
+            for n in (0, 342, 1000):
+                with self.assertRaises(ValueError):
+                    compile_images(link, net_permille=n)
+        with self.assertRaisesRegex(ValueError, "requires V1"):
+            compile_images(self.plans["Liquidity"].link, net_permille=995)
+
     def test_changed_contract(self):
         plan = self.plans["Explicit"]
         text = (EXAMPLES / "FullV1.fem").read_bytes().partition(b"contract V1")[2]
