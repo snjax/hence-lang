@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.Steps
-import FormalEVM.IR.CompactDispatch
+import FormalEVM.IR.Auto.Fused
 
 namespace FormalEVM.IR.Auto
 open EVM Region StaticABI
@@ -63,43 +62,121 @@ private theorem branch (h : Region.Compact.arm c pc tag dest false = true) :
   · simp only [eq,Ne.symm eq,flag,↓reduceIte]
     exact .refl _
 
-variable {α : Type} (tag target : α → Nat)
+variable {α : Type} (entry : α → Bucket.Method) (width : α → Nat) (consume : α → Bool)
 
-/-- Every comparison uses a one-byte destination. The last branch checks
-    equality with XOR, jumps to the rollback arm on mismatch and falls
-    through to its own handler on equality. -/
+/-- Only the last comparison can consume the selector. Its entry points
+    directly at the body, since the length check is part of the branch. -/
 def dispatch (c : Bytes) (bad : Nat) : Nat → List α → Bool
   | _, [] => false
   | p, k::ks =>
-    if ks.isEmpty then Region.Compact.finish tag target c p bad k
-    else decide (0 < target k) && Region.Compact.arm c p (tag k) (target k-1) false &&
+    if consume k then
+      ks.isEmpty && fused c p bad (entry k).tag (width k) (entry k).pc
+    else if ks.isEmpty then
+      Region.Compact.finish (fun j => (entry j).tag) (fun j => (entry j).pc) c p bad k
+    else decide (0 < (entry k).pc) && Region.Compact.arm c p (entry k).tag ((entry k).pc-1) false &&
       dispatch c bad (p+10) ks
 
-theorem route (ks : List α) (h : dispatch tag target c dest pc ks = true) :
-    ∃ fee ≤ 22*ks.length+1, Path c i ⟨pc,[x],[]⟩ fee
-      ⟨((lookup tag x ks).map target).getD dest,[x],[]⟩ := by
+def landing (i : Input) (bad : Nat) (xs : List Nat) : Option α → Frame
+  | none => ⟨bad,xs,[]⟩
+  | some k =>
+    let pc := if consume k then (entry k).pc else body (entry k).pc (width k)
+    ⟨if allowed (width k) i then pc else bad,if consume k then [] else [sig i],[]⟩
+
+private theorem hitEnd {k : α} {ks : List α} (hit : sig i = (entry k).tag) :
+    lookup (fun k => (entry k).tag) (sig i) (k::ks) = some k := by
+  simp [lookup,hit]
+
+private theorem skipEnd {k : α} {ks : List α} (hit : sig i ≠ (entry k).tag) :
+    lookup (fun k => (entry k).tag) (sig i) (k::ks) =
+    lookup (fun k => (entry k).tag) (sig i) ks := by
+  simp [lookup,hit]
+
+def Routed (c : Bytes) (i : Input) (pc dest : Nat) (ks : List α) : Prop :=
+    ∃ fee ≤ 22*ks.length+22, ∃ xs : List Nat, xs.length ≤ 1 ∧
+      Path c i ⟨pc,[sig i],[]⟩ fee
+        (landing entry width consume i dest xs (lookup (fun k => (entry k).tag) (sig i) ks))
+
+private theorem lastFused {k : α} (drop : consume k = true)
+    (h : fused c pc dest (entry k).tag (width k) (entry k).pc = true)
+    (reject : Region.reject c dest = true) (free : i.value = 0) :
+    Routed entry width consume c i pc dest [k] := by
+  have p := fusedPath h reject free
+  refine ⟨if width k = 4 then 19 else 30,?_,[],by simp,?_⟩
+  · split <;> simp
+  by_cases hit : sig i = (entry k).tag
+  · rw [hitEnd entry hit]
+    simp only [hit, true_and, landing, drop, ↓reduceIte] at p ⊢
+    exact p
+  · rw [skipEnd entry hit]
+    rw [ite_eq_right (fun a : sig i = (entry k).tag ∧ allowed (width k) i => hit a.1)] at p
+    exact p
+
+private theorem lastCompact {k : α} (drop : ¬ consume k = true)
+    (gateOk : gate c (entry k) (width k) dest = true)
+    (h : Region.Compact.finish (fun j => (entry j).tag) (fun j => (entry j).pc) c pc dest k = true)
+    (reject : Region.reject c dest = true) (free : i.value = 0) :
+    Routed entry width consume c i pc dest [k] := by
+  have p := Region.Compact.terminal (i := i) (x := sig i) (fun j => (entry j).tag)
+    (fun j => (entry j).pc) (m := k) (c := c) (pc := pc) (dest := dest) h
+  by_cases hit : sig i = (entry k).tag
+  · rw [ite_eq_left hit] at p
+    obtain ⟨g,cap,q⟩ := guarded gateOk reject hit free
+    refine ⟨22+g,by simp; omega,[sig i],by simp,?_⟩
+    rw [hitEnd entry hit]
+    simp only [landing,drop]
+    exact p.trans q
+  · rw [ite_eq_right hit] at p
+    refine ⟨22,by simp,[sig i],by simp,?_⟩
+    rw [skipEnd entry hit]
+    exact p
+
+private theorem viaBranch {k : α} {ks : List α} (drop : ¬ consume k = true)
+    (gateOk : gate c (entry k) (width k) dest = true)
+    (pos : 0 < (entry k).pc)
+    (arm : Region.Compact.arm c pc (entry k).tag ((entry k).pc-1) false = true)
+    (rest : Routed entry width consume c i (pc+10) dest ks)
+    (reject : Region.reject c dest = true) (free : i.value = 0) :
+    Routed entry width consume c i pc dest (k::ks) := by
+  have p := branch (i := i) (x := sig i) arm
+  by_cases hit : sig i = (entry k).tag
+  · rw [ite_eq_left hit] at p
+    have land := Region.Compact.atJumpdest (x := sig i) (i := i)
+      (of_decide_eq_true (Bool.and_eq_true_iff.mp arm).2)
+    rw [Nat.sub_add_cancel pos] at land
+    obtain ⟨g,cap,q⟩ := guarded gateOk reject hit free
+    refine ⟨22+1+g,by rw [List.length_cons]; omega,[sig i],by simp,?_⟩
+    rw [hitEnd entry hit]
+    simp only [landing,drop]
+    exact (p.trans land).trans q
+  · rw [ite_eq_right hit] at p
+    obtain ⟨fee,cap,xs,len,tail⟩ := rest
+    refine ⟨22+fee,by rw [List.length_cons]; omega,xs,len,?_⟩
+    rw [skipEnd entry hit]
+    exact p.trans tail
+
+theorem route (ks : List α) (h : dispatch entry width consume c dest pc ks = true)
+    (gates : ∀ k, (consume k || gate c (entry k) (width k) dest) = true)
+    (reject : Region.reject c dest = true) (free : i.value = 0) :
+    Routed entry width consume c i pc dest ks := by
   induction ks generalizing pc with
   | nil => simp [dispatch] at h
   | cons k ks ih =>
+    rw [dispatch] at h
+    by_cases drop : consume k = true
+    · rw [ite_eq_left drop,Bool.and_eq_true] at h
+      obtain ⟨last,op⟩ := h
+      have nil : ks = [] := by simpa using last
+      subst ks
+      exact lastFused entry width consume drop op reject free
+    rw [ite_eq_right drop] at h
+    have gateOk : gate c (entry k) (width k) dest = true := by simpa [drop] using gates k
     by_cases last : ks = []
     · subst ks
-      have p := Region.Compact.terminal (i := i) (x := x) tag target
-        (m := k) (c := c) (pc := pc) (dest := dest) h
-      refine ⟨22,by simp,?_⟩
-      by_cases eq : x = tag k <;> simpa [lookup,eq] using p
-    rw [dispatch,ite_eq_right (by simpa using last)] at h
+      exact lastCompact entry width consume drop gateOk h reject free
+    rw [ite_eq_right (by simpa using last)] at h
     obtain ⟨a,more⟩ := Bool.and_eq_true_iff.mp h
     obtain ⟨pos,arm⟩ := Bool.and_eq_true_iff.mp a
-    have p := branch (i := i) (x := x) arm
-    by_cases eq : x = tag k
-    · rw [ite_eq_left eq] at p
-      have land := Region.Compact.atJumpdest (x := x) (i := i)
-        (of_decide_eq_true (Bool.and_eq_true_iff.mp arm).2)
-      rw [Nat.sub_add_cancel (of_decide_eq_true pos : 0 < target k)] at land
-      exact ⟨22+1,by rw [List.length_cons]; omega,by simpa [lookup,eq] using p.trans land⟩
-    · rw [ite_eq_right eq] at p
-      obtain ⟨fee,cap,tail⟩ := ih more
-      exact ⟨22+fee,by rw [List.length_cons]; omega,by simpa [lookup,eq] using p.trans tail⟩
+    exact viaBranch entry width consume drop gateOk (of_decide_eq_true pos) arm (ih more) reject free
 
 end Compact
 
@@ -113,10 +190,11 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   method : α → DSL.Method
   fail : Nat
   header : Region.Compact.entry c fail = true
-  checked : Compact.dispatch (fun k => (entry k).tag) (fun k => (entry k).pc) c fail 9 order = true
+  consume : α → Bool := fun _ => false
+  checked : Compact.dispatch entry (fun k => size (method k)) consume c fail 9 order = true
   bounded : order.length ≤ 8
   reject : Region.reject c fail = true
-  gates : ∀ k, Compact.gate c (entry k) (size (method k)) fail = true
+  gates : ∀ k, (consume k || Compact.gate c (entry k) (size (method k)) fail) = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
   selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
   valid : d.valid = true
@@ -125,20 +203,22 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   uints : ∀ k ty, ty ∈ (method k).inputs → ty = .uint
 
 theorem Compact.runtime {α d c l} (r : Compact α d c)
-    (handlers : ∀ k, Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)))) :
+    (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
+      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)))) :
     Runtime d l c := by
   intro i e s env good
   by_cases free : i.value = 0
   · let tag := fun k => (r.entry k).tag
-    obtain ⟨cost,cap,path⟩ := Compact.route (i := i) (x := sig i) tag
-      (fun k => (r.entry k).pc) r.order r.checked
+    obtain ⟨cost,cap,xs,len,path⟩ := Compact.route r.entry (fun k => size (r.method k))
+      r.consume r.order r.checked r.gates r.reject free
     have p := (Region.Compact.entered r.header r.reject free).trans path
-    have bound : 26 + cost ≤ 203 := by have := r.bounded; omega
+    have bound : 26 + cost ≤ 235 := by have := r.bounded; omega
     cases chosen : lookup tag (sig i) r.order with
     | none =>
       rw [chosen] at p
+      simp only [Compact.landing] at p
       have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure p) bound
-      refine .inl ⟨?_,q.abort r.reject (by simp) (by decide)⟩
+      refine .inl ⟨?_,q.abort r.reject (by omega) (by decide)⟩
       intro m mem h
       rw [r.methods] at mem
       obtain ⟨k,hk,rfl⟩ := List.mem_map.mp mem
@@ -149,8 +229,8 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
       rw [chosen] at p
       have eq : sig i = (r.entry k).tag :=
         of_decide_eq_true (List.find?_some (p := fun u => decide (sig i = tag u)) chosen)
-      obtain ⟨g,lim,gate⟩ := Compact.guarded (r.gates k) r.reject eq free
-      have q : Reached c i e s 235 _ s := Reached.start (Storage.Path.ofPure (p.trans gate)) (by omega)
+      simp only [Compact.landing] at p
+      have q : Reached c i e s 235 _ s := Reached.start (Storage.Path.ofPure p) bound
       have only : ∀ m ∈ d.methods, Decodes m i → r.method k = m := by
         intro m mem h
         rw [r.methods] at mem
@@ -160,12 +240,16 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
       · simp only [ok,↓reduceIte] at q
         have dec : Decodes (r.method k) i :=
           ⟨eq.trans (r.selectors k).symm,ok,uintOnly _ (r.uints k) i⟩
-        obtain ⟨t,result,h⟩ := handlers k i e s env good dec q
+        have run : ∃ t result, Refines d l c (r.method k) i e s t result := by
+          have handle := handlers k
+          split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>
+            exact handle i e s env good dec q
+        obtain ⟨t,result,h⟩ := run
         refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
         rw [r.methods]
         exact List.mem_map_of_mem ((r.same k).mp (List.mem_of_find?_eq_some chosen))
       · simp only [ok,↓reduceIte] at q
-        refine .inl ⟨?_,q.abort r.reject (by simp) (by decide)⟩
+        refine .inl ⟨?_,q.abort r.reject (by split <;> simp) (by decide)⟩
         intro m mem h
         cases only m mem h
         exact ok h.2.1

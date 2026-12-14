@@ -100,10 +100,12 @@ def entry : KeyId → Bucket.Method
 def selected : KeyId → Method
 {methods}
 """
-    if image.mode in ("linear", "compact"):
-        router = "Auto.Compact" if image.mode == "compact" else "Linear"
+    if image.mode in ("linear", "compact", "fused"):
+        router = "Linear" if image.mode == "linear" else "Auto.Compact"
         yield f"def dispatch : {router} KeyId spec code where"
-        if image.mode == "compact":
+        if image.mode == "fused":
+            yield f"  consume := fun k => decide (k = .k{len(ms)-1})"
+        if image.mode in ("compact", "fused"):
             yield """  order := rows
   same := by intro k; rfl"""
         yield f"""  rows := rows
@@ -147,7 +149,7 @@ def execution(j, m, image, proofs):
     stack, st, path, static = [], "s", "start", False
     inputs = seq(argument(a) for a in range(len(m["inputs"])))
     handler = "Handler"
-    if image.mode == "compact":
+    if image.mode == "compact" or (image.mode == "fused" and j != len(image.entries)-1):
         handler = "Auto.Compact.Handler"
         stack.append("(Region.sig i)")
     yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc} := by
@@ -328,7 +330,7 @@ theorem runtime : Runtime spec layout code := by
     cases k"""
     for j in range(len(image.entries)):
         yield f"    · exact arm{j}"
-    if image.mode not in ("linear", "compact"):
+    if image.mode not in ("linear", "compact", "fused"):
         yield """  · intro i e s k bad
     exact absurd (uintOnly _ (by cases k <;> decide +kernel) i) bad
 

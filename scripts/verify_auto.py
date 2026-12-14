@@ -41,16 +41,17 @@ def checked_image(package, parsed):
             or any(type(i) is not int or not 0 <= i < 256 for i in slots.values())
             or len(set(slots.values())) != len(slots)):
         raise ValueError("expected one distinct slot per scalar")
-    if mode not in ("high", "low", "linear", "compact") and not (type(mode) is int and 1 <= mode <= 32):
+    if mode not in ("high", "low", "linear", "compact", "fused") and not (type(mode) is int and 1 <= mode <= 32):
         raise ValueError("invalid index function")
     rt = literal(package, "runtime.hex", 24576)
-    if mode == "compact" and len(rt) < 3:
+    if mode in ("compact", "fused") and len(rt) < 3:
         raise ValueError("truncated compact header")
     methods = spec["methods"]
     if (not isinstance(entries, list) or len(entries) != len(methods) or not entries
             or any(type(pc) is not int or not 0 <= pc < len(rt) for pc in entries)):
         raise ValueError("invalid entry points")
-    starts = [pc + body_offset(mode, tag, m) for pc, tag, m in zip(entries, parsed["selectors"], methods)]
+    starts = [pc + body_offset(mode, tag, m, last=j == len(methods)-1)
+              for j, (pc, tag, m) in enumerate(zip(entries, parsed["selectors"], methods))]
     return Image(rt, {k: slots[k] for k in spec["scalars"] if k in slots}, mode, entries,
                  starts, {k: formula(v, slots) for k, v in derived.items()})
 
