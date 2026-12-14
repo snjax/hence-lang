@@ -134,6 +134,7 @@ def main():
     cli.add_argument('--check', action='store_true')
     args = cli.parse_args()
     for contract, names in [
+        ('Liquidity', 'seed provide remove transfer reservesA reservesB totalShares balanceOf swapA swapB buyB buyA'.split()),
         ('V1', 'seed reservesA reservesB totalShares balanceOf swapA swapB buyB buyA'.split()),
         ('Stable', 'reserves adminFees totalShares seed swapAB swapAC swapBA swapBC swapCA swapCB'.split())
     ]:
