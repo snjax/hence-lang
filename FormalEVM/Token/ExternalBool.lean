@@ -43,7 +43,7 @@ theorem Summary.success (info : Summary keys s j f a)
       | revert _ _ run =>
         rw [run] at obs
         split at obs <;> cases obs <;> contradiction
-      | @commit value effects next data physical cost need wire logs rep _ run =>
+      | @commit value effects next data physical cost need wire logs rep _ _ run =>
         cases wire
         rw [run] at obs
         split at obs

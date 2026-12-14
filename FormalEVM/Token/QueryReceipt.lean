@@ -13,8 +13,8 @@ theorem Metadata.receipt (a : Metadata) (ok : Decodes a.methodTag i)
     Receipt keys (method a.methodTag).output i e st s {result := .success a.value} s := by
   have data : ReturnData (method a.methodTag).output a.value a.wire := by
     cases a with
-    | name => exact .string "Formal Token"
-    | symbol => exact .string "FMT"
+    | name => exact .string "Formal Token" (by decide +kernel)
+    | symbol => exact .string "FMT" (by decide +kernel)
     | decimals => exact .uint8 (by decide +kernel)
     | totalSupply => exact .uint (by decide +kernel)
   refine .commit (post := st) (cost := fee a.methodTag + a.cost) (need := fee a.methodTag + a.cost)

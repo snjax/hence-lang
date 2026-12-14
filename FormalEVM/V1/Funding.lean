@@ -60,7 +60,7 @@ theorem Enabled.budgetAt (h : c.Enabled k s p) {addr : Nat}
   obtain ⟨rfl,rfl⟩ := (unique _ _).mp actual
   rw [output] at receipt
   cases receipt with
-  | @commit _ _ _ _ post cost need encoded _ _ le run =>
+  | @commit _ _ _ _ post cost need encoded _ _ _ le run =>
     cases encoded
     have limit : need ≤ Token.MaxGas.reserve := by
       apply Nat.le_of_not_gt

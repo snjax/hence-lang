@@ -54,7 +54,7 @@ private theorem bridge {ty out next} (r : Receipt (keys k) ty i e st s out next)
     | yes => exact .yes
     | uint fit => exact .uint fit
     | uint8 fit => exact .uint8 fit
-    | string text => exact .string text
+    | string text fits => exact .string text fits
   | revert wire cost run =>
     refine .revert ?_ cost run
     cases wire with

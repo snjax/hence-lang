@@ -65,7 +65,7 @@ theorem transfer (h : Linked k j z)
     ∃ out, Payment k j z who a n out := by
   obtain ⟨write,admitted⟩ := send h layout src dst word cash
   cases write with
-  | @commit _ _ _ _ post cost need wire logs rep _ exec =>
+  | @commit _ _ _ _ post cost need wire logs rep _ _ exec =>
     cases wire
     let f := frame who a n
     have dec : Token.Decodes .transfer (packet a n).input := (packet a n).decodes word

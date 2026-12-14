@@ -7,6 +7,14 @@ open EVM
 variable {image : Bytes} {keys : Scope} {st : Storage.State} {s : DSL.State}
   {i : Input} {e : Storage.Env} {next : DSL.State}
 
+theorem ReturnData.bounded {ty v data} (h : ReturnData ty v data) : data.length ≤ 96 := by
+  cases h with
+  | string _ small => exact small
+  | _ => simp
+
+theorem ErrorData.bounded {reason data} (h : ErrorData reason data) : data.length ≤ 100 := by
+  cases h <;> simp
+
 theorem ReceiptFor.preserves {ty : DSL.Ty} {out : DSL.Outcome}
     (receipt : ReceiptFor image keys ty i e st s out next) (gas : Nat) :
     Preserves i e st (Storage.run image i e gas st).2 := by

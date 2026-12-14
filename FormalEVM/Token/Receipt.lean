@@ -41,7 +41,7 @@ inductive ReturnData : DSL.Ty → Nat → Bytes → Prop where
   | uint {v : Nat} (fits : v < 2^256) : ReturnData .uint v (write 32 v)
   | uint8 {v : Nat} (fits : v < 256) : ReturnData .uint8 v (write 32 v)
   | yes : ReturnData .bool 1 (write 32 1)
-  | string (v : String) : ReturnData .string (DSL.packUTF8 v) (abiString v)
+  | string (v : String) (fits : (abiString v).length ≤ 96) : ReturnData .string (DSL.packUTF8 v) (abiString v)
 
 /-- An upper bound on raw writes, independent of the logical keys being
     tracked. Calldata which fails ABI decoding grants no write authority. -/
