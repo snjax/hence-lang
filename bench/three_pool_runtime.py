@@ -1,6 +1,7 @@
 """Run the original historical suite against three real five-CREATE deployments."""
 import argparse
 import functools
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -15,12 +16,13 @@ HERE = ROOT / "experiment/curve"
 OUT = ROOT / "bench/results/history/three-pool-runtime.json"
 
 
-def run(mode):
+def run(mode, runtime=None):
     spec = importlib.util.spec_from_file_location("legacy", HERE / "bench.py")
     suite = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(suite)
     read, observe = suite.bytecode, suite.observe
-    runtime, _, _ = poolgen.runtime()
+    if runtime is None:
+        runtime, _, _ = poolgen.runtime()
     init = poolgen.creation(runtime)
     token = curve_lp.runtime()[0]
     deploy_cost = []
@@ -79,7 +81,15 @@ def main():
     flag = parser.add_mutually_exclusive_group()
     flag.add_argument("--check",action="store_true")
     flag.add_argument("--write",action="store_true")
+    parser.add_argument("--view", type=Path,
+                        help="LinkedUpdate package. Compare its runtime using a separate snapshot.")
     opts = parser.parse_args()
+    runtime = None
+    snapshot = OUT
+    if opts.view:
+        runtime = bytes.fromhex((opts.view/"runtime.hex").read_text())
+        assert 0 < len(runtime) <= 24576
+        snapshot = OUT.with_name("three-pool-linked-update.json")
     ref, states, roots, steps, probes = run("original")
     copies = 0
     for step in steps.values():
@@ -93,7 +103,7 @@ def main():
     assert copies == 63
     output = {"original":ref}
     for mode in ("pool","linked"):
-        gas, slots, tokens, got, extra = run(mode)
+        gas, slots, tokens, got, extra = run(mode, runtime)
         assert slots == states, [(i, j, x,y) for i,(s,t) in enumerate(zip(slots,states))
                                  for j,(x,y) in enumerate(zip(s,t)) if x!=y][:4]
         if mode == "pool":
@@ -103,14 +113,16 @@ def main():
                 a,b = steps[label][field], got[label][field]
                 assert a == b, (mode,label,field,a,b)
         assert extra == probes
+        if runtime is not None:
+            gas["runtimeSha256"] = hashlib.sha256(runtime).hexdigest()
         output[mode] = gas
         losses = {k:v-ref["calls"][k] for k,v in gas["calls"].items() if v >= ref["calls"][k]}
         print(mode,gas["runtime"],gas["deployment"],gas["total"],ref["total"],losses)
     report = json.dumps(output,indent=2)+"\n"
     if opts.write:
-        OUT.write_text(report)
+        snapshot.write_text(report)
     if opts.check:
-        assert OUT.read_text() == report
+        assert snapshot.read_text() == report
 
 
 if __name__ == "__main__":
