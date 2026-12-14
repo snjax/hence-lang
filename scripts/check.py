@@ -36,6 +36,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.prices", "ThreePool.dyFormula", "ThreePool.underlyingFormula",
     "IR.Auto.FrameProof.Query.arbitrary", "IR.Auto.FrameProof.Remote.Sequence.Trace.sound",
     "IR.Auto.FrameProof.Remote.Sequence.certify", "ThreePool.sequencePaths",
+    "ThreePool.removal", "ThreePool.removePaths", "ThreePool.removeNames",
+    "ThreePool.singleRejected", "ThreePool.singlePaths", "ThreePool.singleOfMachine",
+    "IR.Auto.FrameProof.Remote.ofGuarded", "IR.Auto.FrameProof.Remote.arithmeticStep",
+    "IR.Auto.FrameProof.Remote.flowAssoc", "IR.Auto.FrameProof.Remote.nextStep",
+    "IR.Auto.FrameProof.verifyKernel", "IR.Auto.FrameProof.verifyMul",
     "ThreePool.virtual", "ThreePool.virtualPaths", "IR.Auto.FrameProof.Remote.Sequence.Handles.events",
     "IR.Auto.Offset.calculation_eq", "IR.Auto.Offset.routine_eq", "IR.Auto.Offset.readCall_eq",
     "IR.Auto.Offset.tokenCall_eq", "IR.Auto.FrameProof.Remote.viaWord",
@@ -402,7 +407,8 @@ def audit(tmp):
     for claim, proof in (("eventSet", "applyEvents"), ("proposalSet", "proposalEvents"),
                          ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule"),
                          ("remoteSet", "remotes"), ("quotes", "prices"),
-                         ("sequenceSet", "sequences"), ("virtualSet", "virtual")):
+                         ("sequenceSet", "sequences"), ("virtualSet", "virtual"),
+                         ("removeSet", "removal")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
         data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
