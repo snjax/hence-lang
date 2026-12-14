@@ -71,3 +71,37 @@ theorem Scenario.guarded (h : Scenario r p c a b d e z t) {out : Outcome}
   exact .inl (cert.verified.locked target locked paid)
 
 end FormalEVM.Flash.Demo
+
+namespace FormalEVM.Flash
+open World World.Execution
+
+/-- The runtime theorem does not need a fixed address, fresh balances,
+    a supported token trace or even a standing approval. -/
+theorem Grant.Launch.guarded {site creator : Address} {lender asset : Creation.Request}
+    {r : Grant.Installed} (h : Grant.Launch site lender asset creator r)
+    {calls : List Invocation} {rs : List Outcome} {last : State}
+    (ran : series calls r.world = some (rs,last)) :
+    WatchedSeries (GuardedAt site) calls r.world rs last :=
+  guardedSeries h.pool h.borrower ran
+
+/-- At startup even an authenticated request to the borrower cannot open
+    the callback phase by itself. This covers all calldata and gas values. -/
+theorem Grant.Launch.inactive {site creator : Address} {lender asset : Creation.Request}
+    {r : Grant.Installed} (h : Grant.Launch site lender asset creator r)
+    {f : Frame} (target : f.codeAt = site) : RolledBack r.world f :=
+  Client.inactiveAt (by rw [target]; exact h.site.ordinary) (by rw [target,h.borrower])
+    h.pool (fun openPhase => openPhase.2.1 h.idle)
+
+theorem Anvil.protectedDeployment :
+    ∃ r, Grant.Launch (Anvil.third Anvil.sender) Anvil.lender Anvil.asset Anvil.sender r ∧
+      (∀ f : Frame, f.codeAt = Anvil.borrower → RolledBack r.world f) ∧
+      ∀ calls rs final, series calls r.world = some (rs,final) →
+        WatchedSeries (GuardedAt Anvil.borrower) calls r.world rs final := by
+  obtain ⟨r,certificate⟩ := Anvil.deployment
+  refine ⟨r,certificate,?_,?_⟩
+  · rw [Anvil.address] at certificate
+    exact fun _ target => certificate.inactive target
+  · rw [Anvil.address] at certificate
+    exact fun _ _ _ ran => certificate.guarded ran
+
+end FormalEVM.Flash
