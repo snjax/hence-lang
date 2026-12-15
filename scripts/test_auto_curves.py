@@ -133,6 +133,12 @@ def main(linked, gas, history):
                 elif name == "Boundary":
                     rejected(lambda: prove(raw, b"x * y"), "omega could not prove")
         if linked:
+            # A non-exact initial band with the product written in the other
+            # order still needs the floor and ceiling of the emitted DIV.
+            variant = (source("Boundary").replace(b"Boundary", b"Threshold")
+                       .replace(str(TARGET).encode(), str(TARGET - 1).encode())
+                       .replace(b"x * y", b"y * x"))
+            trial(base/"threshold", "Rounded quotient with a variable divisor", variant)
             trial(base/"fault", "Incorrect rounding in deployed bytes",
                   source("Boundary"), fault=corrupt, reject=True)
             def misdecode(image):

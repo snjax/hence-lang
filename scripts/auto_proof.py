@@ -917,7 +917,17 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     wire = "wireArgs, logOne, " if hints.events else ("wireArgs, " if hints.errors else "")
     if hints.constrained:
         wire += "List.mapM_cons, List.mapM_nil, "
-    yield indent + f"""simp [-Nat.add_eq_zero_iff, {wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
+    # Keep the goal and the DIV bounds in polynomial() on the same quotient.
+    # Once omega proves 0 < d, simp would rewrite (d + x) / d to x / d + 1
+    # only in the goal. The generalized quotient would then miss that product.
+    keep_div = ""
+    if kind == "write" and hints.inferred:
+        for n, d in hints.quotients.values():
+            term = hints.lookup(n)
+            if not d.isdigit() and term[0] == "add" and hints.lookup(d) in term[1:]:
+                keep_div = "-Nat.add_div_left, -Nat.add_div_right, "
+                break
+    yield indent + f"""simp [-Nat.add_eq_zero_iff, {keep_div}{wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
@@ -935,10 +945,10 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         # Without coefficient rewriting, a divisor can still be a sum.
         # Use the individual entry invariants for its zero check and align
         # commuted sums under DIV before matching the debit bound.
-        yield indent + "all_goals try simp (disch := omega) [Nat.add_comm, inv, leYes, leNo, ltYes, ltNo]"
-    yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+        yield indent + f"all_goals try simp (disch := omega) [{keep_div}Nat.add_comm, inv, leYes, leNo, ltYes, ltNo]"
+    yield indent + f"all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, {keep_div}leYes, leNo, ltYes, ltNo]"
     if deferred:
-        yield indent + "all_goals try simp (disch := omega) [equation, Update.target, ltYes, ltNo]"
+        yield indent + f"all_goals try simp (disch := omega) [{keep_div}equation, Update.target, ltYes, ltNo]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
         yield indent + "all_goals try (exfalso; omega)"
@@ -950,7 +960,7 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"
     if hints.errors or hints.events:
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
-        yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+        yield indent + f"all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, {keep_div}leYes, leNo, ltYes, ltNo]"
     if kind == "typed" and hints.quotients:
         # A typed payload can carry a sum of partial quotients.
         yield indent + "all_goals try omega"
