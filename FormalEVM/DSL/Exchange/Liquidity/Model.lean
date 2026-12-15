@@ -38,8 +38,10 @@ def fresh : Body := .finish (
 def deposit := ((value.mul (response 0)).div (cash.sub value)).add (lit 1)
 def minted := (value.mul shares).div (cash.sub value)
 
-def mint : List Action := act (.write units (.credit minted)) ::
+abbrev mintPair (deposit minted : Expr) : List Action := act (.write units (.credit minted)) ::
   act (.write shares (.credit minted)) :: contribute deposit minted
+
+def mint := mintPair deposit minted
 
 def price : List Action :=
   fits (value.mul (response 0)) :: fits (value.mul shares) :: check deposit :: check minted ::
@@ -56,11 +58,13 @@ def issuance : Entry :=
 def eth := ((arg 0).mul cash).div shares
 def tokens := ((arg 0).mul (response 0)).div shares
 
-def burn : List Action := [
+abbrev burnPair (eth tokens : Expr) : List Action := [
   act (.write units (.debit (arg 0))),act (.write shares (.debit (arg 0))),
   .send sender eth,request asset transfer [sender,tokens],demand (response 1),
   event "RemoveLiquidity" [.address,.uint,.uint] [sender,eth,tokens],
   event "Transfer" [.address,.address,.uint] [sender,addr 0,arg 0]]
+
+def burn := burnPair eth tokens
 
 def withdraw : List Action :=
   fits ((arg 0).mul cash) :: fits ((arg 0).mul (response 0)) :: check eth :: check tokens ::

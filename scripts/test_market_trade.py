@@ -7,6 +7,46 @@ sys.path.insert(0, str(ROOT / "backend"))
 import market
 
 
+def live_liquidity(code):
+    """Exercise a second model's boundaries and exact payouts on a fresh Cancun chain."""
+    sys.path.insert(0, str(ROOT / "bench"))
+    import v1_market as v1
+
+    v1.toolchain.activate()
+    with v1.chain.anvil() as rpc:
+        _, token, info = v1.images(rpc)
+        info["users"] = rpc.call("eth_accounts")[:3]
+        m = v1.Market(rpc, info, token, (v1.init(code), code))
+        owner, pool, asset = m.users[0], m.p[0], m.t[0]
+
+        def call(addr, name, args, expect, value=0, *, send=True):
+            tx = {"from": v1.address(owner), "to": v1.address(addr), "data": v1.calldata(m.s, name, args),
+                  "gas": hex(1_000_000), "value": hex(value)}
+            observed = rpc.query(tx)
+            assert observed == expect, (name, args, observed, expect)
+            if send and expect[0]:
+                assert rpc.send(tx)["status"] == "0x1"
+
+        eth, future, result = v1.ETH, v1.FUTURE, v1.result
+        call(m.f, "setup", [asset], v1.OK)
+        call(asset, "approve", [pool, v1.MAX], result(1))
+        seed = [0, 500*eth, future]
+        call(pool, "addLiquidity", seed, v1.REVERT, 2_000_000_000-1)
+        call(pool, "addLiquidity", seed, result(2_000_000_000), 2_000_000_000, send=False)
+        call(pool, "addLiquidity", seed, result(5*eth), 5*eth)
+        amount = 6*eth//5 + 7
+        call(pool, "addLiquidity", [eth, amount, future], v1.REVERT, eth)
+        call(pool, "addLiquidity", [eth-1, amount-1, future], v1.REVERT, eth)
+        call(pool, "addLiquidity", [eth-1, amount, future], result(eth), eth)
+        total = amount + 500*eth
+        call(asset, "balanceOf", [pool], result(total), send=False)
+        cash, tokens = eth+2, total//6
+        call(pool, "removeLiquidity", [eth, cash, tokens, future], v1.REVERT)
+        call(pool, "removeLiquidity", [eth, cash, tokens-1, future], result(cash, tokens))
+        call(asset, "balanceOf", [pool], result(total-tokens), send=False)
+        assert v1.balance(rpc, pool) == 6*eth - cash
+
+
 def main():
     source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
     changed = source.replace("require recipient != self && recipient != zero",
@@ -35,8 +75,32 @@ def main():
     changed = changed.replace("event AddLiquidity(indexed address, indexed Nat, indexed Nat)",
                               "event AddLiquidity(indexed address, indexed Nat, Nat)")
 
+    for guard in ("maxTokens", "minEth"):
+        changed = changed.replace(f"deadline > block.timestamp && {guard}",
+                                  f"deadline >= block.timestamp && {guard}", 1)
+    changed = changed.replace("msg.value >= 1000000000", "msg.value > 1999999999")
+    changed = changed.replace("msg.value * reserve", "msg.value * self.balance")
+    changed = changed.replace("self.balance / eth + 1", "self.balance / eth + 7")
+    changed = changed.replace("amount <= maxTokens && minted >= minLiquidity",
+                              "minted > minLiquidity && amount <= maxTokens")
+    changed = changed.replace("let eth = amount * self.balance / shares",
+                              "let eth = amount * self.balance / shares + 2")
+    changed = changed.replace("require eth >= minEth && tokens >= minTokens",
+                              "require tokens > minTokens && eth >= minEth")
+
     # Refuse to silently keep a shared block when the DSL no longer matches it.
     invalid = [
+        ("msg.value >= 1000000000", "msg.value >= 2^256", "initial deposit minimum exceeds word"),
+        ("maxTokens > 0 && msg.value > 0", "maxTokens > 0", "missing positive deposit"),
+        ("require amount > 0 && deadline", "require deadline", "missing positive redemption amount"),
+        ("require msg.value * reserve < 2^256 && msg.value * shares < 2^256",
+         "require msg.value * reserve < 2^256", "missing liquidity arithmetic"),
+        ("amount * reserve < 2^256", "amount * shares < 2^256", "missing liquidity product bounds"),
+        ("msg.value * shares / eth", "msg.value * shares / shares", "incompatible liquidity proportions"),
+        ("emit RemoveLiquidity(msg.sender, eth, tokens)",
+         "emit RemoveLiquidity(msg.sender, tokens, eth)", "unsupported liquidity settlement"),
+        ("return (eth, tokens)", "return (tokens, eth)", "unsupported liquidity settlement"),
+        ("collect(maxTokens, self.balance)", "collect(maxTokens, msg.value)", "unsupported seed settlement"),
         ("require call token.transfer(recipient, tokens)",
          "require call token.transfer(msg.sender, tokens)", "unsupported settlement"),
         ("return tokenInput(sold, minEth, deadline, recipient)",
@@ -62,6 +126,20 @@ def main():
     code, labels, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
     variant, at, _ = market.link_runtime(other)
+    # Deadline inclusivity, the seed's strict minimum folded into one LT, and
+    # a changed factor/bonus for the shared pair of checked proportions.
+    assert variant.startswith(bytes.fromhex("5b5060643610604435421117603f57"), at["addLiquidity"])
+    assert variant.startswith(bytes.fromhex("50637735940034106024351517603f57"), at["addLiquidity.body"] + 8)
+    assert variant.startswith(bytes.fromhex("60643542116004351517"), at["removeLiquidity.body"])
+    for path, frame, limits in [
+        ("add", "60073447818110603f5703348447", "5b816004351015816024351017603f57"),
+        ("remove", "6002826004355f5147", "5b816044351015816024351117603f57"),
+    ]:
+        ret = at[path + "Priced"]
+        entry = bytes.fromhex("5b61") + ret.to_bytes(2, "big") + bytes.fromhex(frame)
+        jump = b"\x61" + at["proportion"].to_bytes(2, "big") + b"\x56"
+        assert variant[at[path + "Reserved"]:ret] == entry + jump
+        assert variant.startswith(bytes.fromhex(limits), ret)
     # Indexing changes topic and data placement, but not the signature.
     for name in ("EthPurchase", "TokenPurchase", "AddLiquidity"):
         assert other["events"][name]["tag"] == base["events"][name]["tag"]
@@ -111,7 +189,9 @@ def main():
             assert reason in str(error), str(error)
         else:
             raise AssertionError(f"expected rejection: {reason}")
-    print("V1 guards, routed price limits, event layouts and incompatible settlement checks passed")
+    if "--anvil" in sys.argv[1:]:
+        live_liquidity(variant)
+    print("V1 guards, liquidity proportions, routed limits, event layouts and settlements passed")
 
 
 if __name__ == "__main__":

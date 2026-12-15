@@ -4,7 +4,7 @@ import FormalEVM.IR.Auto.Journal
 import Lean.Data.Json
 
 /- The same elaborator and continuation terms as the certificate. Only the
-   factory lookup, guard predicates and price limits are lowered here. -/
+   selected predicates and expressions are lowered here. -/
 open FormalEVM DSL Exchange Exchange.Full
 open Lean (Json toJson fromJson?)
 
@@ -111,6 +111,76 @@ private def routed (p : Service.Program) (o : Route.Order) : Except String Json 
     ("recipient", toJson recipient), ("target", toJson last), ("lookup", toJson index.isSome),
     ("guards", toJson early), ("shared", toJson shared), ("limits", toJson limits)]
 
+namespace LPPlan
+open Liquidity.Term Expr
+open Service (Body Entry)
+
+private def bodyOf (p : Service.Program) (spec : Entry) : Except String Body := do
+  let some e := p.method spec.name | throw s!"missing method {spec.name}"
+  unless e.inputs == spec.inputs && e.outputs == spec.outputs && e.payable == spec.payable do
+    throw s!"unsupported liquidity ABI in {spec.name}"
+  return e.body
+
+private def minimum (b : Body) : Except String Nat := do
+  let .finish (a::t::.rule ⟨[],.require c none⟩ none::tail) result := b
+    | throw "missing initial deposit minimum"
+  let .finish (x::y::_::rest) outputs := fresh | throw "missing seed model"
+  unless a == x && t == y && tail == rest && result == outputs do
+    throw "unsupported seed settlement"
+  let n ← match c with
+    | .le (.lit n) (.scalar "$value") => pure n
+    | .lt (.lit n) (.scalar "$value") => pure (n+1)
+    | _ => throw "unsupported initial deposit minimum"
+  unless n < 2^256 do throw "initial deposit minimum exceeds word"
+  -- The common branch also requires msg.value > 0.
+  return max 1 n
+
+private def factor (x : Expr) : Except String String :=
+  if x == response 0 then pure "reserve"
+  else if x == shares then pure "shares"
+  else if x == cash then pure "cash"
+  else throw "unsupported liquidity factor"
+
+-- Match [n*x/d + bonus, n*y/d] and the guards required by Proportion.
+-- The same result expressions must feed the legacy updates, calls and logs.
+private def proportional (issue : Bool) (b : Body) : Except String Json := do
+  let .finish actions result := b | throw "unsupported liquidity branch"
+  let some i := actions.findIdx? (· == readReserve) | throw "missing reserve query"
+  let last := if issue then Liquidity.Term.check (cash.sub value) else demand ((lit 0).lt shares)
+  unless (actions.take i).getLast? == some last do throw "missing liquidity denominator check"
+  let guards ← (actions.take (i-1)).filterMapM (guardOp none)
+  unless issue || guards.contains ("positive", 0) do throw "missing positive redemption amount"
+  let gx::gy::.rule ⟨[],.check first⟩ none::.rule ⟨[],.check second⟩ none::tail :=
+    actions.drop (i+1) | throw "missing liquidity arithmetic"
+  let (q, bonus) := match first with
+    | .add q (.lit n) => (q, n)
+    | _ => (first, 0)
+  let .div (.mul n x) d := q | throw "unsupported first liquidity proportion"
+  let .div (.mul m y) f := second | throw "unsupported second liquidity proportion"
+  unless n == m && d == f && n == (if issue then value else arg 0) &&
+      d == (if issue then cash.sub value else shares) && bonus < 2^256 do
+    throw "incompatible liquidity proportions"
+  unless gx == fits (n.mul x) && gy == fits (n.mul y) do
+    throw "missing liquidity product bounds"
+  let settlement := if issue then fits (shares.add second) :: mintPair first second
+    else Liquidity.Term.check sender :: demand ((arg 0).le units) :: burnPair first second
+  let j := tail.length - settlement.length
+  unless tail.drop j == settlement && result == (if issue then [second] else [first, second]) do
+    throw "unsupported liquidity settlement"
+  let limits ← (tail.take j).mapM (limitOp first (some second))
+  return Json.mkObj [("guards", toJson guards), ("limits", toJson limits), ("bonus", toJson bonus),
+    ("x", toJson (← factor x)), ("y", toJson (← factor y))]
+
+def extract (p : Service.Program) : Except String Json := do
+  let .branch actions test yes no ← bodyOf p issuance | throw "missing supply branch"
+  unless test == (lit 0).lt shares do throw "unsupported supply test"
+  let common ← actions.filterMapM (guardOp none)
+  unless common.contains ("value", 0) do throw "missing positive deposit"
+  return Json.mkObj [("common", toJson common), ("minimum", toJson (← minimum no)),
+    ("issue", ← proportional true yes), ("burn", ← proportional false (← bodyOf p redemption))]
+
+end LPPlan
+
 private def selector (s : Signature) : Json := toJson (EVM.methodID s.canonical)
 
 private def plan (raw : List Nat) : Except String Json := do
@@ -138,7 +208,7 @@ private def plan (raw : List Nat) : Except String Json := do
     unless e.inputs == [.address, .uint, .uint] do throw s!"unsupported event shape {name}"
     return (name, Json.mkObj [("tag", toJson (IR.Auto.eventTag e)), ("indexed", toJson e.indexed)])
   return Json.mkObj [("abi", toJson p.canonical), ("direct", toJson paths), ("events", Json.mkObj events),
-    ("routes", toJson routes), ("selectors", selectors),
+    ("routes", toJson routes), ("selectors", selectors), ("liquidity", ← LPPlan.extract p),
     ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))]
 
 -- Load Lean once for a batch. Every source is parsed and checked independently.

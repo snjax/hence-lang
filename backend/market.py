@@ -43,14 +43,11 @@ def entries():
 
 
 def arms(emit, rows, payable):
-    def method(name):
+    def method(name, checks=()):
         n = rows[name][1]
-        check = f"{n} SIZE LT"
-        if name == "addLiquidity":
-            check += " TIMESTAMP 68 LOAD GT ISZERO OR"
-        if name not in payable:
-            check = f"VALUE {check} OR"
-        emit(f"{name}: DEST POP {check} {FAIL} {name}.body:")
+        tests = [] if name in payable else ["VALUE"]
+        guard = disjunction(tests + [f"{n} SIZE LT"] + list(checks))
+        emit(f"{name}: DEST POP {guard} {name}.body:")
     return method
 
 
@@ -97,20 +94,35 @@ def event(layout):
     return " ".join(ops)
 
 
-def liquidity(emit, method, logs):
-    method("addLiquidity")
+def proportional(emit, row, label, issue):
+    # Keep the supply below the Proportion frame and reuse it for either factor.
+    def factor(name, depth):
+        return {"reserve": "0 MLOAD", "shares": f"DUP{depth}", "cash": "SELFBALANCE"}[name]
+
+    emit(f"@{label} {row['bonus']}")
+    if issue:
+        eth_before(emit)
+        emit("VALUE")
+    else:
+        emit("DUP3 4 LOAD")
+    emit(f"{factor(row['y'], 5)} {factor(row['x'], 6)} @proportion JUMP")
+    emit(f"{label}: DEST {price_guards(row['limits'])}")
+
+
+def liquidity(emit, method, logs, plan):
+    issue, burn = plan["issue"], plan["burn"]
+    # Fold deadlines into the ABI gate. The seed minimum subsumes VALUE > 0.
+    method("addLiquidity", [deadline(op, i) for op, i in plan["common"] if op in TIME])
+    common = [(op, i) for op, i in plan["common"] if op not in TIME and op != "value"]
     emit("1 SLOAD DUP1 @more JUMPI")
-    emit(f"POP 1000000000 VALUE LT 36 LOAD ISZERO OR {FAIL}")
+    emit("POP " + predicates(common, [f"{plan['minimum']} VALUE LT"]))
     emit(f"{FACTORY} ISZERO 0 SLOAD ISZERO OR {FAIL} acquireFirst: {ACQUIRE}")
     emit(f"@registry 0 SLOAD @find JUMP registry: DEST ADDRESS XOR {FAIL}")
     emit("SELFBALANCE DUP1 1 SSTORE DUP1 CALLER 2 ADD SSTORE 36 LOAD @mint JUMP")
-    emit(f"more: DEST VALUE ISZERO 36 LOAD ISZERO OR 4 LOAD ISZERO OR {FAIL} acquireAdd: {ACQUIRE}")
+    funded = predicates(common + issue["guards"], ["VALUE ISZERO"])
+    emit(f"more: DEST {funded} acquireAdd: {ACQUIRE}")
     reserve(emit, "addReserved")
-    emit("@addPriced 1")
-    eth_before(emit)
-    emit("VALUE DUP5 0 MLOAD @proportion JUMP")
-    # [amount, minted, supply]
-    emit(f"addPriced: DEST DUP1 36 LOAD LT DUP3 4 LOAD GT OR {FAIL}")
+    proportional(emit, issue, "addPriced", True)  # [amount, minted, supply]
     emit(f"DUP3 DUP3 ADD DUP1 DUP5 GT {FAIL} 1 SSTORE")
     emit("CALLER 2 ADD DUP1 SLOAD DUP4 ADD SWAP1 SSTORE")
     emit("mint: DEST @issued DUP2 @collect JUMP")
@@ -118,12 +130,10 @@ def liquidity(emit, method, logs):
     emit(f"DUP1 0 STORE CALLER 0 {TRANSFER} 32 0 LOG3 @done JUMP")
 
     method("removeLiquidity")
-    emit("TIMESTAMP 100 LOAD GT ISZERO 4 LOAD ISZERO OR 36 LOAD ISZERO OR 68 LOAD ISZERO OR")
-    emit(f"{FAIL} 1 SLOAD DUP1 ISZERO {FAIL} acquireRemove: {ACQUIRE}")
+    emit(predicates(sorted(burn["guards"], key=lambda guard: guard[0] not in TIME)))
+    emit(f"1 SLOAD DUP1 ISZERO {FAIL} acquireRemove: {ACQUIRE}")
     reserve(emit, "removeReserved")
-    emit("@removePriced 0 DUP3 4 LOAD 0 MLOAD SELFBALANCE @proportion JUMP")
-    # [eth, tokens, supply]
-    emit(f"removePriced: DEST DUP1 36 LOAD GT DUP3 68 LOAD GT OR {FAIL}")
+    proportional(emit, burn, "removePriced", False)  # [eth, tokens, supply]
     emit(f"CALLER 2 ADD DUP1 SLOAD 4 LOAD DUP2 LT {FAIL} 4 LOAD SWAP1 SUB SWAP1 SSTORE")
     emit("4 LOAD DUP4 SUB 1 SSTORE")
     send(emit, "refundShares", "DUP5 CALLER")
@@ -146,8 +156,16 @@ def disjunction(checks):
     return checks[0] + "".join(f" {test} OR" for test in checks[1:]) + " " + FAIL
 
 
-def predicates(guards):
-    checks = []
+TIME = ("after", "until")
+
+
+def deadline(op, i):
+    arg = f"{4 + 32*i} LOAD"
+    return f"{arg} TIMESTAMP GT" if op == "until" else f"TIMESTAMP {arg} GT ISZERO"
+
+
+def predicates(guards, prior=()):
+    checks = list(prior)
     peer = set()
     for op, i in guards:
         arg = f"{4 + 32*i} LOAD"
@@ -157,10 +175,8 @@ def predicates(guards):
             checks.append(f"{arg} ISZERO")
         elif op == "notSelf":
             checks.append(f"{arg} ADDRESS EQ")
-        elif op == "until":
-            checks.append(f"{arg} TIMESTAMP GT")
-        elif op == "after":
-            checks.append(f"TIMESTAMP {arg} GT ISZERO")
+        elif op in TIME:
+            checks.append(deadline(op, i))
         elif op == "positive":
             checks.append(f"{arg} ISZERO")
         elif op == "value":
@@ -319,7 +335,7 @@ def link_runtime(plan):
     proportion.emit(image)
     helpers(emit, plan["selectors"])
     method = arms(emit, rows, plan["payable"])
-    liquidity(emit, method, logs)
+    liquidity(emit, method, logs, plan["liquidity"])
     direct(emit, method, plan["direct"], logs)
     routes(emit, method, plan["routes"], plan["selectors"])
     data = image.link()
