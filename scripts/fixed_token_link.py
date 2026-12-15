@@ -126,9 +126,16 @@ def link(client, package, out=None, *, trust=None, creation=None, runtime=None, 
     views.build_modules(*views.MIXED, *MODULES, *(fuel.MODULES if funded else ()))
     program = client.read_text()
     files = views.generate_package("verify", client, package, trust, program, mixed_built=True)
-    table = fuel.proposal(program, client.stem, files) if funded else None
+    joint_files = files
+    if funded and "theorem readSemantics :" not in files["Certificate.lean"]:
+        # Old certificates inlined both semantic proofs. Regenerate named ones
+        # for the joint theorem and still replay the original certificate below.
+        joint_files = views.generate_package("renew", client, package, trust, program, mixed_built=True)
+        if views.inline_semantics(joint_files["Certificate.lean"]) != files["Certificate.lean"]:
+            raise ValueError("legacy certificate differs from regenerated proof")
+    table = fuel.proposal(program, client.stem, joint_files) if funded else None
     with ThreadPoolExecutor(max_workers=views.workers()) as pool:
-        joint = pool.submit(replay, (program, client.stem, files), init, code, trust, table)
+        joint = pool.submit(replay, (program, client.stem, joint_files), init, code, trust, table)
         report = views.replay(files, trust)
         proof, audit = joint.result()
     views.finish("verify", client, package, trust, files, report)

@@ -21,7 +21,7 @@ def fee_variant(folder):
     return src
 
 
-def exercise(rpc, package, fee=False):
+def exercise(rpc, package, fee=False, *, budgets=None):
     from allowance_fixture import encode, ROOT
     from fixed_token_fixture import TRUE, TokenChain, check_call
     from run import hexfile, MAX
@@ -39,6 +39,19 @@ def exercise(rpc, package, fee=False):
 
     def data(sig, *args):
         return rpc.keccak(sig.encode())[:10]+encode(args)
+
+    def funded(method, payload):
+        if budgets is None:
+            return
+        from test_fixed_funding import bound_transaction
+        tx = bound_transaction(owner, pool, payload, budgets[method])
+        f.base["gas"] = tx["gas"]
+        if method not in checked:
+            from test_fixed_funding import check_trace
+            check_trace(rpc, method, tx, budgets[method], 2)
+            checked.add(method)
+
+    checked = set()
 
     def log(token, name, src, dst, n):
         return dict(address=token, topics=[rpc.keccak(f"{name}(address,address,uint256)".encode()),
@@ -75,6 +88,7 @@ def exercise(rpc, package, fee=False):
                           data("ERC20InsufficientAllowance(address,uint256,uint256)", pool, 0, 2000), False)
     check(0, 0, 2000, 0)
     approve(y, 3000)
+    funded("supply(uint256,uint256)", supply)
     first, second = f.send(owner, pool, supply, logs=[
         log(x, "Transfer", owner, pool, 1000), log(y, "Transfer", owner, pool, 2000)])
     assert not check_call(first, "CALL", pool, x, pull(1000), TRUE)
@@ -86,6 +100,7 @@ def exercise(rpc, package, fee=False):
         check(1000, 2000, 1000, 1000)
 
     def trade(side, src, dst, n, amount):
+        funded(f"sell{side}(uint256,uint256)", swap(side, n, amount))
         first, second = f.send(owner, pool, swap(side, n, amount), logs=[
             log(src, "Transfer", owner, pool, n), log(dst, "Transfer", pool, owner, amount)])
         assert not check_call(first, "CALL", pool, src, pull(n), TRUE)
@@ -106,6 +121,8 @@ def exercise(rpc, package, fee=False):
     assert not f.send(owner, pool, swap("Y", out, back+1), ok=False)
     trade("Y", y, x, out, back)
     check(1000+n-back, 2000, 1000-n, 1000-out)
+    if budgets is not None:
+        assert checked == set(budgets)
     print("Product: checked token calls, reserves, transfers, allowances and rollback")
 
 

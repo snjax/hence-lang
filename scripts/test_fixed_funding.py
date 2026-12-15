@@ -26,6 +26,9 @@ def exercise(rpc, bundle):
     abi = json.loads((package / "abi.json").read_text())
     expected = {signature(row): (row["stateMutability"], [out["type"] for out in row["outputs"]])
                 for row in abi if row["type"] == "function"}
+    if "supply(uint256,uint256)" in expected:
+        from test_fixed_product import exercise as swaps
+        return swaps(rpc, package, budgets=budgets((bundle / "TokenLink.lean").read_text()))
     f = TokenFixture(rpc, package, expected)
     payer, left, right = rpc.call("eth_accounts")[1:4]
     client = f.install(f.deployer, f.token)
@@ -38,20 +41,29 @@ def exercise(rpc, bundle):
     for method, bound in plan.items():
         name = method.partition("(")[0]
         data = f.tags[name] + encode(args[name])
-        # A legacy transaction without access list on Cancun.
-        intrinsic = 21000 + sum(16 if b else 4 for b in bytes.fromhex(data[2:]))
-        tx = dict(f.base, **{"from": payer, "to": client, "data": data, "gas": hex(intrinsic + bound)})
-        trace = rpc.call("debug_traceCall", tx, "latest", {"disableStorage": True})
+        tx = bound_transaction(payer, client, data, bound)
+        logs = check_trace(rpc, method, tx, bound, 2 if name == "split" else 1)
         receipt = rpc.send(tx)
         assert receipt["status"] == "0x1", (method, bound, receipt)
-        steps = trace["structLogs"]
-        assert int(str(steps[0]["gas"]), 0) == bound
-        assert steps[-1]["op"] in ("RETURN", "STOP")
-        calls = [s for s in steps if s["depth"] == 1 and s["op"] in ("CALL", "STATICCALL")]
-        assert len(calls) == (2 if name == "split" else 1)
-        assert len(receipt["logs"]) == sum(s["op"] == "CALL" for s in calls)
-        print(method, "frame bound", bound, "consumed before refunds",
-              bound - int(str(steps[-1]["gas"]), 0))
+        assert len(receipt["logs"]) == logs
+
+
+def bound_transaction(payer, client, data, bound):
+    # A legacy transaction without access list on Cancun.
+    intrinsic = 21000 + sum(16 if b else 4 for b in bytes.fromhex(data[2:]))
+    return {"from": payer, "to": client, "data": data, "gas": hex(intrinsic + bound)}
+
+
+def check_trace(rpc, method, tx, bound, children):
+    trace = rpc.call("debug_traceCall", tx, "latest", {"disableStorage": True})
+    steps = trace["structLogs"]
+    assert int(str(steps[0]["gas"]), 0) == bound
+    assert steps[-1]["op"] in ("RETURN", "STOP")
+    calls = [s for s in steps if s["depth"] == 1 and s["op"] in ("CALL", "STATICCALL")]
+    assert len(calls) == children
+    print(method, "frame bound", bound, "consumed before refunds",
+          bound - int(str(steps[-1]["gas"]), 0))
+    return sum(s["op"] == "CALL" for s in calls)
 
 
 if __name__ == "__main__":

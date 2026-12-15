@@ -110,6 +110,25 @@ end FormalEVM.FixedRequest
             {name: methods[name] for name in names}, abi, remotes, sends, calls)
 
 
+def inline_semantics(proof):
+    """Reproduce how older certificates replayed the same local proof inline.
+    The input must be compiler output, never text read from the package."""
+    for helper, theorem in (("readSemantics", "remotes"), ("moveSemantics", "calls")):
+        split = f"theorem {helper} : "
+        if split not in proof:
+            continue
+        before, rest = proof.split(split, 1)
+        stop = f"theorem {theorem} : "
+        statement, after = rest.split(stop, 1)
+        if statement.endswith(" := True.intro\n"):
+            before = before.removesuffix("def remoteTraces : List Remote.Hint := []\n")
+        else:
+            replay = statement.split(" := by\n", 1)[1].rstrip()
+            after = after.replace(f"  exact {helper}", replay, 1)
+        proof = before + stop + after
+    return proof
+
+
 def remote_methods(dsl, out, methods, remotes):
     # Kernel reduction of Keccak inside an open VM path is expensive. Check each
     # external selector once in a closed theorem, then rewrite the symbolic paths.
@@ -407,7 +426,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
     reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
     match_code = None
-    if action == "verify" and (updates.rows or fixed_dispatch.supported(len(methods))):
+    if action in ("verify", "renew") and (updates.rows or sends or fixed_dispatch.supported(len(methods))):
         try:
             match_code = _image(directory, "runtime")
         except ValueError:
@@ -441,6 +460,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         files["assumptions.json"] = json.dumps(assumptions, indent=2, sort_keys=True)+"\n"
         print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
     if action == "verify":
+        if (remotes or sends) and (directory / "Certificate.lean").read_bytes() != proof.encode():
+            files["Certificate.lean"] = inline_semantics(proof)
         for name, data in files.items():
             if (directory / name).read_bytes() != data.encode():
                 raise ValueError(f"{name} differs from local compilation")
