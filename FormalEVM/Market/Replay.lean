@@ -8,7 +8,8 @@ import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServicePeerPayment
 import FormalEVM.IR.Auto.ServiceCompletion
-import FormalEVM.IR.Auto.ServiceLiquidityLogs
+import FormalEVM.IR.Auto.ServiceLiquidityEntry
+import FormalEVM.IR.Auto.ServiceLiquidityPay
 import FormalEVM.IR.Auto.ServiceProportion
 import FormalEVM.Market.SetupReplay
 
@@ -50,6 +51,8 @@ structure Witness where
   peerOutput : Nat
   adds : List ServiceLimits.Bound
   removes : List ServiceLimits.Bound
+  acquireFirst : Nat
+  payShares : Nat
   addReserve : ServiceReserve.Site
   removeReserve : ServiceReserve.Site
   removed : Nat
@@ -100,9 +103,12 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   payment : ServicePeerPayment.Certificate body w.reject w.ethPaid
     ⟨(w.settlements .input).collected, w.peerInput⟩ ⟨(w.settlements .output).collected, w.peerOutput⟩
   completion : ServiceCompletion.Certificate actions imports body w.tokenPaid w.ethPaid w.done w.reply
+  lpEntry : ServiceLiquidityEntry.Certificate actions imports body w.plan w.targets w.receiver
+    w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
   lpPrice : ServiceProportion.Certificate body w.query w.reject w.addReserve w.removeReserve
     w.addPriced w.removePriced
-  lpLogs : ServiceLiquidityLogs.Certificate actions imports body w.issued w.removed w.done w.reply
+  lpPay : ServiceLiquidityPay.Certificate actions imports body w.reject w.perform w.transferGas
+    w.refundShares w.payShares w.issued w.removed w.done w.reply
   liquidity : Market.Liquidity.Replay.Certificate actions body w.adds w.removes w.addPriced w.collect
     w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName
 

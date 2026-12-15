@@ -20,6 +20,8 @@ import market_peer_quote
 import market_routed_price
 import market_peer_payment
 import market_completion
+import market_liquidity_entry
+import market_liquidity_pay
 import market_liquidity_logs
 import market_proportion
 import market_reserve
@@ -435,6 +437,8 @@ def witness : Market.Replay.Witness where
   peerOutput := {labels['peerOutput']}
   adds := {bounds(add)}
   removes := {bounds(remove)}
+  acquireFirst := {labels['acquireFirst']}
+  payShares := {labels['payout']}
   addReserve := {market_proportion.site(labels, True)}
   removeReserve := {market_proportion.site(labels, False)}
   removed := {labels['removed']}
@@ -463,7 +467,8 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   payment := peerPayment
   completion := completion
   lpPrice := lpPrice
-  lpLogs := liquidityLogs
+  lpEntry := liquidityEntry
+  lpPay := liquidityPay
   liquidity := settlement
 """
     bundle = f"""
@@ -487,7 +492,9 @@ end FormalEVM.Request
                        market_routed_price.generate(plan, code, labels),
                        market_peer_payment.generate(plan, code, labels), market_completion.generate(plan, code, labels),
                        market_proportion.generate(plan, code, labels, OPS, entry_steps),
-                       market_liquidity_logs.generate(plan, code, labels), spec,
+                       market_liquidity_entry.generate(plan, code, labels, OPS, entry_steps),
+                       market_liquidity_logs.generate(plan, code, labels),
+                       market_liquidity_pay.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, stages, "end FormalEVM.Candidate\n"])
     if not standalone:

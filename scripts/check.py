@@ -214,6 +214,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceQuotes.Certificate.execution", "IR.Auto.ServiceTrades.Certificate.execution",
     "IR.Auto.ServiceRoutes.Certificate.execution", "IR.Auto.ServiceReplay.Admission.blocked",
     "IR.Auto.ServicePeerPayment.Certificate.eval", "IR.Auto.ServicePeerPayment.Certificate.blocked",
+    "IR.Auto.ServiceReceipt.link", "IR.Auto.ServiceReceipt.payout", "IR.Auto.ServiceReceipt.issue",
+    "IR.Auto.ServiceLiquidityEntry.enter", "IR.Auto.ServiceLiquidityPay.Certificate.run",
+    "IR.Auto.ServiceLiquidityPay.Certificate.bound",
     "IR.Auto.ServiceCharge.Certificate.eval", "IR.Auto.ServiceCharge.Certificate.bound",
     "IR.Auto.ServiceCharge.Certificate.returned", "IR.Auto.ServiceCharge.Certificate.routed",
     "IR.Auto.ServiceProportion.execute", "IR.Auto.ServiceReserve.Checked.eval", "IR.Auto.ServiceReserve.Checked.blocked",
@@ -803,7 +806,9 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_peer_payment.py")
     run(sys.executable, "-B", "scripts/test_market_completion.py")
     run(sys.executable, "-B", "scripts/test_market_proportion.py")
+    run(sys.executable, "-B", "scripts/test_market_liquidity_entry.py")
     run(sys.executable, "-B", "scripts/test_market_liquidity_logs.py")
+    run(sys.executable, "-B", "scripts/test_market_liquidity_pay.py")
     run(sys.executable, "-B", "scripts/test_market_routed_price.py")
     run(sys.executable, "-B", "scripts/test_market_find.py")
     run(sys.executable, "-B", "scripts/test_market_routes.py")
