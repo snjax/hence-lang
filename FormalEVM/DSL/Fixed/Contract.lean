@@ -20,7 +20,7 @@ scoped syntax "state" ident,+ ":" ident "[" ident "]" : wireState
 scoped syntax "state" ident,+ ":" ident "[" ident "," ident "]" : wireState
 scoped syntax "contract" ident "(" ident "," ident ")" "{"
   wireState+
-  ("invariant" term)* wireEvent* (wireCtor)? wireTransition* wireEntry* "}" : command
+  ("invariant" term)* wireEvent* ("let" ident ":=" term)* (wireCtor)? wireTransition* wireEntry* "}" : command
 
 private def parameter : TSyntax `wireParam → MacroM Term
   | `(wireParam| indexed $t:wireTy) => do `(($(← abiField t), true))
@@ -103,32 +103,53 @@ private def expandTransition (helpers : Array Transition) (s c : Ident) (method 
   `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) =>
       apply_transition% ($id $s $c $vals*))
 
+-- An expression in the entry state and caller context. Its scope is outside
+-- all ABI arguments, including arguments to internal transitions.
+private def bindEntry (keys decls : Array Ident) (s c : Ident) (body : Term) : MacroM Term := do
+  let mut result := body
+  for k in keys.reverse, id in decls.reverse do
+    result ← `(let $k := apply_transition% ($id $s $c); $result)
+  return result
+
+private def bindMethod (keys decls : Array Ident) (s c : Ident) (row : TSyntax `wireEntry) :
+    MacroM (TSyntax `wireEntry) := do
+  match row with
+  | `(wireEntry| view $name:ident ($[$xs:ident : $ts:wireTy],*) : $ty:ident => $b) =>
+    checkParams (#[s,c] ++ keys) xs
+    `(wireEntry| view $name:ident ($[$xs:ident : $ts:wireTy],*) : $ty:ident =>
+        $(← bindEntry keys decls s c b))
+  | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) => $b) =>
+    checkParams (#[s,c] ++ keys) xs
+    `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) =>
+        $(← bindEntry keys decls s c b))
+  | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) : bool => $b) =>
+    checkParams (#[s,c] ++ keys) xs
+    `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) : bool =>
+        $(← bindEntry keys decls s c b))
+  | _ => Macro.throwUnsupported
+
 /-- This is surface syntax for the same State, invariant, events, init
 and methods that the Fixed compiler binds to its deployment theorem. -/
 macro_rules
   | `(contract $ns:ident ($s:ident, $c:ident) {
         $rows:wireState*
-        $[invariant $ps:term]* $es:wireEvent* $[$ctor:wireCtor]? $defs:wireTransition* $ms:wireEntry* }) => do
+        $[invariant $ps:term]* $es:wireEvent* $[let $keys:ident := $values:term]* $[$ctor:wireCtor]? $defs:wireTransition* $ms:wireEntry* }) => do
     checkParams #[] #[s,c]
+    checkParams #[s,c] keys
+    let decls ← keys.mapM fun name => do
+      pure (mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId))
     let mut helpers : Array Transition := #[]
     for row in defs do
       let `(wireTransition| internal $name:ident ($args:ident,*) => $b) := row
         | Macro.throwUnsupported
-      checkParams #[s,c] args.getElems
+      checkParams (#[s,c] ++ keys) args.getElems
+      checkParams keys #[name]
       if helpers.any (fun d => d.name.getId == name.getId) then
         Macro.throwErrorAt name "duplicate internal transition"
       let id := mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId)
       helpers := helpers.push ⟨name,id,args.getElems,b⟩
     let ms ← ms.mapM (expandTransition helpers s c)
-    for method in ms do
-      match method with
-      | `(wireEntry| view $_:ident ($[$xs:ident : $_:wireTy],*) : $_:ident => $_) =>
-        checkParams #[s,c] xs
-      | `(wireEntry| external $_:ident ($[$xs:ident : $_:wireTy],*) => $_) =>
-        checkParams #[s,c] xs
-      | `(wireEntry| external $_:ident ($[$xs:ident : $_:wireTy],*) : bool => $_) =>
-        checkParams #[s,c] xs
-      | _ => Macro.throwUnsupported
+    let ms ← ms.mapM (bindMethod keys decls s c)
     let ty := mkIdent `State
     let (fields, types, defaults, bounds) ← stateFields s rows
     let ps := bounds ++ ps
@@ -155,10 +176,12 @@ macro_rules
         `(creation ($c) ($[$xs:ident : $ts:wireTy],*) => $b)
       | none => `(creation ($c) () => pure {})
     let init ← `(def $(mkIdent `init) : Constructor $ty := $boot)
+    for id in decls, value in values do
+      cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) := $value)).raw
     for h in helpers do
       let id := h.decl
       let xs := h.params
-      let body := h.body
+      let body ← bindEntry keys decls s c h.body
       cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) $[($xs:ident : Nat)]* :
           Flow (Result $ty) := $body)).raw
     let apiDecl ← `(def $(mkIdent `methods) : List (Endpoint $ty) := api ($s, $c) { $ms:wireEntry* })

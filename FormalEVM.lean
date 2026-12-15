@@ -191,6 +191,7 @@ import FormalEVM.ThreePool.Math.Loop
 import FormalEVM.DSL.Bounded.Unique
 import FormalEVM.DSL.CurveLP.Source
 import FormalEVM.DSL.ThreePool.Math
+import FormalEVM.DSL.Fixed.Ramp
 import FormalEVM.Registry.Code
 import FormalEVM.Market.Meter
 import FormalEVM.Market.Delivery

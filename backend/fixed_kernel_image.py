@@ -11,7 +11,8 @@ IMPORTS = ("FormalEVM.IR.Auto.Coverage", "FormalEVM.IR.Auto.Calculations",
            "FormalEVM.IR.Auto.Batch.Replay")
 
 
-def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None, call_weights=None):
+def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None, call_weights=None,
+                    creation_plan=None):
     """emit_library receives the same reject and target symbols as the calling code."""
     methods = {group["name"]: (group["selector"], 0, True)}
     for row, _ in group["uses"]:
@@ -38,7 +39,7 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
                             join="ratio", reject="@reject JUMPI",
                             done="@done JUMP" if shared else "0 0 TSTORE STOP", reply="reply")
     emit_library(body, label="pure", reject="reject")
-    linked = image._link(body, methods, names, expected_calls, match_code, None, call_weights)
+    linked = image._link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
     if linked is None or (match_code is not None and linked[0] != match_code):
         raise ValueError("unrecognized runtime image")
     code, mode, arms, encoding, order = linked

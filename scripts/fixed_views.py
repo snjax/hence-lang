@@ -29,7 +29,7 @@ def prelude(path):
 
 def _prelude(ns, program):
     fixed.validate_names(ns)
-    imports = "".join(f"import FormalEVM.{m}\n" for m in MODULES)
+    imports = "".join(f"import FormalEVM.{m}\n" for m in (*MODULES, *shared_modules(program)))
     return imports + program + declarations(ns)
 
 
@@ -361,6 +361,13 @@ def workers():
     return 2 if cpus >= 4 and gib >= 12 else 1
 
 
+def shared_modules(program):
+    if not re.search(r"(?m)^\s*import\s+FormalEVM\.DSL\.Fixed\.Ramp(?:\s|$)", program):
+        return ()
+    import fixed_shared
+    return tuple(m.removeprefix("FormalEVM.") for m in fixed_shared.MODULES)
+
+
 def build_modules(*extra):
     # One Lake invocation per batch. Never reuse readiness between commands.
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
@@ -402,6 +409,10 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      expected_calls=None, call_weights=None):
     """Generate from the pinned local source. Never elaborate code from the package."""
     source = _prelude(path.stem, program)
+    if shared_modules(program):
+        import fixed_shared
+        return fixed_shared.package(action, path, directory, trust, source,
+                                    expected_calls=expected_calls, call_weights=call_weights)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
     if action == "explain":
         print(f"Fixed {path.stem}, {plan['width']} storage words")
@@ -524,7 +535,7 @@ def _verify(path, directory, trust, program):
     except (OSError, ValueError):
         return None  # use the normal mismatch diagnostics
     remote = (directory / "assumptions.json").is_file()
-    build_modules(*(MIXED if remote else ()))
+    build_modules(*(MIXED if remote else ()), *shared_modules(program))
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
                                     remote=remote)
 
@@ -547,7 +558,7 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
         verified = _verify(path, directory, trust, program)
         if verified is not None:
             return verified
-    build_modules()
+    build_modules(*shared_modules(program))
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
                              call_weights=call_weights)
     if action != "explain":
