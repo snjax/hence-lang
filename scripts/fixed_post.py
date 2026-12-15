@@ -29,7 +29,7 @@ def assemble(path, method, query, trust, files, *, sends=False):
     return prop.standalone(path, files, obligation(path, method, query, trust, files, sends=sends))
 
 
-def obligation(path, method, query, trust, files, *, delivery="Delivery", sends=False, token_image=None):
+def obligation(path, method, query, trust, files, *, delivery="Delivery", sends=False, token_image=None, suffix=""):
     name, expr = inputs(method, query, sends=sends)
     ns = "_root_." + path.stem
     headers = list(SENDS_MODEL if sends else MODEL)
@@ -42,7 +42,8 @@ def obligation(path, method, query, trust, files, *, delivery="Delivery", sends=
     peer = ""
     if token_image is not None and (not sends or files is None):
         raise ValueError("token effects require ordered calls and a bytecode package")
-    witness = "FixedModel.checked"
+    checked = "FixedModel.checked" + suffix
+    witness = checked
     if files is not None:
         from fixed_views import MIXED
         headers.append(SENDS_LINK if sends else LINK)
@@ -60,13 +61,13 @@ def obligation(path, method, query, trust, files, *, delivery="Delivery", sends=
       {ns}.methods groups ready ∧
     IR.Auto.Batch.Timed.{total} {boot} {code} plan {ns}.init slots inv router
       {ns}.methods groups ready ∧
-    IR.Auto.Batch.Timed.{consequence} router {ns}.methods groups slots ready {name} relation"""
-        witness = """⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
-    FixedRequest.certified.post FixedModel.checked (fun _ _ h => h.2.2.2)⟩"""
+    IR.Auto.Batch.Timed.{consequence} router {ns}.methods groups slots ready {name} relation{suffix}"""
+        witness = f"""⟨{checked}, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
+    FixedRequest.certified.post {checked} (fun _ _ h => h.2.2.2)⟩"""
         if sends:
-            outgoing = """FixedRequest.certified.outgoing FixedModel.checked (fun _ _ h => h.2.2.2)
+            outgoing = f"""FixedRequest.certified.outgoing {checked} (fun _ _ h => h.2.2.2)
       (by rfl) (by intro a b; cases a; cases b; simp [FixedRequest.slots])"""
-            witness = f"""⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
+            witness = f"""⟨{checked}, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
     {outgoing}⟩"""
             if token_image is not None:
                 from fixed_token_link import MODULES, interfaces
@@ -77,12 +78,14 @@ def tokenImage : EVM.Bytes := {runtime}
 def sendInterfaces := {interfaces(ns, "FixedRequest")}"""
                 extra += f""" ∧
     tokenInit = Token.init ∧ tokenImage = Token.code ∧
-    IR.Auto.Batch.Timed.TokenOutgoing {code} router {ns}.methods groups slots ready {name} relation sendInterfaces"""
+    IR.Auto.Batch.Timed.TokenOutgoing {code} router {ns}.methods groups slots ready {name} relation{suffix} sendInterfaces"""
                 witness = f"""by
     have path := {outgoing}
-    refine ⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
+    refine ⟨{checked}, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
       path, rfl, rfl, path.tokens ?_⟩
     exact IR.Auto.Batch.TokenPeer.effects (hs := sendInterfaces) (by decide +kernel)"""
+    report = '' if suffix else '#eval IO.println ("ABI " ++ abi.json.compress)'
+    axioms = "" if suffix else "#print axioms delivered"
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
     # Preserve the state-only notation for definitions without a call binder.
     # Lean independently resolves method, argument names, offsets and types.
@@ -97,10 +100,10 @@ namespace FormalEVM.Request
 open FixedRequest
 set_option maxRecDepth 64000
 {peer}
-def relation := {relation}
-def Transition : Prop := DSL.Fixed.{checker}.Claim condition {ns}.methods {name} relation
-def {delivery} : Prop := Transition{extra}
-#eval IO.println ("ABI " ++ abi.json.compress)
+def relation{suffix} := {relation}
+def Transition{suffix} : Prop := DSL.Fixed.{checker}.Claim condition {ns}.methods {name} relation{suffix}
+def {delivery} : Prop := Transition{suffix}{extra}
+{report}
 end FormalEVM.Request
 """
     proof = f"""
@@ -108,18 +111,18 @@ namespace FormalEVM.FixedModel
 open FixedRequest Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
-theorem checked : Transition := by
-  unfold Transition
-  {tactic} with [FixedRequest.condition, Request.relation] finish {tactics.arithmetic}
+theorem checked{suffix} : Transition{suffix} := by
+  unfold Transition{suffix}
+  {tactic} with [FixedRequest.condition, Request.relation{suffix}] finish {tactics.arithmetic}
 end FormalEVM.FixedModel
 """
     binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
-theorem delivered : {delivery} :=
+theorem delivered{suffix} : {delivery} :=
   {witness}
-#print axioms delivered
+{axioms}
 end FormalEVM.Request
 """
     return imports, spec, proof, binding

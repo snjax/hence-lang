@@ -943,6 +943,7 @@ theorem delivered : {delivery} := TokenLink.verified
 
     def product_fixture(self, trusted, audit):
         self.write(release.PRODUCT_SOURCE, "product source")
+        self.write(release.PRODUCT_RULES, (release.ROOT / release.PRODUCT_RULES).read_text())
         folder = trusted / "Product"
         package = folder / "package"
         package.mkdir(parents=True)
@@ -979,10 +980,10 @@ theorem delivered : {delivery} := TokenLink.verified
                   'IR.Auto.Batch.Timed.TokenOutgoing [0] router _root_.Product.methods '
                   f'groups slots ready "{method}" relation sendInterfaces\n')
 
-    def test_v12_requires_bound_effects_and_values_in_both_deliveries(self):
+    def test_v13_requires_rules_and_bound_effects_and_values_in_both_deliveries(self):
         trusted = self.root / "artifacts/Trusted"
         profile = self.fixed_v5()
-        profile["format"] = 12
+        profile["format"] = 13
         cases = profile["composition"]
         client, receipt, _, audit = self.collection_client(profile)
         proof, *_ = self.collection_proof(audit, self.token_declaration(
@@ -995,7 +996,9 @@ theorem delivered : {delivery} := TokenLink.verified
                                         "--runtime", "backend/token.runtime.hex", "--trust", "native",
                                         "--out", proof], cwd=self.root, check=True)
             cases["Product"] = trust_suite.product(trusted)
-            self.assertEqual(run.call_args.args[0].count("--sends"), 2)
+            command = run.call_args.args[0]
+            self.assertEqual(command[command.index("--rules") + 1], self.root / release.PRODUCT_RULES)
+            self.assertNotIn("--sends", command)
             self.assertEqual(set(cases["Product"]["sends"]), {"sellX", "sellY"})
 
         def verify(version=12):
@@ -1011,6 +1014,22 @@ theorem delivered : {delivery} := TokenLink.verified
             for name in (path, report):
                 cases[label]["files"][name.relative_to(base).as_posix()] = verifier.digest(name)
 
+        self.assertIn("v13", verify(13))
+        path = self.root / release.PRODUCT_RULES
+        rules = path.read_text()
+        sources = cases["Product"]["sources"]
+        self.assertEqual(sources[release.PRODUCT_RULES], verifier.digest(path))
+        for text in (rules.replace("args.minX", "0"), rules.replace("sends sellY", "# sends sellY"),
+                     rules + "\nconstant x\n"):
+            path.write_text(text)
+            sources[release.PRODUCT_RULES] = verifier.digest(path)
+            with self.assertRaisesRegex(ValueError, "Product rules"):
+                verify(13)
+        path.write_text(rules)
+        del sources[release.PRODUCT_RULES]
+        with self.assertRaisesRegex(ValueError, "Mismatched Product"):
+            verify(13)
+        profile["format"] = 12
         self.assertIn("v12", verify())
         with self.assertRaisesRegex(ValueError, "trusted v10"):
             verify(10)

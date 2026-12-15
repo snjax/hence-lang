@@ -49,7 +49,7 @@ def standalone(path, files, parts):
     return imports + source + inputs, proof, binding
 
 
-def obligation(path, query, order, trust, files, *, delivery="Delivery"):
+def obligation(path, query, order, trust, files, *, delivery="Delivery", suffix=""):
     headers = [*MODEL]
     solver = auto_trust.Tactics(trust)
     if solver.solver:
@@ -57,7 +57,8 @@ def obligation(path, query, order, trust, files, *, delivery="Delivery"):
     ns = "_root_." + path.stem
     ordterm = direction(order)
     extra = ""
-    witness = "FixedModel.checked"
+    checked = "FixedModel.checked" + suffix
+    witness = checked
     if files is not None:
         from fixed_views import MIXED
         remote = "assumptions.json" in files
@@ -72,18 +73,20 @@ def obligation(path, query, order, trust, files, *, delivery="Delivery"):
     IR.Auto.Batch.Timed.Certified {boot} {code} plan {ns}.init slots inv router events
       {ns}.methods groups ready ∧
     IR.Auto.Batch.Timed.{prop} {boot} {code} plan {ns}.init slots inv router
-      {ns}.methods groups ready condition measure {ordterm}"""
-        witness = f"""⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified,
-    FixedRequest.certified.{lift} FixedRequest.total FixedModel.checked (fun _ h => h.2)⟩"""
+      {ns}.methods groups ready condition measure{suffix} {ordterm}"""
+        witness = f"""⟨{checked}, _, _, _, _, _, FixedRequest.certified,
+    FixedRequest.certified.{lift} FixedRequest.total {checked} (fun _ h => h.2)⟩"""
+    report = '' if suffix else '#eval IO.println ("ABI " ++ abi.json.compress)'
+    axioms = "" if suffix else "#print axioms delivered"
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
     inputs = f"""
 namespace FormalEVM.Request
 open FixedRequest
 set_option maxRecDepth 64000
-def measure : {ns}.State → Nat := fixed_measure {ns}.State from {observable(query)}
-def Transition : Prop := DSL.Fixed.Property.Claim condition {ns}.methods measure {ordterm}
-def {delivery} : Prop := Transition{extra}
-#eval IO.println ("ABI " ++ abi.json.compress)
+def measure{suffix} : {ns}.State → Nat := fixed_measure {ns}.State from {observable(query)}
+def Transition{suffix} : Prop := DSL.Fixed.Property.Claim condition {ns}.methods measure{suffix} {ordterm}
+def {delivery} : Prop := Transition{suffix}{extra}
+{report}
 end FormalEVM.Request
 """
     proof = f"""
@@ -91,18 +94,18 @@ namespace FormalEVM.FixedModel
 open FixedRequest Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
-theorem checked : Transition := by
-  unfold Transition
-  verify_fixed_property with [FixedRequest.condition, Request.measure] finish {solver.arithmetic}
+theorem checked{suffix} : Transition{suffix} := by
+  unfold Transition{suffix}
+  verify_fixed_property with [FixedRequest.condition, Request.measure{suffix}] finish {solver.arithmetic}
 end FormalEVM.FixedModel
 """
     binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
-theorem delivered : {delivery} :=
+theorem delivered{suffix} : {delivery} :=
   {witness}
-#print axioms delivered
+{axioms}
 end FormalEVM.Request
 """
     return imports, inputs, proof, binding
@@ -117,7 +120,7 @@ def check(source, out, package, trust, model, link, render):
     if auto_trust.Tactics(trust).solver:
         modules.append("Automation.Solver")
     if package is not None:
-        modules.append(link)
+        modules.extend((link,) if isinstance(link, str) else link)
     fixed._lake("build", *("FormalEVM."+m for m in modules))
     with TemporaryDirectory() as folder:
         path = Path(folder) / source.name
@@ -128,7 +131,7 @@ def check(source, out, package, trust, model, link, render):
         if package is not None:
             from fixed_views import run
             files = run("verify", path, package, trust)
-            if link == LINK and "assumptions.json" in files:
+            if LINK in modules and "assumptions.json" in files:
                 fixed._lake("build", "FormalEVM.IR.Auto.Batch.PeerProperty")
             inputs["abi.json"] = files["abi.json"]
             scopes.append("FixedRequest")

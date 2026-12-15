@@ -200,6 +200,15 @@ external sellX(dx : uint256, minY : uint256) => do
 
 Вычисления идут над `Nat`. Оператор `checked` раскрывается в проверки каждой операции `+`, `-`, `*` или `/`. Отрицательная разность, промежуточный результат больше `2^256 - 1` и деление на ноль приводят к отказу. Деление округляется вниз. В примере умножение должно поместиться в слово до деления. Результат такого расчёта можно передать на место `uint256`, использовать в последующих проверках, изменениях состояния и событии. Поле `before` в `assumptions.json` хранит план расчёта и проверок до первого вызова.
 
+Файл [Product.rules](Product.rules) задаёт пять свойств поверх модели. Первой командой можно проверить все пять до выбора представления в EVM. Вторая команда использует тот же файл для проверки байткода с конкретным ERC‑20. Если в правиле `sends` перепутать `coinX` и `coinY`, выдача сертификата прервётся.
+
+```sh
+python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --trust z3 --rules examples/fixed/Product.rules --out .work/ProductModel.lean
+python3 scripts/fem.py certify examples/fixed/Product.lean .work/ProductChecks --engine fixed --trust z3 --link-token --rules examples/fixed/Product.rules
+```
+
+Чтобы проверить отдельное свойство или привязать его к уже собранному пакету, можно задать выражение прямо в командной строке.
+
 ```sh
 python3 scripts/fem.py explain examples/fixed/Product.lean --engine fixed
 python3 scripts/fem.py build examples/fixed/Product.lean .work/Product --engine fixed --trust z3

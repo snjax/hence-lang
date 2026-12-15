@@ -373,6 +373,8 @@ def main():
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
     claims = certify.add_mutually_exclusive_group()
+    for group in (orders, claims):
+        group.add_argument("--rules", type=Path, help="Fixed rules file with a measure, post and sends clauses")
     for order in ("nondecreasing", "nonincreasing", "constant"):
         for group in (orders, claims):
             group.add_argument("--" + order, metavar="EXPR", dest=order,
@@ -425,7 +427,14 @@ def main():
             from property_proof import ORDERS
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
             query = getattr(args, order) if order else None
-            return fixed_certify.certify(args.source, args.directory, query, order=order, posts=args.post, sends=args.sends,
+            posts, sends = args.post, args.sends
+            if args.rules is not None:
+                if posts or sends:
+                    raise ValueError("--rules cannot be combined with --post or --sends")
+                import fixed_rules
+                rules = fixed_rules.read(args.rules)
+                order, query, posts, sends = rules.order, rules.query, rules.posts, rules.sends
+            return fixed_certify.certify(args.source, args.directory, query, order=order, posts=posts, sends=sends,
                                          trust=args.trust, link_token=args.link_token,
                                          creation=args.creation, runtime=args.runtime,
                                          expected_calls=args.expected_calls,
@@ -453,6 +462,11 @@ def main():
                                            args.out, args.package, trust=args.trust)
             if args.assume:
                 raise ValueError("--assume requires --bound")
+            if args.rules is not None:
+                if args.engine != "fixed":
+                    raise ValueError("--rules requires --engine fixed")
+                import fixed_rules
+                return fixed_rules.prove(args.source, fixed_rules.read(args.rules), args.out, args.package, args.trust)
             if args.sends is not None:
                 if args.engine != "fixed":
                     raise ValueError("--sends requires --engine fixed")
