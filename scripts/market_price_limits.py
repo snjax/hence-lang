@@ -51,7 +51,7 @@ def generate(plan, code, labels):
     first instruction of the selected limit check, even for shifted images.
     """
     parts = ["section\nopen IR.Auto.ServicePriceLimits"]
-    parts.extend(segments.segment(*row, code=code) for row in fragments(code, labels))
+    parts.extend(segments.segment(*row, code=code, native_region=True) for row in fragments(code, labels))
     proof = "\n".join(map(branch, ("eiPrice", "eoPrice", "tiPrice", "toPrice")))
     parts.append(f"""theorem priceLimits : {claim(labels)} where
   inputs := priceInputs

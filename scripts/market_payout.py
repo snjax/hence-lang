@@ -37,7 +37,7 @@ def generate(plan, code, labels):
     """
     rows = fragments(code, labels)
     parts = ["section\nopen IR.Auto.ServicePayout Market.Token.Memory World.Execution"]
-    parts.extend(segments.segment(*row, ["*"], code=code) for row in rows)
+    parts.extend(segments.segment(*row, ["*"], code=code, native_region=True) for row in rows)
     a, b, c = (start for _, start, _, _ in rows[2:])
     rest = f"{labels['tokenPaid']},x,y,z,to.val"
     parts.append(f"""theorem payout : {claim(labels)} where

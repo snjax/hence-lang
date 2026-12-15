@@ -16,6 +16,7 @@ import market_payout
 import market_pay_eth
 import market_routes
 import market_find
+import market_peer_quote
 import market_reserve
 import market_trades
 from market_trades import bounds
@@ -37,7 +38,7 @@ DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 REPLAY_MODULES = (market_updates.MODULE, market_views.MODULE, market_trades.MODULE,
                   market_price_limits.MODULE, market_payout.MODULE, market_pay_eth.MODULE,
-                  market_routes.MODULE, market_find.MODULE)
+                  market_routes.MODULE, market_find.MODULE, market_peer_quote.MODULE)
 
 
 def fragments(code, labels, row, side):
@@ -399,9 +400,10 @@ theorem delivered :
     {market_pay_eth.claim(labels)} ∧
     {market_routes.claim(labels)} ∧
     {market_find.claim(labels)} ∧
+    {market_peer_quote.claim(labels)} ∧
     {settlement} :=
   ⟨creation, decoding, views, updates, prices.execution, direct.execution, priceLimits,
-    payout, payEth, routed, factoryLookup, settlement⟩
+    payout, payEth, routed, factoryLookup, peerQuote, settlement⟩
 end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
@@ -414,7 +416,7 @@ end FormalEVM.Request
                        market_payout.generate(plan, code, labels), market_pay_eth.generate(plan, code, labels),
                        market_trades.generate(plan, code, labels, OPS, entry_steps),
                        market_routes.generate(plan, code, labels, OPS, entry_steps),
-                       market_find.generate(plan, code, labels), spec,
+                       market_find.generate(plan, code, labels), market_peer_quote.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, "end FormalEVM.Candidate\n"])
     if not standalone:

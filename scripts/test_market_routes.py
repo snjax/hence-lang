@@ -43,6 +43,7 @@ def main():
         raise AssertionError(err.stdout + err.stderr) from err
     names = {item["name"].split(".")[2] for item in report["additional"]}
     assert {"routed", "peerTests0_block0", "peerTests1_block0", "decoding"} <= names
+    assert {"reserveHop_bytes", "routedLimit0_block0", "routedLimit1_block0"} <= names
     assert {f"hop{i}_{part}" for i in range(8) for part in ["gate", "jump"]} <= names
 
     # Decode fresh byte paths. Wrong destinations are still valid JUMPDESTs,
@@ -62,6 +63,13 @@ def main():
     pred = at["routeOutputPricing"] - 6
     assert bad[pred] == 0x11
     bad[pred] = 0x10
+    cmp = at["riPrice"] + 5
+    argument = at["roPrice"] + 3
+    jump = at["routeInputPricing"] + 1
+    assert (bad[cmp], bad[argument], bad[jump]) == (0x11, 68, 0x61)
+    bad[cmp] = 0x10
+    bad[argument] = 36
+    bad[jump+1:jump+3] = at["roReserve"].to_bytes(2, "big")
     # Keep the generated plan but invalidate the source-side price test.
     mismatch = source.replace("require eth < maxEth", "require eth <= maxEth")
     assert mismatch != source
@@ -76,14 +84,14 @@ def main():
         failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
                   for n, _ in errors}
         keys = {row["name"]: f"hop{i}" for i, row in enumerate(plan["routes"])}
-        expected = {"routed", "peerTests0", "peerTests1", keys["tokenToTokenSwapInput"] + "_entry",
+        expected = {"reserveHop", "routedLimit0", "routedLimit1", "routed", "peerTests0", "peerTests1", keys["tokenToTokenSwapInput"] + "_entry",
                     keys["payThrough"] + "_entry", keys["tokenToExchangeTransferOutput"] + "_gate"}
         assert failed == expected, (failed, expected, output)
         assert any(lines[int(n)-1].strip() == "parsed := by native_decide" and
                    "native_decide" in msg for n, msg in errors), output
     else:
         raise AssertionError("accepted inconsistent read, gate, jump or price requirements")
-    print("Verified eight routed entries and both shared guard paths, rejected six altered obligations")
+    print("Verified eight routed entries and both pricing paths, rejected nine altered obligations")
 
 
 if __name__ == "__main__":

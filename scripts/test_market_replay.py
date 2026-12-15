@@ -12,7 +12,7 @@ def verify(text):
         assert report["policy"] == "native"
         native = {r["name"].split(".")[2] for r in report["additional"]}
         assert {"routed", "hop0_jump", "hop7_gate", "peerTests0_block0", "payout", "payEth"} <= native
-        assert {"factoryLookup", "routedLimit0_block0", "routedLimit1_block0", "reserveHop_bytes"} <= native
+        assert {"peerQuote", "factoryLookup", "routedLimit0_block0", "routedLimit1_block0", "reserveHop_bytes"} <= native
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block1"} <= native
         assert {"image", "destinations", "dispatch", "decoding", "parsed", "decode1_block0",
                 "views", "updates", "ledger", "setupLayout", "getterReturn", "prices", "quoteRoute0", "quoteRoute3"} <= native
@@ -36,6 +36,9 @@ def main():
     changed = changed.replace("require recipient != self\n    return routeOutput",
                               "require recipient != zero\n    return routeOutput")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
+    head, tail = empty.split("  transition routeInput(", 1)
+    empty = head + "  transition routeInput(" + tail.replace("    require eth >= minEth\n", "").replace(
+        "    require sold <= maxTokens && eth <= maxEth\n", "")
     lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     base, variant, bare = market.trade_plans([source, changed, empty])
     code, at, _ = market.link_runtime(base)
@@ -48,6 +51,8 @@ def main():
             assert "tokenToEthSwapOutput" not in labels
             assert "tokenToExchangeTransferOutput" not in labels and "acquireFor" in labels
             assert market.entries(plan)["exitExactly"] == (0xcaf475e6, 100)
+        if model == empty:
+            assert all(not row["limits"] for row in plan["routes"])
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
         verify(certificate(model, plan, runtime, labels))

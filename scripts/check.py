@@ -789,6 +789,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_price_limits.py")
     run(sys.executable, "-B", "scripts/test_market_payout.py")
     run(sys.executable, "-B", "scripts/test_market_pay_eth.py")
+    run(sys.executable, "-B", "scripts/test_market_peer_quote.py")
     run(sys.executable, "-B", "scripts/test_market_find.py")
     run(sys.executable, "-B", "scripts/test_market_routes.py")
     run(sys.executable, "-B", "scripts/test_market_replay.py")

@@ -37,7 +37,7 @@ def main():
         names = {item["name"].split(".")[2] for item in trust["additional"]}
         assert {"prices", "quoteRoute0", "quoteRoute1", "quoteRoute2", "quoteRoute3"} <= names
         assert {"payout", "payEth", "routed", "peerTests1_block0", "hop7_jump"} <= names
-        assert {"factoryLookup", "routedLimit0_block0", "routedLimit1_block0", "reserveHop_bytes"} <= names
+        assert {"peerQuote", "factoryLookup", "routedLimit0_block0", "routedLimit1_block0", "reserveHop_bytes"} <= names
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block0"} <= names
         assert set(report["sha256"]) == package.FILES
         files = package.load(source, folder)
@@ -51,6 +51,9 @@ def main():
         assert "IR.Auto.ServicePayEth.Certificate body" in expected
         assert "IR.Auto.ServiceRoutes.Certificate actions" in expected
         assert "IR.Auto.ServiceFind.Certificate body" in expected
+        assert "IR.Auto.ServicePeerQuote.Certificate body" in expected
+        assert "body adds removes addPc collect issued" in expected
+        assert "removePc refund (IR.GatedBucket.rejectPC plan)" in expected
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
         assert entry.run(source, folder) == report

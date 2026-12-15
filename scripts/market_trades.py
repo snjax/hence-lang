@@ -60,7 +60,10 @@ def guarded_steps(key, blocks, entry_steps):
         body.extend([f"  have facts := {key}_block{i}", steps])
         accepted.extend(f"ok{pc}_{j}" for j, op in enumerate(parts) if op == "branch")
     at = f"at {' '.join(accepted)} ⊢" if accepted else ""
-    body.extend(["  refine CheckedPath.done ?_", f"  first | trivial | ({simplify} {at} <;> omega)"])
+    if accepted:
+        body.extend(["  refine CheckedPath.done ?_", f"  {simplify} {at} <;> omega"])
+    else:
+        body.append("  exact CheckedPath.done True.intro")
     return "\n".join(checks), "\n".join(body)
 
 
