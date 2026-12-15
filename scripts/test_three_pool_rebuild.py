@@ -1,6 +1,6 @@
 """Optional long test: change only the trusted ThreePool DSL and replay all linked proofs.
 
-Run python3 scripts/test_three_pool_rebuild.py [--rename] [--reverse] [--native-images]. Use --write-only to
+Run python3 scripts/test_three_pool_rebuild.py [--rename] [--reverse] [--extend] [--native-images]. Use --write-only to
 exercise the compiler and generated images without the full Lean replay.
 """
 import argparse
@@ -26,6 +26,14 @@ NEW_TOPIC = bytes.fromhex("6e06e14d8b28c7c96fa15c545ccbb432e97d65e179ab15f57a6a7
 OLD_TAG, NEW_TAG = bytes.fromhex("4515cef3"), bytes.fromhex("9b021c32")
 
 
+# Signatures in the optional extension (two new selectors and the event topic).
+EXTRA = {
+    "kill_deadline": bytes.fromhex("2a426896"),
+    "postpone_fee": bytes.fromhex("1d278440"),
+    "FeePostponed": bytes.fromhex("27eb9732837005668da19b9c08521eb18df33457650351c804b7d356507635cf"),
+}
+
+
 def stage(root):
     """Use only local sources. Never hard-link mutable files or inherit .work."""
     for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "FormalEVM.lean"):
@@ -48,7 +56,7 @@ def stage(root):
     assert not (root / ".work").exists() and not (root / ".git").exists()
 
 
-def mutate(root, rename, reorder=False):
+def mutate(root, rename, reorder=False, extend=False):
     def replace(name, old, new):
         path = root / SOURCE / name
         text = path.read_text()
@@ -60,11 +68,26 @@ def mutate(root, rename, reorder=False):
     replace("State.lean", '"AddLiquidity"', '"Contributed"')
     if rename:
         replace("Contract.lean", "external add_liquidity(", "external contribute(")
-    if reorder:
+    if extend:
+        replace("State.lean", "def all := [", """def postponed : Event := ⟨"FeePostponed",[deadline,u]⟩
+
+def all := [""")
+        replace("State.lean", ",fee,ramp,stop]", ",fee,ramp,stop,postponed]")
+        replace("Contract.lean", "  external apply_new_fee(", """  external postpone_fee(delay: uint256) => do
+    require (msg.sender = s.owner ∧ 0 < s.feeDeadline ∧ 0 < delay)
+    let deadline ← add s.feeDeadline delay
+    emit {s with feeDeadline := deadline} Events.postponed [deadline,delay]
+
+  external apply_new_fee(""")
+        replace("Contract.lean", "  view coins(", """  view kill_deadline() : uint256 => pure s.killDeadline
+  view coins(""")
+    if reorder or extend:
         contract = root / SOURCE / "Contract.lean"
         source = contract.read_text()
         rows = list(re.finditer(r"(?m)^  (?:external|view) (\w+)\(", source))
-        assert len(rows) == 38
+        assert len(rows) == (40 if extend else 38)
+        if not reorder:
+            return [r[1] for r in rows]
         start, end = rows[0].start(), source.index("\n}", rows[-1].start())
         bounds = [r.start() for r in rows] + [end]
         blocks = [source[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
@@ -94,7 +117,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def check_change(before, after, rename):
+def check_change(before, after, rename, extend=False):
     for name, data in after.items():
         old = before[name]
         print(f"{name} {len(old)} {digest(old)} -> {len(data)} {digest(data)}", flush=True)
@@ -104,6 +127,8 @@ def check_change(before, after, rename):
     assert NEW_TOPIC in new and OLD_TOPIC not in new
     assert OLD_TAG in old and NEW_TAG not in old
     assert (NEW_TAG in new) == rename and (OLD_TAG in new) != rename
+    for name, value in EXTRA.items():
+        assert value not in old and (value in new) == extend, name
     # PUSH2 301 and PUSH2 800, both wider than the original PUSH1 operands.
     for n in (301, 800):
         push = b"\x61" + n.to_bytes(2, "big")
@@ -137,6 +162,18 @@ def check_export(root, package, proof, after, rename, order=None, *, native_imag
     abi = json.loads((package / "abi.json").read_text())
     events = [row["name"] for row in abi if row["type"] == "event"]
     methods = [row["name"] for row in abi if row["type"] == "function"]
+    if order is not None and "postpone_fee" in order:
+        assert len(methods) == 40 and len(events) == 12
+        entries = {row["name"]: row for row in abi if "name" in row}
+        getter = entries["kill_deadline"]
+        assert getter["stateMutability"] == "view" and getter["inputs"] == []
+        assert [r["type"] for r in getter["outputs"]] == ["uint256"]
+        change = entries["postpone_fee"]
+        assert change["stateMutability"] == "nonpayable" and change["outputs"] == []
+        assert [r["type"] for r in change["inputs"]] == ["uint256"]
+        event = entries["FeePostponed"]
+        assert event["type"] == "event" and not event["anonymous"]
+        assert [(r["type"], r["indexed"]) for r in event["inputs"]] == [("uint256", True), ("uint256", False)]
     if order is not None:
         assert methods == order, "ABI lost the new declaration order"
     assert events.count("Contributed") == 1 and "AddLiquidity" not in events
@@ -158,7 +195,8 @@ def check_export(root, package, proof, after, rename, order=None, *, native_imag
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rename", action="store_true", help="also change the public method to contribute")
-    parser.add_argument("--reverse", action="store_true", help="reverse all 38 DSL declarations before rebuilding")
+    parser.add_argument("--reverse", action="store_true", help="reverse the DSL method declarations")
+    parser.add_argument("--extend", action="store_true", help="add a getter, an action and an event")
     parser.add_argument("--write-only", action="store_true", help="skip export and linked proof replay")
     parser.add_argument("--native-images", action="store_true", help="use and audit native image equality checks")
     args = parser.parse_args()
@@ -169,7 +207,7 @@ def main():
         root = Path(tmp)
         stage(root)
         before = images(root)
-        order = mutate(root, args.rename, args.reverse)
+        order = mutate(root, args.rename, args.reverse, args.extend)
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
 
         def run(*command):
@@ -182,7 +220,7 @@ def main():
             options = ["--native-images"] if args.native_images else []
             run("scripts/verify_three_pool.py", SOURCE, package, "--rebuild", "--link-peers", proof, *options)
         after = images(root)
-        check_change(before, after, args.rename)
+        check_change(before, after, args.rename, args.extend)
         if not args.write_only:
             check_export(root, package, proof, after, args.rename, order, native_images=args.native_images)
 
