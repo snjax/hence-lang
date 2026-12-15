@@ -67,7 +67,7 @@ def Separated (ns : List Nat) (owner : World.Address) (calls : List Request) (ex
   ∀ token, listed ns token → ∀ k ∈ footprint owner token calls,
     Token.Apart (scope owner calls extra token) k
 
-private theorem coversTouched {owner : World.Address} {req : Request} {keys : Token.Scope}
+theorem coversTouched {owner : World.Address} {req : Request} {keys : Token.Scope}
     {m : Token.Method} {i : Input} {e : Storage.Env}
     (tag : req.method = TokenPeer.interface m) (write : req.method.view = false)
     (args : Token.arguments m i = req.args) (caller : e.caller = owner.val)
