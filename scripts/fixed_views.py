@@ -95,6 +95,7 @@ def remote_methods(dsl, out, methods, remotes):
         tags.append(f"theorem {name} : EVM.methodID (⟨{json.dumps(method)},[{args}],"
                     f"[.scalar .uint],true⟩ : DSL.Fixed.Header).canonical = {tag} := by decide +kernel")
     lemmas = "\n".join(tags)
+    replay = "replay_remote_inputs" if any(r.get("inputs") for r in remotes) else "replay_remote"
     hints = []
     for index in out.remote_indices:
         view = list(methods.values())[index][2]
@@ -109,7 +110,7 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.certify (ts := remoteTraces) (indices := remoteIds) entries destinations wired
     rfl (by verify_remote_paths)
-  replay_remote [remoteTraces, slots, Safe, condition, readWord, {", ".join(names)}]
+  {replay} [remoteTraces, slots, Safe, condition, readWord, {", ".join(names)}]
 """
 
 

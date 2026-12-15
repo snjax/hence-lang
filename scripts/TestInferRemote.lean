@@ -32,10 +32,10 @@ def methods : List (Endpoint State) := api (s, msg) {
 def remotes := infer_remotes methods using slots
 #eval RemotePlan.exportPlans remotes
 #guard remotes == [
-  ⟨"live", 1, 0x70a08231, ["self"], none⟩,
-  ⟨"sync", 3, EVM.methodID "price()", [], some 0⟩,
-  ⟨"mine", 1, 0x70a08231, ["sender"], none⟩,
-  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2⟩]
+  ⟨"live", 1, 0x70a08231, ["self"], none, 0⟩,
+  ⟨"sync", 3, EVM.methodID "price()", [], some 0, 0⟩,
+  ⟨"mine", 1, 0x70a08231, ["sender"], none, 0⟩,
+  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, 0⟩]
 
 def relocated := infer_remotes methods.reverse using moved
 #guard relocated.map (·.name) == ["pull", "mine", "sync", "live"]
@@ -98,13 +98,23 @@ def allowance : List (Endpoint State) := api (s, msg) {
     update s { cached = n }
 }
 #guard (infer_remotes allowance using slots) == [
-  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none⟩,
-  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2⟩]
+  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, 0⟩,
+  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, 0⟩]
 #guard (infer_interfaces allowance using slots).map Header.canonical ==
   ["allowance(address,address)", "allowance(address,address)"]
 
+def forwarded : List (Endpoint State) := api (s, msg) {
+  view price(owner : address, spender : address) : uint256 =>
+    readWord s.oracle "allowance" [spender, owner, spender]
+  external sync(owner : address) => do
+    let n ← readWord s.token "allowance" [owner, msg.self]
+    update s { cached = n }
+}
+#guard (infer_remotes forwarded using slots).map (·.args) ==
+  [["arg1","arg0","arg1"],["arg0","self"]]
+
 def invalid : List (Endpoint State) := api (s, msg) {
-  view addressParam(who : address) : uint256 => readWord s.token "balanceOf" [who]
+  view wideParam(who : uint256) : uint256 => readWord s.token "balanceOf" [who]
   view wrongTarget() : uint256 => readWord msg.sender "funds" []
   view wrongArgs() : uint256 => readWord s.token "ownerOf" [s.amount]
   view badArgument() : uint256 => readWord s.token "allowance" [msg.sender, s.amount]

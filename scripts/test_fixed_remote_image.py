@@ -166,6 +166,20 @@ class RemoteImage(unittest.TestCase):
                     cached = rpc.call("eth_getStorageAt", addr, "0x0", "latest")
                     self.assertEqual(int(cached, 16), 42 if ok and not view else 7)
 
+    def test_address_inputs(self):
+        methods = {"funds": (0x12345678, 2, True), "sync": (0x22345679, 1, False)}
+        rows = [FUNDS | dict(inputs=2, args=["arg1", "arg0", "arg1"]),
+                SYNC | dict(inputs=1, args=["arg0", "self"])]
+        out = remote_only(rows, methods)
+        for i, pc in enumerate(out.body_pc):
+            hint = lift_remote.trace(out.code, pc, effects=bool(i))
+            self.assertEqual(hint.count("(.shr "), 2-i)
+            self.assertEqual(hint.count("(.invoke "), 1)
+        for bad in (dict(inputs=True), dict(inputs=-1), dict(inputs=8),
+                    dict(inputs=0), dict(args=["arg01"]), dict(args=["arg2"])):
+            with self.subTest(bad=bad):
+                self.assertRaises(ValueError, remote_only, [rows[0] | bad, rows[1]], methods)
+
     def test_invalid_plans(self):
         for key, values in (("target", [-1, 2**256, True, None]), ("output", [-1, 2**256, False]),
                             ("tag", [-1, 2**32, True]), ("args", ["self", ["origin"], [1]])):

@@ -33,7 +33,7 @@ def _source(x, depth=0):
     return {"caller": "CALLER", "time": "TIMESTAMP"}[kind]
 
 
-def _checks(types, reject):
+def address_checks(types, reject):
     checks = []
     for i, kind in enumerate(types):
         if kind == "uint256":
@@ -133,7 +133,7 @@ class Updates:
     def emit(self, name, arm, emit, *, reject, done):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
-        arm(name, _checks(row["types"], reject))
+        arm(name, address_checks(row["types"], reject))
         for part in _requirements(row["tests"], reject):
             emit(part)
         depth = sum(t[0] in ("add", "sub") for t in row["tests"])

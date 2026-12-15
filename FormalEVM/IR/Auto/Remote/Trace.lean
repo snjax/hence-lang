@@ -22,9 +22,10 @@ inductive Trace where
   | invoke (d ret : Nat) (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
-  -- Raw EVM arithmetic for offsets. Unlike .calc, neither operation can branch.
+  -- Raw EVM arithmetic for offsets. Unlike .calc, none of these operations can branch.
   | mul (tail : Trace)
   | shl (tail : Trace)
+  | shr (tail : Trace)
   | reply | done | revert
   deriving Repr
 
@@ -42,6 +43,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
       tail.check c labels (Arithmetic.nextPC pc reject binOp)
   | .mul tail, pc => Region.sees c pc [.op 2] && tail.check c labels (pc+1)
   | .shl tail, pc => Region.sees c pc [.op 27] && tail.check c labels (pc+1)
+  | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .reply, pc => Region.sees c pc [.op 243]
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -62,6 +64,9 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .shl tail, x::y::xs, t, ws, prog =>
     if xs.length < 1024 then
       tail.eval data i e time held Q ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws prog
+    else False
+  | .shr tail, x::y::xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time held Q ((y >>> x)::xs) t ws prog
     else False
   | .op inst tail, xs, t, ws, prog =>
     safeOp held inst ∧ inst.eval data i e time
@@ -128,6 +133,13 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
     refine (ih proof ok.2).pureOp (g:=5) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok.1]
   | shl tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih proof ok.2).pureOp (g:=3) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1]
+  | shr tail ih =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof

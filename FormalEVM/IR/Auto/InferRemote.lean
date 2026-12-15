@@ -14,15 +14,17 @@ structure RemotePlan where
   tag : Nat
   args : List String
   output : Option Nat
+  inputs : Nat := 0
   deriving Repr, DecidableEq
 
 namespace RemotePlan
 open DSL.Fixed Lean Meta Elab Inference
 
 def exportPlans (plans : List RemotePlan) : IO Unit := do
-  let rows := plans.map fun p => Json.mkObj [
+  let rows := plans.map fun p => Json.mkObj <| [
     ("name", toJson p.name), ("target", toJson p.target), ("tag", toJson p.tag),
-    ("args", toJson p.args), ("output", toJson p.output)]
+    ("args", toJson p.args), ("output", toJson p.output)] ++
+    (if p.inputs == 0 then [] else [("inputs", toJson p.inputs)])
   IO.println (toJson rows).compress
 
 private def position (slots : Array Expr) (addr : Expr) : MetaM Nat := do
@@ -56,10 +58,12 @@ private def destination (slots : Array Expr) (encode cont : Expr) : MetaM Nat :=
     let some i := pos | throwError "readWord result was not stored"
     return i
 
-private def argument (ctx a : Expr) : MetaM String := do
+private def argument (ctx : Expr) (inputs : Array Expr) (a : Expr) : MetaM String := do
   if ← isDefEq a (mkApp (mkConst ``Context.self) ctx) then return "self"
   if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
-  throwError "expected self or sender as the readWord argument, got {a}"
+  for param in inputs, i in [:inputs.size] do
+    if ← isDefEq a param then return "arg" ++ toString i
+  throwError "expected self, sender or an address input as the readWord argument, got {a}"
 
 /-- Derive the ABI from the request actually made by readWord.
 Replace the symbolic receiver and address values with closed placeholders;
@@ -84,23 +88,29 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
   let view := d.isAppOfArity ``query 5
   unless view || d.isAppOfArity ``action 4 do throwError "expected a Fixed endpoint"
   let fields := if view then d.appFn!.appFn!.appArg! else d.appFn!.appArg!
-  unless (← elements fields).isEmpty do throwError "expected a zero-input remote endpoint"
+  let inputs ← elements fields
+  for field in inputs do
+    let ty ← whnf field
+    unless ty.isAppOf ``Field.scalar && (← whnf ty.appArg!).isConstOf ``Atom.address do
+      throwError "expected an address input for readWord, got {field}"
   if view && !(← whnf d.appFn!.appArg!).isConstOf ``Atom.uint then
     throwError "expected a uint256 view returning the readWord result"
-  let term := mkApp2 d.appArg! state ctx
-  let body := (← zetaReduce term.headBeta).headBeta.consumeMData
-  unless view || body.isAppOf ``Bind.bind do throwError "expected a readWord binding"
-  let call := if view then body else body.appFn!.appArg!.consumeMData
-  unless call.isAppOfArity ``readWord 3 do throwError "expected a direct readWord call"
-  let target ← position slots call.appFn!.appFn!.appArg!
-  let values ← elements call.appArg!
-  let args ← values.mapM (argument ctx)
-  let header ← requestHeader call.appFn!.appArg! values.size
-  let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
-  let out ← if view then pure none else some <$> destination slots encode body.appArg!
-  let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-  let plan ← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out]
-  return some ⟨plan,header,slots[target]!⟩
+  let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
+  withLocalDeclsD decls fun params => do
+    let term := mkAppN d.appArg! (#[state,ctx] ++ params)
+    let body := (← zetaReduce term.headBeta).headBeta.consumeMData
+    unless view || body.isAppOf ``Bind.bind do throwError "expected a readWord binding"
+    let call := if view then body else body.appFn!.appArg!.consumeMData
+    unless call.isAppOfArity ``readWord 3 do throwError "expected a direct readWord call"
+    let target ← position slots call.appFn!.appFn!.appArg!
+    let values ← elements call.appArg!
+    let args ← values.mapM (argument ctx params)
+    let header ← requestHeader call.appFn!.appArg! values.size
+    let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
+    let out ← if view then pure none else some <$> destination slots encode body.appArg!
+    let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
+    let plan ← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out,toExpr inputs.size]
+    return some ⟨plan,header,slots[target]!⟩
 
 /-- All projections retain one entry per remote endpoint in source order.
 Address expressions are identified on a fresh state before any concrete

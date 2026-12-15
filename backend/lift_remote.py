@@ -76,10 +76,10 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
                 raise ValueError(f"arithmetic underflow at pc {pc}")
             name, dest, nxt = match
             return f"(.calc .{name} {dest} {walk(nxt, stack[:-2] + (None,), seen)})"
-        if op in (0x02, 0x1b):
+        if op in (0x02, 0x1b, 0x1c):
             if len(stack) < 2:
                 raise ValueError(f"arithmetic underflow at pc {pc}")
-            name = "mul" if op == 0x02 else "shl"
+            name = {0x02: "mul", 0x1b: "shl", 0x1c: "shr"}[op]
             return f"(.{name} {walk(nxt, stack[:-2] + (None,), seen)})"
         if op == 0x5a:
             if mixed and code.startswith(b"\x5a\xf1", pc):

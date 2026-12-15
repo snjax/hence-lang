@@ -92,7 +92,7 @@ def _catalogue(updates, getters, methods, order, reads):
     for r in reads:
         if methods is None or r.name not in methods or r.name in rows:
             raise ValueError(f"expected a unique remote selector for {r.name}")
-        rows[r.name] = (methods[r.name][0], 0, r.output is None)
+        rows[r.name] = (methods[r.name][0], r.inputs, r.output is None)
     if methods is not None and methods != rows:
         raise ValueError("endpoint plans disagree with the Fixed catalogue")
     names = tuple(order) if order is not None else getters.names + updates.names + tuple(r.name for r in reads)

@@ -14,13 +14,14 @@ ROOT = compiler.fixed.ROOT
 BASE = ROOT / "examples/fixed"
 
 
-def reject_candidate(source, folder, **change):
+def reject_candidate(source, folder, index=1, **change):
     # Regenerate the bytes AND the certificate with a wrong optimization.
     compile_runtime = compiler.fixed_update_image.compile_runtime
 
     def wrong(*args, **kwargs):
-        first, last = kwargs["remotes"]
-        kwargs["remotes"] = [first, last | change]
+        plans = list(kwargs["remotes"])
+        plans[index] = plans[index] | change
+        kwargs["remotes"] = plans
         return compile_runtime(*args, **kwargs)
 
     with patch.object(compiler.fixed_update_image, "compile_runtime", wrong):
@@ -33,6 +34,22 @@ def reject_candidate(source, folder, **change):
             print("Lean rejected generated code with changed", list(change))
             return
     raise AssertionError(f"accepted a different request or destination: {change}")
+
+
+def address_inputs(folder):
+    source = BASE / "AllowanceQuery.lean"
+    files = compiler.run("build", source, folder / source.stem, "native")
+    live, sync = json.loads(files["assumptions.json"])["staticcalls"]
+    assert live["inputs"] == 2 and live["args"] == ["arg0", "arg1"]
+    assert sync["inputs"] == 1 and sync["args"] == ["arg0", "self"]
+    reject_candidate(source, folder / "reversed", index=0, args=["arg1", "arg0"])
+    checks = compiler.fixed_updates.address_checks
+
+    def too_short(types, reject):
+        return checks(types[:1], reject)
+
+    with patch.object(compiler.fixed_updates, "address_checks", too_short):
+        reject_candidate(source, folder / "partial", index=0, args=live["args"])
 
 
 def main():
@@ -62,6 +79,7 @@ def main():
             raise AssertionError("silent removal of support assumptions")
         reject_candidate(src, folder / "badTag", tag=live["tag"] ^ 1)
         reject_candidate(src, folder / "badWrite", output=0)
+        address_inputs(folder)
         second = BASE / "CountCache.lean"
         files = compiler.run("build", second, folder / second.stem, "native")
         plan, = json.loads(files["assumptions.json"])["staticcalls"]

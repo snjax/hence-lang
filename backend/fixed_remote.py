@@ -5,8 +5,11 @@ value read there is an address and that the request matches the callee ABI.
 """
 from dataclasses import dataclass
 
+from . import fixed_updates
 
-SOURCES = {"self": "ADDRESS", "sender": "CALLER"}
+
+SOURCES = {"self": "ADDRESS", "sender": "CALLER",
+           **{f"arg{i}": f"{4 + 32*i} LOAD" for i in range(7)}}
 
 
 @dataclass(frozen=True)
@@ -16,10 +19,11 @@ class Read:
     tag: int
     args: tuple[str, ...]
     output: int | None
+    inputs: int = 0
 
     @classmethod
     def parse(cls, row):
-        if not isinstance(row, dict) or set(row) != {"name", "target", "tag", "args", "output"}:
+        if not isinstance(row, dict) or set(row) - {"inputs"} != {"name", "target", "tag", "args", "output"}:
             raise ValueError("invalid remote plan")
         name, target, tag, args, output = (row[k] for k in ("name", "target", "tag", "args", "output"))
         if not isinstance(name, str) or not name:
@@ -32,7 +36,12 @@ class Read:
             raise ValueError(f"invalid output slot for {name}")
         if not isinstance(args, list) or any(not isinstance(a, str) or a not in SOURCES for a in args):
             raise ValueError(f"invalid argument sources for {name}")
-        return cls(name, target, tag, tuple(args), output)
+        inputs = row.get("inputs", 0)
+        if type(inputs) is not int or not 0 <= inputs <= 7:
+            raise ValueError(f"invalid input width for {name}")
+        if any(int(a[3:]) >= inputs for a in args if a.startswith("arg")):
+            raise ValueError(f"invalid argument index for {name}")
+        return cls(name, target, tag, tuple(args), output, inputs)
 
 
 def emit(reads, arm, emit, *, done):
@@ -46,6 +55,9 @@ def emit(reads, arm, emit, *, done):
         call = "@read JUMP"
     for i, r in enumerate(reads):
         arm(r.name)
+        if r.inputs:
+            # Locked actions acquire first. Any refusal rolls the lock back.
+            emit(fixed_updates.address_checks(["address"] * r.inputs, "@reject JUMPI"))
         # Right-align the selector at offset 28, immediately before the arguments.
         emit(f"{r.tag} 0 STORE")
         for k, src in enumerate(r.args, 1):

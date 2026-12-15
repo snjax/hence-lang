@@ -91,6 +91,21 @@ theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : 
 def admitted {σ : Type} (d : Endpoint σ) (a : σ) (j : World.Execution.State) (f : World.Frame) (data : Nat → Nat) :=
   d.admit a (Surface.message j f) (fromWords d.header data)
 
+/-- Retain the full ABI decision for endpoints accepting narrow input words. -/
+theorem viaAdmitted {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
+    {d : Endpoint σ} {Q : Postcondition σ} {held : Bool} {t : Trace} {s : Storage.State}
+    (proof : ∀ data : Nat → Nat, (∀ n, data n < 2^256) →
+      t.eval data (World.Pure.input f) (World.Execution.context j f)
+        j.ledger.state.timestamp.val held Q [] s []
+        (admitted d a j f data)) :
+    Models j f held Q t [] s [] (program d a j f) :=
+  proof (WP.words (World.Pure.input f)) (fun _ => wordBound _)
+
+theorem cleanWord {x n : Nat} : x >>> n = 0 ↔ x < 2^n := by
+  rw [Nat.shiftRight_eq_div_pow]
+  refine ⟨fun h => Decidable.byContradiction fun ge => ?_, Nat.div_eq_of_lt⟩
+  exact Nat.ne_of_gt (Nat.div_pos (Nat.le_of_not_gt ge) (Nat.pow_pos (by omega))) h
+
 def replaceWord (data : Nat → Nat) (atByte val k : Nat) :=
   if k = atByte then val else data k
 
@@ -171,6 +186,23 @@ macro "one_remote" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : tact
      repeat' first | refine emptyIndex | refine splitIndex ?_ ?_
    all_goals remote_simp [bound,bounds,$[$rules:ident],*, $[$semRules:ident],*]
    all_goals finish_remote))
+
+/-- Replay ABI admission and address checks under the same symbolic calldata.
+Only the path where all words fit may reach an external request. -/
+macro "one_remote_input" "[" rules:ident,* "]" : tactic => `(tactic|
+  (refine ⟨rfl,?_⟩
+   intro j f a s ready
+   obtain ⟨fits,bounds⟩ := ready
+   rw [expand fits]
+   try simp only [$[$rules:ident],*] at bounds
+   apply viaAdmitted
+   intro data bound
+   remote_simp [admitted, fromWords, List.range_succ, cleanWord, ne_eq, bound, bounds, $[$rules:ident],*]
+   all_goals finish_remote))
+
+macro "replay_remote_inputs" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro | one_remote_input [$[$rules:ident],*]))
 
 /-- Prove the semantics of all lifted query and action rows. -/
 macro "replay_remote" "[" rules:ident,* "]" : tactic => `(tactic|
