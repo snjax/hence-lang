@@ -17,8 +17,8 @@ from trust_composition import histories, replacements
 from trust_peer import certified
 
 
-def run(action, source, bundle, policy, reject=None):
-    cmd = [sys.executable, "-B", "scripts/fem.py", action, source, bundle, "--engine", "auto"]
+def run(action, source, bundle, policy, reject=None, *, engine="auto"):
+    cmd = [sys.executable, "-B", "scripts/fem.py", action, source, bundle, "--engine", engine]
     if policy:
         cmd += ["--trust", policy]
     print(action, source.name, policy or "kernel", "negative control" if reject else "", flush=True)
@@ -83,8 +83,12 @@ def fixed_packages(root):
             if report["policy"] != policy or set(counts) != expected:
                 raise ValueError(f"unexpected Fixed trust dependencies {counts}")
             queries = sorted(fact["query"] for fact in facts if fact["provider"] == policy)
-            if policy != "native" and not any("(assert (not (<= (*" in q for q in queries):
-                raise ValueError("missing nonlinear Fixed invariant")
+            if policy != "native":
+                stages = {stage for stage in ("deployed", "preserved")
+                          if any(f".{stage}." in fact["name"] and fact["provider"] == policy
+                                 and "(assert (not (<= (*" in fact["query"] for fact in facts)}
+                if len(stages) != 2:
+                    raise ValueError("incomplete nonlinear Fixed constructor or action invariant")
             hashes = {p.name: sha(p.read_bytes()) for p in bundle.iterdir()}
             program = {f: hashes[f] for f in ("abi.json", "creation.hex", "runtime.hex")}
             if first is not None and first != (program, queries):
@@ -116,12 +120,29 @@ def composition(root):
     return cases
 
 
+def fixed_controls(tmp):
+    for name, before, after in (("WrongInit", "low := 1", "low := 2"),
+                                ("WrongSet", "lo ≤ hi", "hi ≤ lo")):
+        code = (ROOT / "examples/fixed/Bounds.lean").read_text()
+        if code.count(before) != 1:
+            raise ValueError(f"missing mutation point for {name}")
+        source = tmp / (name + ".lean")
+        source.write_text(code.replace("Bounds", name).replace(before, after))
+        for solver in ("z3", "cvc5"):
+            bundle = tmp / (name + "-" + solver)
+            run("build", source, bundle, solver, f"{solver} did not establish unsat (exit 0): sat",
+                engine="fixed")
+            if bundle.exists():
+                raise ValueError(f"published invalid {name} package")
+
+
 def controls(root, tmp):
     source = ROOT / "examples/auto/Matching.fem"
     failed = tmp / source.name
     failed.write_bytes(source.read_bytes().replace(b"2500", b"2499"))
     for solver in ("z3", "cvc5"):
         run("build", failed, tmp / solver, solver, f"{solver} did not establish unsat (exit 0): sat")
+    fixed_controls(tmp)
     candidate = tmp / "altered"
     shutil.copytree(root / "Matching-z3", candidate)
     run("verify", source, candidate, None, "unexpected package contents")
@@ -156,7 +177,8 @@ def suite(target):
             composition=composition(root), versions=versions,
             toolchain=(ROOT / "lean-toolchain").read_text().strip(),
             rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report",
-                      "Peak-decrease-cvc5-sat", "Migration-2499-z3-sat", "CertifiedPeer-omitted-z3-fact"]))
+                      "Peak-decrease-cvc5-sat", "Migration-2499-z3-sat", "CertifiedPeer-omitted-z3-fact",
+                      "WrongInit-z3-sat", "WrongInit-cvc5-sat", "WrongSet-z3-sat", "WrongSet-cvc5-sat"]))
         root.rename(target)
 
 
