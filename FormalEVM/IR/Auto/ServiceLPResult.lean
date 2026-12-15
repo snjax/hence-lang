@@ -216,4 +216,92 @@ theorem Settlements.burn (s : Settlements raw imports code perform gas issued re
   simp only [ServiceRedemption.Payment] at prep
   exact commit prep h eq ok fun _ ready done => s.withdrawal ready asset fit done ok
 
+open DSL.Exchange.Full.Liquidity (proportion)
+open DSL.LP (supply)
+open Market.Liquidity.Replay (Bound)
+
+variable {b : Process} {queryAt n bad priced guardCost testCost funds : Nat}
+  {site : ServiceReserve.Site} {gs : List Bound}
+
+/-- For both quote directions extract the two actual, word-sized amounts and
+    expose the real continuation, retaining the call's observed prefix. -/
+theorem calculated {cost x y units den bonus : Nat} {cont : Process → Nat → Nat → Prop}
+    (answer : ServiceQuoteResult.Answer code p token queryAt site (supply st) [] b n)
+    (direct : p.env.codeAt = p.env.owner)
+    (r : ServiceLPSettlement.Priced b cost bad priced (supply st)
+      (proportion x y units den bonus) cont replies)
+    (eq : replies j b = some o) (ok : o.exit.success = true) :
+    ∃ a d, proportion x y units den bonus = some (a,d) ∧ a < modulus ∧ d < modulus ∧
+      ∃ spent, let q := next b spent ⟨priced,[a,d,supply st],b.cpu.memory⟩ b.journal
+        Open code q ∧ replies j q = some o ∧ cont q a d := by
+  have openB : Open code b :=
+    ⟨answer.img,by rw [answer.frame]; exact direct,answer.busy,answer.rw⟩
+  unfold ServiceLPSettlement.Priced at r
+  cases h : proportion x y units den bonus with
+  | none =>
+    rw [h] at r
+    rw [r j,Gate.rejected] at eq
+    split at eq <;> cases eq <;> contradiction
+  | some pair =>
+    obtain ⟨a,d⟩ := pair
+    obtain ⟨wa,wd⟩ := ServiceLPSettlement.widths h
+    rw [h] at r
+    rw [r.1 j,Market.Exact.low] at eq
+    split at eq
+    · cases eq; contradiction
+    exact ⟨a,d,rfl,wa,wd,_,openB.next _ _,eq,r.2⟩
+
+private theorem rejected {cost : Nat}
+    (no : ∀ j, replies j b = Gate.rejected j b cost)
+    (paid : replies j b = some o) (ok : o.exit.success = true) : False := by
+  rw [no j,Gate.rejected] at paid
+  split at paid <;> cases paid <;> contradiction
+
+private theorem admitted {P Q : Prop} [Decidable P] {cost : Nat}
+    (guard : if P then Q else ∀ j, replies j b = Gate.rejected j b cost)
+    (eq : replies j b = some o) (ok : o.exit.success = true) : P ∧ Q := by
+  split at guard
+  · exact ⟨by assumption,guard⟩
+  · exact False.elim (rejected guard eq ok)
+
+-- Keep the quote symbolic while inferring arguments. Reducing the
+-- withdrawal numerator here would expand every byte of an unknown input.
+local macro "approve_lp " result:ident ", " quote:ident ", "
+    ans:ident ", " direct:ident ", " eq:ident ", " ok:ident " via "
+    use:term:arg ", " asset:ident ", " first:term:arg : tactic =>
+  `(tactic| (
+    intro h
+    unfold $result:ident $quote:ident at h
+    with_reducible have progress := calculated $ans $direct h $eq $ok
+    obtain ⟨x,y,cost,wx,wy,_,ready,paid,guard⟩ := progress
+    obtain ⟨pass,prep⟩ := admitted guard paid $ok
+    have result := $use prep ready $asset ($first (And.intro wx wy)) paid $ok
+    exact ⟨x,y,cost,pass,result⟩))
+
+theorem Settlements.add (s : Settlements raw imports code perform gas issued removed)
+    (answer : ServiceQuoteResult.Answer code p token queryAt site (supply st) [] b n)
+    (direct : p.env.codeAt = p.env.owner) (asset : DSL.Exchange.token st = token.val)
+    (eq : replies j b = some o) (ok : o.exit.success = true) :
+    ServiceMoreIssue.Result raw code gs bad priced collectAt issued perform gas
+      guardCost testCost token live st p b n replies →
+    ∃ x y, ServiceMoreIssue.quote (snapshot p) (supply st) n = some (x,y) ∧
+      (gs.all (·.holds (Pure.input p.env) x y) = true ∧ supply st + y < modulus) ∧
+      Issued raw imports b o st x y (Committed live (DSL.LP.mint st b.env.sender.val y)) := by
+  approve_lp ServiceMoreIssue.Result, ServiceMoreIssue.quote, answer, direct, eq, ok
+    via s.more, asset, And.left
+
+theorem Settlements.remove (s : Settlements raw imports code perform gas issued removed)
+    (answer : ServiceQuoteResult.Answer code p token queryAt site (supply st) [] b n)
+    (direct : p.env.codeAt = p.env.owner) (asset : DSL.Exchange.token st = token.val)
+    (eq : replies j b = some o) (ok : o.exit.success = true) :
+    ServiceRedemption.Result raw code gs bad priced refundAt perform gas removed
+      guardCost testCost funds token live st p b n replies →
+    ∃ x y, ServiceRedemption.quote (snapshot p) (supply st) n = some (x,y) ∧
+      (gs.all (·.holds (Pure.input p.env) x y) = true ∧
+        Token.arg (Pure.input p.env) 4 ≤ DSL.LP.balance st p.env.sender.val) ∧
+      Redeemed raw imports b o st x y
+        (Committed live (DSL.LP.burn st b.env.sender.val (read 32 (b.env.data.drop 4)))) := by
+  approve_lp ServiceRedemption.Result, ServiceRedemption.quote, answer, direct, eq, ok
+    via s.burn, asset, And.right
+
 end FormalEVM.IR.Auto.ServiceLPResult
