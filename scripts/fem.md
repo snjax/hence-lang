@@ -23,6 +23,8 @@ python3 scripts/fem.py build examples/fixed/Limits.lean .work/Limits --engine fi
 python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine fixed
 ```
 
+При обновлении добавляй новые поля в конец записи. [Пример с двумя версиями счётчика](../examples/fixed/README.md#обновление-без-перемещения-данных) показывает, как `upgrade --engine fixed` проверяет сохранение хранилища и выполнение инварианта после замены кода.
+
 ## Доверие к солверам
 
 Для скалярного профиля `auto`, [контрактов с инвариантом на Lean](../examples/fixed/README.md) и [клиента с сертифицированным скалярным контрактом](#внешние-чтения) можно разрешить нативные вычисления Lean (`--trust native`) и дополнительно выбрать один солвер (`--trust z3` или `--trust cvc5`). Без параметра `--trust` проверка допускает только стандартные `propext`, `Quot.sound` и `Classical.choice`. Отдельный параметр `--smt` даёт оптимизатору подсказки и сам по себе доверенную базу не расширяет.
