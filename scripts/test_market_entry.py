@@ -41,19 +41,10 @@ def main():
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block0"} <= names
         assert set(report["sha256"]) == package.FILES
         files = package.load(source, folder)
-        # The route certificate alone has the same native facts. Check that
-        # the independent goal requires execution of the entire quote.
-        expected, _ = entry.request(files, report["intrinsic"], report["deployment"])
-        assert "IR.Auto.ServiceQuotes.Execution actions" in expected
-        assert "IR.Auto.ServiceTrades.Execution actions" in expected
-        assert "IR.Auto.ServicePriceLimits.Certificate body" in expected
-        assert "IR.Auto.ServicePayout.Certificate body" in expected
-        assert "IR.Auto.ServicePayEth.Certificate body" in expected
-        assert "IR.Auto.ServiceRoutes.Certificate actions" in expected
-        assert "IR.Auto.ServiceFind.Certificate body" in expected
-        assert "IR.Auto.ServicePeerQuote.Certificate body" in expected
-        assert "body adds removes addPc collect issued" in expected
-        assert "removePc refund (IR.GatedBucket.rejectPC plan)" in expected
+        assert {"routedPrice", "peerPayment", "completion", "stages"} <= names
+        expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
+        assert "Market.Replay.Required shares base actions boot body" in expected
+        assert "Candidate" not in expected and "Candidate.witness, Candidate.stages" in binding
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
         assert entry.run(source, folder) == report

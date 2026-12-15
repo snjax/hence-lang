@@ -12,7 +12,7 @@ import market_replay as replay
 import verify
 import verify_market as package
 
-ENTRY = "FormalEVM.IR.Auto.ServiceEntry"
+ENTRY = "FormalEVM.Market.Replay"
 ABI = "FormalEVM.DSL.Service.Json"
 
 
@@ -20,46 +20,12 @@ def request(files, base, total):
     # Only bounded lists of bytes and two checked prices enter Expected.
     expected = f"""import {ENTRY}
 import {ABI}
-import {replay.MODULE}
-import {replay.market_trades.MODULE}
-import {replay.market_price_limits.MODULE}
-import {replay.market_updates.MODULE}
-import {replay.market_pay_eth.MODULE}
-import {replay.market_payout.MODULE}
-import {replay.market_routes.MODULE}
-import {replay.market_find.MODULE}
-import {replay.market_peer_quote.MODULE}
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {package.literals(files)}
 def Required : Prop :=
-  shares = DSL.LP.raw ∧ base = DSL.Exchange.raw ∧
-  DSL.Source.Translation shares DSL.LP.program ∧
-  DSL.Source.Translation base DSL.Exchange.program DSL.Exchange.imports ∧
-  IR.Auto.ServiceReplay.Entry actions DSL.Exchange.Full.imports boot body {base} {total} ∧
-  (∃ plan ts receiver hs rs routes query reply exitPC trades locks priceSites limits
-      perform gas tokenPaid sendEth collect ethPaid hops find peerSites settlements factoryGas peerQuoteGas
-      adds removes addPc issued removePc refund issueName burnName,
-    Market.GetterReplay.Certificate actions body plan ts receiver hs rs ∧
-    Market.UpdateReplay.Certificate actions body plan ts receiver hs rs ∧
-    IR.Auto.ServiceQuotes.Execution actions DSL.Exchange.Full.imports body plan ts receiver
-      hs rs routes query reply exitPC ∧
-    IR.Auto.ServiceTrades.Execution actions DSL.Exchange.Full.imports body plan ts receiver
-      hs trades query locks ∧
-    IR.Auto.ServicePriceLimits.Certificate body query (IR.GatedBucket.rejectPC plan) exitPC locks priceSites limits ∧
-    IR.Auto.ServicePayout.Certificate body query (IR.GatedBucket.rejectPC plan) exitPC locks priceSites
-      limits perform gas tokenPaid ∧
-    IR.Auto.ServicePayEth.Certificate body query (IR.GatedBucket.rejectPC plan) exitPC locks priceSites
-      limits perform gas sendEth collect ethPaid ∧
-    IR.Auto.ServiceRoutes.Certificate actions DSL.Exchange.Full.imports body plan ts receiver hs rs
-      hops find peerSites query collect settlements ∧
-    IR.Auto.ServiceFind.Certificate body (IR.GatedBucket.rejectPC plan) find factoryGas
-      (peerSites .input).1 (peerSites .output).1 ∧
-    IR.Auto.ServicePeerQuote.Certificate body query (IR.GatedBucket.rejectPC plan) (peerSites .output).2
-      peerQuoteGas (settlements .output).reserve ∧
-    Market.Liquidity.Replay.Certificate actions body adds removes addPc collect issued
-      removePc refund (IR.GatedBucket.rejectPC plan) issueName burnName)
+  Market.Replay.Required shares base actions boot body {base} {total}
 
 #eval show IO Unit from do
   match DSL.Service.parse actions DSL.Exchange.Full.imports with
@@ -74,13 +40,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required :=
   ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
-    IR.Auto.ServiceReplay.entry Candidate.creation Candidate.decoding,
-    ⟨_, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, Candidate.views, Candidate.updates,
-      Candidate.prices.execution, Candidate.direct.execution, Candidate.priceLimits,
-      Candidate.payout, Candidate.payEth, Candidate.routed, Candidate.factoryLookup, Candidate.peerQuote,
-      Candidate.settlement⟩⟩
+    Candidate.witness, Candidate.stages⟩
 end FormalEVM.Request
 """
     return expected, binding
@@ -123,7 +83,7 @@ def run(source, folder, *, export=False):
     if export and (folder.exists() or folder.is_symlink()):
         raise FileExistsError(folder)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(ENTRY, ABI, replay.MODULE, *replay.REPLAY_MODULES,
+    lake_build.build(ENTRY, ABI,
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export)
     if export:

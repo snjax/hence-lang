@@ -17,6 +17,9 @@ import market_pay_eth
 import market_routes
 import market_find
 import market_peer_quote
+import market_routed_price
+import market_peer_payment
+import market_completion
 import market_reserve
 import market_trades
 from market_trades import bounds
@@ -36,9 +39,7 @@ BOOT = "FormalEVM.IR.Auto.ServiceInstall"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
-REPLAY_MODULES = (market_updates.MODULE, market_views.MODULE, market_trades.MODULE,
-                  market_price_limits.MODULE, market_payout.MODULE, market_pay_eth.MODULE,
-                  market_routes.MODULE, market_find.MODULE, market_peer_quote.MODULE)
+REPLAY_MODULES = ("FormalEVM.Market.Replay",)
 
 
 def fragments(code, labels, row, side):
@@ -385,25 +386,68 @@ theorem creation : {install_type} := IR.Auto.ServiceReplay.installation image
     theorem = f"""theorem settlement : {settlement} :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
+    stages = f"""
+def witness : Market.Replay.Witness where
+  plan := plan
+  targets := targets
+  receiver := {labels['receive']}
+  gates := gates
+  readers := readers
+  quotes := quotes
+  trades := trades
+  locks := locks
+  priceSites := priceSites
+  limits := ⟨{labels['payToken']}, {labels['payEth']}, {labels['refundExcess']}⟩
+  query := {labels['query']}
+  reply := {labels['reply']}
+  priceExit := {labels['priceExit']}
+  perform := {labels['perform']}
+  transferGas := {labels['transferGas']}
+  tokenPaid := {labels['tokenPaid']}
+  sendEth := {labels['sendEth']}
+  collect := {labels['collect']}
+  ethPaid := {labels['ethPaid']}
+  done := {labels['done']}
+  hops := hops
+  find := {labels['find']}
+  peerSites := peerSites
+  settlements := settlements
+  factoryGas := {labels['factoryGas']}
+  peerQuote := {labels['peerQuote']}
+  peerInput := {labels['peerInput']}
+  peerOutput := {labels['peerOutput']}
+  adds := {bounds(add)}
+  removes := {bounds(remove)}
+  addPriced := {labels['addPriced']}
+  issued := {labels['issued']}
+  removePriced := {labels['removePriced']}
+  refundShares := {labels['refundShares']}
+  issueName := {json.dumps(add['name'])}
+  burnName := {json.dumps(remove['name'])}
+
+theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
+  covered := by native_decide
+  entry := IR.Auto.ServiceReplay.entry creation decoding
+  views := views
+  updates := updates
+  prices := prices.execution
+  direct := direct.execution
+  priceLimits := priceLimits
+  payout := payout
+  payEth := payEth
+  routed := routed
+  factory := factoryLookup
+  peerQuote := peerQuote
+  routedPrice := routedPrice
+  payment := peerPayment
+  completion := completion
+  liquidity := settlement
+"""
     bundle = f"""
 namespace FormalEVM.Request
 open Candidate
-theorem delivered :
-    {install_type} ∧
-    IR.Auto.ServiceReplay.Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers ∧
-    {market_views.claim(labels)} ∧
-    {market_updates.claim(labels)} ∧
-    {market_quotes.claim(labels, execution=True)} ∧
-    {market_trades.claim(labels, execution=True)} ∧
-    {market_price_limits.claim(labels)} ∧
-    {market_payout.claim(labels)} ∧
-    {market_pay_eth.claim(labels)} ∧
-    {market_routes.claim(labels)} ∧
-    {market_find.claim(labels)} ∧
-    {market_peer_quote.claim(labels)} ∧
-    {settlement} :=
-  ⟨creation, decoding, views, updates, prices.execution, direct.execution, priceLimits,
-    payout, payEth, routed, factoryLookup, peerQuote, settlement⟩
+theorem delivered : Market.Replay.Required DSL.LP.raw DSL.Exchange.raw raw init code {base} {total} :=
+  ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated, witness, stages⟩
 end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
@@ -416,9 +460,11 @@ end FormalEVM.Request
                        market_payout.generate(plan, code, labels), market_pay_eth.generate(plan, code, labels),
                        market_trades.generate(plan, code, labels, OPS, entry_steps),
                        market_routes.generate(plan, code, labels, OPS, entry_steps),
-                       market_find.generate(plan, code, labels), market_peer_quote.generate(plan, code, labels), spec,
+                       market_find.generate(plan, code, labels), market_peer_quote.generate(plan, code, labels),
+                       market_routed_price.generate(plan, code, labels),
+                       market_peer_payment.generate(plan, code, labels), market_completion.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
-                       theorem, "end FormalEVM.Candidate\n"])
+                       theorem, stages, "end FormalEVM.Candidate\n"])
     if not standalone:
         return proof
     return auto_trust.instrument(proof + bundle, "native", ("Candidate",))[0]

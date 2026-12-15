@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.ServiceQuotes
 import FormalEVM.World.ReadPath.Ops
 import FormalEVM.Market.Request
 import FormalEVM.Market.QueryReturn
-import FormalEVM.Market.Reply
+import FormalEVM.World.GateFinish
 
 /-! Reuse the exchange's ABI invocation and result models without fixing
     a runtime or a PC. All opcode evidence comes from the route certificate. -/
