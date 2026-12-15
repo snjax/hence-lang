@@ -26,11 +26,6 @@ theorem Eval.output {t : Ty} (h : Eval c vs v q) (fit : t.fits q = true) (scalar
 variable {a : Ambient} {s : State} {rs : List Answer} {tr : Trace}
     {xs : List Action} {ts : List Ty} {ys : List Expr}
 
-def priceThen (s : State) (rs : List Answer) (tr : Trace) (k : Nat → Verdict) :
-    Result → Verdict
-  | .success p => k p
-  | .failure _ => stop s rs tr
-
 set_option maxHeartbeats 2000000 in
 theorem priceBlock (e : Exact) {x y n : Expr} {u w amount : Nat}
     (pre : Ambient.Clean s)

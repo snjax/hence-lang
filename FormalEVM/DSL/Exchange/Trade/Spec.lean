@@ -109,6 +109,11 @@ def settle (a : Ambient) (s : State) (caller : Nat) (trade : Trade)
     if result ≤ limit then sellToken a s static caller to result n result rs tr
     else stop s rs tr
 
+def priceThen (s : State) (rs : List Answer) (tr : Trace) (k : Nat → Verdict) :
+    Result → Verdict
+  | .success p => k p
+  | .failure _ => stop s rs tr
+
 def priced (a : Ambient) (s : State) (caller : Nat) (trade : Trade) (static : Bool)
     (rs : List Answer) (tr : Trace) : Result → Verdict
   | .success p => settle a s caller trade static rs tr p

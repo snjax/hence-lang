@@ -2,6 +2,7 @@
 import argparse
 import json
 import subprocess
+from itertools import groupby
 
 import bucket
 import exchange
@@ -26,7 +27,8 @@ CLEAN = "DUP1 160 SHR " + FAIL
 
 def trade_plan(source):
     """Ask Lean for the elaborated guards, preserving the checked settlement blocks."""
-    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.DSL.Exchange.Trade.Model",
+    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.DSL.Exchange.Route.Model",
+                     "FormalEVM.EVM.Keccak",
                      stdout=subprocess.DEVNULL)
     p = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketTrade.lean",
                        text=True, input=source, capture_output=True)
@@ -57,15 +59,15 @@ def arms(emit, rows, payable):
     return method
 
 
-def helpers(emit):
+def helpers(emit, selectors):
     # transfer [n,to,ret,...] or transferFrom [n,ret,...].
-    emit("payout: DEST 0xa9059cbb 224 SHL 0 STORE 36 STORE 4 STORE")
+    emit(f"payout: DEST {selectors['transfer']} 224 SHL 0 STORE 36 STORE 4 STORE")
     emit("32 0 68 @perform JUMP")
-    emit("collect: DEST 0x23b872dd 224 SHL 0 STORE 68 STORE CALLER 4 STORE ADDRESS 36 STORE")
+    emit(f"collect: DEST {selectors['transferFrom']} 224 SHL 0 STORE 68 STORE CALLER 4 STORE ADDRESS 36 STORE")
     emit("32 0 100 perform: DEST 0 0 0 SLOAD transferGas: GAS CALL")
     emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR {FAIL} JUMP")
     # [asset,ret,...] -> [target,...]. A canonical address has no high bits.
-    emit("find: DEST 0x06f2bf62 224 SHL 0 STORE 4 STORE")
+    emit(f"find: DEST {selectors['factory']} 224 SHL 0 STORE 4 STORE")
     emit(f"32 0 36 0 {FACTORY} factoryGas: GAS STATICCALL {WORD} 0 MLOAD {CLEAN} SWAP1 JUMP")
     emit(f"done: DEST {RELEASE} @reply JUMP")
 
@@ -119,22 +121,30 @@ def liquidity(emit, method):
     emit(f"{RELEASE} 0 STORE 32 STORE 64 0 RETURN")
 
 
-def entry_guards(emit, row):
-    """Decode each recipient once and combine pure failure predicates with OR."""
-    recipient = row["recipient"]
-    address = set()
+def address_test(conditions):
+    """Keep the tested address on the stack under one failure bit."""
+    if "nonzero" in conditions:
+        return "DUP1 ISZERO DUP2 ADDRESS EQ OR" if "notSelf" in conditions else "DUP1 ISZERO"
+    return "DUP1 ADDRESS EQ" if "notSelf" in conditions else ""
+
+
+def disjunction(checks):
+    if not checks:
+        return ""
+    return checks[0] + "".join(f" {test} OR" for test in checks[1:]) + " " + FAIL
+
+
+def predicates(guards):
     checks = []
-    guards = row["guards"]
-    # Receive shares the positive value and minimum checks with ethInput.
-    # That block uses DUP1 for the minimum already supplied on the stack.
-    if row["path"] == "ethInput":
-        if guards[-2:] != [["value", 0], ["positive", 0]]:
-            raise ValueError("incompatible receive guards")
-        guards = guards[:-2]
+    peer = set()
     for op, i in guards:
         arg = f"{4 + 32*i} LOAD"
-        if op in ("nonzero", "notSelf") and i == recipient:
-            address.add(op)
+        if op in ("peer.nonzero", "peer.notSelf"):
+            peer.add(op.removeprefix("peer."))
+        elif op == "nonzero":
+            checks.append(f"{arg} ISZERO")
+        elif op == "notSelf":
+            checks.append(f"{arg} ADDRESS EQ")
         elif op == "until":
             checks.append(f"{arg} TIMESTAMP GT")
         elif op == "after":
@@ -144,20 +154,43 @@ def entry_guards(emit, row):
         elif op == "value":
             checks.append("VALUE ISZERO")
         else:
-            raise ValueError(f"unsupported {row['name']} guard {op}")
+            raise ValueError(f"unsupported trade guard {op}")
+    if peer:
+        checks.insert(0, address_test(peer))
+    return disjunction(checks)
+
+
+def price_guards(limits):
+    """The first failure bit stays above the price and quote until the final jump."""
+    checks = []
+    for limit in limits:
+        depth = limit["slot"] + bool(checks)
+        op = {"min": "GT", "max": "LT"}[limit["bound"]]
+        if limit["strict"]:
+            op = {"GT": "LT ISZERO", "LT": "GT ISZERO"}[op]
+        checks.append(f"DUP{depth} {4 + 32*limit['argument']} LOAD {op}")
+    return disjunction(checks)
+
+
+def entry_guards(emit, row):
+    """Decode each recipient once and combine pure failure predicates with OR."""
+    recipient = row["recipient"]
+    guards = row["guards"]
+    # Receive shares the positive value and minimum checks with ethInput.
+    # That block uses DUP1 for the minimum already supplied on the stack.
+    if row["path"] == "ethInput":
+        if guards[-2:] != [["value", 0], ["positive", 0]]:
+            raise ValueError("incompatible receive guards")
+        guards = guards[:-2]
     if recipient is None:
         emit("CALLER")
     else:
         emit(f"{4 + 32*recipient} LOAD {CLEAN}")
-        if len(address) == 2:
-            emit(f"DUP1 ISZERO DUP2 ADDRESS EQ OR {FAIL}")
-        elif "nonzero" in address:
-            emit(f"DUP1 ISZERO {FAIL}")
-        elif "notSelf" in address:
-            emit(f"DUP1 ADDRESS EQ {FAIL}")
-    if not checks:
-        return ""
-    return checks[0] + "".join(f" {test} OR" for test in checks[1:]) + " " + FAIL
+        address = {op for op, i in guards if i == recipient and op in ("nonzero", "notSelf")}
+        if address:
+            emit(f"{address_test(address)} {FAIL}")
+            guards = [(op, i) for op, i in guards if i != recipient or op not in address]
+    return predicates(guards)
 
 
 def direct(emit, method, rows):
@@ -205,49 +238,45 @@ def direct(emit, method, rows):
     emit(f"ethPaid: DEST CALLER {ETH_PURCHASE} 0 0 LOG4 @done JUMP")
 
 
-def routes(emit, method):
-    for side in ("Input", "Output"):
-        for kind in ("Swap", "Transfer"):
-            for lookup in (True, False):
-                name = ("tokenToToken" if lookup else "tokenToExchange") + kind + side
-                method(name)
-                if kind == "Transfer":
-                    emit(f"132 LOAD {CLEAN}")
-                    if not lookup:
-                        emit(f"DUP1 ADDRESS EQ {FAIL}")
-                    emit("164 LOAD")
-                else:
-                    emit("CALLER 132 LOAD")
-                emit(f"{CLEAN} acquire_{name}: {ACQUIRE}")
-                if lookup:
-                    emit(f"@route{side} SWAP1 @find JUMP")
-                else:
-                    emit(f"@route{side} JUMP")
+def routes(emit, method, rows, selectors):
+    # Preserve a common prefix of pure checks for both pricing directions.
+    common = [g for g in rows[0]["shared"] if all(g in row["shared"] for row in rows)]
+    for side, variants in groupby(rows, key=lambda row: row["path"]):
+        shared = None
+        for row in variants:
+            name = row["name"]
+            method(name)
+            emit(entry_guards(emit, row))
+            emit(f"{4 + 32*row['target']} LOAD {CLEAN} acquire_{name}: {ACQUIRE}")
+            emit(f"@route{side} SWAP1 @find JUMP" if row["lookup"] else f"@route{side} JUMP")
+            checks = predicates(common + [g for g in row["shared"] if g not in common])
+            blocks = (checks, price_guards(row["limits"]))
+            if shared is not None and shared != blocks:
+                raise ValueError(f"inconsistent guards sharing route{side}")
+            shared = blocks
 
-        # [peer, recipient]. ABI-only lookup is observed before the economic guards.
-        emit(f"route{side}: DEST DUP1 ISZERO DUP2 ADDRESS EQ OR 100 LOAD TIMESTAMP GT OR")
-        emit("4 LOAD ISZERO OR 68 LOAD ISZERO OR")
+        # [peer, recipient]. The ABI-only lookup precedes every shared guard.
+        emit(f"route{side}: DEST {shared[0]}")
         if side == "Input":
-            emit(f"36 LOAD ISZERO OR {FAIL}")
             reserve(emit, "riReserve")
             emit("@riPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
-            emit(f"riPrice: DEST DUP1 68 LOAD GT {FAIL}")
+            emit(f"riPrice: DEST {shared[1]}")
             emit("@riCollected 4 LOAD @collect JUMP riCollected: DEST")
             # [ETH payment, peer, recipient]
-            emit("0xad65d76d 224 SHL 0 STORE 36 LOAD 4 STORE 100 LOAD 36 STORE DUP3 68 STORE")
+            emit(f"{selectors['Input']} 224 SHL 0 STORE 36 LOAD 4 STORE 100 LOAD 36 STORE DUP3 68 STORE")
             emit(f"32 0 100 0 DUP5 DUP7 peerInput: GAS CALL {WORD}")
             emit("0 MLOAD SWAP1 4 LOAD @ethPaid JUMP")
         else:
-            emit(f"{FAIL} 0x59e94862 224 SHL 0 STORE 4 LOAD 4 STORE")
+            emit(f"{selectors['quote']} 224 SHL 0 STORE 4 LOAD 4 STORE")
             emit(f"32 0 36 0 DUP5 peerQuote: GAS STATICCALL {WORD} 0 MLOAD")
             reserve(emit, "roReserve")
             # An ABI-only peer may return a zero price. Require a positive
             # reserve explicitly since the reverse product check needs n > 0.
             emit(f"@roPrice DUP2 SELFBALANCE 0 MLOAD DUP1 ISZERO {FAIL} @priceOutput JUMP")
-            emit(f"roPrice: DEST DUP1 36 LOAD LT DUP3 68 LOAD LT OR {FAIL}")
+            emit(f"roPrice: DEST {shared[1]}")
             emit("@roCollected DUP2 @collect JUMP roCollected: DEST")
             # [sold, ETH payment, peer, recipient]
-            emit("0x0b573638 224 SHL 0 STORE 4 LOAD 4 STORE 100 LOAD 36 STORE DUP4 68 STORE")
+            emit(f"{selectors['Output']} 224 SHL 0 STORE 4 LOAD 4 STORE 100 LOAD 36 STORE DUP4 68 STORE")
             emit(f"32 0 100 0 DUP6 DUP8 peerOutput: GAS CALL {WORD}")
             emit("DUP1 SWAP2 SWAP1 @ethPaid JUMP")
 
@@ -267,11 +296,11 @@ def runtime(source=None):
     emit("priceExit: DEST SWAP1 JUMP")
     price.emit(image, reply="priceExit")
     proportion.emit(image)
-    helpers(emit)
+    helpers(emit, plan["selectors"])
     method = arms(emit, rows, plan["payable"])
     liquidity(emit, method)
     direct(emit, method, plan["direct"])
-    routes(emit, method)
+    routes(emit, method, plan["routes"], plan["selectors"])
     data = image.link()
     labels = image.labels
     targets = {tag: labels[name] for name, (tag, _) in rows.items()}
