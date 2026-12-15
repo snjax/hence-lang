@@ -30,7 +30,7 @@ def main():
                     b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity")
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
-        assert report["scope"] == "entry-quote-and-lp-slices"
+        assert report["scope"] == "entry-getters-quote-and-lp-slices"
         assert report["trust"]["policy"] == "native"
         assert report["trust"]["additional"]
         assert set(report["sha256"]) == package.FILES

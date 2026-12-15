@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, quote paths and LP settlement."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, getters, quote paths and LP settlement."""
 import argparse
 import json
 from pathlib import Path
@@ -10,6 +10,7 @@ import auto_trust
 import inventory_profile
 import lake_build
 import market_quotes
+import market_views
 import segments
 import verify
 
@@ -94,7 +95,7 @@ def prelude(source, plan, code, labels, *, init=None, bound=False):
         init = market.lp.creation({"slots": [], "initial": []}, {}, code)
     if not code or not init.endswith(code):
         raise ValueError("constructor must include the proposed runtime verbatim")
-    imports = f"import {MODULE}\nimport {ROUTER}\nimport {BOOT}\nimport {market_quotes.MODULE}"
+    imports = f"import {MODULE}\nimport {ROUTER}\nimport {BOOT}"
     if bound:
         # The independent request supplies all literals once. Reusing them
         # avoids reducing String.toUTF8 to compare a long list byte by byte.
@@ -345,14 +346,16 @@ open Candidate
 theorem delivered :
     {install_type} ∧
     IR.Auto.ServiceReplay.Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers ∧
+    {market_views.claim(labels)} ∧
     {market_quotes.claim(labels)} ∧
     {settlement} :=
-  ⟨creation, decoding, prices, settlement⟩
+  ⟨creation, decoding, views, prices, settlement⟩
 end FormalEVM.Request
 """
-    proof = "\n".join([prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
+    extra = f"import {market_views.MODULE}\nimport {market_quotes.MODULE}"
+    proof = "\n".join([extra, prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
                        admission(plan, labels), decoding(plan, code, labels),
-                       market_quotes.generate(plan, code, labels), spec,
+                       market_views.views(plan, code, labels), market_quotes.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, "end FormalEVM.Candidate\n"])
     if not standalone:
@@ -384,14 +387,14 @@ def main():
     source = args.source.read_bytes().decode("utf-8")
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE)
+    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE, market_views.MODULE)
     text = certificate(source, plan, code, labels)
     try:
         report = audit(check(text))
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
-    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, price routes, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, eight getters, price routes, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":
