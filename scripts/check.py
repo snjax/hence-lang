@@ -801,7 +801,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
-        "LocalImages", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
+        "LocalImages", "InferUintAction", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
         "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
         "FixedPostExpr", "FixedPost", "FixedSends", "Preservation"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
