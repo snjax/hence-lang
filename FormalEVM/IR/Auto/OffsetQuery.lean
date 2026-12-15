@@ -21,7 +21,7 @@ def queryPath (c : Bytes) (labels : List Nat) : Query.Trace → Nat → Bool
 theorem queryPath_eq (c : Bytes) (labels : List Nat) (t : Query.Trace) (pc : Nat) :
     t.check c labels pc = queryPath c labels t pc := by
   induction t generalizing pc <;>
-    simp only [Query.Trace.check, queryPath, wordReturn, Query.shortReply, test_eq, *]
+    simp only [Query.Trace.check, queryPath, wordReturn, WP.shortReply, test_eq, *]
 
 def query (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Query.Trace) :=
   p.methods.any fun m =>

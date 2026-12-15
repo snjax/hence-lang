@@ -99,19 +99,10 @@ theorem answer {x : Nat} (ok : wordReturn (j.ledger.code f.codeAt) pc = true)
   refine .cons (g := 2) ?_ (by simp) (.refl _)
   simp only [EVM.step,f0]
 
-def shortReply (c : Bytes) (pc : Nat) :=
-  Region.sees c pc [.op 95,.op 82,.op 89,.op 95,.op 243]
-
 /-- At a local getter exit the only memory word is the returned value. -/
-theorem answerSized {x : Nat} (ok : Query.shortReply (j.ledger.code f.codeAt) pc = true)
+theorem answerSized {x : Nat} (ok : WP.shortReply (j.ledger.code f.codeAt) pc = true)
     (accept : Q false (write 32 x) t) : From j f ⟨pc,[x],[]⟩ t Q := by
-  simp only [Query.shortReply,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨a,b,d,f0,g,_⟩ := ok
-  refine answerWith (endPC := pc+4) (fee := 4) a b g ?_ accept
-  refine Path.first (g := 2) (b := ⟨pc+3,[32],write 32 x⟩) ?_ (by simp) ?_
-  · simp only [EVM.step,d]
-    simp [words]
-  refine .cons (g := 2) ?_ (by simp) (.refl _)
-  simp only [EVM.step,f0]
+  obtain ⟨a,b,g,last⟩ := WP.shortSteps (i := World.Pure.input f) x ok
+  exact answerWith a b g last accept
 
 end FormalEVM.IR.Auto.FrameProof.Query

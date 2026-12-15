@@ -47,12 +47,13 @@ def trace (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && trace c labels tail d
   | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
       trace c labels no (pc+1) && trace c labels yes d
-  | .word, pc => test c pc [.op 0x5f,.op 0x52,.lit 1 32,.op 0x5f,.op 0xf3]
+  | .word, pc => test c pc [.op 0x5f,.op 0x52,.lit 1 32,.op 0x5f,.op 0xf3] ||
+      test c pc [.op 95,.op 82,.op 89,.op 95,.op 243]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253] && decide (pc ∈ labels)
 
 theorem trace_eq (c : Bytes) (labels : List Nat) (t : Trace) (pc : Nat) :
     t.check c labels pc = trace c labels t pc := by
-  induction t generalizing pc <;> simp only [Trace.check, trace, wordReturn, test_eq, *]
+  induction t generalizing pc <;> simp only [Trace.check, trace, wordReturn, shortReply, test_eq, *]
 
 def reads (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
     List (FieldRead σ) → List Nat → List Trace → Bool

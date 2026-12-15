@@ -24,7 +24,7 @@ def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
-  | .word, pc => wordReturn c pc || Query.shortReply c pc
+  | .word, pc => wordReturn c pc || WP.shortReply c pc
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
 
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)

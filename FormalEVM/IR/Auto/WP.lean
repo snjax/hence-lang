@@ -84,6 +84,38 @@ theorem answered : Proves c i e o s Q (answer c Q) := by
   exact ⟨_,_,_,_,h.2,p.reply (len:=0) (fee:=6) (tail:=[]) h.1 rfl rfl
     (by simp [put,slice]) (Nat.le_refl _)⟩
 
+/-- MSIZE replaces PUSH1 32 only when the return word occupies all memory. -/
+def shortReply (c : Bytes) (pc : Nat) :=
+  Region.sees c pc [.op 95,.op 82,.op 89,.op 95,.op 243]
+
+theorem shortSteps {pc : Nat} (x : Nat) (ok : shortReply c pc = true) :
+    (c[pc]?.getD 0).toNat = 95 ∧ (c[pc+1]?.getD 0).toNat = 82 ∧
+    (c[pc+4]?.getD 0).toNat = 243 ∧
+    Path c i ⟨pc+2,[],write 32 x⟩ 4 ⟨pc+4,[0,32],write 32 x⟩ := by
+  simp only [shortReply,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨a,b,d,f0,g,_⟩ := ok
+  refine ⟨a,b,g,?_⟩
+  refine Path.first (g := 2) (b := ⟨pc+3,[32],write 32 x⟩) ?_ (by simp) ?_
+  · simp only [EVM.step,d]
+    simp [words]
+  refine .cons (g := 2) ?_ (by simp) (.refl _)
+  simp only [EVM.step,f0]
+
+theorem answeredShort {x pc : Nat}
+    (p : ReachedFrom o c i e s cap ⟨pc,[x],[]⟩ t) (ok : shortReply c pc = true) :
+    FinishedFrom o c i e s (cap+12) false (write 32 x) t := by
+  obtain ⟨a,b,g,last⟩ := shortSteps (i := i) x ok
+  have start : Path c i ⟨pc,[x],[]⟩ 2 ⟨pc+1,[0,x],[]⟩ :=
+    .cons (g := 2) (by simp only [step,a]) (by simp) (.refl _)
+  have store : Storage.Plain c i e ⟨pc+1,[0,x],[]⟩ t 6 ⟨pc+2,[],write 32 x⟩ t :=
+    Storage.one (Storage.mstore b (n := 0) rfl rfl (by simp [put,slice])) (by simp)
+  have halt : step c i ⟨pc+4,[0,32],write 32 x⟩ = .halt 0 false (write 32 x) := by
+    simp only [step,g]
+    change Action.halt (expand (write 32 x) 0 32) false (write 32 x) = _
+    simp [expand,memCost,words]
+  exact (((p.fixed (Storage.Path.ofPure start)).fixed store).fixed
+    (Storage.Path.ofPure last)).halt (Storage.step_halt halt) (by omega)
+
 def deny (c : Bytes) (s : Storage.State) (Q : Post) : Goal :=
   fun f _ => Region.reject c f.pc = true ∧ f.stack.length ≤ 1022 ∧ Q true [] s
 

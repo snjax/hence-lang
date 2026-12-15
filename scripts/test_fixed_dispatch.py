@@ -86,8 +86,9 @@ class Dispatch(unittest.TestCase):
         out = getters(TAGS)
         self.assertEqual((out.encoding, out.code[3]), ("indexed", 56))
         self.assertEqual(out.routing, "mode := .low")
+        self.assertEqual(out.code.count(bytes.fromhex("5f52595ff3")), 1)  # shared MSIZE return
         self.assertEqual(sha256(out.code).hexdigest(),
-                         "54567bf57561c3a29688916862dbe5c60052bcf02a5a88de38b610daabf268bc")
+                         "0640123b4fb0be492d5bac9a44fb79e0218ce7a190b3e35001fd7ca133e97cd9")
 
     def test_bad_selectors(self):
         for tags in ((), (1, 1), (1, 0x01020300), (0,), (-1,), (True,), (2**32+1,)):

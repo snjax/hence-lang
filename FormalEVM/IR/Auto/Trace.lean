@@ -112,7 +112,7 @@ def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .go d tail, pc => Region.sees c pc [.op 86] && decide (d ∈ labels) && tail.check c labels d
   | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
       no.check c labels (pc+1) && yes.check c labels d
-  | .word, pc => wordReturn c pc
+  | .word, pc => wordReturn c pc || shortReply c pc
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253] && decide (pc ∈ labels)
 
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (s : Storage.State) (Q : Post) :
@@ -172,7 +172,9 @@ theorem Trace.sound {tr : Trace} {labels : List Nat} {cap : Nat}
       exact jh (ok := ok.2) path (proof.2 eq)
   | word =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-    exact answered p ⟨ok,proof⟩
+    rcases Bool.or_eq_true_iff.mp ok with fixed | sized
+    · exact answered p ⟨fixed,proof⟩
+    exact ⟨_,_,_,_,proof,answeredShort p sized⟩
   | revert =>
     rw [eval] at proof
     split at proof <;> try contradiction
