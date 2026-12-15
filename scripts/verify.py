@@ -239,6 +239,12 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         _audit(package, audit, spec_report, certificate + "\n" + proof_report, request_report)
         return {spec: statement, cert: proved, req: delivered}
 
+    # Materialise once so that both passes also work with generated batches.
+    # All workers need disjoint filenames, including the unprefixed base.
+    extensions = tuple(extensions)
+    prefixes = {prefix for prefix, *_ in extensions}
+    if "" in prefixes or len(prefixes) != len(extensions):
+        raise ValueError("Duplicate replay module prefix")
     expected_report, statement = elaborate("Expected", expected)
     # Start independent statements as soon as their sole input exists. A
     # package producer may also be running. Never wait while holding a Lake lock.
