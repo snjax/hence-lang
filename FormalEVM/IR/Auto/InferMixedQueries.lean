@@ -37,12 +37,14 @@ private def done (e : Expr) : Bool :=
 /-- Inline nested sequences of Option and Flow, leaving the supplied opaque
 kernel boundaries intact. Only words cross into the stack plan. Pure tuples
 are passed through to the caller and projected by PureQuery.Scope.call. -/
-partial def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
-    (steps : Array Expr) : MetaM (Array Expr × Nat) := do
+partial def collectWith {α : Type} [Inhabited α]
+    (accept : PureQuery.Scope → Expr → Array Expr → MetaM α)
+    (s : PureQuery.Scope) (term : Expr) (ks : List Expr) (steps : Array Expr) : MetaM α := do
   let kernel := fun e : Expr => s.heads.contains (e.getAppFn.constName?.getD .anonymous)
   let e ← PureQuery.expose term fun e =>
     e.isAppOf ``Bind.bind || e.isAppOf ``liftM || done e || kernel e ||
-    e.isAppOf ``Flow.call || e.isAppOf ``readWord || arithmetic e || e.isAppOf ``ite
+    e.isAppOf ``Flow.call || e.isAppOf ``readWord || arithmetic e || e.isAppOf ``ite ||
+    e.isAppOf ``guard
   if e.isAppOf ``ite then
     -- A closed choice may select an operation itself (a function passed
     -- into a vector map) or the result of a partial calculation.
@@ -52,16 +54,18 @@ partial def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
     let choice ← if dec.isConstOf ``Bool.true then pure args[3]!
       else if dec.isConstOf ``Bool.false then pure args[4]!
       else throwError "expected a static choice"
-    return ← collect s (mkAppN choice (args.extract 5 args.size)) ks steps
+    return ← collectWith accept s (mkAppN choice (args.extract 5 args.size)) ks steps
   if e.isAppOf ``Bind.bind then
-    return ← collect s e.appFn!.appArg! (e.appArg! :: ks) steps
-  if e.isAppOf ``liftM then return ← collect s e.appArg! ks steps
+    return ← collectWith accept s e.appFn!.appArg! (e.appArg! :: ks) steps
+  if e.isAppOf ``liftM then return ← collectWith accept s e.appArg! ks steps
   let resume := fun (s : PureQuery.Scope) (v : Expr) (steps : Array Expr) => do
     match ks with
-    | k :: tail => collect s (mkApp k v) tail steps
-    | [] =>
-      let .temp i ← s.word v | throwError "expected a computed result"
-      return (steps,i)
+    | k :: tail => collectWith accept s (mkApp k v) tail steps
+    | [] => accept s v steps
+  if e.isAppOf ``guard then
+    let test ← whnf (← mkDecide e.appFn!.appArg!)
+    unless test.isConstOf ``Bool.true do throwError "expected a statically true guard"
+    return ← resume s (mkConst ``Unit.unit) steps
   if done e then return ← resume s e.appArg! steps
   let step ← if kernel e then
       mkAppM ``Step.kernel #[toExpr (← s.call e)]
@@ -73,6 +77,12 @@ partial def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
       mkAppM ``Step.read #[toExpr slot,tag]
   withLocalDeclD `result (mkConst ``Nat) fun x =>
     resume {s with temps := s.temps.push x} x (steps.push step)
+
+def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
+    (steps : Array Expr) : MetaM (Array Expr × Nat) :=
+  collectWith (fun scope v trace => do
+    let .temp i ← scope.word v | throwError "expected a computed result"
+    return (trace,i)) s term ks steps
 
 private def infer (s : PureQuery.Scope) (name : Expr) (inputs : List String) (term : Expr) :
     MetaM Expr := do

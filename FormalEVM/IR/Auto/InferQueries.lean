@@ -184,7 +184,7 @@ private partial def Scope.infer (s : Scope) (name : Expr) (inputs : List String)
   mkAppM ``Plan.mk #[name,toExpr inputs,toExpr s.bounds,toExpr facts.different.eraseDups,
     toExpr facts.shifts.eraseDups,toExpr (s.prepare.map Prod.snd),toExpr call]
 
-private def withView (scope : Scope) (state d : Expr)
+def withView (scope : Scope) (state d : Expr)
     (k : Scope → Expr → List String → Expr → MetaM Expr) : MetaM Expr := do
   let d := d.consumeMData
   unless d.isAppOfArity ``query 5 && (← whnf d.appFn!.appArg!).isConstOf ``Atom.uint do
