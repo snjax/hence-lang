@@ -2,24 +2,29 @@
 
 ## Results
 
-**Deployment** falls from 200,209 to 186,405 gas with any of the three
-forecasts. The runtime shrinks from 468 to 404 bytes. **Calls alone** are
+**Deployment** falls from 199,129 to 185,325 gas with any of the three
+forecasts. The runtime shrinks from 463 to 399 bytes. **Calls alone** are
 cheapest with the default on the full mixed workload. Including deployment,
-the reads forecast saves 10,782 gas over the default and 45,963 over the
+the reads forecast saves 10,782 gas over the default and 47,634 over the
 cheapest competing build.
+
+Relative to `c45ca3a5`, stack reuse saves 1,080 gas on deployment and 591
+across 240 calls in each layout. The 94 successful trades save 6 each, the
+seven successful supplies save 3 each, and four token refusals during trades
+save 3 each. The two `overflowAdd` reverts each cost 3 more.
 
 Receipt gas from [best.tsv](best.tsv), with one deployable reference build
 per cell. All four Fixed builds run both 100-call periods.
 
 | Transaction group | fixed | uniform | swaps | reads | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Deploy | 200,209 | 186,405 | 186,405 | 186,405 | 249,410 | 206,050 | 264,097 |
-| Initial 13 successes | 775,519 | 775,845 | 775,757 | 775,845 | 778,526 | 776,845 | 779,391 |
-| Initial 27 reverts | 722,696 | 724,010 | 723,152 | 723,812 | 725,640 | 723,060 | 735,394 |
-| 100 calls, mostly swaps | 6,021,610 | 6,025,656 | 6,021,256 | 6,023,984 | 6,048,093 | 6,031,321 | 6,056,734 |
-| 100 calls, mostly reads | 2,789,926 | 2,789,220 | 2,792,740 | 2,789,132 | 2,802,049 | 2,793,212 | 2,798,806 |
-| All 240 calls | 10,309,751 | 10,314,731 | 10,312,905 | 10,312,773 | 10,354,520 | 10,332,821 | 10,370,325 |
-| Deploy and 240 calls | 10,509,960 | 10,501,136 | 10,499,310 | 10,499,178 | 10,641,228 | 10,545,141 | 10,634,422 |
+| Deploy | 199,129 | 185,325 | 185,325 | 185,325 | 249,410 | 206,050 | 264,097 |
+| Initial 13 successes | 775,474 | 775,800 | 775,712 | 775,800 | 778,526 | 776,845 | 779,391 |
+| Initial 27 reverts | 722,690 | 724,004 | 723,146 | 723,806 | 725,640 | 723,060 | 735,394 |
+| 100 calls, mostly swaps | 6,021,124 | 6,025,170 | 6,020,770 | 6,023,498 | 6,048,093 | 6,031,321 | 6,056,734 |
+| 100 calls, mostly reads | 2,789,872 | 2,789,166 | 2,792,686 | 2,789,078 | 2,802,049 | 2,793,212 | 2,798,806 |
+| All 240 calls | 10,309,160 | 10,314,140 | 10,312,314 | 10,312,182 | 10,354,520 | 10,332,821 | 10,370,325 |
+| Deploy and 240 calls | 10,508,289 | 10,499,465 | 10,497,639 | 10,497,507 | 10,641,228 | 10,545,141 | 10,634,422 |
 
 Matching the forecast saves 354 gas in the swaps period and 794 in the
 reads period compared with the default. Using the opposite forecast costs
@@ -35,16 +40,16 @@ and 88 gas respectively.
   reserve reads more expensive than Solar by 45 and one gas respectively.
   Every successful supply or trade beats the cheapest competitor on that
   transaction, across all four Fixed builds.
-* The reads forecast spends 752 more gas than Solar over 27 reverts. It
+* The reads forecast spends 746 more gas than Solar over 27 reverts. It
   loses to the per-transaction minimum on 14 of them. Twelve malformed
   or value-bearing calls cost 114–250 more gas, a zero denominator costs 22
   more and the first token refusing supply costs seven more. The
-  default wins the revert subtotal by 364 gas. The Fixed entry guard
+  default wins the revert subtotal by 370 gas. The Fixed entry guard
   checks the lock even on malformed input.
 
 ## Reproduce
 
-From the checkout root at `c8058932` plus this benchmark, on x86-64 Linux with
+From the checkout root at `5fe34993` plus this benchmark, on x86-64 Linux with
 the project Lean toolchain installed, run
 
 ```sh

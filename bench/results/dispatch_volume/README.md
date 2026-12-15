@@ -21,22 +21,23 @@ for each contract adds `--expected-calls 100`. It compiles the references,
 repeats each history on Cancun Anvil and checks all three data files.
 Use `--write` to regenerate them. Only use trusted local Lean inputs.
 
-At revision `8524680d`, the default selects an indexed table for all three
+At revision `5fe34993`, the default selects an indexed table for all three
 contracts. The flag selects linear dispatch here. The [cost model](../../../backend/fixed_dispatch.py)
 compares deployment plus the estimated routing cost of 100 valid calls
-uniformly distributed across the methods. It applies to 4–10 methods and
-considers linear dispatch and indexed tables with at most two comparisons
-per bucket. The flag leaves both the transient guard and ABI checks enabled.
+uniformly distributed across the methods. For 4–22 methods, it considers
+linear dispatch and additional indexed tables with at most two comparisons
+per bucket. For 1–3 methods it retains linear dispatch. The flag preserves
+the transient guard and ABI checks.
 The benchmark runs the original histories at their actual lengths.
 
 ## Measured receipt gas
 
 | Contract | Build | Bytes | Deploy | Successful calls | Reverted calls | All calls | Deploy + calls |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Product | Default | 468 | 200,209 | 775,519 | 722,696 | 1,498,215 | 1,698,424 |
-| Product | 100 | 404 | 186,405 | 775,845 | 724,010 | 1,499,855 | 1,686,260 |
-| Buckets | Default | 433 | 191,426 | 470,278 | 558,508 | 1,028,786 | 1,220,212 |
-| Buckets | 100 | 364 | 176,494 | 470,952 | 560,153 | 1,031,105 | 1,207,599 |
+| Product | Default | 463 | 199,129 | 775,474 | 722,690 | 1,498,164 | 1,697,293 |
+| Product | 100 | 399 | 185,325 | 775,800 | 724,004 | 1,499,804 | 1,685,129 |
+| Buckets | Default | 423 | 189,266 | 469,438 | 558,500 | 1,027,938 | 1,217,204 |
+| Buckets | 100 | 354 | 174,334 | 470,112 | 560,145 | 1,030,257 | 1,204,591 |
 | Treasury | Default | 321 | 167,798 | 362,098 | 3,664,968 | 4,027,066 | 4,194,864 |
 | Treasury | 100 | 262 | 155,074 | 362,216 | 3,669,973 | 4,032,189 | 4,187,263 |
 
@@ -58,9 +59,9 @@ They exclude reverts. The compiler can choose a third image at other volumes.
 [summary.tsv](summary.tsv) compares the same builds with one guarded image
 per reference compiler, chosen by deployment plus all calls, then runtime
 size and label. [calls.tsv](calls.tsv) keeps those images for every row.
-For Product, the 100-call build saves 26,511 gas over the best Solar history.
-For Buckets, it saves 109 on deployment against Solar but costs 3,943 more
-over the history. It saves 973 over Lithe and 58,388 over solc for that history.
+For Product, the 100-call build saves 27,642 gas over the best Solar history.
+For Buckets, it saves 2,269 on deployment against Solar but costs 935 more
+over the history. It saves 3,981 over Lithe and 61,396 over solc for that history.
 
 ## Scope and trust
 
@@ -75,9 +76,13 @@ over the history. It saves 973 over Lithe and 58,388 over solc for that history.
   and 25 reverts. [Treasury](../treasury/README.md) has seven successes and
   168 reverts because the test exercises every truncated input length.
   This deliberately skewed test has no reference compiler comparison.
-* Product and Buckets use the reference contracts with the same source-level
-  transient locks. The run covers solc legacy and viaIR, Solar gas and
-  size at 1, 200, 10,000 and 1,000,000 runs, and Lithe once (Prague target).
+* Product and Buckets use guarded reference builds. Product uses the lock
+  across token calls. Buckets has no external calls. Fixed checks the lock
+  on entry and writes zero to the transient slot on updates to enforce the
+  static-call restriction. Guarded Buckets references set and clear a lock
+  in source, though optimizers may remove writes.
+* The run covers solc legacy and viaIR, Solar gas and size at 1, 200, 10,000
+  and 1,000,000 runs, and Lithe once (Prague target).
   Product includes both lazy and eager Solidity reads, for 33 configurations
   versus 17 for Buckets. Byte-identical images share one execution.
   Reference constructors accept an extra byte that Fixed rejects. Static
