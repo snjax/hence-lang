@@ -49,6 +49,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Coverage.SupportedSeries.ofRegistry", "IR.Auto.Coverage.Classification.existsReceipt",
     "IR.Auto.FrameProof.Remote.Registry.supported", "IR.Auto.FrameProof.Remote.Receipt.total",
     "IR.Auto.FrameProof.Remote.Sequence.Receipt.total", "IR.Auto.Batch.Views.wireSizes",
+    "IR.Auto.Batch.Local.certify", "IR.Auto.Coverage.Closed.ofStable", "IR.Auto.Preload.runtime",
     "IR.Auto.Update.certifySelected", "IR.Auto.Update.certify",
     "IR.Auto.Batch.Timed.Certified.total", "IR.Auto.Batch.Views.certify",
     "IR.Auto.Coverage.Classification.localReceipt", "IR.Auto.Coverage.StrictStep.sequenceReceipt",
@@ -716,6 +717,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
+    run("lake", "env", "lean", "--trust=0", "tests/FixedInvariant.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestLifetime.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProgress.lean")
