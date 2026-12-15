@@ -1,8 +1,9 @@
-import FormalEVM.IR.Auto.ServicePriceDenial
+import FormalEVM.IR.Auto.ServiceTradeRefusal
 
 open FormalEVM World World.Execution IR IR.Auto
 open ServicePriceDenial ServicePriceLimits ServiceTradeEntry
 
+#print axioms ServiceTradeRefusal.certify
 #print axioms answered
 #print axioms priced_denied
 #print axioms denied
@@ -26,7 +27,15 @@ private def check (call : ServiceTradeEntry.Call) (strictTag : Nat)
   let blocked := match (choice limits call v x).2 with
     | .denied => true
     | _ => false
-  if !deny then return !blocked
+  -- The fee hypothesis in the exported certificate must have an instance
+  -- for every expected refusal, and none for the successful control.
+  let charge := ServiceTradeRefusal.refusalFee limits call v 3 70
+  for bad in [Exit.refused, .exception, .reverted (EVM.write 32 100), .returned (EVM.write 31 100)] do
+    if charge bad != some 32 then return false
+  let failed := ServicePriceInputs.charge 3 70 t.direction t.exact (.failure .empty)
+  if charge (.returned (EVM.write 32 0)) != some (38 + (failed + 5)) then return false
+  let quotedCost := charge (.returned (EVM.write 32 100))
+  if !deny then return !blocked && quotedCost.isNone
   if !blocked then return false
   let site : ServiceReserve.Site := ⟨4,16⟩
   let head := (stack call v).head!
@@ -35,6 +44,7 @@ private def check (call : ServiceTradeEntry.Call) (strictTag : Nat)
   let read := 122 + Market.Query.fee p + StaticRead.fee (Market.Query.ready p) 21 + 16
   let price := ServicePriceInputs.charge 3 70 t.direction t.exact (.success x)
   let full := read + 38 + cost limits call v 3 70 x
+  if quotedCost != some (full - read) then return false
   let k := ServiceSettlement.outcome [] ⟨[],{},[],[]⟩ [] 3 limits 0 0 0 0 0 0 j 21 12
     t.direction t.exact t.limit
   let checkGas := fun g exit left => Id.run do

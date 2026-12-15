@@ -5,7 +5,7 @@ import FormalEVM.IR.Auto.ServiceLiquidityRefusal
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
-import FormalEVM.IR.Auto.ServiceTradeHistory
+import FormalEVM.IR.Auto.ServiceTradeRefusal
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceLiquidityHistory
 import FormalEVM.IR.Auto.ServiceRouteReserve
@@ -179,6 +179,20 @@ def Witness.swap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : Stat
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit)
 
+/-- The child condition uses the actual gas and journal of the selected
+    entry, including the transient lock. Only the child run is a premise. -/
+def Witness.directRefusals (w : Witness) (actions : List Nat) (prog : DSL.Service.Program)
+    (body : EVM.Bytes) (j : State) (f : World.Frame) (token : World.Address)
+    (call : ServiceTradeEntry.Call) : Prop :=
+  let d := snapshot (start j f)
+  let args := stack call d
+  accepted call d → ¬ Gate.locked j f.owner → f.readOnly = false →
+    ServiceReplay.Resumed j f
+      (fun g => w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g))
+      (fun g => ServiceTradeRefusal.Refusals j f prog w.limits call
+        (ServiceTradeEntry.entry j f w.locks call g) token w.query w.reject w.priceExit
+        (site w.locks call d) args.head! args.tail)
+
 def Witness.priced (w : Witness) (actions : List Nat) (prog : DSL.Service.Program) (body : EVM.Bytes) (j : State)
     (token : World.Address) (call : ServiceTradeEntry.Call) (b : Process) (o : Outcome) : Prop :=
   let d := snapshot b
@@ -348,6 +362,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     (accepted call d → Arguments p call d ∧ Agrees call d) ∧
       (ServiceReplay.Entered j f (accepted call d) fun g =>
         w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)) ∧
+      w.directRefusals actions p body j f token call ∧
       ∀ {o}, run j f = some o → o.exit.success = true →
         Arguments p call d ∧ Agrees call d ∧ ¬ Gate.locked j f.owner ∧
         f.readOnly = false ∧
@@ -399,7 +414,25 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
         (by rw [ready.frame]; exact owner) cpu (by rw [addr]; exact stack_restore call _)
         ready.asset (by rw [ready.view]; exact bound) (by rw [ready.view]; exact paid)
         ready.free ready.toArguments.pricePositive j
-    refine ⟨model,reached,?_⟩
+    obtain ⟨verified,shape⟩ := h.program src
+    have env : (ambient d).Valid := ⟨f.owner.isLt,bound,j.ledger.state.timestamp.isLt,paid⟩
+    have action := fun valid : accepted call d =>
+      ServiceTradeHistory.reduce (certify h.direct) src sel valid h.directLimits rfl
+    refine ⟨model,reached,?_,?_⟩
+    · intro valid free rw
+      apply reached.resume valid free
+      intro g path
+      let t := trade call d
+      let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+      let b := ServiceTradeEntry.entry j f w.locks call g
+      have installed : j.ledger.code f.owner = body := by rw [←owner]; exact img
+      exact ServiceTradeRefusal.certify (raw := actions) (deps := imports)
+        (b := b) (token := token) (to := to) (call := call)
+        (resume := (w.priceSites t.direction t.exact).resume) (perform := w.perform)
+        (gas := w.transferGas) (sendEth := w.sendEth) (collect := w.collect)
+        (ethPaid := w.ethPaid) (tokenPaid := w.tokenPaid)
+        (h.direct.reserves.site t.direction t.exact) img installed asset rfl rw
+        ⟨action valid,verified,shape,(model valid).1,env,f.sender.isLt,(model valid).2⟩ path
     intro o ran ok
     obtain ⟨valid,free,g,gas,finish⟩ := reached.success ran ok
     refine ⟨(model valid).1,(model valid).2,free,?_⟩
@@ -413,11 +446,8 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     let t := trade call d
     let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
     have addr : to.val = t.recipient := Nat.mod_eq_of_lt (model valid).1.recipient
-    obtain ⟨verified,shape⟩ := h.program src
-    have env : (ambient d).Valid := ⟨f.owner.isLt,bound,j.ledger.state.timestamp.isLt,paid⟩
-    have action := ServiceTradeHistory.reduce (certify h.direct) src sel valid h.directLimits rfl
     let initial := ServiceTradeEntry.entry j f w.locks call g
-    exact action.execute (b := initial) verified shape (model valid).1 env f.sender.isLt coin read
+    exact (action valid).execute (b := initial) verified shape (model valid).1 env f.sender.isLt coin read
       (h.settlement.deliver (p := initial) (call := call) owner (model valid).2 addr ready price result ok coin)
   · intro b token factory img cpu coin reg j
     exact ServiceFirstIssue.eval h.seed h.settlement.ether.charge h.lpPay.logs img cpu coin reg j

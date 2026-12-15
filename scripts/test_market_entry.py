@@ -54,6 +54,11 @@ def main():
         assert len(summary["entriesWithoutConditions"]) == 6
         bounds = coverage["directPriceBounds"]
         assert set(bounds) == set(groups["swap"])
+        denials = coverage["directRefusals"]
+        assert set(denials["signatures"]) == set(bounds)
+        assert denials["reasons"] == ["invalidReserveReply", "quoteFailure", "priceLimit"]
+        assert denials["requires"] == "completedBalanceOf"
+        assert denials["rollback"] == "meteredParentFrame"
         assert bounds["receive()"] == ">"
         for name, op in bounds.items():
             if name != "receive()":

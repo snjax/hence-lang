@@ -26,6 +26,16 @@ example : IR.Auto.ServiceReplay.Safety actions DSL.Exchange.Full.imports body :=
 example : IR.Auto.ServiceReplay.Early.Failures actions DSL.Exchange.Full.imports body
     Candidate.witness.early := Candidate.stages.verify.earlyFailures
 
+example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
+    {j : World.Execution.State} {f : World.Frame} {token : World.Address}
+    (src : DSL.Service.Translation actions DSL.Exchange.Full.imports p)
+    (sel : IR.Auto.ServiceTradeEntry.Selected Candidate.witness.trades call f)
+    (img : j.ledger.code f.codeAt = body) (native : World.Calls.precompile f.codeAt = false)
+    (asset : (World.Execution.project j f.owner).current 0 = token.val) (owner : f.codeAt = f.owner)
+    (bound : j.ledger.balance f.owner < EVM.modulus) (paid : f.value ≤ j.ledger.balance f.owner) :
+    Candidate.witness.directRefusals actions p body j f token call :=
+  (Candidate.stages.verify.swap src sel img native asset owner bound paid).2.2.1
+
 private def condition : IR.Auto.ServiceReplay.Guard → String
   | .nonzero i => s!"arg[{i}] != 0"
   | .notSelf i => s!"arg[{i}] != self"
@@ -93,6 +103,9 @@ class MarketAudit(auto_trust.Audit):
                      entriesWithoutConditions=empty)
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
+                    directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",
+                                        reasons=["invalidReserveReply", "quoteFailure", "priceLimit"],
+                                        rollback="meteredParentFrame"),
                     checkedFailures=["invalidABI", "nonpayableValue", "lockedEntry"],
                     rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=False)
 
