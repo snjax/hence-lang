@@ -206,63 +206,66 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
     env = environment(folder)
     if trust_audit is not None:
         env["FEM_SOLVER_PYTHON"] = sys.executable
-    (folder / "Expected.lean").write_text(expected)
-    (folder / "Request.lean").write_text(binding)
 
-    def elaborate(module):
+    def objects(module):
+        return {p: p.read_bytes() for p in folder.glob(f"{module}.olean*")}
+
+    def elaborate(module, text):
+        (folder / f"{module}.lean").write_text(text)
         proc = lake_build.read(["lean", "--trust=0", f"--root={folder}", "-o",
                                 folder / f"{module}.olean", folder / f"{module}.lean"],
                                env=env, cwd=ROOT, capture_output=True, text=True)
         if proc.returncode:
             raise SystemExit(proc.stdout + proc.stderr)
-        return proc.stdout
+        images = objects(module)
+        if folder / f"{module}.olean" not in images:
+            raise SystemExit("Replay input changed during verification")
+        return proc.stdout, images
 
-    expected_report = elaborate("Expected")
-    # A producer may regenerate the package while the independent specification
-    # is being elaborated. Only materialise its certificate after it succeeds.
-    if isinstance(package, Future):
-        package = package.result()
-    (folder / "Certificate.lean").write_text(package["Certificate.lean"])
-    certificate = elaborate("Certificate")
-    inputs = ("Expected", "Certificate")
+    def unchanged(inputs):
+        for module, images in inputs.items():
+            if images != objects(module):
+                raise SystemExit("Replay input changed during verification")
 
-    def objects(modules=inputs):
-        return {p: p.read_bytes() for m in modules for p in folder.glob(f"{m}.olean*")}
+    def check_extension(job, spec_result):
+        # The statement depends only on Expected. Its proof also imports
+        # Certificate. All three extension modules are rechecked separately.
+        prefix, _, proof, request, audit = job
+        spec, cert, req = (prefix + m for m in ("Expected", "Certificate", "Request"))
+        spec_report, statement = spec_result.result()
+        proof_report, proved = elaborate(cert, proof)
+        request_report, delivered = elaborate(req, request)
+        _check_modules(env, spec, cert, req)
+        _audit(package, audit, spec_report, certificate + "\n" + proof_report, request_report)
+        return {spec: statement, cert: proved, req: delivered}
 
-    # Overlap the expensive certificate replay with the delivery proof.
-    # All dependencies are already elaborated. The kernel still rechecks
-    # every module and both checker processes must report exact coverage.
-    before = objects()
-    with ThreadPoolExecutor(max_workers=1) as worker:
-        replay_inputs = worker.submit(_check_modules, env, *inputs)
-        request_report = elaborate("Request")
-        _check_modules(env, "Request")
-        replay_inputs.result()
-    if any(folder / f"{m}.olean" not in before for m in inputs) or before != objects():
-        raise SystemExit("Replay input changed during verification")
-    abi = _audit(package, trust_audit, expected_report, certificate, request_report)
-
-    # Extensions import only this invocation's checked Expected and Certificate.
-    # Each has its own proposition, proof, final binding, ABI and axiom report.
-    def check_extension(job):
-        prefix, spec, proof, request, audit = job
-        modules = (prefix + "Expected", prefix + "Certificate", prefix + "Request")
-        results = []
-        images = {}
-        for name, source in zip(modules, (spec, proof, request), strict=True):
-            (folder / f"{name}.lean").write_text(source)
-            results.append(elaborate(name))
-            images.update(objects((name,)))
-        _check_modules(env, *modules)
-        if (any(folder / f"{m}.olean" not in images for m in modules)
-                or before != objects() or images != objects(modules)):
-            raise SystemExit("Replay input changed during extension verification")
-        _audit(package, audit, results[0], certificate + "\n" + results[1], results[2])
-
-    if extensions:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(check_extension, extensions))
-    return abi
+    expected_report, statement = elaborate("Expected", expected)
+    # Start independent statements as soon as their sole input exists. A
+    # package producer may also be running. Never wait while holding a Lake lock.
+    with ThreadPoolExecutor(max_workers=2 if extensions else 1) as pool:
+        specs = [pool.submit(elaborate, prefix + "Expected", spec)
+                 for prefix, spec, *_ in extensions]
+        if isinstance(package, Future):
+            package = package.result()
+        certificate, proved = elaborate("Certificate", package["Certificate.lean"])
+        before = {"Expected": statement, "Certificate": proved}
+        jobs = [pool.submit(check_extension, job, spec)
+                for job, spec in zip(extensions, specs, strict=True)]
+        # With extensions the pool checks their proofs while leanchecker
+        # dispatches all three base modules. Otherwise overlap the first
+        # two base checks with the elaboration of the delivery proof.
+        replay_inputs = None if jobs else pool.submit(_check_modules, env, *before)
+        request_report, delivered = elaborate("Request", binding)
+        if replay_inputs is None:
+            _check_modules(env, *before, "Request")
+        else:
+            _check_modules(env, "Request")
+            replay_inputs.result()
+        images = {**before, "Request": delivered}
+        for job in jobs:
+            images.update(job.result())
+        unchanged(images)
+    return _audit(package, trust_audit, expected_report, certificate, request_report)
 
 
 def _audit(package, trust_audit, expected_report, certificate, request_report):
