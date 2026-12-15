@@ -128,7 +128,13 @@ def _effects(writes, logs, depth):
             if i < len(data):
                 yield f"{i*32} STORE"
     if logs:
-        yield f"{logs[0]['tag']} {len(data)*32} 0 LOG{1+len(topics)}"
+        yield event_tail(logs[0])
+
+
+def event_tail(log):
+    topics = sum(bool(indexed) for indexed, _ in log["args"])
+    size = 32 * (len(log["args"]) - topics)
+    return f"{log['tag']} {size} 0 LOG{1 + topics}"
 
 
 def effects(row, reject, depth=0, *, flip_mul=True):
@@ -148,10 +154,16 @@ class Updates:
     def names(self):
         return tuple(self.rows)
 
-    def emit(self, name, arm, emit, *, reject, done):
+    def emit(self, name, arm, emit, *, reject, done, event=None):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
         for part in effects(row, reject, flip_mul=False):
+            if event is not None and part == event_tail(row["logs"][0]):
+                label, first = event
+                if not first:
+                    emit(f"@{label} JUMP")
+                    return
+                emit(f"{label}: DEST")
             emit(part)
         emit(done)

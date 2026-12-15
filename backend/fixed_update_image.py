@@ -184,6 +184,19 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     image = generate.Image()
     # Only reads through the shared helper need a return label.
     actions = sum(not spec[2] for spec in methods.values())
+    # Merge identical trailing LOG sequences across local actions. The
+    # payload, indexed topics and storage writes stay in each caller.
+    uses = {}
+    for name, row in updates.rows.items():
+        for log in row["logs"]:
+            uses.setdefault(fixed_updates.event_tail(log), []).append(name)
+    tails = {}
+    for i, (tail, owners) in enumerate(uses.items()):
+        if len(owners) > 1:
+            actions -= len(owners) - 1
+            tails[owners[0]] = (f"event{i}", True)
+            for owner in owners[1:]:
+                tails[owner] = (f"event{i}", False)
     remote_reply = len(reads) > 1 and any(r.output is None for r in reads)
     # Mixed tables can reach a terminal instruction directly after the
     # final external call. A jump to an early helper takes three bytes.
@@ -225,7 +238,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
-        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release)
+        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release)
     fixed_sends.emit(calls, arm, image.emit, done=release)
     # Only remote traces replay STOP fetched beyond the last instruction.

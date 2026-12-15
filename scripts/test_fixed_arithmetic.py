@@ -35,6 +35,13 @@ def local():
     for name, slots in (("rotateLeft", [2, 3, 1]), ("rotateRight", [3, 1, 2])):
         assert actions.rows[name]["writes"] == [
             [i, ["slot", slot]] for i, slot in enumerate(slots, 1)]
+    # All uses of Changed have the same log signature and ABI layout.
+    # The shared tail must still be checked on each independent path.
+    signature = int(actions.rows["rotateLeft"]["logs"][0]["tag"]).to_bytes(32, "big")
+    assert runtime.code.count(signature) == 1
+    changed = bytearray(runtime.code)
+    changed[changed.index(signature) + 31] ^= 1
+    reject(replay(SOURCE, replace(runtime, code=bytes(changed))), "error:", "obligations")
     cert = replay(SOURCE, runtime)
     assert cert.count(".calc .add") == cert.count(".calc .sub") == 2
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=cert)
