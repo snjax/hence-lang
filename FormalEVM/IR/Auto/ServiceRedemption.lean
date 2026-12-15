@@ -27,17 +27,17 @@ def quote (d : Snapshot) (shares reserve : Nat) :=
 /-- Burning shares is provisional until both sends and the log/return path complete. -/
 def Payment (raw : List Nat) (code : Bytes) (refund perform gas removed : Nat)
     (token : Address) (live : LP.Scope) (st : DSL.State) (q : Process)
-    (x y : Nat) : Prop :=
+    (x y : Nat) (reply : ServiceLPSettlement.Replies := eval) : Prop :=
   let e := World.Execution.context q.journal q.env
   let s := (project q.journal q.env.owner).touch (LP.units e.caller)
   let amount := arg (Pure.input q.env) 4
   let t := debit s e (supply st-amount) (balance st e.caller-amount)
   let post := burn st e.caller amount
   let frame : EVM.Frame := ⟨refund,[0,e.caller,x,0,0,0,0,x,y,supply st],q.cpu.memory⟩
-  ServiceLPSettlement.Provisional code q frame t live post fun j ready =>
+  ServiceLPSettlement.Provisional code q frame t live post (fun j ready =>
     ServicePayEth.sendThen j ready ready.env.sender x [x,y,supply st]
       (ServiceLiquidityPay.payToken raw DSL.Exchange.Full.imports code perform gas removed
-        x y [supply st] j token)
+        x y [supply st] j token)) reply
 
 private theorem pay
     (settle : Removal code gs priced refund bad)
@@ -126,13 +126,14 @@ private theorem deny
 
 def Result (raw : List Nat) (code : Bytes) (gs : List Bound)
     (bad priced refund perform gas removed guardCost ownerCost fundsCost : Nat)
-    (token : Address) (live : LP.Scope) (st : DSL.State) (p b : Process) (n : Nat) : Prop :=
-  ServiceLPSettlement.Priced b 36 bad priced (supply st) (quote (snapshot p) (supply st) n) fun q x y =>
+    (token : Address) (live : LP.Scope) (st : DSL.State) (p b : Process) (n : Nat)
+    (reply : ServiceLPSettlement.Replies := eval) : Prop :=
+  ServiceLPSettlement.Priced b 36 bad priced (supply st) (quote (snapshot p) (supply st) n) (fun q x y =>
     let pass := gs.all (·.holds (Pure.input p.env) x y)
     if pass = true ∧ arg (Pure.input p.env) 4 ≤ balance st p.env.sender.val then
-      Payment raw code refund perform gas removed token live st q x y
-    else ∀ j, eval j q = Gate.rejected j q
-      ((if pass then guardCost+testCost q ownerCost fundsCost else guardCost)+5)
+      Payment raw code refund perform gas removed token live st q x y reply
+    else ∀ j, reply j q = Gate.rejected j q
+      ((if pass then guardCost+testCost q ownerCost fundsCost else guardCost)+5)) reply
 
 /-- Start with the decoded supply. Every decoded answer is handled, without assuming
     that a child call succeeds or is even supported by the model. -/

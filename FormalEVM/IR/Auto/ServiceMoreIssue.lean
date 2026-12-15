@@ -31,15 +31,15 @@ theorem widths {d : Snapshot} {shares : Nat} (ok : quote d shares n = some (x,y)
     Committing this state still depends on the payment and the final logs. -/
 def Payment (raw : List Nat) (code : Bytes) (collect issued perform gas : Nat)
     (token : Address) (live : LP.Scope) (st : DSL.State) (q : Process)
-    (x y : Nat) : Prop :=
+    (x y : Nat) (reply : ServiceLPSettlement.Replies := eval) : Prop :=
   let e := World.Execution.context q.journal q.env
   let s := project q.journal q.env.owner
   let t := credit s e (supply st+y) (balance st e.caller+y)
   let post := mint st e.caller y
   let frame : EVM.Frame := ⟨collect,[x,issued,x,y,supply st],q.cpu.memory⟩
-  ServiceLPSettlement.Provisional code q frame t live post fun j ready =>
+  ServiceLPSettlement.Provisional code q frame t live post (fun j ready =>
     ServiceCharge.outcome j ready perform gas issued x token [x,y,supply st]
-      (ServiceLiquidityLogs.issueResult raw DSL.Exchange.Full.imports code issued x y j)
+      (ServiceLiquidityLogs.issueResult raw DSL.Exchange.Full.imports code issued x y j)) reply
 
 private theorem pay
     (settle : Addition code gs priced collect issued bad)
@@ -107,12 +107,13 @@ private theorem deny
     failed source limit and overflowing supply have distinct gas costs. -/
 def Result (raw : List Nat) (code : Bytes) (gs : List Bound)
     (bad priced collect issued perform gas guardCost testCost : Nat)
-    (token : Address) (live : LP.Scope) (st : DSL.State) (p b : Process) (n : Nat) : Prop :=
-  ServiceLPSettlement.Priced b 60 bad priced (supply st) (quote (snapshot p) (supply st) n) fun q x y =>
+    (token : Address) (live : LP.Scope) (st : DSL.State) (p b : Process) (n : Nat)
+    (reply : ServiceLPSettlement.Replies := eval) : Prop :=
+  ServiceLPSettlement.Priced b 60 bad priced (supply st) (quote (snapshot p) (supply st) n) (fun q x y =>
     let pass := gs.all (·.holds (Pure.input p.env) x y)
     if pass = true ∧ supply st + y < modulus then
-      Payment raw code collect issued perform gas token live st q x y
-    else ∀ j, eval j q = Gate.rejected j q ((if pass then guardCost+testCost else guardCost)+5)
+      Payment raw code collect issued perform gas token live st q x y reply
+    else ∀ j, reply j q = Gate.rejected j q ((if pass then guardCost+testCost else guardCost)+5)) reply
 
 /-- Reuse the general reserve call with a continuation for *every* real
     decoded answer. No compliance or availability of the token is assumed. -/

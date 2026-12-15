@@ -28,15 +28,19 @@ theorem widths {a d : Nat} (ok : proportion x y n den bonus = some (a,d)) :
     exact ⟨safe.2.2.2.2,Nat.lt_of_le_of_lt (Nat.div_le_self _ _) safe.2.2.2.1⟩
   contradiction
 
+/-- Results at intermediate cut points. Binding a single table across
+    successive stages permits substitution without exposing the interpreter. -/
+abbrev Replies := State → Process → Option Outcome
+
 /-- Exact failure cost for either quotient. On success k receives the priced stack. -/
 def Priced (b : Process) (cost bad priced shares : Nat) (result : Option (Nat × Nat))
-    (k : Process → Nat → Nat → Prop) : Prop :=
+    (k : Process → Nat → Nat → Prop) (reply : Replies := eval) : Prop :=
   let charge := cost + fee bad result
   match result with
-  | none => ∀ j, eval j b = Gate.rejected j b (charge + 5)
+  | none => ∀ j, reply j b = Gate.rejected j b (charge + 5)
   | some (a,d) =>
     let q := next b charge ⟨priced,[a,d,shares],b.cpu.memory⟩ b.journal
-    (∀ j, eval j b = Market.Exact.low j b charge (eval j q)) ∧ k q a d
+    (∀ j, reply j b = Market.Exact.low j b charge (reply j q)) ∧ k q a d
 
 theorem proceed {reserve : Nat} {k : Process → Nat → Nat → Prop}
     (ans : Answer code p token queryAt site (supply st) [] b reserve)
@@ -73,11 +77,12 @@ theorem proceed {reserve : Nat} {k : Process → Nat → Nat → Prop}
 
 /-- The state is provisional. The continuation determines commit or rollback. -/
 def Provisional (code : Bytes) (p : Process) (frame : EVM.Frame) (t : Storage.State)
-    (live : LP.Scope) (post : DSL.State) (k : State → Process → Option Outcome) : Prop :=
+    (live : LP.Scope) (post : DSL.State) (k : State → Process → Option Outcome)
+    (reply : Replies := eval) : Prop :=
   Exchange.Represents live t post ∧ DSL.Exchange.Valid post ∧ DSL.Exchange.contract.invariant post ∧
     ∃ spent need, Storage.Path code (Pure.input p.env) (World.Execution.context p.journal p.env)
       p.cpu (project p.journal p.env.owner) spent need frame t ∧
-      ∀ j, eval j p = Market.Exact.low j p need (k j (applyStorage p spent frame t))
+      ∀ j, reply j p = Market.Exact.low j p need (k j (applyStorage p spent frame t))
 
 theorem commit {start frame : EVM.Frame} {t : Storage.State} {post : DSL.State}
     {k : State → Process → Option Outcome} {ok : Prop}
