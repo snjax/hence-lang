@@ -19,10 +19,25 @@ def check_call(frame, kind, sender, target, data, reply="0x", ok=True):
     return frame.get("calls", [])
 
 
-class TokenFixture:
-    def __init__(self, rpc, package, expected):
+class TokenChain:
+    def __init__(self, rpc):
         self.rpc = rpc
         assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
+        self.deployer = rpc.call("eth_accounts")[0]
+        self.base = {"from": self.deployer, "gas": hex(1_000_000)}
+
+    def send(self, sender, target, data, *, ok=True, reply="0x", logs=()):
+        tx = {**self.base, "from": sender, "to": target, "data": data}
+        assert self.rpc.query(tx) == (ok, reply), tx
+        receipt = self.rpc.send(tx)
+        assert (receipt["status"], chain.logs(receipt)) == (hex(int(ok)), list(logs)), receipt
+        frame = self.rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+        return check_call(frame, "CALL", sender, target, data, reply, ok)
+
+
+class TokenFixture(TokenChain):
+    def __init__(self, rpc, package, expected):
+        super().__init__(rpc)
         abi = json.loads((package / "abi.json").read_bytes())
         ctor, = (e for e in abi if e["type"] == "constructor")
         assert ctor["stateMutability"] == "nonpayable" and [p["type"] for p in ctor["inputs"]] == ["address"]
@@ -38,9 +53,6 @@ class TokenFixture:
         self.topics = {name: rpc.keccak((name+"(address,address,uint256)").encode())
                        for name in ("Approval", "Transfer")}
         self.init, self.runtime = (hexfile(package / f"{k}.hex") for k in ("creation", "runtime"))
-        self.deployer = rpc.call("eth_accounts")[0]
-        self.base = {"from": self.deployer, "gas": hex(1_000_000)}
-
         # The real ERC-20 constructor mints to deployer. No storage or code overrides.
         mint = hexfile(ROOT / "backend/token.creation.hex")
         minted = rpc.send(dict(self.base, data="0x"+mint.hex()))
@@ -53,14 +65,6 @@ class TokenFixture:
 
     def install(self, creator, asset):
         return create(self.rpc, creator, self.runtime, self.init+bytes.fromhex(word(asset)))
-
-    def send(self, sender, target, data, *, ok=True, reply="0x", logs=()):
-        tx = {**self.base, "from": sender, "to": target, "data": data}
-        assert self.rpc.query(tx) == (ok, reply), tx
-        receipt = self.rpc.send(tx)
-        assert (receipt["status"], chain.logs(receipt)) == (hex(int(ok)), list(logs)), receipt
-        frame = self.rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
-        return check_call(frame, "CALL", sender, target, data, reply, ok)
 
     def event(self, name, src, dst, amount):
         return dict(address=self.token, topics=[self.topics[name], "0x"+word(src), "0x"+word(dst)],

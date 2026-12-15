@@ -113,9 +113,9 @@ def main():
     modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if args.linked:
-        modules.extend(["IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
+        modules.extend(["DSL.Fixed.CheckedMath", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer"])
-        probes.extend(["TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
+        probes.extend(["FixedChecked", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     for probe in probes:
@@ -137,6 +137,8 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_send_writes.py")
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
         run(sys.executable, "-B", "scripts/test_fixed_deposits.py")
+        run(sys.executable, "-B", "scripts/test_fixed_send_logs.py")
+        run(sys.executable, "-B", "scripts/test_fixed_product.py")
         run(sys.executable, "-B", "scripts/test_fixed_token_link.py")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_allowances.py", "--anvil", "--trust", "native")
