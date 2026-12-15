@@ -1,10 +1,12 @@
 """Build and kernel-replay fresh packages from the public compiler front ends."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Lock
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -58,7 +60,10 @@ def files(profile):
     return common | {"source.fem", "manifest.json"}
 
 
-def run(label, profile, src):
+_report = Lock()
+
+
+def run(label, profile, src, parent=None):
     with TemporaryDirectory(dir=WORK) as tmp:
         fresh = Path(tmp) / label
         if profile == "solver":
@@ -67,11 +72,16 @@ def run(label, profile, src):
             args = ["scripts/fem.py", "build", src, fresh, "--engine", profile]
         if label == "UpdatePoolView":
             args.extend(["--layout", Path(src).with_suffix(".layout.json")])
-        for first, second in MIGRATIONS.values():
-            if label == second:
-                args.extend(["--layout-from", WORK / first])
-        subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
-        publish(label, fresh, files(profile))
+        if parent is not None:
+            args.extend(["--layout-from", WORK / parent])
+        proc = subprocess.run([sys.executable, "-B", *args], cwd=ROOT, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # The release reader consumes whole lines of evidence from this pipe.
+        with _report:
+            if proc.stdout:
+                print(proc.stdout.rstrip("\n"), flush=True)
+            proc.check_returncode()
+            publish(label, fresh, files(profile))
 
 
 def publish(label, fresh, expected):
@@ -111,10 +121,28 @@ def migration(label, first, second):
         publish(label, fresh, {"Upgrade.lean", "pair.json"})
 
 
-if __name__ == "__main__":
+def packages():
+    # release.py also reads the tables via runpy in an extracted source tree.
+    from check import lean_workers
+
+    parents = {second: first for first, second in MIGRATIONS.values()}
+    roots = EXAMPLES.keys() - parents.keys()
+    if (len(parents) != len(MIGRATIONS) or not parents.keys() <= EXAMPLES.keys()
+            or not set(parents.values()) <= roots):
+        raise ValueError("expected one independent layout source per upgraded package")
+
+    def build(name):
+        run(name, *EXAMPLES[name], parents.get(name))
+
     WORK.mkdir(exist_ok=True)
-    for name, (engine, source) in EXAMPLES.items():
-        run(name, engine, source)
+    with ThreadPoolExecutor(max_workers=lean_workers()) as pool:
+        # An existing layout in WORK is usable only after fresh replay and comparison.
+        list(pool.map(build, (name for name in EXAMPLES if name in roots)))
+        list(pool.map(build, parents))
+
+
+if __name__ == "__main__":
+    packages()
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "prove", EXAMPLES["AutoProduct"][1],
                     "--nondecreasing", "x * y", "--package", WORK / "AutoProduct"], cwd=ROOT, check=True)
     for label, (first, second) in MIGRATIONS.items():

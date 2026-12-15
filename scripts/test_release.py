@@ -1,7 +1,11 @@
 """Fast tests of the release verifier's comparisons, without invoking the Lean build."""
+import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -215,6 +219,64 @@ class Bundle(unittest.TestCase):
             self.assertLess(order.index(first), order.index(second))
             self.assertEqual(engine_suite.EXAMPLES[first][0], "auto")
             self.assertEqual(engine_suite.EXAMPLES[second][0], "auto")
+
+    def test_engine_packages(self):
+        # Put upgrades first to ensure that the layout dependencies determine order.
+        examples = dict(reversed(engine_suite.EXAMPLES.items()))
+        parents = {second: first for first, second in engine_suite.MIGRATIONS.values()}
+        work = self.root / ".work"
+        roots = examples.keys() - parents.keys()
+        self.assertEqual((len(roots), len(parents)), (22, 3))
+        initial = [name for name in examples if name in roots][:2]
+        rendezvous = Barrier(2, timeout=10)
+        fresh = {}
+
+        def build(args, **kwargs):
+            folder = args[args.index("--out") + 1] if "--out" in args else args[5]
+            label = folder.name
+            fresh[label] = folder.parent
+            self.assertEqual(folder.parent.parent, work)
+            if label in parents:
+                self.assertTrue(all((work / name).is_dir() for name in roots))
+                self.assertEqual(args[-2:], ["--layout-from", work / parents[label]])
+            else:
+                self.assertNotIn("--layout-from", args)
+                if label in initial:
+                    rendezvous.wait()
+            folder.mkdir()
+            for name in engine_suite.files(examples[label][0]):
+                (folder / name).write_text(label)
+            return subprocess.CompletedProcess(args, 0, stdout="diagnostic")
+
+        with patch.object(engine_suite, "WORK", work), patch.object(engine_suite, "EXAMPLES", examples), \
+                patch.object(check, "lean_workers", return_value=2), patch("subprocess.run", build), \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            engine_suite.packages()
+        self.assertEqual(fresh.keys(), examples.keys())
+        self.assertEqual(len(set(fresh.values())), len(examples))
+        self.assertEqual({p.name for p in work.iterdir()}, examples.keys())
+        self.assertCountEqual([row.removeprefix("Replayed ").split(".")[0] for row in output.getvalue().splitlines()
+                               if row.startswith("Replayed ")], examples)
+
+    def test_engine_failure_blocks_upgrade(self):
+        first, second = next(iter(engine_suite.MIGRATIONS.values()))
+        work = self.root / ".work"
+        (work / first).mkdir(parents=True)  # A stale layout must not unblock the child.
+        with patch.object(engine_suite, "WORK", work), patch.object(engine_suite, "run") as run:
+            run.side_effect = RuntimeError("failed replay")
+            with self.assertRaisesRegex(RuntimeError, "failed replay"):
+                engine_suite.packages()
+            self.assertNotIn(second, [call.args[0] for call in run.call_args_list])
+
+    def test_engine_parallelism_limits(self):
+        for lean, replay, allowed in (("1", "5", 2), ("3", "1", 2), ("3", "5", 1)):
+            with self.subTest(lean=lean, replay=replay, allowed=allowed), \
+                    patch.dict(os.environ, LEAN_NUM_THREADS=lean, FORMAL_EVM_REPLAY_THREADS=replay), \
+                    patch("fixed_views.workers", return_value=allowed), \
+                    patch.object(engine_suite, "WORK", self.root), patch.object(engine_suite, "run"), \
+                    patch.object(engine_suite, "ThreadPoolExecutor", wraps=engine_suite.ThreadPoolExecutor) as pool:
+                engine_suite.packages()
+                pool.assert_called_once_with(max_workers=1)
 
     def test_migration_export(self):
         names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
