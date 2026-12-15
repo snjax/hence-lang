@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Send
+import FormalEVM.DSL.Fixed.Peer
 import FormalEVM.EVM.Keccak
 import FormalEVM.IR.Auto.Inference
 import Lean
 
-/-! Untrusted lowering for a sequence of strict token calls per action. Plans describe
+/-! Untrusted lowering for a sequence of strict external calls per action. Plans describe
 the requested call and the local result on success. They assume no token
 behaviour. The bytecode checker must compare with the original endpoints. -/
 namespace FormalEVM.IR.Auto
@@ -59,7 +59,7 @@ private def kind (field : Expr) : MetaM Atom := do
     let atom ← whnf ty.appArg!
     if atom.isConstOf ``Atom.uint then return .uint
     if atom.isConstOf ``Atom.address then return .address
-  throwError "expected a uint256 or address field for a token action, got {field}"
+  throwError "expected a uint256 or address field for an external action, got {field}"
 
 private abbrev Params := Array (Expr × Atom)
 
@@ -69,7 +69,7 @@ private def parameter (params : Params) (a : Expr) (expected : Option Atom := no
     if ← isDefEq a arg then
       if let some wanted := expected then
         unless ty == wanted do
-          throwError "token argument expects {wanted.abi}, input {i} is {ty.abi}"
+          throwError "external argument expects {wanted.abi}, input {i} is {ty.abi}"
       return "arg" ++ toString i
   throwError "expected a direct action input, got {a}"
 
@@ -88,11 +88,11 @@ private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) 
     MetaM (List (Nat × String)) := do
   let done ← whnf (mkApp cont (mkConst ``Unit.unit))
   unless done.isAppOf ``Flow.done do
-    throwError "expected a direct return or update after token calls"
+    throwError "expected a direct return or update after external calls"
   let r := done.appArg!
   unless (← elements (← mkAppM ``Result.logs #[r])).isEmpty &&
       (← elements (← mkAppM ``Result.values #[r])).isEmpty do
-    throwError "unexpected events or return values after token call"
+    throwError "unexpected events or return values after external call"
   let post ← elements (mkApp encode (← mkAppM ``Result.state #[r]))
   unless post.size == slots.size do throwError "state-dependent storage width"
   -- Visit the encoded post-state in slot order. Every RHS must be a direct
@@ -120,19 +120,25 @@ private structure Call where
 
 private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (body : Expr)
     (acc : List Call := []) : MetaM (List Call × Expr) := do
-  unless body.isAppOf ``Bind.bind do throwError "expected a token call followed by a local result"
+  unless body.isAppOf ``Bind.bind do throwError "expected an external call followed by a local result"
   let call := body.appFn!.appArg!.consumeMData
-  unless call.isAppOfArity ``transfer 3 || call.isAppOfArity ``transferFrom 4 do
-    throwError "expected a direct transfer or transferFrom"
+  unless call.isAppOfArity ``transfer 3 || call.isAppOfArity ``transferFrom 4 || call.isAppOfArity ``send 1 do
+    throwError "expected a strict boolean call"
   let flow ← whnf call
-  unless flow.isAppOf ``Flow.call do throwError "expected a token request"
+  unless flow.isAppOf ``Flow.call do throwError "expected an external request"
   let req := flow.appFn!.appArg!
   let target ← position slots (← mkAppM ``Request.target #[req])
   let header ← whnf (← mkAppM ``Request.method #[req])
-  if header.hasFVar then throwError "expected a static token call signature"
+  if header.hasFVar then throwError "expected a static external call signature"
+  unless ← isDefEq (← mkAppM ``Header.view #[header]) (mkConst ``Bool.false) do
+    throwError "requireTrue expects a mutable method"
+  let outputs ← elements (← mkAppM ``Header.outputs #[header])
+  let boolean ← mkAppM ``Field.scalar #[mkConst ``Atom.bool]
+  unless outputs.size == 1 && (← isDefEq outputs[0]! boolean) do
+    throwError "requireTrue expects exactly one bool result"
   let fields ← elements (← mkAppM ``Header.inputs #[header])
   let values ← elements (← mkAppM ``Request.args #[req])
-  unless fields.size == values.size do throwError "token call arity mismatch"
+  unless fields.size == values.size do throwError "external call arity mismatch"
   let args ← (fields.zip values).mapM fun (field,a) => argument ctx params field a
   let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
   let cont := body.appArg!
@@ -148,7 +154,7 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
   let d := d.consumeMData
   unless (d.find? fun e => e.isConstOf ``transfer || e.isConstOf ``transferFrom ||
       e.isConstOf ``send).isSome do return none
-  unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action for a token call"
+  unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action for an external call"
   let inputs ← elements d.appFn!.appArg!
   let types ← inputs.mapM kind
   let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
