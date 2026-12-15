@@ -91,3 +91,51 @@ example : Stable Directory.invariant Directory.methods := by
 macro "legacy_record" n:ident : command =>
   `(contract $n (s, _msg) { state x : Nat })
 legacy_record Nested
+
+-- A transition has its own parameters, uses the enclosing state and frame,
+-- and contributes no selector. The caller deliberately swaps its arguments.
+contract Shared (s, msg) {
+  state left, right : Nat
+  internal assign(x, y) => update s { left = x, right = y }
+  internal reset() => update s { left = msg.sender, right = 0 }
+  internal set(x) => update s { left = x }
+  external reverse(x : uint256, y : uint256) => assign (y, x)
+  external clear() => reset ()
+  external single(n : uint256) => set (n)
+}
+
+#guard Shared.methods.map (·.header.name) == ["reverse", "clear", "single"]
+#guard match Shared.methods with
+  | [a,b,c] =>
+    let s : Shared.State := ⟨7,9⟩
+    let msg : Context := ⟨4,1,2⟩
+    match a.body s msg [5,6], b.body s msg [], c.body s msg [8] with
+    | .done u, .done v, .done w =>
+      [u.state.left,u.state.right,v.state.left,v.state.right,w.state.left,w.state.right] ==
+        [6,5,4,0,8,9]
+    | _,_,_ => false
+  | _ => false
+
+/-- error: wrong argument count for internal transition -/
+#guard_msgs in
+contract BadArity (s, msg) {
+  state x : Nat
+  internal take(a,b) => update s { x = a }
+  external pay(n : uint256) => take (n)
+}
+
+/-- error: duplicate internal transition -/
+#guard_msgs in
+contract Repeated (s, msg) {
+  state x : Nat
+  internal take(a) => update s { x = a }
+  internal take(b) => update s { x = b }
+}
+
+/-- error: Unknown identifier `outerArg` -/
+#guard_msgs (error, drop warning) in
+contract Capture (s, _msg) {
+  state x : Nat
+  internal assign() => update s { x = outerArg }
+  external pay(outerArg : uint256) => assign ()
+}
