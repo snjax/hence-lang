@@ -13,9 +13,11 @@ python3 bench/auto_samples.py --check
 ```
 
 The first command installs digest-pinned tools under `.work/bench`. The
-second verifies mixed unsigned bounds and a strict capacity constraint.
-It also changes a quotient shift from 72 to 71 in both the runtime and the
-deployed image and requires rejection in Lean. The third checks common
+second verifies mixed unsigned bounds and a strict capacity constraint,
+including a missing prior bound and the boundaries at 255 and 256 bits.
+It changes a quotient shift from 72 to 71 and a capacity limit from 255 to
+254 bits in separate tests. Each mutation updates both runtime and
+initcode and must fail in Lean. The third checks common
 calldata gates and shared operands. It alters the width threshold, the
 argument position and the constant in fresh delivery proofs.
 The benchmark runs
@@ -33,7 +35,7 @@ and last commands there. The baseline retains the full JSON and summary.
 
 | Contract | Runtime bytes | Deployment gas | Successful calls, sum | Reverted calls, sum |
 |---|---:|---:|---:|---:|
-| FractionalMeter | 110 → 89 | 76,839 → 72,489 | 166,484 → 166,412 | 198,803 → 198,758 |
+| FractionalMeter | 110 → 74 | 76,839 → 69,247 | 166,484 → 166,412 | 198,803 → 198,776 |
 | ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,068 | 170,990 → 171,100 |
 | SpotValue | 83 → 52 | 70,855 → 64,489 | 108,053 → 107,998 | 150,998 → 150,980 |
 
@@ -46,10 +48,26 @@ cost less and 4 cost the same. Of the 24 rejected calls, 6 cost less, 10
 the same and 8 more. All reference images and gas measurements stayed
 unchanged.
 
+### Combining a capacity check and a write
+
+For an existing scalar `x` and argument `n`, a guard
+`n <= 2^k - 1 - x` or `n < 2^k - x` followed by `x += n` can use
+`(n | ((x + n) mod 2^256)) >> k == 0`. The high bits of `n` must be
+tested even when the word addition wraps. The proof requires a prior
+bound `x < 2^k` and `k < 256`. Two in-range inputs then sum to less
+than `2^256`. The backend tries this for widths of at least 48 bits to
+save a long literal. It keeps the result on the stack for the store
+and return, and disallows reloading an overwritten slot.
+
+Compared with commit `91db64a`, FractionalMeter drops from 89 to 74
+runtime bytes and from 72,489 to 69,247 deployment gas. Each of six
+successful calls costs the same. The three rejected credits above the
+limit each cost six more gas, now three above Lithe and one above Solar.
+The other six rejected calls and both other programs are unchanged.
+
 ### Deploy versus repeated calls
 
-The same ParcelIndex inputs isolate two independent routing changes.
-The remaining contracts were unchanged after the first row.
+The following table isolates two routing changes using ParcelIndex.
 
 | Version | Runtime bytes | Deploy | 12 successful calls | 8 reverts | One deployment + one run |
 |---|---:|---:|---:|---:|---:|
@@ -99,6 +117,16 @@ python3 scripts/fem.py build bench/auto_samples/ParcelIndex.fem .work/parcel \
 
 ## How to read the comparison
 
+Each count shows transactions where auto used strictly less gas than
+every setting of the specified compiler. Constructor rejections are
+recorded separately.
+
+| Compiler | Deployments | Successful calls | Reverted calls |
+|---|---:|---:|---:|
+| solc | 3/3 | 23/23 | 14/24 |
+| Solar | 3/3 | 19/23 | 7/24 |
+| Lithe | 3/3 | 23/23 | 7/24 |
+
 * [summary.tsv](summary.tsv) picks the single image per family minimizing
   one successful deployment plus all calls in order. Each transaction uses
   receipt gas including intrinsic gas. Deployment with 1 wei, static probes
@@ -106,13 +134,12 @@ python3 scripts/fem.py build bench/auto_samples/ParcelIndex.fem .work/parcel \
 * [calls.tsv](calls.tsv) gives each reference family its own minimum per
   transaction, potentially combining different settings. Positive
   `auto_minus_best` means auto costs more. Auto beat the best of the 17
-  on 19 of 23 successful calls and 8 of 24 rejected calls. The four
+  on 19 of 23 successful calls and 5 of 24 rejected calls. The four
   successful exceptions were `ParcelIndex.batch`, where Solar used 21
   less gas per call. Among single reference images, the cheapest sums
   for successful calls alone were 166,478, 257,144 and 108,103 gas in the
-  contract order above. Solar also beat auto on deployment by 2,530 gas
-  for FractionalMeter. ParcelIndex and SpotValue deployed for 496 and
-  1,360 less than their respective best references.
+  contract order above. Auto reduced deployment gas by 712, 496 and
+  1,360 against the cheapest deployment per contract in the same order.
 * [measurements.json](measurements.json) includes source and bytecode hashes,
   every compiler label, input, expected output and post-state, individual gas
   and the separately measured constructor rejection. Identical images share
