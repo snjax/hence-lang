@@ -65,7 +65,7 @@ def main():
     bad[pred] = 0x10
     cmp = at["riPrice"] + 5
     argument = at["roPrice"] + 3
-    jump = at["routeInputPricing"] + 1
+    jump = at["routeInputPricing"]
     assert (bad[cmp], bad[argument], bad[jump]) == (0x11, 68, 0x61)
     bad[cmp] = 0x10
     bad[argument] = 36
