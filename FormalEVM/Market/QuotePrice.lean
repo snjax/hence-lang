@@ -33,8 +33,8 @@ private theorem jump {i : EVM.Input} {pc dest : Nat} {stk : List Nat}
   simp only [EVM.step,op,ite_eq_left dst]
 
 private def pair : Direction → Nat → Nat → Nat → List Nat
-  | .ethToToken,eth,r,n => [eth,r,n,571]
-  | .tokenToEth,eth,r,n => [r,eth,n,571]
+  | .ethToToken,eth,r,n => [eth,r,n,Layout.reply]
+  | .tokenToEth,eth,r,n => [r,eth,n,Layout.reply]
 
 private theorem priceJump (e : Exact) (i : EVM.Input) (pc : Nat) (stk : List Nat)
     (push : (code[pc]?.getD 0).toNat = 0x61)
@@ -47,19 +47,19 @@ private theorem priceJump (e : Exact) (i : EVM.Input) (pc : Nat) (stk : List Nat
 
 private theorem inputETH (e : Exact) (i : EVM.Input) (fits : 0+32 ≤ m.length)
     (r n : Nat) (read : EVM.read 32 m = r) :
-    EVM.Path code i ⟨landing .ethToToken e,[n,571],m⟩ 6
-      ⟨landing .ethToToken e+3,[r,n,571],m⟩ := by
+    EVM.Path code i ⟨landing .ethToToken e,[n,Layout.reply],m⟩ 6
+      ⟨landing .ethToToken e+3,[r,n,Layout.reply],m⟩ := by
   let pc := landing .ethToToken e
-  refine EVM.Path.first (g:=1) (b:=⟨pc+1,[n,571],m⟩) (by cases e <;> rfl) (by simp) ?_
-  refine EVM.Path.first (g:=2) (b:=⟨pc+2,[0,n,571],m⟩) (by cases e <;> rfl) (by simp) ?_
+  refine EVM.Path.first (g:=1) (b:=⟨pc+1,[n,Layout.reply],m⟩) (by cases e <;> rfl) (by simp) ?_
+  refine EVM.Path.first (g:=2) (b:=⟨pc+2,[0,n,Layout.reply],m⟩) (by cases e <;> rfl) (by simp) ?_
   exact EVM.Path.first (EVM.loadPaid (by cases e <;> rfl) fits read) (by simp) (.refl _)
 
 private theorem outputETH (e : Exact) (i : EVM.Input) (fits : 0+32 ≤ m.length)
     (r eth n : Nat) (read : EVM.read 32 m = r) :
-    EVM.Path code i ⟨landing .tokenToEth e+2,[eth,n,571],m⟩ 16
-      ⟨Price.entry e,[r,eth,n,571],m⟩ := by
+    EVM.Path code i ⟨landing .tokenToEth e+2,[eth,n,Layout.reply],m⟩ 16
+      ⟨Price.entry e,[r,eth,n,Layout.reply],m⟩ := by
   let pc := landing .tokenToEth e
-  refine EVM.Path.first (g:=2) (b:=⟨pc+3,[0,eth,n,571],m⟩) (by cases e <;> rfl) (by simp) ?_
+  refine EVM.Path.first (g:=2) (b:=⟨pc+3,[0,eth,n,Layout.reply],m⟩) (by cases e <;> rfl) (by simp) ?_
   refine EVM.Path.first (EVM.loadPaid (by cases e <;> rfl) fits read) (by simp) ?_
   exact priceJump e i (pc+4) _ (by cases e <;> rfl) (by cases e <;> rfl)
     (by cases e <;> rfl) _ (by simp)
@@ -72,7 +72,7 @@ private theorem self (img : image p = code) {xs : List Nat}
   exact Gate.Linear.step h (by decide) (by simp; omega)
 
 private theorem prepare (d : Direction) (e : Exact) (img : image p = code)
-    (cpu : p.cpu = ⟨landing d e,[n,571],m⟩)
+    (cpu : p.cpu = ⟨landing d e,[n,Layout.reply],m⟩)
     (fits : 0+32 ≤ m.length) (r : Nat) (read : EVM.read 32 m = r) :
     Leg p 22 ⟨Price.entry e,pair d (p.journal.ledger.balance p.env.owner) r n,m⟩ := by
   cases d with
@@ -82,8 +82,8 @@ private theorem prepare (d : Direction) (e : Exact) (img : image p = code)
     exact b.more (plain (by exact img) rfl (priceJump e _ (landing .ethToToken e+4) _
       (by cases e <;> rfl) (by cases e <;> rfl) (by cases e <;> rfl) _ (by simp)))
   | tokenToEth =>
-    have dest : EVM.Path code (Pure.input p.env) ⟨landing .tokenToEth e,[n,571],m⟩ 1
-        ⟨landing .tokenToEth e+1,[n,571],m⟩ := by
+    have dest : EVM.Path code (Pure.input p.env) ⟨landing .tokenToEth e,[n,Layout.reply],m⟩ 1
+        ⟨landing .tokenToEth e+1,[n,Layout.reply],m⟩ := by
       exact EVM.Path.first (g:=1) (by cases e <;> rfl) (by simp) (.refl _)
     have a := plain img cpu dest
     have b := a.more (self (by exact img) rfl (by cases e <;> rfl) (by simp))
@@ -95,22 +95,22 @@ def endFee : DSL.Result → Nat
   | .failure _ => 5
 
 private theorem finalPrice (img : image p = code) (fits : 0+32 ≤ m.length)
-    (q : Exchange.Price.Operands) (r : DSL.Result) (cpu : p.cpu = Price.landingAt m 571 [] q r)
+    (q : Exchange.Price.Operands) (r : DSL.Result) (cpu : p.cpu = Price.landingAt m Layout.reply [] q r)
     (j : State) :
     eval j p = Gate.finalResult j p (endFee r) p.journal (discharge (some r)) := by
   cases r with
   | success v => exact reply (v:=v) (xs:=[]) img cpu fits (by decide) j
   | failure _ =>
-    have deny : Gate.Deny (image p) 63 := by rw [img]; exact Guards.deny
-    exact deny.linear (p:=p) (q:=p) (cost:=0) (s:=[q.a,q.b,571]) (m:=m)
+    have deny : Gate.Deny (image p) Layout.reject := by rw [img]; exact Guards.deny
+    exact deny.linear (p:=p) (q:=p) (cost:=0) (s:=[q.a,q.b,Layout.reply]) (m:=m)
       ⟨fun _ _ => rfl,fun lo => (Nat.not_lt_zero _ lo).elim,rfl,rfl⟩ cpu (by simp) j
 
 private theorem priced (e : Exact) (img : image p = code) (fits : 0+32 ≤ m.length)
-    (cpu : p.cpu = ⟨Price.entry e,[x,y,n,571],m⟩) (wx : x < EVM.modulus) (wy : y < EVM.modulus)
+    (cpu : p.cpu = ⟨Price.entry e,[x,y,n,Layout.reply],m⟩) (wx : x < EVM.modulus) (wy : y < EVM.modulus)
     (word : n < EVM.modulus) (pos : 0 < n) (j : State) :
     eval j p = Gate.finalResult j p (Price.cost e (price e x y n) + endFee (price e x y n))
       p.journal (discharge (some (price e x y n))) := by
-  have path := plain img cpu (Price.run e _ m x y n 571 [] wx wy word (.inl pos)
+  have path := plain img cpu (Price.run e _ m x y n Layout.reply [] wx wy word (.inl pos)
     replyValid (by decide))
   exact Gate.Linear.finish path
     (finalPrice (by exact img) fits (Exchange.Price.evaluate e x y n) _ rfl j)
@@ -121,7 +121,7 @@ theorem priceBound (e : Exact) (r : DSL.Result) : priceFee e r ≤ 168 := by
   cases e <;> cases r <;> simp only [priceFee,Price.cost,Exchange.Price.fee,Exchange.Price.pushFee,Exchange.Price.divideFee,endFee] <;> decide
 
 theorem priceReturn (d : Direction) (e : Exact) (img : image p = code)
-    (cpu : p.cpu = ⟨landing d e,[n,571],m⟩) (fits : 0+32 ≤ m.length)
+    (cpu : p.cpu = ⟨landing d e,[n,Layout.reply],m⟩) (fits : 0+32 ≤ m.length)
     (r : Nat) (read : EVM.read 32 m = r) (eth : p.journal.ledger.balance p.env.owner < EVM.modulus)
     (word : n < EVM.modulus) (pos : 0 < n) (j : State) :
     let out := ordered d e (p.journal.ledger.balance p.env.owner) r n

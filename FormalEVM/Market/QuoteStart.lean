@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.QuotePaths
 import FormalEVM.Market.Decode
 import FormalEVM.Market.Guards
@@ -13,10 +14,10 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 1600000
 
 def landing : Direction → Exact → Nat
-  | .ethToToken,.input => 1099
-  | .ethToToken,.output => 1128
-  | .tokenToEth,.input => 1157
-  | .tokenToEth,.output => 1186
+  | .ethToToken,.input => Layout.Quote.ethToToken_input
+  | .ethToToken,.output => Layout.Quote.ethToToken_output
+  | .tokenToEth,.input => Layout.Quote.tokenToEth_input
+  | .tokenToEth,.output => Layout.Quote.tokenToEth_output
 
 theorem valid (d : Direction) (e : Exact) : landing d e ∈ EVM.jumpdests code := by
   rw [destinations]; cases d <;> cases e <;> decide
@@ -29,7 +30,7 @@ theorem bound (i : EVM.Input) : fee i ≤ 212 := by
   omega
 
 def initial (i : EVM.Input) (d : Direction) (e : Exact) : EVM.Frame :=
-  ⟨if arg i 4 = 0 then 63 else 1203,[arg i 4,landing d e,571],[]⟩
+  ⟨if arg i 4 = 0 then Layout.reject else Layout.query,[arg i 4,landing d e,Layout.reply],[]⟩
 
 variable {i : EVM.Input} {d : Direction} {e : Exact} {j : State} {f : World.Frame}
 
@@ -39,7 +40,7 @@ theorem path (ok : Decodes (quoteMethod d e) i) (env : EVM.Storage.Env) (s : EVM
   rw [ite_eq_left ok.2.1,show Bucket.gateCost (StaticABI.size (Exchange.method
     (quoteMethod d e))) = 29 by cases d <;> cases e <;> rfl] at h
   have jump : EVM.Storage.Plain code i env origin s (Bucket.cost plan i + 29 + 17)
-      ⟨1194,[landing d e,571],[]⟩ s := by
+      ⟨Layout.reserve,[landing d e,Layout.reply],[]⟩ s := by
     cases d <;> cases e
     · exact EVM.Storage.join h (Paths.buyInput i env s)
     · exact EVM.Storage.join h (Paths.buyOutput i env s)
@@ -74,8 +75,8 @@ def route (j : State) (f : World.Frame) (n g : Nat) (q : Process) : Option Outco
   else if f.gas < g then some ⟨j,.exception,0,[]⟩ else eval j q
 
 private theorem classified {q : Process} {n g r : Nat} (native : Calls.precompile f.codeAt = false)
-    (path : Gate.Linear (start j f) g q) (deny : Gate.Deny (image q) 63)
-    (cpu : q.cpu = ⟨if n = 0 then 63 else 1203,[n,r,571],[]⟩) :
+    (path : Gate.Linear (start j f) g q) (deny : Gate.Deny (image q) Layout.reject)
+    (cpu : q.cpu = ⟨if n = 0 then Layout.reject else Layout.query,[n,r,Layout.reply],[]⟩) :
     run j f = route j f n g q := by
   unfold route
   rw [run,native,ite_eq_right (by decide : ¬ false = true)]
@@ -89,7 +90,7 @@ private theorem classified {q : Process} {n g r : Nat} (native : Calls.precompil
 
 theorem cpuEq (j : State) (f : World.Frame) (d : Direction) (e : Exact) :
     (entry j f d e).cpu =
-      ⟨if amount f = 0 then 63 else 1203,[amount f,landing d e,571],[]⟩ := by
+      ⟨if amount f = 0 then Layout.reject else Layout.query,[amount f,landing d e,Layout.reply],[]⟩ := by
   unfold entry next initial amount
   rfl
 
@@ -101,7 +102,7 @@ theorem entryImage (j : State) (f : World.Frame) (d : Direction) (e : Exact) :
   unfold entry
   exact nextImage j f _ _
 
-private theorem stage {p : Process} (h : image p = code) : Gate.Deny (image p) 63 :=
+private theorem stage {p : Process} (h : image p = code) : Gate.Deny (image p) Layout.reject :=
   h.symm ▸ Guards.deny
 
 attribute [local irreducible] route entry image Pure.input quoteMethod
