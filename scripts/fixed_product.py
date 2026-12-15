@@ -1,0 +1,46 @@
+"""Pin product rules to Fixed endpoints and to the client's own asset fields."""
+import re
+
+MODULES = ("IR.Auto.Batch.RoleProduct",)
+
+
+def validate(products, fields, token_only):
+    if not token_only or len(fields) < 2:
+        raise ValueError("--product requires two distinct --token fields and no --peer or --account")
+    seen = set()
+    for method, src, dst, fee, scale in products:
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", method) or method == "_" or method in seen:
+            raise ValueError("--product requires a valid, unique method name")
+        seen.add(method)
+        if src == dst or "_" in (src, dst) or src not in fields or dst not in fields:
+            raise ValueError("--product INPUT and OUTPUT must be distinct --token fields")
+        if (not all(re.fullmatch(r"[0-9]+", str(n)) for n in (fee, scale))
+                or int(fee) > int(scale) or int(scale) == 0):
+            raise ValueError("--product expects decimal integers 0 <= FEE <= SCALE and SCALE > 0")
+
+
+def obligations(products, abi, client, boot, code):
+    # Interface.json preserves DSL order for every function, including views.
+    # The witness also checks the index against the actual name and inputs in Lean.
+    methods = [row for row in abi if row["type"] == "function"]
+    for i, (method, src, dst, fee, scale) in enumerate(products):
+        matches = [j for j, row in enumerate(methods) if row["name"] == method]
+        if len(matches) != 1:
+            raise ValueError(f"--product requires one unambiguous client method named {method}")
+        index, = matches
+        header = methods[index]
+        if (header.get("stateMutability") != "nonpayable" or
+                [arg.get("type") for arg in header.get("inputs", [])] != ["uint256", "uint256"]):
+            raise ValueError(f"--product expects external {method}(uint256,uint256)")
+        name = f"product{i}"
+        endpoint = f"{client}.methods[{index}]"
+        params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"
+        claim = (f"Timed.ProductHistory {boot} {code} pc {client}.init targets images "
+                 f'{client}.methods {endpoint} "{method}" {params}')
+        lemma = f"""
+theorem {name} : Timed.ProductRule Client.code Client.router {client}.methods
+    Client.groups Client.slots Client.events targets images {endpoint} {params} := by
+  verify_product {client}.methods with targets images
+"""
+        witness = f"Client.certified.productHistory fixed routed providers catalog ordered (by rfl) {name}"
+        yield claim, witness, lemma

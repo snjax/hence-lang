@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import account_package
 import auto_trust
+import fixed_product
 import fixed_views as views
 from fixed_link import join
 from fixed_token_link import DEFAULT, interleaved, literal
@@ -14,6 +15,10 @@ from fixed_upgrade import scope
 MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleDialogue", "IR.Auto.InferRoles")
 BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
+
+
+def modules(accounts, products):
+    return MODULES + (BOOK_MODULES if accounts else ()) + (fixed_product.MODULES if products else ())
 
 
 def validate(fields):
@@ -134,11 +139,14 @@ theorem results : Timed.BoundAnswers Client.code Client.router {client}.methods 
     return declarations, claims, witnesses, glue
 
 
-def assemble(items, fields, token, trust, *, accounts=()):
+def assemble(items, fields, token, trust, *, accounts=(), products=()):
     validate(fields)
     versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
-    modules = MODULES + (BOOK_MODULES if accounts else ())
-    imports, parts, proofs, specs, names, abi = scope(items, versions, modules)
+    if products:
+        fixed_product.validate(products, fields, token and len(items) == 1 and not accounts)
+        if not interleaved(items[0][2]):
+            raise ValueError("--product requires interleaved token reads and payments")
+    imports, parts, proofs, specs, names, abi = scope(items, versions, modules(accounts, products))
     if specs[0][-1] != "TotalWithPeers" or any(s[-1] != "Total" for s in specs[1:]):
         raise ValueError("expected a remote Fixed client and local getter providers")
     first_book = len(items) - 1
@@ -309,6 +317,11 @@ theorem distinctBook : {book}.code ≠ Token.code := by {closed}
 """)
         claims.append(f"Timed.AccountHistory {boot} {code} pc {client}.init targets images {model}")
         witnesses.append("Client.certified.accountHistory fixed routed providers bookServices distinctBook")
+    if products:
+        for claim, witness, lemma in fixed_product.obligations(products, abi[0], client, boot, code):
+            claims.append(claim)
+            witnesses.append(witness)
+            glue.append(lemma)
     declared, results, derived, evidence = observations(client, code, fields, names, books)
     decls.append(declared)
     claims.extend(results)
@@ -347,8 +360,9 @@ end FormalEVM.Request
             "\n".join([*proofs, *glue]), binding, (*versions, "RoleLink"))
 
 
-def replay(items, fields, token, trust, *, accounts=()):
-    abi, expected, proof, binding, namespaces = assemble(items, fields, token, trust, accounts=accounts)
+def replay(items, fields, token, trust, *, accounts=(), products=()):
+    abi, expected, proof, binding, namespaces = assemble(
+        items, fields, token, trust, accounts=accounts, products=products)
     with TemporaryDirectory() as folder:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         report = auto_trust.check(files, Path(folder), expected,
@@ -357,9 +371,11 @@ def replay(items, fields, token, trust, *, accounts=()):
     return expected + proof + binding, report
 
 
-def link(client, package, peers, tokens, out=None, *, trust=None, accounts=()):
+def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=()):
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     validate(fields)
+    if products:
+        fixed_product.validate(products, fields, tokens and not peers and not accounts)
     inputs = [(client, package)] + [(Path(path), Path(directory)) for _, path, directory in peers]
     token = None
     if tokens:
@@ -378,10 +394,12 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=()):
         for (_, _, directory), (_, files) in zip(accounts, books, strict=True):
             account_package.compare(Path(directory), files)
 
-    join(inputs, trust, out, MODULES + (BOOK_MODULES if books else ()),
-         lambda items, policy: replay(items, fields, token, policy, accounts=books),
+    join(inputs, trust, out, modules(books, products),
+         lambda items, policy: replay(items, fields, token, policy, accounts=books, products=products),
          before_publish=recheck)
     print("Verified external roles:", ", ".join(fields))
+    if products:
+        print("Verified product rules for", ", ".join(row[0] for row in products))
     if accounts:
         if len(set(account_models(books, 0).values())) == 1:
             print("The joint history uses initially represented books, conserved supply and distinct "
