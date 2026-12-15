@@ -17,12 +17,12 @@ existing native build, add `--package .work/Collection`. Replace `--check` with
 
 | Transaction | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deploy | 115,567 | 136,566 | 117,691 | 134,879 |
-| First nonzero collection | 83,047 | 83,085 | 83,055 | 83,105 |
-| Repeat same amount | 46,047 | 46,085 | 46,055 | 46,105 |
+| Deploy | 113,189 | 136,566 | 117,691 | 134,879 |
+| First nonzero collection | 83,013 | 83,085 | 83,055 | 83,105 |
+| Repeat same amount | 46,013 | 46,085 | 46,055 | 46,105 |
 | Read stored amount | 23,345 | 23,462 | 23,387 | 23,367 |
 | Read token balance | 28,294 | 28,362 | 28,280 | 28,455 |
-| Insufficient allowance | 28,792 | 28,892 | 28,858 | 28,810 |
+| Insufficient allowance | 28,814 | 28,892 | 28,858 | 28,810 |
 | Collect with ETH | 21,430 | 21,247 | 21,224 | 21,235 |
 
 [calls.tsv](calls.tsv) reports each compiler's minimum for each transaction.
@@ -33,14 +33,23 @@ difference means Fixed uses more gas. Receipt gas includes calldata and refunds.
 Setup, token deployment, approvals, rejected deployments and separate test doubles
 are excluded from the total.
 
-Fixed spends 1,411 less gas than the best Solar configuration over this history.
-Its 182-byte runtime saves 2,124 gas on deployment. Successful calls save another
-130 in aggregate. Reverts cost 843 more. The remaining successful-call gap to the
-per-row minimum is 14 gas for `balance()`. It comes second in the linear selector
-table, where each extra comparison costs 22 gas. The Fixed dispatcher also reads
-the transient lock before rejecting malformed inputs. This costs 100 gas even on
-an empty call. The last column of `calls.tsv` counts the outer contract's
-transient operations only.
+Fixed uses 758,465 gas over this history, 3,927 less than the best Solar
+configuration. Deployment saves 4,502 gas. Successful calls save another 334,
+while reverts cost 909 more. Excluding deployment, Fixed spends 575 more gas
+than Solar across the 21 transactions.
+
+The 171-byte runtime checks the token's status, return length and returned
+boolean together. Compared with the previous 182-byte runtime, deployment saves
+2,378 gas and each successful `collect` saves 34. A reverted token call costs 22
+more because it now runs all three checks. In this history the net saving is
+2,516 gas.
+
+For individual transactions, `balance()` costs 14 more than the best Solar
+result. It comes second in the linear selector table, where each extra
+comparison costs 22 gas. An insufficient allowance or balance costs 4 more
+than Lithe. The Fixed dispatcher also reads the transient lock before rejecting
+malformed inputs. This costs 100 gas even on an empty call. The last column of
+`calls.tsv` counts the outer contract's transient operations only.
 
 ## Scope and comparability
 
