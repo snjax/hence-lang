@@ -8,9 +8,14 @@ accept uint256 arguments and update both total and the sender's balance
 using checked results. Use `if k = msg.sender then value else s.balance k`
 for the balance update. The certificate checks the whole resulting function.
 The two projected fields exhaust this layout. Supply conservation, minting
-rights and initialization are separate policies.
+rights and other business rules are separate policies.
 
-This produces a runtime for already represented state, with no constructor.
+By default, the runtime expects a state satisfying Accounts.Ready. Supply
+--deploy on both commands to also certify a zero-argument constructor named
+init which returns zero for the total and every balance. For example,
+
+    def init : Constructor State := boot [] (fun _ => Flow.done {})
+
 Example usage with the interface from test_fixed_accounts.py:
 
     python3 scripts/fixed_accounts.py build Shares.lean out/shares
@@ -25,23 +30,25 @@ from tempfile import TemporaryDirectory
 import verify
 
 sys.path.insert(0, str(verify.ROOT))
-from backend import fixed, fixed_update_image, fixed_updates, generate, lift
+from backend import constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
-MODULES = ("FormalEVM.IR.Auto.Batch.AccountWrites", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
+MODULES = ("FormalEVM.IR.Auto.Batch.AccountDeploy", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
 FILES = ("runtime.hex", "Certificate.lean", "abi.json")
 
 
-def source(path, total="total", balance="balance"):
+def source(path, total="total", balance="balance", *, deploy=False):
     ns = path.stem
     if path.suffix != ".lean" or any("." in part for part in (ns, total, balance)):
         raise ValueError("expected Namespace.lean with simple field names")
     fixed.validate_names(ns, total, balance)
     imports = "".join(f"import {m}\n" for m in MODULES)
+    initializer = f"abbrev ctor := _root_.{ns}.init" if deploy else ""
     return imports + path.read_text() + f"""
 namespace FormalEVM.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
 abbrev methods := _root_.{ns}.methods
+{initializer}
 def columns : Accounts.Columns _root_.{ns}.State :=
   ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}⟩
 def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
@@ -72,7 +79,7 @@ end FormalEVM.Request
     return (*result, plans) if plans else result
 
 
-def certificate(image):
+def certificate(image, *, deploy=False):
     entries = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in image.arms)
     widths = [size for _, _, _, size in image.arms]
     tags = [tag for tag, _, _, _ in image.arms]
@@ -81,16 +88,25 @@ def certificate(image):
     traces = ",\n".join(lift.trace(image.code, image.body_pc[i]) for i in reads)
     actions = ",\n".join(lift.trace(image.code, image.body_pc[i], effects=True, arithmetic=True)
                           for i in writes)
+    declaration = ("theorem runtime : Accounts.Methods columns code methods :=" if deploy
+                   else "theorem certified : Delivery :=")
     if writes:
         proof = f"""def actions : List FrameProof.Flow := [{actions}]
-theorem certified : Delivery :=
+{declaration}
   Accounts.assemble (reads := {reads}) (writes := {list(writes)}) (actions := actions)
     (ts := traces) (tags := tags) entries destinations wired rfl rfl rfl
     (by verify_read_paths) (by replay_reads) rfl (by verify_write_paths) (by replay_accounts columns)"""
     else:
-        proof = """theorem certified : Delivery :=
+        proof = f"""{declaration}
   Accounts.certify (ts := traces) (tags := tags) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl"""
+    if deploy:
+        proof += """
+theorem deploymentBytes : Timed.checked initCode code Accounts.fresh = true := by decide +kernel
+theorem startsEmpty : ∀ r, ∃ a, Timed.invoke ctor r [] = .done a ∧ Accounts.EmptyBook columns a :=
+  fun _ => ⟨_, rfl, rfl, rfl⟩
+theorem certified : Delivery :=
+  Accounts.deliver deploymentBytes (by decide +kernel) rfl startsEmpty runtime"""
     return f"""import Expected
 namespace FormalEVM.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
@@ -137,21 +153,29 @@ class Updates(fixed_updates.Updates):
         emit(done)
 
 
-def emit(methods, getters, abi, plans=()):
+def emit(methods, getters, abi, plans=(), *, deploy=False):
     image = fixed_update_image.compile_runtime(Updates(plans), getters=getters, methods=methods,
                                                order=[r["name"] for r in abi])
-    return {"runtime.hex": image.code.hex() + "\n", "Certificate.lean": certificate(image),
-            "abi.json": json.dumps(abi, indent=2) + "\n"}
+    files = {"runtime.hex": image.code.hex() + "\n", "Certificate.lean": certificate(image, deploy=deploy),
+             "abi.json": json.dumps(abi, indent=2) + "\n"}
+    if deploy:
+        files["creation.hex"] = constructor.creation(image.code, [], []).hex() + "\n"
+    return files
 
 
-def check(model, files):
+def check(model, files, *, deploy=False):
+    if ("creation.hex" in files) != deploy:
+        raise ValueError("creation.hex must be present exactly when --deploy is requested")
     code = bytes.fromhex(files["runtime.hex"].strip().removeprefix("0x"))
+    delivery = "def Delivery : Prop := IR.Auto.Batch.Accounts.Methods columns code methods"
+    if deploy:
+        init = bytes.fromhex(files["creation.hex"].strip().removeprefix("0x"))
+        delivery = f"""def initCode : EVM.Bytes := {list(init)}
+def Delivery : Prop := IR.Auto.Batch.Accounts.Package columns initCode code ctor methods"""
     expected = model + f"""
 namespace FormalEVM.Request
 def code : EVM.Bytes := {list(code)}
-def Delivery : Prop :=
-  if methods.all (·.header.view) then IR.Auto.Batch.Accounts.Certified columns code methods
-  else IR.Auto.Batch.Accounts.Runtime columns code methods
+{delivery}
 #eval IO.println ("ABI " ++ publicABI.compress)
 end FormalEVM.Request
 """
@@ -174,19 +198,24 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--total", default="total", help="name of the total supply field")
     parser.add_argument("--balance", default="balance", help="name of the balance function field")
+    parser.add_argument("--deploy", action="store_true", help="certify creation.hex with empty initial balances")
     args = parser.parse_args()
     fixed._lake("build", *MODULES)
-    model = source(args.source, args.total, args.balance)
+    model = source(args.source, args.total, args.balance, deploy=args.deploy)
     if args.action == "build":
-        files = emit(*infer(model))
+        files = emit(*infer(model), deploy=args.deploy)
     else:
         files = {key: (args.directory / key).read_text() for key in FILES}
-    size = check(model, files)
+        if (args.directory / "creation.hex").is_file():
+            files["creation.hex"] = (args.directory / "creation.hex").read_text()
+    size = check(model, files, deploy=args.deploy)
     if args.action == "build":
         args.directory.mkdir(parents=True, exist_ok=False)
         for key, value in files.items():
             (args.directory / key).write_text(value)
-    print(f"Verified {size} runtime bytes for local Ledger slots. Requires Accounts.Ready, no constructor.")
+    mode = ("Verified creation with empty balances." if args.deploy
+            else "Requires Accounts.Ready, no constructor.")
+    print(f"Verified {size} runtime bytes for local Ledger slots. {mode}")
 
 
 if __name__ == "__main__":

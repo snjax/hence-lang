@@ -14,6 +14,7 @@ namespace Shares
 structure State where
   balance : Nat → Nat := fun _ => 0
   total : Nat := 0
+def init : Constructor State := boot [] (fun _ => Flow.done {})
 def methods : List (Endpoint State) := api (s, msg) {
   view balanceOf(owner : address) : uint256 => s.balance owner
   external joinPool(n : uint256) => do
@@ -28,14 +29,29 @@ end Shares
 """
 
 
-def anvil(runtime):
+def anvil(creation, runtime):
     sys.path.insert(0, str(accounts.verify.ROOT / "bench"))
     from run import chain, word, toolchain
     toolchain.activate()
+    # Use exactly the budget of Package.progress with an empty access list.
+    cost = f"""import FormalEVM.IR.Auto.Batch.AccountDeploy
+open FormalEVM.IR.Auto.Batch
+#eval Timed.required {list(creation)} {list(runtime)} Accounts.fresh [] ⟨0,0,0,0,0,[]⟩
+"""
+    required = int(accounts.fixed._lake("env", "lean", "--stdin", source=cost).splitlines()[-1])
     with chain.anvil() as rpc:
         alice, bob = rpc.call("eth_accounts")[:2]
-        at = "0x" + "00" * 18 + "0301"
-        rpc.call("anvil_setCode", at, "0x" + runtime.hex())
+        deploy = {"from": alice, "gas": hex(required), "data": "0x" + creation.hex()}
+        for change in ({"gas": hex(required-1)}, {"value": "0x1"}, {"data": deploy["data"] + "00"}):
+            rejected = rpc.send(deploy | change)
+            assert rejected["status"] == "0x0" and not rejected["logs"]
+            if rejected["contractAddress"]:
+                assert rpc.call("eth_getCode", rejected["contractAddress"], "latest") == "0x"
+        created = rpc.send(deploy)
+        assert created["status"] == "0x1" and not created["logs"]
+        assert int(created["gasUsed"], 16) == required
+        at = created["contractAddress"]
+        print(f"Anvil deployed {len(creation)} bytes at {at} with {required} gas")
         assert rpc.call("eth_getCode", at, "latest") == "0x" + runtime.hex()
         enter, exit_ = (rpc.keccak(name)[:10] for name in (b"joinPool(uint256)", b"leavePool(uint256)"))
 
@@ -51,6 +67,7 @@ def anvil(runtime):
             assert rpc.query({"to": at, "data": "0x18160ddd"}) == (True, "0x" + word(a + b).hex())
 
         maximum = (1 << 256) - 1
+        check(0, 0)
         step(alice, enter, 17)
         step(bob, enter, maximum - 17)
         check(17, maximum - 17)
@@ -68,12 +85,29 @@ def run(folder, prebuilt, live):
         accounts.fixed._lake("build", *accounts.MODULES)
     path = folder / "Shares.lean"
     path.write_text(SHARES)
-    model = accounts.source(path)
+    model = accounts.source(path, deploy=True)
     args = accounts.infer(model)
-    files = accounts.emit(*args)
-    print(f"Verified {accounts.check(model, files)} bytes of mixed account code")
+    files = accounts.emit(*args, deploy=True)
+    print(f"Verified {accounts.check(model, files, deploy=True)} bytes of mixed account code")
     if live:
-        anvil(bytes.fromhex(files["runtime.hex"]))
+        anvil(bytes.fromhex(files["creation.hex"]), bytes.fromhex(files["runtime.hex"]))
+
+    def reject_deploy(candidate, artifacts, reason):
+        try:
+            accounts.check(candidate, artifacts, deploy=True)
+        except SystemExit as exc:
+            if "Certificate.lean:" not in str(exc) or reason not in str(exc):
+                raise
+            print(f"Rejected invalid deployment ({reason})")
+        else:
+            raise AssertionError("accepted invalid deployment")
+
+    # Change the embedded runtime without changing the separate runtime file.
+    forged = bytearray.fromhex(files["creation.hex"])
+    forged[-1] ^= 1
+    reject_deploy(model, files | {"creation.hex": forged.hex()}, "Timed.checked")
+    path.write_text(SHARES.replace("Flow.done {}", "Flow.done { balance := fun _ => 1 }"))
+    reject_deploy(accounts.source(path, deploy=True), files, "rfl")
 
     # Regenerate all paths on the wrong layout, so byte checks alone succeed.
     with patch.object(accounts.Updates, "keys", ("1", "CALLER 3 ADD")):
