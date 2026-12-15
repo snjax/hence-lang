@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -83,6 +83,13 @@ def estimate():
 def single():
     kernels = invariant_kernels() | {("FormalEVM.DSL.ThreePool.Math.solveY", None): ("solveY", 4)}
     return fixed_indexed_pair.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.singlePlan", kernels)
+
+
+@lru_cache(maxsize=1)
+def settlement():
+    name = "FormalEVM.DSL.ThreePool.Math."
+    return fixed_product.load("FormalEVM.DSL.ThreePool.Liquidity", name + "settle",
+                              {(name + "getD", None): ("getD", 4)})
 
 
 @lru_cache(maxsize=1)
@@ -278,11 +285,8 @@ def generate_body(image, methods, events):
     emit(f"{mem(D1)} {TX+192} STORE CALLER SWAP1 256 {TX} LOG2 {END}")
 
     emit("settle: DEST")
-    for i,(x,u) in enumerate(zip(load3(X),load3(U))):
-        emit(f"{DEN} {mem(D0)} {mem(D1)} {x} MUL! DIV! {u} DUP2 DUP2 GT @abs{i} JUMPI SWAP1")
-        emit(f"abs{i}: DEST SUB {mem(RATE)} MUL! DIV DUP1 {FEES+32*i} STORE")
-        emit(f"{u} SUB! {X+32*i} STORE {charge(mem(FEES+32*i),'7 SLOAD')} {u} SUB! {i+3} SSTORE")
-    emit(f"{calc_d('priced',norm(load3(X)))} SWAP1 JUMP")
+    fixed_product.settle(settlement(), emit, before=X, updated=U, output=range(3, 6), fees=FEES,
+                         amp=mem(AMP), rate=mem(RATE), admin="7 SLOAD", initial=mem(D0), final=mem(D1))
     error("slip","Slippage screwed you")
     error("swapSlip", exchange().reason)
     error("few","Not enough coins removed")

@@ -769,6 +769,7 @@ def checks(args):
     run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/market.py", "--check")
     run(sys.executable, "-B", "scripts/test_market_trade.py")
+    run(sys.executable, "-B", "scripts/test_market_replay.py")
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_lift.py")
@@ -788,7 +789,9 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_mixed_queries.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_choice_queries.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_indexed_pair.py", "--linked")
+    run(sys.executable, "-B", "scripts/test_fixed_product_plan.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_payout.py", "--linked")
+    run(sys.executable, "-B", "scripts/test_fixed_exchange.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (

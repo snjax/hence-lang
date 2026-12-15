@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferProduct
 import FormalEVM.IR.Auto.InferIndexedPair
 import FormalEVM.IR.Auto.InferExchange
 import FormalEVM.IR.Auto.InferChoiceQueries
