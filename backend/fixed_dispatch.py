@@ -9,6 +9,10 @@ import re
 from . import bucket, constructor
 
 
+class RuntimeTooLarge(ValueError):
+    """No eligible layout fits EIP-170."""
+
+
 def supported(count):
     # The wide linear fallback has a one-byte shared rejection PC.
     return 1 <= count and 10 + count * 11 < 256
@@ -20,6 +24,10 @@ def deployment(code, plan):
     Each extra argument adds exactly one word to both the copy and the
     initcode. Its transaction data charge and the constructor's stores cancel.
     """
+    if not plan:
+        plan = dict(types=[], bindings=[])
+    elif "width" in plan:
+        plan = {k: v for k, v in plan.items() if k != "width"}
     init = constructor.creation(code, **plan)
     copied = (len(code) + 31) // 32 + len(plan["types"])
     return (200 * len(code) + 16 * len(init) - 12 * init.count(0)
@@ -146,14 +154,13 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
     an admissible layout, returning None on mismatch so the linker may
     try another body. No profile or proof is loaded from the package.
     """
-    plan = {k: v for k, v in plan.items() if k != "width"} if plan else dict(types=[], bindings=[])
     options = []
     for image in alternatives(tags, default, assemble):
         code, mode, _, encoding, _ = image
         if len(code) <= 24576:
             options.append((len(tags) * deployment(code, plan), hits(tags, mode, encoding), image))
     if not options:
-        raise ValueError("invalid runtime size")
+        raise RuntimeTooLarge("invalid runtime size")
 
     def winner(n):
         return min(options, key=lambda row: (row[0] + n * row[1], row[1]))[2]
@@ -196,3 +203,29 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
         if image[0] == match_code:
             return image
     return None
+
+
+def prefer_direct(shared, direct, methods, plan, calls, weights, savings):
+    """Compare linked images, including the forecast's hit and miss paths.
+
+    The savings are per completed read. A known selector that fails its
+    argument/ETH checks earlier still counts as a hit for this estimate.
+    """
+    delta = deployment(direct[0], plan) - deployment(shared[0], plan)
+    if calls is None and weights is None:
+        # Do not spend extra bytes or deployment gas in the default profile.
+        # Both candidates use the default router, with identical hit costs.
+        return len(direct[0]) <= len(shared[0]) and delta <= 0
+    counts = (profile(methods, weights) if weights is not None
+              else {tag: 1 for tag, _, _ in methods.values()})
+    volume = sum(counts.values())
+    if calls is None:
+        calls = volume
+
+    def cost(image):
+        _, mode, _, encoding, order = image
+        return routing(order, mode, encoding, counts)
+
+    saved = cost(shared) - cost(direct) + sum(counts[methods[name][0]] * gas
+                                               for name, gas in savings.items())
+    return (delta * volume - calls * saved, -saved) < (0, 0)

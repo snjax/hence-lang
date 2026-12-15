@@ -193,6 +193,42 @@ class RemoteImage(unittest.TestCase):
                 with self.subTest(image=invalid), self.assertRaises(ValueError):
                     lift.guarded(invalid, 0)
 
+    def test_pure_read_layouts(self):
+        def build(count, *, args=("self",), **kwargs):
+            reads = [dict(FUNDS, name=f"g{i}", args=list(args)) for i in range(count)]
+            methods = {row["name"]: (i+5, 0, True) for i, row in enumerate(reads)}
+            return compile_runtime(fixed_updates.Updates([]), methods=methods, remotes=reads, **kwargs)
+
+        # An existing two-reader image must still verify from its bytes alone.
+        old = bytes.fromhex(
+            "5f5c601e575f3560e01c80630000000514603b5780630000000614605b575b5f5ffd5b5f5260205ff3"
+            "5b5afa15601e573d602018601e575f519056"
+            "5b5034601e576370a082315f5230602052602260205f6024601c600354602956"
+            "5b5034601e576370a082315f5230602052602260205f6024601c600354602956")
+        self.assertEqual(len(old)-len(build(2).code), 5)
+        archived = build(2, match_code=old)
+        self.assertEqual(archived.code, old)
+        self.assertIn(".invoke ", lift_remote.trace(old, archived.body_pc[0]))
+
+        # Three one-argument reads cost five extra bytes to inline. Twenty-three
+        # completed reads amortize that cost. A selector miss saves no body gas.
+        for n, args, options, direct in (
+                (2, ("self",), {}, True), (3, (), {}, True), (3, ("self",), {}, False),
+                (3, ("self",), dict(expected_calls=22), False),
+                (3, ("self",), dict(call_weights={"g1": 23}), True),
+                (3, ("self",), dict(call_weights={"g1": 22, "0x00000000": 1}), False),
+                (4, ("self",), dict(expected_calls=23), False),
+                (4, ("self",), dict(call_weights={"g1": 300}), True)):
+            with self.subTest(count=n, args=args, options=options):
+                out = build(n, args=args, **options)
+                for pc in out.body_pc:
+                    self.assertIn(".direct " if direct else ".invoke ", lift_remote.trace(out.code, pc))
+                self.assertEqual(build(n, args=args, match_code=out.code), out)
+                changed = out.code.replace(bytes.fromhex("5afa"), bytes.fromhex("5af1"), 1)
+                self.assertNotEqual(changed, out.code)
+                with self.assertRaisesRegex(ValueError, "runtime.hex"):
+                    build(n, args=args, match_code=changed)
+
     def test_single_reader(self):
         methods = {k: (METHODS | LOCAL_METHODS)[k] for k in ("sync", "cached")}
         out = compile_runtime(fixed_updates.Updates([]), methods=methods, getters=GETTERS,

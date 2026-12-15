@@ -161,7 +161,7 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
     if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
         return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights)
     if len(default[0]) > 24576:
-        raise ValueError("invalid runtime size")
+        raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     return default
 
 
@@ -197,7 +197,7 @@ def _assemble(body, methods, names, tags, mode, width):
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
-def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True):
+def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -219,7 +219,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True):
             tails[owners[0]] = (f"event{i}", True)
             for owner in owners[1:]:
                 tails[owner] = (f"event{i}", False)
-    remote_reply = len(reads) > 1 and any(r.output is None for r in reads)
+    remote_reply = not inline_reads and len(reads) > 1 and any(r.output is None for r in reads)
     # A local word return costs 5 bytes vs 6 + 3*n for a helper.
     # Prefer fallthrough at a tie. Shared STATICCALL paths require a
     # common reply label regardless of the number of local getters.
@@ -267,7 +267,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True):
     for name in updates.names:
         done = ack_done if updates.rows[name].get("ack") else local_done
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
-    fixed_remote.emit(reads, arm, image.emit, done=release)
+    fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
@@ -285,20 +285,50 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     then remote reads. A remote plan has name, target slot, external tag,
     args (self/sender), and output slot (None for views).
 
-    For 1–22 methods, call_weights maps public names to nonnegative hit
-    counts. They set the call mix and, unless expected_calls is explicit,
-    the forecast volume. Package replay only requires match_code.
+    For 1–22 methods, call_weights maps public names and exact unknown
+    selectors to nonnegative counts. They set the call mix and, unless
+    expected_calls is explicit, the forecast volume. Without a forecast,
+    inline a group of external reads only if both runtime bytes and deploy
+    gas are no worse. Package replay only requires match_code.
     """
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local, *, reuse=True):
-        image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local, reuse=reuse)
+    def candidate(lock_local, *, reuse=True, inline=False):
+        image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
+                             reuse=reuse, inline_reads=inline)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
-    linked = candidate(False)
+    # Compare only pure query groups. Stateful requests have continuations
+    # with SSTORE and lock release, whose costs differ from a word return.
+    compare = (fixed_dispatch.supported(len(methods)) and len(reads) > 1
+               and all(r.output is None for r in reads))
+    try:
+        linked = candidate(False)
+    except fixed_dispatch.RuntimeTooLarge:
+        if not compare:
+            raise
+        linked = None
+    if compare and (match_code is None or linked is None):
+        try:
+            direct = candidate(False, inline=True)
+        except fixed_dispatch.RuntimeTooLarge:
+            if linked is None:
+                raise
+            direct = None
+        if direct is not None:
+            # No return label or call to the helper (15 gas), one strict
+            # guard and return in place (32 gas). With no argument words
+            # MSIZE also replaces three PUSH1 instructions.
+            savings = {r.name: 47 if r.args else 50 for r in reads}
+            # Local getters also lose the shared 32-byte reply. A private
+            # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
+            savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
+            if linked is None or fixed_dispatch.prefer_direct(
+                    linked, direct, methods, creation_plan, expected_calls, call_weights, savings):
+                linked = direct
     if match_code is not None and calls and (linked is None or linked[0] != match_code):
         # Regenerate earlier strict CALL packages before stack reuse.
         linked = candidate(False, reuse=False)

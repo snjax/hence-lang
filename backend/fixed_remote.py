@@ -67,12 +67,13 @@ STRICT_WORD = ("GAS STATICCALL ISZERO @reject JUMPI "
                "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
 
 
-def emit(reads, arm, emit, *, done):
-    """Inline a lone strict read, otherwise reuse the shared STATICCALL helper."""
+def emit(reads, arm, emit, *, done, inline=False):
+    """Inline individual strict reads or reuse the shared STATICCALL helper."""
     if not reads:
         return
     call = STRICT_WORD
-    if len(reads) > 1:
+    shared = len(reads) > 1 and not inline
+    if shared:
         emit("read: DEST " + call)
         call = "@read JUMP"
     for i, r in enumerate(reads):
@@ -86,9 +87,9 @@ def emit(reads, arm, emit, *, done):
             emit(f"{SOURCES[src]} {32*k} STORE")
         # No argument words means the selector is the only allocated word.
         # Replay must prove MSIZE both here and on return from the child.
-        word = "MSIZE" if len(reads) == 1 and not r.args else "32"
+        word = "MSIZE" if not shared and not r.args else "32"
         inputs = f"{word} 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD"
-        if len(reads) == 1:
+        if not shared:
             # STATICCALL writes exactly the requested word on this success path.
             # A view can return it in place, and an action needs no return label.
             emit(f"{inputs} GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI")
