@@ -129,6 +129,22 @@ def _windows(calls):
     return True, len({s.target for s in steps}) > 1, len({len(s.args) for s in steps}) > 1
 
 
+def release_options(calls, *, forecast):
+    """Owners of the final shared unlock and savings per completed action."""
+    terminal = [c.name for c in calls if not c.writes and not c.effect]
+    if len(terminal) < 2 or not _windows(calls)[0]:
+        return []
+    # The earliest unchanged action already has a JUMPDEST. Reusing it
+    # never lengthens a return address and costs no extra gas.
+    choices = [(terminal[0], {})]
+    if forecast and calls[0].writes:
+        # In a low-volume profile, try attaching the release to the end
+        # of a preceding commit. The extra JUMPDEST costs one gas only
+        # upon success of the writer. The other calls skip its SSTOREs.
+        choices.append((calls[0].name, {calls[0].name: -1}))
+    return choices
+
+
 def inline_savings(calls):
     """Dispatch-independent gas saved on a complete path of strict calls."""
     shared, slot, size = _windows(calls)
@@ -162,7 +178,7 @@ class InlineTooDeep(ValueError):
     """The shared path can address a deeper slot than the inline window."""
 
 
-def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target):
+def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target, terminal=False):
     size = 4 + 32 * len(step.args)
     if not shared:
         emit(f"32 0 {size} 28 0 {target} {DIRECT}")
@@ -172,7 +188,7 @@ def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target):
     # check, entry, return JUMP and continuations cost 17 + 2 + 4 + 8 bytes
     # versus 2 * 17 inline. Sharing the window also saves at least seven
     # bytes per extra site at the cost of at most two SWAPs in the helper.
-    ret = f"accepted{i}_{j}"
+    ret = "release" if terminal else f"accepted{i}_{j}"
     emit(f"@{ret}")
     if varying_slot:
         emit(target)
@@ -191,7 +207,8 @@ def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target):
         emit(f"SLOAD {DIRECT} JUMP")
     else:
         emit("@acknowledge JUMP")
-    emit(f"{ret}: DEST")
+    if not terminal:
+        emit(f"{ret}: DEST")
 
 
 def _shape(call):
@@ -327,14 +344,22 @@ def _cache(call, budget, reuse):
 
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
-         inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True):
+         inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
+         exit_owner=None):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
+    if exit_owner is not None and not windows[0]:
+        raise ValueError("a common release requires a shared CALL window")
     read_window = None
     reject = "@reject JUMPI"
     for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
+        # The last strict CALL of an unchanged action can return straight
+        # to any release. Intermediate CALLs and post-call effects retain
+        # their own continuation. No jump is added on the shared path.
+        terminal = exit_owner is not None and not call.writes and not call.effect
+        finish = "release: DEST " + done if call.name == exit_owner else done
         keys = _shared(group, i, arm, emit)
         budget = 0
         # Do not displace the snapshot emitter for local logs or multiple
@@ -499,11 +524,14 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 emit(f"{ret}: DEST")
                 depth += 1
             else:
-                _call(emit, step, i, j, *windows, target=target)
+                _call(emit, step, i, j, *windows, target=target,
+                      terminal=terminal and j == len(call.following))
+        if terminal and call.name != exit_owner:
+            continue
         if tail:
             for part in tail:
                 emit(part)
-            emit(done)
+            emit(finish)
             continue
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
@@ -527,4 +555,4 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         elif call.effect:
             for part in fixed_updates.effects(call.effect, reject, depth, reuse=reuse, scale=scale, positive=positive):
                 emit(part)
-        emit(done)
+        emit(finish)

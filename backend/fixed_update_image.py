@@ -211,7 +211,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
-          live_targets=True, last_use=True, stage=False):
+          live_targets=True, last_use=True, stage=False, exit_owner=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -269,7 +269,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
-                     live_targets=live_targets, last_use=last_use)
+                     live_targets=live_targets, last_use=last_use, exit_owner=exit_owner)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -300,12 +300,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
-                  live_targets=False, last_use=False, stage=False):
+                  live_targets=False, last_use=False, stage=False, exit_owner=None):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
-                             live_targets=live_targets, last_use=last_use, stage=stage)
+                             live_targets=live_targets, last_use=last_use, stage=stage, exit_owner=exit_owner)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -322,15 +322,24 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
         savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
         layouts.append((dict(inline=True), savings))
+    profiled = expected_calls is not None or call_weights is not None or match_code is not None
     if calls and fixed_dispatch.supported(len(methods)):
         if any(c.reads for c in calls):
             # Mixed paths already inline CALL. Compare sharing just the reads.
             savings = fixed_sends.inline_read_savings(calls)
             layouts += [(opts | dict(inline_mixed_reads=True), gains | savings) for opts, gains in layouts]
-        elif expected_calls is not None or call_weights is not None or match_code is not None:
+        elif profiled:
             savings = fixed_sends.inline_savings(calls)
             if savings:
                 layouts += [(opts | dict(inline_calls=True), gains | savings) for opts, gains in layouts]
+
+    # Direct CALLs have no return address. Archive replay also retains
+    # the old shared window with a distinct continuation per method.
+    exits = fixed_sends.release_options(calls, forecast=profiled and fixed_dispatch.supported(len(methods)))
+    if exits:
+        joined = [(opts | dict(exit_owner=name), gains | delta)
+                  for name, delta in exits for opts, gains in layouts if not opts.get("inline_calls")]
+        layouts = joined + [row for row in layouts if match_code is not None or row[0].get("inline_calls")]
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.

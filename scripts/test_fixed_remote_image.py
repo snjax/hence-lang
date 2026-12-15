@@ -29,12 +29,12 @@ def remote_only(reads, methods=METHODS):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, remotes=reads)
 
 
-def send_image(count, slots, sizes, *, separate=False, **kwargs):
+def send_image(count, slots, sizes, *, separate=False, record=False, **kwargs):
     # Both changing and constant operands. The first argument can stay in
     # memory throughout a sequence even though CALL overwrites word zero.
     steps = [dict(target=i % slots, tag=0xAABBCC00+i,
                   args=["sender"] + ["self"] * (i % sizes)) for i in range(count)]
-    rows = [dict(step, name=f"call{i}", types=[], writes=[])
+    rows = [dict(step, name=f"call{i}", types=[], writes=[[7, "sender"]] if record else [])
             for i, step in enumerate(steps if separate else steps[:1])]
     if not separate:
         rows[0]["following"] = steps[1:]
@@ -446,12 +446,51 @@ class RemoteImage(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "runtime.hex"):
                     build(match_code=mutation)
 
+    def test_shared_call_continuations(self):
+        # A storage writer, two unchanged actions, four acknowledgements.
+        # Only the last CALL in an unchanged action may skip to release.
+        rows = [dict(name=f"mode{i}", target=i % 2, tag=0xAABB0000+i, args=["sender"],
+                     types=[], writes=[]) for i in range(3)]
+        rows[0]["writes"] = [[7, "sender"]]
+        rows[1]["following"] = [dict(target=2, tag=0x12345678, args=["self", "sender"])]
+        methods = {s["name"]: (0x33441510+i, 0, False) for i, s in enumerate(rows)}
+
+        def build(**options):
+            return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **options)
+
+        with patch.object(fixed_sends, "release_options", return_value=[]):
+            archived = build()
+        shared = build()
+        attached = build(expected_calls=100)
+        self.assertLess(len(shared.code), len(archived.code))
+        self.assertLess(len(attached.code), len(shared.code))
+        self.assertEqual(attached.code.count(lift.RELEASE), 1)
+        self.assertEqual(shared.code.count(lift.RELEASE), 2)
+        for out in (archived, shared, attached):
+            self.assertEqual(build(match_code=out.code), out)
+            self.assertEqual(out.code.count(lift.ACQUIRE), 3)
+            for i, pc in enumerate(out.body_pc):
+                hint = lift_remote.trace(out.code, pc, effects=True, mixed=True)
+                self.assertEqual(hint.count(".move .direct "), 2 if i == 1 else 1)
+                self.assertEqual(hint.count(".op .store "), int(i == 0))
+                self.assertIn(".done", hint)
+        # Altering the common exit cannot replay under the archive fallback.
+        broken = attached.code.replace(lift.RELEASE, b"\0" * len(lift.RELEASE))
+        with self.assertRaisesRegex(ValueError, "runtime.hex"):
+            build(match_code=broken)
+
     def test_release_cutoff(self):
         # One early shared helper costs 5 + 3*n. Inline releases cost
         # 4*n - 1 if the last trace reaches the end of the code.
         for n in range(1, 8):
             with self.subTest(actions=n):
-                out = send_image(n, 1, 1, separate=True)
+                unchanged = send_image(n, 1, 1, separate=True)
+                self.assertEqual(unchanged.code.count(lift.RELEASE[:-1]), 1)
+                for pc in unchanged.body_pc:
+                    self.assertIn(".done", lift_remote.trace(unchanged.code, pc, effects=True, mixed=True))
+                # Each caller has its own post-call effects, so their return
+                # addresses must remain distinct at this cutoff.
+                out = send_image(n, 1, 1, separate=True, record=True)
                 inline = n <= 6
                 self.assertEqual(out.code.count(lift.RELEASE), n - 1 if inline else 1)
                 self.assertEqual(out.code.endswith(lift.RELEASE[:-1]), inline)
