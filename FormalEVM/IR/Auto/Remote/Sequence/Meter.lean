@@ -28,7 +28,7 @@ structure Call where
 
 def Call.verified (c : Call) (j : State) (f : World.Frame) : Prop :=
   match c.kind with
-  | .read => Checkpoint j f true c.p c.target c.req c.ret c.xs
+  | .read => Checkpoint j f true c.p c.target c.req (.jump c.ret) c.xs
   | .move mode =>
     c.req.target = c.target.val ∧ Gate.locked c.p.journal c.p.env.owner ∧
     ∃ pc d scratch t,
@@ -37,17 +37,17 @@ def Call.verified (c : Call) (j : State) (f : World.Frame) : Prop :=
 
 def Call.bill (c : Call) (init : State) : Payment :=
   match c.kind with
-  | .read => readBill init c.p c.target c.req c.ret c.xs
+  | .read => readBill init c.p c.target c.req (.jump c.ret) c.xs
   | .move mode => moveBill init c.p c.target c.req c.ret c.xs mode
 
 def Call.accepted (c : Call) (gas : Nat) (a : Outcome) : Prop :=
   match c.kind with
-  | .read => Continued (fund c.p gas) c.target c.req c.ret c.xs a
+  | .read => Continued (fund c.p gas) c.target c.req (.jump c.ret) c.xs a
   | .move mode => Accepted (fund c.p gas) c.target c.req c.ret c.xs mode a
 
 def Call.back (c : Call) (gas : Nat) (a : Outcome) : Process :=
   match c.kind with
-  | .read => resumed (fund c.p gas) c.target c.req c.ret c.xs a
+  | .read => resumed (fund c.p gas) c.target c.req (.jump c.ret) c.xs a
   | .move mode => moveBack (fund c.p gas) c.target c.req c.ret c.xs mode a
 
 /-- Every price and SSTORE threshold is established as an equation at
@@ -118,16 +118,16 @@ theorem pricedInvoke (ready : Ready j f true) (journal : t.logs = j.ledger.state
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   let target : Address := ⟨req.target,abi.2.2.2⟩
   let c : Call := ⟨.read,p,target,req,ret,xs⟩
-  have point : Checkpoint j f true p target req ret xs := by
-    refine ⟨abi,rfl,h.env,h.depth,?_,h.callSite instructions abi.2.2.2 room,d,?_⟩
+  have point : Checkpoint j f true p target req (.jump ret) xs := by
+    refine ⟨abi,rfl,h.env,h.depth,?_,h.callSite (ret:=.jump ret) instructions abi.2.2.2 room,d,?_⟩
     · rw [ite_eq_left rfl,←h.owner]; exact (h.protected ready rfl).1
     · rw [h.code,h.cpu]; exact guard
-  rw [point.bill init,← debit.zero (pay:=readBill init p target req ret xs)
+  rw [point.bill init,← debit.zero (pay:=readBill init p target req (.jump ret) xs)
     (entry:=init) (obs:=p.observations)]
   refine Tariff.call (c:=c) (Nat.le_refl _) point reverted malformed ?_
   intro gas a good
-  change Continued (fund p gas) target req ret xs a at good
-  obtain ⟨_,pt,stage⟩ := (h.fund gas).resumed staged good.ran good.size
+  change Continued (fund p gas) target req (.jump ret) xs a at good
+  obtain ⟨_,pt,stage⟩ := (h.fund gas).resumed (ret:=.jump ret) staged good.ran good.size
   have answer : c.kind.reply a.exit = .returned [EVM.read 32 (Calls.data a.exit)] := by
     simp only [c,Kind.reply,decode,good.ok,good.size,ite_true]
   rw [answer]

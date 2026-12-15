@@ -8,52 +8,52 @@ open EVM World World.Execution DSL.Fixed
 set_option maxHeartbeats 1000000
 
 variable {σ : Type} {j : State} {f : World.Frame} {held : Bool} {Q : Postcondition σ}
-  {p : Process} {ret : Nat} {xs : List Nat} {req : Request}
+  {p : Process} {ret : StaticRead.Resume} {xs : List Nat} {req : Request}
   {prog : DSL.Fixed.Flow (Result σ)} {target : Address}
   {obs : List Observation} {pay : Payment} {gas : Nat} {a o : Outcome}
 
 /-- The three continuations of the fixed strict-word guard. -/
-def guardFee (ex : Exit) : Nat :=
-  if ex.success then if (Calls.data ex).length = 32 then 53 else 42 else 21
+def guardFee (ret : StaticRead.Resume) (ex : Exit) : Nat :=
+  if ex.success then if (Calls.data ex).length = 32 then ret.cost else ret.malformed else ret.failed
 
 def resumed (p : Process) (target : Address) (req : Request)
-    (ret : Nat) (xs : List Nat) (a : Outcome) :=
-  StaticRead.back (StaticRead.finish p target (calldata req) (ret::xs) a)
-    ret (EVM.read 32 (Calls.data a.exit)) xs
+    (ret : StaticRead.Resume) (xs : List Nat) (a : Outcome) :=
+  ret.back (StaticRead.finish p target (calldata req) (ret.rest xs) a)
+    (EVM.read 32 (Calls.data a.exit)) xs
 
 /-- Underfunding while executing the GAS / STATICCALL / reply check.
 Depth refusal has no child. Unsupported children have no verdict. -/
-def callGap (p : Process) (target : Address) (req : Request) (ret : Nat) (xs : List Nat) : Prop :=
+def callGap (p : Process) (target : Address) (req : Request) (ret : StaticRead.Resume) (xs : List Nat) : Prop :=
   if p.env.gas < StaticRead.fee p target then True
-  else if p.journal.depth+1 > 1024 then (StaticRead.declined p target (ret::xs)).env.gas < 21
+  else if p.journal.depth+1 > 1024 then (StaticRead.declined p target (ret.rest xs)).env.gas < ret.failed
   else ∃ a, run (StaticRead.entry p target) (StaticRead.child p target (calldata req)) = some a ∧
-    (StaticRead.finish p target (calldata req) (ret::xs) a).env.gas < guardFee a.exit
+    (StaticRead.finish p target (calldata req) (ret.rest xs) a).env.gas < guardFee ret a.exit
 
 /-- Evidence that the call actually took place and passed the guard. -/
 structure Continued (p : Process) (target : Address) (req : Request)
-    (ret : Nat) (xs : List Nat) (a : Outcome) : Prop where
+    (ret : StaticRead.Resume) (xs : List Nat) (a : Outcome) : Prop where
   fee : StaticRead.fee p target ≤ p.env.gas
   depth : p.journal.depth+1 ≤ 1024
   ran : run (StaticRead.entry p target) (StaticRead.child p target (calldata req)) = some a
   ok : a.exit.success = true
   size : (Calls.data a.exit).length = 32
-  budget : 53 ≤ (StaticRead.finish p target (calldata req) (ret::xs) a).env.gas
+  budget : ret.cost ≤ (StaticRead.finish p target (calldata req) (ret.rest xs) a).env.gas
 
 inductive Short (j : State) (f : World.Frame) (held : Bool) : Payment → Nat → Prop where
   | terminal {cost need gas : Nat} {obs : List Observation} {post : State} {ex : Exit}
       (price : cost ≤ need) (normal : ex ≠ .exception) (low : gas < need) :
       Short j f held (debit j obs cost need (fun n => some ⟨post,ex,n,obs⟩)) gas
   | prior {cost need gas : Nat} {p : Process} {target : Address} {req : Request}
-      {ret : Nat} {xs : List Nat} (price : cost ≤ need)
+      {ret : StaticRead.Resume} {xs : List Nat} (price : cost ≤ need)
       (point : Checkpoint j f held p target req ret xs) (low : gas < need) :
       Short j f held (debit j p.observations cost need (readBill j p target req ret xs)) gas
   | during {cost need gas : Nat} {p : Process} {target : Address} {req : Request}
-      {ret : Nat} {xs : List Nat} (price : cost ≤ need)
+      {ret : StaticRead.Resume} {xs : List Nat} (price : cost ≤ need)
       (point : Checkpoint j f held p target req ret xs) (paid : need ≤ gas)
       (low : callGap (fund p (gas-cost)) target req ret xs) :
       Short j f held (debit j p.observations cost need (readBill j p target req ret xs)) gas
   | later {cost need gas : Nat} {p : Process} {target : Address} {req : Request}
-      {ret : Nat} {xs : List Nat} {a : Outcome} (price : cost ≤ need)
+      {ret : StaticRead.Resume} {xs : List Nat} {a : Outcome} (price : cost ≤ need)
       (point : Checkpoint j f held p target req ret xs) (paid : need ≤ gas)
       (ok : Continued (fund p (gas-cost)) target req ret xs a)
       (rest : let u := resumed (fund p (gas-cost)) target req ret xs a
@@ -68,12 +68,12 @@ theorem lowReject {n : Nat} (run : Gate.rejected j p n = some o)
   · cases Option.some.inj run
     contradiction
 
-private theorem guardGap (h : StaticRead.strict j p ret xs a.exit = some o)
+private theorem guardGap (h : ret.strict j p xs a.exit = some o)
     (ex : o.exit = .exception) :
-    p.env.gas < guardFee a.exit ∨ (a.exit.success = true ∧
-      (Calls.data a.exit).length = 32 ∧ 53 ≤ p.env.gas ∧
-      eval j (StaticRead.back p ret (EVM.read 32 (Calls.data a.exit)) xs) = some o) := by
-  unfold StaticRead.strict at h
+    p.env.gas < guardFee ret a.exit ∨ (a.exit.success = true ∧
+      (Calls.data a.exit).length = 32 ∧ ret.cost ≤ p.env.gas ∧
+      eval j (ret.back p (EVM.read 32 (Calls.data a.exit)) xs) = some o) := by
+  unfold StaticRead.Resume.strict at h
   unfold guardFee
   split at h
   next ok =>
@@ -94,9 +94,9 @@ theorem readGap (h : readBill j p target req ret xs gas = some o)
       eval j (resumed q target req ret xs a) = some o := by
   intro q
   change (if q.env.gas < StaticRead.fee q target then some (⟨j,.exception,0,q.observations⟩ : Outcome)
-    else if q.journal.depth+1 > 1024 then Gate.rejected j (StaticRead.declined q target (ret::xs)) 21
+    else if q.journal.depth+1 > 1024 then Gate.rejected j (StaticRead.declined q target (ret.rest xs)) ret.failed
     else (run (StaticRead.entry q target) (StaticRead.child q target (calldata req))).bind
-      fun a => StaticRead.strict j (StaticRead.finish q target (calldata req) (ret::xs) a) ret xs a.exit)
+      fun a => ret.strict j (StaticRead.finish q target (calldata req) (ret.rest xs) a) xs a.exit)
     = some o at h
   unfold callGap
   split at h
@@ -135,10 +135,10 @@ theorem Schedule.short (h : Schedule j f held Q obs prog pay)
       · refine .later price point (Nat.le_of_not_lt paid) cont ?_
         exact ih (gas-cost) a cont.ran cont.ok cont.size ev
 
-private theorem guardShort (low : p.env.gas < guardFee a.exit) :
-    StaticRead.strict j p ret xs a.exit = some ⟨j,.exception,0,p.observations⟩ := by
+private theorem guardShort (low : p.env.gas < guardFee ret a.exit) :
+    ret.strict j p xs a.exit = some ⟨j,.exception,0,p.observations⟩ := by
   unfold guardFee at low
-  cases ok : a.exit.success <;> simp [ok,StaticRead.strict] at low ⊢
+  cases ok : a.exit.success <;> simp [ok,StaticRead.Resume.strict] at low ⊢
   · exact ite_eq_left low
   · split at low <;> simp [*,Gate.rejected]
 
@@ -166,7 +166,7 @@ theorem Continued.bill (cont : Continued (fund p gas) target req ret xs a) :
   unfold readBill
   dsimp only
   rw [ite_eq_right (Nat.not_lt.mpr (show StaticRead.fee (fund p gas) target ≤ gas from cont.fee)),ite_eq_right (Nat.not_lt.mpr cont.depth),
-    cont.ran,Option.bind_some,StaticRead.strict,ite_eq_left cont.ok,ite_eq_left cont.size,
+    cont.ran,Option.bind_some,StaticRead.Resume.strict,ite_eq_left cont.ok,ite_eq_left cont.size,
     ite_eq_right (Nat.not_lt.mpr cont.budget)]
   rfl
 

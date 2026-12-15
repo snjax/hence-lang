@@ -42,6 +42,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
+  | .direct d tail, pc => checkedRead c labels pc d (.direct (pc+11)) && fast c labels tail (pc+11)
   | .invoke d ret tail, pc => readCall c labels pc d ret && fast c labels tail ret
   | .kernel k ret tail, pc => routine k c labels pc ret && fast c labels tail ret
   | .calc binOp reject tail, pc => calculation c labels pc reject binOp &&

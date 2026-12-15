@@ -6,6 +6,20 @@ else:
     import lift, lift_emit, lift_ack
 
 
+def direct_call(code, pc, stack):
+    """Inline success is the conjunction of status and exact ABI length."""
+    body = code[pc:pc + 11]
+    if len(body) != 11 or len(stack) < 5:
+        raise ValueError(f"truncated direct STATICCALL at pc {pc}")
+    bad = body[9]
+    if body != bytes.fromhex(f"5afa3d602014161560{bad:02x}57") or not code.startswith(lift.REJECT, bad):
+        raise ValueError(f"expected strict word after direct STATICCALL at pc {pc}")
+    out_size, out_off, size, off, _ = stack[-5:]
+    if (off, out_off, out_size) != (28, 0, 32) or size is None or size % 32 != 4:
+        raise ValueError(f"expected ABI window at pc {pc}")
+    return bad
+
+
 def strict_call(code, pc, stack):
     """Match GAS STATICCALL + strict word decoding. Stack is bottom first."""
     body = code[pc:pc + 17]
@@ -55,7 +69,7 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
                 raise ValueError(f"invalid subroutine return at pc {pc}")
             out = stack[:-1-arity] + (None,)
             return f"(.kernel {name} {ret} {walk(ret, out, seen)})"
-        if effects and code.startswith(lift.RELEASE, pc):
+        if effects and (code.startswith(lift.RELEASE, pc) or code[pc:] == lift.RELEASE[:-1]):
             return ".done"
         if code.startswith(lift.REJECT, pc):
             return ".revert"
@@ -86,6 +100,9 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
                 ack = lift_ack.recover(code, pc, stack)
                 recur = walk(ack.ret, stack[:-ack.popped], seen)
                 return f"(.move {ack.mode} {ack.reject} {ack.ret} {recur})"
+            if not mixed and code.startswith(b"\x5a\xfa\x3d", pc):
+                bad = direct_call(code, pc, stack)
+                return f"(.direct {bad} {walk(pc+11, stack[:-5], seen)})"
             bad, ret = strict_call(code, pc, stack)
             return f"(.invoke {bad} {ret} {walk(ret, stack[:-6] + (None,), seen)})"
         if op == 0x30:

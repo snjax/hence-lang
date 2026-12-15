@@ -33,7 +33,8 @@ theorem subBound {x y : Nat} (hx : x < 2^256) : x-y < 2^256 :=
 macro "remote_simp" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {contextual := true, implicitDefEqProofs := false, maxSteps := 300000}) [Models, program, Agrees,
     -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, EmitOp.eval, WP.words, -Nat.reducePow,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, asks, payload,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, argsFor, World.Execution.StaticRead.Resume.rest,
+    Sparse.get, Nat.mod_eq_of_lt, encoded, asks, payload,
     World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
     Storage.State.touch, stored, logs, storeOverlay, cover,
     Atom.accepts, Atom.decode, Field.layout, Field.decode,

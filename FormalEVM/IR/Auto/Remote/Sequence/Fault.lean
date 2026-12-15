@@ -13,20 +13,20 @@ variable {σ : Type} {init j : State} {f : World.Frame} {Q : Postcondition σ}
 
 def Call.gap (c : Call) (gas : Nat) : Prop :=
   match c.kind with
-  | .read => callGap (fund c.p gas) c.target c.req c.ret c.xs
+  | .read => callGap (fund c.p gas) c.target c.req (.jump c.ret) c.xs
   | .move mode => moveGap (fund c.p gas) c.target c.req c.ret c.xs mode
 
 theorem Call.short (run : c.bill init gas = some o) (ex : o.exit = .exception) :
     c.gap gas ∨ ∃ a, c.accepted gas a ∧ eval init (c.back gas a) = some o := by
   rcases c with ⟨_ | mode,p,target,req,ret,xs⟩
-  · exact readGap (p:=p) (target:=target) (req:=req) (ret:=ret) (xs:=xs) (gas:=gas) (j:=init) run ex
+  · exact readGap (p:=p) (target:=target) (req:=req) (ret:=.jump ret) (xs:=xs) (gas:=gas) (j:=init) run ex
   · exact moveShort (p:=p) (target:=target) (req:=req) (ret:=ret) (xs:=xs)
       (mode:=mode) (gas:=gas) (init:=init) run ex
 
 theorem Call.exhausts (low : c.gap gas) :
     ∃ obs, c.bill init gas = some ⟨init,.exception,0,obs⟩ := by
   rcases c with ⟨_ | mode,p,target,req,ret,xs⟩
-  · exact callGap.exhausts (p:=p) (target:=target) (req:=req) (ret:=ret) (xs:=xs)
+  · exact callGap.exhausts (p:=p) (target:=target) (req:=req) (ret:=.jump ret) (xs:=xs)
       (gas:=gas) (j:=init) low
   · exact moveGap.exhausts (p:=p) (target:=target) (req:=req) (ret:=ret) (xs:=xs)
       (mode:=mode) (gas:=gas) (init:=init) low
@@ -34,7 +34,7 @@ theorem Call.exhausts (low : c.gap gas) :
 theorem Call.continues (ok : c.accepted gas a) :
     c.bill init gas = eval init (c.back gas a) := by
   rcases c with ⟨_ | mode,p,target,req,ret,xs⟩
-  · exact Continued.bill (p:=p) (target:=target) (req:=req) (ret:=ret) (xs:=xs)
+  · exact Continued.bill (p:=p) (target:=target) (req:=req) (ret:=.jump ret) (xs:=xs)
       (gas:=gas) (j:=init) (a:=a) ok
   · exact Accepted.bill (p:=p) (target:=target) (req:=req) (ret:=ret) (xs:=xs)
       (mode:=mode) (gas:=gas) (init:=init) (a:=a) ok

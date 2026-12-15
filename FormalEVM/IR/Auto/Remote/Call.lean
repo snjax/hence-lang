@@ -1,3 +1,4 @@
+import FormalEVM.World.StaticInline
 import FormalEVM.IR.Auto.Remote.Core
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote
@@ -17,8 +18,14 @@ def readOK (req : Request) :=
   req.method.view = true ∧ req.method.accepts req.args = true ∧
   req.method.outputs = [.scalar .uint] ∧ req.target < 2^160
 
+def checkedRead (c : EVM.Bytes) (labels : List Nat) (pc d : Nat) (r : StaticRead.Resume) :=
+  Region.sees c pc [.op 90,.op 250] && r.check c labels pc d
+
+def argsFor (req : Request) (r : StaticRead.Resume) (xs : List Nat) :=
+  req.target::28::(4+32*req.args.length)::0::32::r.rest xs
+
 variable {σ : Type} {j : State} {f : World.Frame} {held : Bool} {Q : Postcondition σ}
-  {p : Process} {pc d ret : Nat} {xs ws scratch : List Nat} {t : Storage.State} {req : Request}
+  {p : Process} {pc d : Nat} {ret : StaticRead.Resume} {xs ws scratch : List Nat} {t : Storage.State} {req : Request}
   {resume : Reply → DSL.Fixed.Flow (Result σ)}
 
 theorem readWindow (req : Request) (scratch : List Nat) :
@@ -29,10 +36,10 @@ theorem readWindow (req : Request) (scratch : List Nat) :
   rw [all,←List.append_assoc]
   exact List.take_left
 
-theorem Point.callSite (h : Point j f held pc (operands req ret xs) (encoded req ++ scratch) t p)
+theorem Point.callSite (h : Point j f held pc (argsFor req ret xs) (encoded req ++ scratch) t p)
     (site : Region.sees (j.ledger.code f.codeAt) pc [.op 90,.op 250] = true)
     (bound : req.target < 2^160) (room : xs.length ≤ 1017) :
-    StaticRead.Site p ⟨req.target,bound⟩ (calldata req) (ret::xs) 28 := by
+    StaticRead.Site p ⟨req.target,bound⟩ (calldata req) (ret.rest xs) 28 := by
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at site
   have len : (calldata req).length = 4+32*req.args.length := by
     rw [calldata,List.length_append,write_length,payload_size]
@@ -48,20 +55,20 @@ theorem Point.callSite (h : Point j f held pc (operands req ret xs) (encoded req
     exact readWindow req scratch
   · rw [h.cpu]
     simp [encoded];omega
-  · simp;omega
+  · cases ret <;> simp [StaticRead.Resume.rest] <;> omega
 
 theorem Point.resumed {target : Address} {a : Outcome}
-    (h : Point j f held pc (operands req ret xs) (encoded req ++ scratch) t p)
+    (h : Point j f held pc (argsFor req ret xs) (encoded req ++ scratch) t p)
     (staged : Staged j held p)
     (ran : run (StaticRead.entry p target) (StaticRead.child p target (calldata req)) = some a)
     (full : (Calls.data a.exit).length = 32) :
     let w := EVM.read 32 (Calls.data a.exit)
-    let q := StaticRead.back (StaticRead.finish p target (calldata req) (ret::xs) a) ret w xs
-    ∃ warm, Point j f held ret (w::xs) (w::(req.args++scratch)) {t with warm} q ∧ Staged j held q := by
+    let q := ret.back (StaticRead.finish p target (calldata req) (ret.rest xs) a) w xs
+    ∃ warm, Point j f held ret.pc (ret.stack w xs) (w::(req.args++scratch)) {t with warm} q ∧ Staged j held q := by
   intro w q
-  have ledger : q.journal.ledger = p.journal.ledger := StaticRead.ledger ran (ret::xs)
+  have ledger : q.journal.ledger = p.journal.ledger := StaticRead.ledger ran (ret.rest xs)
   refine ⟨q.journal.warmSlot f.owner,⟨?_,h.depth,ledger.trans h.ledger,?_,?_⟩,?_⟩
-  · unfold q StaticRead.back StaticRead.finish next
+  · unfold q StaticRead.Resume.back StaticRead.finish next
     rw [h.env]
   · rw [←h.slots]
     simp only [project,ledger]
@@ -72,19 +79,19 @@ theorem Point.resumed {target : Address} {a : Outcome}
   · exact fun free => ledger.trans (staged free)
 
 theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
-    (ok : readCheck (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
+    (ok : checkedRead (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
     (room : xs.length ≤ 1017)
     (reverted : resume .reverted = .fail) (malformed : resume .malformed = .fail)
     (cont : ∀ n, n < 2^256 → ∀ warm,
-      At j f held Q ret (n::xs) (n::(req.args++scratch)) {t with warm} (resume (.returned [n]))) :
-    At j f held Q pc (operands req ret xs) (encoded req ++ scratch) t (.call req resume) := by
+      At j f held Q ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} (resume (.returned [n]))) :
+    At j f held Q pc (argsFor req ret xs) (encoded req ++ scratch) t (.call req resume) := by
   intro p h staged
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   let target : Address := ⟨req.target,abi.2.2.2⟩
-  have site : StaticRead.Site p target (calldata req) (ret::xs) 28 :=
+  have site : StaticRead.Site p target (calldata req) (ret.rest xs) 28 :=
     h.callSite instructions abi.2.2.2 room
   have pcEq : p.cpu.pc = pc := by rw [h.cpu]
-  rw [site.strictWord (d:=d) (by rw [h.code,pcEq];exact guard)]
+  rw [StaticRead.Site.resume ret site (d:=d) (by rw [h.code,pcEq];exact guard)]
   split
   · exact .exhausted
   next enough =>
@@ -97,7 +104,7 @@ theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
     split
     next deep =>
       apply Handles.deep sent (by rw [←h.depth];exact deep)
-      exact Handles.rejected (p:=StaticRead.declined p target (ret::xs)) reverted _
+      exact Handles.rejected (p:=StaticRead.declined p target (ret.rest xs)) reverted _
     next depth =>
       have fits : j.depth+1 ≤ 1024 := by rw [←h.depth];omega
       cases ran : run (StaticRead.entry p target) (StaticRead.child p target (calldata req)) with
@@ -108,9 +115,9 @@ theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
           obtain ⟨locked,d,gate⟩ := h.protected ready busy
           rw [←h.owner]
           exact StaticRead.blocked gate locked ran
-        · let q := StaticRead.finish p target (calldata req) (ret::xs) a
-          change Handles j f held Q q.observations (resume (decode a.exit)) (StaticRead.strict j q ret xs a.exit)
-          unfold StaticRead.strict decode
+        · let q := StaticRead.finish p target (calldata req) (ret.rest xs) a
+          change Handles j f held Q q.observations (resume (decode a.exit)) (ret.strict j q xs a.exit)
+          unfold StaticRead.Resume.strict decode
           split
           next success =>
             split
@@ -122,14 +129,14 @@ theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
             · exact Handles.rejected malformed _
           · exact Handles.rejected reverted _
 
-theorem At.invoke (ready : Ready j f held) (abi : readOK req)
+theorem At.invoke {ret : Nat} (ready : Ready j f held) (abi : readOK req)
     (ok : readCheck (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
     (room : xs.length ≤ 1017)
     (reverted : resume .reverted = .fail) (malformed : resume .malformed = .fail)
     (cont : ∀ n, n < 2^256 → ∀ warm,
       At j f held Q ret (n::xs) (n::req.args) {t with warm} (resume (.returned [n]))) :
     At j f held Q pc (operands req ret xs) (encoded req) t (.call req resume) := by
-  simpa only [List.append_nil] using invokeScratch (scratch := []) ready abi ok room reverted malformed
-    (fun n hn w => by simpa only [List.append_nil] using cont n hn w)
+  simpa only [List.append_nil,StaticRead.Resume.stack,StaticRead.Resume.pc,argsFor,operands,StaticRead.Resume.rest] using invokeScratch (scratch := []) (ret := .jump ret) ready abi ok room reverted malformed
+    (fun n hn w => by simpa only [List.append_nil,StaticRead.Resume.stack,StaticRead.Resume.pc,argsFor,operands,StaticRead.Resume.rest] using cont n hn w)
 
 end FormalEVM.IR.Auto.FrameProof.Remote

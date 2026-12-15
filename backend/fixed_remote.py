@@ -45,7 +45,7 @@ class Read:
 
 
 def emit(reads, arm, emit, *, done):
-    """Use one strict STATICCALL helper for all views and locked actions."""
+    """Inline a lone strict read, otherwise reuse the shared STATICCALL helper."""
     if not reads:
         return
     call = ("GAS STATICCALL ISZERO @reject JUMPI "
@@ -62,7 +62,17 @@ def emit(reads, arm, emit, *, done):
         emit(f"{r.tag} 0 STORE")
         for k, src in enumerate(r.args, 1):
             emit(f"{SOURCES[src]} {32*k} STORE")
+        inputs = f"32 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD"
+        if len(reads) == 1:
+            # STATICCALL writes exactly the requested word on this success path.
+            # A view can return it in place, and an action needs no return label.
+            emit(f"{inputs} GAS STATICCALL RETURNDATASIZE 32 EQ AND ISZERO @reject JUMPI")
+            if r.output is None:
+                emit("32 0 RETURN")
+            else:
+                emit(f"0 MLOAD {r.output} SSTORE {done}")
+            continue
         ret = "reply" if r.output is None else f"save{i}"
-        emit(f"@{ret} 32 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD {call}")
+        emit(f"@{ret} {inputs} {call}")
         if r.output is not None:
             emit(f"{ret}: DEST {r.output} SSTORE {done}")

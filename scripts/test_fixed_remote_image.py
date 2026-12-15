@@ -41,7 +41,9 @@ class RemoteImage(unittest.TestCase):
                               order=list(methods), remotes=[SYNC])
         action, getter = out.body_pc
         self.assertIn(bytes.fromhex("6005545afa"), out.code[action:])  # SLOAD, GAS, STATICCALL
-        self.assertIn(bytes.fromhex("5b5f555f5f5d00"), out.code)  # store, release, stop
+        self.assertTrue(out.code.endswith(bytes.fromhex("5f515f555f5f5d")))  # load, store, release, implicit STOP
+        self.assertNotIn(bytes.fromhex("90565b"), out.code)  # no SWAP1 JUMP JUMPDEST
+        self.assertIn(".direct", lift_remote.trace(out.code, action, effects=True))
         self.assertTrue(out.code.startswith(bytes.fromhex("5f545f5260205ff3"), getter))
         self.assertIn(".store", lift_remote.trace(out.code, action, effects=True))
 
@@ -107,6 +109,21 @@ class RemoteImage(unittest.TestCase):
             self.assertIn(f".go {out.code.index(HELPER)}", hint)
             self.assertIn(".done", hint)
 
+    def test_inline_mutations(self):
+        for row in (SYNC, FUNDS):
+            out = remote_only([row], {row["name"]: METHODS[row["name"]]})
+            pc = out.code.index(bytes.fromhex("5afa3d"))
+            effects = row["output"] is not None
+            hint = lift_remote.trace(out.code, out.body_pc[0], effects=effects)
+            self.assertIn(".direct ", hint)
+            if not effects:
+                self.assertNotIn(".mload", hint)
+            for offset in range(1, 11):
+                changed = bytearray(out.code)
+                changed[pc + offset] ^= 1
+                with self.subTest(offset=offset, method=row["name"]):
+                    self.assertRaises(ValueError, lift_remote.trace, changed, out.body_pc[0], effects=effects)
+
     def test_mutations(self):
         out = remote_only([FUNDS, SYNC])
         code = out.code
@@ -139,7 +156,6 @@ class RemoteImage(unittest.TestCase):
         from backend.constructor import creation
 
         reads = [FUNDS | dict(tag=0xdd62ed3e, args=["self", "sender"]), SYNC]
-        out = remote_only(reads)
         with chain.anvil() as rpc:
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(1_000_000)}
 
@@ -153,18 +169,21 @@ class RemoteImage(unittest.TestCase):
                 ok = size == 32 and terminal == "f3"
                 peer = deploy(bytes.fromhex(f"602a5f5260{size:02x}5f{terminal}"))
                 target = int(peer, 16)
-                addr = deploy(out.code, [(0, "lit", 7), (3, "addr", target), (5, "addr", target)])
-                for tag, _, view in METHODS.values():
-                    tx = dict(base, to=addr, data=f"0x{tag:08x}")
-                    self.assertEqual(rpc.query(tx), (ok, "0x" + (word(42) if view and ok else "")))
-                    receipt = rpc.send(tx)
-                    self.assertEqual(receipt["status"], hex(int(ok)))
-                    trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
-                    call, = trace["calls"]
-                    expected = "0xdd62ed3e" + word(addr) + word(base["from"]) if view else "0x18160ddd"
-                    self.assertEqual((call["type"], call["to"], call["input"]), ("STATICCALL", peer, expected))
-                    cached = rpc.call("eth_getStorageAt", addr, "0x0", "latest")
-                    self.assertEqual(int(cached, 16), 42 if ok and not view else 7)
+                for rows in (reads, reads[:1], reads[1:]):
+                    methods = {r["name"]: METHODS[r["name"]] for r in rows}
+                    out = remote_only(rows, methods)
+                    addr = deploy(out.code, [(0, "lit", 7), (3, "addr", target), (5, "addr", target)])
+                    for tag, _, view in methods.values():
+                        tx = dict(base, to=addr, data=f"0x{tag:08x}")
+                        self.assertEqual(rpc.query(tx), (ok, "0x" + (word(42) if view and ok else "")))
+                        receipt = rpc.send(tx)
+                        self.assertEqual(receipt["status"], hex(int(ok)))
+                        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                        call, = trace["calls"]
+                        expected = "0xdd62ed3e" + word(addr) + word(base["from"]) if view else "0x18160ddd"
+                        self.assertEqual((call["type"], call["to"], call["input"]), ("STATICCALL", peer, expected))
+                        cached = rpc.call("eth_getStorageAt", addr, "0x0", "latest")
+                        self.assertEqual(int(cached, 16), 42 if ok and not view else 7)
 
     def test_address_inputs(self):
         methods = {"funds": (0x12345678, 2, True), "sync": (0x22345679, 1, False)}

@@ -20,6 +20,7 @@ inductive Trace where
   | mstore (tail : Trace)
   | mload (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
+  | direct (d : Nat) (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
   -- Raw EVM arithmetic for offsets. Unlike .calc, none of these operations can branch.
@@ -38,6 +39,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
+  | .direct d tail, pc => checkedRead c labels pc d (.direct (pc+11)) && tail.check c labels (pc+11)
   | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
       tail.check c labels (Arithmetic.nextPC pc reject binOp)
@@ -98,6 +100,13 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm,
       tail.eval data i e time held Q (n::rest) {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
+  | .direct _ tail, xs, t, ws, .call req resume =>
+    let rest := xs.drop 5
+    let scratch := ws.drop (req.args.length+1)
+    readOK req ∧ xs = argsFor req (.direct 0) rest ∧ ws = encoded req ++ scratch ∧ rest.length ≤ 1017 ∧
+    resume .reverted = .fail ∧ resume .malformed = .fail ∧
+    ∀ n, n < 2^256 → ∀ warm,
+      tail.eval data i e time held Q rest {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
   | .kernel k ret tail, xs, t, ws, prog =>
     k.eval ret xs (prog = .fail) (fun ys => tail.eval data i e time held Q ys t ws prog)
   | .calc binOp _ tail, x::y::xs, t, ws, prog =>
@@ -214,7 +223,14 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
     rw [eval] at proof
     obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact pricedInvoke ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
+    exact pricedInvoke (ret:=.jump ret) ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
+  | direct d tail ih =>
+    cases prog <;> try contradiction
+    obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
+    rw [stk,mem]
+    exact pricedInvoke (ret:=.direct (_+11)) ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
   | done =>
     cases prog <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok

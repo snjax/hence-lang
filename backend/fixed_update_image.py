@@ -166,10 +166,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     methods = _catalogue(updates, getters, methods, order, reads, calls)
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
-    # A single caller can fall through to its epilogue. Remote views still
-    # need the reply label as a return address for the strict ABI decoder.
+    # Only reads through the shared helper need a return label.
     actions = sum(not spec[2] for spec in methods.values())
-    shared_reply = len(getters.names) > 1 or any(r.output is None for r in reads)
+    shared_reply = len(getters.names) > 1 or (len(reads) > 1 and any(r.output is None for r in reads))
     release, reply = "0 0 TSTORE STOP", "0 STORE 32 0 RETURN"
     if actions > 1:
         image.emit(f"done: DEST {release}")
@@ -193,6 +192,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release)
+    # The EVM fetches STOP past the final TSTORE. The verifier checks
+    # that opcode against the final linked bytes just like an explicit STOP.
+    if actions == 1 and len(reads) == 1 and reads[0].output is not None:
+        release = "0 0 TSTORE"
     fixed_remote.emit(reads, arm, image.emit, done=release)
     fixed_sends.emit(calls, arm, image.emit, done=release)
     code, mode, arms, encoding = _link(image, methods, names)

@@ -21,7 +21,7 @@ theorem invoke (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs)
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   let target : Address := ⟨req.target,abi.2.2.2⟩
   have site : StaticRead.Site p target (calldata req) (ret::xs) 28 :=
-    h.callSite instructions abi.2.2.2 room
+    h.callSite (ret:=.jump ret) instructions abi.2.2.2 room
   have pcEq : p.cpu.pc = pc := by rw [h.cpu]
   rw [site.strictWord (d:=d) (by rw [h.code,pcEq];exact guard)]
   split
@@ -51,7 +51,7 @@ theorem invoke (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs)
             next full =>
               split
               · exact .exhausted
-              · obtain ⟨_,point,coherent⟩ := h.resumed staged ran full
+              · obtain ⟨_,point,coherent⟩ := h.resumed (ret:=.jump ret) staged ran full
                 exact cont _ (EVM.read_lt 32 _) _ _ point coherent
             · exact Handles.rejected malformed _
           · exact Handles.rejected reverted _
