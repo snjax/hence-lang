@@ -6,7 +6,7 @@
     "anvil": "1.4.4+05794498"
   },
   "hardfork": "Cancun",
-  "source_sha256": "ab9d14f135700bb7275557478604ebe44e85c9c9ee6c243f12f9132996aafae2",
+  "source_sha256": "2f06ac6bed73a3ea2d0d2514c0b506030a2649aaa34f01c75e1bac4f06602fd2",
   "native_decide_facts": 7,
   "assumptions": {
     "acknowledgement": "true-only",
@@ -18,6 +18,7 @@
           "arg0"
         ],
         "name": "collect",
+        "signature": "transferFrom(address,address,uint256)",
         "tag": 599290589,
         "target": 0,
         "types": [

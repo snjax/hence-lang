@@ -1,0 +1,39 @@
+import "std/uint";
+import "std/evm";
+import "std/abi";
+
+interface Asset is {
+  function transferFrom(owner : address; to : address; amount : uint) : bool;
+}
+
+transient storage guard is record { locked : bool; }
+storage is record { token : address; total : uint; }
+
+deploy(const asset : address) is {
+  storage.token := asset;
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+external view function deposited() : uint raises forwarded is {
+  check(not transient.guard.locked);
+} with storage.total
+
+external function deposit(const n : uint) raises forwarded is {
+  check(not transient.guard.locked);
+  transient.guard.locked := true;
+  defer Evm.call(storage.token, Abi.encodeCall(Asset.transferFrom, Evm.sender(), Evm.self(), n)) then {
+  | Ok(data : bytes) -> {
+      check(data.length = 32);
+      check(Abi.decode(data, uint) = 1);
+      const prior : uint := storage.total;
+      const next : uint := Uint.wrappingAdd(prior, n);
+      check(next >= prior);
+      storage.total := next;
+      transient.guard.locked := false;
+    }
+  | Error(_) -> { check(false); }
+  };
+}
