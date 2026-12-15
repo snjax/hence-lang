@@ -21,7 +21,41 @@ def fee_variant(folder):
     return src
 
 
-def exercise(rpc, package, fee=False, *, budgets=None):
+def reversed_variant(folder):
+    text = (BASE / "Product.lean").read_text()
+    for a, b in (("x", "y"), ("y", "x")):
+        # Permit a zero payout. Otherwise the later positivity test could
+        # hide a missing zero-denominator check (EVM DIV would return 0).
+        for old, new in ((f"s.{a} + d{a}", f"d{a} + s.{a}"),
+                         (f"d{a} * s.{b}", f"s.{b} * d{a}"),
+                         (f"0 < d{b} ∧ ", "")):
+            assert text.count(old) == 1
+            text = text.replace(old, new)
+    src = folder / "Product.lean"
+    src.write_text(text)
+    return src
+
+
+def smoke(folder):
+    """Replay the release's base certificate before the costlier linked proofs."""
+    compiler.build_modules(*compiler.MIXED)
+    for name, src in (("release", BASE / "Product.lean"), ("reversed", reversed_variant(folder))):
+        pkg = folder / name
+        files = compiler.generate_package("build", src, pkg, "z3", src.read_text(),
+                                          mixed_built=True, expected_calls=100)
+        # Both swaps divide by a sum which can be zero. Check the actual
+        # lifted paths, including the rejection edge in each direction.
+        assert files["Certificate.lean"].count(".calc .div ") == 2
+        report = compiler.replay(files, "z3")
+        compiler.finish("build", src, pkg, "z3", files, report)
+        if os.environ.get("FIXED_ANVIL") == "1":
+            from allowance_fixture import chain
+            with chain.anvil() as rpc:
+                exercise(rpc, pkg, probe=name)
+        print(f"Product {name} base certificate passed", flush=True)
+
+
+def exercise(rpc, package, fee=False, *, budgets=None, probe=None):
     from allowance_fixture import encode, ROOT
     from fixed_token_fixture import TRUE, TokenChain, check_call
     from run import hexfile, MAX
@@ -79,7 +113,17 @@ def exercise(rpc, package, fee=False, *, budgets=None):
     def swap(side, n, minimum):
         return data(f"sell{side}(uint256,uint256)", n, minimum)
 
-    assert not f.send(owner, pool, swap("X", 0, 0), ok=False)
+    for side, asset in (("X", x), ("Y", y)):
+        assert not f.send(owner, pool, swap(side, 0, 0), ok=False)
+        if probe == "reversed":
+            # The quotient is still zero for 0/1, but now a token call
+            # must be reached and fail for lack of approval.
+            first, = f.send(owner, pool, swap(side, 1, 0), ok=False)
+            assert not check_call(first, "CALL", pool, asset, pull(1),
+                                  data("ERC20InsufficientAllowance(address,uint256,uint256)", pool, 0, 1), False)
+    if probe:
+        check(0, 0, 0, 0)
+        return
     supply = data("supply(uint256,uint256)", 1000, 2000)
     approve(x, 2000)
     first, second = f.send(owner, pool, supply, ok=False)
@@ -158,5 +202,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="include Z3 product and ERC-20 proofs")
     parser.add_argument("--fee", action="store_true", help="use fee arithmetic and its deeper shared stack")
+    parser.add_argument("--smoke", action="store_true", help="replay both Product operand orders with release settings")
     args = parser.parse_args()
-    main(args.linked, args.fee)
+    if args.smoke:
+        if args.linked or args.fee:
+            parser.error("--smoke runs the two base certificates only")
+        with TemporaryDirectory() as tmp:
+            smoke(Path(tmp))
+    else:
+        main(args.linked, args.fee)
