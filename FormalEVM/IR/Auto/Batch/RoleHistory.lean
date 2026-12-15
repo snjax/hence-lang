@@ -51,36 +51,41 @@ namespace Calls
 
 /-- The index of each inner list is the position of the direct parent
 invocation in the series, including frames with no external children. -/
-inductive Sessions (caller : World.Address) :
+inductive Timeline (P : Remote.EffectLaw) (caller : World.Address) :
     List Invocation → State → List Outcome → State → List (List Visit) → Prop
-  | nil {j : State} : Sessions caller [] j [] j []
+  | nil {j : State} : Timeline P caller [] j [] j []
   | cons {i : Invocation} {rest j o receipts final vs chunks}
       (direct : Direct caller i.frame)
       (ran : World.Execution.run (i.enter j) i.frame = some o)
-      (visits : Visits (i.enter j).ledger.code caller o (i.enter j) [] vs)
+      (visits : Scan P (i.enter j).ledger.code caller o (i.enter j) [] vs)
       (rollback : o.exit.success = false → o.pending = i.enter j)
-      (tail : Sessions caller rest o.pending receipts final chunks) :
-      Sessions caller (i :: rest) j (o :: receipts) final (vs :: chunks)
+      (tail : Timeline P caller rest o.pending receipts final chunks) :
+      Timeline P caller (i :: rest) j (o :: receipts) final (vs :: chunks)
+
+abbrev Sessions := Timeline readOrToken
 
 /-- Apply the book of tentative token changes exactly on parent success. -/
 def settle (o : Outcome) (before tentative : Books) : Books :=
   if o.exit.success then tentative else before
 
-inductive Statements (peers : Peers) (keys : Keys) (caller : World.Address) :
+inductive StatementsBy (ready : State → Books → Prop) (effect : Visit → Books → Books → Prop) :
     List Outcome → List (List Visit) → Books → Books → Prop
-  | nil {b} : Statements peers keys caller [] [] b b
+  | nil {b} : StatementsBy ready effect [] [] b b
   | cons {o receipts vs chunks b tentative last}
-      (within : Replay peers keys caller vs b tentative)
-      (post : Aligned peers keys caller o.pending (settle o b tentative))
-      (tail : Statements peers keys caller receipts chunks (settle o b tentative) last) :
-      Statements peers keys caller (o :: receipts) (vs :: chunks) b last
+      (within : ReplayBy ready effect vs b tentative)
+      (post : ready o.pending (settle o b tentative))
+      (tail : StatementsBy ready effect receipts chunks (settle o b tentative) last) :
+      StatementsBy ready effect (o :: receipts) (vs :: chunks) b last
+
+abbrev Statements (peers : Peers) (keys : Keys) (caller : World.Address) :=
+  StatementsBy (Aligned peers keys caller) (Change keys)
 
 variable {caller : World.Address} {j final : State} {calls : List Invocation}
     {receipts : List Outcome} {chunks : List (List Visit)} {vs : List Visit}
     {peers : Peers} {keys : Keys} {book : Books} {o : Outcome}
 
-theorem Visits.empty {images : Remote.Images} {front : List Observation}
-    (path : Visits images caller o j front vs) (empty : o.observed = []) :
+theorem Scan.empty {P : Remote.EffectLaw} {images : Remote.Images} {front : List Observation}
+    (path : Scan P images caller o j front vs) (empty : o.observed = []) :
     front = [] ∧ vs = [] := by
   induction path with
   | done => exact ⟨empty,rfl⟩
@@ -88,19 +93,24 @@ theorem Visits.empty {images : Remote.Images} {front : List Observation}
     have impossible := ih.1
     simp [Remote.segment] at impossible
 
-theorem Sessions.replay (history : Sessions caller calls j receipts final chunks)
-    (start : Aligned peers keys caller j book)
-    (used : Enough peers keys caller (chunks.flatMap tokenCalls)) :
-    ∃ last, Statements peers keys caller receipts chunks book last ∧
-      Aligned peers keys caller final last := by
+/-- The parent may fail after successful external operations. Its settled book
+is threaded across all subsequent frames, including empty transactions. -/
+theorem Timeline.replayBy {P images ready effect includeVisit}
+    (history : Timeline P caller calls j receipts final chunks)
+    (rules : BookRules P caller images ready effect includeVisit)
+    (start : ready j book) (code : j.ledger.code = images)
+    (used : ∀ vs ∈ chunks, ∀ v ∈ vs, includeVisit v) :
+    ∃ last, StatementsBy ready effect receipts chunks book last ∧ ready final last := by
   induction history generalizing book with
   | nil => exact ⟨book,.nil,start⟩
   | @cons i rest j o outs final vs chunks direct ran visits rollback _ ih =>
-    have entry := start.reframe (Remote.Off.opening _ _ i)
-    rw [List.flatMap_cons] at used
-    obtain ⟨tentative,within,commit⟩ := visits.replay entry
-      (fun r h => used r (List.mem_append_left _ h))
-    have post : Aligned peers keys caller o.pending (settle o book tentative) := by
+    have entry := rules.reframe start (Remote.Off.opening _ _ i)
+    have entered : (i.enter j).ledger.code = images := by
+      unfold Invocation.enter
+      split <;> exact code
+    rw [entered] at visits
+    obtain ⟨tentative,within,commit⟩ := visits.replayBy rules entry (used _ List.mem_cons_self)
+    have post : ready o.pending (settle o book tentative) := by
       unfold settle
       cases succ : o.exit.success with
       | false => rw [rollback succ]; exact entry
@@ -110,11 +120,23 @@ theorem Sessions.replay (history : Sessions caller calls j receipts final chunks
           rw [direct.2] at localOnly
           cases (visits.empty empty).2
           cases within
-          exact entry.reframe localOnly
+          exact rules.reframe entry localOnly
         · exact commit empty succ
-    obtain ⟨last,further,aligned⟩ := ih post
-      (fun r h => used r (List.mem_append_right _ h))
+    have stable := (watchRun (protect := Executed) (fun _ h => h) entered ran).2.2
+    obtain ⟨last,further,aligned⟩ := ih post stable (fun ws h => used ws (List.mem_cons_of_mem _ h))
     exact ⟨last,.cons within post further,aligned⟩
+
+theorem Enough.chunk (used : Enough peers keys caller (chunks.flatMap tokenCalls))
+    (vs : List Visit) (h : vs ∈ chunks) (v : Visit) (mem : v ∈ vs) :
+    Enough peers keys caller (tokenCalls [v]) :=
+  Enough.single (vs := vs) (fun r hr => used r (List.mem_flatMap.mpr ⟨vs,h,hr⟩)) v mem
+
+theorem Sessions.replay (history : Sessions caller calls j receipts final chunks)
+    (start : Aligned peers keys caller j book)
+    (used : Enough peers keys caller (chunks.flatMap tokenCalls)) :
+    ∃ last, Statements peers keys caller receipts chunks book last ∧
+      Aligned peers keys caller final last :=
+  history.replayBy tokenRules start rfl used.chunk
 
 variable {last : Books}
 
@@ -146,14 +168,16 @@ variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {events : List Event} {ds : List (Endpoint σ)} {groups : List (Group σ)}
     {ready : σ → Storage.State → Prop} {roles : List (List Header)} {codes : List Bytes}
 
-theorem TokenThread.sessions {caller : World.Address} {calls : List Invocation}
+theorem callsTimeline {P : Remote.EffectLaw} {caller : World.Address} {calls : List Invocation}
     {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
-    (thread : TokenThread router ds groups encode targets codes)
+    (thread : ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
+      Remote.pins j.ledger.code (targets a) codes = true →
+      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs)
     (proof : Explains (Online caller rt (fun z t => ready z t ∧ targets z = ns))
       (StrictStep router ds groups encode) calls j a receipts final b)
     (direct : ∀ i ∈ calls, Direct caller i.frame)
     (installed : Remote.pins j.ledger.code ns codes = true) :
-    ∃ chunks, Calls.Sessions caller calls j receipts final chunks := by
+    ∃ chunks, Calls.Timeline P caller calls j receipts final chunks := by
   induction proof with
   | nil => exact ⟨[],.nil⟩
   | @cons i rest j a o t receipts final last _ entry ran step _ ih =>
@@ -163,7 +187,7 @@ theorem TokenThread.sessions {caller : World.Address} {calls : List Invocation}
       split <;> rfl
     have pinned : Remote.pins (i.enter j).ledger.code (targets a) codes = true := by
       rw [code,entry.2.2]; exact installed
-    obtain ⟨vs,visits,_⟩ := thread step pinned
+    obtain ⟨vs,visits⟩ := thread step pinned
     rw [owner.2] at visits
     have stable := (watchRun (protect := Executed) (fun _ h => h) code ran).2.2
     obtain ⟨chunks,more⟩ := ih (fun i h => direct i (List.mem_cons_of_mem _ h))
@@ -175,6 +199,18 @@ theorem TokenThread.sessions {caller : World.Address} {calls : List Invocation}
     | commit _ _ _ _ _ _ _ output =>
       rw [output] at failed
       contradiction
+
+theorem TokenThread.sessions {caller : World.Address} {calls : List Invocation}
+    {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
+    (thread : TokenThread router ds groups encode targets codes)
+    (proof : Explains (Online caller rt (fun z t => ready z t ∧ targets z = ns))
+      (StrictStep router ds groups encode) calls j a receipts final b)
+    (direct : ∀ i ∈ calls, Direct caller i.frame)
+    (installed : Remote.pins j.ledger.code ns codes = true) :
+    ∃ chunks, Calls.Sessions caller calls j receipts final chunks :=
+  callsTimeline (fun _ _ _ _ _ step pinned => by
+    obtain ⟨vs,path,_⟩ := thread step pinned
+    exact ⟨vs,path⟩) proof direct installed
 
 /-- The transaction boundaries, child lists, and union of relevant keys
 are fixed before requesting any relation to token storage. There is only
@@ -194,8 +230,10 @@ def Calls.Accounted (caller : World.Address) (base : World.Calls.Ledger Accounts
 
 /-- Pair this projection with TotalWithChecks for the client's DSL history.
 The same deterministic series fixes both the receipts and final ledger. -/
-def TokenHistory (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
-    (targets : σ → List Nat) (codes : List Bytes) :=
+def PeerHistory (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
+    (targets : σ → List Nat) (codes : List Bytes)
+    (accounted : World.Address → World.Calls.Ledger Accounts → State → List Invocation →
+      List Outcome → State → Prop) : Prop :=
   ∀ {r : Creation.Request} {data code : Bytes} {s : Storage.State} {fee : Nat}
       (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation),
     Creation.run (init ++ data) r = .created code s fee →
@@ -204,20 +242,38 @@ def TokenHistory (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     (∀ a, invoke ctor r (decode plan.types.length data) = .done a →
       Remote.pins (fun b => if b = r.addr then rt else peers.code b) (targets a) codes = true) →
     ∃ receipts final, series calls (Creation.activate r.addr code s peers op) = some (receipts,final) ∧
-      Calls.Accounted r.addr peers (Creation.activate r.addr code s peers op) calls receipts final
+      accounted r.addr peers (Creation.activate r.addr code s peers op) calls receipts final
+
+theorem Certified.peerHistory {P : Remote.EffectLaw} {accounted}
+    (cert : Certified init rt plan ctor encode inv router events ds groups ready)
+    (fixed : FixedPeers targets ds) (routes : Routes roles targets ds)
+    (serves : Remote.Supplies roles codes) (services : Remote.Services P roles codes)
+    (deliver : ∀ ⦃caller base entry calls receipts final chunks⦄,
+      Calls.Timeline P caller calls entry receipts final chunks →
+      Remote.Off caller {ledger := base} entry →
+      accounted caller base entry calls receipts final) :
+    PeerHistory init rt plan ctor targets codes accounted := by
+  intro r data code s fee peers op calls deployed native direct installed
+  obtain ⟨receipts,final,series,_,_,_,rfl,a,b,source,_,_,steps,_⟩ :=
+    cert.totalWithRoles fixed routes serves peers op calls deployed native direct installed
+  obtain ⟨chunks,sessions⟩ := callsTimeline
+    (fun _ _ _ _ _ step pinned => Calls.enumerateVisits
+      (cert.threadedRoles routes services step pinned)) steps direct (installed a source)
+  exact ⟨receipts,final,series,deliver sessions fun _ ne =>
+    (Creation.others (code := code) (s := s) (peers := peers) (opening := op) ne).2.1⟩
+
+abbrev TokenHistory (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
+    (targets : σ → List Nat) (codes : List Bytes) :=
+  PeerHistory init rt plan ctor targets codes Calls.Accounted
 
 theorem Certified.tokenHistory (cert : Certified init rt plan ctor encode inv router events ds groups ready)
     (fixed : FixedPeers targets ds) (routes : Routes roles targets ds)
     (serves : Remote.Supplies roles codes) (ok : Calls.checkRoles roles codes = true) :
     TokenHistory init rt plan ctor targets codes := by
-  intro r data code s fee peers op calls deployed native direct installed
-  obtain ⟨receipts,final,series,_,_,_,rfl,a,b,source,_,_,steps,_⟩ :=
-    cert.totalWithRoles fixed routes serves peers op calls deployed native direct installed
-  obtain ⟨chunks,sessions⟩ := (cert.tokenThread routes ok).sessions steps direct (installed a source)
-  refine ⟨receipts,final,series,chunks,sessions,?_⟩
+  apply cert.peerHistory fixed routes serves (Calls.checkedServices ok)
+  intro caller base entry calls receipts final chunks sessions untouched
+  refine ⟨chunks,sessions,?_⟩
   intro rs addrs extra book observed keys start sep
-  have untouched : Remote.Off r.addr {ledger := peers} (Creation.activate r.addr code s peers op) :=
-    fun _ ne => (Creation.others (code := code) (s := s) (peers := peers) (opening := op) ne).2.1
-  exact sessions.replay (start.reframe untouched) (Calls.enough sep)
+  exact Calls.Sessions.replay sessions (start.reframe untouched) (Calls.enough sep)
 
 end FormalEVM.IR.Auto.Batch.Timed

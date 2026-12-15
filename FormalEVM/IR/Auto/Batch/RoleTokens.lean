@@ -56,27 +56,29 @@ structure Visit where
 
 /-- This list is fixed by the observation certificate before quantifying
 over representations or separation. Internal descendants stay in segment. -/
-inductive Visits (images : Remote.Images) (caller : World.Address) (final : Outcome) :
+inductive Scan (P : Remote.EffectLaw) (images : Remote.Images) (caller : World.Address) (final : Outcome) :
     State → List Observation → List Visit → Prop
   | done {j} (endSlots : final.observed ≠ [] → final.exit.success = true →
         Remote.Off caller j final.pending) :
-      Visits images caller final j final.observed []
+      Scan P images caller final j final.observed []
   | step {anchor obs req j f o more}
       (current : Remote.Off caller anchor j)
       (child : Remote.Child images caller req j f)
       (valid : req.method.accepts req.args = true)
       (ran : World.Execution.run j f = some o)
-      (kind : readOrToken caller req j f o)
-      (rest : Visits images caller final o.pending (obs ++ Remote.segment req f o) more) :
-      Visits images caller final anchor obs (⟨req,j,f,o⟩ :: more)
+      (kind : P caller req j f o)
+      (rest : Scan P images caller final o.pending (obs ++ Remote.segment req f o) more) :
+      Scan P images caller final anchor obs (⟨req,j,f,o⟩ :: more)
+
+abbrev Visits := Scan readOrToken
 
 variable {images : Remote.Images} {caller : World.Address} {final : Outcome}
   {j k : State} {front : List Observation} {vs : List Visit}
   {peers : Peers} {keys : Keys} {book : Books} {req : Request} {f : World.Frame}
   {o : Outcome} {extra : Keys}
 
-theorem enumerateVisits (h : Remote.Threaded readOrToken images caller final j front) :
-    ∃ vs, Visits images caller final j front vs := by
+theorem enumerateVisits {P : Remote.EffectLaw} (h : Remote.Threaded P images caller final j front) :
+    ∃ vs, Scan P images caller final j front vs := by
   induction h with
   | done endSlots => exact ⟨_,.done endSlots⟩
   | answered current child valid ran kind _ ih =>
@@ -156,14 +158,45 @@ inductive Change (keys : Keys) (v : Visit) (book : Books) : Books → Prop
       (pay : Payment (keys v.frame.owner) v.request v.entry v.frame v.outcome
         (book v.frame.owner) t m) : Change keys v book (put book v.frame.owner t)
 
-inductive Replay (peers : Peers) (keys : Keys) (caller : World.Address) :
+/-- The execution path is independent of the abstract book. A new family of
+services supplies a representation, a single-call relation and a local rule
+below. Branches and subsequent invocations are handled once. -/
+inductive ReplayBy (ready : State → Books → Prop) (effect : Visit → Books → Books → Prop) :
     List Visit → Books → Books → Prop
-  | done {b} : Replay peers keys caller [] b b
-  | step {v vs b next last} (start : Aligned peers keys caller v.entry b)
-      (effect : Change keys v b next)
-      (atEnd : Aligned peers keys caller v.outcome.pending next)
-      (tail : Replay peers keys caller vs next last) :
-      Replay peers keys caller (v :: vs) b last
+  | done {b} : ReplayBy ready effect [] b b
+  | step {v vs b next last} (start : ready v.entry b)
+      (change : effect v b next)
+      (atEnd : ready v.outcome.pending next)
+      (tail : ReplayBy ready effect vs next last) :
+      ReplayBy ready effect (v :: vs) b last
+
+abbrev Replay (peers : Peers) (keys : Keys) (caller : World.Address) :=
+  ReplayBy (Aligned peers keys caller) (Change keys)
+
+structure BookRules (P : Remote.EffectLaw) (caller : World.Address) (images : Remote.Images)
+    (ready : State → Books → Prop) (effect : Visit → Books → Books → Prop)
+    (includeVisit : Visit → Prop) : Prop where
+  reframe : ∀ ⦃j k b⦄, ready j b → Remote.Off caller j k → ready k b
+  step : ∀ ⦃req j f o b⦄, Remote.Child images caller req j f →
+    req.method.accepts req.args = true → World.Execution.run j f = some o → P caller req j f o →
+    ready j b → includeVisit ⟨req,j,f,o⟩ →
+    ∃ next, effect ⟨req,j,f,o⟩ b next ∧ ready o.pending next
+
+theorem Scan.replayBy {P ready effect includeVisit}
+    (path : Scan P images caller final j front vs)
+    (rules : BookRules P caller images ready effect includeVisit)
+    (entry : ready j book) (covered : ∀ v ∈ vs, includeVisit v) :
+    ∃ last, ReplayBy ready effect vs book last ∧
+      (final.observed ≠ [] → final.exit.success = true → ready final.pending last) := by
+  induction path generalizing book with
+  | done endSlots =>
+    exact ⟨book,.done,fun seen ok => rules.reframe entry (endSlots seen ok)⟩
+  | step current child valid ran kind _ ih =>
+    have start := rules.reframe entry current
+    obtain ⟨next,change,atEnd⟩ :=
+      rules.step child valid ran kind start (covered _ List.mem_cons_self)
+    obtain ⟨last,replay,commit⟩ := ih atEnd (fun v h => covered v (List.mem_cons_of_mem _ h))
+    exact ⟨last,.step start change atEnd replay,commit⟩
 
 variable {v w : Visit} {last : Books}
 
@@ -231,7 +264,7 @@ theorem Replay.readAfterPayment (h : Replay peers keys caller (v :: w :: vs) boo
   rw [show put book v.frame.owner t w.frame.owner = t from ite_eq_left owner] at reply
   exact ⟨t,m,pay,reply,tail⟩
 
-private theorem oneStep (child : Remote.Child images caller req j f)
+theorem oneStep (child : Remote.Child images caller req j f)
     (valid : req.method.accepts req.args = true)
     (ran : World.Execution.run j f = some o)
     (mode : readOrToken caller req j f o)
@@ -277,20 +310,38 @@ private theorem oneStep (child : Remote.Child images caller req j f)
         ⟨tag,ran,decoded,args,live,rep,covers,summary,success,reachable,after,log,post,logs⟩
       exact ⟨_,.paid token isView ok receipt,entry.afterPayment receipt,tail⟩
 
+theorem tokenRules : BookRules readOrToken caller images (Aligned peers keys caller) (Change keys)
+    (fun v => Enough peers keys caller (tokenCalls [v])) := by
+  refine ⟨fun _ _ _ h eq => h.reframe eq,?_⟩
+  intro req j f o b child valid ran kind start covered
+  obtain ⟨next,change,atEnd,_⟩ := oneStep child valid ran kind start covered
+  exact ⟨next,change,atEnd⟩
+
+theorem Enough.single (used : Enough peers keys caller (tokenCalls vs)) (v : Visit) (h : v ∈ vs) :
+    Enough peers keys caller (tokenCalls [v]) := by
+  induction vs with
+  | nil => contradiction
+  | cons w ws ih =>
+    simp only [tokenCalls] at used
+    rcases List.mem_cons.mp h with rfl | later
+    · simp only [tokenCalls]
+      split
+      · next hit =>
+        rw [ite_eq_left hit] at used
+        exact fun r mem => used r (by cases List.mem_singleton.mp mem; exact List.mem_cons_self)
+      · exact fun _ h => False.elim (List.not_mem_nil h)
+    · apply ih _ later
+      split at used
+      · exact fun r h => used r (List.mem_cons_of_mem _ h)
+      · exact used
+
 theorem Visits.replay (path : Visits images caller final j front vs)
     (entry : Aligned peers keys caller j book)
     (used : Enough peers keys caller (tokenCalls vs)) :
     ∃ last, Replay peers keys caller vs book last ∧
       (final.observed ≠ [] → final.exit.success = true →
-        Aligned peers keys caller final.pending last) := by
-  induction path generalizing book with
-  | done endSlots =>
-    exact ⟨book,.done,fun seen ok => entry.reframe (endSlots seen ok)⟩
-  | step current child valid ran kind _ ih =>
-    have start := entry.reframe current
-    obtain ⟨next,effect,atEnd,rest⟩ := oneStep child valid ran kind start used
-    obtain ⟨last,replay,commit⟩ := ih atEnd rest
-    exact ⟨last,.step start effect atEnd replay,commit⟩
+        Aligned peers keys caller final.pending last) :=
+  path.replayBy tokenRules entry used.single
 
 /-- A call may depend on a reply to an earlier request, so the union of
 observed keys is taken over the actual child list, without speculating on
@@ -310,7 +361,7 @@ def Interpreted (images : Remote.Images) (caller : World.Address) (final : Outco
 theorem interpret (h : Remote.Threaded readOrToken images caller final j []) :
     Interpreted images caller final j := by
   obtain ⟨vs,path⟩ := enumerateVisits h
-  exact ⟨vs,path,fun _ _ entry sep => path.replay entry (enough sep)⟩
+  exact ⟨vs,path,fun _ _ entry sep => Visits.replay path entry (enough sep)⟩
 
 end Calls
 
