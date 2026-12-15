@@ -9,6 +9,8 @@ using checked results. Use `if k = msg.sender then value else s.balance k`
 for the balance update. The certificate checks the whole resulting function.
 Each update can emit a declared event with fixed-width fields from constants,
 ABI arguments, msg.sender and msg.time. Replay verifies the complete journal.
+Annotate a local action with : bool to acknowledge success with ABI true.
+A rejected update still reverts. An unannotated action returns no bytes.
 A transfer takes (address, uint256) and preserves total. Import
 FormalEVM.DSL.Fixed.Transfer to write its body as follows.
 

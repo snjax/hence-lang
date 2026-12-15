@@ -55,16 +55,16 @@ theorem Mutation.ready {owner : Nat} {dst : Option Nat}
 def recipient (h : Header) (xs : List Nat) :=
   if h.layout = [.address,.uint] then xs.head? else none
 
-def applied (cols : Columns σ) (owner self : Nat) (dst : Option Nat) (a : σ) (s t : Storage.State) :
+def applied (cols : Columns σ) (h : Header) (owner self : Nat) (dst : Option Nat) (a : σ) (s t : Storage.State) :
     DSL.Fixed.Flow (DSL.Fixed.Result σ) → Prop
-  | .done r => r.values = [] ∧ r.logs.all (Eventful.legal cols.events) = true ∧
+  | .done r => r.values = (if WidthGuard.acknowledges h then [1] else []) ∧ r.logs.all (Eventful.legal cols.events) = true ∧
       Mutation cols owner dst a r.state s t (r.logs.map (Eventful.encodeLog self))
   | _ => False
 
 def after (cols : Columns σ) : PostFor σ :=
   fun d a ctx i s rev t =>
     let out := d.admit a ctx (Surface.params d.header i)
-    if rev then t = s ∧ out = .fail else applied cols ctx.sender ctx.self (recipient d.header (Surface.params d.header i)) a s t out
+    if rev then t = s ∧ out = .fail else applied cols d.header ctx.sender ctx.self (recipient d.header (Surface.params d.header i)) a s t out
 
 /-- Generalize recursive byte reads before branching on checked arithmetic. -/
 theorem words {d : Endpoint σ} {ctx : Context} {i : Input} {e : Storage.Env} {time : Nat}
@@ -73,7 +73,7 @@ theorem words {d : Endpoint σ} {ctx : Context} {i : Input} {e : Storage.Env} {t
     (step : ∀ w : Nat → Nat, (∀ k, w k < 2^256) → d.header.accepts (arguments d.header w) = true →
       flow.eval w i e time s (fun rev t =>
         let out := d.admit a ctx (arguments d.header w)
-        if rev then t = s ∧ out = .fail else applied cols ctx.sender ctx.self (recipient d.header (arguments d.header w)) a s t out) [] s) :
+        if rev then t = s ∧ out = .fail else applied cols d.header ctx.sender ctx.self (recipient d.header (arguments d.header w)) a s t out) [] s) :
     flow.eval (WP.words i) i e time s (after cols d a ctx i s) [] s :=
   step (WP.words i) (fun _ => WidthGuard.uint _) valid
 
@@ -90,7 +90,7 @@ def Runtime (cols : Columns σ) (c : Bytes) (ds : List (Endpoint σ))
     (pre : σ → Storage.State → Prop := Ready cols) : Prop :=
   ∃ p rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows ∧
     ∀ d ∈ ds, if d.header.view then Surface.View c p d (Ready cols)
-      else WidthGuard.Linked c p pre (after cols) d
+      else WidthGuard.LinkedHeader c p pre (after cols) d
 
 /-- Keep the scalar compilation pipeline independent of indexed layouts.
 The two filters cover precisely the original, ordered ABI. -/
@@ -104,7 +104,7 @@ theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuar
       (pick tags reads) ts = true)
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
-    (code : verifyWith WidthGuard.check c p labels (pick ds writes) (pick tags writes) actions = true)
+    (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
     (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions) :
     Runtime cols c ds pre := by
   have read : ∀ d ∈ ((pick ds reads).map propose).map (endpoint cols),
@@ -113,8 +113,8 @@ theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuar
     · rw [same]; exact List.map_subset _ (pick_subset ds)
     · change ((pick ds reads).map propose).map ((fun d => FixedEntry.tag d.header) ∘ endpoint cols) = _
       rw [← List.map_map,same,← wire,pick_map]
-  have write := FrameProof.certifyWith WidthGuard.check (Q := WidthGuard.Linked c p pre (after cols))
-    ok scan wire length code replay (fun e m s h b a => WidthGuard.link e m s h b a)
+  have write := FrameProof.certifyHeaders WidthGuard.checkHeader (Q := WidthGuard.LinkedHeader c p pre (after cols))
+    ok scan wire length code replay (fun e m s h b a => WidthGuard.linkHeader e m s h b a)
   rw [same,readers] at read
   rw [writers] at write
   refine ⟨_,_,ok,?_⟩
@@ -158,13 +158,13 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
   (repeat
     apply addWrite
     · constructor
-      · check_widths []
+      · check_widths [ackAction]
       intro j f a s ready valid
       have senderWidth := f.sender.isLt
       have key := LP.unitKey senderWidth
       apply Accounts.words valid
       intro w bound accepted
-      simp [action,Header.accepts,Header.layout,Field.layout,
+      simp [action,ackAction,Header.accepts,Header.layout,Field.layout,
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       simp only [Nat.reducePow] at bound
       try
@@ -184,7 +184,7 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
         have destKey := LP.unitKey dest
         have destFunds := funds _ dest
         have destFits := widths _ dest
-      normalize_events [Field.decode, Atom.decode, List.range_succ,
+      normalize_events [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode, List.range_succ,
         Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
         arguments, applied, recipient, Mutation, expandChange, Transfer, sameKey,
         transferUnits, Normalize.liftBind, liftedFailure, assign, $columns:ident, $[$rules:ident],*]
@@ -269,7 +269,7 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
       unless result.isAppOf ``DSL.Fixed.Flow.done do
         throwError "expected a local account update, got {body}"
       unless (← elements (← mkAppM ``DSL.Fixed.Result.values #[result.appArg!])).isEmpty do
-        throwError "local account actions must not return values"
+        throwError "expected an update without explicit return values"
       let post ← mkAppM ``DSL.Fixed.Result.state #[result.appArg!]
       let supply ← whnf (← mkAppM ``Columns.total #[cols,post])
       let newBalance ← whnf (← mkAppM ``Columns.balance #[cols,post])
@@ -294,7 +294,7 @@ elab "infer_accounts " ds:term " using " column:term : term => do
     let mut plans := #[]
     for method in methods do
       let d := method.consumeMData
-      if d.isAppOfArity ``action 4 then
+      if d.isAppOfArity ``action 4 || d.isAppOfArity ``ackAction 4 then
         plans := plans.push (← plan cols state ctx d)
     mkListLit (mkConst ``Update.Plan) plans.toList
 

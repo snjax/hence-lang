@@ -16,32 +16,32 @@ theorem emitOp_eq (c : Bytes) (labels : List Nat) (pc : Nat) (op : EmitOp) :
   cases op <;>
     simp only [emitOp, EmitOp.check, Checked.Cursor.sees_eq, suffix_eq, List.drop_zero]
 
-def emit (c : Bytes) (labels : List Nat) (held : Bool) : Emit → Nat → Bool
-  | [], pc => test c pc (finishOps held)
-  | op::ops, pc => emitOp c labels pc op && emit c labels held ops (op.after pc)
+def emit (c : Bytes) (labels : List Nat) (held ack : Bool) : Emit → Nat → Bool
+  | [], pc => test c pc (finishOps held ack)
+  | op::ops, pc => emitOp c labels pc op && emit c labels held ack ops (op.after pc)
 
-theorem emit_eq (c : Bytes) (labels : List Nat) (held : Bool) (ops : Emit) (pc : Nat) :
-    Emit.check c labels held ops pc = emit c labels held ops pc := by
+theorem emit_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (ops : Emit) (pc : Nat) :
+    Emit.check c labels held ack ops pc = emit c labels held ack ops pc := by
   induction ops generalizing pc <;> simp only [Emit.check, emit, emitOp_eq, test_eq, *]
 
-def flow (c : Bytes) (labels : List Nat) (held : Bool) : FrameProof.Flow → Nat → Bool
-  | .next op tail, pc => test c pc [op.insn] && flow c labels held tail (pc+op.bytes)
-  | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && flow c labels held tail d
+def flow (c : Bytes) (labels : List Nat) (held ack : Bool) : FrameProof.Flow → Nat → Bool
+  | .next op tail, pc => test c pc [op.insn] && flow c labels held ack tail (pc+op.bytes)
+  | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && flow c labels held ack tail d
   | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
-      flow c labels held no (pc+1) && flow c labels held yes d
-  | .store tail, pc => test c pc [.op 85] && flow c labels held tail (pc+1)
-  | .xor tail, pc => test c pc [.op 24] && flow c labels held tail (pc+1)
-  | .clock tail, pc => test c pc [.op 66] && flow c labels held tail (pc+1)
-  | .pre op tail, pc => emitOp c labels pc op && flow c labels held tail (op.after pc)
-  | .invoke kernel ret tail, pc => routine kernel c labels pc ret && flow c labels held tail ret
+      flow c labels held ack no (pc+1) && flow c labels held ack yes d
+  | .store tail, pc => test c pc [.op 85] && flow c labels held ack tail (pc+1)
+  | .xor tail, pc => test c pc [.op 24] && flow c labels held ack tail (pc+1)
+  | .clock tail, pc => test c pc [.op 66] && flow c labels held ack tail (pc+1)
+  | .pre op tail, pc => emitOp c labels pc op && flow c labels held ack tail (op.after pc)
+  | .invoke kernel ret tail, pc => routine kernel c labels pc ret && flow c labels held ack tail ret
   | .calc op reject tail, pc => calculation c labels pc reject op &&
-      flow c labels held tail (Arithmetic.nextPC pc reject op)
-  | .emit ops, pc => emit c labels held ops pc
-  | .done, pc => test c pc (finishOps held)
+      flow c labels held ack tail (Arithmetic.nextPC pc reject op)
+  | .emit ops, pc => emit c labels held ack ops pc
+  | .done, pc => test c pc (finishOps held ack)
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
 
-theorem flow_eq (c : Bytes) (labels : List Nat) (held : Bool) (t : FrameProof.Flow) (pc : Nat) :
-    t.check c labels held pc = flow c labels held t pc := by
+theorem flow_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (t : FrameProof.Flow) (pc : Nat) :
+    t.check c labels held ack pc = flow c labels held ack t pc := by
   induction t generalizing pc <;>
     simp only [FrameProof.Flow.check, flow, test_eq, emit_eq, emitOp_eq, calculation_eq, routine_eq, *]
 
@@ -49,7 +49,7 @@ def action (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t
   p.methods.any fun m =>
     let atPC := Bucket.body m.pc size
     decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p) &&
-    test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true tr (atPC+4)
+    test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true false tr (atPC+4)
 
 theorem action_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
     (tr : FrameProof.Flow) :

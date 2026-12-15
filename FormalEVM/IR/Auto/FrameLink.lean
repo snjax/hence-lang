@@ -6,16 +6,16 @@ open World.Execution EVM DSL.Fixed
 set_option maxHeartbeats 1800000
 set_option maxRecDepth 16000
 
-variable {j : State} {f : World.Frame} {Q : LocalPost} {c : Bytes}
+variable {ack : Bool} {j : State} {f : World.Frame} {Q : LocalPost} {c : Bytes}
     {p : Bucket.Plan} {h : Header} {m : Bucket.Method} {hs : List Header}
     {rows : List FixedEntry.Row} {pc : Nat} {labels : List Nat} {tr : FrameProof.Flow}
 
-def Receipt (j : State) (f : World.Frame) (Q : LocalPost) :=
+def Receipt (j : State) (f : World.Frame) (Q : LocalPost) (ack : Bool := false) :=
   ∃ cost need rev t, cost ≤ need ∧ Q rev t ∧ ∀ gas,
-    run j {f with gas} = result j (patch j f.owner t) rev cost need gas
+    run j {f with gas} = result j (patch j f.owner t) rev cost need gas ack
 
 theorem complete (native : World.Calls.precompile f.codeAt = false)
-    (suffix : Suffix j f {} j (observeLocal j f Q)) : Receipt j f Q := by
+    (suffix : Suffix j f {} j (observeLocal j f Q) ack) : Receipt j f Q ack := by
   obtain ⟨cost,need,rev,k,price,⟨t,rfl,h⟩,proof⟩ := suffix
   refine ⟨cost,need,rev,t,price,h,?_⟩
   intro gas
@@ -50,7 +50,7 @@ theorem Prefix.violation {extra : Nat} (path : Prefix p h pc j f extra)
 theorem Prefix.acquire {extra : Nat} (path : Prefix p h pc j f extra)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
-    (tail : At j f (pc+4) [] (project j f.owner) Q true) : Receipt j f Q := by
+    (tail : At j f (pc+4) [] (project j f.owner) Q true ack) : Receipt j f Q ack := by
   apply complete native
   apply Suffix.straight _ path
   simp only [At, inside, ite_true] at tail
@@ -78,7 +78,7 @@ theorem Prefix.probe {extra : Nat} (path : Prefix p h pc j f extra)
     (probe : Gate.Release (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
-    (tail : At j f (pc+3) [] (project j f.owner) Q false) : Receipt j f Q := by
+    (tail : At j f (pc+3) [] (project j f.owner) Q false ack) : Receipt j f Q ack := by
   apply complete native
   apply Suffix.straight _ path
   simp only [At,inside,Bool.false_eq_true,ite_false,idleSlot free,patch_project] at tail
@@ -143,7 +143,7 @@ def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr
   p.methods.any fun m =>
     let atPC := Bucket.body m.pc size
     decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
-    guards c atPC && tr.check c labels true (atPC+4)
+    guards c atPC && tr.check c labels true false (atPC+4)
 
 theorem linkPost {pre : σ → Storage.State → Prop} {post : PostFor σ}
     {tag : Nat} (ok : FixedEntry.Checked c p hs rows)

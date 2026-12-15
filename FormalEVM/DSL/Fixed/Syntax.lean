@@ -11,6 +11,7 @@ scoped syntax ident : wireTy
 scoped syntax ident "[" num "]" : wireTy
 scoped syntax "view" ident "(" (ident ":" wireTy),* ")" ":" ident "=>" term : wireEntry
 scoped syntax "external" ident "(" (ident ":" wireTy),* ")" "=>" term : wireEntry
+scoped syntax "external" ident "(" (ident ":" wireTy),* ")" ":" &"bool" "=>" term : wireEntry
 scoped syntax "api" "(" ident "," ident ")" "{" wireEntry* "}" : term
 scoped syntax "creation" "(" ident ")" "(" (ident ":" wireTy),* ")" "=>" term : term
 
@@ -58,6 +59,10 @@ private def entry (s c : Ident) : TSyntax `wireEntry → MacroM Term
     let name := Syntax.mkStrLit name.getId.toString
     let fields ← ts.mapM abiField
     `(action $name [$fields,*] fun $s $c $xs* => (show Flow _ from $b))
+  | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) : bool => $b) => do
+    let name := Syntax.mkStrLit name.getId.toString
+    let fields ← ts.mapM abiField
+    `(ackAction $name [$fields,*] fun $s $c $xs* => (show Flow _ from $b))
   | _ => Macro.throwUnsupported
 
 macro_rules

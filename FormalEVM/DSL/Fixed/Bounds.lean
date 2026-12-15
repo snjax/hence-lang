@@ -117,6 +117,16 @@ theorem Maintains.action {name : String} {ts : List Field}
   next valid => exact (safe s c init env).applied valid
   · trivial
 
+theorem Maintains.ackAction {name : String} {ts : List Field}
+    {f : σ → Context → Args ts (Flow (Result σ))}
+    (safe : ∀ s c, R s → c.Canonical → Inputs (Flow.All (fun r => R r.state)) ts (f s c)) :
+    Maintains R (ackAction name ts f) := by
+  intro s c xs init env
+  unfold Endpoint.admit
+  split
+  next valid => exact Flow.All.acknowledge <| (safe s c init env).applied valid
+  · trivial
+
 theorem Stable.nil : Stable R [] := by simp [Stable]
 theorem Stable.cons {d : Endpoint σ} {ds} (hd : Maintains R d) (tl : Stable R ds) :
     Stable R (d :: ds) := by
@@ -173,7 +183,7 @@ macro "verify_bounds_by " table:ident " with " "[" defs:ident,* "]"
     all_goals first
       | exact Stable.nil
       | exact Maintains.query
-      | (apply Maintains.action
+      | ((first | apply Maintains.action | apply Maintains.ackAction)
          intro s c before context
          simp only [Context.Canonical,InWord] at context
          simp only [$[$defs:ident],*] at before

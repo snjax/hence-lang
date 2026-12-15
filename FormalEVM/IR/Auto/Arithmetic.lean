@@ -44,12 +44,12 @@ theorem paths {c : Bytes} {pc reject x y : Nat} {op : Checked.Bin}
     obtain ⟨words,path⟩ := run
     exact success path (pass z h (Checked.words_cons.mp words).1)
 
-theorem resume {held : Bool} {j : State} {f : World.Frame} {pc reject x y : Nat} {op : Checked.Bin}
+theorem resume {held ack : Bool} {j : State} {f : World.Frame} {pc reject x y : Nat} {op : Checked.Bin}
     {xs : List Nat} {t : Storage.State} {Q : LocalPost} {next : List Nat → Prop}
     (ok : check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc reject op = true)
     (model : eval op x y xs (Q true (project j f.owner)) next)
-    (cont : ∀ ys, next ys → At j f (nextPC pc reject op) ys t Q held) :
-    At j f pc (x::y::xs) t Q held := by
+    (cont : ∀ ys, next ys → At j f (nextPC pc reject op) ys t Q held ack) :
+    At j f pc (x::y::xs) t Q held ack := by
   apply paths (World.Pure.input f) [] ok model
   · intro paid ys path guard limit refused
     exact Suffix.pure (j := inside held j f t) (f := f) (At.revert guard limit refused) path

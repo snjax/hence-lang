@@ -15,7 +15,7 @@ MOVES = "import FormalEVM.DSL.Fixed.Transfer\n" + SHARES.replace("  external lea
   external leavePool""")
 
 
-def anvil(files, event=None):
+def anvil(files, event=None, *, ack=False):
     sys.path.insert(0, str(accounts.verify.ROOT / "bench"))
     from run import chain, word, toolchain
     toolchain.activate()
@@ -33,6 +33,8 @@ def anvil(files, event=None):
 
         def call(caller, sig, *args, ok=True):
             data = sig + b"".join(map(word, args)).hex()
+            expected = "0x" + (word(1).hex() if ok and ack and sig == send else "")
+            assert rpc.query({"from": caller, "to": at, "data": data}) == (ok, expected)
             receipt = rpc.send({"from": caller, "to": at, "gas": hex(200000), "data": data})
             assert receipt["status"] == hex(int(ok))
             if not ok or topic is None:

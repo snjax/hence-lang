@@ -20,19 +20,21 @@ private theorem Valid.opening (h : Valid cols addr code j a) (op : Opening) :
     Valid cols addr code (op.enter j) a :=
   ⟨⟨h.1.1,⟨h.1.2.shares,h.1.2.funds,h.1.2.fits,h.1.2.widths⟩⟩,h.2⟩
 
-def Step (cols : Columns σ) (j : State) (a : σ) (f : World.Frame) (o : Outcome) (b : σ) :=
+def Step (cols : Columns σ) (ds : List (Endpoint σ)) (j : State) (a : σ) (f : World.Frame) (o : Outcome) (b : σ) :=
   (a = b ∧ (project o.pending f.owner).current = (project j f.owner).current ∧
     (project o.pending f.owner).logs = (project j f.owner).logs) ∨
-  (o.exit = .returned [] ∧ ∃ dst, ∃ logs : List DSL.Fixed.Log,
-    logs.all (FrameProof.Eventful.legal cols.events) = true ∧
-    Mutation cols f.sender.val dst a b (project j f.owner) (project o.pending f.owner)
-      (logs.map (FrameProof.Eventful.encodeLog f.owner.val)))
+  (∃ d ∈ ds, Region.sig (World.Pure.input f) = FixedEntry.tag d.header ∧
+    o.exit = .returned (FrameProof.successBytes (FrameProof.WidthGuard.acknowledges d.header)) ∧
+    ∃ r, d.admit a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) = .done r ∧
+      r.state = b ∧ applied cols d.header f.sender.val f.owner.val
+        (recipient d.header (Surface.params d.header (World.Pure.input f))) a
+        (project j f.owner) (project o.pending f.owner) (.done r))
 
-private def Next (cols : Columns σ) (code : Bytes) (j : State) (a : σ) (f : World.Frame) :=
-  ∃ o b, World.Execution.run j f = some o ∧ Step cols j a f o b ∧ Valid cols f.owner code o.pending b
+private def Next (cols : Columns σ) (ds : List (Endpoint σ)) (code : Bytes) (j : State) (a : σ) (f : World.Frame) :=
+  ∃ o b, World.Execution.run j f = some o ∧ Step cols ds j a f o b ∧ Valid cols f.owner code o.pending b
 
 private theorem Valid.unchanged (h : Valid cols f.owner code j a) {o : Outcome}
-    (eq : World.Execution.run j f = some o) (same : o.pending = j) : Next cols code j a f := by
+    (eq : World.Execution.run j f = some o) (same : o.pending = j) : Next cols ds code j a f := by
   refine ⟨o,a,eq,Or.inl ⟨rfl,?_,?_⟩,?_⟩ <;> rw [same]
   exact h
 
@@ -49,9 +51,9 @@ private theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runti
 private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe : Stable (Issued cols) ds)
     (h : Valid cols addr code j a) (native : World.Calls.precompile addr = false)
     (direct : Coverage.Direct addr f) :
-    ∃ o b, World.Execution.run j f = some o ∧ Step cols j a f o b ∧ Valid cols addr code o.pending b := by
+    ∃ o b, World.Execution.run j f = some o ∧ Step cols ds j a f o b ∧ Valid cols addr code o.pending b := by
   obtain ⟨image,rfl⟩ := direct
-  change Next cols code j a f
+  change Next cols ds code j a f
   obtain ⟨p,_,router,all⟩ := cert.uniform
   have img : j.ledger.code f.codeAt = code := image.symm ▸ h.1.1
   have pre : World.Calls.precompile f.codeAt = false := image.symm ▸ native
@@ -88,7 +90,7 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
     rw [project_patch]
     exact ⟨currents ▸ h.1.2.shares,fun k hk => by rw [currents,h.1.2.funds k hk],
       h.1.2.fits,h.1.2.widths⟩
-  · obtain ⟨_,_,guarded⟩ := link
+  · obtain ⟨_,_,_,guarded⟩ := link
     have answer := (guarded j f a img pre same ⟨h.1.2,h.2⟩).2 lock
     split at answer
     case isFalse => unfold FrameProof.WidthGuard.refused at answer; split at answer <;> exact h.unchanged answer rfl
@@ -110,11 +112,10 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
     | done r =>
       rw [out] at post keep
       have changeBook := post.2.2
-      refine ⟨_,r.state,eq,Or.inr ⟨ite_eq_right ‹_›,?_⟩,⟨h.1.1,?_⟩,keep⟩
-      · refine ⟨recipient d.header (Surface.params d.header (World.Pure.input f)),r.logs,post.2.1,?_⟩
-        change Mutation _ _ _ _ _ _ (project (patch j f.owner t) f.owner) _
+      refine ⟨_,r.state,eq,Or.inr ⟨d,mem,same,ite_eq_right ‹_›,r,out,rfl,?_⟩,⟨h.1.1,?_⟩,keep⟩
+      · change applied _ _ _ _ _ _ _ (project (patch j f.owner t) f.owner) _
         rw [project_patch]
-        exact changeBook
+        exact post
       · change Ready _ _ (project (patch j f.owner t) f.owner)
         rw [project_patch]
         exact changeBook.ready h.1.2
@@ -135,8 +136,8 @@ instance : Coe (Package cols init code ctor ds)
     specialize link d mem
     split at link <;> rename_i v <;> simp only [v,ite_true]
     · exact link
-    obtain ⟨ts,faithful,run⟩ := link
-    exact ⟨ts,faithful,fun j f a img native same book => run j f a img native same book.1⟩
+    obtain ⟨valid,ts,faithful,run⟩ := link
+    exact ⟨valid,ts,faithful,fun j f a img native same book => run j f a img native same book.1⟩
 
 /-- The obligation is imposed independently of the proposed certificate. -/
 structure Conserved (cols : Columns σ) (init code : Bytes) (ctor : Constructor σ)
@@ -146,7 +147,7 @@ structure Conserved (cols : Columns σ) (init code : Bytes) (ctor : Constructor 
 /-- All direct invocations, including malformed inputs, lock, static or gas
 failures. The support and the equality of sums hold at every boundary of
 the physical history by `Valid.sum`, starting with the constructor result. -/
-def Histories (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) : Prop :=
+def HistoriesFor (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) (ds : List (Endpoint σ)) : Prop :=
   ∀ {data code : Bytes} {r : Creation.Request} {s : Storage.State} {fee : Nat},
     Creation.run (init ++ data) r = .created code s fee →
     World.Calls.precompile r.addr = false →
@@ -155,20 +156,29 @@ def Histories (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) : Prop 
     ∃ a receipts final last,
       Timed.invoke ctor r [] = .done a ∧ EmptyBook cols a ∧
       series calls (Creation.activate r.addr code s peers op) = some (receipts,final) ∧
-      Explains (Valid cols r.addr code) (Step cols) calls
+      Explains (Valid cols r.addr code) (Step cols ds) calls
         (Creation.activate r.addr code s peers op) a receipts final last ∧
       Valid cols r.addr code final last ∧
       Sum ((project final r.addr).current 1) (physical (project final r.addr))
 
-theorem Conserved.histories (cert : Conserved cols init code ctor ds) :
-    Histories cols init ctor := by
+theorem Conserved.historiesFor (cert : Conserved cols init code ctor ds) :
+    HistoriesFor cols init ctor ds := by
   intro data deployed r s fee created native peers op calls direct
   obtain ⟨_,_,_,methods,a,ok,empty,_,online⟩ := cert.toPackage.launch created peers op
   have start : Valid cols r.addr deployed (Creation.activate r.addr deployed s peers op) a :=
     ⟨online,empty.issued⟩
   obtain ⟨receipts,final,last,actual,steps,h⟩ := explainSeries
-    (allowed := Coverage.Direct r.addr) (step := Step cols) Valid.opening
+    (allowed := Coverage.Direct r.addr) (step := Step cols ds) Valid.opening
     (fun h => methods.next cert.stable h native) start direct
   exact ⟨a,receipts,final,last,ok,empty,actual,steps,h,h.sum⟩
+
+/-- Existing package statements hide the ABI list in this projection.
+The accompanying Conserved certificate also proves historiesFor for the
+specific source methods, including the exact successful response. -/
+def Histories (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) : Prop :=
+  ∃ methods, HistoriesFor cols init ctor methods
+
+theorem Conserved.histories (cert : Conserved cols init code ctor ds) :
+    Histories cols init ctor := ⟨ds,cert.historiesFor⟩
 
 end FormalEVM.IR.Auto.Batch.Accounts

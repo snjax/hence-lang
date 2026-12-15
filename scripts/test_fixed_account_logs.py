@@ -50,8 +50,41 @@ def run(folder, prebuilt, live):
         reject(model, forged, "obligations")
         print("Rejected forged event", kind)
 
+    # Equal LOG sequences must be shared only among methods with the same
+    # return ABI. Mint and burn use STOP, send returns a canonical true word.
+    bool_source = source.replace("dst : address, n : uint256) =>", "dst : address, n : uint256) : bool =>")
+    path.write_text(bool_source)
+    returning = account_package.model(path)
+    tagged = accounts.infer(returning)
+    replies = accounts.emit(*tagged, deploy=True, conserve=True)
+    assert accounts.check(returning, replies, deploy=True, conserve=True, condition=True)
+    methods = {method["name"]: method["outputs"] for method in json.loads(replies["abi.json"])
+               if method["type"] == "function"}
+    assert methods["send"] == [{"name": "", "type": "bool"}] and not methods["joinPool"]
+    if live:
+        anvil(replies, "Transfer", ack=True)
+
+    # A dishonest code generator can produce a perfectly liftable STOP.
+    # The source header still requires the true word.
+    forged = deepcopy(tagged)
+    forged[-1][-1].pop("ack")
+    reject(returning, accounts.emit(*forged, deploy=True, conserve=True), "decide")
+    # Force replay with an altered immediate but *identical* trace hints.
+    data = bytes.fromhex(replies["runtime.hex"])
+    ack = accounts.lift.ACK
+    assert data.count(ack) == 1
+    old_init = bytes.fromhex(replies["creation.hex"])
+    assert old_init.count(data) == 1
+    for bad in (bytes.fromhex("6000") + ack[2:], ack[:-3] + bytes.fromhex("1f5ff3")):
+        changed = data.replace(ack, bad)
+        init = old_init.replace(data, changed)
+        reject(returning, replies | {"runtime.hex": changed.hex(),
+                                     "creation.hex": init.hex()}, "decide")
+    print("Replayed mixed STOP and bool methods, rejected STOP, false and short ABI replies")
+
     path = folder / "Book.lean"
-    path.write_text(source.replace("Shares", "Book").replace("Transfer", "Moved")
+    path.write_text(bool_source.replace("Shares", "Book").replace("Transfer", "Moved")
+                    .replace("Pool(n : uint256) =>", "Pool(n : uint256) : bool =>")
                     .replace("send(", "pay(").replace("balance", "held").replace("total", "count"))
     other = account_package.model(path)
     renamed = accounts.infer(other)

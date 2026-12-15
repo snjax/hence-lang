@@ -27,6 +27,7 @@ OPS = {
 
 ACQUIRE = bytes.fromhex("60015f5d")
 LOCAL = bytes.fromhex("5f5f5d")
+ACK = bytes.fromhex("60015f5260205ff3")
 STOP = b"\x00"
 RELEASE = bytes.fromhex("5f5f5d00")
 EFFECTS = {0x55: ("store", 2, 0), 0x42: ("clock", 0, 1), 0x18: ("xor", 2, 1)}
@@ -67,12 +68,13 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
     if kernels and not (effects or query):
         raise ValueError("World context required for subroutines")
     # Both action entries fault in static context. Only a nonzero
-    # transient acquisition requires the matching release before STOP.
-    terminal = RELEASE
+    # transient acquisition requires release before STOP or RETURN.
+    # Lean derives the permitted exit independently from the ABI header.
+    terminal = (RELEASE, LOCAL + ACK)
     if effects:
         if code.startswith(LOCAL, start):
             start += len(LOCAL)
-            terminal = STOP
+            terminal = (STOP, ACK)
         elif code.startswith(ACQUIRE, start):
             start += len(ACQUIRE)
         else:

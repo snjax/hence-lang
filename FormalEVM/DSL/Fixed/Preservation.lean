@@ -153,6 +153,26 @@ theorem Preserves.action {name : String} {ts : List Field}
   next valid => exact (safe s c init).applied valid
   · trivial
 
+theorem Flow.All.acknowledge {x : Flow (Result σ)}
+    (h : Flow.All (fun r => P r.state) x) :
+    Flow.All (fun r => P r.state) (do
+      let r ← x
+      return {r with values := [1]}) := by
+  induction x with
+  | done _ => exact h
+  | call _ _ ih => exact fun reply => ih reply (h reply)
+  | _ => trivial
+
+theorem Preserves.ackAction {name : String} {ts : List Field}
+    {f : σ → Context → Args ts (Flow (Result σ))}
+    (safe : ∀ s c, P s → Inputs (Flow.All (fun r => P r.state)) ts (f s c)) :
+    Preserves P (ackAction name ts f) := by
+  intro s c xs init
+  unfold Endpoint.admit
+  split
+  next valid => exact Flow.All.acknowledge <| (safe s c init).applied valid
+  · trivial
+
 theorem Invariant.nil : Invariant P [] := by simp [Invariant]
 
 theorem Invariant.cons (hd : Preserves P d) (tl : Invariant P ds) :
@@ -267,7 +287,7 @@ macro "verify_preservation " table:ident " with " "[" rules:ident,* "]" : tactic
     all_goals first
       | exact Invariant.nil
       | exact Preserves.query
-      | (apply Preserves.action
+      | ((first | apply Preserves.action | apply Preserves.ackAction)
          intro s c before
          simp only [$[$rules:ident],*] at before
          preserve_flow [before] [$[$rules:ident],*])))

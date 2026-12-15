@@ -25,12 +25,22 @@ theorem pick_subset (xs : List α) : pick xs indices ⊆ xs := by
 
 abbrev Validator (α : Type) := Bytes → Bucket.Plan → List Nat → Nat → Nat → α → Bool
 
-def verifyWith (validate : Validator α) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
+/-- Use the actual ABI header for writers with typed return values.
+Size-only validators remain available for legacy traces. -/
+abbrev HeaderValidator (α : Type) := Bytes → Bucket.Plan → List Nat → Nat → Header → α → Bool
+
+def verifyHeaders (validate : HeaderValidator α) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
     List (Endpoint σ) → List Nat → List α → Bool
   | [], [], [] => true
   | d::ds, tag::tags, t::ts =>
-    validate c p labels tag d.header.size t && verifyWith validate c p labels ds tags ts
+    validate c p labels tag d.header t && verifyHeaders validate c p labels ds tags ts
   | _, _, _ => false
+
+abbrev bySize (validate : Validator α) : HeaderValidator α :=
+  fun c p labels tag h t => validate c p labels tag h.size t
+
+abbrev verifyWith (validate : Validator α) (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
+    (ds : List (Endpoint σ)) := verifyHeaders (bySize validate) c p labels ds
 
 abbrev verify (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (ds : List (Endpoint σ)) :=
   verifyWith check c p labels ds
@@ -46,17 +56,17 @@ theorem addWrite (head : P d t) (tail : obligations P ds ts) :
 
 /-- A single ABI binding for a group of arbitrary methods. Every requested
 index must be present. Truncating either manifest is rejected. -/
-theorem certifyWith (validate : Validator α)
+theorem certifyHeaders (validate : HeaderValidator α)
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (count : (pick ds indices).length = indices.length)
-    (bytes : verifyWith validate c p labels (pick ds indices) (pick tags indices) ts = true)
+    (bytes : verifyHeaders validate c p labels (pick ds indices) (pick tags indices) ts = true)
     (proofs : obligations P (pick ds indices) ts)
     (one : ∀ {d : Endpoint σ} {tag : Nat} {t : α},
       FixedEntry.Checked c p (ds.map Endpoint.header) rows →
       d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
-      FixedEntry.tag d.header = tag → validate c p labels tag d.header.size t = true →
+      FixedEntry.tag d.header = tag → validate c p labels tag d.header t = true →
       P d t → Q d) :
     (pick ds indices).length = indices.length ∧ ∀ d ∈ pick ds indices, Q d := by
   refine ⟨count,?_⟩
@@ -69,12 +79,27 @@ theorem certifyWith (validate : Validator α)
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      simp only [List.map_cons,verifyWith,Bool.and_eq_true] at bytes
+      simp only [List.map_cons,verifyHeaders,Bool.and_eq_true] at bytes
       obtain ⟨head,tail⟩ := proofs
       intro e h
       rcases List.mem_cons.mp h with rfl|later
       · exact one ok (List.mem_map_of_mem (member List.mem_cons_self)) scan rfl bytes.1 head
       exact ih (fun _ h => member (List.mem_cons_of_mem _ h)) bytes.2 tail _ later
+
+theorem certifyWith (validate : Validator α)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (count : (pick ds indices).length = indices.length)
+    (bytes : verifyWith validate c p labels (pick ds indices) (pick tags indices) ts = true)
+    (proofs : obligations P (pick ds indices) ts)
+    (one : ∀ {d : Endpoint σ} {tag : Nat} {t : α},
+      FixedEntry.Checked c p (ds.map Endpoint.header) rows →
+      d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
+      FixedEntry.tag d.header = tag → validate c p labels tag d.header.size t = true →
+      P d t → Q d) :
+    (pick ds indices).length = indices.length ∧ ∀ d ∈ pick ds indices, Q d :=
+  certifyHeaders (bySize validate) ok scan wire count bytes proofs one
 
 theorem certify {ts : List FrameProof.Flow} {P : Endpoint σ → FrameProof.Flow → Prop}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)

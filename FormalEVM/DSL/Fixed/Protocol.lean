@@ -110,6 +110,14 @@ def action (name : String) (inputs : List Field)
     (f : σ → Context → Args inputs (Flow (Result σ))) : Endpoint σ :=
   ⟨⟨name,inputs,[],false⟩,fun s c xs => applyArgs inputs (f s c) xs⟩
 
+/-- The bool on a local writer is a success acknowledgement. Failed
+transitions still revert. The return word is part of the source model. -/
+def ackAction (name : String) (inputs : List Field)
+    (f : σ → Context → Args inputs (Flow (Result σ))) : Endpoint σ :=
+  ⟨⟨name,inputs,[.scalar .bool],false⟩,fun s c xs => do
+    let result ← applyArgs inputs (f s c) xs
+    return {result with values := [1]}⟩
+
 structure Constructor (σ : Type) where
   inputs : List Field
   init : Context → List Nat → Flow σ

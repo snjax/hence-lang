@@ -34,6 +34,8 @@ private def emission (log : Emission) : IO Json := do
 def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
   let rows ← plans.mapM fun (before, p) => do
     unless p.header.valid && !p.header.view do throw <| IO.userError "invalid update header"
+    unless p.header.outputs.isEmpty || p.header.outputs = [.scalar .bool] do
+      throw <| IO.userError "unsupported update output"
     return Json.mkObj <| [
       ("name", toJson p.header.name),
       ("selector", toJson (EVM.methodID p.header.canonical)),
@@ -41,6 +43,7 @@ def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
       ("tests", toJson (p.tests.map test)),
       ("writes", toJson (p.writes.map fun (k,v) => (k, src v))),
       ("logs", toJson (← p.logs.mapM emission))] ++
+      (if p.header.outputs.isEmpty then [] else [("ack", toJson true)]) ++
       (if before.isEmpty then [] else [("before", toJson (before.map test))])
   IO.println (toJson rows).compress
 

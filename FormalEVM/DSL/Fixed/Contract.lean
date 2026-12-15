@@ -72,6 +72,8 @@ macro_rules
         checkParams #[s,c] xs
       | `(wireEntry| external $_:ident ($[$xs:ident : $_:wireTy],*) => $_) =>
         checkParams #[s,c] xs
+      | `(wireEntry| external $_:ident ($[$xs:ident : $_:wireTy],*) : bool => $_) =>
+        checkParams #[s,c] xs
       | _ => Macro.throwUnsupported
     let ty := mkIdent `State
     let (fields, types, defaults, bounds) ← stateFields s rows

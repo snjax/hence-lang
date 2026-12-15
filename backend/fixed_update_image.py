@@ -203,17 +203,17 @@ def _body(updates, getters, methods, reads, calls, *, lock_local):
     # Only mutable methods that acquire the lock need a release.
     actions = len(calls) + sum(r.output is not None for r in reads)
     if lock_local:
-        actions += len(updates.rows)
+        actions += sum(not row.get("ack") for row in updates.rows.values())
     # Merge identical trailing LOG sequences across local actions. The
     # payload, indexed topics and storage writes stay in each caller.
     uses = {}
     for name, row in updates.rows.items():
         for log in row["logs"]:
-            uses.setdefault(fixed_updates.event_tail(log), []).append(name)
+            uses.setdefault((fixed_updates.event_tail(log), row.get("ack", False)), []).append(name)
     tails = {}
-    for i, (tail, owners) in enumerate(uses.items()):
+    for i, ((_, ack), owners) in enumerate(uses.items()):
         if len(owners) > 1:
-            if lock_local:
+            if lock_local and not ack:
                 actions -= len(owners) - 1
             tails[owners[0]] = (f"event{i}", True)
             for owner in owners[1:]:
@@ -261,8 +261,11 @@ def _body(updates, getters, methods, reads, calls, *, lock_local):
 
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     local_done = release if lock_local else "STOP"
+    # A preceding LOG may have expanded memory past a single ABI word.
+    ack_done = ("0 0 TSTORE " if lock_local else "") + "1 0 STORE 32 0 RETURN"
     for name in updates.names:
-        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=local_done, event=tails.get(name))
+        done = ack_done if updates.rows[name].get("ack") else local_done
+        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release)
     fixed_sends.emit(calls, arm, image.emit, done=release)
     # Only remote traces replay STOP fetched beyond the last instruction.
