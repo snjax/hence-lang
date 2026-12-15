@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.TokenMoveBudget
 import FormalEVM.IR.Auto.Batch.TokenBudget
 import FormalEVM.IR.Auto.Batch.TokenValues
 import FormalEVM.IR.Auto.Batch.TokenCoverage
