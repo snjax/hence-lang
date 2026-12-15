@@ -111,7 +111,7 @@ theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
       (Eventful.Agrees events slots) d :=
   IR.Auto.Update.certifySelected (pre := Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
     writeIds changes entries destinations wired
-    rfl (by verify_guard_paths) (by replay_updates slots with events)
+    rfl (by verify_guard_paths) (by replay_updates slots with events using [Safe, fields, condition])
 theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
   Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
     (by verify_field_bounds fields with [])
