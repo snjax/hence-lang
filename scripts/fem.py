@@ -412,6 +412,7 @@ def main():
     token_link.add_argument("client", type=Path, help="trusted local Fixed client source")
     token_link.add_argument("package", type=Path, help="compiled Fixed client")
     for command in (token_link, certify):
+        command.add_argument("--funded", action="store_true", help="also certify sufficient frame gas for token methods")
         command.add_argument("--creation", type=Path, help="token creation hex, defaults to backend/token.creation.hex")
         command.add_argument("--runtime", type=Path, help="token runtime hex, defaults to backend/token.runtime.hex")
     token_link.add_argument("--out", type=Path, help="write the joint Lean proof on success")
@@ -435,13 +436,13 @@ def main():
                 rules = fixed_rules.read(args.rules)
                 order, query, posts, sends = rules.order, rules.query, rules.posts, rules.sends
             return fixed_certify.certify(args.source, args.directory, query, order=order, posts=posts, sends=sends,
-                                         trust=args.trust, link_token=args.link_token,
+                                         trust=args.trust, link_token=args.link_token, funded=args.funded,
                                          creation=args.creation, runtime=args.runtime,
                                          expected_calls=args.expected_calls,
                                          call_weights=method_weights(args.call_weight))
         if args.command == "link-token":
             from fixed_token_link import link
-            return link(args.client, args.package, args.out, trust=args.trust,
+            return link(args.client, args.package, args.out, trust=args.trust, funded=args.funded,
                         creation=args.creation, runtime=args.runtime)
         if args.command == "link":
             from fixed_link import link

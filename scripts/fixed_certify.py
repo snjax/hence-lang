@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import fixed_funding as fuel
 import fixed_property as prop
 import fixed_post as post
 import fixed_token_link as token
@@ -22,11 +23,13 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
     return (name, expected, cert, request, audit), source
 
 
-def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False,
+def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False, funded=False,
             creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
+    if funded and not link_token:
+        raise ValueError("--funded requires --link-token")
     if (creation or runtime) and not link_token:
         raise ValueError("--creation and --runtime require --link-token")
     if query is None and not posts and not sends and not link_token:
@@ -47,7 +50,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     if link_token:
         init = token.literal(creation or token.DEFAULT / "token.creation.hex")
         peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
-        modules.extend(token.MODULES)
+        token_modules = token.MODULES + (fuel.MODULES if funded else ())
+        modules.extend(token_modules)
         if sends:
             modules.append(post.TOKEN_SENDS)
     program = source.read_text()
@@ -69,9 +73,10 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         if "assumptions.json" not in files:
             raise ValueError("token link requires a Fixed client with external requests")
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
+        table = fuel.proposal(program, source.stem, files) if funded else None
         parts = token.obligation("_root_." + source.stem, boot, code, init, peer, trust,
-                                 scope="FixedRequest", delivery="TokenDelivery")
-        imports = "".join(f"import FormalEVM.{m}\n" for m in token.MODULES)
+                                 scope="FixedRequest", delivery="TokenDelivery", table=table)
+        imports = "".join(f"import FormalEVM.{m}\n" for m in token_modules)
         jobs.append(extension("TokenLink", imports, *parts, files, trust, "TokenLink"))
     with TemporaryDirectory() as workspace:
         report = auto_trust.check(files, Path(workspace), files["Expected.lean"], files["Request.lean"],
@@ -96,3 +101,4 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
     if link_token:
         token.announce()
+        fuel.announce(table)

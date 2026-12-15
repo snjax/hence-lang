@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import fixed_token_link as token
+import fixed_funding as fuel
 import fixed_views as views
 
 
@@ -25,19 +26,25 @@ def run(folder):
     package = folder / client.stem
     files = views.run("build", client, package, "native")
     out = folder / "Linked.lean"
-    token.link(client, package, out, trust="native")
+    token.link(client, package, out, trust="native", funded=True)
     # Collection has both a balanceOf read and an ordered transferFrom.
     check_delivery(out.read_text(), "Delivery", "Client")
     report = json.loads(out.with_suffix(".lean.trust.json").read_text())
+    table = fuel.proposal(client.read_text(), client.stem, files)
+    for names, costs in table:
+        assert len(names) == len(costs) == 1
+        assert json.dumps(names) in out.read_text()
+        assert f"= some {costs}" in out.read_text()
+    assert "funded [" in out.read_text()
     assert report["policy"] == "native"
     assert {x["name"].split(".")[1] for x in report["additional"]} == {"Client", "TokenLink"}
     item = client.read_text(), client.stem, files
     init = token.literal(token.DEFAULT / "token.creation.hex")
     code = token.literal(token.DEFAULT / "token.runtime.hex")
 
-    def reject(label, data, boot, image, reason):
+    def reject(label, data, boot, image, reason, budget=None):
         try:
-            token.replay(data, boot, image, "native")
+            token.replay(data, boot, image, "native", budget)
         except SystemExit as exc:
             if "Certificate.lean:" not in str(exc) or reason not in str(exc):
                 raise
@@ -45,6 +52,10 @@ def run(folder):
             raise AssertionError(f"accepted {label}")
         print(f"Lean rejected {label}")
 
+    (reads, costs), (moves, limits) = table
+    reject("one gas removed from a transfer", item, init, code, "false",
+           [(reads, costs), (moves, [limits[0] - 1])])
+    reject("omitted read", item, init, code, "false", [([], []), (moves, limits)])
     reject("changed runtime", item, init, [*code[:-1], code[-1] ^ 1], "type mismatch")
     reject("changed creation", item, [init[0] ^ 1, *init[1:]], code, "type mismatch")
     other = base / "CountCache.lean"
@@ -55,10 +66,11 @@ def run(folder):
     # same token, so the proof must thread the first token state into the next.
     auto = folder / "inferred"
     subprocess.run([sys.executable, "-B", base.parents[1] / "scripts/fem.py", "certify",
-                    base / "BatchPay.lean", auto, "--engine", "fixed", "--link-token",
+                    base / "BatchPay.lean", auto, "--engine", "fixed", "--link-token", "--funded",
                     "--trust", "native"], check=True, cwd=base.parents[1])
     inferred = (auto / "TokenLink.lean").read_text()
     check_delivery(inferred, "TokenDelivery", "FixedRequest")
+    assert "Timed.Calls.moveCosts" in inferred and "Timed.Calls.moveSchedule" in inferred
     assert "verify_token_actions _root_.BatchPay.methods" in inferred
     assert not list(auto.glob("Sends*.lean"))
     assert json.loads((auto / "TokenLink.lean.trust.json").read_text())["policy"] == "native"

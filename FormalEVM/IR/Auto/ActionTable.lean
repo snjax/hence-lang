@@ -56,6 +56,32 @@ theorem addWrite (head : P d t) (tail : obligations P ds ts) :
 
 /-- A single ABI binding for a group of arbitrary methods. Every requested
 index must be present. Truncating either manifest is rejected. -/
+theorem certifyRows {R : Endpoint σ → α → Prop} (validate : HeaderValidator α)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (bytes : verifyHeaders validate c p labels (pick ds indices) (pick tags indices) ts = true)
+    (proofs : obligations P (pick ds indices) ts)
+    (one : ∀ {d : Endpoint σ} {tag : Nat} {t : α},
+      FixedEntry.Checked c p (ds.map Endpoint.header) rows →
+      d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
+      FixedEntry.tag d.header = tag → validate c p labels tag d.header t = true →
+      P d t → R d t) :
+    obligations R (pick ds indices) ts := by
+  rw [← wire,pick_map] at bytes
+  have member := pick_subset (indices := indices) ds
+  generalize pick ds indices = xs at member bytes proofs ⊢
+  induction xs generalizing ts with
+  | nil => cases ts <;> simp_all only [obligations]
+  | cons d xs ih =>
+    cases ts with
+    | nil => contradiction
+    | cons t ts =>
+      simp only [List.map_cons,verifyHeaders,Bool.and_eq_true] at bytes
+      obtain ⟨head,tail⟩ := proofs
+      exact ⟨one ok (List.mem_map_of_mem (member List.mem_cons_self)) scan rfl bytes.1 head,
+        ih (fun _ h => member (List.mem_cons_of_mem _ h)) bytes.2 tail⟩
+
 theorem certifyHeaders (validate : HeaderValidator α)
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels)
@@ -69,22 +95,21 @@ theorem certifyHeaders (validate : HeaderValidator α)
       FixedEntry.tag d.header = tag → validate c p labels tag d.header t = true →
       P d t → Q d) :
     (pick ds indices).length = indices.length ∧ ∀ d ∈ pick ds indices, Q d := by
+  have all := certifyRows (R := fun d _ => Q d) validate ok scan wire bytes proofs one
   refine ⟨count,?_⟩
-  rw [← wire,pick_map] at bytes
-  have member := pick_subset (indices := indices) ds
-  generalize pick ds indices = xs at member bytes proofs ⊢
+  clear bytes count proofs
+  generalize pick ds indices = xs at all ⊢
   induction xs generalizing ts with
   | nil => simp
   | cons d xs ih =>
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      simp only [List.map_cons,verifyHeaders,Bool.and_eq_true] at bytes
-      obtain ⟨head,tail⟩ := proofs
+      obtain ⟨head,tail⟩ := all
       intro e h
       rcases List.mem_cons.mp h with rfl|later
-      · exact one ok (List.mem_map_of_mem (member List.mem_cons_self)) scan rfl bytes.1 head
-      exact ih (fun _ h => member (List.mem_cons_of_mem _ h)) bytes.2 tail _ later
+      · exact head
+      exact ih tail _ later
 
 theorem certifyWith (validate : Validator α)
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)

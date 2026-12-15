@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import fixed_funding as fuel
 from fixed_upgrade import scope
 import fixed_views as views
 
@@ -19,13 +20,13 @@ def literal(path):
     return list(bytes.fromhex(data))
 
 
-def assemble(item, init, runtime, trust):
-    imports, parts, proofs, specs, names, abi = scope([item], ["Client"], MODULES)
+def assemble(item, init, runtime, trust, table=None):
+    imports, parts, proofs, specs, names, abi = scope([item], ["Client"], MODULES + (fuel.MODULES if table else ()))
     (_, _, boot, code, mode), = specs
     if mode != "TotalWithPeers":
         raise ValueError("token link requires a Fixed client with external requests")
     client = "_root_." + names[0]
-    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust)
+    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust, table=table)
     return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 
 
@@ -34,7 +35,10 @@ def interfaces(client, scope):
   (infer_call_interfaces {client}.methods using {scope}.slots)"""
 
 
-def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery"):
+def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery", table=None):
+    closed = auto_trust.Tactics(trust).closed
+    defs, claim, goals, extra = fuel.statements(client, scope, table, closed)
+    claim = claim.format(code=code)
     inputs = f"""
 namespace FormalEVM.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
@@ -46,7 +50,7 @@ def requests :=
   {interfaces(client, scope)}
 def initToken : Bytes := {init}
 def peer : Bytes := {runtime}
-def {delivery} : Prop :=
+{defs}def {delivery} : Prop :=
   ∃ p inv router groups,
     Timed.Certified {boot} {code} p {client}.init {scope}.slots inv router
       {scope}.events {client}.methods groups (Views.ready {scope}.slots inv) ∧
@@ -58,12 +62,11 @@ def {delivery} : Prop :=
       (Views.ready {scope}.slots inv) requests targets ∧
     Timed.BoundTokenValues {code} router {client}.methods groups {scope}.slots
       (Views.ready {scope}.slots inv) requests targets ∧
-    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
+{claim}    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scope}.abi.json.compress)
 end FormalEVM.Request
 """
-    closed = auto_trust.Tactics(trust).closed
     glue = f"""
 namespace FormalEVM.TokenLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
@@ -84,11 +87,11 @@ theorem effects : TokenPeer.Effects requests peer :=
 theorem verified : {delivery} := by
   refine ⟨_, _, _, _, {scope}.certified, fun _ h => h.2, uses.1, uses.2,
     TokenPeer.installed, Token.certified, effects, serves, ?_,
-    {scope}.certified.tokenValues effects uses, ?_⟩
+    {scope}.certified.tokenValues effects uses, {goals}?_⟩
   · refine Timed.AllTokenEffects.bound ?_ uses.1 uses.2
     apply {scope}.certified.allTokenEffects effects
     · intro a b; cases a; cases b; simp [{scope}.slots]
-    · verify_token_actions {client}.methods
+    · verify_token_actions {client}.methods{extra}
   apply {scope}.certified.totalWithCatalog uses.1 uses.2
   intro code mem
   rcases List.mem_singleton.mp mem with rfl
@@ -105,8 +108,8 @@ end FormalEVM.Request
     return inputs, glue, binding
 
 
-def replay(item, init, runtime, trust):
-    abi, expected, proof, binding = assemble(item, init, runtime, trust)
+def replay(item, init, runtime, trust, table=None):
+    abi, expected, proof, binding = assemble(item, init, runtime, trust, table)
     with TemporaryDirectory() as folder:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         report = auto_trust.check(files, Path(folder), expected,
@@ -115,21 +118,23 @@ def replay(item, init, runtime, trust):
     return expected + proof + binding, report
 
 
-def link(client, package, out=None, *, trust=None, creation=None, runtime=None):
+def link(client, package, out=None, *, trust=None, creation=None, runtime=None, funded=False):
     auto_trust.check_output(out, trust)
     views.validate("verify", client, package, trust)
     init = literal(creation or DEFAULT / "token.creation.hex")
     code = literal(runtime or DEFAULT / "token.runtime.hex")
-    views.build_modules(*views.MIXED, *MODULES)
+    views.build_modules(*views.MIXED, *MODULES, *(fuel.MODULES if funded else ()))
     program = client.read_text()
     files = views.generate_package("verify", client, package, trust, program, mixed_built=True)
+    table = fuel.proposal(program, client.stem, files) if funded else None
     with ThreadPoolExecutor(max_workers=views.workers()) as pool:
-        joint = pool.submit(replay, (program, client.stem, files), init, code, trust)
+        joint = pool.submit(replay, (program, client.stem, files), init, code, trust, table)
         report = views.replay(files, trust)
         proof, audit = joint.result()
     views.finish("verify", client, package, trust, files, report)
     auto_trust.publish(out, proof, audit)
     announce()
+    fuel.announce(table)
 
 
 def announce():

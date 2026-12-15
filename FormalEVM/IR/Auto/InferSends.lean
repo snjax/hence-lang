@@ -218,6 +218,12 @@ elab "infer_send_updates " ds:term " using " enc:term : term =>
 elab "infer_call_interfaces " ds:term " using " enc:term : term =>
   infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.flatMap (·.headers))
 
+elab "infer_call_groups " ds:term " using " enc:term : term =>
+  infer ds enc fun _ rows => do
+    let ty ← mkAppM ``List #[mkConst ``Header]
+    let groups ← rows.mapM fun row => mkListLit (mkConst ``Header) row.headers
+    mkListLit ty groups
+
 elab "infer_call_targets " ds:term " using " enc:term " at " s:term : term => do
   let fn ← infer ds enc fun state rows => do
     mkLambdaFVars #[state] (← mkListLit (mkConst ``Nat) (rows.flatMap (·.addresses)))

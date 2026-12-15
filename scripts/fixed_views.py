@@ -132,6 +132,10 @@ def remote_methods(dsl, out, methods, remotes):
     if not hints:
         return f"""
 def remoteIds : List Nat := []
+def remoteTraces : List Remote.Hint := []
+theorem readSemantics : obligations (Remote.Semantics
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
+    (pick {dsl}.methods remoteIds) remoteTraces := True.intro
 theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
     ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
@@ -141,12 +145,16 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
 {lemmas}
 def remoteIds : List Nat := {list(out.remote_indices)}
 def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
+theorem readSemantics : obligations (Remote.Semantics
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
+    (pick {dsl}.methods remoteIds) remoteTraces := by
+  {replay} [remoteTraces, slots, Safe, condition, readWord, {", ".join(names)}]
 theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
     ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.certify (ts := remoteTraces) (indices := remoteIds) entries destinations wired
     rfl (by verify_remote_paths)
-  {replay} [remoteTraces, slots, Safe, condition, readWord, {", ".join(names)}]
+  exact readSemantics
 """
 
 
@@ -181,12 +189,16 @@ def call_methods(dsl, out, sends):
     return f"""
 {scope}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
-{local_rules}theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
+{local_rules}theorem moveSemantics : obligations (Remote.Sequence.Semantics
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
+    (pick {dsl}.methods sendIds) callTraces := by
+  {replay}
+theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
     ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
     rfl (by verify_sequence_paths)
-  {replay}{end}
+  exact moveSemantics{end}
 """
 
 
