@@ -29,25 +29,25 @@ share one measurement.
 
 | Transaction | Fixed | Best local | Best guarded |
 |---|---:|---:|---:|
-| Count deployment | 71,404 | 67,367 | 70,175 |
-| Initial count read | 23,345 | 23,228 | 23,343 |
+| Count deployment | 71,188 | 67,367 | 70,175 |
+| Initial count read | 23,344 | 23,228 | 23,343 |
 | First increment | 43,753 | 43,412 | 43,653 |
-| Buckets deployment | 210,350 | 164,845 | 176,603 |
+| Buckets deployment | 210,134 | 164,845 | 176,603 |
 | First move | 52,346 | 52,021 | 52,240 |
 
-* The linear dispatcher and inlined exits shrink Count from 148 to 83
+* The linear dispatcher and inlined exits shrink Count from 148 to 82
   runtime bytes. Its dispatch prefix including the transient read and
   rejection now takes 34 bytes. Compared with the indexed build at `99b32bc8`,
-  deployment saves 13,972 gas, each successful read saves 42 and each
+  deployment saves 14,188 gas, each successful read saves 43 and each
   successful increment saves 20. The unknown selector costs 15 more.
-* Count's full history costs 415,244 gas. This beats guarded solc and
-  Lithe by 8,403 and 1,344 respectively but trails guarded Solar by
-  2,569. The [auto compiler](../auto_count/README.md) also runs the same
+* Count's full history costs 415,026 gas. This beats guarded solc and
+  Lithe by 8,621 and 1,562 respectively but trails guarded Solar by
+  2,351. The [auto compiler](../auto_count/README.md) also runs the same
   Count history, with its own policy for static calls.
-* Buckets keeps the 171-byte indexed prefix and shared exits. Its 521
-  runtime bytes and gas totals are unchanged. Deployment beats local
-  solc by 10,019 but costs 45,505 more than local Lithe. That accounts
-  for 45,505 of the 51,485 difference over the whole history. Buckets
+* Buckets keeps the 171-byte indexed prefix and shared exits. It uses 520
+  runtime bytes. Deployment beats local
+  solc by 10,235 but costs 45,289 more than local Lithe. That accounts
+  for 45,289 of the 51,262 difference over the whole history. Buckets
   repeats the 32-byte Updated topic three times. Sharing an event tail
   could save code.
 * Both examples have no external calls. The Fixed transient instructions

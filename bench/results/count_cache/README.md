@@ -26,18 +26,18 @@ the versions, hashes, assumptions, inputs, expected states and gas for all
 
 | Transaction | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deploy cache | 98,058 | 109,499 | 96,513 | 106,376 |
-| First nonzero refresh | 50,606 | 50,677 | 50,600 | 50,698 |
-| Refresh unchanged value | 30,706 | 30,777 | 30,700 | 30,798 |
-| Read cached value | 23,367 | 23,420 | 23,343 | 23,366 |
-| Refresh with 33-byte reply | 28,516 | 28,721 | 28,571 | 28,679 |
+| Deploy cache | 95,688 | 109,499 | 96,513 | 106,376 |
+| First nonzero refresh | 50,578 | 50,676 | 50,599 | 50,697 |
+| Refresh unchanged value | 30,678 | 30,776 | 30,699 | 30,797 |
+| Read cached value | 23,366 | 23,420 | 23,343 | 23,366 |
+| Refresh with 33-byte reply | 28,501 | 28,721 | 28,571 | 28,679 |
 
-Deployment accounts for 1,545 of the 2,395 gas gap to Solar over the
-whole history. The two-method linear dispatcher and inlined single-use
-blocks reduced the Fixed runtime from 170 to 101 bytes. Solar uses 92.
-Each successful refresh costs 6 more gas than Solar, each cache read 24 more.
-Fixed spends 100 gas on the transient read even on rejected value and
-unknown selector inputs.
+The Fixed runtime is 90 bytes after using MSIZE for known memory widths
+and inlining single-use blocks. Solar uses 92. Fixed saves 825 gas on
+deployment and 21 on each successful refresh. Each cache read costs 23
+more. The difference over the whole history is 114 gas in Fixed's favor
+(492,630 versus 492,744). Fixed spends 100 gas on the transient read even
+on rejected value and unknown selector inputs.
 
 ## What the runner checks
 
