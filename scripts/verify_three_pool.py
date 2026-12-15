@@ -39,6 +39,14 @@ def request(files, *, peers=None, native_images=False):
         raise ValueError("--native-images requires --link-peers")
     compare = "native_decide" if native_images else "decide +kernel"
     init, runtime = images(files)
+    body = literal("body", runtime)
+    # Share exactly equal bytes, including in the statement. An independent
+    # or altered deployment still goes to Lean in full for comparison.
+    if native_images and runtime and len(init) - len(runtime) <= 512 and init.endswith(runtime):
+        prefix = list(init[:-len(runtime)])
+        literals = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
+    else:
+        literals = literal("boot", init) + "\n" + body
     imports = defs = claim = proof = ""
     if peers is not None:
         lp, coin = peers
@@ -59,8 +67,7 @@ open ThreePool IR.Auto.Batch.Timed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
 
-{literal("boot", init)}
-{literal("body", runtime)}
+{literals}
 def invSource : List Nat := {list(files["Invariant.fem"])}
 def reserveSource : List Nat := {list(files["Reserve.fem"])}
 {defs}def Required : Prop :=

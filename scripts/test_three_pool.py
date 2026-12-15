@@ -82,7 +82,14 @@ def peer_controls(package, proof, *, native_images=False):
     rejected(lambda: pool.request(files, native_images=True), "requires --link-peers")
     expected, base = pool.request(files, peers=(lp, coin))
     statement, fast = pool.request(files, peers=(lp, coin), native_images=True)
-    assert statement == expected and base.count("native_decide") == 1
+    init, runtime = pool.images(files)
+    assert init.endswith(runtime)
+    body = pool.literal("body", runtime)
+    full = pool.literal("boot", init) + "\n" + body
+    prefix = list(init[:-len(runtime)])
+    compact = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
+    assert full in expected and statement == expected.replace(full, compact)
+    assert base.count("native_decide") == 1
     assert fast == base.replace("by decide +kernel", "by native_decide")
     assert "native_decide" not in pool.request(files)[1]
     rejected(lambda: pool.run(pool.APPROVED, package, coin=proof), "require --link-peers")
@@ -104,7 +111,16 @@ def peer_controls(package, proof, *, native_images=False):
         if native_images:
             for key, image in zip(pool.IMAGES, pool.images(files)):
                 bad = b"0x" + mutate(image).hex().encode() + b"\n"
-                reject_images({**files, key: bad}, (lp, coin))
+                changed = {**files, key: bad}
+                # Different suffixes must both remain fully specified.
+                assert pool.request(changed, peers=(lp, coin), native_images=True)[0] == \
+                    pool.request(changed, peers=(lp, coin))[0]
+                reject_images(changed, (lp, coin))
+            # Tampering only with the prefix must stay visible in the compact representation.
+            bad = bytes([init[0] ^ 1]) + init[1:]
+            changed = {**files, "creation.hex": b"0x" + bad.hex().encode() + b"\n"}
+            assert " ++ body\n" in pool.request(changed, peers=(lp, coin), native_images=True)[0]
+            reject_images(changed, (lp, coin))
     print("Lean rejected altered LP and coin code. Peer report and input checks passed.", flush=True)
 
 
