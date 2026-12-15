@@ -786,6 +786,8 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
     run(sys.executable, "-B", "scripts/test_lift_graph.py")
     run(sys.executable, "-B", "scripts/test_fixed_catalogue.py")
+    run(sys.executable, "-B", "scripts/test_fixed_pool_names.py")
+    run(sys.executable, "-B", "scripts/test_shared_layout.py")
     run(sys.executable, "-B", "scripts/test_fixed_batch.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_getters.py")
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")

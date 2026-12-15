@@ -9,6 +9,32 @@ import fixed_views as views
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/fixed/Schedule.lean"
 
 
+def mixed(program):
+    """Interleave local actions, ABI-narrow getters and shared arithmetic."""
+    current, schedule = program.index("  view current()"), program.index("  external schedule(")
+    freeze, end = program.index("  external freeze()"), program.rindex("\n}")
+    header = program[:current].replace("  event Frozen", "  event Delayed(indexed uint256, uint256)\n  event Frozen")
+    return (header + """  view manager() : address => s.owner
+  external postpone(delay : uint256) => do
+    require (msg.sender = s.owner ∧ 0 < delay)
+    let endTime ← checked (s.deadline + delay)
+    update s { deadline = endTime } emit Delayed(endTime, delay)
+
+""" + program[freeze:end] + "\n\n" + program[current:schedule]
+            + "  view endTime() : uint256 => s.deadline\n" + program[schedule:freeze] + "}\n")
+
+
+def check_mixed(tmp):
+    path, out = tmp / EXAMPLE.name, tmp / "combined"
+    path.write_text(mixed(EXAMPLE.read_text()))
+    built = views.run("build", path, out, expected_calls=200, call_weights={"manager": 120})
+    assert views.run("verify", path, out) == built
+    assert [r["name"] for r in json.loads(built["abi.json"]) if r["type"] == "function"] == [
+        "manager", "postpone", "freeze", "current", "endTime", "schedule"]
+    assert "theorem total : Timed.Total" in built["Certificate.lean"]
+    print("Shared arithmetic and local methods certified together", len(bytes.fromhex(built["runtime.hex"])))
+
+
 def main(linked):
     with TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -39,6 +65,7 @@ def main(linked):
                 raise AssertionError("accepted different " + name)
             f.write_text(raw)
         if linked:
+            check_mixed(tmp)
             alt = tmp / "Auction.lean"
             alt.write_text(program.replace("contract Schedule ", "contract Auction ")
                            .replace("initial, target, started, deadline", "deadline, started, initial, target")

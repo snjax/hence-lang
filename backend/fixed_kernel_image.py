@@ -6,7 +6,7 @@ original endpoints including the query, every action and the selector table.
 from . import checked, constructor, fixed, fixed_kernel, fixed_updates, generate, lift, lift_kernel
 from . import fixed_update_image as image
 
-IMPORTS = ("FormalEVM.IR.Auto.Coverage", "FormalEVM.IR.Auto.Calculations",
+IMPORTS = ("FormalEVM.IR.Auto.Collect", "FormalEVM.IR.Auto.Batch.Local", "FormalEVM.IR.Auto.Calculations",
            "FormalEVM.IR.Auto.ProjectionWidths", "FormalEVM.IR.Checked.Dispatch",
            "FormalEVM.IR.Auto.Batch.Replay")
 
@@ -93,12 +93,27 @@ def ramp(code):
     ThreePool.Math.checkRamp code {pc} {live} {up} {bad} = true := by decide +kernel"""
 
 
+def partitions(runtime, group):
+    """Associate each shared caller with its ABI tag, independently of placement."""
+    query = group["selector"]
+    uses = {row["selector"]: (row, branch) for row, branch in group["uses"]}
+    shared = set(uses) | {query}
+    tags = [arm[0] for arm in runtime.arms]
+    if len(shared) != 1 + len(group["uses"]) or len(set(tags)) != len(tags) or not shared.issubset(tags):
+        raise ValueError("shared kernel shape mismatch")
+    # Standalone callers historically include kernel users in action_indices.
+    writes = [i for i in runtime.action_indices if tags[i] not in shared]
+    reads = [i for i, tag in enumerate(tags) if tag not in shared and i not in writes]
+    return uses, reads, writes
+
+
 def certificate(runtime, group, library, *, methods, storage, events, rules=(), namespace="Installed",
                 deployment=None):
     """Generate one proof for the full runtime. Supply only the library adapter and DSL definitions."""
     fixed.validate_names(methods, storage, events, namespace, *rules)
     kernel, checked_fn = library(runtime.code)
-    if len(group["operands"]) != kernel.arity or len(group["uses"]) + 1 != len(runtime.arms):
+    uses, reads, writes = partitions(runtime, group)
+    if len(group["operands"]) != kernel.arity:
         raise ValueError("shared kernel shape mismatch")
     slots = [n for kind, n in reversed(group["operands"]) if kind == "slot"]
     if any(type(n) is not int or n < 0 for n in slots):
@@ -128,9 +143,12 @@ def fitsWords := FrameProof.Words {storage}
 theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {storage} fitsWords := by
   verify_constructor with [FrameProof.Words,{storage},modulus]
 """)
-    groups, results = [], []
+    results = []
     for i, pc in enumerate(runtime.body_pc):
-        query = i == 0
+        tag = runtime.arms[i][0]
+        query = tag == group["selector"]
+        if not query and tag not in uses:
+            continue
         trace = lift.trace(runtime.code, pc, query=query, effects=not query, arithmetic=not query,
                            kernels={kernel.pc: (kernel.name, kernel.arity)})
         if query:
@@ -138,15 +156,13 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
             validate, link = "certifyWith Query.check", "Query.link"
             claim = f"Query.Implements {pre} {slots}"
             linked = f"Query.Linked code table {pre} {slots}"
-            mode = f".query {inv} {slots}"
             tactic, extra = "replay_queries", []
         else:
             kind = "FrameProof.Flow"
             validate, link = "FrameProof.certify", "Eventful.link"
             claim = f"Eventful.Implements {events} {inv} {storage}"
             linked = f"Eventful.Linked {events} {inv} code table {storage}"
-            mode = f".emit {inv}"
-            row, branch = group["uses"][i-1]
+            row, branch = uses[tag]
             arithmetic = branch or row["types"] or any(
                 t[0] in fixed_updates.ARITHMETIC for t in row.get("before", ()))
             tactic = "replay_calculations" if arithmetic else "replay_events"
@@ -160,11 +176,33 @@ theorem method{i} : (pick {methods} [{i}]).length = 1 ∧
     (by unfold path{i}; {tactic} [{','.join(base + extra)}])
     (fun h m s id ok imp => {link} h m s id ok imp)
 """)
-        groups.append(f"⟨[{i}], {mode}⟩")
         results.append(f"method{i}.2")
+    if reads:
+        traces = ", ".join(lift.trace(runtime.code, runtime.body_pc[i]) for i in reads)
+        text.append(f"""
+def readIds : List Nat := {reads}
+def fields := infer_reads (pick {methods} readIds) using {storage}
+def readPaths : List WP.Trace := [{traces}]
+theorem getters : Surface.Views code table fields (pick {methods} readIds) :=
+  Batch.Local.readSet (ts := readPaths) entry destinations
+    (by verify_read_paths) (by replay_reads) wiring rfl
+""")
+        results.append("getters")
+    if writes:
+        changes = ", ".join(lift.guarded(runtime.code, runtime.body_pc[i], arithmetic=True) for i in writes)
+        text.append(f"""
+def writeIds : List Nat := {writes}
+def changes : List WidthGuard.Trace := [{changes}]
+theorem updates : (pick {methods} writeIds).length = writeIds.length ∧
+    ∀ d ∈ pick {methods} writeIds, WidthGuard.Linked code table {pre}
+      (Eventful.Agrees {events} {storage}) d :=
+  Update.certifySelected (pre := {pre}) writeIds changes entry destinations wiring
+    rfl (by verify_guard_paths) (by replay_updates {storage} with {events})
+""")
+        results.append("updates.2")
     args = f"code table {storage} {events} {methods} groups"
     text.append(f"""
-def groups := ([{', '.join(groups)}] : List (Coverage.Group _))
+def groups := groups_for [{', '.join(results)}]
 theorem certified : Coverage.Complete {args} :=
   Coverage.verify entry (by decide +kernel) ⟨{', '.join(results)}, True.intro⟩
 theorem classified : Coverage.Dispatch {args} := certified.dispatch

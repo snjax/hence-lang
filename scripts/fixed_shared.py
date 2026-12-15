@@ -8,7 +8,7 @@ from backend import constructor, fixed, fixed_kernel, fixed_kernel_image as imag
 # A local source import selects the library. No input from the package controls
 # imports or executes code. Each library supplies both a replay and a width rule.
 RAMP = "FormalEVM.DSL.Fixed.Ramp"
-MODULES = (*image.IMPORTS, RAMP, "FormalEVM.ThreePool.Math.Ramp",
+MODULES = (*image.IMPORTS, "FormalEVM.IR.Auto.GroupReady", RAMP, "FormalEVM.ThreePool.Math.Ramp",
            "FormalEVM.ThreePool.Math.RampBounds", "FormalEVM.IR.Auto.InferKernel",
            "FormalEVM.EVM.Keccak")
 
@@ -52,16 +52,20 @@ end FormalEVM.FixedRequest
     return group, plan, abi, order, getters, updates, methods
 
 
-def history(ns, plan, boot, out, trust):
+def history(ns, plan, boot, trust, *, has_reads):
     """Close the generic deployment and arbitrary finite direct-history obligations."""
     tactics = auto_trust.Tactics(trust)
     ds = f"_root_.{ns}.methods"
     width = plan["width"]
     parts = dict(plan)
     del parts["width"]
-    supplied = ".nil"
-    for _ in out.arms:
-        supplied = f"(.cons (fun _ _ h => ⟨h.1, h.2.2.1⟩) {supplied})"
+    invariant = "Surface.Narrow fields" if has_reads else "Words slots"
+    unfold = "Surface.Narrow, fields, Surface.scalar, Surface.array" if has_reads else "Words, slots, modulus"
+    stable = "(by verify_field_bounds fields with [])" if has_reads else "bounded"
+    projection = """theorem projection : Surface.Projection fields slots := by verify_projection fields
+""" if has_reads else ""
+    read = """
+      | exact (projection.represents_iff h.1 h.2.1 (addressable _)).mpr h.2.2.1""" if has_reads else ""
     return f"""
 namespace FormalEVM.FixedRequest
 open EVM IR IR.Auto IR.Auto.FrameProof IR.Auto.Batch
@@ -71,18 +75,26 @@ open Image
 
 {constructor.plan_decl(**parts)}
 def boot : Bytes := {list(boot)}
-def Safe (s : _root_.{ns}.State) := Words slots s ∧ condition s
+def Safe (s : _root_.{ns}.State) := {invariant} s ∧ condition s
 def ready := Batch.Views.ready slots Safe
 theorem deployed : Timed.Verified boot code creationPlan _root_.{ns}.init slots Safe := by
-  verify_constructor_core with [Safe, condition, Words, slots, modulus] finish {tactics.arithmetic}
+  verify_constructor_core with [Safe, condition, {unfold}] finish {tactics.arithmetic}
 theorem bounded : DSL.Fixed.Stable (Words slots) {ds} := by
   verify_slot_bounds slots using [ThreePool.Words.amp ?_ ?_ ?_ ?_]
 theorem preserved : DSL.Fixed.Stable Safe {ds} :=
-  Batch.Local.stableAnd bounded (by verify_state_invariant condition finish {tactics.arithmetic})
+  Batch.Local.stableAnd (P := {invariant}) (Q := condition) {stable}
+    (by verify_state_invariant condition finish {tactics.arithmetic})
+theorem addressable (s : _root_.{ns}.State) : (slots s).length ≤ EVM.modulus := by
+  change {width} ≤ EVM.modulus
+  decide
+{projection}theorem supplied : Coverage.Supplied ready slots groups := by
+  supply_groups groups with h =>
+    first
+      | exact ⟨h.1, h.1.words h.2.1 (addressable _)⟩{read}
 theorem certified : Timed.Certified boot code creationPlan _root_.{ns}.init slots Safe table events
     {ds} groups ready :=
-  ⟨deployed, Image.certified, {supplied},
-    .ofStable Iff.rfl (by intro s; change {width} ≤ EVM.modulus; decide) preserved bounded,
+  ⟨deployed, Image.certified, supplied,
+    .ofStable Iff.rfl addressable preserved bounded,
     fun h eq ok => ⟨eq,ok,h⟩, fun _ _ => rfl⟩
 theorem total : Timed.Total boot code creationPlan _root_.{ns}.init slots Safe table
     {ds} groups ready := certified.total (by decide +kernel)
@@ -92,17 +104,24 @@ end FormalEVM.FixedRequest
 
 def package(action, path, directory, trust, source, *, expected_calls, call_weights):
     ns = path.stem
-    group, plan, abi = propose(source, ns)
+    group, plan, abi, order, getters, updates, methods = propose(source, ns)
     if action == "explain":
         print(f"Fixed {ns}, {plan['width']} storage words, shared ramp")
         print(f"  {group['name']} 0x{group['selector']:08x} view")
-        for row, _ in group["uses"]:
+        if getters:
+            for r in getters.rows:
+                print(f"  {r.name} 0x{methods[r.name][0]:08x} slot {r.slot} {r.kind}")
+        actions = [row for row, _ in group["uses"]]
+        if updates:
+            actions.extend(updates.rows.values())
+        for row in actions:
             print(f"  {row['name']} 0x{row['selector']:08x} {len(row['writes'])} writes, "
                   f"{len(row['logs'])} events")
         return
     match = views._image(directory, "runtime") if action in ("verify", "renew") else None
     out = image.compile_runtime(group, three_math.emit_ramp, expected_calls=expected_calls,
-                                call_weights=call_weights, match_code=match, creation_plan=plan)
+                                call_weights=call_weights, match_code=match, creation_plan=plan,
+                                order=order, getters=getters, updates=updates, methods=methods)
     parts = dict(plan)
     del parts["width"]
     boot = constructor.creation(out.code, **parts)
@@ -110,7 +129,7 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
     proof = "import Expected\n"
     proof += image.certificate(out, group, image.ramp, namespace="FormalEVM.FixedRequest.Image",
                                methods=f"_root_.{ns}.methods", storage="slots", events="events")
-    proof += history(ns, plan, boot, out, trust)
+    proof += history(ns, plan, boot, trust, has_reads=getters is not None)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": out.code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding}
