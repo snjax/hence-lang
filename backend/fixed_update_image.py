@@ -198,16 +198,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
             for owner in owners[1:]:
                 tails[owner] = (f"event{i}", False)
     remote_reply = len(reads) > 1 and any(r.output is None for r in reads)
-    # Mixed tables can reach a terminal instruction directly after the
-    # final external call. A jump to an early helper takes three bytes.
-    # Local returns cost 5 each vs 6+3n shared. A shared STATICCALL helper
-    # must still jump to the common reply label.
-    mixed = bool(reads or calls)
-    shared_reply = remote_reply or len(getters.names) > (2 if mixed else 1)
-    # Guard release costs 4 bytes vs 5+3n shared. At the end of a CALL
-    # or an inline STATICCALL we can also omit the final STOP.
+    # A local word return costs 5 bytes vs 6 + 3*n for a helper.
+    # Prefer fallthrough at a tie. Shared STATICCALL paths require a
+    # common reply label regardless of the number of local getters.
+    shared_reply = remote_reply or len(getters.names) > 3
+    # A release costs 4 bytes vs 5 + 3*n for a helper. At the end of
+    # a CALL or an inline STATICCALL we can omit the final STOP.
     final_release = bool(calls or (len(reads) == 1 and reads[0].output is not None))
-    shared_release = actions > (4 + int(final_release) if mixed else 1)
+    shared_release = actions > 5 + int(final_release)
     # Local getter paths reach the exit with empty memory. The helper for
     # remote views can also arrive with argument words after the first.
     release = "0 0 TSTORE STOP"

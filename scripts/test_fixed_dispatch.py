@@ -42,7 +42,7 @@ def scaled(tags):
 def boundary(last_slot, tag=TAGS[2]):
     # A PUSH2 for the final slot instead of PUSH1 moves the next entry
     # from PC 255 to PC 256 before widening both branches.
-    writes = [[i, ["arg", 0]] for i in (*range(1, 33), last_slot)]
+    writes = [[0, ["lit", 1]]] + [[i, ["arg", 0]] for i in (*range(1, 33), last_slot)]
     fill = dict(name="fill", selector=TAGS[1], types=["uint256"], tests=[], writes=writes, logs=[])
     save = fill | dict(name="save", selector=tag, writes=[[0, ["arg", 0]]])
     return compile_runtime(fixed_updates.Updates([fill, save]), order=["save", "fill"])
@@ -170,6 +170,16 @@ class Dispatch(unittest.TestCase):
                 landing = code[at+8]
                 self.assertEqual(code[landing:landing+8],
                                  bytes.fromhex(f"5b6004361060{code[3]:02x}57"))
+
+    def test_inline_exits(self):
+        for n in range(1, 7):
+            with self.subTest(n=n):
+                out = getters(range(1, n + 1))
+                self.assertEqual(out.code.count(bytes.fromhex("5f52595ff3")), n if n <= 3 else 1)
+                actions = [dict(name=f"f{i}", selector=i+1, types=["uint256"], tests=[],
+                                writes=[[i, ["arg", 0]]], logs=[]) for i in range(n)]
+                out = compile_runtime(fixed_updates.Updates(actions))
+                self.assertEqual(out.code.count(bytes.fromhex("5f5f5d00")), n if n <= 5 else 1)
 
     def test_indexed(self):
         out = getters(TAGS)
