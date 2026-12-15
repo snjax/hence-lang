@@ -7,7 +7,7 @@ import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceLiquidityExecution
-import FormalEVM.IR.Auto.ServiceRoutePrice
+import FormalEVM.IR.Auto.ServiceRouteReserve
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServiceRouteSettlement
@@ -231,6 +231,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   routedSwap : toStages.RoutedSwap
   routedSource : ServiceRouteSource.Witness actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
+  routedPricing : ServiceRoutePrice.History body w.peerSites w.settlements w.query w.reject w.priceExit w.peerQuote
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
   liquidityRun : ServiceLiquidityEntry.Execution actions body w.plan w.targets w.receiver
@@ -248,6 +249,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
   refine ⟨h,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
     h.direct.reserves.history,ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs,
     ?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
+    ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,
     h.lpEntry.resolution,h.lpEntry.resolution.execute h.liquidity.parsed h.seed
       h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
