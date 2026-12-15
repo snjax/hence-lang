@@ -42,6 +42,34 @@ theorem invoke_paid (eq : ServicePayout.invokeThen j p gas token r ret tail k = 
   obtain ⟨q,step,finish⟩ := ServicePayout.invokeThen_success eq ok
   exact ⟨q,finish,transferred shared h fit prior step⟩
 
+/-- Keep the gate and caller frame for further external payments after
+    transferFrom. Derive them from the same receipt as the recorded call. -/
+theorem collect_paid {collect sold : Nat}
+    (eq : ServiceCharge.outcome j p perform gas ret sold token tail k = some o)
+    (ok : o.exit.success = true) (charge : ServiceCharge.Certificate code reject collect perform gas)
+    (h : Open code p) (fit : sold < 2^256)
+    (prior : Payments p.env.owner baseObs rs tr p.observations p.journal.ledger.state.logs) :
+    ∃ q, k q = some o ∧ Open code q ∧
+    let ans : Answer := .abi (.returned 1)
+    Payments p.env.owner baseObs (rs ++ [ans])
+      (tr ++ [.call (Market.Request.write token (ServiceCharge.request p sold)) ans])
+      q.observations q.journal.ledger.state.logs ∧
+    (project q.journal q.env.owner).current = (project p.journal p.env.owner).current ∧
+    q.env.owner = p.env.owner ∧ q.env.sender = p.env.sender ∧ q.env.value = p.env.value ∧
+    q.env.data = p.env.data := by
+  unfold ServiceCharge.outcome ServiceCharge.finishWith at eq
+  split at eq
+  · exact (impossibleExit eq ok rfl).elim
+  obtain ⟨q,step,finish⟩ := ServicePayout.invokeThen_success eq ok
+  let start := ServiceCharge.packed p perform ret sold tail
+  have initial : Open code start := h.next _ _
+  obtain ⟨_,_,img,frame,busy,_⟩ := charge.returned
+    (q:=ServiceCharge.ready p perform gas ret sold token tail) h.img h.direct h.busy step
+  refine ⟨q,finish,⟨img,?_,busy,?_⟩,
+    transferred (p := start) (r := ServiceCharge.request p sold) charge.shared initial fit prior step⟩
+  · rw [frame]; exact h.direct
+  · rw [frame]; exact h.rw
+
 theorem send_paid (eq : ServicePayEth.sendThen j p to eth tail k = some o)
     (ok : o.exit.success = true) (shared : ServicePayout.Shared code reject perform gas)
     (h : Open code p)

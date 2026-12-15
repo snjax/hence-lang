@@ -45,7 +45,7 @@ variable {raw : List Nat} {deps : DSL.Service.Imports} {code : Bytes}
   {p q : Process} {j : State} {o : Outcome} {token to : Address} {x cost : Nat}
   {s : DSL.State} {d : Decision}
 
-private theorem close {fee sold bought : Nat} {bytes : Bytes} {words : List Nat}
+theorem close {fee sold bought : Nat} {bytes : Bytes} {words : List Nat}
     {name : String} {answers : List Answer} {calls : Liquidity.Trace} {model : Model}
     (eq : Gate.finalResult j q fee (settled q (ServiceCompletion.event raw deps name) sold bought)
       (.returned bytes) = some o) (ok : o.exit.success = true)
@@ -77,7 +77,7 @@ private theorem wordsToken (b : Bytes) (x : Nat) :
     (if b.length = 0 then [] else [x]).flatMap (write 32) := by
   split <;> simp
 
-private theorem wordsEth (x : Nat) : write 32 x = [x].flatMap (write 32) := by simp
+theorem wordsEth (x : Nat) : write 32 x = [x].flatMap (write 32) := by simp
 
 theorem data_next (p : Process) (n : Nat) (f : EVM.Frame) (j : State) :
     (next p n f j).env.data = p.env.data := rfl
