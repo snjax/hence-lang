@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Describe
+import FormalEVM.IR.Auto.SelectDialogue
 import FormalEVM.DSL.Fixed.CheckedMath
 import FormalEVM.DSL.Fixed.Contract
 import FormalEVM.DSL.Fixed.Peer
@@ -57,5 +57,21 @@ def ignores : Endpoint Nat := action "ignore" [] fun s _ =>
   Flow.call debit fun _ => unchanged s
 #guard_msgs (drop info) in
 #check_failure (show Dialogue.Ordered ignores from by unfold ignores; verify_dialogue)
+
+open IR IR.Auto IR.Auto.Coverage IR.Auto.FrameProof EVM World.Execution
+
+-- Ledger.use has a successful early exit and a successful debit. Exposing
+-- either one without first analyzing the condition would be incorrect.
+/-- error: multiple dialogue branches, use select_dialogue and split the conditional -/
+#guard_msgs in
+example {code : Bytes} {p : Bucket.Plan} {encode : Ledger.State → List Nat}
+    {events : List Event} {gs : List (Group Ledger.State)}
+    {j : State} {f : World.Frame} {s : Ledger.State} {tr : Transcript}
+    (router : Complete code p encode events Ledger.methods gs)
+    (selects : Hit f Ledger.methods[1])
+    (steps : ∃ e ∈ Ledger.methods, Hit f e ∧ Allows f e ∧
+      ∃ r, Dialogue.Shape (Remote.program e s j f) tr r) : True := by
+  open_dialogue result, trace using router selects steps [Ledger.methods]
+  exact True.intro
 
 end TestFixedDialogue

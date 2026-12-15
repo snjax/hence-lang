@@ -46,9 +46,10 @@ SWAP = """
 """
 
 
-def sample(name, index, formula):
+def sample(name, index, formula, calls):
     # Compare the inferred proposition to the fixture without proving
     # anything about the specific market by hand.
+    selectors = ", ".join(f'"{x}"' for x in calls.split())
     formula = indent(formula.strip("\n"), "    ")
     return f"""
 example {{code : Bytes}} {{p : Bucket.Plan}} {{encode : {name}.State → List Nat}}
@@ -62,15 +63,29 @@ example {{code : Bytes}} {{p : Bucket.Plan}} {{encode : {name}.State → List Na
 {formula} := by
   select_dialogue result, details using router selects steps [{name}.methods]
   exact ⟨result, details.2⟩
+
+-- Same form as a projected list of visits in a linked history.
+example {{code : Bytes}} {{p : Bucket.Plan}} {{encode : {name}.State → List Nat}}
+    {{events : List Event}} {{gs : List (Group {name}.State)}}
+    {{j : State}} {{f : World.Frame}} {{s : {name}.State}}
+    {{α : Type}} {{visits : List α}} {{entry : α → Request × Reply}}
+    (router : Complete code p encode events {name}.methods gs)
+    (selects : Hit f {name}.methods[{index}])
+    (steps : ∃ e ∈ {name}.methods, Hit f e ∧ Allows f e ∧
+        ∃ r, Dialogue.Shape (Remote.program e s j f) (visits.map entry) r) :
+    (visits.map entry).map (fun pair => pair.1.method.name) = [{selectors}] := by
+  open_dialogue result, trace using router selects steps [{name}.methods]
+  rw [trace]
+  rfl
 """
 
 
-def check(folder, name, fixtures):
+def check(folder, name, fixtures, calls):
     text = (ROOT / f"examples/fixed/{name}.lean").read_text()
     source = folder / f"{name}.lean"
     source.write_text("import FormalEVM.IR.Auto.SelectDialogue\n" + text + DEFINITIONS
                       + f"example : ∀ d ∈ {name}.methods, Dialogue.Ordered d := by verify_dialogues {name}.methods\n"
-                      + "".join(sample(name, i, fixture) for i, fixture in fixtures))
+                      + "".join(sample(name, i, fixture, calls) for i, fixture in fixtures))
     lake_build.run(ROOT, "env", "lean", "--trust=0", source, check=True)
     print(f"{name} verified {len(fixtures)} exact dialogues")
 
@@ -82,5 +97,5 @@ if __name__ == "__main__":
         check(Path(temp), "MeasuredMarket", [
             (0, MARKET.replace("INPUT", "coinX").replace("OUTPUT", "coinY")),
             (1, MARKET.replace("INPUT", "coinY").replace("OUTPUT", "coinX")),
-        ])
-        check(Path(temp), "MeasuredSwap", [(1, SWAP)])
+        ], "balanceOf balanceOf transferFrom balanceOf transfer")
+        check(Path(temp), "MeasuredSwap", [(1, SWAP)], "balanceOf transferFrom balanceOf transfer")

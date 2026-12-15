@@ -49,4 +49,41 @@ macro "select_dialogue " result:rcasesPatLo "," details:ident " using " cert:ter
     have $details := facts
     clear facts))
 
+open Lean Meta Elab Tactic in
+private partial def dialoguePattern (p : Expr) (eqName : Ident) (trail := true) :
+    TacticM (TSyntax ``rcasesPatLo) := do
+  let p := p.consumeMData
+  if trail && p.isAppOf ``Exists && p.appArg!.isLambda then
+    let tail ← dialoguePattern p.appArg!.bindingBody! eqName
+    return ← `(rcasesPatLo| ⟨_, $tail⟩)
+  if p.isAppOf ``And then
+    let a := p.appFn!.appArg!.consumeMData
+    let b := p.appArg!.consumeMData
+    if trail && b.isAppOf ``Eq && a.isAppOf ``Eq &&
+        (a.appArg!.isAppOf ``List.cons || a.appArg!.isAppOf ``List.nil) then
+      let name ← `(rcasesPatLo| $eqName:ident)
+      return ← `(rcasesPatLo| ⟨$name, _⟩)
+    let head ← dialoguePattern a eqName false
+    let tail ← dialoguePattern b eqName trail
+    return ← `(rcasesPatLo| ⟨$head, $tail⟩)
+  if !trail then return ← `(rcasesPatLo| _)
+  if p.isAppOf ``ite || p.isAppOf ``dite then
+    throwError "multiple dialogue branches, use select_dialogue and split the conditional"
+  throwError "expected a single explicit dialogue, use select_dialogue to inspect the remaining flow"
+
+open Lean Meta Elab Tactic in
+/-- Split just the generated success formula. Its last two facts are the
+explicit transcript and the resulting DSL value. A branch has no single
+transcript, so leave that case to the caller of `select_dialogue`. -/
+elab "unpack_dialogue " facts:ident " as " eqName:ident : tactic => withMainContext do
+  let type ← instantiateMVars (← (← getFVarId facts).getType)
+  let pattern ← dialoguePattern type eqName
+  evalTactic (← `(tactic| rcases ($facts:ident) with $pattern:rcasesPatLo))
+
+macro "open_dialogue " result:rcasesPatLo "," eqName:ident " using " cert:term:max hit:term:max
+    steps:term:max "[" rules:ident,* "]" : tactic =>
+  `(tactic| (
+    select_dialogue $result, facts using $cert $hit $steps [$[$rules:ident],*]
+    unpack_dialogue facts as $eqName))
+
 end FormalEVM.IR.Auto
