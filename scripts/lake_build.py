@@ -1,5 +1,6 @@
 """Keep Lake writers out of Lean readers' .olean files, per project."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 import fcntl
 import json
 from pathlib import Path
@@ -39,14 +40,41 @@ def lean_environment(cwd):
     return json.loads(proc.stdout)
 
 
+_imports = ContextVar("prebuilt_imports", default=None)
+
+
+@contextmanager
+def prebuilt_imports():
+    """Only for independent test processes inside check.replay's frozen build."""
+    token = _imports.set(lean_environment(ROOT))
+    try:
+        yield
+    finally:
+        _imports.reset(token)
+
+
 def run(folder, *args, dependency=None, **kwargs):
     command = ["lake", *args]
     if args[:1] == ("build",):
         return _locked(command, fcntl.LOCK_EX, cwd=folder, dependency=dependency, **kwargs)
     if args[:2] in (("env", "lean"), ("env", "leanchecker")):
+        env = _imports.get()
+        if env is not None and folder == ROOT and dependency is None and "env" not in kwargs:
+            return read(list(args[1:]), cwd=ROOT, env=env, **kwargs)
         return read(command, cwd=folder, dependency=dependency, **kwargs)
     return subprocess.run(command, cwd=folder, **kwargs)
 
 
 def build(*modules, **kwargs):
+    if _imports.get() is not None:
+        if not modules or kwargs.keys() - {"stdout"}:
+            raise ValueError("Expected explicit module imports inside the test suite")
+        for name in modules:
+            parts = name.split(".")
+            if parts[0] != "FormalEVM" or not all(p.isidentifier() for p in parts):
+                raise ValueError(f"Unexpected import in frozen build {name!r}")
+            path = (ROOT / ".lake/build/lib/lean").joinpath(*parts).with_suffix(".olean")
+            if not path.is_file():
+                raise FileNotFoundError(f"Missing frozen import {path}")
+        return
     return run(ROOT, "build", *modules, check=True, **kwargs)

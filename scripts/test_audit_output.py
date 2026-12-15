@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import check
+import lake_build
 
 
 class Reports(unittest.TestCase):
@@ -30,6 +31,36 @@ class Reports(unittest.TestCase):
 
 
 class LeanBatch(unittest.TestCase):
+    def test_market_inventory(self):
+        paths = {p.stem.removeprefix("test_market_")
+                 for p in Path(__file__).parent.glob("test_market_*.py")}
+        self.assertCountEqual(check.MARKET_TESTS, paths)
+
+    def test_prebuilt_imports(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / ".lake/build/lib/lean/FormalEVM/Market.olean"
+            path.parent.mkdir(parents=True)
+            with patch.object(lake_build, "ROOT", root), \
+                    patch.object(lake_build, "lean_environment", return_value={"TEST": "fresh"}) as resolve, \
+                    patch.object(lake_build, "_locked") as locked:
+                with lake_build.prebuilt_imports():
+                    with self.assertRaises(FileNotFoundError):
+                        lake_build.build("FormalEVM.Market")
+                    with self.assertRaises(ValueError):
+                        lake_build.build("FormalEVM../Market")
+                    path.touch()
+                    lake_build.build("FormalEVM.Market")
+                    locked.assert_not_called()
+                    for arg in ("a.lean", "b.lean"):
+                        lake_build.run(root, "env", "lean", "--trust=0", arg)
+                        self.assertEqual(locked.call_args.args[0], ["lean", "--trust=0", arg])
+                        self.assertEqual(locked.call_args.kwargs["env"], {"TEST": "fresh"})
+                    self.assertEqual(locked.call_count, 2)
+                resolve.assert_called_once_with(root)
+                lake_build.build("FormalEVM.Market")
+                self.assertEqual(locked.call_args.args[0], ["lake", "build", "FormalEVM.Market"])
+
     def test_shared_environment_without_reused_results(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

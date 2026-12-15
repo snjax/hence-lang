@@ -796,6 +796,31 @@ def main():
     print(f"Replayed {len(sources)} local modules", flush=True)
 
 
+MARKET_TESTS = (
+    "entry", "replay", "surface", "segments", "pc",
+    "trade", "reserve", "trades", "price_inputs", "price_limits",
+    "quote_result", "settlement", "payout", "pay_eth", "direct_eth",
+    "peer_quote", "peer_payment", "completion", "receipt", "peer_completion",
+    "proportion", "liquidity_entry", "liquidity_logs", "liquidity_pay", "route_settlement",
+    "routed_price", "find", "seed", "first_issue", "more_issue",
+    "trade_entry", "routes", "views",
+)
+
+
+def market_suite(cases=MARKET_TESTS):
+    """Run long checks first. Test workers only consume the already frozen build."""
+    from fixed_views import workers
+    count = min(int(replay_threads()), workers())
+    if os.environ.get("LEAN_NUM_THREADS") == "1":
+        count = 1
+
+    def test(name):
+        return run(sys.executable, "-B", "scripts/check_market.py", name, cwd=ROOT)
+
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        list(pool.map(test, cases))
+
+
 def checks(args):
     run("lake", "env", "lean", "--run", "scripts/Emit.lean")
     run(sys.executable, "scripts/prove.py", "--check")
@@ -803,39 +828,7 @@ def checks(args):
     run(sys.executable, "backend/lp.py", "--check")
     run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/market.py", "--check")
-    run(sys.executable, "-B", "scripts/test_market_surface.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_market_segments.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_market_pc.py")
-    run(sys.executable, "-B", "scripts/test_market_trade.py")
-    run(sys.executable, "-B", "scripts/test_market_reserve.py")
-    run(sys.executable, "-B", "scripts/test_market_trades.py")
-    run(sys.executable, "-B", "scripts/test_market_price_inputs.py")
-    run(sys.executable, "-B", "scripts/test_market_price_limits.py")
-    run(sys.executable, "-B", "scripts/test_market_quote_result.py")
-    run(sys.executable, "-B", "scripts/test_market_settlement.py")
-    run(sys.executable, "-B", "scripts/test_market_payout.py")
-    run(sys.executable, "-B", "scripts/test_market_pay_eth.py")
-    run(sys.executable, "-B", "scripts/test_market_direct_eth.py")
-    run(sys.executable, "-B", "scripts/test_market_peer_quote.py")
-    run(sys.executable, "-B", "scripts/test_market_peer_payment.py")
-    run(sys.executable, "-B", "scripts/test_market_completion.py")
-    run(sys.executable, "-B", "scripts/test_market_receipt.py")
-    run(sys.executable, "-B", "scripts/test_market_peer_completion.py")
-    run(sys.executable, "-B", "scripts/test_market_proportion.py")
-    run(sys.executable, "-B", "scripts/test_market_liquidity_entry.py")
-    run(sys.executable, "-B", "scripts/test_market_liquidity_logs.py")
-    run(sys.executable, "-B", "scripts/test_market_liquidity_pay.py")
-    run(sys.executable, "-B", "scripts/test_market_route_settlement.py")
-    run(sys.executable, "-B", "scripts/test_market_routed_price.py")
-    run(sys.executable, "-B", "scripts/test_market_find.py")
-    run(sys.executable, "-B", "scripts/test_market_seed.py")
-    run(sys.executable, "-B", "scripts/test_market_first_issue.py")
-    run(sys.executable, "-B", "scripts/test_market_more_issue.py")
-    run(sys.executable, "-B", "scripts/test_market_trade_entry.py")
-    run(sys.executable, "-B", "scripts/test_market_routes.py")
-    run(sys.executable, "-B", "scripts/test_market_replay.py")
-    run(sys.executable, "-B", "scripts/test_market_views.py")
-    run(sys.executable, "-B", "scripts/test_market_entry.py")
+    market_suite()
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_lift.py")
