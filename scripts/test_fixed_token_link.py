@@ -1,5 +1,6 @@
 """Replay a Fixed client against a pinned ERC20 and reject mismatched artifacts."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -71,6 +72,9 @@ def run(folder):
     inferred = (auto / "TokenLink.lean").read_text()
     check_delivery(inferred, "TokenDelivery", "FixedRequest")
     assert "Timed.Calls.moveCosts" in inferred and "Timed.Calls.moveSchedule" in inferred
+    if os.environ.get("FIXED_ANVIL") == "1":
+        subprocess.run([sys.executable, "-B", base.parents[1] / "scripts/test_fixed_funding.py", auto],
+                       check=True, cwd=base.parents[1])
     assert "verify_token_actions _root_.BatchPay.methods" in inferred
     assert not list(auto.glob("Sends*.lean"))
     assert json.loads((auto / "TokenLink.lean.trust.json").read_text())["policy"] == "native"
