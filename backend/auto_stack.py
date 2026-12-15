@@ -254,19 +254,15 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
 
 
 def wide_radices(outputs):
-    """Large literal powers used as both quotient and residue divisors.
+    """Candidates for replacing division by a fixed binary shift.
 
-    Avoid multiplying search work for ordinary DIVs and small literals.
-    Short masks cost eleven gas, so a shorter plan can still lose.
+    A shift count fits PUSH1. Start where a divisor would need PUSH2,
+    including expressions without a matching MOD. The scheduler compares
+    complete plans, keeping DIV when the divisor is cheaper to reuse.
     """
-    div, mod = set(), set()
-    for expr in outputs:
-        for v in nodes(expr):
-            if v[0] in ("div", "mod") and v[2][0] == "lit":
-                d = v[2][1]
-                if 2**48 <= d < 2**256 and d.bit_count() == 1:
-                    (div if v[0] == "div" else mod).add(d)
-    return div & mod
+    return {v[2][1] for expr in outputs for v in nodes(expr)
+            if v[0] == "div" and v[2][0] == "lit"
+            and 256 <= v[2][1] < 2**256 and v[2][1].bit_count() == 1}
 
 
 def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=(),
@@ -288,6 +284,16 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     def power(t):
         return t[0] == "lit" and 1 < t[1] < 2**256 and t[1].bit_count() == 1
 
+    # A pair of independent unsigned argument bounds can share JUMPI.
+    # Keep both shifted flags as raw words until their OR is tested.
+    pair = {}
+    if wide and len(checks) == 2 and not implicit:
+        for t in checks:
+            if t[0] in ("lt", "le") and t[1][0] == "arg" and t[2][0] == "lit":
+                cap = t[2][1] + (t[0] == "le")
+                if 256 <= cap < 2**256 and cap.bit_count() == 1:
+                    pair[t] = cap.bit_length() - 1
+
     def physical(term):
         # Layout expressions refer only to physical slots. Expose their
         # shared leaves to both load reuse and the old-value liveness check.
@@ -301,6 +307,8 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
             a, b = physical(term[1]), physical(term[2])
             # x < 2^n iff the upper bits vanish. For x <= mask use a
             # local shift count so a rejected call pays no extra DUP.
+            if len(pair) == 2 and term in pair:
+                return "zero", ("shr", ("lit", pair[term]), a)
             if wide and term[2][0] == "lit" and len(checks) + len(implicit) == 1:
                 if term[0] == "lt" and term[2][1] in wide:
                     return "zero", ("shr", ("lit", term[2][1].bit_length()-1), a)

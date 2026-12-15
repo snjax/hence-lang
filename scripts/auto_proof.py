@@ -21,7 +21,7 @@ def header(raw, data, image, closed):
 
     if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
         yield "import FormalEVM.IR.Auto.Word"
-    if image.packing or 0x16 in opcodes(image.runtime, min(image.starts)):
+    if image.packing or any(op in (0x16, 0x1b, 0x1c) for op in opcodes(image.runtime, min(image.starts))):
         yield "import FormalEVM.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
@@ -364,7 +364,7 @@ def starts_pair(code, pc, *, modulo=False):
         if op == 0x17:
             return second and (not modulo or depth == 1)
         if modulo:
-            # A standalone MOD is a zero test only if it reaches the
+            # A MOD, AND or SHR is a zero test only if it reaches the
             # lower input of OR intact. An arithmetic use instead consumes
             # the result before any subsequent condition.
             if 0x5f <= op <= 0x8f:
@@ -379,7 +379,7 @@ def starts_pair(code, pc, *, modulo=False):
                 depth -= 1
             elif op not in (0x35, 0x54, 0x15, 0x19) or depth == 0:
                 return False
-        second |= op in (0x06, 0x10, 0x11, 0x14, 0x15)
+        second |= op in (0x06, 0x10, 0x11, 0x14, 0x15, 0x1c)
     return False
 
 
@@ -675,9 +675,10 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         elif cost:
             yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
         previous, path, pc = path, hyp, nxt
+        raw_guard = op in (6, 0x16) or shifted == "tickRight"
         if (pending is None and failure is None and joined is None
-                and op in (6, 0x10, 0x11, 0x14, 0x15, 0x16)
-                and starts_pair(code, pc, modulo=op in (6, 0x16))):
+                and (raw_guard or op in (0x10, 0x11, 0x14, 0x15))
+                and starts_pair(code, pc, modulo=raw_guard)):
             # If guard one fails we still execute guard two. Its intermediate
             # arithmetic may wrap, so replay raw words until OR forces REVERT.
             # Only use guard one's bound on the complementary path.
@@ -909,7 +910,10 @@ def discharge(j, kind, indent, hints, slots, factors, biases):
         yield indent + "  | apply namedEquations"
         # A positive guard can expose a delayed underfunded equation in
         # Frame.close only after ltYes/ltNo discharged the previous guard.
-        yield indent + "  | (simp [equation, Update.target]; done)"
+        # Reducing that equation may also expose the returned quotient
+        # with operands reversed by the stack scheduler.
+        commute = ", Nat.add_comm" if kind == "write" and hints.quotients else ""
+        yield indent + f"  | (simp [equation, Update.target{commute}]; done)"
         yield from solve()
         pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if hints.constrained else ""
         yield indent + f"all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"

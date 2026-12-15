@@ -243,6 +243,9 @@ def conditions(m, invariants, skip=None):
     implicit solvency checks concern the simultaneous ledger equation.
     """
     items = list(rules(m["body"]))
+    # Definedness checks already fold literal subtrees. Compare them
+    # against the same spelling of facts from the entry invariant.
+    invariants = tuple(map(auto_word.constants, invariants))
     normal, sensitive = {}, {}
     facts = m.get("path_conditions", ())
     active = False
