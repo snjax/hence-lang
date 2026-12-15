@@ -16,6 +16,13 @@ init which returns zero for the total and every balance. For example,
 
     def init : Constructor State := boot [] (fun _ => Flow.done {})
 
+Add --conserve alongside --deploy to prove supply equals the sum of
+balances on every finite direct call history since deployment, including
+failures and arbitrary gas. The checker infers the delta for each action.
+An update to the sender's balance must agree with the change in supply.
+Use the same policy when verifying. The contract address must lie outside
+the precompiles. The property does not constrain who can issue balances.
+
 Example usage with the interface from test_fixed_accounts.py:
 
     python3 scripts/fixed_accounts.py build Shares.lean out/shares
@@ -32,7 +39,7 @@ import verify
 sys.path.insert(0, str(verify.ROOT))
 from backend import constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
-MODULES = ("FormalEVM.IR.Auto.Batch.AccountDeploy", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
+MODULES = ("FormalEVM.IR.Auto.Batch.AccountHistory", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
 FILES = ("runtime.hex", "Certificate.lean", "abi.json")
 
 
@@ -47,7 +54,7 @@ def source(path, total="total", balance="balance", *, deploy=False):
 namespace FormalEVM.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
-abbrev methods := _root_.{ns}.methods
+export _root_.{ns} (methods)
 {initializer}
 def columns : Accounts.Columns _root_.{ns}.State :=
   ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}⟩
@@ -79,7 +86,9 @@ end FormalEVM.Request
     return (*result, plans) if plans else result
 
 
-def certificate(image, *, deploy=False):
+def certificate(image, *, deploy=False, conserve=False):
+    if conserve and not deploy:
+        raise ValueError("--conserve requires --deploy")
     entries = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in image.arms)
     widths = [size for _, _, _, size in image.arms]
     tags = [tag for tag, _, _, _ in image.arms]
@@ -105,8 +114,15 @@ def certificate(image, *, deploy=False):
 theorem deploymentBytes : Timed.checked initCode code Accounts.fresh = true := by decide +kernel
 theorem startsEmpty : ∀ r, ∃ a, Timed.invoke ctor r [] = .done a ∧ Accounts.EmptyBook columns a :=
   fun _ => ⟨_, rfl, rfl, rfl⟩
-theorem certified : Delivery :=
+theorem deployed : Accounts.Package columns initCode code ctor methods :=
   Accounts.deliver deploymentBytes (by decide +kernel) rfl startsEmpty runtime"""
+        if conserve:
+            proof += """
+theorem issued : Accounts.Conserved columns initCode code ctor methods :=
+  ⟨deployed, by verify_supply methods using columns⟩
+theorem certified : Delivery := ⟨issued, issued.histories⟩"""
+        else:
+            proof += "\ntheorem certified : Delivery := deployed"
     return f"""import Expected
 namespace FormalEVM.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
@@ -153,25 +169,31 @@ class Updates(fixed_updates.Updates):
         emit(done)
 
 
-def emit(methods, getters, abi, plans=(), *, deploy=False):
+def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False):
     image = fixed_update_image.compile_runtime(Updates(plans), getters=getters, methods=methods,
                                                order=[r["name"] for r in abi])
-    files = {"runtime.hex": image.code.hex() + "\n", "Certificate.lean": certificate(image, deploy=deploy),
+    files = {"runtime.hex": image.code.hex() + "\n",
+             "Certificate.lean": certificate(image, deploy=deploy, conserve=conserve),
              "abi.json": json.dumps(abi, indent=2) + "\n"}
     if deploy:
         files["creation.hex"] = constructor.creation(image.code, [], []).hex() + "\n"
     return files
 
 
-def check(model, files, *, deploy=False):
+def check(model, files, *, deploy=False, conserve=False):
+    if conserve and not deploy:
+        raise ValueError("--conserve requires --deploy")
     if ("creation.hex" in files) != deploy:
         raise ValueError("creation.hex must be present exactly when --deploy is requested")
     code = bytes.fromhex(files["runtime.hex"].strip().removeprefix("0x"))
     delivery = "def Delivery : Prop := IR.Auto.Batch.Accounts.Methods columns code methods"
     if deploy:
         init = bytes.fromhex(files["creation.hex"].strip().removeprefix("0x"))
+        predicate = ("IR.Auto.Batch.Accounts.Conserved columns initCode code ctor methods ∧ "
+                     "IR.Auto.Batch.Accounts.Histories columns initCode ctor" if conserve else
+                     "IR.Auto.Batch.Accounts.Package columns initCode code ctor methods")
         delivery = f"""def initCode : EVM.Bytes := {list(init)}
-def Delivery : Prop := IR.Auto.Batch.Accounts.Package columns initCode code ctor methods"""
+def Delivery : Prop := {predicate}"""
     expected = model + f"""
 namespace FormalEVM.Request
 def code : EVM.Bytes := {list(code)}
@@ -199,22 +221,28 @@ def main():
     parser.add_argument("--total", default="total", help="name of the total supply field")
     parser.add_argument("--balance", default="balance", help="name of the balance function field")
     parser.add_argument("--deploy", action="store_true", help="certify creation.hex with empty initial balances")
+    parser.add_argument("--conserve", action="store_true",
+                        help="prove sum of balances = total after deployment and every call")
     args = parser.parse_args()
+    if args.conserve and not args.deploy:
+        parser.error("--conserve requires --deploy")
     fixed._lake("build", *MODULES)
     model = source(args.source, args.total, args.balance, deploy=args.deploy)
     if args.action == "build":
-        files = emit(*infer(model), deploy=args.deploy)
+        files = emit(*infer(model), deploy=args.deploy, conserve=args.conserve)
     else:
         files = {key: (args.directory / key).read_text() for key in FILES}
         if (args.directory / "creation.hex").is_file():
             files["creation.hex"] = (args.directory / "creation.hex").read_text()
-    size = check(model, files, deploy=args.deploy)
+    size = check(model, files, deploy=args.deploy, conserve=args.conserve)
     if args.action == "build":
         args.directory.mkdir(parents=True, exist_ok=False)
         for key, value in files.items():
             (args.directory / key).write_text(value)
     mode = ("Verified creation with empty balances." if args.deploy
             else "Requires Accounts.Ready, no constructor.")
+    if args.conserve:
+        mode += " Supply equals the sum of balances throughout all direct call histories."
     print(f"Verified {size} runtime bytes for local Ledger slots. {mode}")
 
 
