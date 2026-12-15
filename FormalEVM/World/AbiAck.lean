@@ -1,4 +1,5 @@
 import FormalEVM.World.AbiAckPaths
+import FormalEVM.World.StaticInline
 
 /-! Two ABI conventions for tokens. Strict acknowledgements require exactly one
     canonical true word. Compatibility mode also accepts a successful empty
@@ -9,6 +10,7 @@ set_option maxRecDepth 9000
 set_option maxHeartbeats 125000
 
 inductive Ack
+  | direct
   | strict
   | optional (truth : Nat)
   | shared (via truth : Nat)
@@ -16,11 +18,15 @@ inductive Ack
 
 def Ack.rest (mode : Ack) (pad ret : Nat) (xs : List Nat) :=
   match mode with
+  | .direct => xs
   | .strict => ret::xs
   | _ => pad::ret::xs
 
+/-- CALL consumes six arguments after GAS is removed, plus any helper state. -/
+def Ack.consumed (mode : Ack) := 6 + (mode.rest 0 0 []).length
+
 def Ack.compat : Ack → Bool
-  | .strict => false
+  | .direct | .strict => false
   | _ => true
 
 def trueWord (out : Bytes) : Bool :=
@@ -38,6 +44,7 @@ def coinCost (ex : Exit) :=
 /-- Cost before resumption or the shared rejection tail. -/
 def Ack.price (mode : Ack) (ex : Exit) :=
   match mode with
+  | .direct => 41
   | .strict => 16 + if ex.success then wordCost (data ex) else 0
   | .optional _ => coinCost ex
   | .shared _ _ => 11 + coinCost ex
@@ -57,15 +64,25 @@ def coinCheck (c : Bytes) (labels : List Nat) (pc d t : Nat) :=
 
 def Ack.layout (mode : Ack) (c : Bytes) (labels : List Nat) (pc d : Nat) :=
   match mode with
+  | .direct =>
+    Region.sees c pc [.op 95,.op 81,.lit 1 1,.op 20,.op 22] &&
+    Region.sees c (pc+6) [.op 61] && Region.sees c (pc+7) [.lit 1 32] &&
+    Region.sees c (pc+9) [.op 20,.op 22,.op 21,.lit 1 d,.op 87]
   | .strict =>
     Region.sees c pc [.op 21,.lit 1 d,.op 87] && wordCheck c (pc+4) d
   | .optional t => coinCheck c labels pc d t
   | .shared via t =>
     Region.sees c pc [.lit 2 via,.op 86] && decide (via ∈ labels) && coinCheck c labels via d t
 
+/-- Direct success falls through. Only a helper needs a JUMPDEST. -/
+def Ack.resumeAt (mode : Ack) (labels : List Nat) (pc ret : Nat) :=
+  match mode with
+  | .direct => decide (ret = pc+15)
+  | _ => decide (ret ∈ labels)
+
 /-- The checked pc is the first instruction *after* the CALL. -/
 def Ack.check (mode : Ack) (c : Bytes) (labels : List Nat) (pc d ret : Nat) :=
-  mode.layout c labels pc d && decide (d ∈ labels) && decide (ret ∈ labels) &&
+  mode.layout c labels pc d && decide (d ∈ labels) && mode.resumeAt labels pc ret &&
   Region.sees c d [.op 91,.op 95,.op 95,.op 253]
 
 def Ack.settle (mode : Ack) (j : State) (q : Process) (ret : Nat) (xs : List Nat) (ex : Exit) :=
@@ -169,15 +186,48 @@ private theorem coinPath (start : p.cpu.pc = pc)
     simp only [Ack.allowed,Bool.eq_false_iff.mpr passed,Bool.false_and]
     exact ⟨pad::ret::xs,by simp;omega,bit⟩
 
+private theorem directPath (start : p.cpu.pc = pc)
+    (stack : p.cpu.stack = (if ex.success then 1 else 0)::xs)
+    (ok : Ack.direct.layout (image p) (EVM.jumpdests (image p)) pc d = true)
+    (payload : Payload p (data ex))
+    (valid : d ∈ EVM.jumpdests (image p)) (width : xs.length ≤ 1019) :
+    Follows p (pc+15) d xs 41 (Ack.direct.allowed ex) := by
+  simp only [Ack.layout,Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨first,size⟩,mark⟩,guard⟩ := ok
+  have word := checkedWord (s:=xs) (yes:=ex.success) start stack first payload.room width
+  let b := ex.success && decide (EVM.read 32 p.cpu.memory = 1)
+  let q := skip p 14 (pc+6) ((if b then 1 else 0)::xs)
+  have tail := StaticRead.inlineGuard (q:=q) (pc:=pc+6) (xs:=xs) (d:=d) (short:=false)
+    rfl b rfl size mark (by simp) guard valid width
+  have eq : (b = true ∧ q.returnData.length = 32) ↔ Ack.direct.allowed ex = true := by
+    have raw : q.returnData = data ex := payload.raw
+    rw [raw]
+    by_cases full : (data ex).length = 32
+    · simp [b,Ack.allowed,Ack.compat,trueWord,full,payload.word (by omega)]
+    · simp [Ack.allowed,Ack.compat,trueWord,full]
+  refine Follows.prepend (k:=27) word ?_
+  by_cases yes : Ack.direct.allowed ex = true
+  · rw [ite_eq_left (eq.mpr yes)] at tail
+    rw [yes]
+    exact Follows.done tail
+  · rw [ite_eq_right (mt eq.mp yes)] at tail
+    rw [Bool.eq_false_iff.mpr yes]
+    exact Follows.fail (ys:=xs) (by omega) tail
+
 theorem Ack.follows (start : p.cpu.pc = pc)
     (stack : p.cpu.stack = (if ex.success then 1 else 0)::mode.rest pad ret xs)
     (ok : mode.layout (image p) (EVM.jumpdests (image p)) pc d = true)
     (payload : Payload p (data ex))
-    (valid : d ∈ EVM.jumpdests (image p)) (back : ret ∈ EVM.jumpdests (image p))
+    (valid : d ∈ EVM.jumpdests (image p)) (back : mode.resumeAt (EVM.jumpdests (image p)) pc ret = true)
     (width : xs.length ≤ 1019) :
     Follows p ret d xs (mode.price ex) (mode.allowed ex) := by
   cases mode with
+  | direct =>
+    have eq : ret = pc+15 := of_decide_eq_true back
+    subst ret
+    exact directPath (ex:=ex) start stack ok payload valid width
   | strict =>
+    simp only [resumeAt,decide_eq_true_eq] at back
     simp only [layout,Bool.and_eq_true] at ok
     have bit := status (s:=ret::xs) (yes:=ex.success) start stack ok.1 valid (by simp;omega)
     by_cases passed : ex.success = true
@@ -188,8 +238,9 @@ theorem Ack.follows (start : p.cpu.pc = pc)
     · rw [ite_eq_right passed] at bit
       simp only [price,allowed,Bool.eq_false_iff.mpr passed,Bool.false_and]
       exact ⟨ret::xs,by simp;omega,bit⟩
-  | optional t => exact coinPath (pad:=pad) (t:=t) start stack ok payload valid back width
+  | optional t => exact coinPath (pad:=pad) (t:=t) start stack ok payload valid (of_decide_eq_true back) width
   | shared via t =>
+    simp only [resumeAt,decide_eq_true_eq] at back
     simp only [layout,Bool.and_eq_true,decide_eq_true_eq] at ok
     let s := (if ex.success then 1 else 0)::pad::ret::xs
     have branch := jump (s:=s) start stack ok.1.1 ok.1.2 (by simp [s];omega)

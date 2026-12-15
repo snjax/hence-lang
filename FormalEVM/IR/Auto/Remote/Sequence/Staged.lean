@@ -58,7 +58,7 @@ theorem admittedMove (name : String) (a : World.Address) {n : Nat} (fits : n < 2
 
 macro "scheduled_send" : tactic => `(tactic|
   (refine pairedSend ?_ ?_ ?_
-   · simp [Token.valid,Token.stack,Token.words,World.Execution.AbiCall.Ack.rest,
+   · simp [Token.valid,Token.stack,Token.words,World.Execution.AbiCall.Ack.rest,World.Execution.AbiCall.Ack.consumed,
        World.Execution.AbiCall.Ack.compat,Header.layout,encoded, *, -Nat.reducePow]
      repeat' apply And.intro
      all_goals first | exact mintTag | exact burnTag | exact transferFromTag | exact tokenTransferTag |

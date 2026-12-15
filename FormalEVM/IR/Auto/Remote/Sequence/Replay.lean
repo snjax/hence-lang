@@ -70,7 +70,7 @@ theorem leadingWindow (ws : List Nat) (off n : Nat)
 
 macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {contextual := true, implicitDefEqProofs := false, maxSteps := 300000}) [Models, program, Agrees, asks, sends,
-    -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, WP.words, -Nat.reducePow,
+    -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest,AbiCall.Ack.consumed, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, WP.words, -Nat.reducePow,
     List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, encoded, putWord,
     Sparse.put_nil_next, Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record,
     ↓emptyWindow, ↓alignedWindow, ↓leadingWindow, Eventful.encodeLog, Eventful.select, wellFormed,
@@ -187,7 +187,7 @@ macro "one_sequence" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : ta
         Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
    intro data bound
    generalize hp : transition _ _ _ _ _ = prog
-   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [↓arithmeticMul, ↓arithmeticDiv, ↓arithmeticSub, ↓arithmeticAdd, ↓nextStep, continueStep, ↓askStep, ↓sendStep, AbiCall.Ack.compat, ↓Trace.eval, safeOp, ↓WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, -Nat.reducePow,
+   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [↓arithmeticMul, ↓arithmeticDiv, ↓arithmeticSub, ↓arithmeticAdd, ↓nextStep, continueStep, ↓askStep, ↓sendStep, AbiCall.Ack.compat, AbiCall.Ack.consumed, AbiCall.Ack.rest, ↓Trace.eval, safeOp, ↓WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, -Nat.reducePow,
       List.getElem?_cons_zero, List.getElem?_cons_succ, putWord, Sparse.put_nil_next,
       Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record, emptyWindow, alignedWindow,
       World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,

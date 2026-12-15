@@ -21,6 +21,20 @@ def rejects(code, pc, stack):
 def controls():
     code, labels, _ = three_pool.runtime()
     ret = labels["taken"]
+    # Direct CALL has no helper state. A write follows the JUMPI with no DEST.
+    direct = bytes.fromhex("5b5f5ffd5af15f51600114163d6020141615600057600435600155")
+    for arity in (0, 1, 2, 3, 7):
+        window = [32, 0, 4+32*arity, 28, 0, None]
+        for prefix in ([], [123, None]):
+            hint = lift_ack.recover(direct, 4, prefix + window)
+            assert hint.mode == ".direct" and hint.popped == 6
+            assert hint.ret == 21 and hint.reject == 0
+        rejects(direct, 4, window[1:])
+        rejects(direct, 4, window[:-2] + [1, None])
+    for pos in range(21):
+        changed = bytearray(direct)
+        changed[pos] ^= 1
+        rejects(changed, 4, window)
     tests = []
     for name, size in (("lp", 68), ("pull", 100), ("pay", 68)):
         pc = code.index(bytes.fromhex("5af1"), labels[name])
@@ -74,7 +88,17 @@ open EVM World World.Execution World.Execution.AbiCall IR.Auto.FrameProof.Remote
 set_option maxRecDepth 64000
 set_option maxHeartbeats 3000000
 """ + "".join(tests) + """
+def compact : EVM.Bytes := [91,95,95,253,90,241,95,81,96,1,20,22,61,96,32,20,22,21,96,0,87,96,4,53,96,1,85]
+def acceptsCompact (c : EVM.Bytes) (ret : Nat) := Token.check .direct c (jumpdests c) 4 0 ret
+example : acceptsCompact compact 21 = true := by decide +kernel
+example : acceptsCompact compact 0 = false := by decide +kernel
+example : acceptsCompact (compact.set 14 31) 21 = false := by decide +kernel
+example : acceptsCompact (compact.set 11 23) 21 = false := by decide +kernel
+example : acceptsCompact (compact.set 9 2) 21 = false := by decide +kernel
+
 def ack (mode : Ack) (out : EVM.Bytes) := mode.allowed (.returned out)
+example (ex : World.Exit) : Ack.direct.allowed ex = Ack.strict.allowed ex := rfl
+example (ex : World.Exit) : Ack.direct.price ex = 41 := rfl
 example : ack .strict (write 32 1) = true := by decide +kernel
 example : ack .strict [] = false := by decide +kernel
 example : ack (.optional 1) [] = true := by decide +kernel
@@ -121,7 +145,7 @@ def main():
         f.write_text(source)
         subprocess.run(["lean", "--trust=0", f], check=True, cwd=ROOT,
                        env=dict(os.environ, LEAN_PATH=str(ROOT / ".lake/build/lib/lean")))
-    print("Checked all three mutable CALL helpers, ABI and malformed replies.")
+    print("Checked direct and shared mutable CALL helpers, ABI and malformed replies.")
 
 
 if __name__ == "__main__":

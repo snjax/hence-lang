@@ -7,7 +7,7 @@ open EVM DSL.Fixed World.Execution
 theorem pairedSend {σ : Type} {req : Request} {resume : Reply → DSL.Fixed.Flow (Result σ)}
     {mode : AbiCall.Ack} {ret : Nat} {xs ws : List Nat}
     {k : Nat → Nat → (Nat → Bool) → Int → List Storage.Log → DSL.Fixed.Flow (Result σ) → Prop}
-    (ready : let rest := xs.drop (if mode.compat then 8 else 7)
+    (ready : let rest := xs.drop mode.consumed
              Token.valid req = true ∧ xs = Token.stack req mode ret rest ∧
              ws = Token.words req (ws.drop (req.args.length+1)) ∧
              (mode.rest req.target ret rest).length ≤ 1017)
@@ -30,7 +30,7 @@ theorem narrowIndex {n : Nat} (h : n < 65536) : n < 2^127 :=
 
 macro "sequence_send" : tactic => `(tactic|
   (refine pairedSend ?_ ?_ ?_
-   · simp [Token.valid,Token.stack,Token.words,AbiCall.Ack.rest,AbiCall.Ack.compat,
+   · simp [Token.valid,Token.stack,Token.words,AbiCall.Ack.rest,AbiCall.Ack.consumed,AbiCall.Ack.compat,
        Header.layout,encoded, *, -Nat.reducePow]
      repeat' apply And.intro
      all_goals first | exact transferFromTag | exact tokenTransferTag |

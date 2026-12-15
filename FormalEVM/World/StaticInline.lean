@@ -56,13 +56,15 @@ variable {p q : Process} {pc d ret : Nat} {xs : List Nat}
 open Resume
 variable {short : Bool}
 
-private theorem inlineGuard (start : q.cpu.pc = pc) (b : Bool)
+/-- Guard a status bit by the exact one-word width of RETURNDATA. Both CALL
+    and STATICCALL can feed this block, including compound success predicates. -/
+theorem inlineGuard (start : q.cpu.pc = pc) (b : Bool)
     (stack : q.cpu.stack = (if b then 1 else 0)::xs)
     (size : Region.sees (image q) pc [.op 61] = true)
     (mark : Region.sees (image q) (pc+1) [if short then .op 89 else .lit 1 32] = true)
     (small : short = true → q.cpu.memory.length = 32)
     (ok : Region.sees (image q) (pc+1+width short) [.op 20,.op 22,.op 21,.lit 1 d,.op 87] = true)
-    (valid : d ∈ EVM.jumpdests (image q)) (room : xs.length ≤ 1018) :
+    (valid : d ∈ EVM.jumpdests (image q)) (room : xs.length ≤ 1019) :
     Gate.Linear q (charge short) (next q (charge short)
       ⟨if b = true ∧ q.returnData.length = 32 then pc+1+width short+6 else d,xs,q.cpu.memory⟩ q.journal) := by
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok size
@@ -114,7 +116,7 @@ private theorem directAfter
   have reject : Gate.Deny (image q) d := by
     simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at deny
     exact ⟨deny.1,deny.2.1,deny.2.2.1,deny.2.2.2⟩
-  have path := inlineGuard start ex.success stack size mark small guard valid room
+  have path := inlineGuard start ex.success stack size mark small guard valid (Nat.le_succ_of_le room)
   rw [raw] at path
   unfold Resume.strict
   by_cases h : ex.success = true ∧ (data ex).length = 32

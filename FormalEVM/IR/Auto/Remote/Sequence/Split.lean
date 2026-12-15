@@ -23,7 +23,7 @@ def asks (ret : Nat) (xs ws : List Nat)
 def sends (mode : AbiCall.Ack) (ret : Nat) (xs ws : List Nat)
     (tail : Nat → Nat → (Nat → Bool) → Int → List Storage.Log → Prog σ → Prop) : Prog σ → Prop
   | .call req resume =>
-    let rest := xs.drop (if mode.compat then 8 else 7)
+    let rest := xs.drop mode.consumed
     let scratch := ws.drop (req.args.length+1)
     Token.valid req = true ∧ xs = Token.stack req mode ret rest ∧ ws = Token.words req scratch ∧
       (mode.rest req.target ret rest).length ≤ 1017 ∧
@@ -52,7 +52,7 @@ theorem askStep :
 theorem sendStep :
     Trace.eval data i e clock logs Q (.move mode d ret tail) xs t ws prog =
       (t.logs = logs ∧ sends mode ret xs ws (fun clk v warm refund events k =>
-        tail.eval data i e clk events Q (xs.drop (if mode.compat then 8 else 7))
+        tail.eval data i e clk events Q (xs.drop mode.consumed)
           {t with warm,refund,logs:=events} (v::ws.tail) k) prog) := by
   cases prog <;> simp only [Trace.eval,sends,and_false]
   next req resume =>

@@ -107,7 +107,7 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     ∀ n, n < 2^256 → ∀ warm,
       tail.eval data i e time logs Q (n::rest) {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
   | .move mode _ ret tail, xs, t, ws, .call req resume =>
-    let rest := xs.drop (if mode.compat then 8 else 7)
+    let rest := xs.drop mode.consumed
     let scratch := ws.drop (req.args.length+1)
     t.logs = logs ∧ Token.valid req = true ∧ xs = Token.stack req mode ret rest ∧ ws = Token.words req scratch ∧
       (mode.rest req.target ret rest).length ≤ 1017 ∧

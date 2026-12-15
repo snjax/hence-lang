@@ -198,7 +198,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release)
     # The EVM fetches STOP past the final TSTORE. The verifier checks
     # that opcode against the final linked bytes just like an explicit STOP.
-    if actions == 1 and len(reads) == 1 and reads[0].output is not None:
+    if actions == 1 and (calls or len(reads) == 1 and reads[0].output is not None):
         release = "0 0 TSTORE"
     fixed_remote.emit(reads, arm, image.emit, done=release)
     fixed_sends.emit(calls, arm, image.emit, done=release)

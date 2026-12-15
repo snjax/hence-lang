@@ -64,11 +64,10 @@ class Send:
 def emit(calls, arm, emit, *, done):
     if not calls:
         return
-    ack = ("GAS CALL ISZERO @reject JUMPI DEST RETURNDATASIZE 32 XOR @reject JUMPI "
-           "0 MLOAD 1 XOR @reject JUMPI DEST JUMP")
-    if len(calls) > 1 or calls[0].following:
-        emit("acknowledge: DEST " + ack)
-        ack = "@acknowledge JUMP"
+    shared = len(calls) > 1 or bool(calls[0].following)
+    if shared:
+        emit("acknowledge: DEST GAS CALL ISZERO @reject JUMPI DEST RETURNDATASIZE 32 XOR "
+             "@reject JUMPI 0 MLOAD 1 XOR @reject JUMPI DEST JUMP")
     for i, call in enumerate(calls):
         arm(call.name)
         if "address" in call.types:
@@ -79,8 +78,13 @@ def emit(calls, arm, emit, *, done):
             emit(f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 emit(f"{SOURCES[src]} {32*k} STORE")
-            emit(f"@accepted{i}_{j} 32 0 {4+32*len(step.args)} 28 0 {step.target} SLOAD {ack}")
-            emit(f"accepted{i}_{j}: DEST")
+            window = f"32 0 {4+32*len(step.args)} 28 0 {step.target} SLOAD"
+            if shared:
+                emit(f"@accepted{i}_{j} {window} @acknowledge JUMP")
+                emit(f"accepted{i}_{j}: DEST")
+            else:
+                # Status, ABI true and exact length must all hold.
+                emit(f"{window} GAS CALL 0 MLOAD 1 EQ AND RETURNDATASIZE 32 EQ AND ISZERO @reject JUMPI")
         for slot, src in call.writes:
             emit(f"{SOURCES[src]} {slot} SSTORE")
         emit(done)
