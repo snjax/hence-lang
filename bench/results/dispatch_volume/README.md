@@ -8,7 +8,10 @@ premium on trade 216.
 
 ## Reproduce
 
-Run from the repository root on x86-64 Linux with the project Lean toolchain.
+These measurements use the compiler at `29638c25`. Run the commands below
+from the repository root at that revision on x86-64 Linux with the project
+Lean toolchain. For Treasury after the shared unlock optimization, see the
+[current compiler comparison](../treasury_compare/README.md).
 
 ```sh
 python3 bench/toolchain.py

@@ -237,14 +237,14 @@
     "labels": [
       "fixed/weighted"
     ],
-    "init_bytes": 301,
-    "runtime_bytes": 252,
-    "init_sha256": "31add8868824591b05295e66a82d50cf0ee972d2c9e0c44787a4c44ef00e0b5a",
-    "runtime_sha256": "c52c7cc633db11e7f2f9df29d3cad58cb48cbeb1c88f035f28722d3f49fc28c6",
+    "init_bytes": 293,
+    "runtime_bytes": 244,
+    "init_sha256": "46eb061f1b7241d6f35f4702f3c626513efea98a4d1ae7699225672f656cee6f",
+    "runtime_sha256": "1e686d764cf7c5bae4f60a200fe8a981b201613be06c1cb5ee922cf6cd41899c",
     "client": "0x663f3ad617193148711d28f5334ee4ed07016602",
-    "deploy": 152872,
+    "deploy": 151156,
     "gas": {
-      "9.fund": 83379,
+      "9.fund": 83380,
       "10.fund": 28821,
       "164.withdraw": 23634,
       "165.withdraw": 23990,
@@ -264,7 +264,7 @@
       "181.pay": 28771,
       "182.withdraw": 31236,
       "183.pay": 31611,
-      "184.fund": 44023,
+      "184.fund": 44024,
       "185.pay": 36298,
       "186.stored": 23411
     },
@@ -319,12 +319,12 @@
       "labels": [
         "fixed"
       ],
-      "init_bytes": 361,
-      "runtime_bytes": 312,
-      "init_sha256": "9fef030938c229760ebe7e776fe4b5da96e88e8d9e53d68748a2f509b92931c1",
-      "runtime_sha256": "84394a9344fe8b036315413d6edf10a1c3677de617cd6e5cb04438c742812bd7",
+      "init_bytes": 356,
+      "runtime_bytes": 307,
+      "init_sha256": "ab993275a5a757b124d12a70dd199fbac30e4a9c07fc2929193f3c31f36b7419",
+      "runtime_sha256": "98a1a76ae28f84ba43989a0b633299d83675866414dea851a8eff1403dab6815",
       "client": "0x663f3ad617193148711d28f5334ee4ed07016602",
-      "deploy": 165836,
+      "deploy": 164756,
       "gas": {
         "9.fund": 83359,
         "10.fund": 28801,

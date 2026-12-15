@@ -1,5 +1,5 @@
 transaction	outcome	fixed	solc	solar	lithe	fixed_minus_best	fixed_lock_gas
-deploy	success	165836	182413	163041	178444	2795	0
+deploy	success	164756	182413	163041	178444	1715	0
 9.fund	success	83359	83463	83433	83521	-74	300
 10.fund	revert	28801	28914	28880	28810	-9	200
 164.withdraw	revert	23636	23688	23662	23663	-26	200
