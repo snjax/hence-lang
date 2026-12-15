@@ -109,6 +109,13 @@ def main():
     assert bad[query] == 0x70 and bad[resume] in (0x47, 0x5f)
     bad[query] ^= 1
     bad[resume] = 0x47 if bad[resume] == 0x5f else 0x5f
+    # Keep decoding and branch destinations intact. A fresh trace of the
+    # altered image must still prove the required side effects at every site.
+    writes = ("approveWrite", "debitWrite", "spendWrite", "assetWrite", "creatorWrite")
+    for site in writes:
+        pc = at[site]
+        assert bad[pc] == 0x55
+        bad[pc] = 0x54
     # Break the deployment copy offset independently of the runtime edits.
     init = bytearray(market.lp.creation({"slots": [], "initial": []}, {}, bytes(bad)))
     assert init[14] == len(init) - len(bad)
@@ -119,6 +126,8 @@ def main():
     except subprocess.CalledProcessError as err:
         output = err.stdout + err.stderr
         failures = {
+            **{f"  {site}Op := by native_decide": "Tactic `native_decide` evaluated"
+               for site in ("approveWrite", "debitWrite", "spendWrite", "asset", "creator")},
             "theorem image": "Tactic `native_decide` evaluated",
             "  query := by native_decide": "Tactic `native_decide` evaluated",
             "  resume := by native_decide": "Tactic `native_decide` evaluated",
@@ -134,7 +143,7 @@ def main():
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market deployment, router, entry gates, ABI decoding, quote and LP replay passed for reference, shifted and unguarded layouts, plus eighteen rejected obligations")
+    print("Market deployment, router, entry gates, ABI decoding, local updates, quote and LP replay passed for reference, shifted and unguarded layouts, plus 23 rejected obligations")
 
 
 if __name__ == "__main__":
