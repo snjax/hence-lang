@@ -35,6 +35,16 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual(sha256(out.code).hexdigest(),
                          "7cb784ac6c4f0892c71208137f88eee9ff0fde41c68cf1bbb463a00404f22aec")
 
+    def test_single_reader(self):
+        methods = {k: (METHODS | LOCAL_METHODS)[k] for k in ("sync", "cached")}
+        out = compile_runtime(fixed_updates.Updates([]), methods=methods, getters=GETTERS,
+                              order=list(methods), remotes=[SYNC])
+        action, getter = out.body_pc
+        self.assertIn(bytes.fromhex("6005545afa"), out.code[action:])  # SLOAD, GAS, STATICCALL
+        self.assertIn(bytes.fromhex("5b5f555f5f5d00"), out.code)  # store, release, stop
+        self.assertTrue(out.code.startswith(bytes.fromhex("5f545f5260205ff3"), getter))
+        self.assertIn(".store", lift_remote.trace(out.code, action, effects=True))
+
     def test_mixed_order(self):
         methods = LOCAL_METHODS | METHODS
         order = ["sync", "configure", "funds", "cached"]

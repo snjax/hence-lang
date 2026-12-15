@@ -1,5 +1,6 @@
 """Compiler-only controls. No protocol, SMT solver, Anvil or benchmark fixtures."""
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -121,7 +122,8 @@ def main():
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
-    run(sys.executable, "-B", "scripts/test_fixed_dispatch.py")
+    subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
+                   env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     for name in ("test_fixed_views", "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:

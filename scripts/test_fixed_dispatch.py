@@ -3,6 +3,8 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import sys
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +59,28 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(wide.arms[0][1], 258)
         self.check_linear(narrow, [TAGS[2], TAGS[1]], 1, 30)
         self.check_linear(wide, [TAGS[2], TAGS[1]], 2, 32)
+
+    @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for kernel checks")
+    def test_router_bytes(self):
+        source = ["import FormalEVM.IR.GatedBucket", "open FormalEVM IR",
+                  "set_option maxRecDepth 16000", "set_option maxHeartbeats 4000000"]
+        for slot in (255, 256):
+            out = boundary(slot)
+            rows = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, *_ in out.arms)
+            source.extend([
+                f"def p{slot} : Bucket.Plan := {{ mode := .high, encoding := .{out.encoding}, "
+                f"methods := [{rows}], fallback := none }}",
+                f"def c{slot} : EVM.Bytes := {list(out.code)}",
+                f"example : GatedBucket.check c{slot} p{slot} = true := by decide +kernel",
+            ])
+            # Lock target, shift count, tag, jump width, jump target.
+            for pc in (3, 8, 14, 17, 18):
+                source.append(f"example : GatedBucket.check (c{slot}.set {pc} {out.code[pc] ^ 1}) "
+                              f"p{slot} = false := by decide +kernel")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "CheckSelector.lean"
+            path.write_text("\n".join(source) + "\n")
+            subprocess.run(["lake", "env", "lean", "--trust=0", path], cwd=ROOT, check=True)
 
     def test_indexed(self):
         out = getters(TAGS)
