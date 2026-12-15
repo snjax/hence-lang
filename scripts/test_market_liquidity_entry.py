@@ -94,7 +94,7 @@ def main():
         except subprocess.CalledProcessError as err:
             raise AssertionError(err.stdout + err.stderr) from err
         names = {item["name"].split(".")[2] for item in report["additional"]}
-        assert {"entryTest", "liquidityEntry", "lpSource",
+        assert {"entryTest", "liquidityEntryPaths", "lpSource",
                 "lpIssue_bytes", "lpBurn_bytes", "lpRegistered_bytes"} <= names, names
     assert len(sites) == 2
 
@@ -121,7 +121,7 @@ def main():
         lines = proof.splitlines()
         failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
                   for n, _ in errors}
-        assert failed == {"lpAddition", "lpRemoval", "lpSource", "liquidityEntry"}, (failed, output)
+        assert failed == {"lpAddition", "lpRemoval", "lpSource", "liquidityEntryPaths"}, (failed, output)
     else:
         raise AssertionError("accepted an altered LP slot, argument, lock or minimum")
     print("Verified LP dispatch, cold/warm SLOADs, admission and all three lock sites "

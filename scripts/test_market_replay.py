@@ -14,7 +14,7 @@ def verify(text):
         assert report["policy"] == "native"
         native = {r["name"].split(".")[2] for r in report["additional"]}
         assert {"routedPrice", "peerPayment", "completion", "stages", "lpPrice", "pairKernel",
-                "liquidityLogs", "lpSource", "liquidityEntry", "liquidityPay"} <= native
+                "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= native
         assert {"routed", "hop0_jump", "hop7_gate", "peerTests0_block0", "payout", "payEth"} <= native
         assert {"seed", "seedStart", "seedWrites", "peerQuote", "factoryLookup", "routedLimit0_block0", "routedLimit1_block0", "reserveHop_bytes"} <= native
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block1"} <= native

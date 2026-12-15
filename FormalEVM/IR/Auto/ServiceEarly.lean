@@ -81,9 +81,9 @@ def Failures (raw : List Nat) (deps : Imports) (code : Bytes) (rows : List Early
 
 theorem certify (c : Certificate raw deps code q ts receiver)
     (checked : linked raw deps rows = true)
-    (paths : ∀ {p}, Translation raw deps p → ∀ r ∈ rows, ∀ d : Snapshot,
-      r.Selected d.input → ¬passes d r.guards →
-      Reach code d ⟨5,[],[]⟩ (GatedBucket.rejectPC q)) :
+    (paths : ∀ {p}, Translation raw deps p → ∀ r ∈ rows, ∀ {j : State} {f : World.Frame},
+      j.ledger.code f.codeAt = code → World.Calls.precompile f.codeAt = false →
+      r.Selected (World.Pure.input f) → ¬passes (snapshot (start j f)) r.guards → refused j f) :
     Failures raw deps code rows := by
   intro p src r mem j f img native key bad
   obtain ⟨_,parsed,valid,_,_,_,link⟩ := c.elaborated
@@ -92,8 +92,7 @@ theorem certify (c : Certificate raw deps code q ts receiver)
   rw [translated src] at checked
   have ok := List.all_eq_true.mp checked r mem
   have evm (hit : r.Selected (World.Pure.input f)) : refused j f :=
-    (paths src r mem (snapshot (start j f)) hit bad).reverted
-      (GatedBucket.installed c.checked) img native
+    paths src r mem img native hit bad
   cases r with
   | mk entry gs =>
     cases entry with

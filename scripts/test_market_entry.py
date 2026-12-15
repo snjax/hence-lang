@@ -41,7 +41,9 @@ def main():
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
         guards = coverage["earlyRequirements"]
-        assert set(guards) == set(groups["swap"] + groups["routedResult"])
+        assert set(guards) == set(groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"])
+        assert "arg[2] > block.timestamp" in guards["issueUnits(uint256,uint256,uint256)"]
+        assert "arg[3] > block.timestamp" in guards["removeLiquidity(uint256,uint256,uint256,uint256)"]
         assert guards["receive()"] == ["msg.value > 0"]
         assert "arg[1] >= block.timestamp" in guards["ethToTokenSwapInput(uint256,uint256)"]
         assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
@@ -57,7 +59,7 @@ def main():
         assert set(report["sha256"]) == package.FILES
         files = package.load(source, folder)
         assert {"routedPrice", "peerPayment", "completion", "stages", "lpPrice", "pairKernel",
-                "liquidityLogs", "lpSource", "liquidityEntry", "liquidityPay"} <= names
+                "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "Market.Replay.Required shares base actions boot body" in expected
         assert "Candidate" not in expected and "Candidate.witness, Candidate.stages.verify" in binding

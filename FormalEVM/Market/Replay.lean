@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceEarly
+import FormalEVM.IR.Auto.ServiceLiquidityRefusal
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
@@ -68,6 +69,7 @@ structure Witness where
   refundShares : Nat
   issueName : String
   burnName : String
+  lpLayout : ServiceLiquidityEntry.Layout
 
 inductive Role where
   | getter (m : Exchange.Method)
@@ -95,7 +97,9 @@ def Witness.covered (w : Witness) (actions : List Nat) :=
 def Witness.early (w : Witness) : List ServiceReplay.Early :=
   ⟨none,[.value]⟩ ::
     ((w.trades.map fun r => ⟨some r.endpoint,r.guards⟩) ++
-     (w.hops.map fun r => ⟨some r.endpoint,r.reader.guards⟩))
+     (w.hops.map fun r => ⟨some r.endpoint,r.reader.guards⟩) ++
+     ([ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
+       ⟨some (m.endpoint w.issueName w.burnName),m.guards w.lpLayout⟩))
 
 abbrev Witness.reject (w : Witness) := GatedBucket.rejectPC w.plan
 
@@ -126,8 +130,9 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.addPriced w.collect w.issued w.perform w.transferGas
   redemption : ServiceRedemption.Execution actions body w.removes w.query w.reject w.removeReserve
     w.removePriced w.refundShares w.perform w.transferGas w.removed
-  lpEntry : ServiceLiquidityEntry.Certificate actions imports body w.plan w.targets w.receiver
-    w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
+  lpSource : ServiceLiquidityEntry.linked actions imports w.lpLayout w.issueName w.burnName = true
+  lpPaths : ServiceLiquidityEntry.Paths body w.gates w.readers w.acquireFirst
+    w.addReserve.acquire w.removeReserve.acquire w.reject w.issueName w.burnName w.lpLayout
   seed : ServiceSeed.Certificate body w.reject
     ⟨w.acquireFirst, w.find, w.factoryGas, w.registry, w.collect, w.issued⟩
   lpPrice : ServiceProportion.Certificate body w.query w.reject w.addReserve w.removeReserve
@@ -139,17 +144,26 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
 
 open World.Execution ServiceTradeEntry
 
+theorem Stages.lpEntry {actions boot body base total w} (h : Stages actions boot body base total w) :
+    ServiceLiquidityEntry.Certificate actions imports body w.plan w.targets w.receiver
+      w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName :=
+  ⟨h.views.decoding,w.lpLayout,h.lpSource,h.lpPaths⟩
+
 theorem Stages.early {actions boot body base total w} (h : Stages actions boot body base total w) :
     ServiceReplay.Early.Failures actions imports body w.early := by
   apply ServiceReplay.Early.certify h.views.decoding.admission.router h.earlyLinked
-  intro p src row mem d hit bad
+  intro p src row mem j f img native hit bad
+  let d := snapshot (start j f)
+  have finish (path : ServiceReplay.Reach body d ⟨5,[],[]⟩ w.reject) :=
+    path.reverted (GatedBucket.installed h.views.decoding.admission.router.checked) img native
   simp only [Witness.early,List.mem_cons,List.mem_append,List.mem_map] at mem
-  rcases mem with rfl | ⟨r,m,rfl⟩ | ⟨r,m,rfl⟩
-  · exact (h.direct.toCertificate.empty d hit).denied fun yes => bad ⟨yes,trivial⟩
+  rcases mem with rfl | (⟨r,m,rfl⟩ | ⟨r,m,rfl⟩) | ⟨m,_,rfl⟩
+  · exact finish ((h.direct.toCertificate.empty d hit).denied fun yes => bad ⟨yes,trivial⟩)
   · obtain ⟨_,_,_,_,path⟩ := h.direct.toCertificate.named src m d hit
-    exact path.denied fun yes => bad yes.2.2
+    exact finish (path.denied fun yes => bad yes.2.2)
   · obtain ⟨_,_,_,_,path⟩ := h.routed.toCertificate.named src m d hit
-    exact path.denied fun yes => bad yes.2.2
+    exact finish (path.denied fun yes => bad yes.2.2)
+  · exact h.lpPaths.refused h.views.decoding h.lpSource src m img native hit bad
 
 /-- The public input determines the direction, quantity, limit, recipient,
     and return convention. Only the cost of the prefix depends on layout. -/

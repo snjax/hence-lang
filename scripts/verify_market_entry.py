@@ -75,7 +75,7 @@ class MarketAudit(auto_trust.Audit):
         if sum(item["type"] == "receive" for item in abi) != 1:
             raise ValueError("Expected a single Market receive endpoint")
         groups.setdefault("swap", []).append("receive()")
-        expected = groups["swap"] + groups["routedResult"]
+        expected = groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
         if Counter(name for name, _ in self.guards) != Counter(expected):
             raise ValueError("Market guard coverage differs from the checked method roles")
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",

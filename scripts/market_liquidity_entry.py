@@ -104,10 +104,12 @@ theorem lpRemoval (d : Snapshot) (s : Storage.State) :
 theorem lpSource : IR.Auto.ServiceLiquidityEntry.linked raw DSL.Exchange.Full.imports liquidityLayout
     {json.dumps(issue["name"])} {json.dumps(burn["name"])} = true := by native_decide
 
-theorem liquidityEntry : {claim(plan, labels)} where
-  decoded := decoding
-  verified := by
-    refine ⟨liquidityLayout, lpSource, ?_, ?_, lpAddition, lpRemoval, acquire ?_, acquire ?_, acquire ?_⟩
-    all_goals native_decide
+theorem liquidityEntryPaths : IR.Auto.ServiceLiquidityEntry.Paths code gates readers {first} {add} {remove}
+    reject {json.dumps(issue["name"])} {json.dumps(burn["name"])} liquidityLayout := by
+  refine ⟨?_, ?_, lpAddition, lpRemoval, acquire ?_, acquire ?_, acquire ?_⟩
+  all_goals native_decide
+
+theorem liquidityEntry : {claim(plan, labels)} :=
+  ⟨decoding, liquidityLayout, lpSource, liquidityEntryPaths⟩
 end
 """

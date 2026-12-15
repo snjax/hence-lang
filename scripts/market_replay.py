@@ -454,6 +454,7 @@ def witness : Market.Replay.Witness where
   receiver := {labels['receive']}
   gates := gates
   readers := readers
+  lpLayout := liquidityLayout
   quotes := quotes
   trades := trades
   locks := locks
@@ -512,7 +513,8 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   moreIssue := IR.Auto.ServiceMoreIssue.certify lpPrice added addGuard addFits directEth.charge liquidityLogs
   redemption := IR.Auto.ServiceRedemption.certify lpPrice removed removeGuard removeOwner removeFunds
     (by native_decide) liquidityPay
-  lpEntry := liquidityEntry
+  lpSource := lpSource
+  lpPaths := liquidityEntryPaths
   lpPay := liquidityPay
   liquidity := settlement
 """
