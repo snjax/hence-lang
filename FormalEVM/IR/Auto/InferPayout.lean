@@ -1,0 +1,122 @@
+import FormalEVM.IR.Auto.InferCalls
+import FormalEVM.IR.Auto.InferUpdates
+
+/-! Untrusted hints for Fixed multi-asset payouts. Flatten nested Flow and
+Option binds over symbolic calldata, state and fresh results. The consumer
+can fuse adjacent steps, but the linked bytes still need Sequence replay. -/
+namespace FormalEVM.IR.Auto.Payout
+open DSL.Fixed Lean Meta Elab Inference Update
+
+inductive Step where
+  | read (slot tag : Nat)
+  | send (call : Calls.Call) (amount : Source)
+  | calc (op : Test)
+  | limit (test : Test) (message : Option String)
+
+def Step.json : Step → Json
+  | .read slot tag => toJson ("read", slot, tag)
+  | .send call amount => toJson ("send", call, amount.json)
+  | .calc op => toJson ("calc", op.json)
+  | .limit test msg => toJson ("limit", test.json, msg)
+
+structure Plan where
+  steps : List Step
+  post : Update.Plan
+
+private def normalize (term : Expr) : MetaM Expr := do
+  let mut e := term
+  for _ in [:32] do
+    e := (← zetaReduce e.headBeta).headBeta.consumeMData
+    if e.isAppOf ``Bind.bind || e.isAppOf ``liftM || e.isAppOf ``Pure.pure ||
+       e.isAppOf ``DSL.Fixed.require || e.isAppOf ``insist ||
+       e.isAppOf ``DSL.Checked.mul || e.isAppOf ``DSL.Checked.div ||
+       e.isAppOf ``DSL.Checked.sub || e.isAppOf ``DSL.Checked.add then return e
+    let some rhs ← unfoldDefinition? e | return e
+    e := rhs
+  throwError "too many nested helper definitions in payout"
+
+private structure Env where
+  ctx : Expr
+  encode : Expr
+  method : Expr
+  args : Array Expr
+  slots : Array Expr
+  temps : Array Expr := #[]
+  steps : Array Expr := #[]
+
+private def send (env : Env) (term : Expr) : MetaM Expr := do
+  let f ← whnf term
+  unless f.isAppOf ``Flow.call do throwError "expected an external payment, got {term}"
+  let args ← elements (← mkAppM ``Request.args #[f.appFn!.appArg!])
+  let #[amount] ← args.filterM (fun x => do
+    return !(← isDefEq x (mkApp (mkConst ``Context.self) env.ctx)) &&
+           !(← isDefEq x (mkApp (mkConst ``Context.sender) env.ctx))) |
+    throwError "expected exactly one payment amount"
+  let #[src] ← sources env.ctx env.args env.slots env.temps #[amount] | unreachable!
+  let plan ← Calls.inspect env.slots env.ctx amount f
+  unless ← isDefEq (← mkAppM ``Calls.Plan.result #[plan]) (toExpr "unit") do
+    throwError "expected an acknowledged payment"
+  mkAppM ``Step.send #[← mkAppM ``Calls.Plan.call #[plan],toExpr src]
+
+private partial def walk (env : Env) (term : Expr) (stack : List Expr := []) : MetaM Expr := do
+  let e ← normalize term
+  if e.isAppOf ``Bind.bind then
+    return ← walk env e.appFn!.appArg! (e.appArg! :: stack)
+  if e.isAppOf ``liftM then
+    unless (← whnf (← inferType e.appArg!)).isAppOf ``Option do
+      throwError "expected a lifted checked expression"
+    return ← walk env e.appArg! stack
+  let k :: rest := stack | do
+    let post ← lowerContinuation env.ctx env.encode env.method e env.args env.slots env.temps
+    return ← mkAppM ``Plan.mk #[← mkListLit (mkConst ``Step) env.steps.toList, post]
+  if e.isAppOf ``Pure.pure || e.isAppOf ``Flow.done || e.isAppOf ``Option.some then
+    return ← walk env (mkApp k e.appArg!) rest
+  let bindWord := fun step => withLocalDeclD `v (mkConst ``Nat) fun v =>
+    walk {env with temps := env.temps.push v, steps := env.steps.push step} (mkApp k v) rest
+  let bindUnit := fun step =>
+    walk {env with steps := env.steps.push step} (mkApp k (mkConst ``Unit.unit)) rest
+  if e.isAppOf ``DSL.Fixed.require || e.isAppOf ``insist then
+    let why := e.isAppOf ``insist
+    let test := if why then e.appFn!.appFn!.appArg! else e.appFn!.appArg!
+    let [op] ← comparisons env.ctx env.args env.slots env.temps test |
+      throwError "expected one comparison in payout guard"
+    let msg ← if why then do
+      let s ← whnf e.appArg!
+      if s.hasFVar then throwError "expected a constant guard reason"
+      mkAppM ``Option.some #[s]
+    else pure (toExpr (none : Option String))
+    return ← bindUnit (← mkAppM ``Step.limit #[toExpr op,msg])
+  let ty ← whnf (← inferType e)
+  if ty.isAppOf ``Option then
+    let op ← if e.isAppOf ``DSL.Checked.mul then pure Test.mul
+             else if e.isAppOf ``DSL.Checked.div then pure Test.div
+             else if e.isAppOf ``DSL.Checked.sub then pure Test.sub
+             else if e.isAppOf ``DSL.Checked.add then pure Test.add
+             else throwError "expected checked payout arithmetic, got {e}"
+    let #[x,y] ← sources env.ctx env.args env.slots env.temps #[e.appFn!.appArg!,e.appArg!] |
+      unreachable!
+    return ← bindWord (← mkAppM ``Step.calc #[toExpr (op x y)])
+  if ty.isAppOf ``Flow && (← isDefEq ty.appArg! (mkConst ``Nat)) then
+    let (slot, tag) ← Calls.read0 env.slots e
+    return ← bindWord (← mkAppM ``Step.read #[toExpr slot,tag])
+  bindUnit (← send env e)
+
+elab "infer_payout " ds:term " selecting " ks:term " using " enc:term : term => do
+  withSelection ds enc (some ks) fun state ctx encode slots methods => do
+    let #[d] := methods | throwError "expected one payout action"
+    let d := d.consumeMData
+    unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action"
+    let fields ← elements (← mkAppM ``Header.layout #[← mkAppM ``Endpoint.header #[d]])
+    for field in fields do
+      unless (← whnf field).isConstOf ``Atom.uint do
+        throwError "expected uint256 words in payout calldata"
+    withLocalDeclsD (fields.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))) fun args => do
+      let mut fn := mkApp2 d.appArg! state ctx
+      let mut xs ← mkListLit (mkConst ``Nat) args.toList
+      for f in (← elements d.appFn!.appArg!) do
+        fn := mkApp fn (← mkAppM ``Field.decode #[f,xs])
+        let n := (← elements (← mkAppM ``Field.layout #[f])).size
+        xs ← mkAppM ``List.drop #[toExpr n,xs]
+      walk ⟨ctx,encode,d,args,slots,#[],#[]⟩ fn
+
+end FormalEVM.IR.Auto.Payout

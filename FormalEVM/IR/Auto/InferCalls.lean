@@ -80,7 +80,7 @@ private def measured (meter req : Request) : Flow Nat := do
   move req true
   return ← DSL.Checked.sub (← word meter) start
 
-private def inspect (slots : Array Expr) (ctx amount term : Expr) : MetaM Expr := do
+def inspect (slots : Array Expr) (ctx amount term : Expr) : MetaM Expr := do
   let flow ← whnf term
   let req ← request flow
   let noMeter ← mkAppOptM ``Option.none #[some (mkConst ``Call)]
