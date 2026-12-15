@@ -17,6 +17,7 @@ ENGINES = {
     "static": "views forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar compilation",
     "bundle": "explicit CREATE plan and linked calls",
+    "fixed": "trusted Lean Fixed DSL, flat Nat records and storage views",
 }
 
 
@@ -171,6 +172,15 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
 
 
 def perform(args, source):
+    if args.engine == "fixed":
+        import fixed_views
+        unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
+                       "pack", "layout_from", "router", "smt")
+        if any(getattr(args, k, None) is not None and getattr(args, k) is not False
+               for k in unsupported):
+            raise ValueError("fixed accepts only an explicit --trust native")
+        return fixed_views.run(args.command, source, getattr(args, "package", None),
+                               getattr(args, "trust", None))
     candidate = None
     views = None
     if args.engine == "bundle":
@@ -275,6 +285,7 @@ def main():
   python3 scripts/fem.py build examples/checked/Square.fem .work/Square
   python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
   python3 scripts/fem.py build examples/checked/update/Pair.fem .work/Pair --engine update
+  python3 scripts/fem.py build examples/fixed/Registry.lean .work/Registry --engine fixed --trust native
   python3 scripts/fem.py build plan.json .work/Release --engine bundle
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
@@ -305,7 +316,7 @@ def main():
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,
-                         help="require this profile. JSON deployment plans require bundle.")
+                         help="require this profile. Use fixed only for trusted local Lean source. JSON deployment plans require bundle.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
     orders = prop.add_mutually_exclusive_group(required=True)
