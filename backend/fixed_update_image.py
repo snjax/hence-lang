@@ -160,10 +160,17 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     methods = _catalogue(updates, getters, methods, order, reads)
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
-    if updates.names or any(r.output is not None for r in reads):
-        image.emit("done: DEST 0 0 TSTORE STOP")
-    if getters.names or any(r.output is None for r in reads):
-        image.emit("reply: DEST 0 STORE 32 0 RETURN")
+    # A single caller can fall through to its epilogue. Remote views still
+    # need the reply label as a return address for the strict ABI decoder.
+    actions = sum(not spec[2] for spec in methods.values())
+    shared_reply = len(getters.names) > 1 or any(r.output is None for r in reads)
+    release, reply = "0 0 TSTORE STOP", "0 STORE 32 0 RETURN"
+    if actions > 1:
+        image.emit(f"done: DEST {release}")
+        release = "@done JUMP"
+    if shared_reply:
+        image.emit(f"reply: DEST {reply}")
+        reply = "@reply JUMP"
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
     def arm(name, checks=""):
@@ -177,10 +184,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         if not view:
             image.emit("1 0 TSTORE")
 
-    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply="@reply JUMP")
+    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
-        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done="@done JUMP")
-    fixed_remote.emit(reads, arm, image.emit)
+        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release)
+    fixed_remote.emit(reads, arm, image.emit, done=release)
     code, mode, arms, encoding = _link(image, methods, names)
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}

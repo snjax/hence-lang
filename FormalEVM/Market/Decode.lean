@@ -49,7 +49,7 @@ theorem guarded (hit : Region.sig i = (arm m).tag) (e : Storage.Env) (s : Storag
 
 theorem guardBound (m : Method) (i : Input) :
     Bucket.cost plan i + Bucket.gateCost (StaticABI.size (method m)) ≤ 235 := by
-  have h := GatedBucket.cost_bound checked bounded i
+  have h : Bucket.cost plan i ≤ 74 + 22*3 := GatedBucket.cost_bound checked bounded i
   unfold Bucket.gateCost
   split <;> omega
 

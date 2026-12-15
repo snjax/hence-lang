@@ -33,7 +33,7 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual(out.remote_indices, ())
         # Two local methods use the same linear dispatcher with or without remote plans.
         self.assertEqual(sha256(out.code).hexdigest(),
-                         "25a2874a6eabafaf17d32c84c5ad8a8dbed85703f92efe43583fb7fc16167426")
+                         "7cb784ac6c4f0892c71208137f88eee9ff0fde41c68cf1bbb463a00404f22aec")
 
     def test_mixed_order(self):
         methods = LOCAL_METHODS | METHODS

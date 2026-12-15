@@ -9,8 +9,8 @@ open EVM Region StaticABI
 structure Indexed (α : Type) (d : DSL.Contract) (c : Bytes) extends GuardedArms α d c where
   mode : Bucket.Mode
   fixed : fail = Bucket.miss
-  checked : Bucket.prefixOK c ⟨mode, rows.map entry, none⟩ = true
-  bounded : Bucket.bounded ⟨mode, rows.map entry, none⟩ 6 = true
+  checked : Bucket.prefixOK c ⟨mode, rows.map entry, none, .indexed⟩ = true
+  bounded : Bucket.bounded ⟨mode, rows.map entry, none, .indexed⟩ 6 = true
 
 theorem Indexed.runtime {α d c l} (r : Indexed α d c)
     (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))

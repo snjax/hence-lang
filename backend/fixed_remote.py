@@ -35,12 +35,15 @@ class Read:
         return cls(name, target, tag, tuple(args), output)
 
 
-def emit(reads, arm, emit):
+def emit(reads, arm, emit, *, done):
     """Use one strict STATICCALL helper for all views and locked actions."""
     if not reads:
         return
-    emit("read: DEST GAS STATICCALL ISZERO @reject JUMPI "
-         "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
+    call = ("GAS STATICCALL ISZERO @reject JUMPI "
+            "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
+    if len(reads) > 1:
+        emit("read: DEST " + call)
+        call = "@read JUMP"
     for i, r in enumerate(reads):
         arm(r.name)
         # Right-align the selector at offset 28, immediately before the arguments.
@@ -48,6 +51,6 @@ def emit(reads, arm, emit):
         for k, src in enumerate(r.args, 1):
             emit(f"{SOURCES[src]} {32*k} STORE")
         ret = "reply" if r.output is None else f"save{i}"
-        emit(f"@{ret} 32 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD @read JUMP")
+        emit(f"@{ret} 32 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD {call}")
         if r.output is not None:
-            emit(f"{ret}: DEST {r.output} SSTORE @done JUMP")
+            emit(f"{ret}: DEST {r.output} SSTORE {done}")

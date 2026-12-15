@@ -24,7 +24,7 @@ theorem valid (d : Direction) (e : Exact) : landing d e ∈ EVM.jumpdests code :
 def fee (i : EVM.Input) := Bucket.cost plan i + 29 + 17 + 26
 
 theorem bound (i : EVM.Input) : fee i ≤ 212 := by
-  have h := GatedBucket.cost_bound checked bounded i
+  have h : Bucket.cost plan i ≤ 74 + 22*3 := GatedBucket.cost_bound checked bounded i
   unfold fee
   omega
 

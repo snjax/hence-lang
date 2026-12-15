@@ -121,6 +121,7 @@ def main():
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
+    run(sys.executable, "-B", "scripts/test_fixed_dispatch.py")
     for name in ("test_fixed_views", "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:

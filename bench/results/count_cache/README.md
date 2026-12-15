@@ -19,25 +19,25 @@ packages with `fem.py verify`, add `--packages .work` for `.work/CountFixed` and
 [summary.tsv](summary.tsv) chooses one configuration per compiler for the
 cache deployment and all 15 transactions against Count, including six reverts.
 A positive difference means Fixed spent more gas. The common Count deployment
-(85,376 gas), counter increments, rejected deployments and mock transactions
+(71,404 gas), counter increments, rejected deployments and mock transactions
 are excluded from this total. [measurements.json](measurements.json) records
 the versions, hashes, assumptions, inputs, expected states and gas for all
 17 reference settings. Identical bytecode pairs share one measurement.
 
 | Transaction | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deploy cache | 112,894 | 109,499 | 96,513 | 106,376 |
-| First nonzero refresh | 50,702 | 50,719 | 50,642 | 50,740 |
-| Refresh unchanged value | 30,802 | 30,819 | 30,742 | 30,840 |
-| Read cached value | 23,387 | 23,420 | 23,343 | 23,366 |
-| Refresh with 33-byte reply | 28,558 | 28,721 | 28,571 | 28,679 |
+| Deploy cache | 98,058 | 109,499 | 96,513 | 106,376 |
+| First nonzero refresh | 50,606 | 50,677 | 50,600 | 50,698 |
+| Refresh unchanged value | 30,706 | 30,777 | 30,700 | 30,798 |
+| Read cached value | 23,367 | 23,420 | 23,343 | 23,366 |
+| Refresh with 33-byte reply | 28,516 | 28,721 | 28,571 | 28,679 |
 
-Deployment accounts for 16,381 of the 17,661 gas gap to Solar over the
-whole history. Fixed uses 91 of its 170 runtime bytes through the last
-selector bucket, including the entry lock check and shared rejection.
-Solar uses 92 bytes for its entire runtime. A smaller dispatcher for
-short method lists is a candidate for optimization. Fixed spends 100 gas
-on the transient read even on rejected value and unknown selector inputs.
+Deployment accounts for 1,545 of the 2,395 gas gap to Solar over the
+whole history. The two-method linear dispatcher and inlined single-use
+blocks reduced the Fixed runtime from 170 to 101 bytes. Solar uses 92.
+Each successful refresh costs 6 more gas than Solar, each cache read 24 more.
+Fixed spends 100 gas on the transient read even on rejected value and
+unknown selector inputs.
 
 ## What the runner checks
 
