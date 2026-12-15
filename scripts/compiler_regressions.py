@@ -116,9 +116,9 @@ def main():
         modules.extend(["DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer",
-                        "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.TokenValues", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.TokenPlan"])
+                        "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.TokenValues", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.ReadPlan"])
         probes.extend(["FixedPost", "FixedPostExpr", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
-                       "FixedSends", "TokenSends", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget"])
+                       "FixedSends", "TokenSends", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal"])
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     for probe in probes:
