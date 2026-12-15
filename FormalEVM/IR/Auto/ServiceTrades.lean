@@ -1,4 +1,5 @@
-import FormalEVM.IR.Auto.ServiceDecoder
+import FormalEVM.IR.Auto.ServiceAdmissionPath
+import FormalEVM.IR.Auto.ServiceConjunction
 import FormalEVM.DSL.Exchange.Trade.Model
 import FormalEVM.IR.Auto.ServicePriceInputs
 
@@ -46,7 +47,8 @@ def Route.matchesEntry (r : Route) (e : Entry) : Bool := Id.run do
 def linked (raw : List Nat) (deps : Imports) (hs : List Header) (routes : List Route) : Bool :=
   match parse raw deps with
   | .error _ => false
-  | .ok p => decide (p.receive = some (Trade.Build.entry .receive).body ∧ routes.length = 8 ∧ (routes.map Route.name).Nodup) &&
+  | .ok p => decide (Conjunction.agrees p.receive (Trade.Build.entry .receive).body = true ∧
+      routes.length = 8 ∧ (routes.map Route.name).Nodup) &&
     [true,false].all (fun ether => [Exact.input,.output].all fun x => [true,false].all fun t =>
       routes.any (fun r => r.ether == ether && r.exact == x && r.transfer == t)) &&
     routes.all (fun r => p.methods.any r.matchesEntry && hs.any (fun h =>
@@ -73,5 +75,18 @@ structure Certificate (raw : List Nat) (deps : Imports) (code : Bytes)
     0 < ServicePriceInputs.amount d (if r.ether then .ethToToken else .tokenToEth) r.exact
   paths : ∀ r ∈ routes, Checked r code (GatedBucket.rejectPC q)
   receive : Receiving code receiver (locks .ethToToken .input).acquire (GatedBucket.rejectPC q)
+
+/-- The empty call is checked against the actual translated program, even
+    when the order or multiplicity of its initial conditions has changed. -/
+theorem Certificate.receive_model {raw deps code q ts receiver hs routes query locks p}
+    (h : Certificate raw deps code q ts receiver hs routes query locks)
+    (src : Translation raw deps p) (a : DSL.Ambient) (c : DSL.Context) (rs : List Answer) :
+    p.execute .empty a c rs =
+      ({p with receive := some (Trade.Build.entry .receive).body}).execute .empty a c rs := by
+  have facts := h.parsed
+  unfold linked at facts
+  rw [ServiceReplay.translated src] at facts
+  have ok := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp facts).1).1
+  exact Conjunction.execute (of_decide_eq_true ok).1 a c rs
 
 end FormalEVM.IR.Auto.ServiceTrades

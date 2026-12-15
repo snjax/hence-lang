@@ -85,11 +85,23 @@ def live_liquidity(code):
         call(asset, "balanceOf", [pool], result(total-tokens+sold), send=False)
         assert v1.balance(rpc, pool) == 5*eth - cash
 
+        # Empty calldata still rejects zero ETH and admits one wei after
+        # reordering and repeating the checks in the shared transition.
+        call(pool, "receive", [], v1.REVERT)
+        reserve = total-tokens+sold
+        bought = v1.quote(False, 5*eth-cash, reserve, 1)
+        assert bought > 0
+        call(pool, "receive", [], v1.OK, 1)
+        call(asset, "balanceOf", [pool], result(reserve-bought), send=False)
+        assert v1.balance(rpc, pool) == 5*eth - cash + 1
+
 
 def main():
     source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
     changed = source.replace("require recipient != self && recipient != zero",
                              "require recipient != self")
+    changed = changed.replace("deadline >= block.timestamp && msg.value > 0 && minTokens > 0",
+                              "minTokens > 0 && msg.value > 0 && deadline >= block.timestamp && msg.value > 0", 1)
     changed = changed.replace("deadline >= block.timestamp && sold > 0 && minEth > 0",
                               "deadline > block.timestamp && sold > 0 && minEth > 0")
     changed = changed.replace("external tokenToEthSwapOutput", "external payable exitExactly")
@@ -165,6 +177,11 @@ def main():
          "let target = findExchange(asset)\n    require asset != zero", "inconsistent guards"),
         ("ethInput(1, block.timestamp, msg.sender)",
          "ethInput(2, block.timestamp, msg.sender)", "unsupported receive path"),
+        ("ethInput(1, block.timestamp, msg.sender)",
+         "require msg.value > 1\n    ethInput(1, block.timestamp, msg.sender)", "unsupported receive path"),
+        # Moving an initial check past the external effects is not allowed.
+        ("ethInput(1, block.timestamp, msg.sender)",
+         "ethInput(1, block.timestamp, msg.sender)\n    require msg.value > 0", "unsupported receive path"),
     ]
 
     # The same name and calldata width can denote different signatures. A

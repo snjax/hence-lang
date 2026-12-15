@@ -1,5 +1,6 @@
 import FormalEVM.DSL.Exchange.Actions
 import FormalEVM.DSL.Exchange.Route.Model
+import FormalEVM.DSL.Service.Conjunction
 import FormalEVM.IR.Auto.MarketSurface
 import Lean.Data.Json
 
@@ -221,7 +222,7 @@ private def selector (s : Signature) : Export Json := do
 
 private def plan (raw : List Nat) : Export Json := do
   let p ← Service.parse raw imports
-  unless p.receive == some (Trade.Build.entry .receive).body do
+  unless Service.Conjunction.agrees p.receive (Trade.Build.entry .receive).body do
     throw "unsupported receive path"
   let mut paths := #[]
   for eth in [true, false] do

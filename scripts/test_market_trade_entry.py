@@ -19,24 +19,7 @@ def certificate(source, plan, code, labels):
         old, f"theorem delivered : {new} := IR.Auto.ServiceTradeEntry.certify direct.execution")
 
 
-def main():
-    replay.lake_build.build(MODULE, replay.MODULE, replay.ROUTER, replay.BOOT)
-    source = replay.DEFAULT.read_text()
-    renamed = source.replace("tokenToEthSwapOutput", "exitExactly")
-    changed = renamed.replace("deadline >= block.timestamp && eth > 0",
-                              "maxTokens > 0 && deadline > block.timestamp && eth > 0", 1)
-    base, other = replay.market.trade_plans([source, changed])
-    original, sites, _ = replay.market.link_runtime(base)
-    code, at, _ = replay.market.link_runtime(other)
-    assert code != original and at["acquireTO"] != sites["acquireTO"]
-    route, = [row for row in other["direct"] if row["name"] == "exitExactly"]
-    assert ["after", 2] in route["guards"] and ["positive", 1] in route["guards"]
-    accepted(certificate(source, base, original, sites))
-    accepted(certificate(changed, other, code, at))
-
-    # Preserve the ABI, selector table, lock sites and path witnesses. Only
-    # the original source-level limit and inclusive deadline disagree.
-    stale = certificate(renamed, other, code, at)
+def rejected(stale):
     try:
         replay.check(stale)
     except subprocess.CalledProcessError as err:
@@ -46,7 +29,41 @@ def main():
         assert failures and all(lines[int(n)-1].strip() == "parsed := by native_decide" and
                                 "native_decide" in why for n, why in failures), out
     else:
-        raise AssertionError("accepted a stale deadline and limit guard")
+        raise AssertionError("accepted a mismatched source guard")
+
+
+def main():
+    replay.lake_build.build(MODULE, replay.MODULE, replay.ROUTER, replay.BOOT)
+    source = replay.DEFAULT.read_text()
+    renamed = source.replace("tokenToEthSwapOutput", "exitExactly")
+    old = "deadline >= block.timestamp && eth > 0"
+    new = "maxTokens > 0 && deadline > block.timestamp && eth > 0"
+    variant = renamed.replace(old, new, 1)
+    # Both ordinary payable entries and receive() expand the same
+    # transition. Duplicate a check in receive itself as well.
+    call = "ethInput(1, block.timestamp, msg.sender)"
+    extra = "require msg.value > 0"
+    reordered = variant.replace("deadline >= block.timestamp && msg.value > 0 && minTokens > 0",
+                                "minTokens > 0 && msg.value > 0 && deadline >= block.timestamp && msg.value > 0", 1)
+    changed = reordered.replace(call, f"{extra}\n    {call}", 1)
+    base, before, other = replay.market.trade_plans([source, variant, changed])
+    assert other["direct"][0]["guards"].count(["value", 0]) == 2
+    assert replay.market.link_runtime(other) == replay.market.link_runtime(before)
+    original, sites, _ = replay.market.link_runtime(base)
+    code, at, _ = replay.market.link_runtime(other)
+    assert code != original and at["acquireTO"] != sites["acquireTO"]
+    route, = [row for row in other["direct"] if row["name"] == "exitExactly"]
+    assert ["after", 2] in route["guards"] and ["positive", 1] in route["guards"]
+    accepted(certificate(source, base, original, sites))
+    accepted(certificate(changed, other, code, at))
+
+    # Reject a stale direct limit or a different condition that affects
+    # only receive(). The source/plan link must catch either mismatch even
+    # though the ABI, selector table, lock sites and path witnesses agree.
+    rejected(certificate(changed.replace(new, old, 1), other, code, at))
+    stronger = changed.replace(f"{extra}\n    {call}", f"require msg.value > 1\n    {call}", 1)
+    assert stronger != changed
+    rejected(certificate(stronger, other, code, at))
     print("Direct trade entry and receive replayed on both services, stale guards rejected")
 
 
