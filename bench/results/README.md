@@ -10,6 +10,8 @@
 | [images.tsv](images.tsv) | SHA-256 кода создания и runtime каждого профиля, отдельно исторического V1 |
 | [historical.tsv](historical.tsv) | Контекст для обменника ETH/ERC‑20 V1 с другой ABI и локальным реестром |
 
+[Отдельный эксперимент с DistinctMarket](distinct_compilers/README.md) сравнивает создание обменника с проверкой адресов, четыре успешных обмена и шесть отклонённых вызовов. Эти транзакции не входят в таблицу выше.
+
 ## Проверка без сети
 
 После сборки выполните `python3 bench/report.py --offline`. В распакованном релизе используйте `python3 bench/report.py --offline --artifacts artifacts`. Достаточно Python, сеть и установленная EVM для этой сверки не требуются. Локально нужны результаты `scripts/Emit.lean` и `scripts/formula.py` для всех трёх примеров.
