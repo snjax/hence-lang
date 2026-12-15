@@ -1,4 +1,4 @@
-"""Short Fixed dispatch, relocation at PC 256 and unchanged indexed tables."""
+"""Short Fixed dispatch, relocation at PC 256 and indexed short-input rejection."""
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -10,10 +10,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import fixed_views
-from backend import constructor, fixed, fixed_updates, generate
+from backend import bucket, constructor, fixed, fixed_updates, generate
 from backend.fixed_update_image import compile_runtime
 
 TAGS = (0x01020304, 0x005b0001, 0x1122335b, 0x01020102)
+# Perfect high and low tables. Only the low table leaves index zero free.
+SHORT = (0x01000001, 0x18000002, 0x44000003, 0x75000004)
 
 
 def getters(tags):
@@ -109,6 +111,16 @@ class Dispatch(unittest.TestCase):
             for k, b in [(dest + width - 1, pc % 256), (landing + 2, 3), (landing + 6, 0)]:
                 source.append(f"example : GatedBucket.check (code{n}.set {k} {b}) "
                               f"plan{n} true = false := by decide +kernel")
+        out = getters(SHORT)
+        rows = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, *_ in out.arms)
+        source.extend([
+            f"def shortPlan : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
+            f"def shortCode : EVM.Bytes := {list(out.code)}",
+            "example : GatedBucket.check shortCode shortPlan true = true := by decide +kernel",
+            # Change the table entry for zero and the AND mask independently.
+            "example : GatedBucket.check (shortCode.set 11 15) shortPlan true = false := by decide +kernel",
+            "example : GatedBucket.check (shortCode.set 45 30) shortPlan true = false := by decide +kernel",
+        ])
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "CheckSelector.lean"
             path.write_text("\n".join(source) + "\n")
@@ -143,10 +155,52 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(sha256(out.code).hexdigest(),
                          "0640123b4fb0be492d5bac9a44fb79e0218ce7a190b3e35001fd7ca133e97cd9")
 
+    def test_short_index(self):
+        out = getters(SHORT)
+        self.assertEqual(out.mode, "low")
+        self.assertEqual(4 * out.code[11], out.code[3])  # index zero goes straight to REVERT
+        self.assertEqual(out.code[43:47], bytes.fromhex("81601f16"))
+        # Preserve the ordinary choice if low bits collide or occupy index zero.
+        for late in (0x75000021, 0x75000020):
+            self.assertEqual(getters([*SHORT[:3], late]).mode, "high")
+
     def test_bad_selectors(self):
         for tags in ((), (1, 1), (0, 0), (-1,), (True,), (2**32+1,)):
             with self.subTest(tags=tags), self.assertRaises(ValueError):
                 getters(tags)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for CREATE")
+    def test_short_gas(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        out = getters(SHORT)
+        targets = {tag: pc for tag, pc, *_ in out.arms}
+        high = bucket.prefix(targets, None, "high", gate=True)
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+
+            def run(code):
+                deploy = rpc.send(dict(base, data="0x" + constructor.creation(code, [], []).hex()))
+                self.assertEqual(deploy["status"], "0x1")
+
+                def gas(data, ok=False, value=0):
+                    tx = dict(base, to=deploy["contractAddress"], data=data, value=hex(value))
+                    self.assertEqual(rpc.query(tx), (ok, "0x" + "00" * (32 if ok else 0)))
+                    receipt = rpc.send(tx)
+                    self.assertEqual(receipt["status"], hex(int(ok)))
+                    return int(receipt["gasUsed"], 16)
+
+                hits = [gas(f"0x{t:08x}", not v, v) for t in SHORT for v in (0, 1)]
+                short = [gas("0x" + suffix) for suffix in ("", "01", "1800", "440000", "ff")]
+                # Full unknown selectors change collision sets, in both directions.
+                unknown = [gas("0x81000001"), gas("0x01000010")]
+                return deploy["gasUsed"], hits, short, unknown
+
+            old = run(high + out.code[len(high):])
+            new = run(out.code)
+            self.assertEqual(new[:2], old[:2])  # deploy, normal calls and CALLVALUE
+            self.assertEqual([a - b for a, b in zip(old[2], new[2])], [34, 34, 34, 34, 0])
+            self.assertEqual([a - b for a, b in zip(old[3], new[3])], [-34, 34])
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for CREATE")
     def test_anvil(self):

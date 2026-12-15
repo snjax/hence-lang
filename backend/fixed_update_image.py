@@ -128,7 +128,15 @@ def _link(body, methods, names):
         mode = "high"
         bucket.groups(tags, mode, sized_arms=True)
     else:
-        mode = bucket.choose(tags, False, sized_arms=True)
+        # CALLDATALOAD pads inputs shorter than four bytes with zeros.
+        # A collision-free low-bit table with slot zero free rejects every
+        # such input immediately. All real selectors take the cheapest
+        # possible indexed path, with the same size as a perfect high table.
+        low = bucket.groups(tags, "low", sized_arms=True)
+        if not low[0] and all(len(group) <= 1 for group in low):
+            mode = "low"
+        else:
+            mode = bucket.choose(tags, False, sized_arms=True)
     while True:
         stub = _prefix(dict.fromkeys(tags, 0), mode, width)
         miss = stub[3]  # the shared gate starts with PUSH0 TLOAD PUSH1 miss
