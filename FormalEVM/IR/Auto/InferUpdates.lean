@@ -215,7 +215,7 @@ def withSelection (ds encoder : Term) (ks : Option Term)
     Term.synthesizeSyntheticMVarsNoPostponing
     let mut selected := #[]
     for k in (← elements (← instantiateMVars ks)) do
-      let some i ← getNatValue? k | throwError "expected a static method index"
+      let some i ← getNatValue? (← whnf k) | throwError "expected a static method index"
       let some d := methods[i]? | throwError "missing action at index {i}"
       selected := selected.push d
     methods := selected

@@ -57,6 +57,15 @@ def backwards := infer_kernel_rows methods.reverse using shifted with_fn advance
 #guard backwards.plan.uses.map (·.post.writes) ==
   [[(0,.temp 0),(2,.arg 0)],[(2,.temp 0)]]
 
+-- Pass computed indices through the same explicit lowering path as literals.
+def explicitPlan := infer_kernel methods.reverse
+  selecting (backwards.queries ++ backwards.branching ++ backwards.straight)
+  using shifted with_fn advance
+#guard explicitPlan.view.name == backwards.plan.view.name
+#guard explicitPlan.operands == backwards.plan.operands
+#guard explicitPlan.uses.map (·.post.writes) == backwards.plan.uses.map (·.post.writes)
+#check_failure (infer_kernel (methods.take 1) selecting backwards.queries using cells with_fn advance)
+
 -- The strict compiler must reject explicit mismatches. Discovery cannot
 -- choose a canonical query from an absent or ambiguous interface.
 #check_failure (infer_kernel methods selecting [1,2] using cells with_fn advance)
