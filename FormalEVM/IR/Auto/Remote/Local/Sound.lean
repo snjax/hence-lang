@@ -226,6 +226,31 @@ private theorem drive_ok {c : Bytes} {i : Input} {e : Storage.Env} {entry : Stor
         · simp
         · exact False.elim progress
 
+/-- Once a certified dispatcher reaches an entry, analyze its tail with an
+unknown value for every stack word. Out of gas in the prefix also terminates
+with a modeled result. The dispatcher need not share a layout with the tail. -/
+theorem afterPrefix {c : Bytes} {i : Input} {e : Storage.Env} {s : Storage.State}
+    {cost limit gas : Nat} {f : Frame} (path : Path c i {} cost f)
+    (ok : analyze c limit f.pc (List.replicate f.stack.length none) = true) :
+    (Storage.run c i e gas s).1 ≠ .unsupported := by
+  suffices safe : ∀ {a cost fuel gas}, Path c i a cost f → gas < fuel →
+      (Storage.drive c i e s fuel gas a s).1 ≠ .unsupported from
+    safe path (Nat.lt_succ_self _)
+  clear path
+  intro a cost fuel g p
+  induction p generalizing fuel g with
+  | refl => exact drive_ok ok (Shape.any _)
+  | cons h bounds _ ih =>
+    intro budget
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      rw [Storage.drive,Storage.step_next h]
+      dsimp only
+      split
+      · simp
+      · exact ih ok (by omega)
+
 /-- A successful finite check covers every input, state, static mode and gas.
 It says nothing about which values the peer returns or which calls succeed. -/
 theorem totalImage {c : Bytes} {limit : Nat} (h : check c limit = true) :

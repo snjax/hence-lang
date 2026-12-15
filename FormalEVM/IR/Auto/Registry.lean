@@ -78,7 +78,10 @@ end Coverage
 namespace Batch.Timed
 open Coverage
 
-def TotalWithRegistry (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
+/-- Each verifier supplies its condition on the actual installed bytes. The
+receipt, invariant and history conclusions are independent of that choice. -/
+def TotalWithChecks (registry : Remote.Images → List Nat → Prop)
+    (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     (encode : σ → List Nat) (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ))
     (groups : List (Group σ)) (ready : σ → Storage.State → Prop) (targets : σ → List Nat) :=
   ∀ {r : Creation.Request} {data code : Bytes} {s : Storage.State} {fee : Nat}
@@ -87,7 +90,7 @@ def TotalWithRegistry (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     World.Calls.precompile r.addr = false →
     (∀ i ∈ calls, Direct r.addr i.frame) →
     (∀ a, invoke ctor r (decode plan.types.length data) = .done a →
-      Remote.RegistryOn (fun b => if b = r.addr then rt else peers.code b) (targets a)) →
+      registry (fun b => if b = r.addr then rt else peers.code b) (targets a)) →
     ∃ receipts final, series calls (Creation.activate r.addr code s peers op) = some (receipts,final) ∧
       final.ledger.code = (fun a => if a = r.addr then rt else peers.code a) ∧
       r.value = 0 ∧ data.length = 32*plan.types.length ∧ code = rt ∧
@@ -99,19 +102,23 @@ def TotalWithRegistry (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
         Online r.addr rt ready final b ∧ targets b = targets a ∧ DSL.Fixed.History ds a b ∧
         Exact (encode b) (project final r.addr) ∧ final.ledger.state.transient r.addr 0 = 0
 
-theorem Certified.totalWithRegistry {init rt : Bytes} {plan : Plan}
+abbrev TotalWithRegistry := @TotalWithChecks σ Remote.RegistryOn
+
+theorem Certified.totalWithChecks {init rt : Bytes} {plan : Plan}
     {ctor : Constructor σ} {inv : σ → Prop} {router : Bucket.Plan} {events : List Event}
+    {registry : Remote.Images → List Nat → Prop}
     (v : Certified init rt plan ctor encode inv router events ds gs ready)
-    (check : FixedPeers targets ds) :
-    TotalWithRegistry init rt plan ctor encode inv router ds gs ready targets := by
+    (check : FixedPeers targets ds)
+    (supports : ∀ {addr z images calls}, registry images (targets z) →
+      SupportedSeries addr rt (fun a s => ready a s ∧ targets a = targets z) ds gs images calls) :
+    TotalWithChecks registry init rt plan ctor encode inv router ds gs ready targets := by
   intro r data code s fee peers op calls deployed native direct registry
   obtain ⟨empty,size,img,a,source,slots,valid,good⟩ := v.constructor.deployed deployed
   subst code
   obtain ⟨image,current⟩ := Creation.activated (addr := r.addr) (code := rt) (s := s)
     (peers := peers) (opening := op)
   have closed := v.closed.withInvariant (check.stable a)
-  have world := SupportedSeries.pinned (addr := r.addr) (c := rt) (ready := ready)
-    (gs := gs) (calls := calls) check (registry a source)
+  have world := supports (addr := r.addr) (calls := calls) (registry a source)
   obtain ⟨rs,final,b,ran,steps,post,same⟩ := v.runtime.totalHistory
     (fun g mem z t h => v.supplied g mem z t h.1) closed
     (j := Creation.activate r.addr rt s peers op) (a := a)
@@ -120,6 +127,13 @@ theorem Certified.totalWithRegistry {init rt : Bytes} {plan : Plan}
   exact ⟨_,_,ran,same,empty,size,rfl,a,b,source,slots,good,steps,
     ⟨post.1,post.2.1⟩,post.2.2,sourceHistory changes,
     Exact.preserved v.width (current.trans slots) rfl direct changes⟩
+
+theorem Certified.totalWithRegistry {init rt : Bytes} {plan : Plan}
+    {ctor : Constructor σ} {inv : σ → Prop} {router : Bucket.Plan} {events : List Event}
+    (v : Certified init rt plan ctor encode inv router events ds gs ready)
+    (check : FixedPeers targets ds) :
+    TotalWithRegistry init rt plan ctor encode inv router ds gs ready targets :=
+  v.totalWithChecks check fun installed => SupportedSeries.pinned check installed
 
 end Batch.Timed
 end FormalEVM.IR.Auto
