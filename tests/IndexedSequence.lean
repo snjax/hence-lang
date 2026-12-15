@@ -51,4 +51,15 @@ example {x y d : Nat} (other : Trace) :
   intro
   rfl
 
+-- A direct read leaves its reply in memory, a subroutine also pushes it.
+example {d : Nat} : Trace.eval data i e clock logs Q (.direct d tail) xs t ws prog =
+    (t.logs = logs ∧ asks (.direct 0 false) xs ws (fun n warm k =>
+      tail.eval data i e clock logs Q (xs.drop 5) {t with warm} (n::ws.tail) k) prog) := by
+  sequence_machine []
+
+example {d ret : Nat} : Trace.eval data i e clock logs Q (.invoke d ret tail) xs t ws prog =
+    (t.logs = logs ∧ asks (.jump ret) xs ws (fun n warm k =>
+      tail.eval data i e clock logs Q (n::xs.drop 6) {t with warm} (n::ws.tail) k) prog) := by
+  sequence_machine []
+
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

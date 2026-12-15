@@ -74,4 +74,25 @@ example (x y z : Nat) :
   fail_if_success schedule_edge
   exact h
 
+private def feed : Request := ⟨42,⟨"value",[],[.scalar .uint],true⟩,[]⟩
+
+private def readBack : Reply → DSL.Fixed.Flow (Result Nat)
+  | .returned [x] => if x < 2^256 then .done {state := x} else .fail
+  | _ => .fail
+
+-- Only the subroutine form consumes a return address.
+example : asks (.jump 71) [42,28,4,0,32,71,99] (encoded feed)
+    (fun n _ p => p = .done {state := n}) (.call feed readBack) := by
+  unfold readBack
+  sequence_read [feed]
+
+example : asks (.direct 0 false) [42,28,4,0,32,99] (encoded feed)
+    (fun n _ p => p = .done {state := n}) (.call feed readBack) := by
+  unfold readBack
+  sequence_read [feed]
+
+example : ¬ asks (.jump 72) [42,28,4,0,32,71,99] (encoded feed)
+    (fun n _ p => p = .done {state := n}) (.call feed readBack) := by
+  simp [asks, argsFor, World.Execution.StaticRead.Resume.rest]
+
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
