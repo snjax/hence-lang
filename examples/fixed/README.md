@@ -455,10 +455,11 @@ constructor(token : address, other : address) => do
 ```sh
 python3 scripts/fem.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
 python3 scripts/fem.py link-roles examples/fixed/DistinctMarket.lean .work/DistinctMarket \
-  --token coinX --token coinY --distinct coinX coinY --trust native \
+  --token coinX --token coinY --distinct coinX coinY --funded --trust native \
   --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
   --out .work/DistinctLinked.lean
 python3 -B scripts/test_fixed_measured_market.py --distinct --package .work/DistinctMarket --anvil
+python3 -B scripts/test_fixed_role_funding.py .work/DistinctMarket .work/DistinctLinked.lean
 ```
 
 `--distinct coinX coinY` добавляет в сертификат [DeployedApart](../../FormalEVM/IR/Auto/Batch/Apart.lean). При любом успешном создании из указанных байтов результат конструктора имеет разные значения полей `coinX` и `coinY`. Это тот же результат, который используется в обеих `ProductHistory`. Проверка распространяется и на переставленные аргументы. У `MeasuredMarket` без ограничения такой запрос отклоняется. Тесты также сверяют изменённые планы конструктора с исходником.
@@ -466,6 +467,15 @@ python3 -B scripts/test_fixed_measured_market.py --distinct --package .work/Dist
 Одна пара добавила 12 байт к коду создания и 220 gas к транзакции развёртывания в этом примере. Из них 28 gas занимает само сравнение с загрузкой двух слов и условным переходом. Исполняемые 336 байт и ABI обоих вариантов совпадают. Различие адресов допускает один нулевой адрес. Наличие кода по выбранным адресам и его связь с моделью проверяются отдельно при связывании с окружением.
 
 [Сравнение с solc, Solar и Lithe](../../bench/results/distinct_compilers/README.md) использует ту же проверку в каждом конструкторе. На четырёх успешных обменах суммарная экономия относительно Solar составила 152 gas, шесть отклонённых вызовов обошлись на 34 gas дороже. Итого десять вызовов сэкономили 118 gas.
+
+При `--funded` [планировщик](../../FormalEVM/IR/Auto/Batch/MovePlan.lean) учитывает все пять вызовов. После двух чтений и `transferFrom` следующее `balanceOf` видит результат перевода. Последний `transfer` использует вычисленную выплату. Для всего пути действуют [условия достаточности газа](#достаточный-газ-для-вызовов-erc20). Смена порядка запросов или байтов требует повторной проверки.
+
+| Сборка | Бюджет sellX | Бюджет sellY | Расход sellX | Расход sellY |
+| --- | ---: | ---: | ---: | ---: |
+| 336 байт, по умолчанию | 94 642 | 94 653 | 58 317 | 58 328 |
+| 342 байта, `--expected-calls 200` | 94 551 | 94 562 | 58 217 | 58 228 |
+
+Бюджеты взяты из проверенных сертификатов. Расход измерен до возвратов газа в Cancun на двух вызовах с нулевым начальным балансом получаемого токена у трейдера. Все четыре столбца исключают базовую стоимость транзакции и calldata. [Сравнение на десяти транзакциях](../../bench/results/measured_reads/README.md) учитывает также отказы и стоимость развёртывания.
 
 ## Чтение разрешений из проверенного контракта
 
