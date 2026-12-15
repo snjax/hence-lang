@@ -174,7 +174,7 @@ end {namespace}
 """
 
 
-def guarded(code, start):
+def guarded(code, start, *, arithmetic=False):
     """Read fixed-width calldata checks up to the first acquisition.
 
     Both the jump targets and equivalence with the contract's own ABI are
@@ -188,7 +188,7 @@ def guarded(code, start):
             raise ValueError(f"unsupported width check at pc {pc}")
         tests.append(f"⟨{raw[1]},{raw[4]}⟩")
         pc += 9
-    return f"⟨[{','.join(tests)}], {trace(code, pc, effects=True)}⟩"
+    return f"⟨[{','.join(tests)}], {trace(code, pc, effects=True, arithmetic=arithmetic)}⟩"
 
 
 def guarded_module(namespace, code, starts, *, name):

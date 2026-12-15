@@ -23,6 +23,7 @@ variable {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
 
 /-- For a mixed table only the selected rows have this update semantics. -/
 theorem certifySelected
+    {pre : σ → Storage.State → Prop}
     (indices : List Nat) (ts : List WidthGuard.Trace)
     (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels)
@@ -30,13 +31,13 @@ theorem certifySelected
     (count : (pick ds indices).length = indices.length)
     (paths : verifyWith WidthGuard.check c p labels
       (pick ds indices) (pick tags indices) ts = true)
-    (model : obligations (WidthGuard.Implements (Fits encode) (Eventful.Agrees events encode))
+    (model : obligations (WidthGuard.Implements pre (Eventful.Agrees events encode))
       (pick ds indices) ts) :
     (pick ds indices).length = indices.length ∧
-    ∀ d ∈ pick ds indices, WidthGuard.Linked c p (Fits encode) (Eventful.Agrees events encode) d :=
+    ∀ d ∈ pick ds indices, WidthGuard.Linked c p pre (Eventful.Agrees events encode) d :=
   certifyWith WidthGuard.check
-    (P := WidthGuard.Implements (Fits encode) (Eventful.Agrees events encode))
-    (Q := WidthGuard.Linked c p (Fits encode) (Eventful.Agrees events encode))
+    (P := WidthGuard.Implements pre (Eventful.Agrees events encode))
+    (Q := WidthGuard.Linked c p pre (Eventful.Agrees events encode))
     entry scan wire count paths model (fun h m s id ok imp => WidthGuard.link h m s id ok imp)
 
 theorem certify

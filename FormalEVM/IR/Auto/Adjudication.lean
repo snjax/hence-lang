@@ -13,11 +13,11 @@ variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {d : Endpoint σ} {mode : Mod
 
 def Mode.calls : Mode σ → Bool
   | .remote _ | .sequence _ => true
-  | .getter _ | .query .. | .write | .emit _ | .narrow => false
+  | .getter _ | .query .. | .write | .emit _ | .narrow | .guarded _ => false
 
 def Mode.localWrite : Mode σ → Bool
   | .getter _ | .query .. | .remote _ | .sequence _ => false
-  | .write | .emit _ | .narrow => true
+  | .write | .emit _ | .narrow | .guarded _ => true
 
 def Checked (encode : σ → List Nat) (d : Endpoint σ) (a : σ) (j : State) (f : World.Frame)
     (mode : Mode σ) : Prop :=
@@ -60,7 +60,7 @@ theorem LinkedFrom.checked (cert : LinkedFrom ready c p encode events mode d)
   | emit _ =>
     exact Metered.emitted (events := events) (encode := encode) (by
       simpa only [allow,↓reduceIte] using (cert j f a image native hit initial).2 free)
-  | narrow =>
+  | narrow | guarded _ =>
     obtain ⟨tests,_,linked⟩ := cert
     have h := (linked j f a image native hit initial).2 free
     rw [ite_eq_left allow] at h

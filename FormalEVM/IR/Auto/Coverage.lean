@@ -18,6 +18,7 @@ inductive Mode (σ : Type) where
   | write
   | emit (bounds : σ → Prop)
   | narrow
+  | guarded (bounds : σ → Prop)
   | remote (bounds : σ → Prop)
   | sequence (bounds : σ → Prop)
 
@@ -36,6 +37,7 @@ def Linked (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (events : Li
   | .write => FrameProof.Linked c p encode d
   | .emit inv => Eventful.Linked events inv c p encode d
   | .narrow => WidthGuard.Linked c p (Fits encode) (Eventful.Agrees events encode) d
+  | .guarded inv => WidthGuard.Linked c p (Eventful.Ready inv encode) (Eventful.Agrees events encode) d
   | .remote inv => Remote.Linked c p (Eventful.Ready inv encode) encode d
   | .sequence inv => Remote.Sequence.Linked c p (Eventful.Ready inv encode) encode d
 

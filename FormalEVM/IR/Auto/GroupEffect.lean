@@ -32,7 +32,7 @@ theorem LinkedFrom.effect (cert : LinkedFrom ready c p encode events mode d)
   | emit _ =>
     exact Effect.emitted (events := events) actual free (by
       simpa only [allow,↓reduceIte] using (cert j f a image native hit initial).2 free)
-  | narrow =>
+  | narrow | guarded _ =>
     obtain ⟨tests,_,linked⟩ := cert
     have h := (linked j f a image native hit initial).2 free
     rw [ite_eq_left allow] at h
