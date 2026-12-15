@@ -59,8 +59,9 @@ def generate(plan, code, labels):
   call := by native_decide
   path := by
     intro dir k i e s x l t m fit
-    cases dir <;> cases k <;> simp only [landing, choose, saved, IR.Auto.ServicePriceInputs.fromValue,
-      Bool.false_eq_true, ite_false, ite_true]
+    -- Reduce just the two definitions. Simplifying through the full
+    -- storage predicate also expands the symbolic fee and frame.
+    cases dir <;> cases k <;> unfold landing choose
 {proof}
 end
 """)
