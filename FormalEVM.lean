@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.RoleProduct
 import FormalEVM.IR.Auto.SelectDialogue
 import FormalEVM.IR.Auto.Batch.RoleAccounts
 import FormalEVM.IR.Auto.Batch.AccountPeer

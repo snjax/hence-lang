@@ -116,7 +116,7 @@ def main():
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer",
-                        "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.Batch.RoleDialogue", "IR.Auto.Batch.AccountPeer", "IR.Auto.Batch.RoleAccounts", "CurveLP.External", "ThreePool.Linked", "IR.Auto.InferRoles", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.Funded"])
+                        "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.Batch.RoleDialogue", "IR.Auto.Batch.RoleProduct", "IR.Auto.Batch.AccountPeer", "IR.Auto.Batch.RoleAccounts", "CurveLP.External", "ThreePool.Linked", "IR.Auto.InferRoles", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.Funded"])
         probes.extend(["FixedDialogue", "FixedPost", "FixedPostExpr", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
                        "FixedSends", "TokenSends", "RoleEffects", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
     lake_build.build(*("FormalEVM." + mod for mod in modules))
@@ -139,6 +139,8 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_mixed_read.py")
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
+        run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
+        run(sys.executable, "-B", "scripts/test_fixed_measured_product.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_writes.py")
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
         run(sys.executable, "-B", "scripts/test_fixed_deposits.py")

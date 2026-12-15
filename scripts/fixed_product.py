@@ -29,9 +29,9 @@ def obligations(products, abi, client, boot, code):
             raise ValueError(f"--product requires one unambiguous client method named {method}")
         index, = matches
         header = methods[index]
-        if (header.get("stateMutability") != "nonpayable" or
+        if (header.get("stateMutability") != "nonpayable" or header.get("outputs") != [] or
                 [arg.get("type") for arg in header.get("inputs", [])] != ["uint256", "uint256"]):
-            raise ValueError(f"--product expects external {method}(uint256,uint256)")
+            raise ValueError(f"--product expects external {method}(uint256,uint256) without returns")
         name = f"product{i}"
         endpoint = f"{client}.methods[{index}]"
         params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"

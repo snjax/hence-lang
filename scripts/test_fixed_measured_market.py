@@ -104,9 +104,14 @@ def main():
             with chain.anvil() as rpc:
                 exercise(rpc, package)
         proof = root / "Linked.lean"
-        fixed_roles.link(SOURCE, package, [], ["coinX", "coinY"], proof, trust="native")
+        rules = [("sellX", "coinX", "coinY", 997, 1000), ("sellY", "coinY", "coinX", 997, 1000)]
+        fixed_roles.link(SOURCE, package, [], ["coinX", "coinY"], proof, trust="native", products=rules)
         delivery = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
         assert delivery.count("Timed.TokenHistory ") == delivery.count("Timed.DialogueHistory ") == 1
+        assert delivery.count("Timed.ProductHistory ") == len(rules)
+        for name, src, dst, fee, scale in rules:
+            field = '_root_.ClientDSL.MeasuredMarket.State'
+            assert f'"{name}" {field}.{src} {field}.{dst} {fee} {scale}' in delivery
         following = rows[1]["following"]
         for step in following:
             del step["signature"]

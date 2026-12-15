@@ -77,6 +77,7 @@ class ProductRoles(unittest.TestCase):
     def test_invalid_abi(self):
         for methods in ((), (dict(type="function", name="left"),), (LEFT, LEFT), (LEFT, method("left")), (method("left", "uint256"),),
                         (method("left", "address", "uint256"),), (method("left", "uint256", "bytes32"),),
+                        (dict(LEFT, outputs=[{"type": "uint256"}]),),
                         (dict(LEFT, stateMutability="view"),), (method("left", "uint256", "uint256", "uint256"),)):
             with self.subTest(methods=methods), self.assertRaisesRegex(ValueError, "--product"):
                 roles.assemble([item(*methods)], FIELDS, TOKEN, None, products=[RULE])
