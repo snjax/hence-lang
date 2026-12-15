@@ -173,6 +173,10 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
                 return 0
             if n:
                 return min(costs[x], 5)
+            # A full-word complement consumes one operand. Charging for
+            # PUSH32 here hides cheaper DUP / NOT paths from the search.
+            if x[0] == "sub" and x[1] == ("lit", 2**256 - 1):
+                return costs[x] + need(x[2])
             return costs[x] + (0 if len(x) == 2 else need(x[1]) + need(x[2]))
         return sum(need(x) for stage in todo[i] for x in stage)
 

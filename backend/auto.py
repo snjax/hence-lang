@@ -270,9 +270,21 @@ def conditions(m, invariants, skip=None):
             return
         (sensitive if active else normal).setdefault(test, None)
 
+    def domain(test):
+        # MAX - result is defined iff the final Nat fits a word. Do
+        # not evaluate a potentially overflowing sum before comparing
+        # it to MAX. Keep the guard on its side of the static barrier.
+        test = auto_word.constants(test)
+        if test[0] == "le" and test[2] == ("lit", auto_word.MAX) and test[1][0] == "add":
+            premises = (*invariants, *facts, *normal, *sensitive)
+            for bound in auto_word.checks(test[1], premises):
+                require(bound, fold=False)
+        else:
+            require(test, fold=False)
+
     def defined(tree):
         for test in obligations(tree):
-            require(test)
+            domain(test)
 
     intervals = set(interval_guards(items))
     for test, (explicit, why) in preconditions(items).items():
@@ -281,7 +293,7 @@ def conditions(m, invariants, skip=None):
             if why is not None or (test not in intervals and not on_path(test, facts)):
                 normal.setdefault(auto_word.constants(test), why)
         else:
-            require(test)
+            domain(test)
     for op, key, x in items:
         if op == "require":
             continue
