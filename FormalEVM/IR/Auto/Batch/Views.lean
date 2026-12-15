@@ -15,6 +15,16 @@ variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {ds : List (Endpoint σ)} {layout : List (FieldRead σ)}
     {rows : List FixedEntry.Row} {labels tags : List Nat} {ts : List WP.Trace}
 
+/-- Rewrite tags on a symbolic list before unfolding concrete Keccak calls. -/
+theorem wireSizes {ds : List (Endpoint σ)} {tags : List Nat} {rows : List FixedEntry.Row}
+    (wired : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (same : (tags.zip (ds.map (fun d => d.header.size))).Perm (rows.map FixedEntry.wire)) :
+    ((ds.map Endpoint.header).map FixedEntry.shape).Perm (rows.map FixedEntry.wire) := by
+  simp only [List.map_map, Function.comp_def, FixedEntry.shape]
+  rw [← List.zip_map' (f := fun d : Endpoint σ => FixedEntry.tag d.header)
+    (g := fun d => d.header.size), wired]
+  exact same
+
 def groups (ds : List (Endpoint σ)) (layout : List (FieldRead σ)) : List (Group σ) :=
   [⟨List.range ds.length,.getter layout⟩]
 

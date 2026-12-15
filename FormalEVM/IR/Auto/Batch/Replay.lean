@@ -121,8 +121,12 @@ macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
       · simp only [$slots:ident, $[$rules:ident],*, List.forall_mem_cons, List.not_mem_nil,
             false_implies, forall_const, and_true, Bool.false_eq_true, ↓reduceIte, modulus]
         repeat' first | apply And.intro | assumption | omega
-      · try simp [$[$rules:ident],*, -List.mem_range, List.range_succ, Atom.accepts, and_assoc]
-        repeat' first | apply And.intro | assumption | exact True.intro | omega))
+      · try simp only [$[$rules:ident],*]
+        try simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const,
+          List.range_succ, List.range_zero, List.cons_append, List.nil_append,
+          Atom.accepts, and_true, true_and, not_true, implies_true, Option.getD,
+          decide_eq_true_eq, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte, ne_eq]
+        repeat' first | apply And.intro | assumption | exact True.intro | intro h | omega))
 
 /- Read the proposed plan and the source declarations from the goal.
     The invariant is included among the simplification rules automatically. -/
