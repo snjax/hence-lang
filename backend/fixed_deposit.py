@@ -77,6 +77,19 @@ def _asset(i, credit, helpers):
     return k
 
 
+def change_topic(post, base, n):
+    """Check the shared mint/burn postcondition and its log window."""
+    if (post["types"] != ["uint256"]*(n+1) or post.get("ack") or post["tests"]
+            or post.get("before") or post["writes"] != [[base+i, ["temp", i+1]] for i in range(n)]):
+        raise ValueError("unexpected change ABI or final reserve writes")
+    event, = post["logs"]
+    values = [["arg", i] for i in range(n)]
+    values += [["temp", n+i+1] for i in range(n+1)] + [["temp", 2*n+3]]
+    if event["args"] != [[True, ["caller", 0]], *[[False, x] for x in values]]:
+        raise ValueError("expected indexed caller, raw amounts, fees, invariant and final supply")
+    return event["tag"]
+
+
 @dataclass(frozen=True)
 class Deposit:
     name: str
@@ -134,16 +147,8 @@ class Deposit:
         if total != ["calc", ["add", ["temp", 0], shares]]:
             raise ValueError("expected updated supply")
         post = data["post"]
-        if (post["types"] != ["uint256"]*(n+1) or post.get("ack") or post["tests"]
-                or post.get("before") or post["writes"] != [[base+i, ["temp", i+1]] for i in range(n)]):
-            raise ValueError("unexpected deposit ABI or final reserve writes")
-        event, = post["logs"]
-        values = [["arg", i] for i in range(n)]
-        values += [["temp", n+i+1] for i in range(n+1)] + [["temp", 2*n+3]]
-        if event["args"] != [[True, ["caller", 0]], *[[False, x] for x in values]]:
-            raise ValueError("expected indexed caller, raw amounts, fees, invariant and final supply")
         return cls(post["name"], post["selector"], data["flag"], base, admin, fee, m, d,
-                   amounts, read, issue, guard[1][1], event["tag"])
+                   amounts, read, issue, guard[1][1], change_topic(post, base, n))
 
     def emit(self, arm, emit, *, call, scratch, settlement, reject, invariant, mint,
              sites=("mintA", "mintSupply", "mintD", "minted"), targets=("amp", "collect", "slip", "changed")):
