@@ -19,6 +19,7 @@ def Trace.localLimit : Trace → Option Nat
     return 10 + max a b
   | .self tail => tail.localLimit.map (2 + ·)
   | .word k tail => tail.localLimit.map (3 + memCost (32*k+32) + ·)
+  | .calc binOp reject tail => tail.localLimit.map ((Checked.Op.bin binOp).fee reject + ·)
   | .mul tail => tail.localLimit.map (5 + ·)
   | .shl tail | .shr tail => tail.localLimit.map (3 + ·)
   | .move .. | .done | .revert => some 0
@@ -27,6 +28,7 @@ def Trace.localLimit : Trace → Option Nat
 def Trace.frontier : Trace → List Trace
   | .op _ tail | .self tail | .word _ tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
+  | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
 
 variable {σ : Type} {j entry : State} {f : World.Frame}
@@ -120,7 +122,24 @@ private theorem Trace.within
       have arm := jh ok.2 (proof.2 eq) hb
         (fun e he => finish e (List.mem_append_right _ he))
       exact (arm.pureOp path (by decide) room).weaken (by omega)
-  | kernel | «calc» | mstore | mload | log | reason | invoke => contradiction
+  | «calc» op reject tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    simp only [localLimit,Option.map_eq_some_iff] at bound
+    obtain ⟨n,rest,rfl⟩ := bound
+    rw [eval] at proof
+    apply Within.checkedBin first proof
+    · intro ys deny lim bad
+      apply Within.stop
+      intro p pt staged
+      apply finish .revert (by simp [frontier]) _ _ _ _ p _ _ pt staged
+      · exact deny
+      · unfold Models
+        rw [eval]
+        exact ⟨lim,bad⟩
+    · intro ys pass
+      exact ih last pass rest (fun e mem => finish e (List.mem_cons_of_mem _ mem))
+  | kernel | mstore | mload | log | reason | invoke => contradiction
   | move | done | revert =>
     simp only [localLimit,Option.some.injEq] at bound
     subst limit

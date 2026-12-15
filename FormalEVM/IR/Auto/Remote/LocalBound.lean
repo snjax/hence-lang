@@ -35,6 +35,7 @@ def Trace.quoteLocal : Trace → Option Nat → Option Nat
   | .word k tail, _ => (tail.quoteLocal none).map (3 + memCost (32*k+32) + ·)
   | .mload tail, some off | .mstore tail, some off =>
     (tail.quoteLocal none).map (3 + memCost (off+32) + ·)
+  | .calc binOp reject tail, _ => (tail.quoteLocal none).map ((Checked.Op.bin binOp).fee reject + ·)
   | .mul tail, _ => (tail.quoteLocal none).map (5 + ·)
   | .shl tail, _ | .shr tail, _ => (tail.quoteLocal none).map (3 + ·)
   | .invoke .., _ | .direct .., _ | .reply, _ | .done, _ | .revert, _ => some 0
@@ -48,12 +49,61 @@ def Trace.frontier : Trace → List Trace
   | .op _ tail | .self tail | .word _ tail | .mload tail | .mstore tail
   | .msize tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
+  | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
 
 variable {σ : Type} {j entry : State} {f : World.Frame} {held : Bool}
   {Q : Postcondition σ} {pc : Nat} {xs ws : List Nat}
   {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)} {tr : Trace}
   {limit budget : Nat} {K : Process → Prop}
+
+/-- Pure blocks already have exact prices. Retain them as a single segment
+    without replaying or summing individual instructions again. -/
+private theorem Within.checkedPath {after paid : Nat} {ys : List Nat}
+    (tail : Within j f held entry K budget after ys ws t)
+    (steps : EVM.Path (j.ledger.code f.codeAt) (World.Pure.input f)
+      ⟨pc,xs,payload ws⟩ paid ⟨after,ys,payload ws⟩) :
+    Within j f held entry K (paid+budget) pc xs ws t := by
+  intro p h staged
+  have path : EVM.Path (image p) (World.Pure.input p.env) p.cpu paid ⟨after,ys,payload ws⟩ :=
+    by rw [h.code,h.input,h.cpu]; exact steps
+  let q := next p paid ⟨after,ys,payload ws⟩ p.journal
+  have point : Point j f held after ys ws t q := by
+    refine ⟨?_,h.depth,h.ledger,h.slots,rfl⟩
+    unfold q next
+    rw [h.env]
+  obtain ⟨r,segment,k⟩ := tail q point staged
+  exact ⟨r,(Segment.linear (q:=q) (a:=paid)
+    (fun n => Gate.Linear.pure (p:=fund p n) path) rfl rfl).join segment,k⟩
+
+/-- The same checked arithmetic block precedes a continuation on success
+    and a verified rejection boundary on overflow, underflow or zero divisor.
+    Its exact price comes from the ordinary checked-instruction certificate. -/
+theorem Within.checkedBin {op : Checked.Bin} {reject x y : Nat}
+    {bad : Prop} {cont : List Nat → Prop}
+    (ok : Arithmetic.check (j.ledger.code f.codeAt)
+      (jumpdests (j.ledger.code f.codeAt)) pc reject op = true)
+    (model : Arithmetic.eval op x y xs bad cont)
+    (deny : ∀ ys : List Nat, Region.sees (j.ledger.code f.codeAt) reject
+      [.op 91,.op 95,.op 95,.op 253] = true → ys.length ≤ 1022 → bad →
+      Within j f held entry K 0 reject ys ws t)
+    (next : ∀ ys, cont ys → Within j f held entry K budget (Arithmetic.nextPC pc reject op) ys ws t) :
+    Within j f held entry K ((Checked.Op.bin op).fee reject + budget) pc (x::y::xs) ws t := by
+  simp only [Arithmetic.check,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨wx,wy,room,fail,pass⟩ := model
+  have path := Checked.Op.path (i := Pure.input f) (m := payload ws) (xs := [x,y])
+    (.bin op) ok.1.1 room (by simp) (by simp [wx,wy]) ok.2
+  simp only [Checked.Op.exec,Checked.Op.run] at path
+  cases h : op.eval x y with
+  | none =>
+    rw [h] at path
+    obtain ⟨ys,lim,path⟩ := path
+    exact ((deny ys ok.1.2 lim (fail h)).weaken (Nat.zero_le budget)).checkedPath path
+  | some z =>
+    rw [h] at path
+    change Checked.Runs _ _ _ _ _ _ _ _ _ (some [z]) at path
+    obtain ⟨words,path⟩ := path
+    exact (next _ (pass z h (Checked.words_cons.mp words).1)).checkedPath path
 
 private def Known (top : Option Nat) (xs : List Nat) :=
   ∀ n, top = some n → xs.head? = some n
@@ -219,7 +269,24 @@ private theorem Trace.within {top : Option Nat}
           rw [show 32 * (off/32) = off by omega] at put
           simp only [EVM.step,ok.1,put]
         · have := expand_le (payload ws) off; omega
-  | kernel | «calc» => contradiction
+  | «calc» op reject tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
+    obtain ⟨n,rest,rfl⟩ := bound
+    rw [eval] at proof
+    apply Within.checkedBin first proof
+    · intro ys deny lim bad
+      apply Within.stop
+      intro p pt staged
+      apply finish .revert (by simp [frontier]) _ _ _ _ p _ _ pt staged
+      · exact deny
+      · unfold Models
+        rw [eval]
+        exact ⟨lim,bad⟩
+    · intro ys pass
+      exact ih last pass rest unknown (fun e mem => finish e (List.mem_cons_of_mem _ mem))
+  | kernel => contradiction
   | invoke | direct | reply | done | revert =>
     simp only [quoteLocal,Option.some.injEq] at bound
     subst limit
