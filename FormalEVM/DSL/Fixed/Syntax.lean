@@ -32,7 +32,7 @@ private def atom (t : Ident) : MacroM Term :=
   | "bool" => `(Atom.bool)
   | _ => Macro.throwErrorAt t "expected address, uint256, bool or int128"
 
-private def field : TSyntax `wireTy → MacroM Term
+def abiField : TSyntax `wireTy → MacroM Term
   | `(wireTy| $t:ident) => do `(Field.scalar $(← atom t))
   | `(wireTy| $t:ident [$n:num]) => do
     if n.getNat = 0 then Macro.throwErrorAt n "empty fixed array"
@@ -42,11 +42,11 @@ private def field : TSyntax `wireTy → MacroM Term
 private def entry (s c : Ident) : TSyntax `wireEntry → MacroM Term
   | `(wireEntry| view $name:ident ($[$xs:ident : $ts:wireTy],*) : $ty:ident => $b) => do
     let name := Syntax.mkStrLit name.getId.toString
-    let fields ← ts.mapM field
+    let fields ← ts.mapM abiField
     `(query $name [$fields,*] $(← atom ty) fun $s $c $xs* => (show Flow _ from $b))
   | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) => $b) => do
     let name := Syntax.mkStrLit name.getId.toString
-    let fields ← ts.mapM field
+    let fields ← ts.mapM abiField
     `(action $name [$fields,*] fun $s $c $xs* => (show Flow _ from $b))
   | _ => Macro.throwUnsupported
 
@@ -55,7 +55,7 @@ macro_rules
     let entries ← es.mapM (entry s c)
     `([$entries,*])
   | `(creation ($c:ident) ($[$xs:ident : $ts:wireTy],*) => $b) => do
-    let fields ← ts.mapM field
+    let fields ← ts.mapM abiField
     `(boot [$fields,*] fun $c $xs* => (show Flow _ from $b))
 
 /-- One simultaneous assignment. Every expression and log reads the entry

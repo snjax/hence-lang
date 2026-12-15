@@ -12,7 +12,7 @@ from backend import constructor, fixed, fixed_update_image, fixed_updates, gener
 
 MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant",
            "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
-           "DSL.Fixed.Syntax", "IR.Auto.Batch.Infer")
+           "DSL.Fixed.Contract", "IR.Auto.Batch.Infer")
 
 
 def prelude(path):
