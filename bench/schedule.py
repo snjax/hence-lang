@@ -1,9 +1,10 @@
 """Compare Fixed Schedule and two reference languages at fixed block times.
 
 --forecast adds a Fixed build tuned with --call-weight current=1200. Both
-builds replay the same 18 transactions once each. Six overflow controls run
-on a separate deployment and appear only in measurements.json. Differences
-in the tables use the default Fixed build as their baseline.
+builds replay the same 18 transactions once each. Add --inputs-first to
+match the reference guards to the Fixed compiler's optimized order.
+Six overflow controls run on a separate deployment and appear only in
+measurements.json. Table differences use the default Fixed baseline.
 """
 import argparse
 import json
@@ -12,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fixed_profile import RESULTS, calls, canonical, digest, package, references, summary
+from fixed_profile import RESULTS, SOURCES, calls, canonical, digest, package, references, summary
 from inventory import raw
 from run import MAX, chain, check_gas_schedule, execute, isolated, toolchain, word
 
@@ -27,6 +28,25 @@ FORECAST = {"current": 1200}
 # Use the same timestamps on every run. Calldata zero bytes affect intrinsic gas.
 START = 1_800_000_000
 SIGNATURES = ("current()", "schedule(uint256,uint256)", "freeze()")
+
+
+def inputs_first_sources(dest):
+    """Move just the schedule owner check between the rate check and price()."""
+    for ext, owner in (("sol", "require(msg.sender == owner);"),
+                       ("lithe", "check(Evm.sender() = storage.owner);")):
+        file = f"{NAME}.{ext}"
+        lines = (SOURCES / file).read_text().splitlines(keepends=True)
+        start, = [i for i, line in enumerate(lines) if "function schedule(" in line]
+        stop, = [i for i, line in enumerate(lines) if "function freeze(" in line]
+        body = lines[start:stop]
+        auth, = [i for i, line in enumerate(body) if line.strip() == owner]
+        deadline, = [i for i, line in enumerate(body) if "untilTime >= soonest" in line]
+        rate, = [i for i, line in enumerate(body) if "rate > 0" in line]
+        assert auth == 1 and auth < deadline < rate and body[rate + 1].strip().endswith("price();")
+        # Removing the owner check shifts the rate check one line earlier.
+        body.insert(rate, body.pop(auth))
+        lines[start:stop] = body
+        (dest / file).write_text("".join(lines))
 
 
 def normalize(abi):
@@ -185,7 +205,7 @@ def check_fixed(row, cases, controls):
                     assert result["sloads"][label] == (4 if active else 2), label
 
 
-def compare(rpc, candidate, forecast=None):
+def compare(rpc, candidate, forecast=None, *, sources=SOURCES):
     source, native, abi, init, rt = candidate
     users = rpc.call("eth_accounts")[:2]
     ids = {sig: rpc.keccak(sig.encode())[2:10] for sig in SIGNATURES}
@@ -201,7 +221,8 @@ def compare(rpc, candidate, forecast=None):
                 assert other_rt != rt, "expected a distinct runtime for the current() forecast"
                 images[other_init, other_rt] = ["forecast"]
         else:
-            hashes[kind], images = references(NAME, kind == "guarded", abi, ids, normalize=normalize)
+            hashes[kind], images = references(NAME, kind == "guarded", abi, ids,
+                                              sources=sources, normalize=normalize)
         for (start, code), labels in images.items():
             try:
                 with isolated(rpc):
@@ -233,7 +254,12 @@ def main():
     parser.add_argument("--package", type=Path, help="verify an existing default Schedule package")
     parser.add_argument("--forecast", action="store_true",
                         help="also build the current=1200 profile and use results/schedule-forecast")
+    parser.add_argument("--inputs-first", action="store_true",
+                        help="with --forecast, check deadline and rate before owner in references "
+                             "and use results/schedule-inputs-first")
     args = parser.parse_args()
+    if args.inputs_first and not args.forecast:
+        parser.error("--inputs-first requires --forecast")
     if not __debug__:
         parser.error("assertions must be enabled")
     tools = toolchain.activate()
@@ -243,16 +269,29 @@ def main():
         forecast = None
         if args.forecast:
             forecast = package(NAME, Path(tmp) / "forecast", False, "fixed", call_weights=FORECAST)
-    with anvil("--steps-tracing") as node:
+    with TemporaryDirectory() as tmp, anvil("--steps-tracing") as node:
+        sources = SOURCES
+        if args.inputs_first:
+            sources = Path(tmp)
+            inputs_first_sources(sources)
         rpc = chain.RPC(node.conn.port)
         with closing(rpc.conn):
             check_gas_schedule(rpc)
-            contracts = compare(rpc, candidate, forecast)
+            contracts = compare(rpc, candidate, forecast, sources=sources)
     report = dict(tools=tools, hardfork="Cancun", contracts=contracts)
+    if args.inputs_first:
+        # Verify the intended effect in each image, including both Fixed builds.
+        for row in contracts[NAME]["measurements"]:
+            assert row["sloads"]["schedule.unauthorized"] == 1, row["labels"]
+            for label in ("schedule.tooSoon", "schedule.zero", "schedule.limit"):
+                assert row["sloads"][label] == 0, (row["labels"], label)
+        report["schedule_checks"] = ["deadline", "rate", "owner"]
     table = summary(contracts, "fixed")
     print(table, end="")
     variants = ("forecast",) if args.forecast else ()
     out = RESULTS / ("schedule-forecast" if args.forecast else "schedule")
+    if args.inputs_first:
+        out = RESULTS / "schedule-inputs-first"
     for file, text in [("measurements.json", json.dumps(report, indent=2)+"\n"), ("summary.tsv", table),
                        ("calls.tsv", calls(contracts, "fixed", variants=variants))]:
         path = out / file
