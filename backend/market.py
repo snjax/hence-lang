@@ -1,10 +1,12 @@
 """Untrusted linker for the extended Exchange specification on Cancun."""
 import argparse
 import json
+import subprocess
 
 import bucket
 import exchange
 import lp
+import lake_build
 import price
 import proportion
 from generate import Image, TRANSFER, lean_module
@@ -22,20 +24,34 @@ WORD = "ISZERO 32 RETURNDATASIZE LT OR " + FAIL
 CLEAN = "DUP1 160 SHR " + FAIL
 
 
+def trade_plan(source):
+    """Ask Lean for the elaborated guards, preserving the checked settlement blocks."""
+    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.DSL.Exchange.Trade.Model",
+                     stdout=subprocess.DEVNULL)
+    p = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketTrade.lean",
+                       text=True, input=source, capture_output=True)
+    if p.returncode:
+        raise ValueError((p.stdout + p.stderr).strip())
+    plan = json.loads(p.stdout)
+    signatures, _, _ = bucket.example("Exchange")
+    if sorted(plan["abi"]) != sorted(signatures.values()):
+        raise ValueError("Exchange ABI differs from upstream")
+    return plan
+
+
 def entries():
     signatures, _, _ = bucket.example("Exchange")
     return {s.split("(")[0]: (tag, 4 if s.endswith("()") else 36 + 32*s.count(","))
             for tag, s in signatures.items()}
 
 
-def arms(emit, rows):
+def arms(emit, rows, payable):
     def method(name):
-        payable = name == "addLiquidity" or name.startswith("ethToToken")
         n = rows[name][1]
         check = f"{n} SIZE LT"
         if name == "addLiquidity":
             check += " TIMESTAMP 68 LOAD GT ISZERO OR"
-        if not payable:
+        if name not in payable:
             check = f"VALUE {check} OR"
         emit(f"{name}: DEST POP {check} {FAIL} {name}.body:")
     return method
@@ -103,21 +119,59 @@ def liquidity(emit, method):
     emit(f"{RELEASE} 0 STORE 32 STORE 64 0 RETURN")
 
 
-def direct(emit, method):
-    for src, dst, arg in [("eth", "Token", 68), ("token", "Eth", 100)]:
-        for side in ("Input", "Output"):
-            base = src + "To" + dst
-            start = src + side
-            for kind in ("Swap", "Transfer"):
-                method(base + kind + side)
-                if kind == "Swap":
-                    emit("CALLER")
-                else:
-                    emit(f"{arg} LOAD {CLEAN} DUP1 ISZERO DUP2 ADDRESS EQ OR {FAIL}")
-                emit(f"@{start} JUMP")
+def entry_guards(emit, row):
+    """Decode each recipient once and combine pure failure predicates with OR."""
+    recipient = row["recipient"]
+    address = set()
+    checks = []
+    guards = row["guards"]
+    # Receive shares the positive value and minimum checks with ethInput.
+    # That block uses DUP1 for the minimum already supplied on the stack.
+    if row["path"] == "ethInput":
+        if guards[-2:] != [["value", 0], ["positive", 0]]:
+            raise ValueError("incompatible receive guards")
+        guards = guards[:-2]
+    for op, i in guards:
+        arg = f"{4 + 32*i} LOAD"
+        if op in ("nonzero", "notSelf") and i == recipient:
+            address.add(op)
+        elif op == "until":
+            checks.append(f"{arg} TIMESTAMP GT")
+        elif op == "after":
+            checks.append(f"TIMESTAMP {arg} GT ISZERO")
+        elif op == "positive":
+            checks.append(f"{arg} ISZERO")
+        elif op == "value":
+            checks.append("VALUE ISZERO")
+        else:
+            raise ValueError(f"unsupported {row['name']} guard {op}")
+    if recipient is None:
+        emit("CALLER")
+    else:
+        emit(f"{4 + 32*recipient} LOAD {CLEAN}")
+        if len(address) == 2:
+            emit(f"DUP1 ISZERO DUP2 ADDRESS EQ OR {FAIL}")
+        elif "nonzero" in address:
+            emit(f"DUP1 ISZERO {FAIL}")
+        elif "notSelf" in address:
+            emit(f"DUP1 ADDRESS EQ {FAIL}")
+    if not checks:
+        return ""
+    return checks[0] + "".join(f" {test} OR" for test in checks[1:]) + " " + FAIL
+
+
+def direct(emit, method, rows):
+    guards = {}
+    for row in rows:
+        method(row["name"])
+        path = row["path"]
+        check = entry_guards(emit, row)
+        if guards.setdefault(path, check) != check:
+            raise ValueError(f"inconsistent guards sharing {path}")
+        emit(f"@{path} JUMP")
 
     emit("receive: DEST POP CALLER 1 @ethCheck JUMP")
-    emit(f"ethInput: DEST 36 LOAD TIMESTAMP GT {FAIL} 4 LOAD")
+    emit(f"ethInput: DEST {guards['ethInput']} 4 LOAD")
     emit(f"ethCheck: DEST DUP1 ISZERO VALUE ISZERO OR {FAIL} acquireEI: {ACQUIRE}")
     reserve(emit, "eiReserve")
     emit("@eiPrice VALUE 0 MLOAD")
@@ -125,8 +179,7 @@ def direct(emit, method):
     emit("@priceInput JUMP")
     # [bought, min, recipient] -> [bought, sold, result, recipient]
     emit(f"eiPrice: DEST SWAP1 DUP2 LT {FAIL} DUP1 VALUE SWAP1 @payToken JUMP")
-    emit("ethOutput: DEST 36 LOAD TIMESTAMP GT 4 LOAD ISZERO OR VALUE ISZERO OR")
-    emit(f"{FAIL} acquireEO: {ACQUIRE}")
+    emit(f"ethOutput: DEST {guards['ethOutput']} acquireEO: {ACQUIRE}")
     reserve(emit, "eoReserve")
     emit("@eoPrice 4 LOAD 0 MLOAD")
     eth_before(emit)
@@ -137,12 +190,11 @@ def direct(emit, method):
     emit("payToken: DEST @tokenPaid DUP5 DUP3 @payout JUMP")
     emit(f"tokenPaid: DEST SWAP1 CALLER {TOKEN_PURCHASE} 0 0 LOG4 SIZE @done JUMPI {RELEASE} STOP")
 
-    emit("tokenInput: DEST 68 LOAD TIMESTAMP GT 4 LOAD ISZERO OR 36 LOAD ISZERO OR")
-    emit(f"{FAIL} acquireTI: {ACQUIRE}")
+    emit(f"tokenInput: DEST {guards['tokenInput']} acquireTI: {ACQUIRE}")
     reserve(emit, "tiReserve")
     emit("@tiPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
     emit(f"tiPrice: DEST DUP1 36 LOAD GT {FAIL} DUP1 4 LOAD @payEth JUMP")
-    emit(f"tokenOutput: DEST 68 LOAD TIMESTAMP GT 4 LOAD ISZERO OR {FAIL} acquireTO: {ACQUIRE}")
+    emit(f"tokenOutput: DEST {guards['tokenOutput']} acquireTO: {ACQUIRE}")
     reserve(emit, "toReserve")
     emit("@toPrice 4 LOAD SELFBALANCE 0 MLOAD @priceOutput JUMP")
     emit(f"toPrice: DEST DUP1 36 LOAD LT {FAIL} DUP1 4 LOAD SWAP1")
@@ -200,7 +252,10 @@ def routes(emit, method):
             emit("DUP1 SWAP2 SWAP1 @ethPaid JUMP")
 
 
-def runtime():
+def runtime(source=None):
+    if source is None:
+        source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
+    plan = trade_plan(source)
     rows = entries()
     tags = [tag for tag, _ in rows.values()]
     mode = bucket.choose(tags, True)
@@ -213,9 +268,9 @@ def runtime():
     price.emit(image, reply="priceExit")
     proportion.emit(image)
     helpers(emit)
-    method = arms(emit, rows)
+    method = arms(emit, rows, plan["payable"])
     liquidity(emit, method)
-    direct(emit, method)
+    direct(emit, method, plan["direct"])
     routes(emit, method)
     data = image.link()
     labels = image.labels
