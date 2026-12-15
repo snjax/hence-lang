@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceDispatch
 import FormalEVM.IR.Auto.ServiceReserveResult
@@ -219,6 +220,77 @@ theorem Stages.route {actions boot body base total w} (h : Stages actions boot b
     exact settle a x n token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
       ok.sizeEq ok.fit ok.slot ok.rw j
 
+theorem Stages.program {actions boot body base total w} (h : Stages actions boot body base total w)
+    {p} (src : DSL.Service.Translation actions imports p) :
+    p.valid = true ∧ p.base.contract = DSL.Exchange.contract := by
+  constructor
+  · obtain ⟨_,parsed,verified,_⟩ := h.entry.source
+    rw [src.unique parsed]
+    exact verified
+  · have parsed := h.views.parsed
+    unfold GetterReplay.source at parsed
+    rw [ServiceReplay.translated src] at parsed
+    have base : p.base = DSL.Exchange.program := of_decide_eq_true (Bool.and_eq_true_iff.mp parsed).1
+    rw [base]
+    rfl
+
+/-- Every successful routed swap must have one witness for the registry,
+    quotation, reserve, limit checks, payments, log and return data.
+    The DSL consumes the replies recorded by the same World.run. -/
+def Stages.RoutedResult {actions boot body base total w}
+    (_h : Stages actions boot body base total w) : Prop :=
+  ∀ {p}, DSL.Service.Translation actions imports p →
+    ∀ r ∈ w.hops, ∀ (j : State) (f : World.Frame) (token factory : World.Address),
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    Region.sig (World.Pure.input f) = ServiceRoute.tag r.endpoint →
+    f.codeAt = f.owner → j.ledger.balance f.owner < EVM.modulus →
+    (project j f.owner).current 0 = token.val →
+    (r.lookup = true → (project j f.owner).current Market.Find.slot = factory.val) →
+    ∀ {o}, run j f = some o → o.exit.success = true →
+    ¬ Gate.locked j f.owner ∧ f.readOnly = false ∧
+    ServiceRouteSource.Arguments p r (snapshot (start j f)) ∧
+    ∃ b peer to, ServiceRoutes.Ready body w.peerSites j f r token peer to b ∧
+      ServiceRoutePrice.Finished j f b r token peer o fun q reserve x n =>
+        ∀ st, ServiceRouteSource.sameFactory j f r st → DSL.Exchange.token st = token.val →
+          ServiceRouteModel.Executed actions imports p r b token peer to q reserve x n o st
+
+set_option maxRecDepth 15000 in
+set_option maxHeartbeats 450000 in
+theorem Stages.routedResult {actions boot body base total w}
+    (h : Stages actions boot body base total w) : h.RoutedResult := by
+  intro p src r mem j f token factory img native hit owner cash slot reg o ran ok
+  obtain ⟨verified,baseEq⟩ := h.program src
+  have resolve := h.routed.resolve h.factory
+  have source := (resolve.source.pricing h.routedBounds).history
+  have prices : ServiceRoutePrice.Certificate body w.peerSites w.settlements w.query w.reject
+      w.priceExit w.peerQuote := ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩
+  obtain ⟨g,_,matched,accepted,free,b,peer,to,ready,step⟩ :=
+    resolve.success src mem img native hit owner cash slot reg ran ok
+  obtain ⟨_,_,_,decode⟩ := source.entries src r mem
+  have valid := ready.valid
+  rw [ready.snap] at valid
+  have args := decode (d := snapshot (start j f)) hit matched accepted f.sender.isLt valid
+  have rw := ready.rw
+  rw [ready.frame] at rw
+  refine ⟨free,rw,args,b,peer,to,ready,prices.history.follow ready step ok _ ?_⟩
+  rw [← ready.snap] at args
+  intro a reserve x n atPrice nf rf amount price same outcome st registry coin
+  obtain ⟨_,_,settle⟩ := ServiceRouteSettlement.eval (sites := w.settlements)
+    (h.routed.priced r mem) h.settlement.ether.charge h.payment h.settlement.ether.logs
+  obtain ⟨opened,fit,cpu,size,asset⟩ := atPrice
+  rw [settle a x n token peer to _ opened.img cpu size fit asset opened.rw j] at outcome
+  obtain ⟨limits,delivered⟩ := ServiceRouteSettlement.settle_success
+    h.settlement.ether.charge h.settlement.ether.logs opened coin fit outcome ok
+  have env : (ServiceRouteSource.ambient (snapshot b)).Valid := by
+    have empty := args.free
+    rw [ready.snap] at empty ⊢
+    refine ⟨f.owner.isLt,cash,j.ledger.state.timestamp.isLt,?_⟩
+    change (snapshot (start j f)).input.value ≤ (snapshot (start j f)).balance
+    rw [empty]
+    exact Nat.zero_le _
+  exact ServiceRouteModel.execute source src mem verified baseEq args ready env nf rf amount price
+    same registry coin limits delivered
+
 def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
   ⟨w.acquireFirst,w.find,w.factoryGas,w.registry,w.collect,w.issued⟩
 
@@ -245,6 +317,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
         f.readOnly = false ∧
         ∃ g, 115 + g ≤ f.gas ∧ w.priced actions p body j token call (ServiceTradeEntry.entry j f w.locks call g) o
   routedSwap : toStages.RoutedSwap
+  routedResult : toStages.RoutedResult
   routedSource : ServiceRouteSource.Witness actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
   routedPricing : ServiceRoutePrice.History body w.peerSites w.settlements w.query w.reject w.priceExit w.peerQuote
@@ -267,7 +340,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
   refine ⟨h,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
     h.direct.reserves.history,payments,
-    ?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
+    ?_,h.route,h.routedResult,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,
     h.lpEntry.resolution,liquidity.history payments h.lpPrice,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
@@ -304,17 +377,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     let t := trade call d
     let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
     have addr : to.val = t.recipient := Nat.mod_eq_of_lt (model valid).1.recipient
-    have verified : p.valid = true := by
-      obtain ⟨_,parsed,verified,_⟩ := h.entry.source
-      rw [src.unique parsed]
-      exact verified
-    have shape : p.base.contract = DSL.Exchange.contract := by
-      have parsed := h.views.parsed
-      unfold GetterReplay.source at parsed
-      rw [ServiceReplay.translated src] at parsed
-      have base : p.base = DSL.Exchange.program := of_decide_eq_true (Bool.and_eq_true_iff.mp parsed).1
-      rw [base]
-      rfl
+    obtain ⟨verified,shape⟩ := h.program src
     have env : (ambient d).Valid := ⟨f.owner.isLt,bound,j.ledger.state.timestamp.isLt,paid⟩
     have action := ServiceTradeHistory.reduce (certify h.direct) src sel valid
     let initial := ServiceTradeEntry.entry j f w.locks call g
