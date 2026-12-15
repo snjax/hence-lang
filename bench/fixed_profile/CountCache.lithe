@@ -1,0 +1,30 @@
+import "std/evm";
+import "std/abi";
+
+interface Counter is {
+  view function count() : uint;
+}
+
+transient storage guard is record { locked : bool; }
+storage is record { saved : uint; counter : address; }
+
+deploy(const source : address) is {
+  storage.counter := source;
+}
+
+external function refresh() raises forwarded is {
+  if transient.guard.locked then { const err : bytes := 0x; forward err; }
+  transient.guard.locked := true;
+  case query Evm.staticCall(storage.counter, Abi.encodeCall(Counter.count)) of {
+  | Ok(data) -> {
+      if data.length <> 32 then { const err : bytes := 0x; forward err; }
+      storage.saved := Abi.decode(data, uint);
+    }
+  | Error(_) -> { const err : bytes := 0x; forward err; }
+  };
+  transient.guard.locked := false;
+}
+
+external view function cached() : uint raises forwarded is {
+  if transient.guard.locked then { const err : bytes := 0x; forward err; }
+} with storage.saved
