@@ -61,7 +61,7 @@ theorem sizes : (DSL.{family}.abi.methods.map FixedEntry.shape).Perm (rows.map F
     {physical}]
 
 theorem entries : FixedEntry.Checked code {route} DSL.{family}.abi.methods rows :=
-  ⟨{router},rfl,by decide +kernel,sizes,
+  ⟨Checked.Cursor.sized {router},rfl,by decide +kernel,sizes,
     Checked.Cursor.reorder (rs:=physical) (by decide +kernel) (by decide +kernel)⟩"""
 
 

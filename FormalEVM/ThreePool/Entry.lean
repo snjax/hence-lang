@@ -60,7 +60,7 @@ def physical : List FixedEntry.Row := [
     ⟨⟨2681924108, 5681⟩, 132⟩]
 
 theorem entries : FixedEntry.Checked code plan DSL.ThreePool.abi.methods rows :=
-  ⟨checked,rfl,by decide +kernel,sizes,
+  ⟨Checked.Cursor.sized checked,rfl,by decide +kernel,sizes,
     Checked.Cursor.reorder (rs:=physical) (by decide +kernel) (by decide +kernel)⟩
 
 end FormalEVM.ThreePool

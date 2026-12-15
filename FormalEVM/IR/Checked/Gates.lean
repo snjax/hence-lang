@@ -37,4 +37,16 @@ theorem reorder {reject : Nat} {c : Bytes} {rows rs : List Row}
     List.all_eq_true.mp (gates_sound (base:=0) (c:=c) (reject:=reject) (rs:=rs) ok)
       r (permutation.mem_iff.mp mem)
 
+/-- Reuse an existing service certificate when every method has a
+    nonzero final selector byte. Avoid normalizing the entire image
+    to convert between the two routing modes in the kernel. -/
+theorem sized {c : Bytes} {p : Bucket.Plan} (h : GatedBucket.check c p = true) :
+    GatedBucket.check c p true = true := by
+  simp only [GatedBucket.check,Bool.and_eq_true] at h ⊢
+  refine ⟨⟨h.1.1,List.all_eq_true.mpr ?_⟩,h.2⟩
+  intro m mem
+  have plain := List.all_eq_true.mp h.1.2 m mem
+  split <;> simp_all only [↓reduceIte,Bool.false_and,Bool.false_eq_true]
+
+
 end FormalEVM.IR.Checked.Cursor
