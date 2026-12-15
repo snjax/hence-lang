@@ -3,12 +3,16 @@ import FormalEVM.DSL.Semantics
 
 namespace FormalEVM.DSL.Property
 
-/-- Observables are expressions in the closed contract's declaration scope. -/
-def parse (raw query : List Nat) : Except String Expr := do
-  let (d,_,_) ← Source.elaborate raw
+/-- Only the contract's declarations are in scope, including for a contract
+    with deployment parameters. -/
+def observable (d : Source.Declarations) (query : List Nat) : Except String Expr := do
   let (v,[]) ← Source.value d.types d.env (← Source.tokenize query)
     | throw "unexpected trailing input"
   v.nat
+
+def parse (raw query : List Nat) : Except String Expr := do
+  let (d,_,_) ← Source.elaborate raw
+  observable d query
 
 /-- The requested order is part of the statement, independently of the proof
 generator. Reversal works for unbounded Nat observables without subtraction. -/
@@ -49,6 +53,13 @@ inductive History (d : Contract) (s : State) : State → Prop where
   | next {name ctx replies outcome t} : History d s ctx.read →
       d.admits name ctx replies outcome t → History d s t
 
+theorem History.ordered {d : Contract} {e : Expr}
+    (total : ∀ s, Ordered e s s ord) (steps : Monotone d e ord)
+    {a b : State} (h : History d a b) : Ordered e a b ord := by
+  induction h with
+  | nil => exact total _
+  | next _ step ih => exact ih.trans (steps _ _ _ _ _ step)
+
 theorem Claim.histories {raw query : List Nat} (proof : Claim raw query ord)
     {p : Source.Program} (source : Source.Translation raw p)
     {e : Expr} (queryOk : (parse raw query).toOption = some e)
@@ -56,9 +67,7 @@ theorem Claim.histories {raw query : List Nat} (proof : Claim raw query ord)
   obtain ⟨q,f,hq,hf,total,steps⟩ := proof
   obtain rfl := source.unique hq
   obtain rfl := Option.some.inj (queryOk.symm.trans hf)
-  induction h with
-  | nil => exact total _
-  | next _ step ih => exact ih.trans (steps _ _ _ _ _ step)
+  exact History.ordered total steps h
 
 variable {d : Contract} {e : Expr} {c : Context} {rs : List Rule} {us : List Update}
   {f g : Frame}

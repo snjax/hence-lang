@@ -29,7 +29,7 @@ def parse(raw, query):
     if not 0 < len(raw) <= 16384 or not 0 < len(query) <= 4096:
         raise ValueError("expected 1..16384 source and 1..4096 query bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.DSL.Property", "FormalEVM.DSL.Source.Json")
+    run(ROOT, "build", "FormalEVM.DSL.FactoryProperty")
     with TemporaryDirectory(dir=WORK) as tmp:
         src = Path(tmp) / "source.fem"
         prop = Path(tmp) / "query.txt"
@@ -230,7 +230,10 @@ def generate(raw, query, parsed, *, trust=None, order="nondecreasing"):
     d = parsed["ast"]["contract"]
     if not d["methods"] or not d["scalars"]:
         raise ValueError("expected at least one scalar and one method")
-    yield f"""import FormalEVM.DSL.Property
+    ctor = parsed.get("constructor")
+    module, claim, target = (("FactoryProperty", "Factory.Claim", "⟨⟨spec,[]⟩,ctor⟩")
+                             if ctor else ("Property", "Claim", "⟨spec,[]⟩"))
+    yield f"""import FormalEVM.DSL.{module}
 namespace FormalEVM.ModelCertificate
 open DSL DSL.Property
 set_option maxRecDepth 32000
@@ -241,15 +244,15 @@ def source : List Nat := {seq(raw)}
 def query : List Nat := {seq(query)}
 def ordering : DSL.Property.Order := {direction(order)}
 def measure : Expr := {term(expr(parsed["measure"]))}"""
-    yield from model(d, closed=tactics.closed)
+    yield from model(d, ctor, closed=tactics.closed)
     for j, m in enumerate(d["methods"]):
-        yield from obligation(j, m, d["scalars"], tactics)
+        yield from obligation(j, m, d["scalars"] + d["addresses"], tactics)
     cases = " | ".join("rfl" for _ in d["methods"])
-    yield f"""theorem certified : Claim source query ordering := by
+    yield f"""theorem certified : {claim} source query ordering := by
   have total : ∀ s, Ordered measure s s ordering := by
     intro s
     simp [Ordered,ordering,Order.holds,measure,Expr.eval,bind,Option.bind,pure]
-  refine ⟨⟨spec,[]⟩,measure,parsed,by {tactics.closed},total,sound total ?_⟩
+  refine ⟨{target},measure,parsed,by {tactics.closed},total,sound total ?_⟩
   intro m hm
   simp [spec] at hm
   rcases hm with {cases}"""
@@ -263,32 +266,42 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
     if Tactics(trust).solver:
         run(ROOT, "build", "FormalEVM.Automation.Solver")
     # Submit the requested formula independently of AST recovery and proof search.
-    if package is None:
-        imports = "import FormalEVM.DSL.Property"
-        statement = f"DSL.Property.Claim raw {list(query)} {direction(order)}"
-        witness = "ModelCertificate.certified"
-    else:
+    factory = any(x["type"] == "constructor" for x in abi)
+    prop = "DSL.Property.Factory" if factory else "DSL.Property"
+    parser = "DSL.Source.Factory.parse" if factory else "DSL.Source.parse"
+    imports = "import FormalEVM.DSL." + ("FactoryProperty" if factory else "Property")
+    statement = f"{prop}.Claim raw {list(query)} {direction(order)}"
+    witness = "ModelCertificate.certified"
+    if package is not None:
+        import auto_parameter
         import verify_auto
         scopes.append("Generated")
-        init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, verify_auto.parse(raw), trust)
+        data = verify_auto.parse(raw)
+        if data["abi"] != abi or factory != ("constructor" in data):
+            raise ValueError("property and bytecode parsers disagree on ABI")
+        init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, trust)
+        dependency, parser, deployment, fields = verify_auto.deployment(json.dumps(abi), auto_parameter.batch(data))
         run(ROOT, "build", "FormalEVM.IR.Auto.WorldProperty")
-        imports = "import FormalEVM.IR.Auto.WorldProperty"
-        statement = f"""DSL.Property.Claim raw {list(query)} {direction(order)} ∧
-  ∃ d l xs e, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)} ∧
-    (DSL.Property.parse raw {list(query)}).toOption = some e ∧
+        imports += f"\nimport FormalEVM.IR.Auto.{dependency}\nimport FormalEVM.IR.Auto.WorldProperty"
+        statement += f""" ∧
+  {deployment} {list(init)} {list(runtime)} ∧
+  ∃ e, ({prop}.parse raw {list(query)}).toOption = some e ∧
     IR.Auto.Durable l ∧
     IR.Auto.WorldProperty d l {list(runtime)} e {direction(order)} ∧
     ∀ s t, IR.Auto.Good d l s → IR.Auto.Runs {list(runtime)} l s t →
       IR.Auto.Good d l t ∧ DSL.Property.Ordered e (IR.Auto.state l s) (IR.Auto.state l t) {direction(order)}"""
-        witness = """by
-  have parsed : (DSL.Property.parse raw ModelCertificate.query).toOption =
+        facts = ("ModelCertificate.certified.resolve Generated.verified.source parsed" if factory else
+                 "Generated.verified.propertyFacts ModelCertificate.certified parsed")
+        witness = f"""by
+  have parsed : ({prop}.parse raw ModelCertificate.query).toOption =
       some ModelCertificate.measure := by decide +kernel
   have stable : IR.Auto.Durable Generated.layout := by
     simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
-  exact ⟨ModelCertificate.certified, Generated.spec, Generated.layout, Generated.assignments,
-    ModelCertificate.measure, Generated.verified, parsed, stable,
-    Generated.verified.worldHistories ModelCertificate.certified parsed, fun _ _ =>
-      Generated.verified.histories ModelCertificate.certified parsed⟩"""
+  obtain ⟨total, steps⟩ := {facts}
+  have rt := Generated.verified.runtime
+  exact ⟨ModelCertificate.certified, Generated.spec, {fields}, Generated.verified,
+    ModelCertificate.measure, parsed, stable, rt.worldHistories total steps,
+    fun _ _ => rt.histories total steps⟩"""
         preamble, body = proof.split("namespace FormalEVM.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
                  "namespace FormalEVM.ModelCertificate" + body)
@@ -298,7 +311,7 @@ namespace FormalEVM.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def Delivery : Prop := {statement}
-#eval match DSL.Source.parse raw with
+#eval match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
 end FormalEVM.Request

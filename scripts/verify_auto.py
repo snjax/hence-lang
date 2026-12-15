@@ -75,9 +75,8 @@ def checked_image(package, parsed):
                  starts, {k: formula(v, fields) for k, v in derived.items()}, packing)
 
 
-def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None):
-    # The request is elaborated first. The proof producer never supplies
-    # any part of this statement or the ABI emitted by the Lean parser.
+def deployment(abi, batch):
+    """Select the exact deployment predicate and constructor witnesses for a package."""
     if batch:
         dependency = "Batch"
         parser = "DSL.Source.Factory.parse"
@@ -93,6 +92,13 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None):
         parser = "DSL.Source.parse"
         claim = "∃ d l xs, IR.Auto.Verified raw d l xs"
         fields = "Generated.layout, Generated.assignments"
+    return dependency, parser, claim, fields
+
+
+def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None):
+    # The request is elaborated first. The proof producer never supplies
+    # any part of this statement or the ABI emitted by the Lean parser.
+    dependency, parser, claim, fields = deployment(abi, batch)
     expected = f"""import FormalEVM.IR.Auto.{dependency}
 import FormalEVM.DSL.Source.Json
 import FormalEVM.IR.Auto.World

@@ -1,3 +1,4 @@
+import FormalEVM.DSL.FactoryProperty
 import FormalEVM.IR.Auto.WorldProperty
 import FormalEVM.IR.Auto.World
 import FormalEVM.IR.Auto.Batch.Property
