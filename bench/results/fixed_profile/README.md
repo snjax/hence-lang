@@ -27,15 +27,29 @@ records the inputs, expected state after every step, source and bytecode
 hashes, tool versions and results for every build. Identical bytecode pairs
 share one measurement.
 
-* Fixed Count costs 85,376 gas to deploy, 18,009 above the best local
-  reference. Its first increment costs 43,773 versus 43,412 for Lithe.
-* Fixed Buckets costs 210,350 to deploy. It beats solc by 10,019 on
-  deployment but costs 45,505 more than Lithe. Deployment contributes
-  45,505 of the 51,485 difference for the whole history with Lithe.
-* The Fixed dispatcher occupies 91 and 171 bytes through the last selector
-  bucket, including transient entry checks and rejection. Smaller tables
-  could use a compact decision tree. Buckets also repeats the 32-byte
-  Updated topic three times. Sharing the event tail could save code.
+| Transaction | Fixed | Best local | Best guarded |
+|---|---:|---:|---:|
+| Count deployment | 71,404 | 67,367 | 70,175 |
+| Initial count read | 23,345 | 23,228 | 23,343 |
+| First increment | 43,753 | 43,412 | 43,653 |
+| Buckets deployment | 210,350 | 164,845 | 176,603 |
+| First move | 52,346 | 52,021 | 52,240 |
+
+* The linear dispatcher and inlined exits shrink Count from 148 to 83
+  runtime bytes. Its dispatch prefix including the transient read and
+  rejection now takes 34 bytes. Compared with the indexed build at `99b32bc8`,
+  deployment saves 13,972 gas, each successful read saves 42 and each
+  successful increment saves 20. The unknown selector costs 15 more.
+* Count's full history costs 415,244 gas. This beats guarded solc and
+  Lithe by 8,403 and 1,344 respectively but trails guarded Solar by
+  2,569. The [auto compiler](../auto_count/README.md) also runs the same
+  Count history, with its own policy for static calls.
+* Buckets keeps the 171-byte indexed prefix and shared exits. Its 521
+  runtime bytes and gas totals are unchanged. Deployment beats local
+  solc by 10,019 but costs 45,505 more than local Lithe. That accounts
+  for 45,505 of the 51,485 difference over the whole history. Buckets
+  repeats the 32-byte Updated topic three times. Sharing an event tail
+  could save code.
 * Both examples have no external calls. The Fixed transient instructions
   alone cost 100 gas on a successful read and 300 on a successful update.
   This column uses opcode traces on the same pre-state. Removing those
