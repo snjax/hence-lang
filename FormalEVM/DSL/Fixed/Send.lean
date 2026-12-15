@@ -2,6 +2,10 @@ import FormalEVM.DSL.Fixed.Protocol
 
 namespace FormalEVM.DSL.Fixed
 
+/-- Finish a successful action without changing local storage or emitting a log. -/
+abbrev unchanged {σ : Type} (s : σ) : Flow (Result σ) :=
+  pure {state := s}
+
 /-- Continue only on the single decoded ABI word true. A failed call,
 malformed reply, empty return or false result aborts the whole action. -/
 def send (req : Request) : Flow Unit :=

@@ -45,26 +45,38 @@ private def authority (slots : Array Expr) (ctx p : Expr) : MetaM Nat := do
     if ← isDefEq p.appFn!.appArg! sender then return ← position slots p.appArg!
   throwError "expected msg.sender = a stored address, got {p}"
 
-private def parameter (params : Array Expr) (a : Expr) : MetaM String := do
-  for arg in params, i in [:params.size] do
-    if ← isDefEq a arg then return "arg" ++ toString i
-  throwError "expected a uint256 input, got {a}"
+private def kind (field : Expr) : MetaM Atom := do
+  let ty ← whnf field
+  if ty.isAppOf ``Field.scalar then
+    let atom ← whnf ty.appArg!
+    if atom.isConstOf ``Atom.uint then return .uint
+    if atom.isConstOf ``Atom.address then return .address
+  throwError "expected a uint256 or address field for a token action, got {field}"
 
-/-- Use the actual outbound signature to distinguish address positions from
-the amount. Do not forward a uint256 as an unchecked address. -/
-private def argument (ctx : Expr) (params : Array Expr) (field a : Expr) : MetaM String := do
-  let field ← whnf field
-  if field.isAppOf ``Field.scalar then
-    let atom ← whnf field.appArg!
-    if atom.isConstOf ``Atom.uint then return ← parameter params a
-    if atom.isConstOf ``Atom.address then
-      if ← isDefEq a (mkApp (mkConst ``Context.self) ctx) then return "self"
-      if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
-  throwError "unsupported token call argument {a} for {field}"
+private abbrev Params := Array (Expr × Atom)
+
+private def parameter (params : Params) (a : Expr) (expected : Option Atom := none) :
+    MetaM String := do
+  for (arg,ty) in params, i in [:params.size] do
+    if ← isDefEq a arg then
+      if let some wanted := expected then
+        unless ty == wanted do
+          throwError "token argument expects {wanted.abi}, input {i} is {ty.abi}"
+      return "arg" ++ toString i
+  throwError "expected a direct action input, got {a}"
+
+/-- Both ABI types elaborate to Nat. Match the declared types at each
+end of the call before forwarding a parameter, even under reordering. -/
+private def argument (ctx : Expr) (params : Params) (field a : Expr) : MetaM String := do
+  let ty ← kind field
+  if ty == .address then
+    if ← isDefEq a (mkApp (mkConst ``Context.self) ctx) then return "self"
+    if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
+  parameter params a (some ty)
 
 /-- State is committed only once, after a successful reply. Compare on
 symbolic entry values even if the local result was computed before the call. -/
-private def changes (slots params : Array Expr) (encode cont : Expr) :
+private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) :
     MetaM (List (Nat × String)) := do
   let done ← whnf (mkApp cont (mkConst ``Unit.unit))
   unless done.isAppOf ``Flow.done do
@@ -92,13 +104,11 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
       e.isConstOf ``send).isSome do return none
   unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action for a token call"
   let inputs ← elements d.appFn!.appArg!
-  for field in inputs do
-    let ty ← whnf field
-    unless ty.isAppOf ``Field.scalar && (← whnf ty.appArg!).isConstOf ``Atom.uint do
-      throwError "expected a uint256 input for a token action, got {field}"
+  let types ← inputs.mapM kind
   let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
-  withLocalDeclsD decls fun params => do
-    let mut body ← normalize (mkAppN d.appArg! (#[state,ctx] ++ params))
+  withLocalDeclsD decls fun vars => do
+    let params := vars.zip types
+    let mut body ← normalize (mkAppN d.appArg! (#[state,ctx] ++ vars))
     let mut caller := none
     if body.isAppOf ``Bind.bind then
       let pre := body.appFn!.appArg!.consumeMData
@@ -126,9 +136,8 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
     let writes ← changes slots params encode body.appArg!
     let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-    let types := List.replicate inputs.size Atom.uint.abi
     return some (← mkAppM ``SendPlan.mk #[name,toExpr target,tag,toExpr args.toList,
-      toExpr types,toExpr writes,toExpr caller])
+      toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller])
 
 elab "infer_sends " ds:term " using " enc:term : term => do
   let encode ← Term.elabTerm enc none

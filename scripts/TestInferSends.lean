@@ -48,6 +48,37 @@ def relocated := infer_sends methods.reverse using moved
 #guard relocated.map (·.writes) == [[(3,"arg0")], [(3,"arg1")], [(3,"arg0")], []]
 #guard relocated.map (·.caller) == [some 0, some 0, none, none]
 
+-- Both owner and recipient may come directly from ABI address inputs.
+def payments : List (Endpoint State) := api (s, msg) {
+  external payTo(dst : address, n : uint256) => do
+    transfer s.token dst n
+    unchanged s
+  external forward(dst : address, n : uint256, owner : address) => do
+    require (msg.sender = s.manager)
+    transferFrom s.other owner dst n
+    update s { last = n }
+  external receiveFor(n : uint256, owner : address) => do
+    transferFrom s.token owner msg.self n
+    update s { last = owner }
+}
+def typed := infer_sends payments using slots
+#guard typed == [
+  ⟨"payTo", 0, 0xa9059cbb, ["arg0","arg1"], ["address","uint256"], [], none⟩,
+  ⟨"forward", 3, 0x23b872dd, ["arg2","arg0","arg1"], ["address","uint256","address"],
+    [(1,"arg1")], some 2⟩,
+  ⟨"receiveFor", 0, 0x23b872dd, ["arg1","self","arg0"], ["uint256","address"],
+    [(1,"arg1")], none⟩]
+
+def payTo (dst : Nat) := payments[0].admit ⟨4, 7, 42, 71⟩ ⟨10, 11, 0⟩ [dst, 2^256 - 1]
+#guard (match payTo (2^160 - 1) with
+  | .call req resume =>
+    req.args == [2^160 - 1, 2^256 - 1] &&
+      match resume (.returned [1]) with
+      | .done r => slots r.state == [42, 7, 4, 71] && r.logs.isEmpty && r.values.isEmpty
+      | _ => false
+  | _ => false)
+#guard (match payTo (2^160) with | .fail => true | _ => false)
+
 -- A pure record computed before sending does not perform an early write.
 def staged : List (Endpoint State) := api (s, msg) {
   external record(n : uint256) => do
@@ -111,8 +142,23 @@ def invalid : List (Endpoint State) := api (s, msg) {
   external unexpectedResult(n : uint256) => do
     transfer s.token msg.sender n
     return {state := s, values := [n]}
+  external swapped(dst : address, n : uint256) => do
+    transfer s.token n dst
+    unchanged s
+  external badOwner(owner : uint256, dst : address, n : uint256) => do
+    transferFrom s.token owner dst n
+    unchanged s
+  external badDst(owner : address, dst : uint256, n : uint256) => do
+    transferFrom s.token owner dst n
+    unchanged s
+  external badAmount(owner : address, n : address) => do
+    transferFrom s.token owner msg.self n
+    unchanged s
+  external unsupported(_flag : bool, n : uint256) => do
+    transfer s.token msg.sender n
+    unchanged s
 }
-#guard invalid.length == 10
+#guard invalid.length == 15
 
 def ambiguous (s : State) := [s.token, s.token, s.manager, s.last, s.other]
 #guard_msgs (drop info) in
@@ -137,5 +183,15 @@ def ambiguous (s : State) := [s.token, s.token, s.manager, s.last, s.other]
 #check_failure (infer_sends ((invalid.drop 8).take 1) using slots)
 #guard_msgs (drop info) in
 #check_failure (infer_sends ((invalid.drop 9).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_sends ((invalid.drop 10).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_sends ((invalid.drop 11).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_sends ((invalid.drop 12).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_sends ((invalid.drop 13).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_sends ((invalid.drop 14).take 1) using slots)
 
 end TestInferSends
