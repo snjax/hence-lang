@@ -59,6 +59,34 @@ class RemoteImage(unittest.TestCase):
                             self.assertEqual(hint.count("(.word 1 "), 1)
                             self.assertIn(".done", hint)
 
+    def test_release_cutoff(self):
+        # One early shared helper costs 5 + 3*n. Inline releases cost
+        # 4*n - 1 if the last trace reaches the end of the code.
+        for n in range(1, 7):
+            with self.subTest(actions=n):
+                out = send_image(n, 1, 1, separate=True)
+                inline = n <= 5
+                self.assertEqual(out.code.count(lift.RELEASE), n - 1 if inline else 1)
+                self.assertEqual(out.code.endswith(lift.RELEASE[:-1]), inline)
+                for pc in out.body_pc:
+                    trace = lift_remote.trace(out.code, pc, effects=True, mixed=True)
+                    self.assertIn(".done", trace)
+
+    def test_reply_cutoff(self):
+        reply = bytes.fromhex("5f52595ff3")
+        for n in (1, 2, 3):
+            with self.subTest(getters=n):
+                names = [f"value{i}" for i in range(n)]
+                getters = fixed.Getters.parse([[k, i, "uint256", None] for i, k in enumerate(names)])
+                methods = {k: (0x11223344+i, 0, True) for i, k in enumerate(names)}
+                methods["sync"] = METHODS["sync"]
+                out = compile_runtime(fixed_updates.Updates([]), methods=methods,
+                                      getters=getters, remotes=[SYNC])
+                self.assertEqual(out.code.count(reply), n if n <= 2 else 1)
+                for pc in out.body_pc[:n]:
+                    self.assertIn(".word", lift.trace(out.code, pc))
+                self.assertTrue(out.code.endswith(lift.RELEASE[:-1]))
+
     def test_local_compatibility(self):
         kw = dict(getters=GETTERS, methods=LOCAL_METHODS, order=["configure", "cached"])
         out = compile_runtime(LOCAL, **kw)

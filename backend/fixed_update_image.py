@@ -176,12 +176,21 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # Only reads through the shared helper need a return label.
     actions = sum(not spec[2] for spec in methods.values())
     remote_reply = len(reads) > 1 and any(r.output is None for r in reads)
-    shared_reply = len(getters.names) > 1 or remote_reply
+    # Mixed tables can reach a terminal instruction directly after the
+    # final external call. A jump to an early helper takes three bytes.
+    # Local returns cost 5 each vs 6+3n shared. A shared STATICCALL helper
+    # must still jump to the common reply label.
+    mixed = bool(reads or calls)
+    shared_reply = remote_reply or len(getters.names) > (2 if mixed else 1)
+    # Guard release costs 4 bytes vs 5+3n shared. At the end of a CALL
+    # or an inline STATICCALL we can also omit the final STOP.
+    final_release = bool(calls or (len(reads) == 1 and reads[0].output is not None))
+    shared_release = actions > (4 + int(final_release) if mixed else 1)
     # Local getter paths reach the exit with empty memory. The helper for
     # remote views can also arrive with argument words after the first.
     release = "0 0 TSTORE STOP"
     reply = "0 STORE 32 0 RETURN" if remote_reply else "0 STORE MSIZE 0 RETURN"
-    if actions > 1:
+    if shared_release:
         image.emit(f"done: DEST {release}")
         release = "@done JUMP"
     if shared_reply:
@@ -208,12 +217,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release)
-    # The EVM fetches STOP past the final TSTORE. The verifier checks
-    # that opcode against the final linked bytes just like an explicit STOP.
-    if actions == 1 and (calls or len(reads) == 1 and reads[0].output is not None):
-        release = "0 0 TSTORE"
     fixed_remote.emit(reads, arm, image.emit, done=release)
     fixed_sends.emit(calls, arm, image.emit, done=release)
+    # Only remote traces replay STOP fetched beyond the last instruction.
+    # Earlier inline releases must never fall through to the next method.
+    if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
+        image.source.pop()
     code, mode, arms, encoding = _link(image, methods, names)
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
