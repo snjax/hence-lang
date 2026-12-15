@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteEntry
-import FormalEVM.IR.Auto.ServiceRoutedPrice
+import FormalEVM.IR.Auto.ServiceRoutePrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServicePeerCompletion
