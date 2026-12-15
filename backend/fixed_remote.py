@@ -12,6 +12,17 @@ SOURCES = {"self": "ADDRESS", "sender": "CALLER",
            **{f"arg{i}": f"{4 + 32*i} LOAD" for i in range(7)}}
 
 
+def argument_types(row):
+    """Project the peer ABI in call order, including repeated inputs and context."""
+    types = row.get("types", ["address"] * row.get("inputs", 0))
+    return tuple(types[int(a[3:])] if a.startswith("arg") else "address" for a in row["args"])
+
+
+def fields(types):
+    atoms = {"uint256": ".scalar .uint", "address": ".scalar .address"}
+    return ", ".join(atoms[t] for t in types)
+
+
 @dataclass(frozen=True)
 class Read:
     name: str
@@ -19,11 +30,15 @@ class Read:
     tag: int
     args: tuple[str, ...]
     output: int | None
-    inputs: int = 0
+    types: tuple[str, ...] = ()
+
+    @property
+    def inputs(self):
+        return len(self.types)
 
     @classmethod
     def parse(cls, row):
-        if not isinstance(row, dict) or set(row) - {"inputs"} != {"name", "target", "tag", "args", "output"}:
+        if not isinstance(row, dict) or set(row) - {"inputs", "types"} != {"name", "target", "tag", "args", "output"}:
             raise ValueError("invalid remote plan")
         name, target, tag, args, output = (row[k] for k in ("name", "target", "tag", "args", "output"))
         if not isinstance(name, str) or not name:
@@ -41,7 +56,11 @@ class Read:
             raise ValueError(f"invalid input width for {name}")
         if any(int(a[3:]) >= inputs for a in args if a.startswith("arg")):
             raise ValueError(f"invalid argument index for {name}")
-        return cls(name, target, tag, tuple(args), output, inputs)
+        types = row.get("types", ["address"] * inputs)
+        if (not isinstance(types, list) or len(types) != inputs or
+                any(t not in ("address", "uint256") for t in types)):
+            raise ValueError(f"invalid input types for {name}")
+        return cls(name, target, tag, tuple(args), output, tuple(types))
 
 
 def emit(reads, arm, emit, *, done):
@@ -55,9 +74,9 @@ def emit(reads, arm, emit, *, done):
         call = "@read JUMP"
     for i, r in enumerate(reads):
         arm(r.name)
-        if r.inputs:
+        if "address" in r.types:
             # Locked actions acquire first. Any refusal rolls the lock back.
-            emit(fixed_updates.address_checks(["address"] * r.inputs, "@reject JUMPI"))
+            emit(fixed_updates.address_checks(r.types, "@reject JUMPI"))
         # Right-align the selector at offset 28, immediately before the arguments.
         emit(f"{r.tag} 0 STORE")
         for k, src in enumerate(r.args, 1):

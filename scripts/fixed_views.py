@@ -102,11 +102,12 @@ def remote_methods(dsl, out, methods, remotes):
     # Kernel reduction of Keccak inside an open VM path is expensive. Check each
     # external selector once in a closed theorem, then rewrite the symbolic paths.
     names, tags = [], []
-    for method, arity, tag in dict.fromkeys(
-            (r["method"], len(r["args"]), r["tag"]) for r in remotes):
+    remote = fixed_update_image.fixed_remote
+    for method, types, tag in dict.fromkeys(
+            (r["method"], remote.argument_types(r), r["tag"]) for r in remotes):
         name = f"selector{len(names)}"
         names.append(name)
-        args = ", ".join([".scalar .address"] * arity)
+        args = remote.fields(types)
         tags.append(f"theorem {name} : EVM.methodID (⟨{json.dumps(method)},[{args}],"
                     f"[.scalar .uint],true⟩ : DSL.Fixed.Header).canonical = {tag} := by decide +kernel")
     lemmas = "\n".join(tags)

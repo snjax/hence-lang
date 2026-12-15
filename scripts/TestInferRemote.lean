@@ -32,10 +32,10 @@ def methods : List (Endpoint State) := api (s, msg) {
 def remotes := infer_remotes methods using slots
 #eval RemotePlan.exportPlans remotes
 #guard remotes == [
-  ⟨"live", 1, 0x70a08231, ["self"], none, 0⟩,
-  ⟨"sync", 3, EVM.methodID "price()", [], some 0, 0⟩,
-  ⟨"mine", 1, 0x70a08231, ["sender"], none, 0⟩,
-  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, 0⟩]
+  ⟨"live", 1, 0x70a08231, ["self"], none, []⟩,
+  ⟨"sync", 3, EVM.methodID "price()", [], some 0, []⟩,
+  ⟨"mine", 1, 0x70a08231, ["sender"], none, []⟩,
+  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, []⟩]
 
 def relocated := infer_remotes methods.reverse using moved
 #guard relocated.map (·.name) == ["pull", "mine", "sync", "live"]
@@ -98,8 +98,8 @@ def allowance : List (Endpoint State) := api (s, msg) {
     update s { cached = n }
 }
 #guard (infer_remotes allowance using slots) == [
-  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, 0⟩,
-  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, 0⟩]
+  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, []⟩,
+  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, []⟩]
 #guard (infer_interfaces allowance using slots).map Header.canonical ==
   ["allowance(address,address)", "allowance(address,address)"]
 
@@ -112,6 +112,28 @@ def forwarded : List (Endpoint State) := api (s, msg) {
 }
 #guard (infer_remotes forwarded using slots).map (·.args) ==
   [["arg1","arg0","arg1"],["arg0","self"]]
+
+-- A single parameter can occupy multiple positions. Context and explicit
+-- address inputs remain addresses even when an adjacent input is a full word.
+def mixed : List (Endpoint State) := api (s, msg) {
+  view quote(account : address, n : uint256) : uint256 =>
+    readTypedWord s.oracle "quote" [n : uint256, account : address, n : uint256]
+  external save(n : uint256, account : address) => do
+    let x ← readTypedWord s.oracle "quote" [n : uint256, account : address, msg.sender : address]
+    update s { cached = x }
+  view raw(n : uint256) : uint256 =>
+    readWord s.oracle "quote" [n, msg.self] [.scalar .uint, .scalar .address]
+}
+def mixedTargets (s : State) := infer_targets mixed using slots at s
+def mixedHeaders := infer_interfaces mixed using slots
+#guard mixedHeaders.map Header.canonical ==
+  ["quote(uint256,address,uint256)", "quote(uint256,address,address)", "quote(uint256,address)"]
+#guard (infer_remotes mixed using slots).map (·.types) ==
+  [["address","uint256"],["uint256","address"],["uint256"]]
+#guard (infer_remotes mixed using slots).map (·.args) ==
+  [["arg1","arg0","arg1"],["arg0","arg1","sender"],["arg0","self"]]
+example : FixedPeers mixedTargets mixed ∧ Interfaces mixedHeaders mixed := by
+  verify_interfaces mixed with mixedTargets and mixedHeaders [readWord] [readWord]
 
 def invalid : List (Endpoint State) := api (s, msg) {
   view wideParam(who : uint256) : uint256 => readWord s.token "balanceOf" [who]
@@ -128,8 +150,16 @@ def invalid : List (Endpoint State) := api (s, msg) {
   external dropped() => do
     let _ ← readWord s.token "supply" []
     update s { amount = 0 }
+  view narrow(who : address) : uint256 =>
+    readTypedWord s.oracle "quote" [who : uint256]
+  view badContext() : uint256 =>
+    readTypedWord s.oracle "quote" [msg.self : uint256]
+  view incorrect(n : uint256) : uint256 =>
+    readWord s.oracle "quote" [n] []
+  view unsupported(flag : bool) : uint256 =>
+    readTypedWord s.oracle "quote" [msg.sender : address]
 }
-#guard invalid.length == 8
+#guard invalid.length == 12
 
 #guard_msgs (drop info) in
 #check_failure (infer_remotes ((invalid.drop 0).take 1) using slots)
@@ -147,4 +177,12 @@ def invalid : List (Endpoint State) := api (s, msg) {
 #check_failure (infer_remotes ((invalid.drop 6).take 1) using slots)
 #guard_msgs (drop info) in
 #check_failure (infer_remotes ((invalid.drop 7).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes ((invalid.drop 8).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes ((invalid.drop 9).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes ((invalid.drop 10).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes ((invalid.drop 11).take 1) using slots)
 end TestInferRemote

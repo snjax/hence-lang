@@ -20,7 +20,8 @@ def validate():
         except ValueError:
             continue
         raise AssertionError(f"invalid bound {bad!r}")
-    for bad in ("count", "count(address,uint256)", "count(uint256)", "count() ≤ 0 ∨ True", 'c")bad('):
+    assert check.parse("cached<=100", ["quote(uint256,address)<=50"])[2] == {"quote(uint256,address)": 50}
+    for bad in ("count", "count(address,uint)", "count(,uint256)", "count() ≤ 0 ∨ True", 'c")bad('):
         try:
             check.parse("saved<=100", [bad+"<=10"])
         except ValueError:

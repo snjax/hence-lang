@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import fixed_property as prop
-from backend import fixed
+from backend import fixed, fixed_remote
 
 MODEL = (*prop.MODEL, "DSL.Fixed.AssumeBounds")
 LINK = "IR.Auto.Batch.Assumed"
@@ -31,7 +31,7 @@ def parse(query, assumptions):
     laws = {}
     for raw in assumptions:
         signature, limit = upper(raw)
-        if not re.fullmatch(r"[A-Za-z_][a-zA-Z0-9_]{0,254}\((?:address(?:,address)*)?\)", signature):
+        if not re.fullmatch(r"[A-Za-z_][a-zA-Z0-9_]{0,254}\((?:(?:address|uint256)(?:,(?:address|uint256))*)?\)", signature):
             raise ValueError("expected a readWord signature, e.g. count() or balanceOf(address)")
         if signature in laws:
             raise ValueError(f"duplicate assumption for {signature}")
@@ -43,7 +43,7 @@ def predicate(laws):
     clauses = []
     for sig, limit in laws.items():
         name, args = sig.split("(")
-        fields = ", ".join([".scalar .address"] * args.count("address"))
+        fields = fixed_remote.fields(args[:-1].split(",") if args != ")" else [])
         header = f'⟨"{name}",[{fields}],[.scalar .uint],true⟩'
         clauses.append(f"(req.method = {header} → value ≤ {limit})")
     return " ∧\n  ".join(clauses) or "True"
@@ -65,7 +65,7 @@ def assemble(path, spec, trust, files=None):
         if "assumptions.json" not in files:
             raise ValueError("the deployed conditional profile requires a readWord client")
         calls = json.loads(files["assumptions.json"])["staticcalls"]
-        used = {r["method"] + "(" + ",".join("address" for _ in r["args"]) + ")" for r in calls}
+        used = {r["method"] + "(" + ",".join(fixed_remote.argument_types(r)) + ")" for r in calls}
         if missing := laws.keys() - used:
             raise ValueError("no such getter in the verified package: " + ", ".join(sorted(missing)))
         modules.extend([*MIXED, LINK])
