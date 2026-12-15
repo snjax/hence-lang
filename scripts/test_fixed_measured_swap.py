@@ -13,15 +13,21 @@ from test_market import rejected
 SOURCE = BASE / "MeasuredSwap.lean"
 
 
-def launch(rpc, package):
+def launch(rpc, package, *, book=None):
     from allowance_fixture import ROOT, create, encode, hexfile, word
     from fixed_token_fixture import TokenChain
     f = TokenChain(rpc)
     owner = f.deployer
     mint = "0x"+hexfile(ROOT / "backend/token.creation.hex").hex()
-    a, b = [rpc.send(dict(f.base, data=mint))["contractAddress"] for _ in range(2)]
-    for asset in (a, b):
-        assert rpc.call("eth_getCode", asset, "latest") == "0x"+hexfile(ROOT / "backend/token.runtime.hex").hex()
+
+    def token():
+        address = rpc.send(dict(f.base, data=mint))["contractAddress"]
+        assert rpc.call("eth_getCode", address, "latest") == "0x"+hexfile(ROOT / "backend/token.runtime.hex").hex()
+        return address
+
+    a = token() if book is None else create(
+        rpc, owner, hexfile(book / "runtime.hex"), hexfile(book / "creation.hex"))
+    b = token()
     pool = create(rpc, owner, hexfile(package / "runtime.hex"),
                   hexfile(package / "creation.hex")+bytes.fromhex(encode((a, b))))
 
@@ -35,18 +41,23 @@ def launch(rpc, package):
     return f, (a, b), pool, data, log
 
 
-def exercise(rpc, package):
+def exercise(rpc, package, *, book=None):
     from allowance_fixture import word
     from fixed_token_fixture import TRUE, check_call
-    f, (a, b), pool, data, log = launch(rpc, package)
+    f, (a, b), pool, data, log = launch(rpc, package, book=book)
     owner = f.deployer
     assert not f.send(owner, a, data("approve(address,uint256)", pool, 30), reply=TRUE,
                       logs=[log(a, "Approval", owner, pool, 30)])
     # Fund output and give the pool a nonzero opening balance. Using the last
     # reply directly as the exchange amount would already fail on the first call.
-    for asset, n in ((a, 4), (b, 15)):
-        assert not f.send(owner, asset, data("transfer(address,uint256)", pool, n), reply=TRUE,
-                          logs=[log(asset, "Transfer", owner, pool, n)])
+    if book is not None:
+        assert not f.send(owner, a, data("joinPool(uint256)", 40))
+        assert not f.send(owner, a, data("send(address,uint256)", pool, 4), reply=TRUE)
+    else:
+        assert not f.send(owner, a, data("transfer(address,uint256)", pool, 4), reply=TRUE,
+                          logs=[log(a, "Transfer", owner, pool, 4)])
+    assert not f.send(owner, b, data("transfer(address,uint256)", pool, 15), reply=TRUE,
+                      logs=[log(b, "Transfer", owner, pool, 15)])
     read = data("balanceOf(address)", pool)
     amount = 0
     for n, minimum in [(3, 2), (4, 5), (13, 10), (12, 12), (0, 0)]:

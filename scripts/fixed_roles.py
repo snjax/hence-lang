@@ -12,7 +12,7 @@ from fixed_token_link import DEFAULT, interleaved, literal
 from fixed_upgrade import scope
 
 MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.InferRoles")
-BOOK_MODULES = ("IR.Auto.Batch.AccountRole", "IR.Auto.Batch.Extension")
+BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
@@ -72,7 +72,13 @@ def writes_to_accounts(item, fields):
                for call in calls for i, step in enumerate((call, *call.get("following", []))))
 
 
-def observations(client, code, fields, names, first_token):
+def account_models(accounts, start):
+    # Reuse a state type only for the same fully regenerated package,
+    # including its source. Every address still has an independent state.
+    return {start + i: f"Book{start + accounts.index(model)}" for i, model in enumerate(accounts)}
+
+
+def observations(client, code, fields, names, books):
     # One ordered execution. Every invocation has a provider law, including
     # calls later followed by a revert. Entry-state answers are an additional
     # corollary only for endpoints proven free of mutable external requests.
@@ -85,8 +91,9 @@ def observations(client, code, fields, names, first_token):
             proofs.append(f"path.getterAnswers values{i} rfl a.{field}")
             laws.append(f"Batch.Local.getterLaw image{i} layout{i} {model}.methods caller req j f o")
             services.append(f"values{i}")
-        elif i < first_token:
-            book = f"Book{i}.code Book{i}.columns Book{i}.methods"
+        elif i in books:
+            name = books[i]
+            book = f"{name}.code {name}.columns {name}.methods"
             answers.append(f"Timed.Calls.AccountAnswers s.{field} role{i} {book} j f tr")
             proofs.append(f"path.accountAnswers account{i} rfl a.{field}")
             laws.append(f"AccountPeer.law {book} caller req j f o")
@@ -206,13 +213,19 @@ theorem represents{i} : ∀ a s, Views.ready {peer}.slots {peer}.Safe a s →
   intro a s h
   exact (bound{i}.represents_iff h.1 h.2.1 (by simp [{peer}.slots, modulus])).mpr h.2.2.1
 """)
+    books = account_models(accounts, first_book)
     for i, (name, files) in enumerate(accounts, first_book):
-        scope_book(i, name, files, imports, parts, proofs, abi)
-        book = f"Book{i}"
+        book = books[i]
+        if book == f"Book{i}":
+            scope_book(i, name, files, imports, parts, proofs, abi)
+            claims.append(f"{book}.Checked")
+            witnesses.append(f"{book}.delivered")
+        else:
+            abi.append(json.loads(files["abi.json"]))
         codes.append(f"{book}.code")
         role = f"AccountPeer.Role role{i} {book}.code {book}.columns {book}.methods"
-        claims.extend([f"{book}.Checked", role])
-        witnesses.extend([f"{book}.delivered", f"account{i}"])
+        claims.append(role)
+        witnesses.append(f"account{i}")
         glue.append(f"""
 theorem serves{i} : Remote.Local.Serves role{i} {book}.code :=
   Remote.Local.servesAll (Remote.Local.totalImage (limit := 384) (by {closed}))
@@ -276,7 +289,20 @@ theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
 theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups Client.slots targets images :=
   Client.certified.tokenThread routed catalog
 """)
-    declared, results, derived, evidence = observations(client, code, fields, names, first_token)
+    if len(set(books.values())) == 1:
+        book = books[first_book]
+        model = f"{book}.code {book}.columns {book}.methods"
+        steps = ([f"Timed.Calls.historyGetter (by {closed}) (by {closed})" for _ in range(first_book)]
+                 + [f"account{i}.historyService" for i in books]
+                 + [f"Timed.Calls.historyToken effects{i}" for i in range(first_token, len(roles))])
+        glue.append(f"""
+theorem bookServices : Remote.Services (Timed.Calls.accountOrToken {model}) roles images :=
+  ⟨{", ".join(steps)}, trivial⟩
+theorem distinctBook : {book}.code ≠ Token.code := by {closed}
+""")
+        claims.append(f"Timed.AccountHistory {boot} {code} pc {client}.init targets images {model}")
+        witnesses.append("Client.certified.accountHistory fixed routed providers bookServices distinctBook")
+    declared, results, derived, evidence = observations(client, code, fields, names, books)
     decls.append(declared)
     claims.extend(results)
     witnesses.extend(derived)
@@ -288,7 +314,7 @@ theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups 
     witnesses += ["providers", "Client.certified.totalWithRoles fixed routed providers"]
     statement = " ∧\n    ".join(claims)
     abis = ", ".join([v + ".abi.json" for v in versions] +
-                     [f"Book{i}.publicABI" for i in range(first_book, first_token)])
+                     [book + ".publicABI" for book in books.values()])
     decls.append(f"""def Delivery : Prop :=
   ∃ {" ".join(variables)},
     {statement}
@@ -334,9 +360,12 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=()):
     books = []
     if accounts:
         auto_trust.check_output(out, trust)
+        verified = {}
         for _, source, directory in accounts:
-            files = account_package.run("verify", Path(source), Path(directory))
-            books.append((Path(source).stem, files))
+            key = Path(source), Path(directory)
+            if key not in verified:
+                verified[key] = account_package.run("verify", *key)
+            books.append((key[0].stem, verified[key]))
 
     def recheck():
         for (_, _, directory), (_, files) in zip(accounts, books, strict=True):
@@ -347,11 +376,13 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=()):
          before_publish=recheck)
     print("Verified external roles:", ", ".join(fields))
     if accounts:
-        print("Accounts effects require a represented book at each child call, agreement at "
-              "each read or spent pair, and conservation for writes.")
-        if tokens:
-            print("The token-only history applies only when every mutable request targets ERC20.")
-    if tokens:
+        if len(set(account_models(books, 0).values())) == 1:
+            print("The joint history uses initially represented books, conserved supply and distinct "
+                  "slots for observed allowance pairs and token keys.")
+        else:
+            print("Different Accounts packages give per-call effects only. Each child requires a "
+                  "represented book, agreement at each read or spent pair, and conservation for writes.")
+    if tokens and not accounts:
         print("Certified token reads and writes use the ordered observed child frames. "
               "This requires the initial token representation and separated keys.")
     print("Deployment must match the listed runtime images. Getter and token effects require "

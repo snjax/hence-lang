@@ -1,4 +1,5 @@
 """Exercise heterogeneous address roles with independently generated ABI and proof inputs."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -40,13 +41,13 @@ def item(path, folder):
     return text, path.stem, files
 
 
-def check(folder):
+def check(folder, *, anvil=False):
     path = folder / "MixedRoles.lean"
     path.write_text(source(path.stem, mutable=True))
     count = BASE / "Count.lean"
     client, peer, book = (folder / key for key in ("client", "peer", "provider"))
-    views.run("build", path, client, "native")
-    views.run("build", count, peer, "native")
+    clients = [(p.read_text(), p.stem, views.run("build", p, dst, "native"))
+               for p, dst in ((path, client), (count, peer))]
     record = account_package.run("build", BOOK, book)
     out = folder / "Joined.lean"
     command = [sys.executable, ROOT / "scripts/fem.py", "link-roles", path, client,
@@ -56,7 +57,7 @@ def check(folder):
     proof = out.read_text()
     for clause in ("Timed.Calls.AccountAnswers s.book role1", "AccountPeer.law Book1.code",
                    "Timed.Calls.TokenAnswers s.token role2", "Timed.Calls.GetterAnswers s.counter role0",
-                   "Book1.Checked", "AccountPeer.Role role1", "TokenPeer.Effects role2",
+                   "Timed.AccountHistory", "Book1.Checked", "AccountPeer.Role role1", "TokenPeer.Effects role2",
                    "Timed.BoundAnswers", "Timed.BoundRoles", "Timed.ThreadedRoles", "Timed.TotalWithChecks"):
         assert clause in proof, clause
     assert "Timed.TokenHistory " not in proof
@@ -70,10 +71,10 @@ def check(folder):
     token = (roles.literal(roles.DEFAULT / "token.creation.hex"),
              roles.literal(roles.DEFAULT / "token.runtime.hex"))
     books = [(BOOK.stem, record)]
-    clients = [item(path, folder), item(count, folder)]
     both, _ = roles.replay(clients, fields, None, "native", accounts=books * 2)
     assert "AccountPeer.Role role1" in both and "AccountPeer.Role role2" in both
-    print("Two roles bound the same provider without a namespace collision")
+    assert "Timed.AccountHistory" in both and "Book2." not in both
+    print("Two roles bound the same provider with independent initial states")
 
     read = folder / "ReadRoles.lean"
     read.write_text(source(read.stem, mutable=False))
@@ -82,6 +83,20 @@ def check(folder):
     for clause in ("Timed.TokenRoutes", "Timed.TokenHistory", "Timed.TokenThread", "Timed.BoundTokenEffects"):
         assert clause in static, clause
     print("Preserved the full token certificate when accounts are only read")
+
+    swap = item(BASE / "MeasuredSwap.lean", folder)
+    mixed, _ = roles.replay([swap], ["asset", "output"], token, "native", accounts=books)
+    assert "Timed.AccountHistory" in mixed and "Timed.TokenHistory " not in mixed
+    print("Verified the Accounts read, write, read and ERC20 payment in one exchange")
+    if anvil:
+        from allowance_fixture import chain
+        from test_fixed_measured_swap import exercise
+        image = folder / "MeasuredSwap"
+        image.mkdir()
+        for name in ("creation.hex", "runtime.hex"):
+            (image / name).write_text(swap[2][name])
+        with chain.anvil() as rpc:
+            exercise(rpc, image, book=book)
 
     wrong = BASE / "Shares.lean"
     rejected(lambda: roles.replay(clients, fields, token, "native", accounts=[(wrong.stem, provider(wrong))]),
@@ -96,5 +111,10 @@ def check(folder):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--anvil", action="store_true")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("assertions must be enabled")
     with TemporaryDirectory() as tmp:
-        check(Path(tmp))
+        check(Path(tmp), anvil=args.anvil)
