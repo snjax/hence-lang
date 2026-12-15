@@ -1,0 +1,874 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "engine": "fixed",
+  "trust_policy": "native",
+  "expected_calls": {
+    "fixed": null,
+    "fixed/100": 100
+  },
+  "token_sha256": {
+    "creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "contracts": {
+    "Product": {
+      "source_sha256": "83e8cb8a81a8f90cd793f3c79eabf963930ab535de572c2fa72737afe42d5a7e",
+      "abi_sha256": "c0aa790105433b7054f07ddf410b7bd7c83d478312c9274d413d7824ed9c0d3d",
+      "trust": {
+        "fixed": {
+          "additional": [
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Product.methods.length)) =\n  true",
+              "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code =\n      [446, 425, 337, 315, 289, 248, 225, 197, 156, 142, 128, 113, 98, 83, 68, 53, 49]) =\n  true",
+              "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Product.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Product.methods = FormalEVM.FixedRequest.tags) = true",
+              "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            }
+          ],
+          "policy": "native",
+          "standard": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "theorem": "FormalEVM.Request.delivered"
+        },
+        "fixed/100": {
+          "additional": [
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Product.methods.length)) =\n  true",
+              "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [382, 361, 273, 251, 225, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+              "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Product.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Product.methods = FormalEVM.FixedRequest.tags) = true",
+              "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            }
+          ],
+          "policy": "native",
+          "standard": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "theorem": "FormalEVM.Request.delivered"
+        }
+      },
+      "assumptions": {
+        "acknowledgement": "true-only",
+        "calls": [
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg0"
+            ],
+            "effect": {
+              "logs": [],
+              "tests": [
+                [
+                  "add",
+                  [
+                    "slot",
+                    2
+                  ],
+                  [
+                    "arg",
+                    0
+                  ]
+                ],
+                [
+                  "add",
+                  [
+                    "slot",
+                    3
+                  ],
+                  [
+                    "arg",
+                    1
+                  ]
+                ]
+              ],
+              "writes": [
+                [
+                  2,
+                  [
+                    "temp",
+                    0
+                  ]
+                ],
+                [
+                  3,
+                  [
+                    "temp",
+                    1
+                  ]
+                ]
+              ]
+            },
+            "following": [
+              {
+                "args": [
+                  "sender",
+                  "self",
+                  "arg1"
+                ],
+                "signature": "transferFrom(address,address,uint256)",
+                "tag": 599290589,
+                "target": 1
+              }
+            ],
+            "name": "supply",
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 0,
+            "types": [
+              "uint256",
+              "uint256"
+            ],
+            "writes": []
+          },
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg0"
+            ],
+            "before": [
+              [
+                "add",
+                [
+                  "slot",
+                  2
+                ],
+                [
+                  "arg",
+                  0
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "arg",
+                  0
+                ],
+                [
+                  "slot",
+                  3
+                ]
+              ],
+              [
+                "div",
+                [
+                  "temp",
+                  1
+                ],
+                [
+                  "temp",
+                  0
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "lit",
+                  0
+                ],
+                [
+                  "temp",
+                  2
+                ]
+              ],
+              [
+                "le",
+                [
+                  "arg",
+                  1
+                ],
+                [
+                  "temp",
+                  2
+                ]
+              ]
+            ],
+            "effect": {
+              "logs": [],
+              "tests": [
+                [
+                  "sub",
+                  [
+                    "slot",
+                    3
+                  ],
+                  [
+                    "temp",
+                    2
+                  ]
+                ]
+              ],
+              "writes": [
+                [
+                  2,
+                  [
+                    "temp",
+                    0
+                  ]
+                ],
+                [
+                  3,
+                  [
+                    "temp",
+                    3
+                  ]
+                ]
+              ]
+            },
+            "following": [
+              {
+                "args": [
+                  "sender",
+                  "temp2"
+                ],
+                "signature": "transfer(address,uint256)",
+                "tag": 2835717307,
+                "target": 1
+              }
+            ],
+            "name": "sellX",
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 0,
+            "types": [
+              "uint256",
+              "uint256"
+            ],
+            "writes": []
+          },
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg0"
+            ],
+            "before": [
+              [
+                "add",
+                [
+                  "slot",
+                  3
+                ],
+                [
+                  "arg",
+                  0
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "arg",
+                  0
+                ],
+                [
+                  "slot",
+                  2
+                ]
+              ],
+              [
+                "div",
+                [
+                  "temp",
+                  1
+                ],
+                [
+                  "temp",
+                  0
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "lit",
+                  0
+                ],
+                [
+                  "temp",
+                  2
+                ]
+              ],
+              [
+                "le",
+                [
+                  "arg",
+                  1
+                ],
+                [
+                  "temp",
+                  2
+                ]
+              ]
+            ],
+            "effect": {
+              "logs": [],
+              "tests": [
+                [
+                  "sub",
+                  [
+                    "slot",
+                    2
+                  ],
+                  [
+                    "temp",
+                    2
+                  ]
+                ]
+              ],
+              "writes": [
+                [
+                  2,
+                  [
+                    "temp",
+                    3
+                  ]
+                ],
+                [
+                  3,
+                  [
+                    "temp",
+                    0
+                  ]
+                ]
+              ]
+            },
+            "following": [
+              {
+                "args": [
+                  "sender",
+                  "temp2"
+                ],
+                "signature": "transfer(address,uint256)",
+                "tag": 2835717307,
+                "target": 0
+              }
+            ],
+            "name": "sellY",
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 1,
+            "types": [
+              "uint256",
+              "uint256"
+            ],
+            "writes": []
+          }
+        ],
+        "profile": "abi-only",
+        "requires": "Coverage.SupportedSeries",
+        "staticcalls": [],
+        "totality": "Timed.TotalWithPeers"
+      },
+      "guarded_references": {
+        "sources": {
+          "lazy": "d33516d03d4d651d298370d7a41123488b83045a4aac8b59153a49fc30724beb",
+          "eager": "178d656b0c200abea2c50aa608654ebf835253ddcf35e304f0f9daace6b0e8c5",
+          "lithe": "3840d9b7d05bed652d0b6ebe0407687cadc86c626e50e7732675a42bfda4a3d3"
+        },
+        "probe_runtime": "48b4c720608e6e5ae88f628a2e4aa76b896f62c4c8364a43b03b4d1b40774c16"
+      },
+      "selected_images": {
+        "fixed": {
+          "init_bytes": 530,
+          "init_sha256": "5a2f76a11fc5dab6be6409255bdea41ab1ccb6bbec7f5ebc6ba788b4dab1bc69",
+          "runtime_bytes": 468,
+          "runtime_sha256": "745ebd880cff96c77eb9760201c497a5d88c81faf0836d26c95a5b7ac683a317",
+          "accepts_extra_constructor_byte": false
+        },
+        "fixed/100": {
+          "init_bytes": 466,
+          "init_sha256": "8032c39e2ce32dfe64e509b8d940118b71c51b53936a6d9d48894a5141f12eb2",
+          "runtime_bytes": 404,
+          "runtime_sha256": "f4a75508766671f907a8035abefe3af20b1513a9f36c84c3e001ff9f58a19b68",
+          "accepts_extra_constructor_byte": false
+        },
+        "solc/viaIR/1/lazy": {
+          "init_bytes": 1019,
+          "init_sha256": "6af0e8320ccfdf87b85e05a971215166b82e4d3682db8c0f6e20e044ceb8dd58",
+          "runtime_bytes": 842,
+          "runtime_sha256": "1feb7bf867ec4d358a65d4fb3ab8f0d6f3e0fb0803a46f4750954bb648198f24",
+          "accepts_extra_constructor_byte": true
+        },
+        "solar/size/1/lazy": {
+          "init_bytes": 606,
+          "init_sha256": "854f4bdfb739cf54db18668018ec81d346f0b41060d6fced978a35b53331ae09",
+          "runtime_bytes": 522,
+          "runtime_sha256": "4746d2d6d3bc131d5b07d87b92f646b1aa8b9d17e38db0fca46848dcb58eaf01",
+          "accepts_extra_constructor_byte": true
+        },
+        "lithe/prague": {
+          "init_bytes": 841,
+          "init_sha256": "3a3f91fd3ed800b847354551ef139dc11d667963ec6fae1460f838cba01ea961",
+          "runtime_bytes": 762,
+          "runtime_sha256": "b6cf3332df58c590e2eda8b8cec29a3e44778bf12fd402918ad0516df0588482",
+          "accepts_extra_constructor_byte": true
+        }
+      },
+      "success_delta_gas": {
+        "reserveX": -24,
+        "reserveY": -2,
+        "supply": 20,
+        "sellX": 42,
+        "sellY": 64
+      }
+    },
+    "Buckets": {
+      "source_sha256": "746b11788a6a164762ca438be9e64e12737762e5addfdbd40efe8418accc848e",
+      "abi_sha256": "1fe4af993daeca8f2f9ce268d3a17ddd457f6bb5c5624e61d83e3878341e9ea2",
+      "trust": {
+        "fixed": {
+          "additional": [
+            {
+              "claim": "decide ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds).Perm (List.range Buckets.methods.length)) =\n  true",
+              "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code =\n      [365, 322, 280, 238, 199, 185, 171, 158, 143, 128, 113, 98, 83, 68, 53, 49]) =\n  true",
+              "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Buckets.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (FormalEVM.IR.Auto.Coverage.localOnly FormalEVM.FixedRequest.groups = true) = true",
+              "name": "FormalEVM.FixedRequest.total._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Buckets.methods = FormalEVM.FixedRequest.tags) = true",
+              "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            }
+          ],
+          "policy": "native",
+          "standard": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "theorem": "FormalEVM.Request.delivered"
+        },
+        "fixed/100": {
+          "additional": [
+            {
+              "claim": "decide ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds).Perm (List.range Buckets.methods.length)) =\n  true",
+              "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [297, 255, 213, 171, 132, 118, 104, 91, 87]) = true",
+              "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Buckets.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (FormalEVM.IR.Auto.Coverage.localOnly FormalEVM.FixedRequest.groups = true) = true",
+              "name": "FormalEVM.FixedRequest.total._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Buckets.methods = FormalEVM.FixedRequest.tags) = true",
+              "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            }
+          ],
+          "policy": "native",
+          "standard": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "theorem": "FormalEVM.Request.delivered"
+        }
+      },
+      "guarded_references": {
+        "sources": {
+          "sol": "065ee7db9be20161d3f94bb06281b1e03c33a923a5e56423a6eb0bbe1af63cd0",
+          "lithe": "c104b96ad9c4d4bcbd668b812ee1973248b9301e9b2bf35c211464ec87657696"
+        }
+      },
+      "selected_images": {
+        "fixed": {
+          "init_bytes": 472,
+          "init_sha256": "42fb390ae1694be7229eca81438920f2be86f14a6229d53014af467aa720f467",
+          "runtime_bytes": 433,
+          "runtime_sha256": "2185e5781200ba26ba5120a685ac95f2336a912b1f28934df70c2733f14aae66",
+          "static_exceptions": [
+            "move.unauthorized",
+            "move.first",
+            "move.excess",
+            "move.max",
+            "move.noop",
+            "move.repeat",
+            "rotateLeft.unauthorized",
+            "rotateRight.unauthorized",
+            "rotateRight.ok",
+            "rotateLeft.ok",
+            "appoint.unauthorized",
+            "appoint.handover",
+            "move.former",
+            "move.all",
+            "move.empty",
+            "appoint.zero"
+          ],
+          "accepts_extra_init_byte": false
+        },
+        "fixed/100": {
+          "init_bytes": 403,
+          "init_sha256": "34b06ad1d33902dcb41ab1e95e65424cb14eec733781f20987163350588cd526",
+          "runtime_bytes": 364,
+          "runtime_sha256": "6e028b0e1986887e6ead9d1d87a40696e37fe469e721954c9ce5cc92c82cd4e3",
+          "static_exceptions": [
+            "move.unauthorized",
+            "move.first",
+            "move.excess",
+            "move.max",
+            "move.noop",
+            "move.repeat",
+            "rotateLeft.unauthorized",
+            "rotateRight.unauthorized",
+            "rotateRight.ok",
+            "rotateLeft.ok",
+            "appoint.unauthorized",
+            "appoint.handover",
+            "move.former",
+            "move.all",
+            "move.empty",
+            "appoint.zero"
+          ],
+          "accepts_extra_init_byte": false
+        },
+        "solc/viaIR/1": {
+          "init_bytes": 684,
+          "init_sha256": "262fad2a4bd1703515b919abcd98a9955e2a1a27fa7383dec0e273afb7f4b323",
+          "runtime_bytes": 634,
+          "runtime_sha256": "8d2da73b39547974d22831faec64ad2b13f8c96c038f3de8090a0d01906f562c",
+          "static_exceptions": [
+            "move.unauthorized",
+            "move.first",
+            "move.excess",
+            "move.max",
+            "move.noop",
+            "move.repeat",
+            "rotateLeft.unauthorized",
+            "rotateRight.unauthorized",
+            "rotateRight.ok",
+            "rotateLeft.ok",
+            "appoint.unauthorized",
+            "appoint.handover",
+            "move.former",
+            "move.all",
+            "move.empty",
+            "appoint.zero"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        "solar/gas/1": {
+          "init_bytes": 393,
+          "init_sha256": "c6617f138d239294e959984bc53c142a215b70be7d6d3cc993e703d058d2d706",
+          "runtime_bytes": 365,
+          "runtime_sha256": "3777944ea76afb2b786e0352125fe56e94cf5cd256a6a80048f4ba253503b3e9",
+          "static_exceptions": [
+            "move.first",
+            "move.noop",
+            "move.repeat",
+            "rotateRight.ok",
+            "rotateLeft.ok",
+            "appoint.handover",
+            "move.all",
+            "appoint.zero"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        "lithe/prague": {
+          "init_bytes": 415,
+          "init_sha256": "d1bbd449c2f6786a4c40231b5c8045048f9804cdf2e906640f50e644a6a562fb",
+          "runtime_bytes": 381,
+          "runtime_sha256": "6e8dc4ce7be3f1cf02a5e002cd6f1b5275b1f08a716c7e161d691dead4891998",
+          "static_exceptions": [
+            "move.unauthorized",
+            "move.first",
+            "move.excess",
+            "move.max",
+            "move.noop",
+            "move.repeat",
+            "rotateLeft.unauthorized",
+            "rotateRight.unauthorized",
+            "rotateRight.ok",
+            "rotateLeft.ok",
+            "appoint.unauthorized",
+            "appoint.handover",
+            "move.former",
+            "move.all",
+            "move.empty",
+            "appoint.zero"
+          ],
+          "accepts_extra_init_byte": true
+        }
+      },
+      "success_delta_gas": {
+        "manager": -24,
+        "available": 42,
+        "pending": 108,
+        "move": 86,
+        "rotateRight": 64,
+        "rotateLeft": -2,
+        "appoint": 20
+      }
+    },
+    "Treasury": {
+      "source_sha256": "6a250b31c7e92ad7a89f24fcb06267b0822f20d5baf9338f894f762094712050",
+      "abi_sha256": "b41e12bb1fc096fd08a4b473b80ab0a78349d6703e45447fe02f2fda4f6692c3",
+      "trust": {
+        "fixed": {
+          "additional": [
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Treasury.methods.length)) =\n  true",
+              "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code =\n      [317, 258, 253, 206, 195, 167, 127, 113, 98, 83, 68, 53, 49]) =\n  true",
+              "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Treasury.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Treasury.methods = FormalEVM.FixedRequest.tags) = true",
+              "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            }
+          ],
+          "policy": "native",
+          "standard": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "theorem": "FormalEVM.Request.delivered"
+        },
+        "fixed/100": {
+          "additional": [
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Treasury.methods.length)) =\n  true",
+              "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [258, 199, 194, 147, 136, 108, 68, 54, 50]) = true",
+              "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Treasury.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+              "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+              "provider": "native_decide"
+            },
+            {
+              "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Treasury.methods = FormalEVM.FixedRequest.tags) = true",
+              "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+              "provider": "native_decide"
+            }
+          ],
+          "policy": "native",
+          "standard": [
+            "Classical.choice",
+            "Quot.sound",
+            "propext"
+          ],
+          "theorem": "FormalEVM.Request.delivered"
+        }
+      },
+      "assumptions": {
+        "acknowledgement": "true-only",
+        "calls": [
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg0"
+            ],
+            "name": "fund",
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 0,
+            "types": [
+              "uint256"
+            ],
+            "writes": [
+              [
+                2,
+                "arg0"
+              ]
+            ]
+          },
+          {
+            "args": [
+              "sender",
+              "arg0"
+            ],
+            "caller": 1,
+            "name": "withdraw",
+            "signature": "transfer(address,uint256)",
+            "tag": 2835717307,
+            "target": 0,
+            "types": [
+              "uint256"
+            ],
+            "writes": []
+          },
+          {
+            "args": [
+              "arg0",
+              "arg1"
+            ],
+            "caller": 1,
+            "name": "pay",
+            "signature": "transfer(address,uint256)",
+            "tag": 2835717307,
+            "target": 0,
+            "types": [
+              "address",
+              "uint256"
+            ],
+            "writes": []
+          }
+        ],
+        "profile": "abi-only",
+        "requires": "Coverage.SupportedSeries",
+        "staticcalls": [],
+        "totality": "Timed.TotalWithPeers"
+      },
+      "guarded_references": {},
+      "selected_images": {
+        "fixed": {
+          "init_bytes": 370,
+          "init_sha256": "0612d8e50de4241988f25507df62b80b7005c240970c9b0aa5c6795b1bc1a5ac",
+          "runtime_bytes": 321,
+          "runtime_sha256": "cab01c44bf4203647bae006f7e6a93debe02b472ae23c156ae5c04c07e3e3e73"
+        },
+        "fixed/100": {
+          "init_bytes": 311,
+          "init_sha256": "9820b82e248622071562a04e023784f253cd31417c90c9464774fe0c2270860b",
+          "runtime_bytes": 262,
+          "runtime_sha256": "11db3fee3a6df93cb552131b2d1f6f684b766bef569f27160613de250670d09d"
+        }
+      },
+      "success_delta_gas": {
+        "fund": -2,
+        "withdraw": 20,
+        "pay": 42,
+        "stored": -24
+      }
+    }
+  }
+}

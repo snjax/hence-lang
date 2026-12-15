@@ -275,7 +275,7 @@ def candidates(refs):
                     yield label + "/" + order, image
 
 
-def compare(rpc, path):
+def compare(rpc, path, *, extra=None):
     assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
     tags = {s.split("(")[0]: rpc.keccak(s.encode())[:10] for s in SIGNATURES + TOKEN}
     expected = {s: tags[s.split("(")[0]][2:] for s in SIGNATURES}
@@ -285,6 +285,9 @@ def compare(rpc, path):
         assert ids == expected
         builds.setdefault((bytes.fromhex(init), bytes.fromhex(rt)), []).append(label)
     assert len({label for group in builds.values() for label in group}) == 34
+    if extra:
+        assert builds.keys().isdisjoint(extra)
+        builds.update(extra)
 
     users = rpc.call("eth_accounts")[:3]
     token = {k: hexfile(ROOT / f"backend/token.{k}.hex") for k in ("creation", "runtime")}

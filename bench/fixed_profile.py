@@ -17,11 +17,12 @@ VIEWS = {"count": "total", "manager": "manager", "available": "left", "pending":
 TOTAL = 1_000_000
 
 
-def package(name, path, verify, engine):
+def package(name, path, verify, engine, *, expected_calls=None):
     extension = "lean" if engine == "fixed" else "fem"
     src = ROOT / f"examples/{engine}/{name}.{extension}"
+    options = [] if expected_calls is None else ["--expected-calls", str(expected_calls)]
     subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",
-                    src, path, "--engine", engine, "--trust", "native"], check=True, cwd=ROOT)
+                    src, path, "--engine", engine, "--trust", "native", *options], check=True, cwd=ROOT)
     if engine == "auto":
         assert (path / "source.fem").read_bytes() == src.read_bytes()
         plan = json.loads((path / "plan.json").read_bytes())
@@ -271,7 +272,7 @@ def measure(rpc, users, tags, initial, cases, init, rt, kind):
                 static_exceptions=exceptions, accepts_extra_init_byte=extra[0])
 
 
-def compare(rpc, name, package, engine):
+def compare(rpc, name, package, engine, *, extra=None, policies=("local", "guarded")):
     source, native, abi, init, rt = package
     users = rpc.call("eth_accounts")[:3]
     ids = {}
@@ -293,7 +294,9 @@ def compare(rpc, name, package, engine):
                     raise
             rows.append(dict(kind=kind, labels=labels, **result))
     run(engine, {(init, rt): [engine]})
-    for kind in ("local", "guarded"):
+    if extra:
+        run(engine, extra)
+    for kind in policies:
         hashes[kind], images = references(name, kind == "guarded", abi, ids)
         run(kind, images)
     return dict(source_sha256=hashes, native_decide_facts=native, selectors=ids, users=users,
