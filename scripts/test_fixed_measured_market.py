@@ -12,11 +12,17 @@ from test_fixed_sends import BASE, reject
 SOURCE = BASE / "MeasuredMarket.lean"
 
 
-def exercise(rpc, package):
-    from allowance_fixture import word
+def exercise(rpc, package, *, distinct=False):
+    from allowance_fixture import encode, execute, hexfile, word
     from fixed_token_fixture import TRUE, check_call
     f, coins, pool, data, log = launch(rpc, package)
     owner = f.deployer
+    if distinct:
+        init = hexfile(package / "creation.hex").hex()
+        for addr in (0, coins[0], (1 << 160) - 1):
+            tx = dict(f.base, data="0x" + init + encode((addr, addr)))
+            execute(rpc, tx, (False, "0x"))
+        print("Deployment rejected equal token addresses, including zero and the largest address")
     read = data("balanceOf(address)", pool)
     spent = data("allowance(address,address)", owner, pool)
 
@@ -84,14 +90,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path)
     parser.add_argument("--anvil", action="store_true")
+    parser.add_argument("--distinct", action="store_true", help="check DistinctMarket including deployment")
     args = parser.parse_args()
+    source = BASE / "DistinctMarket.lean" if args.distinct else SOURCE
     if not __debug__:
         parser.error("assertions must be enabled")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         package = args.package or root / "package"
         if not args.package:
-            fixed_views.run("build", SOURCE, package, "native")
+            fixed_views.run("build", source, package, "native")
         abi = json.loads((package / "abi.json").read_text())
         assert [e["name"] for e in abi if e["type"] == "function"] == ["sellX", "sellY"]
         rows = json.loads((package / "assumptions.json").read_text())["calls"]
@@ -102,22 +110,27 @@ def main():
         if args.anvil:
             from allowance_fixture import chain
             with chain.anvil() as rpc:
-                exercise(rpc, package)
+                exercise(rpc, package, distinct=args.distinct)
         proof = root / "Linked.lean"
         rules = [("sellX", "coinX", "coinY", 997, 1000), ("sellY", "coinY", "coinX", 997, 1000)]
-        fixed_roles.link(SOURCE, package, [], ["coinX", "coinY"], proof, trust="native", products=rules)
+        pairs = [("coinX", "coinY")] if args.distinct else []
+        fixed_roles.link(source, package, [], ["coinX", "coinY"], proof, trust="native",
+                         products=rules, distinct=pairs)
         delivery = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
         assert delivery.count("Timed.TokenHistory ") == delivery.count("Timed.DialogueHistory ") == 1
         assert delivery.count("Timed.ProductHistory ") == len(rules)
+        field = f"_root_.ClientDSL.{source.stem}.State"
+        assert delivery.count("Timed.DeployedApart ") == len(pairs)
+        if args.distinct:
+            assert f"{source.stem}.init {field}.coinX {field}.coinY" in delivery
         for name, src, dst, fee, scale in rules:
-            field = '_root_.ClientDSL.MeasuredMarket.State'
             assert f'"{name}" {field}.{src} {field}.{dst} {fee} {scale}' in delivery
         following = rows[1]["following"]
         for step in following:
             del step["signature"]
         fee, = (op for op in following[-1]["before"] if op[-1] == ["lit", 997])
         fee[-1] = ["lit", 1000]
-        reject(SOURCE, root / "wrong-fee", "sellY", following=following)
+        reject(source, root / "wrong-fee", "sellY", following=following)
 
 
 if __name__ == "__main__":
