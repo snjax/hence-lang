@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import (PRODUCT_BOUNDS, PRODUCT_SENDS, PRODUCT_SOURCE, product_record,
+from release import (PRODUCT_SOURCE, PRODUCT_RULES, product_record,
                      FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
                      fixed_assumed_record, fixed_link_record, fixed_token_record, sha)
@@ -132,12 +132,8 @@ def fixed_token(root):
 
 def product(root):
     cmd = [sys.executable, "-B", "scripts/fem.py", "certify", PRODUCT_SOURCE, root / "Product",
-           "--engine", "fixed", "--trust", "z3", "--nondecreasing", "x*y", "--link-token"]
-    for method, expr in PRODUCT_BOUNDS:
-        cmd.extend(["--post", method, expr])
-    cmd.extend(["--expected-calls", "100"])
-    for method, expr in PRODUCT_SENDS:
-        cmd.extend(["--sends", method, expr])
+           "--engine", "fixed", "--trust", "z3", "--rules", ROOT / PRODUCT_RULES,
+           "--link-token", "--expected-calls", "100"]
     subprocess.run(cmd, cwd=ROOT, check=True)
     return product_record(root, ROOT, TRUSTED_FORMAT)
 

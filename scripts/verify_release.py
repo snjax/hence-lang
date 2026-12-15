@@ -177,6 +177,8 @@ def trusted_profile(bundle, files, pinned):
             expected = release.product_record(bundle / base, bundle, version)
             if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("Mismatched Product claims, code or assumptions")
+            if version == 13:
+                return "trusted v13 including independent Product rules and conditional ERC20 effects and reads"
             if version == 12:
                 return "trusted v12 including conditional ERC20 balances and read values for NoSends methods"
             if version == 11:

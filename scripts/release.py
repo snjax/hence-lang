@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 12  # v11 all token effects, v12 token answers on read-only paths
+TRUSTED_FORMAT = 13  # v12 read replies, v13 also pins the independent Product rule file
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -25,6 +25,7 @@ FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
 FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4,
                     **dict.fromkeys(range(6, TRUSTED_FORMAT + 1), FIXED_V6)}
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
+PRODUCT_RULES = "examples/fixed/Product.rules"
 PRODUCT_BOUNDS_V7 = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
                   ("sellY", "x*y <= result.x*result.y && result.x*result.y < x*y + result.y"))
 PRODUCT_BOUNDS = (
@@ -751,6 +752,16 @@ def product_record(root, source, version=TRUSTED_FORMAT):
     """Check the identity and scope of the claims before independent rebuild."""
     if not 7 <= version <= TRUSTED_FORMAT:
         raise ValueError("Unsupported Product version")
+    sources = [PRODUCT_SOURCE, *TOKEN_IMAGES]
+    if version >= 13:
+        # Keep the verifier's expected claims independent of the rule reader.
+        # Even a parser which discards a line cannot silently weaken the release.
+        lines = [line.partition("#")[0].strip() for line in (source / PRODUCT_RULES).read_text().splitlines()]
+        expected = ["nondecreasing x*y", *(f"post {m} {e}" for m, e in PRODUCT_BOUNDS),
+                    *(f"sends {m} {e}" for m, e in PRODUCT_SENDS)]
+        if [x for x in lines if x] != expected:
+            raise ValueError("Unexpected Product rules")
+        sources.append(PRODUCT_RULES)
     bounds = PRODUCT_BOUNDS_V7 if version == 7 else PRODUCT_BOUNDS
     folder = root / "Product"
     package = folder / "package"
@@ -842,7 +853,7 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                     raise ValueError("Wrong Product method or rounding bound")
         facts[name] = {k: sum(r["provider"] == k for r in rows) for k in ("native_decide", "z3")}
     return dict(files=files, policy="z3", theorem=theorem, facts=facts, **coverage,
-                sources={f: sha((source / f).read_bytes()) for f in (PRODUCT_SOURCE, *TOKEN_IMAGES)},
+                sources={f: sha((source / f).read_bytes()) for f in sources},
                 bounds=dict(bounds), measure="x*y", order="nondecreasing",
                 **({"sends": dict(PRODUCT_SENDS)} if version >= 9 else {}),
                 **({"effects": ("Additional properties for sellX and sellY. " if version >= 11 else "") +
