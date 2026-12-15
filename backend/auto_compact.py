@@ -37,7 +37,10 @@ def _hoist(order, arity, emit):
         return b"", emit
 
     def shared(k, _denied, _reject):
-        return bodies[k][width:] if k == last else b"\x81" + bodies[k][3:]
+        # The selector is dead after the taken comparison. POP exposes
+        # the common operand in two gas instead of copying it with DUP2.
+        # The suffix is compiled for a fresh stack under that operand.
+        return bodies[k][width:] if k == last else b"\x50" + bodies[k][3:]
 
     return prefix, shared
 

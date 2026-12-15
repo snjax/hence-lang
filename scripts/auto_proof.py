@@ -467,6 +467,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             nxt += op-0x5f
             stack.insert(0, str(int.from_bytes(code[pc+1:nxt], "big")))
             cost = 2 if op == 0x5f else 3
+        elif op == 0x50 and stack:
+            stack.pop(0)
+            cost = 2
         elif 0x80 <= op <= 0x8f:
             stack.insert(0, stack[op-0x80])
         elif 0x90 <= op <= 0x9f:

@@ -61,6 +61,13 @@ def alter_literal(image):
     image.runtime = b"\x60\x0c" + image.runtime[2:]
 
 
+def keep_selector(image):
+    # DUP1 copies the selected tag instead of exposing the common operand.
+    at = image.starts[0]
+    assert image.runtime[at] == 0x50
+    image.runtime = image.runtime[:at] + b"\x80" + image.runtime[at+1:]
+
+
 def shrink(image):
     code = bytearray(image.runtime)
     assert code[5:8] == bytes.fromhex("604436")
@@ -99,6 +106,7 @@ def main():
             assert image.runtime[at+len(image.preload)] == op
             trial(root/("bad_"+label), f"Wrong shift {label}", raw, fault=wrong_shift,
                   reject=True, reason="decide")
+        trial(root/"kept", "Stale selector used as argument", ODD, fault=keep_selector, reject=True)
         candidate = trial(root/"uniform", "Common gate with heterogeneous types", TYPED)
         original = trial(root/"fused", "Per-method gates", TYPED, router="fused")
         assert candidate.uniform and len(candidate.runtime) == len(original.runtime) - 7
@@ -106,7 +114,7 @@ def main():
               reject=True, reason="decide")
         for suffix, raw, fault in (("word", WORD, redirect), ("scale", SCALE, alter_literal)):
             image = trial(root/suffix, f"Shared operand {suffix}", raw)
-            assert image.preload and image.runtime[image.starts[0]] == 0x81
+            assert image.preload and image.runtime[image.starts[0]] == 0x50
             trial(root/("wrong_"+suffix), f"Changed {suffix}", raw, fault=fault, reject=True)
 
 
