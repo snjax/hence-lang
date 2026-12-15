@@ -9,6 +9,16 @@ import fixed_token_link as token
 import fixed_views as views
 
 
+def check_delivery(proof, delivery, scope):
+    statement = proof.split(f"def {delivery} : Prop :=", 1)[1].split("#eval IO.println", 1)[0]
+    for clause in ("Timed.TotalWithCatalog", "TokenPeer.Installed", "Token.Implements",
+                   "TokenPeer.Effects", "Remote.Local.Serves", "Timed.BoundTokenEffects",
+                   "Timed.BoundTokenValues"):
+        assert clause in statement, clause
+    assert f"{scope}.certified.tokenValues effects uses" in proof
+    assert f"theorem delivered : {delivery} := TokenLink.verified" in proof
+
+
 def run(folder):
     base = views.fixed.ROOT / "examples/fixed"
     client = base / "Collection.lean"
@@ -16,10 +26,8 @@ def run(folder):
     files = views.run("build", client, package, "native")
     out = folder / "Linked.lean"
     token.link(client, package, out, trust="native")
-    expected = out.read_text().split("theorem uses", 1)[0]
-    for clause in ("Timed.TotalWithCatalog", "TokenPeer.Installed", "Token.Implements",
-                   "TokenPeer.Effects", "Remote.Local.Serves", "Timed.BoundTokenEffects"):
-        assert clause in expected, clause
+    # Collection has both a balanceOf read and an ordered transferFrom.
+    check_delivery(out.read_text(), "Delivery", "Client")
     report = json.loads(out.with_suffix(".lean.trust.json").read_text())
     assert report["policy"] == "native"
     assert {x["name"].split(".")[1] for x in report["additional"]} == {"Client", "TokenLink"}
@@ -50,7 +58,7 @@ def run(folder):
                     base / "BatchPay.lean", auto, "--engine", "fixed", "--link-token",
                     "--trust", "native"], check=True, cwd=base.parents[1])
     inferred = (auto / "TokenLink.lean").read_text()
-    assert "Timed.BoundTokenEffects" in inferred and "_root_.BatchPay.methods" in inferred
+    check_delivery(inferred, "TokenDelivery", "FixedRequest")
     assert "verify_token_actions _root_.BatchPay.methods" in inferred
     assert not list(auto.glob("Sends*.lean"))
     assert json.loads((auto / "TokenLink.lean.trust.json").read_text())["policy"] == "native"

@@ -8,7 +8,7 @@ import auto_trust
 from fixed_upgrade import scope
 import fixed_views as views
 
-MODULES = ("IR.Auto.Batch.TokenCoverage", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
+MODULES = ("IR.Auto.Batch.TokenValues", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
 DEFAULT = views.fixed.ROOT / "backend"
 
 
@@ -56,6 +56,8 @@ def {delivery} : Prop :=
     TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
     Timed.BoundTokenEffects {code} router {client}.methods groups {scope}.slots
       (Views.ready {scope}.slots inv) requests targets ∧
+    Timed.BoundTokenValues {code} router {client}.methods groups {scope}.slots
+      (Views.ready {scope}.slots inv) requests targets ∧
     Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scope}.abi.json.compress)
@@ -81,7 +83,8 @@ theorem effects : TokenPeer.Effects requests peer :=
 
 theorem verified : {delivery} := by
   refine ⟨_, _, _, _, {scope}.certified, fun _ h => h.2, uses.1, uses.2,
-    TokenPeer.installed, Token.certified, effects, serves, ?_, ?_⟩
+    TokenPeer.installed, Token.certified, effects, serves, ?_,
+    {scope}.certified.tokenValues effects uses, ?_⟩
   · refine Timed.AllTokenEffects.bound ?_ uses.1 uses.2
     apply {scope}.certified.allTokenEffects effects
     · intro a b; cases a; cases b; simp [{scope}.slots]
@@ -126,6 +129,12 @@ def link(client, package, out=None, *, trust=None, creation=None, runtime=None):
         proof, audit = joint.result()
     views.finish("verify", client, package, trust, files, report)
     auto_trust.publish(out, proof, audit)
+    announce()
+
+
+def announce():
     print("Linked the client to the certified ERC20 creation and runtime bytes. "
-          "Constructor-selected targets must have these runtime bytes and be outside precompiles. "
-          "The ordered token effects require initial states and separated storage keys under Calls.Ready and Calls.Separated.")
+          "Targets must be outside precompiles with the pinned code. "
+          "On successful calls, reads from methods without mutable requests use the initial "
+          "token state for the queried keys (Calls.Ready). Ordered payments additionally "
+          "require separated storage keys (Calls.Separated).")

@@ -95,6 +95,4 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     for i, (method, expr) in enumerate(sends, 1):
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
     if link_token:
-        print("Linked ERC20 bytecode. Targets must be outside precompiles with the pinned code. "
-              "Every DSL endpoint was checked for ordered token effects or absence of mutable requests. "
-              "Effects require initial token states and separated storage keys under Calls.Ready and Calls.Separated.")
+        token.announce()
