@@ -42,8 +42,7 @@ def slot (name : String) := slotNames.idxOf name
 
 -- Candidate families are selected by the computations or events used
 -- directly by their bodies. The independent entry proof checks the partition.
-def readRows := infer_rows methods using storage views_with []
-  without_refs [Pool.amp,Pool.quote,Pool.one,Pool.surplus]
+def readRows := infer_read_rows methods using storage
 def fields : List (Surface.FieldRead Pool) :=
   infer_reads (FrameProof.pick methods readRows) using storage
 
