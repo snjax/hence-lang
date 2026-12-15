@@ -10,6 +10,7 @@ python3 bench/toolchain.py
 python3 scripts/test_auto_binary.py
 python3 scripts/test_auto_uniform.py
 python3 scripts/test_auto_compact.py
+python3 scripts/test_auto_precheck.py
 python3 bench/auto_samples.py --check
 ```
 
@@ -23,7 +24,11 @@ calldata gates and shared operands. It alters the width threshold, the
 argument position and the constant in fresh delivery proofs. It also
 swaps selector shifts on three dispatcher layouts and requires Lean to
 reject each mutation. The fourth tests the compact dispatcher over
-several table sizes and selector distributions.
+several table sizes and selector distributions. The fifth reverses
+the success and rejection weights on two more contracts with one and
+two arguments. It checks identical outputs for the same transactions,
+checks the selected layout in each profile and requires Lean to reject
+a shortened calldata threshold.
 The benchmark runs
 `scripts/fem.py build SOURCE DIRECTORY --engine auto` for each contract
 with default trust. Use `--packages DIR` to run the independent
@@ -94,7 +99,8 @@ The following table isolates routing changes using ParcelIndex.
 | Binary quotients, 3832bda | 95 | 73,785 | 257,100 | 170,990 | 501,875 |
 | Common gate, cada311 | 81 | 70,759 | 257,020 | 171,028 | 498,807 |
 | Common gate with preload, e5719e1 | 77 | 69,895 | 257,068 | 171,100 | 498,063 |
-| Drop selector, dc31732 | 77 | 69,895 | 257,060 | 171,100 | 498,055 |
+| Drop selector, dc31732 (default) | 77 | 69,895 | 257,060 | 171,100 | 498,055 |
+| Early rejection via `--workload`, 5ef2df0 | 78 | 70,111 | 257,120 | 170,559 | 497,790 |
 | Solar gas, runs 1 | 79 | 70,391 | 257,252 | 170,561 | 498,204 |
 
 The shared length and nonpayable check maps bad calls to the absent
@@ -111,14 +117,21 @@ Compared with 3832bda each district or batch invocation saves five gas
 and page is unchanged. Rejections increase by 9, 17 or 39 gas. Compared
 with the common gate alone, preload saves 864 gas at deployment and
 costs 112 extra per complete run. Keeping the 81-byte version becomes
-cheaper on the eighth run of this stateless workload. Select it with
-`--router grouped` or have `fem.py build --engine auto --workload FILE`
-score the candidates on weighted receipts. On the 20 recorded transactions,
-the search found eight distinct images and selected the 77-byte image at
-weight 1. At weight 8 it selected the 81-byte image for 3,495,143 gas
-versus 3,495,175 for the 77-byte image. To reproduce the second choice,
-run the following after the toolchain setup. Change `weight` to 1 for
-the single-run profile.
+cheaper than the default on the eighth run of this stateless workload.
+It remains available with `--router grouped`.
+
+With explicit `--workload`, the optimizer can also reject short or paid
+calls before reading the shared argument and selector. On these 20
+transactions, that saves 78 gas on each of seven rejections. It adds
+five gas to each of 12 successful calls and to the full-size unknown
+selector, plus 216 at deployment. For this contract the branch therefore
+pays for itself with at least four short or paid calls out of 20.
+
+The optimizer priced nine distinct images on the same inputs and picked
+the 78-byte image for 497,790 gas at weight 1. At weight 8 it picked
+the same image for 3,491,543 gas versus 3,495,175 for the default.
+To reproduce the second choice, run the following after the toolchain
+setup. Change `weight` to 1 for the single-run profile.
 
 ```sh
 python3 - <<'PYTHON'
@@ -135,6 +148,8 @@ Path(".work/parcel.json").write_text(json.dumps(dict(
     version=1, calls=calls, source_sha256=data["source_sha256"]["fem"])))
 PYTHON
 python3 scripts/fem.py build bench/auto_samples/ParcelIndex.fem .work/parcel \
+    --engine auto --workload .work/parcel.json
+python3 scripts/fem.py verify bench/auto_samples/ParcelIndex.fem .work/parcel \
     --engine auto --workload .work/parcel.json
 ```
 
