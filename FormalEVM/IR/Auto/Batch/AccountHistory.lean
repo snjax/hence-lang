@@ -144,6 +144,83 @@ structure Conserved (cols : Columns σ) (init code : Bytes) (ctor : Constructor 
     (ds : List (Endpoint σ)) : Prop extends Package cols init code ctor ds (Funded cols) where
   stable : Stable (Issued cols) ds
 
+/-- A 320-bit pair cannot be injected into a single 256-bit slot. The
+actual hash separation premise is scoped to the pairs of interest. Callers
+can include any other pairs whose values they also want to observe. -/
+def Aligned (cols : Columns σ) (live : LP.Scope) (a : σ) (s : Storage.State) :=
+  ∀ x y, live x y → s.current (LP.limit x y) = cols.limits a x y
+
+def Covers (ds : List (Endpoint σ)) (live : LP.Scope) (calls : List Invocation) :=
+  ∀ i ∈ calls, ∀ d ∈ ds, Region.sig (World.Pure.input i.frame) = FixedEntry.tag d.header →
+    ∀ z, recipient d.header (Surface.params d.header (World.Pure.input i.frame)) = some z →
+      live i.frame.sender.val z
+
+private theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat}
+    {r : DSL.Fixed.Result σ} (ok : d.admit a ctx args = .done r) :
+    ∀ z, recipient d.header args = some z → z < 2^160 := by
+  unfold Endpoint.admit at ok
+  split at ok
+  · rename_i accepted
+    intro z hz
+    unfold recipient at hz
+    split at hz
+    · rename_i layout
+      cases args with
+      | nil => contradiction
+      | cons x xs =>
+        simp at hz
+        subst x
+        simp [Header.accepts,layout,DSL.Fixed.accepts,Atom.accepts] at accepted
+        exact accepted.1
+    · contradiction
+  · contradiction
+
+private theorem Mutation.aligned {b : σ} {s t : Storage.State} {owner : Nat}
+    {dst : Option Nat} {journal : List Storage.Log} {live : LP.Scope}
+    (mutation : Mutation cols owner dst a b s t journal) (src : owner < 2^160)
+    (width : ∀ z, dst = some z → z < 2^160)
+    (scope : ∀ z, dst = some z → live owner z) (sep : LP.Separate live)
+    (start : Aligned cols live a s) : Aligned cols live b t := by
+  intro x y hx
+  have diff := (LP.distinct src x y).symm
+  cases dst with
+  | none =>
+    have small : LP.limit x y ≠ 1 := Nat.ne_of_gt
+      (Nat.lt_of_lt_of_le (by decide) (LP.limit_ge x y))
+    rw [mutation.current,mutation.unchanged]
+    simp only [FrameProof.assign,ite_eq_right diff,ite_eq_right small,start x y hx]
+  | some z =>
+    rcases mutation.2 with ⟨keep,_,_,_,slots,_⟩ | ⟨_,_,slots,table⟩
+    · rw [slots,keep]
+      simp only [FrameProof.assign,ite_eq_right diff,
+        ite_eq_right (LP.distinct (width z rfl) x y).symm,start x y hx]
+    · have same : LP.limit x y = LP.limit owner z ↔ x = owner ∧ y = z :=
+        ⟨sep hx (scope z rfl),by rintro ⟨rfl,rfl⟩; rfl⟩
+      rw [slots,congrFun (congrFun table x) y]
+      simp only [FrameProof.assign,same,start x y hx]
+
+theorem alignedSeries {calls : List Invocation} {receipts : List Outcome} {final : State}
+    {last : σ} {live : LP.Scope}
+    (steps : Explains (Valid cols addr code) (Step cols ds) calls j a receipts final last)
+    (start : Aligned cols live a (project j addr)) (direct : ∀ i ∈ calls, Coverage.Direct addr i.frame)
+    (sep : LP.Separate live) (scope : Covers ds live calls) :
+    Aligned cols live last (project final addr) := by
+  induction steps with
+  | nil => exact start
+  | @cons i rest j z o t receipts final last pre entry exec proof tail ih =>
+    apply ih _ (fun k m => direct k (List.mem_cons_of_mem _ m))
+      (fun k m => scope k (List.mem_cons_of_mem _ m))
+    have own := (direct i (by simp)).2
+    have rep : Aligned cols live z (project (i.enter j) addr) := by
+      unfold Invocation.enter
+      split <;> exact start
+    rw [← own] at rep ⊢
+    rcases proof with ⟨rfl,eq,_⟩ | ⟨d,mem,tag,_,r,ok,rfl,change⟩
+    · intro x y h
+      rw [eq,rep x y h]
+    · exact Mutation.aligned change.2.2 i.frame.sender.isLt (admittedWidth ok)
+        (scope i (by simp) d mem tag) sep rep
+
 /-- All direct invocations, including malformed inputs, lock, static or gas
 failures. The support and the equality of sums hold at every boundary of
 the physical history by `Valid.sum`, starting with the constructor result. -/
@@ -159,18 +236,25 @@ def HistoriesFor (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) (ds 
       Explains (Valid cols r.addr code) (Step cols ds) calls
         (Creation.activate r.addr code s peers op) a receipts final last ∧
       Valid cols r.addr code final last ∧
-      Sum ((project final r.addr).current 1) (physical (project final r.addr))
+      Sum ((project final r.addr).current 1) (physical (project final r.addr)) ∧
+      ∀ live, LP.Separate live → Covers ds live calls →
+        Aligned cols live last (project final r.addr)
 
 theorem Conserved.historiesFor (cert : Conserved cols init code ctor ds) :
     HistoriesFor cols init ctor ds := by
   intro data deployed r s fee created native peers op calls direct
-  obtain ⟨_,_,_,methods,a,ok,empty,_,online⟩ := cert.toPackage.launch created peers op
+  obtain ⟨_,_,_,methods,a,ok,empty,blank,online⟩ := cert.toPackage.launch created peers op
   have start : Valid cols r.addr deployed (Creation.activate r.addr deployed s peers op) a :=
     ⟨online,empty.issued⟩
   obtain ⟨receipts,final,last,actual,steps,h⟩ := explainSeries
     (allowed := Coverage.Direct r.addr) (step := Step cols ds) Valid.opening
     (fun h => methods.next cert.stable h native) start direct
-  exact ⟨a,receipts,final,last,ok,empty,actual,steps,h,h.sum⟩
+  refine ⟨a,receipts,final,last,ok,empty,actual,steps,h,h.sum,?_⟩
+  intro live sep scope
+  apply alignedSeries steps _ direct sep scope
+  intro x y hx
+  have zero : cols.limits a = fun _ _ => 0 := congrArg Prod.snd empty.2
+  rw [Creation.activated.2,blank,zero]
 
 /-- Existing package statements hide the ABI list in this projection.
 The accompanying Conserved certificate also proves historiesFor for the

@@ -12,7 +12,9 @@ variable {σ : Type} {cols : Columns σ} {a : σ} {s : Storage.State}
 
 theorem EmptyBook.issued (h : EmptyBook cols a) : Issued cols a := by
   unfold Issued
-  rw [h.1,h.2]
+  have balances := congrArg Prod.fst h.2
+  dsimp only at balances
+  rw [h.1,balances]
   exact Sum.zero
 
 def physical (s : Storage.State) (k : Nat) :=

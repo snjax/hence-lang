@@ -80,7 +80,7 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True):
             yield f"{resolve(b, depth)} {resolve(a, depth+1)} {compare} {reject}"
 
 
-def _effects(writes, logs, depth):
+def _effects(writes, logs, depth, offset=0):
     """Preserve simultaneous assignment and log arguments in the pre-state."""
     if len(logs) > 1:
         raise ValueError("expected at most one log")
@@ -109,7 +109,7 @@ def _effects(writes, logs, depth):
         for k, _ in writes:
             yield f"{k} SSTORE"
         for i in range(len(data)):
-            yield f"{i*32} STORE"
+            yield f"{offset+i*32} STORE"
     else:
         # No overwritten source. Delay writes that share a value with the
         # event and keep that value on the stack instead of loading twice.
@@ -126,28 +126,28 @@ def _effects(writes, logs, depth):
                     yield f"DUP1 {k} SSTORE"
             pending = [(k, x) for k, x in pending if x != v]
             if i < len(data):
-                yield f"{i*32} STORE"
+                yield f"{offset+i*32} STORE"
     if logs:
-        yield event_tail(logs[0])
+        yield event_tail(logs[0], offset)
 
 
-def event_tail(log):
+def event_tail(log, offset=0):
     topics = sum(bool(indexed) for indexed, _ in log["args"])
     size = 32 * (len(log["args"]) - topics)
-    return f"{log['tag']} {size} 0 LOG{1 + topics}"
+    return f"{log['tag']} {size} {offset} LOG{1 + topics}"
 
 
 def effects(row, reject, depth=0, *, flip_mul=True):
     """Checked transition with any pre-call values still on the stack."""
     yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul)
     depth += results(row["tests"])
-    yield from _effects(row["writes"], row["logs"], depth)
+    yield from _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0))
 
 
 def emit_effects(row, emit, reject, done, event):
     """The linker may share a LOG and its exit with another action."""
     for part in effects(row, reject, flip_mul=False):
-        if event is not None and part == event_tail(row["logs"][0]):
+        if event is not None and part == event_tail(row["logs"][0], row.get("log_offset", 0)):
             label, first = event
             if not first:
                 emit(f"@{label} JUMP")

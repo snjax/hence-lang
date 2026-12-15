@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Write
+import FormalEVM.Proof.Blocks
 
 /-! Memory represented by the exact sequence of ABI words written so far.
 No serialization happens in the symbolic evaluator until a log is appended.
@@ -58,29 +59,41 @@ theorem AtMem.mstore {val : Nat} (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).to
 def recordLog (t : Storage.State) (e : Storage.Env) (topics ws : List Nat) : Storage.State :=
   { t with logs := t.logs ++ [⟨e.self,topics,payload ws⟩] }
 
-private theorem log_step {img : EVM.Bytes} {e : Storage.Env} {i : Input} {k : Nat}
+theorem AtMem.hashPair {a b : Nat}
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 32)
+    (room : xs.length < 1024)
+    (tail : AtMem j f (pc+1) (keccak (EVM.write 32 a ++ EVM.write 32 b)::xs) t [a,b] Q held ack) :
+    AtMem j f pc (0::64::xs) t [a,b] Q held ack := by
+  refine tail.localOp (g := 42) (v := 0) ?_ (by decide) (by simp; omega)
+  simp only [payload,List.flatMap_cons,List.flatMap_nil,List.append_nil]
+  exact Storage.hashPair op
+
+private theorem log_step {front : List Nat} {img : EVM.Bytes} {e : Storage.Env} {i : Input} {k : Nat}
     (op : (img[pc]?.getD 0).toNat = 160+k) (limit : k ≤ 4)
     (room : k ≤ xs.length) (rw : e.static = false) :
-    Storage.step img i e ⟨pc,0::(32*ws.length)::xs,payload ws⟩ t =
-      .next (375+375*k+8*(32*ws.length)) 0 ⟨pc+1,xs.drop k,payload ws⟩
+    Storage.step img i e ⟨pc,(32*front.length)::(32*ws.length)::xs,payload (front ++ ws)⟩ t =
+      .next (375+375*k+8*(32*ws.length)) 0 ⟨pc+1,xs.drop k,payload (front ++ ws)⟩
         (recordLog t e (xs.take k) ws) := by
   have extra : ∀ a : EVM.Frame, a.pc = pc →
       Storage.step img i e a t = Storage.extra (160+k) e a t := by
     intro a p
     have cases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 := by omega
     rcases cases with h|h|h|h|h <;> simp only [Storage.step,EVM.step,p,op,h] <;> rfl
-  rw [extra _ rfl,Nat.add_comm 160,← payload_size ws]
-  have size : ∀ m : EVM.Bytes, EVM.slice m 0 m.length = m := by intro m; simp [slice]
+  rw [extra _ rfl,Nat.add_comm 160,← payload_size ws,← payload_size front,
+    show payload (front ++ ws) = payload front ++ payload ws by simp [payload]]
+  have size : ∀ r m : EVM.Bytes, EVM.slice (r ++ m) r.length m.length = m := by
+    intro r m
+    simp [slice]
   simp only [Storage.extra,show 160 ≤ k+160 by omega,show k+160 ≤ 164 by omega,
     and_self,ite_true,Nat.add_sub_cancel,rw,Nat.not_lt.mpr room,decide_false,Bool.or_false,
     Bool.false_eq_true,ite_false,recordLog,size]
   simp [Storage.extend,expand]
 
-theorem AtMem.log {k : Nat} (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 160+k)
+theorem AtMem.log {front : List Nat} {k : Nat} (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 160+k)
     (limit : k ≤ 4) (present : k ≤ xs.length) (room : (xs.drop k).length ≤ 1024)
     (rw : f.readOnly = false)
-    (tail : AtMem j f (pc+1) (xs.drop k) (recordLog t (context j f) (xs.take k) ws) ws Q held ack) :
-    AtMem j f pc (0::(32*ws.length)::xs) t ws Q held ack :=
+    (tail : AtMem j f (pc+1) (xs.drop k) (recordLog t (context j f) (xs.take k) ws) (front ++ ws) Q held ack) :
+    AtMem j f pc ((32*front.length)::(32*ws.length)::xs) t (front ++ ws) Q held ack :=
   tail.localOp (log_step op limit present rw) (by omega) room
 
 theorem AtMem.store {key val : Nat} (rw : f.readOnly = false)

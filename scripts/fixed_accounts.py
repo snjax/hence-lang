@@ -18,8 +18,11 @@ FormalEVM.DSL.Fixed.Transfer to write its body as follows.
     update s { balance = moved }
 
 Transfers require enough balance even when the recipient is the sender.
-The two projected fields exhaust this layout. Supply conservation, minting
-rights and other business rules are separate policies.
+The public accounts profile also admits a Nat[address, address] field
+for assignments of the form limits[msg.sender, spender] = amount. The
+owner/spender pair uses LP.limit. Pair separation is a scoped premise
+for recovering the mathematical table from storage across writes. Supply
+conservation, minting rights and other business rules are separate policies.
 
 By default, the runtime expects a state satisfying Accounts.Ready. Supply
 --deploy on both commands to also certify a zero-argument constructor named
@@ -76,7 +79,7 @@ set_option maxRecDepth 32000
 export _root_.{ns} (methods)
 {initializer}
 def columns : Accounts.Columns _root_.{ns}.State :=
-  ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}, declared_events {ns}⟩
+  ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}, declared_events {ns}, fun _ _ _ => 0⟩
 def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
 {PUBLIC_ABI}
 end FormalEVM.Request
@@ -162,15 +165,21 @@ end FormalEVM.Request
 
 
 class Updates(fixed_updates.Updates):
-    """Only two logical slots are needed for a caller-indexed update."""
+    """Plan columns 0 and 1 are total and balance. Column 2 is a pair."""
 
     keys = ("1", "CALLER 2 ADD")
     recipient = "4 LOAD 2 ADD"
 
     def __init__(self, plans, *, conserve=False):
-        super().__init__(plans)
+        # Hash input occupies the first two words. Append the event payload
+        # after them and keep LOG sharing restricted to compatible ranges.
+        super().__init__([dict(row, log_offset=64) if self.grant(row) else row for row in plans])
         self.conserve = conserve and any(
             row["types"] == ["address", "uint256"] or self.resize(row) for row in plans)
+
+    @staticmethod
+    def grant(row):
+        return row["types"] == ["address", "uint256"] and row["writes"] == [[2, ["arg", 1]]]
 
     @staticmethod
     def resize(row):
@@ -208,6 +217,10 @@ class Updates(fixed_updates.Updates):
                 emit(done)
 
         arm(name, fixed_updates.address_checks(row["types"], reject))
+        if self.grant(row):
+            emit("36 LOAD CALLER 0 STORE 4 LOAD 32 STORE 64 0 KECCAK 1 161 SHL OR SSTORE")
+            finish()
+            return
         if row["types"] == ["address", "uint256"]:
             # Read the recipient *after* debiting, including on aliases.
             # After debiting n the remaining supply bounds every credit base.
