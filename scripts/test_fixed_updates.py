@@ -7,43 +7,13 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import fixed, fixed_updates, three_pool
-from backend.fixed_update_image import compile_runtime
+from backend import fixed, fixed_updates, lift, three_pool
+from backend.fixed_update_image import checked, compile_runtime, infer
 
-IMPORTS = """
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.IR.Auto.NamedStorage
-"""
-SAMPLE = """
-open FormalEVM DSL.Fixed IR.Auto
-open scoped DSL.Fixed
-
-structure Vault where
-  manager : Nat
-  left : Nat
-  right : Nat
-  deadline : Nat
-
-named_storage keys, store (s : Vault) :=
-  ["admin" => s.manager, "lo" => s.left, "hi" => s.right, "until" => s.deadline]
-
-def changed : Event := ⟨"Updated",[(.scalar .address,true),(.scalar .uint,false)]⟩
-def events := [changed]
-def methods : List (Endpoint Vault) := api (s, msg) {
-  external configure(who : address, n : uint256) => do
-    require (msg.sender = s.manager)
-    pure {state := {s with manager := who, left := n}, logs := [⟨changed,[who,n]⟩]}
-  external adjust(a : uint256, b : uint256) => do
-    require (a ≤ b)
-    pure {state := {s with right := b}}
-  external mark(previous : uint256) => do
-    require (s.left = previous)
-    pure {state := {s with left := msg.sender, right := msg.time}}
-  external rotate() => do
-    require (msg.sender = s.manager ∧ msg.time < s.deadline)
-    pure {state := {s with left := s.right, right := s.left}}
-}
-"""
+MODULE = "FormalEVM.Examples.FixedVault"
+SOURCE = (ROOT / "FormalEVM/Examples/FixedVault.lean").read_text()
+IMPORTS, BODY = SOURCE.split("/-!", 1)
+SAMPLE = f"/-!{BODY}\nopen {MODULE}\n"
 
 
 def compile_sample(sample):
@@ -94,11 +64,39 @@ def mutations(runtime):
     mismatch(code.index(bytes.fromhex("60205fa2"), first)+3, 0xa2, 0xa1)
 
 
+def mixed(first):
+    catalogue, _ = fixed.load(MODULE, MODULE+".abi")
+    source = (f"import {MODULE}\nimport FormalEVM.IR.Auto.InferReads\n" + fixed.GETTERS.read_text()
+              + f"\n#eval FormalEVM.IR.Auto.Surface.getters (infer_reads {MODULE}.reads using {MODULE}.store)\n")
+    getters = fixed.Getters.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)))
+    order = first.names[:2] + getters.names + first.names[2:]
+    runtime = compile_runtime(first, getters=getters, methods=catalogue, order=order)
+    assert runtime.action_indices == (0, 1, 3, 4)
+    assert ".word" in lift.trace(runtime.code, runtime.body_pc[2])
+    cert = f"import {MODULE}\nimport FormalEVM.IR.Auto.UpdateReplay\n"
+    cert += runtime.certificate(methods=MODULE+".mixed", storage=MODULE+".store", events=MODULE+".events")
+    assert "theorem selected" in cert and "theorem certified" not in cert
+    fixed._lake("env", "lean", "--trust=0", "--stdin", source=cert)
+    print(f"Replayed 4 selected updates interleaved with a getter in {len(runtime.code)} bytes", flush=True)
+    broken = {**catalogue, "current": (catalogue["current"][0], 0, False)}
+    for methods, names in ((catalogue, order[:-1]), (catalogue, first.names*2), (broken, order)):
+        try:
+            compile_runtime(first, getters=getters, methods=methods, order=names)
+        except ValueError:
+            continue
+        raise AssertionError("accepted an invalid catalogue or order")
+
+
 def main():
     fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay", "FormalEVM.IR.Auto.InferUpdates",
-                "FormalEVM.IR.Auto.NamedStorage", "FormalEVM.DSL.Fixed.Syntax",
+                "FormalEVM.IR.Auto.InferReads", MODULE,
                 "FormalEVM.ThreePool.Events", "FormalEVM.ThreePool.Proposals")
-    first = compile_sample(SAMPLE)
+    a, cert = checked(MODULE, MODULE+".methods", MODULE+".store", MODULE+".events")
+    assert "infer_updates" not in cert
+    print(f"Replayed {len(a.arms)} local actions in {len(a.code)} bytes", flush=True)
+    first = infer(MODULE, MODULE+".mixed", MODULE+".store", indices=[0,1,3,4])
+    assert compile_runtime(first) == a
+    mixed(first)
     moved = compile_sample(MOVED)
     assert first.rows["configure"]["types"] == ["address", "uint256"]
     assert moved.rows["configure"]["types"] == ["uint256", "address", "address"]
@@ -106,12 +104,10 @@ def main():
     assert moved.rows["adjust"]["writes"] == [[1, ["arg", 0]]]
     assert moved.rows["mark"]["writes"] == [[0, ["caller", 0]], [1, ["time", 0]]]
     assert first.rows["rotate"]["writes"] == [[1, ["slot", 2]], [2, ["slot", 1]]]
-    a = compile_runtime(first)
     b = compile_runtime(moved)
     assert a.code != b.code
-    for sample, runtime in ((SAMPLE, a), (MOVED, b)):
-        fixed._lake("env", "lean", "--trust=0", "--stdin", source=replay(sample, runtime))
-        print(f"Replayed {len(runtime.arms)} local actions in {len(runtime.code)} bytes", flush=True)
+    fixed._lake("env", "lean", "--trust=0", "--stdin", source=replay(MOVED, b))
+    print(f"Replayed {len(b.arms)} modified actions in {len(b.code)} bytes", flush=True)
     reject(IMPORTS + "import FormalEVM.IR.Auto.InferUpdates\n" +
            SAMPLE.replace("right := b", "right := a+b") + """
 def arithmetic := infer_updates methods using store

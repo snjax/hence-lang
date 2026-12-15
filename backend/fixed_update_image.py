@@ -1,31 +1,49 @@
 """Build and certify standalone runtimes composed of local Fixed actions.
 
-The generated certificate starts with the *linked bytes*. The selectors,
-widths, slots, guards, assignments and event arguments are rechecked against
-the public Lean definitions, independently of the candidate plan.
+The generated certificate starts with the linked bytes. Selectors, widths,
+slots, guards, assignments and event arguments are rechecked against the public
+Lean definitions. A mixed runtime exposes the action subset to the caller and
+leaves the getter obligations for a separate proof.
 """
 from dataclasses import dataclass
-import re
-
-from . import bucket, generate, lift
+import json
+from . import bucket, fixed, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
 class Runtime:
     code: bytes
     mode: str | int
-    arms: tuple  # (selector, entry PC, body PC, calldata width) per endpoint
+    arms: tuple  # (selector, entry PC, body PC, calldata width) in DSL order
+    action_indices: tuple[int, ...]
+
+    @property
+    def body_pc(self):
+        return tuple(body for _, _, body, _ in self.arms)
 
     def certificate(self, *, methods, storage, events, namespace="InstalledUpdates"):
-        """Append to a module importing IR.Auto.UpdateReplay and the original endpoints."""
-        for name in (methods, storage, events, namespace):
-            if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*)*", name):
-                raise ValueError("expected a Lean identifier")
+        """Append to a module importing IR.Auto.UpdateReplay and the original endpoints.
+
+        The all-actions case emits `certified` for the entire table. In the
+        mixed case only `selected` is proved on `indices`; getters still need
+        their own certificate for these same code, table and entry objects.
+        """
+        fixed.validate_names(methods, storage, events, namespace)
+        if self.mode not in bucket.MODES:
+            raise ValueError("invalid routing mode")
         mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
-        entries = ", ".join(f"⟨{tag},{pc}⟩" for tag,pc,_,_ in self.arms)
-        tags = [tag for tag,_,_,_ in self.arms]
-        widths = [width for _,_,_,width in self.arms]
-        hints = ",\n  ".join(lift.guarded(self.code, body) for _,_,body,_ in self.arms)
+        entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.arms)
+        tags = [tag for tag, _, _, _ in self.arms]
+        widths = [width for _, _, _, width in self.arms]
+        hints = ",\n  ".join(lift.guarded(self.code, self.body_pc[i]) for i in self.action_indices)
+        if self.action_indices == tuple(range(len(tags))):
+            claim = f"""theorem certified : IR.Auto.Update.Verified code table {storage} {events} {methods} :=
+  IR.Auto.Update.certify indices traces entry destinations wiring rfl"""
+        else:
+            claim = f"""theorem selected : (pick {methods} indices).length = indices.length ∧
+    ∀ d ∈ pick {methods} indices, WidthGuard.Linked code table
+      (Fits {storage}) (Eventful.Agrees {events} {storage}) d :=
+  IR.Auto.Update.certifySelected indices traces entry destinations wiring"""
         return f"""
 namespace {namespace}
 open FormalEVM IR IR.Auto IR.Auto.FrameProof
@@ -35,6 +53,7 @@ set_option maxHeartbeats 80000000
 def code : EVM.Bytes := {list(self.code)}
 def table : Bucket.Plan := {{ mode := {mode}, methods := [{entries}], fallback := none }}
 def rows : List FixedEntry.Row := table.methods.zip {widths}
+def indices : List Nat := {list(self.action_indices)}
 def traces : List WidthGuard.Trace := [
   {hints}]
 
@@ -43,42 +62,97 @@ theorem wiring : {methods}.map (fun d => FixedEntry.tag d.header) = {tags} := by
 theorem entry : FixedEntry.Checked code table ({methods}.map DSL.Fixed.Endpoint.header) rows :=
   ⟨by verify_gated_router destinations,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩
 
-theorem certified : IR.Auto.Update.Verified code table {storage} {events} {methods} :=
-  IR.Auto.Update.certify {list(range(len(tags)))} traces entry destinations wiring
-    rfl rfl (by verify_guard_paths) (by replay_guarded [{storage}])
+{claim}
+    rfl (by verify_guard_paths) (by replay_guarded [{storage}])
 
 end {namespace}
 """
 
 
-def compile_runtime(updates):
-    """A closed dispatcher with one protected arm per source endpoint."""
-    generate.OPS.setdefault("LOG1", 0xa1)
-    tags = [row["selector"] for row in updates.rows.values()]
+def _catalogue(updates, getters, methods, order):
+    rows = {r["name"]: (r["selector"], len(r["types"]), False)
+            for r in updates.rows.values()}
+    for r in getters.rows:
+        if methods is None or r.name not in methods or r.name in rows:
+            raise ValueError(f"expected a unique getter selector for {r.name}")
+        rows[r.name] = (methods[r.name][0], int(r.count is not None), True)
+    if methods is not None and methods != rows:
+        raise ValueError("update and getter plans disagree with the Fixed catalogue")
+    names = tuple(order) if order is not None else getters.names + updates.names
+    if len(names) != len(rows) or set(names) != set(rows):
+        raise ValueError("order must list each endpoint exactly once")
+    return {name: rows[name] for name in names}
+
+
+def compile_runtime(updates, *, getters=None, methods=None, order=None):
+    """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
+
+    `order` is the sequence of names from the source DSL, independent of the
+    alphabetically sorted catalogue. By default, getters precede all updates.
+    """
+    getters = getters or fixed.Getters(())
+    methods = _catalogue(updates, getters, methods, order)
+    tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
+    generate.OPS.setdefault("LOG1", 0xa1)
     mode = bucket.choose(tags, False)
     stub = bucket.prefix(dict.fromkeys(tags, 0), None, mode, gate=True)
     image = generate.Image()
-    image.emit("0 " * 56 + "reject: " + "0 " * (len(stub)-56) + "done: DEST 0 0 TSTORE STOP")
-    widths = []
+    image.emit("0 " * 56 + "reject: " + "0 " * (len(stub)-56))
+    if updates.names:
+        image.emit("done: DEST 0 0 TSTORE STOP")
+    if getters.names:
+        image.emit("reply: DEST 0 STORE 32 0 RETURN")
+    names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
-    def arm(name, checks):
-        label = f"arm{len(widths)}"
-        width = 4 + 32 * len(updates.rows[name]["types"])
+    def arm(name, checks=""):
+        label = names[name]
+        _, n, view = methods[name]
+        width = 4 + 32 * n
         if width >= 256:
             raise ValueError("Fixed arm gate expects a one-byte calldata width")
-        widths.append(width)
         size = f"{width} SIZE LT OR" if width > 4 else ""
-        image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks} 1 0 TSTORE")
+        image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks}")
+        if not view:
+            image.emit("1 0 TSTORE")
 
+    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply="@reply JUMP")
     for name in updates.names:
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done="@done JUMP")
     data = image.link()
-    arms = tuple((tag, image.labels[f"arm{i}"], image.labels[f"arm{i}.body"], widths[i])
-                 for i, tag in enumerate(tags))
-    targets = {tag: pc for tag,pc,_,_ in arms}
+    arms = tuple((tag, image.labels[names[name]], image.labels[names[name]+".body"], 4 + 32*n)
+                 for name, (tag, n, _) in methods.items())
+    targets = {tag: pc for tag, pc, _, _ in arms}
     prefix = bucket.prefix(targets, None, mode, gate=True)
     if len(prefix) != len(stub) or len(data) > 24576:
         raise ValueError("invalid runtime size")
-    return Runtime(prefix + data[len(stub):], mode, arms)
+    indices = tuple(i for i, (_, _, view) in enumerate(methods.values()) if not view)
+    return Runtime(prefix + data[len(stub):], mode, arms, indices)
+
+
+def infer(module, methods, storage, *, indices=None):
+    """Infer local actions from named repository declarations, optionally a subset."""
+    fixed.validate_names(module, methods, storage)
+    selection = ""
+    if indices is not None:
+        indices = list(indices)
+        if any(type(i) is not int or i < 0 for i in indices):
+            raise ValueError("expected nonnegative action indices")
+        selection = f" selecting {indices}"
+    fixed._lake("build", module, "FormalEVM.IR.Auto.InferUpdates", "FormalEVM.EVM.Keccak")
+    source = (f"import {module}\n" + fixed_updates.DRIVER.read_text() +
+              f"\n#eval {fixed_updates.EXPORT} (infer_updates {methods}{selection} using {storage})\n")
+    return fixed_updates.Updates(json.loads(fixed._lake("env", "lean", "--stdin", source=source)))
+
+
+def checked(module, methods, storage, events, *, namespace="InstalledUpdates"):
+    """Compile an update-only module. Return (Runtime, Lean source) after kernel checking."""
+    fixed.validate_names(module, methods, storage, events, namespace)
+    updates = infer(module, methods, storage)
+    runtime = compile_runtime(updates)
+    fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay")
+    source = f"import {module}\nimport FormalEVM.IR.Auto.UpdateReplay\n"
+    source += runtime.certificate(methods=methods, storage=storage, events=events, namespace=namespace)
+    fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+    return runtime, source
