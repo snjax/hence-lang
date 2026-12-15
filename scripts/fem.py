@@ -178,10 +178,12 @@ def method_weights(entries):
         return None
     weights = {}
     for entry in entries:
-        match = re.fullmatch(r"([a-zA-Z_][a-zA-Z_0-9]*)=([0-9]+)", entry)
+        match = re.fullmatch(r"([a-zA-Z_][a-zA-Z_0-9]*|0x[0-9a-fA-F]{8})=([0-9]+)", entry)
         if not match:
-            raise ValueError("--call-weight expects METHOD=N with a nonnegative integer N")
+            raise ValueError("--call-weight expects METHOD=N or 0x1234abcd=N with a nonnegative integer N")
         name, count = match.groups()
+        if name.startswith("0x"):
+            name = name.lower()
         if name in weights:
             raise ValueError(f"duplicate --call-weight for {name}")
         weights[name] = int(count)
@@ -325,11 +327,12 @@ def main():
 
     def expected_calls(cmd):
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
-                         help="Fixed or accounts with 1–22 methods: repeat for expected valid calls by name. "
-                              "Unlisted methods have zero weight. Total defaults to the count sum.")
+                         help="Fixed or accounts with 1–22 methods: use a method name for known selectors "
+                              "(including reverts) or 0x1234abcd=N for an unknown selector. Right-pad short "
+                              "inputs with zeros. Unlisted weights are zero. Total defaults to the count sum.")
         cmd.add_argument("--expected-calls", type=int, metavar="N",
-                         help="Fixed or accounts with 1–22 methods: optimize deploy + N uniformly distributed "
-                              "valid calls. Compare default, linear and tables with at most two "
+                         help="Fixed or accounts with 1–22 methods: optimize deploy + N calls. "
+                              "Without weights assume uniform hits. Compare default, linear and tables with at most two "
                               "selectors per bucket (0 for deploy only, omit for default dispatch)")
 
     for name, help_text in (("explain", "show the selected profile without building a package"),

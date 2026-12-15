@@ -1,4 +1,5 @@
 """Check profile-guided Fixed routing. FIXED_LEAN=1 and FIXED_ANVIL=1 opt into live replay."""
+from collections import Counter
 import os
 from pathlib import Path
 import sys
@@ -67,10 +68,29 @@ class WeightedDispatch(unittest.TestCase):
             self.assertEqual(out, getters(tags, match_code=out.code))
             self.assertEqual(out.arms, getters(tags).arms)
 
+    def test_miss_forecasts(self):
+        # Same hit order. Unknown selectors can tip both break-even points.
+        tags = range(1, 11)
+        mixed = {**{f"g{i}": 3 for i in range(10)}, "0x00000000": 7}
+        for n, before, after in ((200, "high", 5), (275, 5, "low")):
+            self.assertEqual(getters(tags, expected_calls=n).mode, before)
+            image = getters(tags, expected_calls=n, call_weights=mixed)
+            self.assertEqual(image.mode, after)
+            self.assertEqual(getters(tags, match_code=image.code), image)
+        # Equal miss counts, different chains. Tag 0xff avoids the occupied
+        # low buckets but costs two comparisons with the compact table.
+        for selector, mode in (("0x00000000", 8), ("0x000000ff", "low")):
+            image = getters(range(1, 16), call_weights={selector: 275})
+            self.assertEqual(image.mode, mode)
+            self.assertEqual(getters(range(1, 16), match_code=image.code), image)
+
     def test_cli_weights(self):
         self.assertIsNone(fem.method_weights(None))
         self.assertEqual(fem.method_weights(["sellX=0", "sellY=3"]), {"sellX": 0, "sellY": 3})
-        for entries in (["a=2", "a=3"], ["b"], ["a=0"], ["a=-2"], ["=2"], ["a=1.2"], ["a=1=2"]):
+        self.assertEqual(fem.method_weights(["0xDEad0000=123"]), {"0xdead0000": 123})
+        for entries in (["a=2", "a=3"], ["b"], ["a=0"], ["a=-2"], ["=2"], ["a=1.2"], ["a=1=2"],
+                        ["0x1234567=1"], ["0x123456789=1"], ["0x1234zzzz=3"],
+                        ["0xabcdABCF=2", "0xABCDabcf=3"]):
             with self.subTest(entries=entries), self.assertRaises(ValueError):
                 fem.method_weights(entries)
 
@@ -79,6 +99,13 @@ class WeightedDispatch(unittest.TestCase):
                         {"g3": 1.5}, {"g0": 1, "g1": "2"}, [1, 2, 3, 4]):
             with self.subTest(weights=weights), self.assertRaises(ValueError):
                 getters(TAGS, call_weights=weights)
+        for extra in ({}, {"g0": 3}):
+            with self.assertRaisesRegex(ValueError, "known method"):
+                getters(TAGS, call_weights={**extra, f"0x{TAGS[0]:08x}": 1})
+        with self.assertRaisesRegex(ValueError, "known method"):
+            getters([0x12345600], call_weights={"0x12345600": 1})
+        with self.assertRaisesRegex(ValueError, "duplicate selector"):
+            getters(TAGS, call_weights={"0xabcdABCF": 2, "0xABCDabcf": 3})
         for count in (23, 24):
             with self.assertRaisesRegex(ValueError, "1–22"):
                 getters(range(count), call_weights={"g0": 1})
@@ -115,10 +142,37 @@ class WeightedDispatch(unittest.TestCase):
         source = ROOT / "examples/fixed/Buckets.lean"
         with TemporaryDirectory() as tmp:
             target = Path(tmp) / "weighted"
-            for action, options in (("build", ["--call-weight", "move=6", "--call-weight", "appoint=3"]),
+            for action, options in (("build", ["--call-weight", "move=6", "--call-weight", "appoint=3",
+                                               "--call-weight", "0xffffffff=1"]),
                                     ("verify", [])):
                 subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, target,
                                 "--engine", "fixed", *options], cwd=ROOT, check=True)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
+    def test_miss_receipts(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        # Keep calldata fixed when comparing layouts. The intrinsic cost,
+        # lock probe and matched body or rejection should stay constant.
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            for count in (10, 15):
+                tags = range(1, count + 1)
+                common = {}
+                for n, extra in ((0, None), (275, None), (10000, {"0x000000ff": 1})):
+                    out = getters(tags, expected_calls=n, call_weights=extra)
+                    init = constructor.creation(out.code, types=[], bindings=[])
+                    tx = rpc.send(dict(base, data="0x"+init.hex()))
+                    self.assertEqual(tx["status"], "0x1")
+                    for raw in ("", "12", "1234", "123456", "ffffffff", "ffffffe1", "00000001"):
+                        tag = int(raw.ljust(8, "0"), 16)
+                        call = dict(base, to=tx["contractAddress"], data="0x"+raw)
+                        receipt = rpc.send(call)
+                        self.assertEqual(receipt["status"], "0x1" if tag in tags else "0x0")
+                        predicted = fixed_dispatch.routing(out.dispatch_tags, out.mode, out.encoding,
+                                                           Counter([tag]))
+                        rest = int(receipt["gasUsed"], 16) - predicted
+                        self.assertEqual(common.setdefault(raw, rest), rest, (count, n, raw))
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_chain_receipts(self):

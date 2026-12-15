@@ -1,8 +1,10 @@
-"""Compare linked Fixed runtimes for a forecast mix of selector hits on Cancun.
+"""Compare linked Fixed runtimes for a forecast mix of selectors on Cancun.
 
 Routing is a compiler hint. The ordinary Fixed checker still validates all
 selected bytes, method destinations, arm guards and the constructor.
 """
+
+import re
 
 from . import bucket, constructor
 
@@ -25,16 +27,26 @@ def deployment(code, plan):
 
 
 def profile(methods, weights):
-    """Map public names to selectors. Omitted names have zero weight."""
+    """Map public names and exact, non-method selectors to weights."""
     if not isinstance(weights, dict) or not weights or any(
             type(n) is not int or n < 0 for n in weights.values()) or not any(weights.values()):
         raise ValueError("expected nonnegative integer call weights with positive total")
-    for name in weights:
-        if name not in methods:
-            raise ValueError(f"unknown Fixed method in call weights: {name!r}")
     if not supported(len(methods)):
         raise ValueError("call weights require 1–22 Fixed methods")
-    return {tag: weights.get(name, 0) for name, (tag, _, _) in methods.items()}
+    known = {tag: name for name, (tag, _, _) in methods.items()}
+    counts = {tag: weights.get(name, 0) for tag, name in known.items()}
+    for key, count in weights.items():
+        if key in methods:
+            continue
+        if not isinstance(key, str) or not re.fullmatch(r"0x[0-9a-fA-F]{8}", key):
+            raise ValueError(f"unknown Fixed method in call weights: {key!r}")
+        tag = int(key, 16)
+        if tag in known:
+            raise ValueError(f"selector {key} is a known method: use --call-weight {known[tag]}=N")
+        if tag in counts:
+            raise ValueError(f"duplicate selector in call weights: {key}")
+        counts[tag] = count
+    return counts
 
 
 def hits(tags, mode, encoding, weights=None):
@@ -44,8 +56,31 @@ def hits(tags, mode, encoding, weights=None):
         return sum((11 + 22 * i) * (1 if weights is None else weights[tag])
                    for i, tag in enumerate(tags, 1))
     total = bucket.score(tags, False, mode, weights, sized_arms=True)["sum"]
-    n = len(tags) if weights is None else sum(weights.values())
+    n = len(tags) if weights is None else sum(weights[tag] for tag in tags)
     return total - 6 * n if encoding == "absolute" else total
+
+
+def routing(tags, mode, encoding, weights):
+    """Include misses up to the common reject JUMPDEST.
+
+    Use the CALLDATALOAD selector (right-padded with zeros). A recognized
+    selector always takes its hit path, even if the arm then rejects.
+    """
+    total = hits(tags, mode, encoding, weights)
+    misses = weights.keys() - set(tags)
+    if not misses:
+        return total
+    if encoding.startswith("linear"):
+        return total + (11 + 22 * len(tags)) * sum(weights[tag] for tag in misses)
+    chains = bucket.groups(tags, mode, sized_arms=True)
+    # Indexed entry through JUMP. Absolute addresses save PUSH1 + SHL.
+    entry = (42 if type(mode) is int else 40) - (6 if encoding == "absolute" else 0)
+    for tag in misses:
+        length = len(chains[bucket.index(mode, tag)])
+        # Empty cells point at reject directly. Occupied chains pay DEST,
+        # every comparison, then PUSH1 reject + JUMP.
+        total += weights[tag] * (entry + (12 + 22 * length if length else 0))
+    return total
 
 
 def linear_order(code, tags):
@@ -105,7 +140,7 @@ def alternatives(tags, default, assemble):
 
 
 def choose(tags, default, assemble, plan, calls, match_code, weights=None):
-    """Choose by deployment + N * average hit gas, breaking ties by hit gas.
+    """Choose by deployment + N * average routing gas, breaking ties by routing gas.
 
     During package verification, recover only the selector order and infer
     an admissible layout, returning None on mismatch so the linker may
@@ -144,8 +179,8 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
             if ranked != tags:
                 image = assemble(image[1], int(linear), ranked)
             code, mode, _, encoding, order = image
-            hit = hits(order, mode, encoding, weights)
-            ranked_options.append((volume * deployment(code, plan) + calls * hit, hit, image))
+            cost = routing(order, mode, encoding, weights)
+            ranked_options.append((volume * deployment(code, plan) + calls * cost, cost, image))
         return min(ranked_options, key=lambda row: row[:2])[2]
     if calls is not None:
         return winner(calls)
