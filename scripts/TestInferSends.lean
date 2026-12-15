@@ -148,9 +148,9 @@ def rotate := publish[1].admit ⟨4, 7, 42, 71⟩ ⟨10, 11, 0⟩ [8, 9, 12]
   | .call req k =>
     req.target == 42 && (match k (.returned [0]) with | .fail => true | _ => false) &&
       match k (.returned [1]) with
-      | .call next finish =>
-        next.target == 71 && (match finish .reverted with | .fail => true | _ => false) &&
-          match finish (.returned [1]) with
+      | .call next completeCall =>
+        next.target == 71 && (match completeCall .reverted with | .fail => true | _ => false) &&
+          match completeCall (.returned [1]) with
           | .done r => slots r.state == [12, 9, 8, 71]
           | _ => false
       | _ => false
