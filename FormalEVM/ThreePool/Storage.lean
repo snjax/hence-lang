@@ -51,11 +51,14 @@ def admin := localRows.indices .write
 def applying := localRows.indices .event
 def scheduled := localRows.indices .guarded
 
+def ampRows := infer_kernel_rows methods using storage with_fn DSL.ThreePool.Math.ramp
+def quoteA := ampRows.queries
+def changeA := ampRows.branching
+def freezeA := ampRows.straight
+def ampPlan := ampRows.plan
+
 -- Hints for the remaining families use computations or events referenced
 -- directly by the method bodies.
-def quoteA := infer_rows methods using storage views_with [Pool.amp] without_refs [Pool.supply]
-def changeA := infer_rows methods using storage actions_with [Events.ramp] without_refs []
-def freezeA := infer_rows methods using storage actions_with [Events.stop] without_refs []
 def virtualRows := infer_rows methods using storage views_with [Math.getD_mem] without_refs []
 def estimateRows := infer_rows methods using storage views_with [Math.estimate] without_refs []
 
@@ -70,9 +73,6 @@ def tradePlan := tradeMatch.plan
 def payoutMatch := infer_payout methods using storage
 def removeRows := payoutMatch.rows
 def payoutPlan := payoutMatch.plan
-
-def ampPlan := infer_kernel methods selecting (quoteA ++ changeA ++ freezeA)
-  using storage with_fn DSL.ThreePool.Math.ramp
 
 def virtualPlans := infer_mixed_queries methods selecting virtualRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]

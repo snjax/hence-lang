@@ -98,6 +98,50 @@ private def write (state ctx encode d : Expr) (slots : Array Expr)
               throwError "unexpected tests after branch"
             mkAppM ``Use.mk #[toExpr tests.toList, toExpr branch, effects]
 
+/-- Keep the source positions attached to the exact plans that passed
+`read` and `write`. Indexed replay uses the original endpoint table. -/
+structure Rows where
+  queryIndex : Nat
+  header : Header
+  operands : List Source
+  actions : List (Nat × Use)
+
+def Rows.queries (rows : Rows) : List Nat := [rows.queryIndex]
+
+private def Rows.select (rows : Rows) (branched : Bool) :=
+  rows.actions.filter fun (_, u) => u.branch.isSome == branched
+
+def Rows.branching (rows : Rows) : List Nat := (rows.select true).map Prod.fst
+
+def Rows.straight (rows : Rows) : List Nat := (rows.select false).map Prod.fst
+
+/-- Emit the view first and branch users before straight-line users,
+preserving declaration order within each action class. -/
+def Rows.plan (rows : Rows) : Group :=
+  ⟨rows.header, rows.operands, (rows.select true ++ rows.select false).map Prod.snd⟩
+
+/-- Discover a single shared query and its compatible actions. Probe both
+kinds with the strict compiler. A rejected candidate remains available to
+other compilers and is still required by the coverage check. -/
+elab "infer_kernel_rows " ds:term " using " enc:term " with_fn " f:ident : term => do
+  let fn ← realizeGlobalConstNoOverloadWithInfo f
+  withSelection ds enc none fun state ctx encode slots methods => do
+    let mut view := none
+    for d in methods, i in [:methods.size] do
+      unless d.consumeMData.isAppOfArity ``query 5 do continue
+      let some xs ← observing? (read state ctx d slots fn) | continue
+      if view.isSome then throwError "ambiguous shared query for {fn}"
+      view := some (i, d, xs)
+    let some (index, d, xs) := view | throwError "missing shared query for {fn}"
+    let mut actions := #[]
+    for a in methods, i in [:methods.size] do
+      unless a.consumeMData.isAppOfArity ``action 4 do continue
+      let some u ← observing? (write state ctx encode a slots fn xs) | continue
+      actions := actions.push (← mkAppM ``Prod.mk #[mkNatLit i,u])
+    let pair ← mkAppM ``Prod #[mkConst ``Nat, mkConst ``Use]
+    mkAppM ``Rows.mk #[mkNatLit index, ← mkAppM ``Endpoint.header #[d], toExpr xs.toList,
+      ← mkListLit pair actions.toList]
+
 private def inferGroup (ds enc : Term) (ks : Option Term) (f : Ident) : Term.TermElabM Expr := do
   let fn ← realizeGlobalConstNoOverloadWithInfo f
   withSelection ds enc ks fun state ctx encode slots methods => do
