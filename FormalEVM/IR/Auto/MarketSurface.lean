@@ -8,17 +8,30 @@ namespace FormalEVM.IR.Auto.MarketSurface
 open DSL Exchange
 open Lean (Json toJson)
 
+-- A batch shares only full Keccak digests. The DSL, dispatch checks, event
+-- indexing and generated rows are derived afresh for each source.
+abbrev Export := StateT (Std.HashMap String Nat) (Except String)
+
+def digest (canonical : String) : Export Nat := do
+  if let some n := (← get)[canonical]? then return n
+  let n := EVM.keccak canonical.toUTF8.toList
+  modify (·.insert canonical n)
+  return n
+
+def methodID (canonical : String) : Export Nat := do
+  return (← digest canonical) >>> 224
+
 private def variants : List (Direction × Exact) :=
   [(.ethToToken, .input), (.ethToToken, .output), (.tokenToEth, .input), (.tokenToEth, .output)]
 
 /-- The router determines declaration order and static calldata widths. Only the
     public name is free in a quote. Match its entire elaborated body, including
     the reserve read, bounds, arithmetic, rounding and result. -/
-def service (p : Service.Program) : Except String Json := do
+def serviceM (p : Service.Program) : Export Json := do
   let mut tags := []
   let mut rows := #[]
   for (ep, i) in p.endpoints.zipIdx do
-    let tag := EVM.methodID ep.canonical
+    let tag ← methodID ep.canonical
     if tags.contains tag then throw s!"duplicate selector for {ep.canonical}"
     tags := tag :: tags
     rows := rows.push [("index", toJson i), ("name", toJson ep.name),
@@ -40,7 +53,9 @@ def service (p : Service.Program) : Except String Json := do
     | _ => throw s!"ambiguous quote {m.name}"
   unless seen.length == variants.length do throw "expected all four exchange quotes"
   return Json.mkObj [("abi", .arr (rows.map Json.mkObj)), ("quotes", .arr quotes),
-    ("balanceOf", toJson (EVM.methodID query.method.canonical))]
+    ("balanceOf", toJson (← methodID query.method.canonical))]
+
+def service (p : Service.Program) : Except String Json := (serviceM p).run' {}
 
 def exchange (p : Source.Program) : Except String Json := service {base := p}
 

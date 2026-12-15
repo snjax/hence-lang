@@ -1,6 +1,5 @@
 import FormalEVM.DSL.Exchange.Actions
 import FormalEVM.DSL.Exchange.Route.Model
-import FormalEVM.IR.Auto.Journal
 import FormalEVM.IR.Auto.MarketSurface
 import Lean.Data.Json
 
@@ -182,9 +181,12 @@ def extract (p : Service.Program) : Except String Json := do
 
 end LPPlan
 
-private def selector (s : Signature) : Json := toJson (EVM.methodID s.canonical)
+open IR.Auto.MarketSurface
 
-private def plan (raw : List Nat) : Except String Json := do
+private def selector (s : Signature) : Export Json := do
+  return toJson (← methodID s.canonical)
+
+private def plan (raw : List Nat) : Export Json := do
   let p ← Service.parse raw imports
   unless p.receive == some (Trade.Build.entry .receive).body do
     throw "unsupported receive path"
@@ -201,14 +203,15 @@ private def plan (raw : List Nat) : Except String Json := do
       for m in [Route.Market.token, Route.Market.exchange] do
         routes := routes.push (← routed p ⟨m,side,0,0,0,0,to,0⟩)
   let selectors := Json.mkObj [
-    ("transfer", selector Liquidity.transfer), ("transferFrom", selector Liquidity.transferFrom),
-    ("factory", selector Liquidity.registry), ("quote", selector Route.peerPrice),
-    ("Input", selector (Route.swap .input)), ("Output", selector (Route.swap .output))]
+    ("transfer", ← selector Liquidity.transfer), ("transferFrom", ← selector Liquidity.transferFrom),
+    ("factory", ← selector Liquidity.registry), ("quote", ← selector Route.peerPrice),
+    ("Input", ← selector (Route.swap .input)), ("Output", ← selector (Route.swap .output))]
   let events ← ["TokenPurchase", "EthPurchase", "AddLiquidity", "RemoveLiquidity"].mapM fun name => do
     let some e := p.events.find? (·.name == name) | throw s!"missing event {name}"
     unless e.inputs == [.address, .uint, .uint] do throw s!"unsupported event shape {name}"
-    return (name, Json.mkObj [("tag", toJson (IR.Auto.eventTag e)), ("indexed", toJson e.indexed)])
-  return Json.mkObj [("surface", ← IR.Auto.MarketSurface.service p),
+    let tag ← digest (Signature.mk e.name e.inputs .unit .pure).canonical
+    return (name, Json.mkObj [("tag", toJson tag), ("indexed", toJson e.indexed)])
+  return Json.mkObj [("surface", ← serviceM p),
     ("direct", toJson paths), ("events", Json.mkObj events),
     ("routes", toJson routes), ("selectors", selectors), ("liquidity", ← LPPlan.extract p),
     ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))]
@@ -218,7 +221,10 @@ def main : IO Unit := do
   let input ← (← IO.getStdin).readToEnd
   let .ok sources := (Json.parse input >>= fromJson? : Except String (List String))
     | throw (IO.userError "expected an array of sources")
+  let mut cache := {}
   for source in sources do
-    match plan (source.toUTF8.data.toList.map UInt8.toNat) with
-    | .ok data => IO.println data.compress
+    match (plan (source.toUTF8.data.toList.map UInt8.toNat)).run cache with
+    | .ok (data, next) =>
+      cache := next
+      IO.println data.compress
     | .error reason => IO.println (Json.str reason).compress

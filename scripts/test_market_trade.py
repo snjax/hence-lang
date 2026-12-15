@@ -121,8 +121,26 @@ def main():
          "ethInput(2, block.timestamp, msg.sender)", "unsupported receive path"),
     ]
 
-    base, other, *rejected = market.trade_plans(
-        [source, changed] + [source.replace(old, new, 1) for old, new, _ in invalid])
+    # The same name and calldata width can denote different signatures. A
+    # selector collision in between must neither pass nor affect the next plan.
+    def extra(name, ty):
+        return f"  external {name}(arg: {ty}) {{ return arg }}\n"
+
+    def extend(methods):
+        return source.rstrip().removesuffix("}") + methods + "}\n"
+
+    number = extend(extra("note", "Nat"))
+    address = extend(extra("note", "address"))
+    collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
+                       extra("buyAndFree22457070633", "Nat"))
+    base, other, first, second, error, again, *rejected = market.trade_plans(
+        [source, changed, number, address, collision, number] +
+        [source.replace(old, new, 1) for old, new, _ in invalid])
+    assert first == again and error == "duplicate selector for buyAndFree22457070633(uint256)"
+    for plan, signature, tag in [(first, "note(uint256)", 0x5284a245),
+                                 (second, "note(address)", 0xf70a433f)]:
+        row = plan["surface"]["abi"][-1]
+        assert (row["canonical"], row["tag"]) == (signature, tag)
     code, labels, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
     variant, at, _ = market.link_runtime(other)
