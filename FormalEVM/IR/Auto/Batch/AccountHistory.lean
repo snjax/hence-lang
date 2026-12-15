@@ -22,7 +22,7 @@ private theorem Valid.opening (h : Valid cols addr code j a) (op : Opening) :
 
 def Step (cols : Columns σ) (j : State) (a : σ) (f : World.Frame) (o : Outcome) (b : σ) :=
   (a = b ∧ (project o.pending f.owner).current = (project j f.owner).current) ∨
-  (o.exit = .returned [] ∧ Change cols f.sender.val a b
+  (o.exit = .returned [] ∧ ∃ dst, Mutation cols f.sender.val dst a b
     (project j f.owner) (project o.pending f.owner))
 
 private def Next (cols : Columns σ) (code : Bytes) (j : State) (a : σ) (f : World.Frame) :=
@@ -83,9 +83,12 @@ private theorem Methods.next (cert : Methods cols code ds) (safe : Stable (Issue
     rw [project_patch]
     exact ⟨currents ▸ h.1.2.shares,fun k hk => by rw [currents,h.1.2.funds k hk],
       h.1.2.fits,h.1.2.widths⟩
-  · have answer := (link j f a img pre same h.1.2).2 lock
+  · obtain ⟨_,_,guarded⟩ := link
+    have answer := (guarded j f a img pre same h.1.2).2 lock
     split at answer
-    case isFalse => split at answer <;> exact h.unchanged answer rfl
+    case isFalse => unfold FrameProof.WidthGuard.refused at answer; split at answer <;> exact h.unchanged answer rfl
+    split at answer
+    case isFalse => unfold FrameProof.WidthGuard.refused at answer; split at answer <;> exact h.unchanged answer rfl
     split at answer
     · exact h.unchanged answer rfl
     obtain ⟨_,_,rev,t,_,post,eq⟩ := answer
@@ -103,9 +106,9 @@ private theorem Methods.next (cert : Methods cols code ds) (safe : Stable (Issue
       rw [out] at post keep
       have changeBook := post.2.2
       refine ⟨_,r.state,eq,Or.inr ⟨ite_eq_right ‹_›,?_⟩,⟨h.1.1,?_⟩,keep⟩
-      · change Change _ _ _ _ _ (project (patch j f.owner t) f.owner)
+      · change ∃ dst, Mutation _ _ dst _ _ _ (project (patch j f.owner t) f.owner)
         rw [project_patch]
-        exact changeBook
+        exact ⟨_,changeBook⟩
       · change Ready _ _ (project (patch j f.owner t) f.owner)
         rw [project_patch]
         exact changeBook.ready h.1.2

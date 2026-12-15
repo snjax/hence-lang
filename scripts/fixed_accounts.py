@@ -7,6 +7,13 @@ and order come from the API. Views must be exact projections. Local actions
 accept uint256 arguments and update both total and the sender's balance
 using checked results. Use `if k = msg.sender then value else s.balance k`
 for the balance update. The certificate checks the whole resulting function.
+A transfer takes (address, uint256) and preserves total. Import
+FormalEVM.DSL.Fixed.Transfer to write its body as follows.
+
+    let moved ← transferUnits s.balance msg.sender to n
+    update s { balance = moved }
+
+Transfers require enough balance even when the recipient is the sender.
 The two projected fields exhaust this layout. Supply conservation, minting
 rights and other business rules are separate policies.
 
@@ -19,7 +26,7 @@ init which returns zero for the total and every balance. For example,
 Add --conserve alongside --deploy to prove supply equals the sum of
 balances on every finite direct call history since deployment, including
 failures and arbitrary gas. The checker infers the delta for each action.
-An update to the sender's balance must agree with the change in supply.
+The net change across the affected balances must match the supply delta.
 Use the same policy when verifying. The contract address must lie outside
 the precompiles. The property does not constrain who can issue balances.
 
@@ -37,7 +44,7 @@ from tempfile import TemporaryDirectory
 import verify
 
 sys.path.insert(0, str(verify.ROOT))
-from backend import constructor, fixed, fixed_update_image, fixed_updates, generate, lift
+from backend import checked, constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
 MODULES = ("FormalEVM.IR.Auto.Batch.AccountHistory", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
 FILES = ("runtime.hex", "Certificate.lean", "abi.json")
@@ -95,16 +102,16 @@ def certificate(image, *, deploy=False, conserve=False):
     writes = image.action_indices
     reads = [i for i in range(len(tags)) if i not in writes]
     traces = ",\n".join(lift.trace(image.code, image.body_pc[i]) for i in reads)
-    actions = ",\n".join(lift.trace(image.code, image.body_pc[i], effects=True, arithmetic=True)
+    actions = ",\n".join(lift.guarded(image.code, image.body_pc[i], arithmetic=True)
                           for i in writes)
     declaration = ("theorem runtime : Accounts.Methods columns code methods :=" if deploy
                    else "theorem certified : Delivery :=")
     if writes:
-        proof = f"""def actions : List FrameProof.Flow := [{actions}]
+        proof = f"""def actions : List FrameProof.WidthGuard.Trace := [{actions}]
 {declaration}
   Accounts.assemble (reads := {reads}) (writes := {list(writes)}) (actions := actions)
     (ts := traces) (tags := tags) entries destinations wired rfl rfl rfl
-    (by verify_read_paths) (by replay_reads) rfl (by verify_write_paths) (by replay_accounts columns)"""
+    (by verify_read_paths) (by replay_reads) rfl (by verify_guard_paths) (by replay_accounts columns)"""
     else:
         proof = f"""{declaration}
   Accounts.certify (ts := traces) (tags := tags) entries destinations
@@ -146,6 +153,7 @@ class Updates(fixed_updates.Updates):
     """Only two logical slots are needed for a caller-indexed update."""
 
     keys = ("1", "CALLER 2 ADD")
+    recipient = "4 LOAD 2 ADD"
 
     @classmethod
     def operand(cls, x, depth=0):
@@ -157,7 +165,15 @@ class Updates(fixed_updates.Updates):
         row = self.rows[name]
         if event is not None or row["logs"]:
             raise ValueError("indexed account updates do not support events")
-        arm(name)
+        arm(name, fixed_updates.address_checks(row["types"], reject))
+        if row["types"] == ["address", "uint256"]:
+            # Read the recipient *after* debiting, including on aliases.
+            # No external call can observe the intermediate debit. Any
+            # failure, including an overflowing credit, rolls it back.
+            for key, op in ((self.keys[1], "SUB!"), (self.recipient, "ADD!")):
+                emit(f"36 LOAD {key} SLOAD {checked.GUARDS[op]} {reject} {key} SSTORE")
+            emit(done)
+            return
         for op in fixed_updates.requirements(row["tests"], reject, resolve=self.operand, flip_mul=False):
             emit(op)
         depth = fixed_updates.results(row["tests"])

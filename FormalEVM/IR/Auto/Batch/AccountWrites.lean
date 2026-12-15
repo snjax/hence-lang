@@ -1,11 +1,10 @@
-import FormalEVM.IR.Auto.Batch.Accounts
-import FormalEVM.IR.Auto.UpdateReplay
+import FormalEVM.IR.Auto.Batch.AccountTransfers
 import FormalEVM.IR.Auto.InferUpdates
 
 /-! Runtime certificates for Fixed endpoints that update a local supply
-and the sender's balance. Symbolic slots avoid hashing, enumeration, and a
-distinctness assumption. The projection used by inference is only a hint:
-replay must also check the balance function away from the selected key. -/
+and the sender's balance, or move units to a second address. Symbolic slots
+avoid hashing, enumeration, and a distinctness assumption. Replay checks
+the whole balance function even at keys omitted from the compiler hints. -/
 namespace FormalEVM.IR.Auto.Batch.Accounts
 open EVM DSL.Fixed FrameProof
 set_option maxHeartbeats 900000
@@ -40,25 +39,40 @@ theorem Change.ready {k : Nat} (ok : Change cols k a b s t) (rep : Ready cols a 
     rw [congrFun ok.others x]
     simpa [assign,eq] using rep.widths x hx
 
-def applied (cols : Columns σ) (owner : Nat) (a : σ) (s t : Storage.State) :
+def Mutation (cols : Columns σ) (owner : Nat) (dst : Option Nat) (a b : σ) (s t : Storage.State) :=
+  match dst with
+  | none => Change cols owner a b s t
+  | some to => Transfer cols owner to a b s t
+
+theorem Mutation.ready {owner : Nat} {dst : Option Nat}
+    (ok : Mutation cols owner dst a b s t) (rep : Ready cols a s) : Ready cols b t := by
+  cases dst
+  · exact Change.ready ok rep
+  · exact Transfer.ready ok rep
+
+def recipient (h : Header) (xs : List Nat) :=
+  if h.layout = [.address,.uint] then xs.head? else none
+
+def applied (cols : Columns σ) (owner : Nat) (dst : Option Nat) (a : σ) (s t : Storage.State) :
     DSL.Fixed.Flow (DSL.Fixed.Result σ) → Prop
-  | .done r => r.values = [] ∧ r.logs = [] ∧ Change cols owner a r.state s t
+  | .done r => r.values = [] ∧ r.logs = [] ∧ Mutation cols owner dst a r.state s t
   | _ => False
 
 def after (cols : Columns σ) : PostFor σ :=
   fun d a ctx i s rev t =>
     let out := d.admit a ctx (Surface.params d.header i)
-    if rev then t = s ∧ out = .fail else applied cols ctx.sender a s t out
+    if rev then t = s ∧ out = .fail else applied cols ctx.sender (recipient d.header (Surface.params d.header i)) a s t out
 
 /-- Generalize recursive byte reads before branching on checked arithmetic. -/
 theorem words {d : Endpoint σ} {ctx : Context} {i : Input} {e : Storage.Env} {time : Nat}
     {flow : FrameProof.Flow}
-    (step : ∀ w : Nat → Nat, (∀ k, w k < 2^256) →
+    (valid : WidthGuard.accepted d.header i = true)
+    (step : ∀ w : Nat → Nat, (∀ k, w k < 2^256) → d.header.accepts (arguments d.header w) = true →
       flow.eval w i e time s (fun rev t =>
         let out := d.admit a ctx (arguments d.header w)
-        if rev then t = s ∧ out = .fail else applied cols ctx.sender a s t out) [] s) :
+        if rev then t = s ∧ out = .fail else applied cols ctx.sender (recipient d.header (arguments d.header w)) a s t out) [] s) :
     flow.eval (WP.words i) i e time s (after cols d a ctx i s) [] s :=
-  step (WP.words i) (fun _ => WidthGuard.uint _)
+  step (WP.words i) (fun _ => WidthGuard.uint _) valid
 
 theorem expandChange {k : Nat} :
     Change cols k a b s t ↔
@@ -72,11 +86,11 @@ theorem expandChange {k : Nat} :
 def Runtime (cols : Columns σ) (c : Bytes) (ds : List (Endpoint σ)) : Prop :=
   ∃ p rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows ∧
     ∀ d ∈ ds, if d.header.view then Surface.View c p d (Ready cols)
-      else LinkedPost c p (Ready cols) (after cols) d
+      else WidthGuard.Linked c p (Ready cols) (after cols) d
 
 /-- Keep the scalar compilation pipeline independent of indexed layouts.
 The two filters cover precisely the original, ordered ABI. -/
-theorem assemble {actions : List FrameProof.Flow}
+theorem assemble {actions : List WidthGuard.Trace}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels) (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (readers : pick ds reads = ds.filter fun d => d.header.view)
@@ -86,8 +100,8 @@ theorem assemble {actions : List FrameProof.Flow}
       (pick tags reads) ts = true)
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
-    (code : verify c p labels (pick ds writes) (pick tags writes) actions = true)
-    (replay : obligations (ImplementsPost (Ready cols) (after cols)) (pick ds writes) actions) :
+    (code : verifyWith WidthGuard.check c p labels (pick ds writes) (pick tags writes) actions = true)
+    (replay : obligations (WidthGuard.Implements (Ready cols) (after cols)) (pick ds writes) actions) :
     Runtime cols c ds := by
   have read : ∀ d ∈ ((pick ds reads).map propose).map (endpoint cols),
       Surface.View c p d (Ready cols) := by
@@ -95,8 +109,8 @@ theorem assemble {actions : List FrameProof.Flow}
     · rw [same]; exact List.map_subset _ (pick_subset ds)
     · change ((pick ds reads).map propose).map ((fun d => FixedEntry.tag d.header) ∘ endpoint cols) = _
       rw [← List.map_map,same,← wire,pick_map]
-  have write := FrameProof.certify (Q := LinkedPost c p (Ready cols) (after cols))
-    ok scan wire length code replay (fun e m s h b a => linkPost e m s h b a)
+  have write := FrameProof.certifyWith WidthGuard.check (Q := WidthGuard.Linked c p (Ready cols) (after cols))
+    ok scan wire length code replay (fun e m s h b a => WidthGuard.link e m s h b a)
   rw [same,readers] at read
   rw [writers] at write
   refine ⟨_,_,ok,?_⟩
@@ -108,20 +122,41 @@ theorem assemble {actions : List FrameProof.Flow}
 macro "replay_accounts " columns:ident : tactic => `(tactic|
   (repeat
     apply addWrite
-    · intro j f a s ready
+    · constructor
+      · check_widths []
+      intro j f a s ready valid
       have senderWidth := f.sender.isLt
       have key := LP.unitKey senderWidth
-      apply Accounts.words
-      intro w bound
+      apply Accounts.words valid
+      intro w bound accepted
+      simp [action,Header.accepts,Header.layout,Field.layout,
+        arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       simp only [Nat.reducePow] at bound
       obtain ⟨total, funds, fits, widths⟩ := ready
-      specialize funds _ senderWidth
-      specialize widths _ senderWidth
       simp only [$columns:ident] at total funds fits widths
+      have senderFunds := funds _ senderWidth
+      have senderFits := widths _ senderWidth
+      try
+        have dest : w 4 < 2^160 := accepted.1
+        have destKey := LP.unitKey dest
+        have destFunds := funds _ dest
+        have destFits := widths _ dest
       normalize_events [Field.decode, Atom.decode, List.range_succ,
         Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
-        arguments, applied, expandChange, assign, $columns:ident]
-      all_goals (intros; rfl)
+        arguments, applied, recipient, Mutation, expandChange, Transfer, sameKey,
+        transferUnits, Normalize.liftBind, assign, $columns:ident]
+      all_goals
+        intros
+        first
+        | rfl
+        | refine ⟨by split <;> assumption, ?_, ?_⟩
+          · intro no
+            erw [no]
+            rfl
+          · intro y ok fit
+            erw [ok]
+            simp only [Normalize.liftSome, DSL.Fixed.Flow.bind, true_and]
+            exact ⟨_, y, rfl, rfl, by assumption, fit⟩
    exact True.intro))
 
 open Lean Meta Elab Inference
@@ -131,10 +166,18 @@ The first success condition only concerns the sender, so no other balance
 can be inferred or trusted here. Replay checks the entire function. -/
 private def plan (cols state ctx d : Expr) : MetaM Expr := do
   let fields ← elements d.appFn!.appArg!
+  -- The ABI proposes a move. Independent replay below must match the
+  -- whole source body and the two complete storage maps on every path.
+  if ← isDefEq d.appFn!.appArg! (← mkListLit (mkConst ``Field)
+      [mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address),
+       mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint)]) then
+    return ← mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d],
+      toExpr ([] : List Update.Test), toExpr ([] : List (Nat × Update.Source)),
+      ← mkListLit (mkConst ``Update.Emission) []]
   for f in fields do
     let field ← whnf f
     unless field.isAppOf ``Field.scalar && (← whnf field.appArg!).isConstOf ``Atom.uint do
-      throwError "local account actions expect uint256 inputs"
+      throwError "expected uint256 inputs or a transfer to (address, uint256)"
   let decls := fields.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
   withLocalDeclsD decls fun args => do
     let sender := mkApp (mkConst ``Context.sender) ctx
