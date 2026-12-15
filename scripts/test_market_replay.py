@@ -21,6 +21,7 @@ def main():
     reordered = head + "".join("  external " + row for row in reversed(swaps)) + "}\n"
     changed = reordered.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
     changed = changed.replace(remove, "tokens > minTokens")
+    changed = changed.replace("tokenToEthSwapOutput", "exitExactly")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     lake_build.build(MODULE, ROUTER)
     base, variant, bare = market.trade_plans([source, changed, empty])
@@ -28,6 +29,9 @@ def main():
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
     for model, plan in [(source, base), (changed, variant), (empty, bare)]:
         runtime, labels, _ = market.link_runtime(plan)
+        if model == changed:
+            assert "tokenToEthSwapOutput" not in labels
+            assert market.entries(plan)["exitExactly"] == (0xcaf475e6, 100)
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
         verify(certificate(model, plan, runtime, labels))
