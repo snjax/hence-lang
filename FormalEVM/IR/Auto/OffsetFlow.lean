@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.OffsetCalc
 import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.IR.Auto.Offset
+import FormalEVM.IR.Auto.ReadMemory
 
 /-! Use the same proved suffix cache for lifted storage and event paths.
 Branches and computed addresses always refer to the original image. -/
@@ -24,6 +25,34 @@ theorem emit_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (ops : Emit) (
     Emit.check c labels held ack ops pc = emit c labels held ack ops pc := by
   induction ops generalizing pc <;> simp only [Emit.check, emit, emitOp_eq, test_eq, *]
 
+/-- Paths that hash two keys or emit a log can start late in the image.
+Use the same suffix lookup for ordinary steps and for both sides of a
+conditional exit. Keep absolute PCs for jumps and for the next step. -/
+def memory (c : Bytes) (labels : List Nat) (held ack : Bool) : MemoryPath → Nat → Bool
+  | [], pc => test c pc (finishOps held ack)
+  | .step op :: ops, pc =>
+    emitOp c labels pc op && memory c labels held ack ops (op.after pc)
+  | .deny d :: ops, pc =>
+    test c pc [.op 87] && decide (d ∈ labels) &&
+      test c d [.op 91,.op 95,.op 95,.op 253] && memory c labels held ack ops (pc+1)
+
+theorem memory_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (ops : MemoryPath) (pc : Nat) :
+    MemoryPath.check c labels held ack ops pc = memory c labels held ack ops pc := by
+  induction ops generalizing pc with
+  | nil => exact test_eq _ _ _
+  | cons op ops ih =>
+    cases op <;> simp only [MemoryPath.check, memory, emitOp_eq, test_eq, ih]
+
+def readMemory (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
+  | [], pc => test c pc [.op 95,.op 82,.lit 1 32,.op 95,.op 243]
+  | op :: ops, pc =>
+    ReadMemory.safe op && emitOp c labels pc op && readMemory c labels ops (op.after pc)
+
+theorem readMemory_eq (c : Bytes) (labels : List Nat) (ops : Emit) (pc : Nat) :
+    ReadMemory.check c labels ops pc = readMemory c labels ops pc := by
+  induction ops generalizing pc <;>
+    simp only [ReadMemory.check, readMemory, wordReturn, emitOp_eq, test_eq, *]
+
 def flow (c : Bytes) (labels : List Nat) (held ack : Bool) : FrameProof.Flow → Nat → Bool
   | .next op tail, pc => test c pc [op.insn] && flow c labels held ack tail (pc+op.bytes)
   | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && flow c labels held ack tail d
@@ -36,7 +65,7 @@ def flow (c : Bytes) (labels : List Nat) (held ack : Bool) : FrameProof.Flow →
   | .invoke kernel ret tail, pc => routine kernel c labels pc ret && flow c labels held ack tail ret
   | .calc op reject tail, pc => calculation c labels pc reject op &&
       flow c labels held ack tail (Arithmetic.nextPC pc reject op)
-  | .memory ops, pc => MemoryPath.check c labels held ack ops pc
+  | .memory ops, pc => memory c labels held ack ops pc
   | .emit ops, pc => emit c labels held ack ops pc
   | .done, pc => test c pc (finishOps held ack)
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
@@ -44,7 +73,7 @@ def flow (c : Bytes) (labels : List Nat) (held ack : Bool) : FrameProof.Flow →
 theorem flow_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (t : FrameProof.Flow) (pc : Nat) :
     t.check c labels held ack pc = flow c labels held ack t pc := by
   induction t generalizing pc <;>
-    simp only [FrameProof.Flow.check, flow, test_eq, emit_eq, emitOp_eq, calculation_eq, routine_eq, *]
+    simp only [FrameProof.Flow.check, flow, test_eq, emit_eq, emitOp_eq, memory_eq, calculation_eq, routine_eq, *]
 
 def action (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr : FrameProof.Flow) :=
   p.methods.any fun m =>

@@ -40,9 +40,9 @@ def check : HeaderValidator Emit :=
     p.methods.any fun m =>
       let pc := Bucket.body m.pc h.size
       let reject := GatedBucket.rejectPC p
-      decide (m.tag = tag) && Bucket.gate c m.pc h.size reject &&
-        WidthGuard.scan c reject tests pc &&
-        ReadMemory.check c labels ops (WidthGuard.endPC pc tests)
+      decide (m.tag = tag) && Offset.gate c m.pc h.size reject &&
+        Offset.widths c reject tests pc &&
+        Offset.readMemory c labels ops (WidthGuard.endPC pc tests)
 
 def matchesSource (cols : Columns σ) (d : Endpoint σ) (ops : Emit) :=
   pairEndpoint cols d.header.name = d ∧
@@ -94,7 +94,8 @@ theorem link {ops : Emit} {tag : Nat}
     (wire : FixedEntry.tag d.header = tag)
     (checked : check c p labels tag d.header ops = true)
     (body : matchesSource cols d ops) : Reader cols c p d := by
-  simp only [check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at checked
+  simp only [check, ← Offset.gate_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
+    List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨⟨tagged,gate⟩,widths⟩,path⟩ := checked
   right
   constructor
