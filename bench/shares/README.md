@@ -4,49 +4,92 @@ Run from the repository root on x86-64 Linux with the repository Lean toolchain.
 
 ```sh
 python3 bench/toolchain.py
-LEAN_NUM_THREADS=2 python3 bench/shares/measure.py --check
+LEAN_NUM_THREADS=2 python3 bench/shares/measure.py --check --verify --expected-calls 100
 ```
 
 The runner builds [Shares](../../examples/fixed/Shares.lean) twice with
-`scripts/fem.py build SOURCE DIR --engine accounts`. The main comparison
-uses `--expected-calls 100`, a uniform forecast of 100 selector hits.
-The control uses default dispatch. Both builds replay the certificate
-in the Lean kernel. Only run the accounts profile on trusted local Lean
-source. Add `--verify` to independently recheck both generated packages
-with `scripts/fem.py verify SOURCE DIR --engine accounts`.
+`scripts/fem.py build SOURCE DIR --engine accounts`. Use trusted local
+Lean sources only. Both builds include deployment and conservation
+(the `--deploy --conserve` policy of `scripts/fixed_accounts.py` is
+automatic in this profile). The runner checks for `Accounts.Conserved`
+in the requested statement and `Accounts.Funded` in each certificate.
+Both builds replay in the Lean kernel. The optional `--verify` also
+rechecks both packages with `scripts/fem.py verify SOURCE DIR --engine accounts`
+without providing dispatch hints.
 
-`--write` regenerates all three result files. Use
-`--write --results .work/shares-baseline` to compare a compiler revision
-without overwriting the checked-in results.
+The main comparison uses `--expected-calls 100`, the runner default.
+This estimates 100 uniformly distributed selector hits when choosing a
+dispatcher. The control has no forecast. Both execute the same 40 calls.
+Use `--write` to regenerate the checked-in results or `--results DIR` to
+store a separate run. For example, the following forecast weights selectors
+according to the 26 well-formed calls in this history, including the six
+arithmetic failures. This uses knowledge of the test inputs. The primary
+comparison uses no weights.
+
+```sh
+LEAN_NUM_THREADS=2 python3 bench/shares/measure.py --write --results .work/shares-weighted \
+  --expected-calls 26 --call-weight send=11 --call-weight joinPool=6 \
+  --call-weight leavePool=5 --call-weight totalSupply=2 --call-weight balanceOf=2
+```
+
+When specifying weights, omitted methods have weight zero. Weights set
+the relative frequencies. The expected call count sets the volume, even
+when it differs from the sum of weights. Repeat the same arguments with
+`--check` in place of `--write` to reproduce a custom run.
 
 ## Results
 
-The 304-byte forecast build saves 13,792 gas on deployment versus the
-368-byte default. The 40 calls together cost 1,487 more. Including
-deployment it beats guarded solc by 31,544 gas and trails guarded Solar
-by 12,462 and guarded Lithe by 3,127.
+The 261-byte forecast build costs **109,912 gas to deploy**. It saves
+13,792 on deployment versus the 325-byte default and spends 1,487 more
+on the 40 calls. Both builds now check the total before reading the
+caller's balance on a join. Compared with the previous uniform forecast
+in commit `d2062532`, the new compiler saves 9,296 gas on deployment and
+2,777 on calls, including 2,139 on `join_total_overflow` alone. All
+40 inputs and the reference images and gas measurements stayed the same.
+
+The full history costs **1,259,913 gas**, including deployment. The
+forecast beats the best guarded solc build by 43,617 and guarded Lithe
+by 8,946. Guarded Solar wins by 389. Its 1,993 extra deployment gas
+is outweighed by savings of 31 on successful calls and 2,351 on reverts.
+Without guards the best Solar and Lithe builds cost 11,857 and 5,283
+less than the forecast. Unguarded solc costs 27,368 more.
+
+The separate weighted run above costs **1,258,883 gas**, 641 less than
+guarded Solar on this exact history. Moving `send` first saves 88 gas on
+each send and adds 66 to each getter. Runtime size and deployment gas
+stay the same. This result uses the observed mix and may not generalize
+to other workloads.
+
+The following table uses the uniform forecast and independent reference
+minima for each transaction.
 
 | Transaction | Forecast | Default | Guarded solc | Guarded Solar | Guarded Lithe |
 |---|---:|---:|---:|---:|---:|
-| Deployment | 119,208 | 133,000 | 149,815 | 111,905 | 118,963 |
+| Deployment | 109,912 | 123,704 | 149,815 | 111,905 | 118,963 |
 | First totalSupply | 23,345 | 23,369 | 23,420 | 23,343 | 23,410 |
 | First balanceOf | 23,780 | 23,782 | 23,967 | 23,837 | 23,904 |
-| First joinPool | 65,924 | 65,904 | 65,988 | 65,834 | 65,924 |
-| Partial leavePool | 31,758 | 31,716 | 31,889 | 31,656 | 31,778 |
-| send to new recipient | 49,285 | 49,221 | 49,515 | 49,224 | 49,364 |
-| Supply overflow | 25,814 | 25,794 | 23,712 | 23,552 | 23,638 |
+| First joinPool | 65,897 | 65,877 | 65,988 | 65,834 | 65,924 |
+| Partial leavePool | 31,713 | 31,671 | 31,889 | 31,656 | 31,778 |
+| send to new recipient | 49,243 | 49,179 | 49,515 | 49,224 | 49,364 |
+| Supply overflow | 23,675 | 23,655 | 23,712 | 23,552 | 23,638 |
 
-The forecast improves both getters. Each successful send costs 64 more
-gas than with default dispatch. The largest individual call gap to the
-guarded builds is on `join_total_overflow`. The accounts program reads
-the caller's balance before checking the total. Checking the total first
-could avoid a cold read on this path. The 14 malformed or value-bearing calls
-each spend 100 gas on the transient read before rejecting.
+Compared with the guarded references, the forecast wins all 20 successful
+calls against solc and Lithe, and both `balanceOf` calls against Solar.
+Each successful `send` costs 19 more than guarded Solar and 64 more
+than default dispatch. The 14 malformed or value-bearing calls each
+spend 100 gas reading the transient lock before rejecting.
 
 ## Workload
 
 The accounts certificate covers deployment and conservation of supply on
 finite direct histories after successful creation outside precompiles.
+The compiler uses conservation to check overflow only on total supply
+when minting and underflow only on the sender's balance when withdrawing
+or transferring. After a debit, the remaining sum bounds the recipient's
+balance, even on a self-transfer. The contract allows anyone to mint
+shares. Conservation does not imply
+an authorization policy.
+
 The extra compiler comparisons are differential tests. Each build starts
 on the same fresh snapshot with identical accounts, constructor inputs,
 calldata and values. No external calls or events are required.

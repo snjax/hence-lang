@@ -13,17 +13,22 @@ from fixed_profile import ROOT, calls, compare, digest, raw, summary
 from run import MAX, chain, check_gas_schedule, hexfile, toolchain, word
 
 ENGINE = "accounts"
-VOLUME = 100
 SOURCE = ROOT / "examples/fixed/Shares.lean"
 
 
-def package(path, expected_calls, verify):
+def package(path, expected_calls, verify, weights=()):
     args = [SOURCE, path, "--engine", ENGINE]
     flags = ["--expected-calls", str(expected_calls)] if expected_calls is not None else []
+    for entry in weights:
+        flags.extend(["--call-weight", entry])
     driver = [sys.executable, ROOT / "scripts/fem.py"]
     subprocess.run([*driver, "build", *args, *flags], check=True, cwd=ROOT)
     if verify:
         subprocess.run([*driver, "verify", *args], check=True, cwd=ROOT)
+    # The public accounts profile implies --deploy --conserve. Require the
+    # conservation-backed write plan too, since verify also accepts older plans.
+    assert "Accounts.Conserved columns" in (path / "Expected.lean").read_text()
+    assert "Accounts.Funded columns" in (path / "Certificate.lean").read_text()
     return (digest(SOURCE.read_bytes()), 0, json.loads((path / "abi.json").read_bytes()),
             hexfile(path / "creation.hex"), hexfile(path / "runtime.hex"))
 
@@ -137,6 +142,10 @@ def main():
     flags = parser.add_mutually_exclusive_group(required=True)
     flags.add_argument("--write", action="store_true")
     flags.add_argument("--check", action="store_true")
+    parser.add_argument("--expected-calls", type=int, default=100, metavar="N",
+                        help="forecast number of selector hits for dispatch choice (default 100)")
+    parser.add_argument("--call-weight", action="append", default=[], metavar="METHOD=N",
+                        help="forecast weights, repeatable. Defaults to a uniform mix.")
     parser.add_argument("--verify", action="store_true",
                         help="also independently recheck both packages after each fresh build")
     parser.add_argument("--results", type=Path, default=HERE,
@@ -144,9 +153,11 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
+    if args.expected_calls < 0:
+        parser.error("--expected-calls must be nonnegative")
     versions = toolchain.activate()
     with TemporaryDirectory() as tmp:
-        build = package(Path(tmp) / "forecast", VOLUME, args.verify)
+        build = package(Path(tmp) / "forecast", args.expected_calls, args.verify, args.call_weight)
         baseline = package(Path(tmp) / "default", None, args.verify)
         assert baseline[:3] == build[:3]
         with chain.anvil() as rpc:
@@ -155,7 +166,10 @@ def main():
                              extra={baseline[3:]: ["default"]})
     candidate, default = result["measurements"][:2]
     assert candidate["kind"] == default["kind"] == ENGINE
-    candidate["labels"] = [f"{ENGINE}/{VOLUME}"]
+    label = f"{ENGINE}/{args.expected_calls}"
+    if args.call_weight:
+        label += "/" + ",".join(args.call_weight)
+    candidate["labels"] = [label]
     for field in ("transient", "static_exceptions", "accepts_extra_init_byte"):
         assert default[field] == candidate[field]
     for key, case in result["cases"].items():
@@ -166,7 +180,8 @@ def main():
             assert candidate["transient"][key] == 100, key
     contracts = {"Shares": result}
     report = dict(tools=versions, hardfork="Cancun", engine=ENGINE, trust_policy="kernel",
-                  expected_calls={candidate["labels"][0]: VOLUME, "default": None}, contracts=contracts)
+                  conserve=True, expected_calls={label: args.expected_calls, "default": None},
+                  call_weight=args.call_weight, contracts=contracts)
     table = summary(contracts, ENGINE)
     print(table, end="")
     if args.write:
