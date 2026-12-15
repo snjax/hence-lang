@@ -19,6 +19,13 @@ def _interface():
     return methods, events
 
 
+@_plans.plan
+def _declarations():
+    return fixed.query("FormalEVM.DSL.ThreePool.Contract",
+                       "IO.println (Lean.toJson (FormalEVM.DSL.ThreePool.abi.methods.map (·.name))).compress",
+                       drivers=(fixed.DRIVER,))
+
+
 def catalogue():
     methods, events = _interface()
     return methods.copy(), events.copy()
@@ -188,9 +195,9 @@ def generate_body(image, methods, events):
 
     # Select a schedule from the inferred transition. The order of arms
     # preserves the existing router and all certified entry points.
-    for name in ("commit_new_fee", "apply_new_fee", "revert_new_parameters",
-                 "commit_transfer_ownership", "apply_transfer_ownership",
-                 "revert_transfer_ownership", "kill_me", "unkill_me"):
+    for name in _declarations():
+        if name not in updates().rows:
+            continue
         updates().emit(name, arm, emit, reject=BAD, done=END, stage=True, defer_inputs=True)
 
     external().emit(emit, reject=BAD, call=call, query="funds", pay="pay", pull="pull",
@@ -205,9 +212,9 @@ def generate_body(image, methods, events):
     def mem(p):
         return f"{p} MLOAD"
 
-    virtual_price().emit("get_virtual_price", arm, emit, lookup=external().lookup,
+    virtual_price().emit(virtual_price().rows[0].name, arm, emit, lookup=external().lookup,
                          helper=("amp", "ramp", amplification()), sites=("virtualA", "virtual", "priceSupply"))
-    estimate().emit("calc_token_amount", arm, emit, lookup=external().lookup,
+    estimate().emit(estimate().rows[0].name, arm, emit, lookup=external().lookup,
                     helper=("amp", "ramp", amplification()),
                     sites=("estimateA", "estimate0", "estimate1", "estimateSupply"),
                     branches=("plus", "estimate", "lpDifference"),
@@ -364,18 +371,21 @@ end FormalEVM.ThreePool
                                     name="proposals")
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
+    amp_plan = amplification()
+    (change, _), (freeze, _) = amp_plan["uses"]
+    surplus, donate, withdraw = series().rows
     calls = lift_kernel.module(ns, runtime_code, [amp, *lift_kernel.solvers(runtime_code, updates=True)],
                                imports=[f"{ns}.Solvers"],
-                               queries={"ampReads": [labels["A.body"]]},
-                               actions={"ampStops": [labels["stop_ramp_A.body"]],
-                                        "ampChanges": [labels["ramp_A.body"]]})
+                               queries={"ampReads": [labels[amp_plan["name"] + ".body"]]},
+                               actions={"ampStops": [labels[freeze["name"] + ".body"]],
+                                        "ampChanges": [labels[change["name"] + ".body"]]})
     remote = lift_remote.module(ns, runtime_code, {
-        "surplusBody": (labels["admin_balances.body"], False),
-        "donationBody": (labels["donate_admin_fees.body"], True)})
+        "surplusBody": (labels[surplus.name + ".body"], False),
+        "donationBody": (labels[donate.name + ".body"], True)})
     sequence = lift_remote.module(ns, runtime_code, {
-        "withdrawBody": (labels["withdraw_admin_fees.body"], True)}, mixed=True)
+        "withdrawBody": (labels[withdraw.name + ".body"], True)}, mixed=True)
     remove = lift_remote.module(ns, runtime_code, {
-        "removeBody": (labels["remove_liquidity.body"], True)}, mixed=True, arithmetic=True)
+        "removeBody": (labels[removal().name + ".body"], True)}, mixed=True, arithmetic=True)
     targets = {k.pc: (k.name,k.arity) for k in lift_kernel.solvers(runtime_code, updates=True)}
     def remote_trace(method, name, *, effects=False, extra=None):
         entries = {**targets, ramp: ("amplifier",5)}
@@ -398,14 +408,14 @@ def {name} : {profile}.Trace :=
 end {ns}
 """
 
-    remote_hints = {"VirtualHints": remote_trace("get_virtual_price", "virtualBody"),
-                  "EstimateHints": remote_trace("calc_token_amount", "estimateBody"),
-                  "SingleHints": remote_trace("calc_withdraw_one_coin", "singleBody"),
-                  "SingleWriteHints": remote_trace("remove_liquidity_one_coin", "singleWriteBody", effects=True)}
-    remote_hints["TradeHints"] = remote_trace("exchange", "tradeBody", effects=True,
+    remote_hints = {"VirtualHints": remote_trace(virtual_price().rows[0].name, "virtualBody"),
+                  "EstimateHints": remote_trace(estimate().rows[0].name, "estimateBody"),
+                  "SingleHints": remote_trace(single().shared.query, "singleBody"),
+                  "SingleWriteHints": remote_trace(single().shared.action, "singleWriteBody", effects=True)}
+    remote_hints["TradeHints"] = remote_trace(exchange().name, "tradeBody", effects=True,
                                              extra={labels["gross"]: ("tradeKernel",7)})
-    for module, method, body in (("DepositHints", "add_liquidity", "depositBody"),
-                                 ("ImbalanceHints", "remove_liquidity_imbalance", "imbalanceBody")):
+    for module, method, body in (("DepositHints", deposit().name, "depositBody"),
+                                 ("ImbalanceHints", imbalance().name, "imbalanceBody")):
         remote_hints[module] = remote_trace(method, body, effects=True)
     chains = f"""-- Generated from the final bytes by backend/lift_chain.py.
 import FormalEVM.IR.Auto.Chain
@@ -423,8 +433,8 @@ open IR.Auto.FrameProof
     chains += f"end {ns}\n"
     query_targets = {ramp: ("amplifier",5), labels["getDy"]: ("dyKernel",8),
                      labels["getDyUnderlying"]: ("underlyingKernel",8)}
-    queries = ",\n".join(lift.trace(runtime_code, labels[n+".body"], query=True, kernels=query_targets)
-                           for n in ("get_dy","get_dy_underlying"))
+    queries = ",\n".join(lift.trace(runtime_code, labels[row.name+".body"], query=True, kernels=query_targets)
+                           for row in quotes().rows)
     quote_hints = f"""-- Generated by backend/three_pool.py from the final bytes.
 import {ns}.Quotes
 
@@ -436,11 +446,33 @@ def quoteReads : List Query.Trace := [
 
 end {ns}
 """
-    return {"CreationPlan": constructor.lean_plan(ns, **creation_plan()), **remote_hints,"RemoveHints":remove,"SequenceHints":sequence,"QuoteHints":quote_hints,"ChainHints":chains,"RemoteHints":remote,"KernelHints":calls,"ProposalHints":proposals,"EventHints":events,"FlowHints":writes,"ReadHints":hints,"Code":code,"Solvers":solvers,"Entry":entry,"Table":f"""-- Generated by backend/three_pool.py.
+    names = _declarations()
+    if len(names) != len(methods) or set(names) != methods.keys():
+        raise ValueError("source order differs from the ABI catalogue")
+    selectors = f"""-- Generated from the Fixed ABI, in declaration order.
+import FormalEVM.DSL.ThreePool.Contract
+import FormalEVM.IR.FixedEntry
+
+namespace {ns}
+open IR DSL.ThreePool
+set_option maxRecDepth 64000
+set_option maxHeartbeats 80000000
+
+def tags : List Nat := {[methods[name][0] for name in names]}
+
+theorem selectors : abi.methods.map FixedEntry.tag = tags := by decide +kernel
+
+theorem allTags : methods.map (fun d => FixedEntry.tag d.header) = tags := by
+  rw [← selectors]
+  exact (List.map_map ..).symm
+
+end {ns}
+"""
+    return {"Selectors": selectors, "CreationPlan": constructor.lean_plan(ns, **creation_plan()), **remote_hints,"RemoveHints":remove,"SequenceHints":sequence,"QuoteHints":quote_hints,"ChainHints":chains,"RemoteHints":remote,"KernelHints":calls,"ProposalHints":proposals,"EventHints":events,"FlowHints":writes,"ReadHints":hints,"Code":code,"Solvers":solvers,"Entry":entry,"Table":f"""-- Generated by backend/three_pool.py.
 import FormalEVM.ThreePool.Code
 import FormalEVM.IR.Checked.Dispatch
 import FormalEVM.DSL.ThreePool.Contract
-import FormalEVM.Examples.ThreePoolRouter
+import FormalEVM.ThreePool.Selectors
 
 namespace FormalEVM.ThreePool
 open EVM IR DSL.Fixed
@@ -457,11 +489,9 @@ theorem checked : GatedBucket.check code plan = true := by verify_gated_router d
 
 theorem wired : (DSL.ThreePool.abi.methods.map (fun h => methodID h.canonical)).Perm
     (plan.methods.map Bucket.Method.tag) := by
-  have same : (DSL.ThreePool.abi.methods.map Header.canonical).Perm
-      Examples.ThreePoolRouter.signatures := by decide +kernel
-  have h := same.map methodID
-  rw [List.map_map,← Examples.ThreePoolRouter.wired] at h
-  exact h.trans (by decide +kernel)
+  change (DSL.ThreePool.abi.methods.map FixedEntry.tag).Perm _
+  rw [selectors]
+  decide +kernel
 
 theorem installed : World.Execution.Gate.Installed code reject :=
   GatedBucket.installed checked

@@ -89,16 +89,17 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.Ready.safe", "ThreePool.Ready.next",
     "IR.Auto.Coverage.verify", "IR.Auto.Coverage.Complete.dispatch", "ThreePool.complete", "ThreePool.dispatch",
     "IR.Auto.FrameProof.Remote.Sequence.receiptJoin", "ThreePool.depositPaths", "ThreePool.deposited",
-    "ThreePool.changeNames", "ThreePool.changePaths", "ThreePool.imbalancePaths", "ThreePool.unbalanced",
-    "ThreePool.tradeNames", "ThreePool.swapped",
+    "ThreePool.selectors", "ThreePool.allTags", "ThreePool.sizes", "ThreePool.wired",
+    "ThreePool.changePaths", "ThreePool.imbalancePaths", "ThreePool.unbalanced",
+    "ThreePool.swapped",
     "ThreePool.tradeChecked", "ThreePool.tradeFormula", "ThreePool.tradePaths", "ThreePool.tradeOfMachine",
-    "ThreePool.singleNames", "ThreePool.singleViewed", "ThreePool.singleWriteNames", "ThreePool.singleRemoved",
+    "ThreePool.singleViewed", "ThreePool.singleRemoved",
     "ThreePool.singleWritePaths", "ThreePool.singleWriteOfMachine", "ThreePool.singleWriteRejected",
     "IR.Auto.FrameProof.Remote.Sequence.ofPair", "IR.Auto.FrameProof.Remote.paired",
-    "ThreePool.estimated", "ThreePool.estimateName", "ThreePool.estimatePaths",
+    "ThreePool.estimated", "ThreePool.estimatePaths",
     "IR.Auto.FrameProof.Remote.branchStep", "IR.Auto.FrameProof.verifyAdd",
     "IR.Auto.FrameProof.verifySub", "IR.Auto.FrameProof.verifyDiv",
-    "ThreePool.removal", "ThreePool.removePaths", "ThreePool.removeNames",
+    "ThreePool.removal", "ThreePool.removePaths",
     "ThreePool.singleRejected", "ThreePool.singlePaths", "ThreePool.singleOfMachine",
     "IR.Auto.FrameProof.Remote.ofGuarded", "IR.Auto.FrameProof.Remote.arithmeticStep",
     "IR.Auto.FrameProof.Remote.flowAssoc", "IR.Auto.FrameProof.Remote.nextStep",
@@ -800,7 +801,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
-        "LocalImages", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
+        "LocalImages", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
         "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
         "FixedPostExpr", "FixedPost", "FixedSends", "Preservation"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))

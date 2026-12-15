@@ -10,9 +10,6 @@ set_option maxRecDepth 5000
 def quoteWords (a : Pool) := ampWords a ∧ a.balances.Fits ∧ a.fee < modulus
 def quoteSlots := [6,13,12,11,10,5,4,3]
 
-theorem quoteNames : (pick methods quoteRows).map (·.header.name) =
-    ["get_dy","get_dy_underlying"] := by decide +kernel
-
 def quotes (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods quoteRows).length = quoteRows.length ∧
     ∀ d ∈ pick methods quoteRows, Query.Linked c p (Eventful.Ready quoteWords storage) quoteSlots d

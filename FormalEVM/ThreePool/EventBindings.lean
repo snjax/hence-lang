@@ -9,9 +9,6 @@ set_option maxRecDepth 64000
 /-- Exactly the queued words that the actions may expose in their ABI logs. -/
 def queued (a : Pool) := a.futureFee < 2^256 ∧ a.futureAdminFee < 2^256 ∧ a.futureOwner < 2^160
 
-theorem applyingNames : (pick methods applying).map (·.header.name) =
-    ["apply_new_fee","apply_transfer_ownership"] := by decide +kernel
-
 def eventSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods applying).length = applying.length ∧
     ∀ d ∈ pick methods applying, Eventful.Linked Events.all queued c p storage d

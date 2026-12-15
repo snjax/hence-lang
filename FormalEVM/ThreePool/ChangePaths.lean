@@ -11,9 +11,6 @@ set_option maxRecDepth 64000
 
 def changeRows := [3,8]
 
-theorem changeNames : (pick methods changeRows).map (·.header.name) =
-    ["add_liquidity","remove_liquidity_imbalance"] := by decide +kernel
-
 theorem changePaths : verifyWith Remote.Sequence.check code plan (jumpdests code)
     (pick methods changeRows) (pick tags changeRows) [depositBody,imbalanceBody] = true := by
   rw [destinations]

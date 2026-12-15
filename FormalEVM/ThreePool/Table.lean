@@ -2,7 +2,7 @@
 import FormalEVM.ThreePool.Code
 import FormalEVM.IR.Checked.Dispatch
 import FormalEVM.DSL.ThreePool.Contract
-import FormalEVM.Examples.ThreePoolRouter
+import FormalEVM.ThreePool.Selectors
 
 namespace FormalEVM.ThreePool
 open EVM IR DSL.Fixed
@@ -56,11 +56,9 @@ theorem checked : GatedBucket.check code plan = true := by verify_gated_router d
 
 theorem wired : (DSL.ThreePool.abi.methods.map (fun h => methodID h.canonical)).Perm
     (plan.methods.map Bucket.Method.tag) := by
-  have same : (DSL.ThreePool.abi.methods.map Header.canonical).Perm
-      Examples.ThreePoolRouter.signatures := by decide +kernel
-  have h := same.map methodID
-  rw [List.map_map,← Examples.ThreePoolRouter.wired] at h
-  exact h.trans (by decide +kernel)
+  change (DSL.ThreePool.abi.methods.map FixedEntry.tag).Perm _
+  rw [selectors]
+  decide +kernel
 
 theorem installed : World.Execution.Gate.Installed code reject :=
   GatedBucket.installed checked

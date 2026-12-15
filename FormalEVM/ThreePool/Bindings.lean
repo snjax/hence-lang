@@ -1,6 +1,6 @@
 import FormalEVM.ThreePool.Storage
 import FormalEVM.IR.Auto.ActionTable
-import FormalEVM.Examples.ThreePoolRouter
+import FormalEVM.ThreePool.Selectors
 
 /-! The public storage projection and administrative writes are independent
     of code placement. An arbitrary linker supplies trace hints and proves
@@ -10,22 +10,11 @@ open EVM IR IR.Auto DSL.ThreePool
 set_option maxHeartbeats 3600000
 set_option maxRecDepth 64000
 
-open FrameProof in
-theorem names : (pick methods admin).map (·.header.name) =
-    ["revert_new_parameters","revert_transfer_ownership","kill_me","unkill_me"] := by
-  decide +kernel
-
 def readSet (c : Bytes) (p : Bucket.Plan) : Prop := Surface.Views c p fields (methods.drop 24)
 
 open FrameProof in
 def writeSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods admin).length = admin.length ∧ ∀ d ∈ pick methods admin, Linked c p storage d
-
-def tags := Examples.ThreePoolRouter.plan.methods.map Bucket.Method.tag
-
-theorem allTags : methods.map (fun d => FixedEntry.tag d.header) = tags :=
-  Surface.bindMaps (get := DSL.Fixed.Endpoint.header)
-    (key := DSL.Fixed.Header.canonical) (xs := methods) Examples.ThreePoolRouter.wired (by decide +kernel)
 
 variable {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row} {labels : List Nat}
 

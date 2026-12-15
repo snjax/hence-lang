@@ -13,9 +13,6 @@ def singleWords (a : Pool) :=
 
 def singleRows := [9]
 
-theorem singleNames : (pick methods singleRows).map (·.header.name) =
-    ["calc_withdraw_one_coin"] := by decide +kernel
-
 def singleSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods singleRows).length = 1 ∧ ∀ d ∈ pick methods singleRows,
     Remote.Linked c p (Eventful.Ready singleWords storage) storage d

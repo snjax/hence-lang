@@ -10,11 +10,7 @@ set_option maxHeartbeats 16000000
 def rows : List FixedEntry.Row := plan.methods.zip [4, 132, 4, 36, 4, 4, 4, 36, 132, 68, 36, 68, 36, 4, 132, 4, 4, 4, 4, 4, 4, 100, 100, 4, 4, 4, 4, 4, 68, 132, 132, 100, 4, 4, 4, 4, 4, 4]
 
 theorem sizes : (DSL.ThreePool.abi.methods.map FixedEntry.shape).Perm (rows.map FixedEntry.wire) := by
-  have same : DSL.ThreePool.abi.methods.map Header.canonical =
-      Examples.ThreePoolRouter.signatures := by decide +kernel
-  have ids := congrArg (List.map methodID) same
-  rw [List.map_map,← Examples.ThreePoolRouter.wired] at ids
-  change DSL.ThreePool.abi.methods.map FixedEntry.tag = _ at ids
+  have ids := ThreePool.selectors
   change (DSL.ThreePool.abi.methods.map (fun h => (FixedEntry.tag h,h.size))).Perm _
   rw [← List.zip_map',ids]
   decide +kernel

@@ -9,9 +9,6 @@ set_option maxRecDepth 64000
 def remoteWords (s : Pool) :=
   s.coins.x < 2^160 ∧ s.coins.y < 2^160 ∧ s.coins.z < 2^160 ∧ s.balances.Fits
 
-theorem remoteNames : (pick methods remoteRows).map (·.header.name) =
-    ["admin_balances","donate_admin_fees"] := by decide +kernel
-
 def remoteSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods remoteRows).length = remoteRows.length ∧ ∀ d ∈ pick methods remoteRows,
     Remote.Linked c p (Eventful.Ready remoteWords storage) storage d

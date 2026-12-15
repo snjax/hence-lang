@@ -9,9 +9,6 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool
 def ampWords (a : Pool) := a.initialA < modulus ∧ a.futureA < modulus ∧
     a.initialTime < modulus ∧ a.futureTime < modulus
 
-theorem ampNames : (pick methods (quoteA ++ changeA ++ freezeA)).map (·.header.name) =
-    ["A","ramp_A","stop_ramp_A"] := by decide +kernel
-
 def ampQuery (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods quoteA).length = quoteA.length ∧
     ∀ d ∈ pick methods quoteA, Query.Linked c p (Eventful.Ready ampWords storage) [13,12,11,10] d

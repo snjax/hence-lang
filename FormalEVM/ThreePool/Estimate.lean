@@ -5,9 +5,6 @@ namespace FormalEVM.ThreePool
 open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool DSL.ThreePool.Math
 set_option maxHeartbeats 4500000
 set_option maxRecDepth 64000
-theorem estimateName : (pick methods [2]).map (·.header.name) =
-    ["calc_token_amount"] := by decide +kernel
-
 theorem estimatePaths : verifyWith Remote.validate code plan (jumpdests code)
     (pick methods [2]) (pick tags [2]) [(true,estimateBody)] = true := by
   rw [destinations]

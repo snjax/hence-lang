@@ -14,9 +14,6 @@ def singleWriteWords (a : Pool) :=
 
 def singleWriteRows := [10]
 
-theorem singleWriteNames : (pick methods singleWriteRows).map (·.header.name) =
-    ["remove_liquidity_one_coin"] := by decide +kernel
-
 def singleWriteSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods singleWriteRows).length = 1 ∧ ∀ d ∈ pick methods singleWriteRows,
     Remote.Sequence.Linked c p (Eventful.Ready singleWriteWords storage) storage d

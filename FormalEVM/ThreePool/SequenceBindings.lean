@@ -6,9 +6,6 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool
 set_option maxHeartbeats 6400000
 set_option maxRecDepth 64000
 
-theorem sequenceNames : (pick methods sequenceRows).map (·.header.name) =
-    ["withdraw_admin_fees"] := by decide +kernel
-
 def sequenceSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods sequenceRows).length = sequenceRows.length ∧ ∀ d ∈ pick methods sequenceRows,
     Remote.Sequence.Linked c p (Eventful.Ready remoteWords storage) storage d

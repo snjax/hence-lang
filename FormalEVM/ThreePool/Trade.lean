@@ -15,9 +15,6 @@ def tradeWords (a : Pool) :=
 
 def tradeRows := [6]
 
-theorem tradeNames : (pick methods tradeRows).map (·.header.name) =
-    ["exchange"] := by decide +kernel
-
 def tradeSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods tradeRows).length = 1 ∧ ∀ d ∈ pick methods tradeRows,
     Remote.Sequence.Linked c p (Eventful.Ready tradeWords storage) storage d

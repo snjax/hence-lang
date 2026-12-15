@@ -48,11 +48,7 @@ def fixed_entry(methods, pcs, family, *, route="route", router="router", prove_r
     return f"""def rows : List FixedEntry.Row := {route}.methods.zip {widths}
 
 theorem sizes : (DSL.{family}.abi.methods.map FixedEntry.shape).Perm (rows.map FixedEntry.wire) := by
-  have same : DSL.{family}.abi.methods.map Header.canonical =
-      Examples.{family}Router.signatures := by decide +kernel
-  have ids := congrArg (List.map methodID) same
-  rw [List.map_map,← Examples.{family}Router.wired] at ids
-  change DSL.{family}.abi.methods.map FixedEntry.tag = _ at ids
+  have ids := {family}.selectors
   change (DSL.{family}.abi.methods.map (fun h => (FixedEntry.tag h,h.size))).Perm _
   rw [← List.zip_map',ids]
   decide +kernel
