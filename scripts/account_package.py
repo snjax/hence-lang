@@ -107,3 +107,4 @@ def run(action, path, directory, *, expected_calls=None, call_weights=None):
     print(f"Verified {path.stem}, {size} runtime bytes, kernel replay. "
           f"Supply equals all balances combined on {scope} "
           "after successful creation outside precompiles." + assumption)
+    return files

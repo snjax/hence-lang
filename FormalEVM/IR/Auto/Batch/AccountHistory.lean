@@ -39,7 +39,7 @@ private theorem Valid.unchanged (h : Valid cols f.owner code j a) {o : Outcome}
   refine ⟨o,a,eq,Or.inl ⟨rfl,?_,?_⟩,?_⟩ <;> rw [same]
   exact h
 
-private theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runtime cols code ds (Funded cols) := by
+theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runtime cols code ds (Funded cols) := by
   unfold Methods at h
   split at h
   next all =>
