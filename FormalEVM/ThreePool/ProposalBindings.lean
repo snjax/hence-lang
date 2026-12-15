@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.EventReplay
-import FormalEVM.IR.Auto.OffsetGuard
+import FormalEVM.IR.Auto.UpdateReplay
 import FormalEVM.ThreePool.Bindings
 
 namespace FormalEVM.ThreePool
@@ -9,7 +8,7 @@ set_option maxRecDepth 64000
 
 def proposalSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods scheduled).length = scheduled.length ∧
-    ∀ d ∈ pick methods scheduled, WidthGuard.Linked c p (Fits storage)
+    ∀ d ∈ pick methods scheduled, WidthGuard.Linked c p (Eventful.Ready (Words storage) storage)
       (Eventful.Agrees Events.all storage) d
 
 theorem proposalEventsOf {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row} {labels : List Nat}
@@ -18,12 +17,8 @@ theorem proposalEventsOf {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.R
     (destinations : jumpdests c = labels)
     (paths : FrameProof.verifyWith WidthGuard.check c p labels
       (pick methods scheduled) (pick tags scheduled) ts = true)
-    (lifted : obligations (WidthGuard.Implements (Fits storage) (Eventful.Agrees Events.all storage))
+    (lifted : obligations (WidthGuard.Implements (Eventful.Ready (Words storage) storage) (Eventful.Agrees Events.all storage))
       (pick methods scheduled) ts) : proposalSet c p :=
-  FrameProof.certifyWith WidthGuard.check
-    (P := WidthGuard.Implements (Fits storage) (Eventful.Agrees Events.all storage))
-    entries destinations allTags (by decide +kernel) paths lifted
-    (fun h m s id ok imp => WidthGuard.link h m s id ok imp)
+  Update.certifySelected scheduled ts entries destinations allTags (by decide +kernel) paths lifted
 
 end FormalEVM.ThreePool
-

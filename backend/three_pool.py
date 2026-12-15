@@ -393,7 +393,7 @@ end FormalEVM.ThreePool
     changes = updates().replay("event")
     events = lift.effects_module(ns, runtime_code, [bodies[n] for n in changes], name="changes")
     proposals = lift.guarded_module(ns, runtime_code, [bodies[n] for n in scheduled],
-                                    name="proposals")
+                                    name="proposals", arithmetic=True)
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
     amp_plan = _amp_arms()

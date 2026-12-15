@@ -12,7 +12,7 @@ set_option maxRecDepth 64000
 
 theorem Ready.supplied : Coverage.Supplied Ready storage groups := by
   supply_groups groups with h =>
-    first | exact h.getters | exact h.fits | pool_widths h
+    first | exact h.getters | exact h.fits | exact ⟨h.fits, h.words⟩ | pool_widths h
 
 theorem readyMethods :
     ∀ d ∈ methods, ∃ g ∈ groups, d ∈ pick methods g.indices ∧

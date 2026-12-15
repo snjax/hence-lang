@@ -94,7 +94,7 @@ def hints(rt, methods, pcs):
     reads = ",\n    ".join(lift.trace(rt, bodies[n]) for n in views)
     writes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in actions)
     changes = ",\n    ".join(lift.trace(rt, bodies[n], effects=True) for n in events)
-    proposals = ",\n    ".join(lift.guarded(rt, bodies[n]) for n in scheduled)
+    proposals = ",\n    ".join(lift.guarded(rt, bodies[n], arithmetic=True) for n in scheduled)
     surplus = lift_remote.trace(rt, bodies["admin_balances"])
     donation = lift_remote.trace(rt, bodies["donate_admin_fees"], effects=True)
     return f"""def reads : List Auto.WP.Trace := [
@@ -201,7 +201,7 @@ theorem applyEvents : ThreePool.eventSet code route :=
 
 theorem proposalEvents : ThreePool.proposalSet code route :=
   ThreePool.proposalEventsOf proposals entries destinations (by verify_guard_paths)
-    (by replay_guarded [ThreePool.storage, DSL.ThreePool.emit])
+    (by replay_updates ThreePool.storage with DSL.ThreePool.Events.all using [DSL.ThreePool.emit, DSL.ThreePool.commit])
 
 theorem sourceAndLayout : (Checked.Update.Gated.validates raw code DSL.ThreePool.abi.methods
     plan route {target} {ret} && Checked.Update.Record.check ThreePool.slotNames raw plan) = true :=

@@ -210,8 +210,8 @@ def guarded(code, start, *, arithmetic=False):
     return f"⟨[{','.join(tests)}], {trace(code, pc, effects=True, arithmetic=arithmetic)}⟩"
 
 
-def guarded_module(namespace, code, starts, *, name):
-    paths = ",\n   ".join(guarded(code, pc) for pc in starts)
+def guarded_module(namespace, code, starts, *, name, arithmetic=False):
+    paths = ",\n   ".join(guarded(code, pc, arithmetic=arithmetic) for pc in starts)
     return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
 import FormalEVM.IR.Auto.Narrow
 
