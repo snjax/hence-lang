@@ -202,6 +202,45 @@ private theorem checkedReplay {d : Endpoint σ} {a : σ} {mode : Mode σ}
 
 end Calls
 
+/-- A client with mixed read providers can recover the actual transcript
+without assuming anything about the providers' return values. -/
+def BoundReads (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ))
+    (groups : List (Group σ)) (encode : σ → List Nat) (ready : σ → Storage.State → Prop)
+    (hs : List Header) (targets : σ → List Nat) : Prop :=
+  ∀ d ∈ ds, NoSends d →
+    ∀ ⦃j : State⦄ ⦃a⦄ ⦃f : World.Frame⦄ ⦃o b⦄, j.ledger.code f.codeAt = rt →
+    f.codeAt = f.owner → ready a (project j f.owner) →
+    StrictStep router ds groups encode j a f o b → Hit f d → o.exit.success = true →
+    ∃ tr r, (Remote.program d a j f).replay tr = some (.success r) ∧
+      o.exit = .returned (payload r.values) ∧
+      Applied encode (project j f.owner) r.state (project o.pending f.owner) ∧
+      ((∀ x y, encode x = encode y → x = y) → b = r.state) ∧
+      Calls.RawReads j f hs (targets a) o.observed [] tr
+
+theorem Certified.reads
+    (certified : Certified init rt plan ctor encode inv router events ds groups ready)
+    (uses : FixedPeers targets ds ∧ Interfaces hs ds) :
+    BoundReads rt router ds groups encode ready hs targets := by
+  intro d mem silent j a f o b image direct start step hit success
+  have actual := step.actual
+  have native : World.Calls.precompile f.codeAt = false := by
+    cases h : World.Calls.precompile f.codeAt
+    · rfl
+    · simp [World.Execution.run,h] at actual
+  cases step.step with
+  | abort failed _ => simp [failed] at success
+  | @commit e member tag free allow tr r path output change _ =>
+    have eq := certified.runtime.unique member mem (tag.symm.trans hit)
+    subst e
+    obtain ⟨_,_,_,checked⟩ := certified.runtime.checked certified.supplied image native
+      direct start free mem hit allow
+    have access : (Remote.program d a j f).Requests (Calls.AllowedRead hs (targets a)) :=
+      (uses.1.interfaces uses.2 d mem a (Surface.message j f)
+        (Surface.params d.header (World.Pure.input f))).both (silent a _ _)
+    obtain ⟨tr',r',replay,ex,post,observed⟩ :=
+      Calls.checkedReplay checked actual access success path output change
+    exact ⟨tr',r',replay,ex,post,fun inj => Calls.same inj certified.width change post, observed⟩
+
 /-- Read every requested key from a single ledger at entry. The key set is
 computed from the actual transcript. The caller need not assume a response,
 storage separation, or a price for external requests. -/
@@ -229,27 +268,11 @@ theorem Certified.tokenValues
     (uses : FixedPeers targets ds ∧ Interfaces hs ds) :
     BoundTokenValues rt router ds groups encode ready hs targets := by
   intro d mem silent j a f o b image direct start step hit success
-  have actual := step.actual
-  have native : World.Calls.precompile f.codeAt = false := by
-    cases h : World.Calls.precompile f.codeAt
-    · rfl
-    · simp [World.Execution.run,h] at actual
-  cases step.step with
-  | abort failed _ => simp [failed] at success
-  | @commit e member tag free allow tr r path output change _ =>
-    have eq := certified.runtime.unique member mem (tag.symm.trans hit)
-    subst e
-    obtain ⟨_,_,_,checked⟩ := certified.runtime.checked certified.supplied image native
-      direct start free mem hit allow
-    have access : (Remote.program d a j f).Requests (Calls.AllowedRead hs (targets a)) :=
-      (uses.1.interfaces uses.2 d mem a (Surface.message j f)
-        (Surface.params d.header (World.Pure.input f))).both (silent a _ _)
-    obtain ⟨tr',r',replay,ex,post,observed⟩ :=
-      Calls.checkedReplay checked actual access success path output change
-    refine ⟨tr',r',replay,ex,post,fun inj => Calls.same inj certified.width change post,
-      observed,?_⟩
-    intro book initial
-    have tokens := Calls.Reads.tokens observed effects initial
-    exact ⟨tokens,fun _ _ got => Calls.Reads.value tokens got⟩
+  obtain ⟨tr,r,replay,ex,post,same,observed⟩ :=
+    certified.reads uses d mem silent image direct start step hit success
+  refine ⟨tr,r,replay,ex,post,same,observed,?_⟩
+  intro book initial
+  have tokens := Calls.Reads.tokens observed effects initial
+  exact ⟨tokens,fun _ _ got => Calls.Reads.value tokens got⟩
 
 end FormalEVM.IR.Auto.Batch.Timed
