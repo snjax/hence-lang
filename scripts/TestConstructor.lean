@@ -15,7 +15,10 @@ def source : Constructor Wallet :=
     require (asset ≠ 0)
     let untilTime ← DSL.Checked.add msg.time (60 * 60)
     return {asset,untilTime,budget}
-def plan : Plan := ⟨[.address,.uint],[0],3600,1,[⟨0,.arg 0⟩, ⟨2,.arg 1⟩],true⟩
+def plan : Plan := {
+  types := [.address,.uint], nonzero := [0], delay := 3600, slot := 1
+  writes := [⟨0,.arg 0⟩, ⟨2,.arg 1⟩]
+}
 def slots (w : Wallet) := [w.asset, w.untilTime, w.budget]
 def Legal (w : Wallet) := w.asset < 2^160
 theorem test : Meaning plan source slots Legal := by
@@ -24,7 +27,7 @@ theorem test : Meaning plan source slots Legal := by
 def otherSlots (w : Wallet) := [w.asset, w.budget, w.untilTime]
 def hidden (w : Wallet) := [w.asset, w.untilTime, w.budget, 1]
 def narrow (w : Wallet) := w.asset < 2^159
-def shifted : Plan := ⟨[.address,.uint],[0],3601,1,[⟨0,.arg 0⟩, ⟨2,.arg 1⟩],true⟩
+def shifted : Plan := {plan with delay := 3601}
 def unchecked : Constructor Wallet :=
   creation (msg) (asset : address, budget : uint256) => do
     require (asset ≠ 0)
