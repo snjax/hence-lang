@@ -10,6 +10,7 @@ def exportGroup (g : Group) : IO Unit := do
   let rows ← callRows (g.uses.map fun u => (u.before,u.post))
   IO.println (Json.mkObj [
     ("name", toJson g.view.name),
+    ("selector", toJson (EVM.methodID g.view.canonical)),
     ("operands", toJson (g.operands.map Source.json)),
     ("uses", toJson (rows.zip (g.uses.map fun u => u.branch.map branchJson)))]).compress
 

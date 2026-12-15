@@ -81,6 +81,7 @@ macro "replay_calculations" "[" rules:ident,* "]" : tactic => `(tactic|
           timeBound,checkedAdd,checkedMul,arithmeticAdd,arithmeticMul,
           guardThenFail,ignorePure,expectation,arguments,accepted,$[$rules:ident],*]
        finish_events
+       done
    exact True.intro))
 
 end FormalEVM.IR.Auto.FrameProof

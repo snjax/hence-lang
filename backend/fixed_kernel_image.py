@@ -1,0 +1,135 @@
+"""Link a shared pure function and all its Fixed users behind one checked ABI.
+
+Plans guide code layout and replay. Lean re-reads the final image and the
+original endpoints including the query, every action and the selector table.
+"""
+from . import checked, constructor, fixed, fixed_kernel, fixed_updates, generate, lift, lift_kernel
+from . import fixed_update_image as image
+
+IMPORTS = ("FormalEVM.IR.Auto.Coverage", "FormalEVM.IR.Auto.Calculations",
+           "FormalEVM.IR.Auto.ProjectionWidths", "FormalEVM.IR.Checked.Dispatch",
+           "FormalEVM.IR.Auto.Batch.Replay")
+
+
+def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None, call_weights=None):
+    """emit_library receives the same reject and target symbols as the calling code."""
+    methods = {group["name"]: (group["selector"], 0, True)}
+    for row, _ in group["uses"]:
+        if row["name"] in methods or row.get("ack") or set(row["types"]) - {"uint256"}:
+            raise ValueError("expected distinct uint256 actions with empty returns")
+        methods[row["name"]] = (row["selector"], len(row["types"]), False)
+
+    generate.OPS.setdefault("LOG1", 0xa1)
+    body = generate.Image()
+    names = {name: f"arm{i}" for i, name in enumerate(methods)}
+
+    def arm(name):
+        image.arm_gate(body, names, methods, name)
+
+    def emit(text):
+        body.emit(checked.checked(text, "reject"))
+
+    emit("reply: DEST 0 STORE 32 0 RETURN")
+    shared = len(group["uses"]) > 5
+    if shared:
+        emit("done: DEST 0 0 TSTORE STOP")
+    fixed_kernel.emit_group(group, arm, emit, target="pure", entry="callPure",
+                            sites=[f"resume{i}" for i in range(len(group["uses"]))],
+                            join="ratio", reject="@reject JUMPI",
+                            done="@done JUMP" if shared else "0 0 TSTORE STOP", reply="reply")
+    emit_library(body, label="pure", reject="reject")
+    linked = image._link(body, methods, names, expected_calls, match_code, None, call_weights)
+    if linked is None or (match_code is not None and linked[0] != match_code):
+        raise ValueError("unrecognized runtime image")
+    code, mode, arms, encoding, order = linked
+    return image.Runtime(code, mode, arms, tuple(range(1, len(methods))), bounded=True,
+                         encoding=encoding, dispatch_tags=order)
+
+
+def ramp(code):
+    """Adapter for a previously proved library function, independent of user contracts."""
+    pc, live, up, bad = lift_kernel.amplification(code)
+    kernel = lift_kernel.Kernel("sharedFn", pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
+                                "ThreePool.Math.runRamp", "validFn")
+    return kernel, f"""theorem validFn :
+    ThreePool.Math.checkRamp code {pc} {live} {up} {bad} = true := by decide +kernel"""
+
+
+def certificate(runtime, group, library, *, methods, storage, events, rules=(), namespace="Installed",
+                deployment=None):
+    """Generate one proof for the full runtime. Supply only the library adapter and DSL definitions."""
+    fixed.validate_names(methods, storage, events, namespace, *rules)
+    kernel, checked_fn = library(runtime.code)
+    if len(group["operands"]) != kernel.arity or len(group["uses"]) + 1 != len(runtime.arms):
+        raise ValueError("shared kernel shape mismatch")
+    slots = [n for kind, n in reversed(group["operands"]) if kind == "slot"]
+    if any(type(n) is not int or n < 0 for n in slots):
+        raise ValueError("invalid slot")
+    inv = f"(FrameProof.Words {storage})"
+    pre = f"(Eventful.Ready {inv} {storage})"
+    base = [storage, "FrameProof.Words", "List.forall_mem_cons", "List.not_mem_nil", "false_implies",
+            kernel.name, *rules]
+    text = [f"""
+namespace {namespace}
+open FormalEVM IR IR.Auto IR.Auto.FrameProof EVM
+set_option maxRecDepth 32000
+set_option maxHeartbeats 24000000
+
+{runtime.entry_certificate(methods)}
+
+{checked_fn}
+{kernel.declaration()}
+"""]
+    if deployment is not None:
+        ctor, plan, boot = deployment
+        fixed.validate_names(ctor)
+        text.append(f"""
+{constructor.plan_decl(**plan)}
+def initCode : Bytes := {list(boot)}
+def fitsWords := FrameProof.Words {storage}
+theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {storage} fitsWords := by
+  verify_constructor with [FrameProof.Words,{storage},modulus]
+""")
+    groups, results = [], []
+    for i, pc in enumerate(runtime.body_pc):
+        query = i == 0
+        trace = lift.trace(runtime.code, pc, query=query, effects=not query, arithmetic=not query,
+                           kernels={kernel.pc: (kernel.name, kernel.arity)})
+        if query:
+            kind = "Query.Trace"
+            validate, link = "certifyWith Query.check", "Query.link"
+            claim = f"Query.Implements {pre} {slots}"
+            linked = f"Query.Linked code table {pre} {slots}"
+            mode = f".query {inv} {slots}"
+            tactic, extra = "replay_queries", []
+        else:
+            kind = "FrameProof.Flow"
+            validate, link = "FrameProof.certify", "Eventful.link"
+            claim = f"Eventful.Implements {events} {inv} {storage}"
+            linked = f"Eventful.Linked {events} {inv} code table {storage}"
+            mode = f".emit {inv}"
+            row, branch = group["uses"][i-1]
+            arithmetic = branch or row["types"] or any(
+                t[0] in fixed_updates.ARITHMETIC for t in row.get("before", ()))
+            tactic = "replay_calculations" if arithmetic else "replay_events"
+            extra = ["Kernel.eval"] + ([] if arithmetic else ["modulus"])
+        text.append(f"""
+def path{i} : {kind} := {trace}
+theorem method{i} : (pick {methods} [{i}]).length = 1 ∧
+    ∀ d ∈ pick {methods} [{i}], {linked} d :=
+  {validate} (indices := [{i}]) (ts := [path{i}]) (P := {claim})
+    (Q := {linked}) entry destinations wiring rfl (by decide +kernel)
+    (by unfold path{i}; {tactic} [{','.join(base + extra)}])
+    (fun h m s id ok imp => {link} h m s id ok imp)
+""")
+        groups.append(f"⟨[{i}], {mode}⟩")
+        results.append(f"method{i}.2")
+    args = f"code table {storage} {events} {methods} groups"
+    text.append(f"""
+def groups := ([{', '.join(groups)}] : List (Coverage.Group _))
+theorem certified : Coverage.Complete {args} :=
+  Coverage.verify entry (by decide +kernel) ⟨{', '.join(results)}, True.intro⟩
+theorem classified : Coverage.Dispatch {args} := certified.dispatch
+end {namespace}
+""")
+    return "\n".join(text)
