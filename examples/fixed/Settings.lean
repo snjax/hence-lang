@@ -23,11 +23,11 @@ def methods : List (Endpoint State) := api (s, msg) {
   view manager() : address => pure s.manager
   external configure(who : address, n : uint256) => do
     require (msg.sender = s.manager ∧ s.low ≤ n)
-    pure {state := {s with manager := who, high := n}, logs := [⟨changed,[who,n]⟩]}
+    update s { manager = who, high = n } emit changed(who,n)
   view floor() : uint256 => pure s.low
   external setFloor(n : uint256) => do
     require (msg.sender = s.manager ∧ n ≤ s.high)
-    pure {state := {s with low := n}}
+    update s { low = n }
   view ceiling() : uint256 => pure s.high
 }
 

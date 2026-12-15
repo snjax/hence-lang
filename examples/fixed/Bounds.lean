@@ -19,7 +19,7 @@ def methods : List (Endpoint State) := api (s, _msg) {
   view floor() : uint256 => pure s.low
   external set(lo : uint256, hi : uint256) => do
     require (lo ≤ hi)
-    pure {state := ⟨lo, hi⟩}
+    update s { low = lo, high = hi }
   view ceiling() : uint256 => pure s.high
 }
 

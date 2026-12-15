@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Fixed.Protocol
+import FormalEVM.DSL.Checked
 import Lean
 
 namespace FormalEVM.DSL.Fixed
@@ -56,5 +57,50 @@ macro_rules
   | `(creation ($c:ident) ($[$xs:ident : $ts:wireTy],*) => $b) => do
     let fields ← ts.mapM field
     `(boot [$fields,*] fun $c $xs* => (show Flow _ from $b))
+
+/-- One simultaneous assignment. Every expression and log reads the entry
+state. A checked change fails before any write if its result is out of range. -/
+declare_syntax_cat wireWrite
+declare_syntax_cat wireLog
+scoped syntax ident "=" term : wireWrite
+scoped syntax ident "+=" term : wireWrite
+scoped syntax ident "-=" term : wireWrite
+scoped syntax ident "(" term,* ")" : wireLog
+scoped syntax "update" ident "{" wireWrite,+ "}" (&"emit" wireLog)* : term
+
+private def eventTerm : TSyntax `wireLog → MacroM Term
+  | `(wireLog| $e:ident ($xs,*)) => `(⟨$e, [$xs,*]⟩)
+  | _ => Macro.throwUnsupported
+
+private def change (s : Ident) (w : TSyntax `wireWrite) :
+    MacroM (Ident × Term × Option Term) := do
+  let (name, op, value) ← match w with
+    | `(wireWrite| $k:ident = $x) => return (k, x, none)
+    | `(wireWrite| $k:ident += $x) => pure (k, ← `(DSL.Checked.add), x)
+    | `(wireWrite| $k:ident -= $x) => pure (k, ← `(DSL.Checked.sub), x)
+    | _ => Macro.throwUnsupported
+  let tmp := mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope `result)
+  return (name, tmp, some (← `($op ($s.$name) $value)))
+
+macro_rules
+  | `(update $s:ident { $ws:wireWrite,* } $[emit $ls:wireLog]*) => do
+    let mut names := #[]
+    let mut values := #[]
+    let mut checks := #[]
+    for w in ws.getElems do
+      let (k,x,check) ← change s w
+      if names.any (fun i : Ident => i.getId == k.getId) then
+        Macro.throwErrorAt k "duplicate assignment in a simultaneous update"
+      names := names.push k
+      values := values.push x
+      if let some op := check then checks := checks.push (x,op)
+    let logs ← ls.mapM eventTerm
+    let mut out ← `(pure {state := {$s with $[$names:ident := $values],*}, logs := [$logs,*]})
+    for (tmp,op) in checks.reverse do
+      let t : Ident := ⟨tmp.raw⟩
+      out ← `(do
+        let $t:ident ← $op:term
+        $out:term)
+    return out
 
 end FormalEVM.DSL.Fixed
