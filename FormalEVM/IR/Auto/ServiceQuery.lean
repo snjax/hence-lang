@@ -36,9 +36,19 @@ private theorem store {d : Snapshot} {s : List Nat} {m : Bytes} {off x : Nat}
 private def atGas (p : Process) (pc : Nat) :=
   {Query.ready p with cpu.pc := pc+23}
 
+private theorem encode (self : Address) (m : Bytes) :
+    EVM.put (Query.header m) 4 (write 32 self.val) = Query.payload self m := by
+  simp only [EVM.put,write_length,show (write 32 self.val).isEmpty = false from rfl,
+    Bool.false_eq_true,↓reduceIte]
+  have selector : EVM.slice (Query.header m) 0 4 = write 4 0x70a08231 := rfl
+  rw [selector]
+  unfold Query.header Query.payload Balance.query
+  rw [List.drop_append,write_length,List.drop_drop]
+  rfl
+
 private theorem prepare {rejectPC : Nat} (ok : balance code pc reply exit rejectPC = true)
     (gate : Gate.Installed code rejectPC)
-    (img : image p = code) (here : p.cpu.pc = pc) (mem : p.cpu.memory = [])
+    (img : image p = code) (here : p.cpu.pc = pc)
     (width : p.cpu.stack.length ≤ 1018)
     (asset : (project p.journal p.env.owner).current 0 = token.val) :
     Gate.Linear p (Query.fee p) (atGas p pc) ∧
@@ -52,35 +62,47 @@ private theorem prepare {rejectPC : Nat} (ok : balance code pc reply exit reject
   have at' : (atGas p pc).cpu.pc = pc+23 := rfl
   refine ⟨?_,?_,?_⟩
   · let xs := p.cpu.stack
-    let buf := Balance.query p.env.owner
-    have path : ReadPath code (snapshot p) ⟨pc,xs,[]⟩ 41
-        ⟨pc+22,0::0::36::0::32::xs,buf⟩ := by
+    let scratch := p.cpu.memory
+    let buf := Query.payload p.env.owner scratch
+    let cost := Query.firstFee scratch + 5 + (3 + expand (Query.header scratch) 4 32) + 12
+    have tagPath : ReadPath code (snapshot p) ⟨pc,xs,scratch⟩ 12
+        ⟨pc+10,0::(0x70a08231 <<< 224)::xs,scratch⟩ := by
       have sel : EVM.methodID DSL.Exchange.query.method.canonical = 0x70a08231 :=
         Market.Request.balanceSelector
       rw [sel] at tag
       walk_read ReadPath.dest dest (by simp [xs]; omega),
         ReadPath.one (Proof.Steps.push4 a tag) (by simp [xs]; omega),
         ReadPath.push1 _ b bits (by simp [xs]; omega),
-        shift sh (by simp [xs]; omega), ReadPath.zero z (by simp [xs]; omega), store m (by simp [xs]; omega),
-        ReadPath.address addr (by simp [xs]; omega), ReadPath.push1 _ d four (by simp [xs]; omega),
-        store w (by simp [xs]; omega), ReadPath.push1 _ e size (by simp [xs]; omega),
+        shift sh (by simp [xs]; omega), ReadPath.zero z (by simp [xs]; omega)
+      exact ReadPath.refl _
+    have storeTag : ReadPath code (snapshot p) ⟨pc,xs,scratch⟩ (Query.firstFee scratch)
+        ⟨pc+11,xs,Query.header scratch⟩ :=
+      tagPath.trans (store m (by simp [xs]; omega))
+    have arg : ReadPath code (snapshot p) ⟨pc+11,xs,Query.header scratch⟩ 5
+        ⟨pc+14,4::p.env.owner.val::xs,Query.header scratch⟩ := by
+      walk_read ReadPath.address addr (by simp [xs]; omega), ReadPath.push1 _ d four (by simp [xs]; omega)
+      exact ReadPath.refl _
+    have stored := (storeTag.trans arg).trans (store w (by simp [xs]; omega))
+    rw [encode] at stored
+    have sizes : ReadPath code (snapshot p) ⟨pc+15,xs,buf⟩ 12
+        ⟨pc+22,0::0::36::0::32::xs,buf⟩ := by
+      walk_read ReadPath.push1 _ e size (by simp [xs]; omega),
         ReadPath.zero off (by simp [xs]; omega), ReadPath.push1 _ f len (by simp [xs]; omega),
         ReadPath.zero key (by simp [xs]; omega), ReadPath.zero val (by simp [xs]; omega)
       exact ReadPath.refl _
-    let q := next p 41 ⟨pc+22,0::0::36::0::32::xs,buf⟩ p.journal
-    have pre : Gate.Linear p 41 q := path p img rfl (by rw [←here,←mem])
+    let q := next p cost ⟨pc+22,0::0::36::0::32::xs,buf⟩ p.journal
+    have pre : Gate.Linear p cost q := (stored.trans sizes) p img rfl (by rw [←here])
     have read := Region.load (i:=Pure.input q.env) (e:=context q.journal q.env)
       (s:=project q.journal q.env.owner) (k:=0) (xs:=0::36::0::32::xs) (mem:=buf)
       (show ((image q)[pc+22]?.getD 0).toNat = 0x54 by rw [show image q = code from img]; exact ld)
       (by simp [xs]; omega)
-    have eq : Query.fee p = 41 + Storage.sloadCost ((project p.journal p.env.owner).warm 0) := by
-      unfold Query.fee Query.lastFee
-      rw [mem,←Nat.add_assoc]
-      rfl
+    have eq : Query.fee p = cost + Storage.sloadCost ((project p.journal p.env.owner).warm 0) := by
+      simp only [Query.fee,Query.lastFee,cost,scratch,expand,show 4+32 = 36 by rfl,show ¬ (32 = 0) by decide,↓reduceIte]
+      omega
     have h := pre.trans (Gate.Linear.storage (p:=q) read)
     unfold atGas Query.ready
-    rw [eq,mem]
-    simpa only [q,applyStorage,next,Nat.sub_sub,xs,buf,Query.payload,List.drop_nil,List.append_nil] using h
+    rw [eq]
+    simpa only [q,applyStorage,next,Nat.sub_sub,xs,buf,scratch] using h
   · refine ⟨?_,?_,?_,?_,?_,width⟩
     · rw [opcode,img',at']; exact gas
     · rw [img',at']
@@ -99,6 +121,23 @@ variable {raw deps ts receiver hs rs routes} {x n : Nat} {a : Outcome}
 
 /-- The identical byte-level query also serves state-changing methods. The
     continuation PC must be valid in this image, regardless of its caller. -/
+theorem bufferedInvoke {rejectPC ret : Nat} {xs : List Nat}
+    (ok : balance code pc reply exit rejectPC = true) (gate : Gate.Installed code rejectPC)
+    (img : image p = code) (here : p.cpu.pc = pc)
+    (stack : p.cpu.stack = x::ret::xs)
+    (asset : (project p.journal p.env.owner).current 0 = token.val)
+    (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code) (j : State) :
+    eval j p = if p.env.gas < Query.fee p then some ⟨j,.exception,0,p.observations⟩
+      else Query.invoke j p token x ret xs := by
+  obtain ⟨path,site,guarded⟩ := prepare ok gate img here (by rw [stack]; simp; omega) asset
+  split
+  · exact path.low (by assumption) j
+  next paid =>
+    rw [path.paid (Nat.le_of_not_lt paid) j]
+    rw [stack] at site
+    exact site.returnedWord guarded (by rw [show image (atGas p pc) = code from img]; exact valid) j
+
+set_option linter.unusedVariables false in
 theorem invoke {rejectPC ret : Nat} {xs : List Nat}
     (ok : balance code pc reply exit rejectPC = true) (gate : Gate.Installed code rejectPC)
     (img : image p = code) (here : p.cpu.pc = pc) (mem : p.cpu.memory = [])
@@ -106,14 +145,8 @@ theorem invoke {rejectPC ret : Nat} {xs : List Nat}
     (asset : (project p.journal p.env.owner).current 0 = token.val)
     (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code) (j : State) :
     eval j p = if p.env.gas < Query.fee p then some ⟨j,.exception,0,p.observations⟩
-      else Query.invoke j p token x ret xs := by
-  obtain ⟨path,site,guarded⟩ := prepare ok gate img here mem (by rw [stack]; simp; omega) asset
-  split
-  · exact path.low (by assumption) j
-  next paid =>
-    rw [path.paid (Nat.le_of_not_lt paid) j]
-    rw [stack] at site
-    exact site.returnedWord guarded (by rw [show image (atGas p pc) = code from img]; exact valid) j
+      else Query.invoke j p token x ret xs :=
+  bufferedInvoke ok gate img here stack asset width valid j
 
 theorem Certificate.queryAt (h : Certificate raw deps code plan ts receiver hs rs routes pc reply exit)
     (route : r ∈ routes) (img : image p = code) (here : p.cpu.pc = pc) (mem : p.cpu.memory = [])
