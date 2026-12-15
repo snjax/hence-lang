@@ -30,15 +30,21 @@ structure Read (p : Process) (token : Address) (os : List Observation) (n : Nat)
 variable {p q b : Process} {token : Address} {os : List Observation}
   {n head ret : Nat} {xs : List Nat} {a : Outcome}
 
-theorem match_query (p : Process) (token : Address) (a : Outcome)
-    (ok : PeerCall.result a.exit = some n) :
-    matched p.env.owner token n ⟨.staticCall,Query.child p token,a.exit,a.gasLeft⟩ = true := by
-  unfold matched matchRead Request.read
+theorem match_decoded_query (p : Process) (token : Address) (a : Outcome) :
+    matchRead p.env.owner (Request.read token p.env.owner) (.abi (Wire.decode .uint a.exit).reply)
+      ⟨.staticCall,Query.child p token,a.exit,a.gasLeft⟩ = true := by
+  unfold matchRead Request.read
   dsimp only
   apply decide_eq_true
   exact ⟨rfl,rfl,congrArg (Option.map (fun i : EVM.Input => (i.data,i.value)))
-    (Request.balanceMessage token p.env.owner),rfl,rfl,rfl,rfl,
-    congrArg DSL.Service.Answer.abi (PeerCall.reply.mp ok).symm⟩
+    (Request.balanceMessage token p.env.owner),rfl,rfl,rfl,rfl,rfl⟩
+
+theorem match_query (p : Process) (token : Address) (a : Outcome)
+    (ok : PeerCall.result a.exit = some n) :
+    matched p.env.owner token n ⟨.staticCall,Query.child p token,a.exit,a.gasLeft⟩ = true := by
+  unfold matched
+  rw [←PeerCall.reply.mp ok]
+  exact match_decoded_query p token a
 
 theorem ofQuery (ran : run (Query.entry q token) (Query.child q token) = some a)
     (ok : PeerCall.result a.exit = some n) (kept : Query.Preserved q b token head ret xs a n)
@@ -51,6 +57,20 @@ theorem ofQuery (ran : run (Query.entry q token) (Query.child q token) = some a)
 open DSL.Exchange.Full.Liquidity
 open DSL.Service (Execution Answer Invocation)
 
+theorem reserve_action {c : DSL.Context} (asset : c.read (.scalar "token") = token.val)
+    (pool : c.read (.scalar "$self") = p.env.owner.val)
+    (rs : List Answer) (tr : Trace) (vs : List Nat) (us : List DSL.Update) :
+    let init := live rs tr vs us
+    Execution.step c init Term.readReserve =
+      init.invoke c.static (Request.read token p.env.owner) := by
+    intro init
+    change (do
+      let some to := Term.asset.output .address {c with responses := vs} | return init.fail
+      let some ns := DSL.wireArgs {c with responses := vs} balanceOf.inputs [Term.who] | return init.fail
+      init.invoke c.static (.abi to 0 balanceOf ns .abi .closed)) = _
+    simp [Term.asset,Term.who,DSL.Expr.output,DSL.Expr.eval,DSL.wireArgs,asset,pool,
+      DSL.Ty.fits,balanceOf,Request.read,DSL.Exchange.balanceOf,-Nat.reducePow]
+
 theorem Read.step (h : Read p token os n) {c : DSL.Context}
     (asset : c.read (.scalar "token") = token.val)
     (pool : c.read (.scalar "$self") = p.env.owner.val)
@@ -60,18 +80,9 @@ theorem Read.step (h : Read p token os n) {c : DSL.Context}
         (Term.readReserve :: actions) ts ys =
       DSL.Exchange.Full.Liquidity.run c (live rs (tr ++ [effect p.env.owner token n]) (vs ++ [n]) us)
         actions ts ys := by
-  let init := live (.abi (.returned n) :: rs) tr vs us
-  have step : Execution.step c init Term.readReserve =
-      init.invoke c.static (Request.read token p.env.owner) := by
-    change (do
-      let some to := Term.asset.output .address {c with responses := vs} | return init.fail
-      let some ns := DSL.wireArgs {c with responses := vs} balanceOf.inputs [Term.who] | return init.fail
-      init.invoke c.static (.abi to 0 balanceOf ns .abi .closed)) = _
-    simp [Term.asset,Term.who,DSL.Expr.output,DSL.Expr.eval,DSL.wireArgs,asset,pool,
-      DSL.Ty.fits,balanceOf,Request.read,DSL.Exchange.balanceOf,-Nat.reducePow]
-  rw [run_cons,step]
+  rw [run_cons,reserve_action asset pool]
   have fit : n < 2^256 := h.fit
-  simp [init,Execution.invoke,Invocation.amount,Request.read,DSL.Exchange.balanceOf,
+  simp [Execution.invoke,Invocation.amount,Request.read,DSL.Exchange.balanceOf,
     DSL.Ty.fits,fit,live,effect,-Nat.reducePow]
 
 
