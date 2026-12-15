@@ -143,12 +143,14 @@ FIXED_ANVIL=1 python3 -B scripts/test_fixed_deposits.py
 ```lean
 external sellX(dx : uint256, minY : uint256) => do
   let nextX ← checked (s.x + dx)
-  let dy ← checked (dx * s.y / nextX)
+  let dy ← checkedMax (dy * nextX ≤ dx * s.y)
   require (0 < dy ∧ minY ≤ dy)
   requireTrue s.coinX Asset.transferFrom(msg.sender, msg.self, dx)
   requireTrue s.coinY Asset.transfer(msg.sender, dy)
   update s { x = nextX, y -= dy }
 ```
+
+Здесь `checkedMax` выбирает наибольший целый результат, удовлетворяющий указанной границе. Допустимы формы `q * d ≤ n` и `d * q ≤ n`. При нулевом знаменателе максимума нет, вызов откатывается. Выражения `n` и `d` вычисляются с проверками, а само произведение `q * d` в байткоде не нужно. [Общая теорема](../../FormalEVM/DSL/Fixed/CheckedMax.lean) устанавливает, что при успехе каждое большее значение нарушает ограничение.
 
 Вычисления идут над `Nat`. Оператор `checked` раскрывается в проверки каждой операции `+`, `-`, `*` или `/`. Отрицательная разность, промежуточный результат больше `2^256 - 1` и деление на ноль приводят к отказу. Деление округляется вниз. В примере умножение должно поместиться в слово до деления. Результат такого расчёта можно передать на место `uint256`, использовать в последующих проверках, изменениях состояния и событии. Поле `before` в `assumptions.json` хранит план расчёта и проверок до первого вызова.
 

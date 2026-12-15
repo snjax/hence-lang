@@ -330,7 +330,7 @@ def workers():
 def build_modules(*extra):
     # One Lake invocation per batch. Never reuse readiness between commands.
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
-                             "DSL.Fixed.CheckedMath", *MODULES, *extra))
+                             "DSL.Fixed.CheckedMax", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 
 

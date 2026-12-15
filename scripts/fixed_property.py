@@ -105,7 +105,7 @@ def prove(source, query, out=None, package=None, *, trust=None, order="nondecrea
     direction(order)
     observable(query)
     auto_trust.check_output(out, trust)
-    modules = [*MODEL, "DSL.Fixed.CheckedMath", "DSL.Fixed.Peer"]
+    modules = [*MODEL, "DSL.Fixed.CheckedMax", "DSL.Fixed.Peer"]
     if auto_trust.Tactics(trust).solver:
         modules.append("Automation.Solver")
     if package is not None:

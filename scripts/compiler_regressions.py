@@ -113,9 +113,9 @@ def main():
     modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if args.linked:
-        modules.extend(["DSL.Fixed.CheckedMath", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
+        modules.extend(["DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer"])
-        probes.extend(["FixedChecked", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
+        probes.extend(["FixedChecked", "FixedMax", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     for probe in probes:
