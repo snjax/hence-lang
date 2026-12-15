@@ -47,6 +47,19 @@ def check(folder, name):
     return src, {r["name"]: r for r in note["calls"]}
 
 
+def sequence_checks(folder):
+    src, calls = check(folder, "BatchPay")
+    split = calls["split"]
+    assert split["args"] == ["sender", "arg0", "arg2"]
+    second = {"tag": 0x23b872dd, "target": 0, "args": ["sender", "arg1", "arg3"]}
+    assert split["following"] == [second]
+    assert split["writes"] == [[1, "arg3"]]
+    reject(src, folder / "missingSecond", "split", following=[])
+    first = second | {"args": split["args"]}
+    reject(src, folder / "swappedOrder", "split", args=second["args"], following=[first])
+    reject(src, folder / "duplicatedFirst", "split", following=[first])
+
+
 def main():
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -63,6 +76,7 @@ def main():
         assert pay["types"] == ["address", "uint256"] and pay["caller"] == 1
         reject(src, folder / "wrongManager", "withdraw", caller=0)
         reject(src, folder / "dirty", "pay", types=["uint256", "uint256"])
+        sequence_checks(folder)
 
 
 if __name__ == "__main__":

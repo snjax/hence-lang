@@ -314,8 +314,9 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
         for call in sends:
-            print(f"  {call['name']} 0x{methods[call['name']][0]:08x} CALL slot {call['target']} "
-                  f"0x{call['tag']:08x}({', '.join(call['args'])}) → strict true")
+            for step in (call, *call.get("following", [])):
+                print(f"  {call['name']} 0x{methods[call['name']][0]:08x} CALL slot {step['target']} "
+                      f"0x{step['tag']:08x}({', '.join(step['args'])}) → strict true")
         return
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))

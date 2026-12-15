@@ -3,10 +3,16 @@ import FormalEVM.EVM.Keccak
 import FormalEVM.IR.Auto.Inference
 import Lean
 
-/-! Untrusted lowering for one strict token call per action. Plans describe
+/-! Untrusted lowering for a sequence of strict token calls per action. Plans describe
 the requested call and the local result on success. They assume no token
 behaviour. The bytecode checker must compare with the original endpoints. -/
 namespace FormalEVM.IR.Auto
+
+structure SendStep where
+  target : Nat
+  tag : Nat
+  args : List String
+  deriving Repr, DecidableEq, Lean.ToJson
 
 structure SendPlan where
   name : String
@@ -16,6 +22,7 @@ structure SendPlan where
   types : List String
   writes : List (Nat × String)
   caller : Option Nat := none
+  following : List SendStep := []
   deriving Repr, DecidableEq
 
 namespace SendPlan
@@ -25,6 +32,7 @@ def exportPlans (plans : List SendPlan) : IO Unit := do
   let rows := plans.map fun p => Json.mkObj <| [
     ("name", toJson p.name), ("target", toJson p.target), ("tag", toJson p.tag),
     ("args", toJson p.args), ("types", toJson p.types), ("writes", toJson p.writes)] ++
+    (if p.following.isEmpty then [] else [("following", toJson p.following)]) ++
     (match p.caller with | none => [] | some i => [("caller", toJson i)])
   IO.println (toJson rows).compress
 
@@ -80,7 +88,7 @@ private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) 
     MetaM (List (Nat × String)) := do
   let done ← whnf (mkApp cont (mkConst ``Unit.unit))
   unless done.isAppOf ``Flow.done do
-    throwError "expected a direct return or update after one token call"
+    throwError "expected a direct return or update after token calls"
   let r := done.appArg!
   unless (← elements (← mkAppM ``Result.logs #[r])).isEmpty &&
       (← elements (← mkAppM ``Result.values #[r])).isEmpty do
@@ -99,8 +107,40 @@ private def normalize (e : Expr) : MetaM Expr := do
 
 private structure Inferred where
   plan : Expr
+  headers : List Expr
+  addresses : List Expr
+
+private structure Call where
+  target : Nat
+  tag : Expr
+  args : List String
   header : Expr
   address : Expr
+
+private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (body : Expr)
+    (acc : List Call := []) : MetaM (List Call × Expr) := do
+  unless body.isAppOf ``Bind.bind do throwError "expected a token call followed by a local result"
+  let call := body.appFn!.appArg!.consumeMData
+  unless call.isAppOfArity ``transfer 3 || call.isAppOfArity ``transferFrom 4 do
+    throwError "expected a direct transfer or transferFrom"
+  let flow ← whnf call
+  unless flow.isAppOf ``Flow.call do throwError "expected a token request"
+  let req := flow.appFn!.appArg!
+  let target ← position slots (← mkAppM ``Request.target #[req])
+  let header ← whnf (← mkAppM ``Request.method #[req])
+  if header.hasFVar then throwError "expected a static token call signature"
+  let fields ← elements (← mkAppM ``Header.inputs #[header])
+  let values ← elements (← mkAppM ``Request.args #[req])
+  unless fields.size == values.size do throwError "token call arity mismatch"
+  let args ← (fields.zip values).mapM fun (field,a) => argument ctx params field a
+  let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
+  let cont := body.appArg!
+  let rest ← normalize (mkApp cont (mkConst ``Unit.unit))
+  let acc := {target,tag,args := args.toList,header,address := slots[target]!} :: acc
+  if rest.isAppOf ``Bind.bind then
+    sequence ctx slots params rest acc
+  else
+    return (acc.reverse, cont)
 
 private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
@@ -124,26 +164,15 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
       let pre ← whnf body.appFn!.appArg!
       if pre.isAppOf ``Flow.done then
         body ← normalize (mkApp body.appArg! pre.appArg!)
-    unless body.isAppOf ``Bind.bind do throwError "expected one token call followed by a local result"
-    let call := body.appFn!.appArg!.consumeMData
-    unless call.isAppOfArity ``transfer 3 || call.isAppOfArity ``transferFrom 4 do
-      throwError "expected a direct transfer or transferFrom"
-    let flow ← whnf call
-    unless flow.isAppOf ``Flow.call do throwError "expected a token request"
-    let req := flow.appFn!.appArg!
-    let target ← position slots (← mkAppM ``Request.target #[req])
-    let header ← whnf (← mkAppM ``Request.method #[req])
-    if header.hasFVar then throwError "expected a static token call signature"
-    let fields ← elements (← mkAppM ``Header.inputs #[header])
-    let values ← elements (← mkAppM ``Request.args #[req])
-    unless fields.size == values.size do throwError "token call arity mismatch"
-    let args ← (fields.zip values).mapM fun (field,a) => argument ctx params field a
-    let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
-    let writes ← changes slots params encode body.appArg!
+    let (calls, last) ← sequence ctx slots params body
+    let first :: following := calls | throwError "missing external request"
+    let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
+    let tail ← mkListLit (mkConst ``SendStep) more
+    let writes ← changes slots params encode last
     let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-    let plan ← mkAppM ``SendPlan.mk #[name,toExpr target,tag,toExpr args.toList,
-      toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller]
-    return some ⟨plan, header, slots[target]!⟩
+    let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
+      toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail]
+    return some ⟨plan, calls.map (·.header), calls.map (·.address)⟩
 
 private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
     Term.TermElabM Expr := do
@@ -163,11 +192,11 @@ elab "infer_sends " ds:term " using " enc:term : term =>
   infer ds enc fun _ rows => mkListLit (mkConst ``SendPlan) (rows.map (·.plan))
 
 elab "infer_call_interfaces " ds:term " using " enc:term : term =>
-  infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.map (·.header))
+  infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.flatMap (·.headers))
 
 elab "infer_call_targets " ds:term " using " enc:term " at " s:term : term => do
   let fn ← infer ds enc fun state rows => do
-    mkLambdaFVars #[state] (← mkListLit (mkConst ``Nat) (rows.map (·.address)))
+    mkLambdaFVars #[state] (← mkListLit (mkConst ``Nat) (rows.flatMap (·.addresses)))
   let actual ← Term.elabTermEnsuringType s fn.bindingDomain!
   return (mkApp fn actual).headBeta
 

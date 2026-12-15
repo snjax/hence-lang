@@ -89,7 +89,16 @@ external pay(dst : address, n : uint256) => do
 
 `unchanged s` оставляет локальные поля без изменений. Вызов токена сохраняется. `msg.sender` относится к текущему кадру вызова. При создании `Treasury` поле `manager` получает адрес создателя контракта.
 
-В этом профиле один метод может сделать один вызов `transfer` или `transferFrom` через `CALL` с нулевым ETH и потом записать один аргумент в локальное поле. Адрес токена берётся из хранилища. Пока идёт операция, повторный вход в любой метод клиента, включая чтение, отклоняется. Байткод принимает только успешное завершение с 32 байтами результата, равными слову `1`. Отсутствующий ответ, `false`, другая длина, другое значение или отказ токена откатывают операцию вместе с эффектами дочернего вызова.
+Метод может выполнить последовательность вызовов `transfer` и `transferFrom` через `CALL` с нулевым ETH и затем записать один аргумент в локальное поле. Адрес токена берётся из хранилища. Пока идёт операция, повторный вход в любой метод клиента, включая чтение, отклоняется. Байткод принимает только успешное завершение с 32 байтами результата, равными слову `1`. Отсутствующий ответ, `false`, другая длина, другое значение или отказ токена откатывают операцию вместе с эффектами дочернего вызова.
+
+В [BatchPay](BatchPay.lean) два перевода выполняются в порядке записи. Обе операции расходуют одно разрешение. Если вторая операция не проходит, первая тоже откатывается, включая изменения балансов, разрешений и журнал событий. В `assumptions.json` поле `following` содержит все запросы после первого в исходном порядке. Весь метод защищён одной блокировкой.
+
+```lean
+external split(first : address, second : address, a : uint256, b : uint256) => do
+  transferFrom s.token msg.sender first a
+  transferFrom s.token msg.sender second b
+  update s { last = b }
+```
 
 При проверке только по ABI токен может вернуть `true` и ничего не перевести. Успех `collect` доказывает получение ожидаемого ответа. Для вывода о зачисленной сумме требуется спецификация поведения токена. `fem.py link` пока поддерживает чтение полей внешнего контракта и отклоняет клиентов с такими изменяющими вызовами.
 
@@ -98,11 +107,13 @@ python3 scripts/fem.py build examples/fixed/Collection.lean .work/Collection --e
 python3 scripts/test_fixed_collection.py .work/Collection
 python3 scripts/fem.py build examples/fixed/Treasury.lean .work/Treasury --engine fixed
 python3 scripts/test_fixed_treasury.py .work/Treasury
+python3 scripts/fem.py build examples/fixed/BatchPay.lean .work/BatchPay --engine fixed --trust native
+python3 scripts/test_fixed_batchpay.py .work/BatchPay
 ```
 
 ## Связь с проверенным ERC‑20
 
-Для `Collection` и `Treasury` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
+Для `Collection`, `Treasury` и `BatchPay` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
 
 ```sh
 python3 scripts/fem.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native

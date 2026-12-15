@@ -43,10 +43,10 @@ def targets (s : State) := infer_call_targets methods using moved at s
   "transferFrom(address,address,uint256)"]
 example (s : State) : targets s = [s.token,s.token,s.other,s.other] := rfl
 #guard sends == [
-  ⟨"pay", 0, 0xa9059cbb, ["sender","arg0"], ["uint256"], [], none⟩,
-  ⟨"collect", 0, 0x23b872dd, ["sender","self","arg0"], ["uint256"], [(1,"arg0")], none⟩,
-  ⟨"sweep", 3, 0xa9059cbb, ["sender","arg0"], ["uint256","uint256"], [(1,"arg1")], some 2⟩,
-  ⟨"deposit", 3, 0x23b872dd, ["sender","self","arg1"], ["uint256","uint256"], [(1,"arg0")], some 2⟩]
+  ⟨"pay", 0, 0xa9059cbb, ["sender","arg0"], ["uint256"], [], none, []⟩,
+  ⟨"collect", 0, 0x23b872dd, ["sender","self","arg0"], ["uint256"], [(1,"arg0")], none, []⟩,
+  ⟨"sweep", 3, 0xa9059cbb, ["sender","arg0"], ["uint256","uint256"], [(1,"arg1")], some 2, []⟩,
+  ⟨"deposit", 3, 0x23b872dd, ["sender","self","arg1"], ["uint256","uint256"], [(1,"arg0")], some 2, []⟩]
 
 def relocated := infer_sends methods.reverse using moved
 #guard relocated.map (·.name) == ["deposit", "sweep", "collect", "pay"]
@@ -69,11 +69,11 @@ def payments : List (Endpoint State) := api (s, msg) {
 }
 def typed := infer_sends payments using slots
 #guard typed == [
-  ⟨"payTo", 0, 0xa9059cbb, ["arg0","arg1"], ["address","uint256"], [], none⟩,
+  ⟨"payTo", 0, 0xa9059cbb, ["arg0","arg1"], ["address","uint256"], [], none, []⟩,
   ⟨"forward", 3, 0x23b872dd, ["arg2","arg0","arg1"], ["address","uint256","address"],
-    [(1,"arg1")], some 2⟩,
+    [(1,"arg1")], some 2, []⟩,
   ⟨"receiveFor", 0, 0x23b872dd, ["arg1","self","arg0"], ["uint256","address"],
-    [(1,"arg1")], none⟩]
+    [(1,"arg1")], none, []⟩]
 
 def payTo (dst : Nat) := payments[0].admit ⟨4, 7, 42, 71⟩ ⟨10, 11, 0⟩ [dst, 2^256 - 1]
 #guard (match payTo (2^160 - 1) with
@@ -93,7 +93,7 @@ def staged : List (Endpoint State) := api (s, msg) {
     return result
 }
 #guard (infer_sends staged using slots) ==
-  [⟨"record", 3, 0xa9059cbb, ["sender","arg0"], ["uint256"], [(1,"arg0")], none⟩]
+  [⟨"record", 3, 0xa9059cbb, ["sender","arg0"], ["uint256"], [(1,"arg0")], none, []⟩]
 
 -- Check the actual request and continuation, independently of plan inference.
 def collect := methods[3].admit ⟨4, 7, 42, 71⟩ ⟨10, 11, 0⟩ [30]
@@ -114,11 +114,23 @@ def responseOk (reply : Reply) : Bool :=
 #guard [.returned [1], .returned [], .returned [0], .returned [2], .returned [1, 0],
    .reverted, .malformed].all responseOk
 
-def invalid : List (Endpoint State) := api (s, msg) {
+def two : List (Endpoint State) := api (s, msg) {
   external twice(n : uint256) => do
     transfer s.token msg.sender n
     transfer s.other msg.sender n
     return {state := s}
+}
+#guard (infer_sends two using slots) == [
+  ⟨"twice", 0, 0xa9059cbb, ["sender","arg0"], ["uint256"], [], none,
+    [⟨3, 0xa9059cbb, ["sender","arg0"]⟩]⟩]
+example (s : State) : (infer_call_targets two using slots at s) = [s.token, s.other] := rfl
+#guard (infer_call_interfaces two using slots).map Header.name == ["transfer", "transfer"]
+
+def invalid : List (Endpoint State) := api (s, msg) {
+  external lateWrong(n : uint256) => do
+    transfer s.token msg.sender n
+    transfer s.other n n
+    unchanged s
   external untypedAddress(n : uint256) => do
     transfer s.token n n
     return {state := s}
