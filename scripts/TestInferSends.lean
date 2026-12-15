@@ -126,6 +126,36 @@ def two : List (Endpoint State) := api (s, msg) {
 example (s : State) : (infer_call_targets two using slots at s) = [s.token, s.other] := rfl
 #guard (infer_call_interfaces two using slots).map Header.name == ["transfer", "transfer"]
 
+-- Write all changed slots in storage order. Even a result prepared before
+-- the calls becomes observable only on the final successful continuation.
+def publish : List (Endpoint State) := api (s, msg) {
+  external twoWrites(n : uint256) => do
+    transfer s.token msg.sender n
+    update s { last = n, other = n }
+  external rotate(dst : address, n : uint256, asset : address) => do
+    let result ← (update s { manager = dst, token = asset, last = n } : Flow (Result State))
+    transfer s.token dst n
+    transfer s.other dst n
+    return result
+}
+#guard (infer_sends publish using slots).map (·.writes) ==
+  [[(1,"arg0"),(3,"arg0")], [(0,"arg2"),(1,"arg1"),(2,"arg0")]]
+#guard (infer_sends publish using moved).map (·.writes) ==
+  [[(2,"arg0"),(3,"arg0")], [(0,"arg0"),(1,"arg2"),(3,"arg1")]]
+
+def rotate := publish[1].admit ⟨4, 7, 42, 71⟩ ⟨10, 11, 0⟩ [8, 9, 12]
+#guard (match rotate with
+  | .call req k =>
+    req.target == 42 && (match k (.returned [0]) with | .fail => true | _ => false) &&
+      match k (.returned [1]) with
+      | .call next finish =>
+        next.target == 71 && (match finish .reverted with | .fail => true | _ => false) &&
+          match finish (.returned [1]) with
+          | .done r => slots r.state == [12, 9, 8, 71]
+          | _ => false
+      | _ => false
+  | _ => false)
+
 def invalid : List (Endpoint State) := api (s, msg) {
   external lateWrong(n : uint256) => do
     transfer s.token msg.sender n
@@ -137,9 +167,9 @@ def invalid : List (Endpoint State) := api (s, msg) {
   external transformed(n : uint256) => do
     transfer s.token msg.sender n
     update s { last = n + 1 }
-  external twoWrites(n : uint256) => do
+  external invalidLaterWrite(n : uint256) => do
     transfer s.token msg.sender n
-    update s { last = n, other = n }
+    update s { last = n, other = n + 1 }
   external wrongTarget(n : uint256) => do
     transfer msg.self msg.sender n
     return {state := s}

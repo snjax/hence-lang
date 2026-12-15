@@ -95,12 +95,13 @@ private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) 
     throwError "unexpected events or return values after token call"
   let post ← elements (mkApp encode (← mkAppM ``Result.state #[r]))
   unless post.size == slots.size do throwError "state-dependent storage width"
-  let mut writes := []
+  -- Visit the encoded post-state in slot order. Every RHS must be a direct
+  -- ABI input, so the stores are independent even when two use the same input.
+  let mut writes := #[]
   for before in slots, after in post, i in [:slots.size] do
     unless ← isDefEq before after do
-      unless writes.isEmpty do throwError "expected at most one slot update"
-      writes := [(i, ← parameter params after)]
-  return writes
+      writes := writes.push (i, ← parameter params after)
+  return writes.toList
 
 private def normalize (e : Expr) : MetaM Expr := do
   return (← zetaReduce e.headBeta).headBeta.consumeMData
