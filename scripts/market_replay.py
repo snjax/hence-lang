@@ -501,7 +501,7 @@ def main():
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
-    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, eight getters, quote execution, trade guards and reserve reads, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Market linked slices verified (Lean + native_decide). Includes creation, dispatch, local methods, quotes, direct and routed trade stages, purchase logs and LP settlement. No end-to-end history claim.")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Recompile an Exchange extension and check deployment, ABI entry, local methods, quote execution, direct reserve calls, price limits and LP slices."""
+"""Recompile Market and verify its linked execution slices against source and deployment bytes."""
 import argparse
 import hashlib
 import json
@@ -73,7 +73,7 @@ def certify(files, *, export=False):
         abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit)
     if export:
         files["abi.json"] = abi.encode("utf-8")
-    return dict(scope="entry-local-quote-direct-payout-factory-routed-limits-and-lp-slices", trust=audit.report, intrinsic=base, deployment=total,
+    return dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
                 proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
                 sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
 

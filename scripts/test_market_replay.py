@@ -56,7 +56,18 @@ def main():
             assert all(not row["limits"] for row in plan["routes"])
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
-        verify(certificate(model, plan, runtime, labels))
+        text = certificate(model, plan, runtime, labels)
+        # Independent role checks. Keep the ABI table and code unchanged when
+        # dropping a route or duplicating a role, then omit a table entry.
+        if model == source:
+            text += """
+namespace FormalEVM.Candidate
+example : ¬ ({witness with hops := witness.hops.drop 1} : Market.Replay.Witness).covered := by native_decide
+example : ¬ ({witness with issueName := witness.burnName} : Market.Replay.Witness).covered := by native_decide
+example : ¬ ({witness with targets := witness.targets.drop 1} : Market.Replay.Witness).covered := by native_decide
+end FormalEVM.Candidate
+"""
+        verify(text)
 
     # All targets remain real JUMPDESTs. Changing either the declaration
     # order alone or the PC pairing must invalidate the source binding.

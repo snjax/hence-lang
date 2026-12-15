@@ -30,7 +30,7 @@ def main():
                     b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity")
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
-        assert report["scope"] == "entry-local-quote-direct-payout-factory-routed-limits-and-lp-slices"
+        assert report["scope"] == "market-linked-slices"
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
