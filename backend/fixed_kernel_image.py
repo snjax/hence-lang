@@ -112,6 +112,11 @@ def _layouts(group, getters, compare_inline):
             savings = {row["name"]: 10 for row, _ in group["uses"]}
             savings[group["name"]] = gains[group["name"]] + 2 * 100 // 10 - 11
             yield "ramp-" + layout, gains | savings
+            if group["uses"]:
+                # PUSH + JUMP eliminated on the last call. Conservatively
+                # omit further savings from replacing guard LOADs with DUP.
+                last = group["uses"][-1][0]["name"]
+                yield "ramp-packed-" + layout, gains | savings | {last: savings[last] + 11}
 
 
 def _body(group, emit_library, methods, getters, updates, layout):
@@ -127,6 +132,8 @@ def _body(group, emit_library, methods, getters, updates, layout):
 
     split = layout.startswith("ramp-")
     layout = layout.removeprefix("ramp-")
+    continuations = [] if layout.startswith("packed-") else None
+    layout = layout.removeprefix("packed-")
     if layout == "legacy":
         emit("reply: DEST 0 STORE 32 0 RETURN")
     elif getters.rows:
@@ -142,15 +149,24 @@ def _body(group, emit_library, methods, getters, updates, layout):
     before_kernel = fixed_kernel.emit_group(
         group, arm, emit, target="pure", entry="callPure", ramp_exit=layout if split else None,
         sites=[f"resume{i}" for i in range(len(group["uses"]))],
-        join="ratio", reject="@reject JUMPI", done=done, reply="reply")
+        join="ratio", reject="@reject JUMPI", done=done, reply="reply", continuations=continuations)
+
+    def kernel():
+        if before_kernel:
+            emit(before_kernel)
+        emit_library(body, label="pure", reject="reject")
+
+    if continuations is not None:
+        kernel()
+        for part in continuations:
+            emit(part)
     reply = "0 STORE MSIZE 0 RETURN" if layout == "inline" else "@reply JUMP"
     getters.emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
         exit_code = "0 0 TSTORE 1 0 STORE 32 0 RETURN" if updates.rows[name].get("ack") else done
         updates.emit(name, arm, body.emit, reject="@reject JUMPI", done=exit_code)
-    if before_kernel:
-        emit(before_kernel)
-    emit_library(body, label="pure", reject="reject")
+    if continuations is None:
+        kernel()
     return body, names
 
 

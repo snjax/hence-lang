@@ -60,8 +60,34 @@ def ramp_slots(group):
     return [kind for kind, _ in group["operands"]] == ["slot"] * 4 + ["time"]
 
 
+def _stages(row, retain):
+    """Keep guarded ABI words under the kernel frame until the event consumes them."""
+    checks = row["tests"]
+    args = {x[1] for _, a, b in checks for x in (a, b) if x[0] == "arg"}
+    carried = []
+
+    def consume(field):
+        kind, k = field
+        # Reserve a slot for the other comparison operand (DUP16).
+        if kind != "arg" or k not in args or len(carried) >= 15:
+            return False
+        args.remove(k)
+        carried.append(k)
+        return True
+
+    def resolve(x, depth):
+        if x[0] == "arg" and x[1] in carried:
+            return f"DUP{carried.index(x[1]) + 1 + depth}"
+        return updates.source_word(x, depth)
+
+    post = list(updates._effects(row["writes"], row["logs"], 1, stream_top=True,
+                                 consume_field=consume if retain else None))
+    loads = [updates.source_word(("arg", k)) for k in reversed(carried)]
+    return loads, resolve, post
+
+
 def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, reply,
-               ramp_exit=None):
+               ramp_exit=None, continuations=None):
     """Emit the users and return a possible fallthrough prefix for the kernel."""
     args = [updates.source_word(x) for x in reversed(group["operands"])]
     arm(group["name"])
@@ -94,17 +120,26 @@ def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, re
         if updates.results(checks):
             raise ValueError("unused arithmetic after shared function")
         late = any(x[0] == "temp" for _, a, b in checks for x in (a, b))
+        loads, resolve, post = _stages(row, retain=continuations is not None and not branch and not late)
         if not late:
-            for part in updates.requirements(checks, reject):
+            for part in loads:
                 emit(part)
-        emit(f"@{site} @{entry} JUMP {site}: DEST")
+            for part in updates.requirements(checks, reject, resolve=resolve):
+                emit(part)
+        # In a packed layout each arm saves a return PC and the last one
+        # reaches the shared prologue by fallthrough. No prefix may run
+        # another user's guards. Emit all terminal blocks after the kernel.
+        fallthrough = continuations is not None and i + 1 == len(sites)
+        emit(f"@{site}" if fallthrough else f"@{site} @{entry} JUMP")
+        resume = emit if continuations is None else continuations.append
+        resume(f"{site}: DEST")
         if late:
             for part in updates.requirements(checks, reject, 1):
-                emit(part)
+                resume(part)
         if branch:
             for part in _ratio(branch, f"{join}{i}" if i else join, reject):
-                emit(part)
-        for part in updates._effects(row["writes"], row["logs"], 1, stream_top=True):
-            emit(part)
-        emit(done)
+                resume(part)
+        for part in post:
+            resume(part)
+        resume(done)
     return before_kernel

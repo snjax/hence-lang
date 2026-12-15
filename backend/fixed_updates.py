@@ -136,7 +136,7 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
             yield f"{resolve(b, depth)} {resolve(a, depth+1)} {compare} {reject}"
 
 
-def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False):
+def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False, consume_field=None):
     """Preserve simultaneous assignment and log arguments in the pre-state."""
     if len(logs) > 1:
         raise ValueError("expected at most one log")
@@ -186,7 +186,10 @@ def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False):
             else:
                 yield f"{source_word(v)} {k} SSTORE"
         for i, v in enumerate(fields):
-            if i or not top:
+            # Once MSTORE has consumed the preceding field, a caller
+            # can supply the next word directly under the stream head.
+            supplied = top and (i == 0 or (i <= len(data) and consume_field and consume_field(v)))
+            if not supplied:
                 yield source_word(v)
             for k, x in pending:
                 if x == v:
