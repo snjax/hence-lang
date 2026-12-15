@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -116,14 +117,28 @@ def vacuous := infer_reads emptyArray using moved
 def clean_runtime():
     """Rebuild with no cached Lean files and no generated modules in the source tree."""
     with TemporaryDirectory() as folder:
-        for source in ("lakefile.toml", "lean-toolchain", "backend/*.py",
-                       "experiment/dispatch/erc20.selectors.json", "scripts/Fixed*.lean",
-                       "FormalEVM/DSL/**/*.lean", "FormalEVM/EVM/*.lean",
-                       "FormalEVM/IR/Auto/*.lean", "FormalEVM/ThreePool/Storage.lean"):
-            for path in ROOT.glob(source):
-                dst = Path(folder) / path.relative_to(ROOT)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, dst)
+        # Copy the import closure of the compiler inputs. Copying every
+        # DSL file used to omit transitive imports and unrelated tooling
+        # could accidentally bring generated certificates back into scope.
+        files = {p for pattern in (
+            "lakefile.toml", "lean-toolchain", "backend/*.py", "scripts/lake_build.py",
+            "experiment/dispatch/erc20.selectors.json", "scripts/Fixed*.lean",
+            "scripts/CheckedSource.lean", "examples/checked/solvers/*.fem",
+            "FormalEVM/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
+        pending = [path for path in files if path.suffix == ".lean"]
+        while pending:
+            imports = re.findall(r"^import (FormalEVM[.\w]*)", pending.pop().read_text(), re.M)
+            for name in imports:
+                src = ROOT.joinpath(*name.split(".")).with_suffix(".lean")
+                if src not in files:
+                    files.add(src)
+                    pending.append(src)
+        assert not any(p.parent == ROOT / "FormalEVM/ThreePool" and p.stem != "Storage"
+                       for p in files)
+        for path in files:
+            dst = Path(folder) / path.relative_to(ROOT)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dst)
         # In particular, even stale router, bindings, and runtime modules are absent.
         command = "from backend import three_pool; print(three_pool.runtime()[0].hex())"
         env = {k: v for k, v in os.environ.items()
