@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -46,6 +46,13 @@ def external():
 @lru_cache(maxsize=1)
 def amplification():
     return fixed_kernel.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.ampPlan")
+
+
+@lru_cache(maxsize=1)
+def virtual_price():
+    ns = "FormalEVM.DSL.ThreePool.Math."
+    kernels = {(ns + "ramp", None): ("ramp", 5), (ns + "getD", None): ("getD", 4)}
+    return fixed_mixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.virtualPlans", kernels)
 
 
 @lru_cache(maxsize=1)
@@ -169,9 +176,8 @@ def generate_body(image, methods, events):
     def amp(site):
         return f"{call('amp',site)} {AMP} STORE"
 
-    arm("get_virtual_price")
-    emit(calc_d("virtual", norm(load_storage(3)), call("amp", "virtualA")))
-    emit(f"{call('supply','priceSupply')} SWAP1 {PREC} MUL! DIV! {EXIT}")
+    virtual_price().emit("get_virtual_price", arm, emit, lookup=external().lookup,
+                         helper=("amp", "ramp", amplification()), sites=("virtualA", "virtual", "priceSupply"))
     arm("calc_token_amount", f"2 {LAST} LT ISZERO {BAD}")
     emit(amp("estimateA"))
     save3(X, load_storage(3))

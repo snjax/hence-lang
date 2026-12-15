@@ -4,7 +4,6 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,28 +26,8 @@ def integrated(linked):
                       [1], "FormalEVM.ThreePool.storage", kernels)
     row, = plan.rows
     assert row.name == "get_virtual_price"
-    generate_body = three_pool.generate_body
-
-    def inferred(image, methods, events):
-        generate_body(image, methods, events)
-        src, part = image.source, generate.Image()
-
-        def arm(name):
-            _, count, view = methods[name]
-            assert view and count == len(row.inputs)
-            end = src.index(name + ".body:") + 1
-            part.emit(" ".join(src[src.index(name + ":"):end]))
-
-        plan.emit(row.name, arm, part.emit, lookup=three_pool.external().lookup,
-                  helper=("amp", "ramp", three_pool.amplification()),
-                  sites=("virtualA", "virtual", "priceSupply"))
-        src[src.index(row.name + ":"):src.index("calc_token_amount:")] = part.source
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    assert plan.rows == three_pool.virtual_price().rows
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4)}
@@ -56,7 +35,7 @@ def integrated(linked):
     assert trace in (ROOT / "FormalEVM/ThreePool/VirtualHints.lean").read_text()
     if linked:
         fixed._lake("build", "FormalEVM.ThreePool.Virtual")
-    print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and virtual price trace")
+    print(f"Matched {len(code)} linked bytes, DSL plans and virtual price trace")
 
 
 SOURCE = """

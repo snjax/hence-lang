@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferMixedQueries
 import FormalEVM.IR.Auto.InferQueries
 import FormalEVM.IR.Auto.InferCalls
 import FormalEVM.IR.Auto.InferKernel
@@ -44,6 +45,9 @@ def changeA := [11]
 def freezeA := [12]
 def ampPlan := infer_kernel methods selecting (quoteA ++ changeA ++ freezeA)
   using storage with_fn DSL.ThreePool.Math.ramp
+
+def virtualPlans := infer_mixed_queries methods selecting [1] using storage
+  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
 
 def quoteRows := [4,5]
 def quotePlan := infer_queries methods selecting quoteRows using storage
