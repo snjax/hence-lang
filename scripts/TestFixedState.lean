@@ -1,0 +1,93 @@
+import FormalEVM.DSL.Fixed.Contract
+import FormalEVM.IR.Auto.Batch.Invariant
+import FormalEVM.IR.Auto.Batch.Layout
+
+open FormalEVM DSL.Fixed DSL.Fixed.Concise
+
+-- Both declarations must elaborate to the same slot order, constructor
+-- arguments and predicate, including the order of conjuncts.
+contract Original (s, _msg) {
+  state coinX, coinY, x, y : Nat
+  invariant s.coinX < 2^160
+  invariant s.coinY < 2^160
+  constructor(first : address, second : address) => return {coinX := first, coinY := second}
+}
+
+contract Shorter (s, _msg) {
+  state coinX, coinY : address
+  state x, y : Nat
+  constructor(first : address, second : address) => return {coinX := first, coinY := second}
+}
+
+def originalSlots := flat_slots Original.State
+def shorterSlots := flat_slots Shorter.State
+
+example (a b x y : Nat) : originalSlots ⟨a, b, x, y⟩ = shorterSlots ⟨a, b, x, y⟩ := rfl
+example (a b x y : Nat) : (declared_invariant Original) ⟨a, b, x, y⟩ =
+    (declared_invariant Shorter) ⟨a, b, x, y⟩ := rfl
+example : Original.init.inputs = Shorter.init.inputs := rfl
+#guard match Shorter.init.init ⟨1, 2, 0⟩ [11, 22] with
+  | .done s => shorterSlots s == [11, 22, 0, 0]
+  | _ => false
+#guard (Shorter.init.init ⟨1, 2, 0⟩ [11, 2^160]) matches .fail
+
+-- Interleaving types preserves declaration order and all explicit conditions.
+contract Mixed (pool, _msg) {
+  state x : Nat
+  state owner : address
+  state y, z : Nat
+  state peer : address
+  invariant pool.x ≤ pool.y
+  invariant pool.z ≤ pool.y
+  view target() : address => pool.peer
+}
+
+def mixedSlots := flat_slots Mixed.State
+example : (declared_invariant Mixed) = fun s =>
+    ((s.owner < 2^160 ∧ s.peer < 2^160) ∧ s.x ≤ s.y) ∧ s.z ≤ s.y := rfl
+#guard mixedSlots ⟨1, 2, 3, 4, 5⟩ == [1, 2, 3, 4, 5]
+#guard match Mixed.init.init ⟨1, 2, 0⟩ [] with
+  | .done s => mixedSlots s == [0, 0, 0, 0, 0]
+  | _ => false
+
+contract Legacy (s, _msg) {
+  state x, y : Nat
+}
+example : (declared_invariant Legacy) = fun _ => True := rfl
+
+/-- error: duplicate state field -/
+#guard_msgs in
+contract Duplicate (s, _msg) {
+  state owner : address
+  state amount, owner : Nat
+}
+
+/-- error: expected Nat or address for a state field -/
+#guard_msgs in
+contract Typo (s, _msg) {
+  state value : Nat
+  state peer : adress
+}
+
+-- No getter is required to protect a private address slot.
+contract Directory (s, _msg) {
+  state owner : address
+  external assign(next : address) => update s { owner = next }
+}
+
+contract Unchecked (s, _msg) {
+  state owner : address
+  external assign(next : uint256) => update s { owner = next }
+}
+
+example : Stable Directory.invariant Directory.methods := by
+  verify_state_invariant Directory.invariant finish omega
+
+#guard_msgs (drop info) in
+#check_failure (show Stable Unchecked.invariant Unchecked.methods from by
+  verify_state_invariant Unchecked.invariant finish omega)
+
+-- A contract emitted by another macro still recognizes the Nat type marker.
+macro "legacy_record" n:ident : command =>
+  `(contract $n (s, _msg) { state x : Nat })
+legacy_record Nested
