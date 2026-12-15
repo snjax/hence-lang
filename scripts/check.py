@@ -1,5 +1,6 @@
 """Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
 import argparse
+import check_batch_imports
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
@@ -756,6 +757,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
     check_imports(sources)
+    check_batch_imports.check()
     run("lake", "build")
     with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
         checks(args)
