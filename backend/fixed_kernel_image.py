@@ -202,10 +202,18 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
         if query:
             kind = "Query.Trace"
             validate, link = "certifyWith Query.check", "Query.link"
-            reads = f"(fun _ _ => {slots})"
-            claim = f"Query.Implements {pre} {reads}"
-            linked = f"Query.Linked code table {pre} {reads}"
-            tactic, extra = "replay_queries", []
+            read_plan = f"(fun _ _ => {slots})"
+            extra = []
+            if ".branch " in trace and kernel.model == "DSL.ThreePool.Math.ramp":
+                if not fixed_kernel.ramp_slots(group):
+                    raise ValueError("unexpected ramp inputs")
+                deadline, _, future, _ = slots
+                read_plan = (f"(fun a ctx => if (({storage} a)[{deadline}]?).getD 0 ≤ ctx.time "
+                         f"then {[deadline, future]} else {slots})")
+                extra = ["ThreePool.Math.expired"]
+            claim = f"Query.Implements {pre} {read_plan}"
+            linked = f"Query.Linked code table {pre} {read_plan}"
+            tactic = "replay_queries"
         else:
             kind = "FrameProof.Flow"
             validate, link = "FrameProof.certify", "Eventful.link"

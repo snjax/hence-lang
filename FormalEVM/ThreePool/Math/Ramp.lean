@@ -10,6 +10,11 @@ open IR.Checked
 open EVM IR.Region
 open DSL.ThreePool.Math (ramp mulDiv)
 
+/-- For callers which short-circuit before loading the start state. -/
+theorem expired {initial future start finish now : Nat} (h : finish ≤ now) :
+    ramp initial future start finish now = some future := by
+  simp [ramp,h]
+
 namespace Ramp
 
 def enter : List Op := [.dup 5,.dup 5,.raw .gt]
