@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.Dialogue
 import FormalEVM.IR.Auto.Batch.Roles
 import FormalEVM.IR.Auto.Batch.Realized
 import FormalEVM.IR.Auto.Batch.TokenPeer
@@ -190,33 +191,111 @@ theorem Threaded.commit (h : Threaded P images caller final before final.observe
     have len := congrArg List.length eq
     simp [segment] at len
 
+end FormalEVM.IR.Auto.FrameProof.Remote
+
+namespace FormalEVM.IR.Auto.Batch.Timed.Calls
+open DSL.Fixed World.Execution FrameProof
+
+structure Visit where
+  request : Request
+  entry : State
+  frame : World.Frame
+  outcome : Outcome
+
+/-- Project the child that actually ran to its DSL request and decoded reply.
+This is independent of the token book and uses the same two decoders as the machine. -/
+def Visit.entryValue (v : Visit) : Request × Reply :=
+  (v.request, if v.request.method.view then Remote.decode v.outcome.exit
+    else Remote.Token.decode v.outcome.exit)
+
+/-- This list is fixed by the observation certificate before quantifying
+over representations or separation. Internal descendants stay in segment. -/
+inductive Scan (P : Remote.EffectLaw) (images : Remote.Images) (caller : World.Address) (final : Outcome) :
+    State → List Observation → List Visit → Prop
+  | done {j} (endSlots : final.observed ≠ [] → final.exit.success = true →
+        Remote.Off caller j final.pending) :
+      Scan P images caller final j final.observed []
+  | step {anchor obs req j f o more}
+      (current : Remote.Off caller anchor j)
+      (child : Remote.Child images caller req j f)
+      (valid : req.method.accepts req.args = true)
+      (ran : World.Execution.run j f = some o)
+      (kind : P caller req j f o)
+      (rest : Scan P images caller final o.pending (obs ++ Remote.segment req f o) more) :
+      Scan P images caller final anchor obs (⟨req,j,f,o⟩ :: more)
+
+theorem Scan.rebase {P images caller final j obs vs before} (h : Scan P images caller final j obs vs)
+    (eq : Remote.Off caller before j) : Scan P images caller final before obs vs := by
+  cases h with
+  | done commit => exact .done (fun seen ok => eq.trans (commit seen ok))
+  | step current child valid ran response tail =>
+    exact .step (eq.trans current) child valid ran response tail
+
+theorem Scan.threaded {P images caller final j obs vs} (h : Scan P images caller final j obs vs) :
+    Remote.Threaded P images caller final j obs := by
+  induction h with
+  | done endSlots => exact .done endSlots
+  | step current child valid ran response _ ih => exact .answered current child valid ran response ih
+
+end FormalEVM.IR.Auto.Batch.Timed.Calls
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote
+open EVM DSL.Fixed World.Execution Batch.Timed.Calls
+variable {P : EffectLaw} {roles : List (List Header)} {codes : List Bytes} {ns : List Nat}
+    {j : State} {f : World.Frame} {o : Outcome} {req : Request}
+
+/-- A successful strict program must account for the very same children
+as the storage scan. A refused call at the depth limit has no child. -/
+def Matches {α : Type} (flow : DSL.Fixed.Flow α) (o : Outcome) (vs : List Batch.Timed.Calls.Visit) :=
+  o.exit.success = true → Dialogue.Strict flow →
+    ∃ r, flow.replay (vs.map Visit.entryValue) = some (.success r)
+
+theorem Matches.deep {α : Type} {k : Reply → DSL.Fixed.Flow α} {vs}
+    (rest : Matches (k .reverted) o vs) : Matches (.call req k) o vs := by
+  intro ok strict
+  obtain ⟨_,path⟩ := rest ok (strict.next _)
+  rw [strict.stop] at path
+  cases vs <;> simp [DSL.Fixed.Flow.replay] at path
+
+theorem Matches.cons {α : Type} {k : Reply → DSL.Fixed.Flow α} {vs} {reply : Reply} {a : Outcome}
+    (eq : Visit.entryValue ⟨req,j,f,a⟩ = (req, reply))
+    (rest : Matches (k reply) o vs) : Matches (.call req k) o (⟨req,j,f,a⟩ :: vs) := by
+  intro ok strict
+  obtain ⟨r,path⟩ := rest ok (strict.next _)
+  exact ⟨r,by simp only [List.map_cons,eq,DSL.Fixed.Flow.replay,↓reduceIte,path]⟩
+
 variable {σ : Type} {post : Postcondition σ} {held : Bool}
     {obs : List Observation} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
 
-theorem Handles.threaded (h : Handles j f held post obs prog (some o))
+theorem Handles.scan (h : Handles j f held post obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
-    Threaded P j.ledger.code f.owner o j obs := by
+    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs := by
   generalize he : some o = out at h
   induction h with
-  | exhausted | denied => cases he; exact .done (by intro _ ok; contradiction)
-  | returned _ ledger _ => cases he; exact .done (fun _ _ => Off.patched ledger)
+  | exhausted | denied => cases he; exact ⟨[],.done (by intro _ ok; contradiction),by intro ok; contradiction⟩
+  | returned _ ledger _ => cases he; exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl⟩⟩
   | unsupported => contradiction
-  | deep _ _ _ ih => exact ih (requests.2 _) he
+  | deep _ _ _ ih =>
+    obtain ⟨vs,path,ok⟩ := ih (requests.2 _) he
+    exact ⟨vs,path,.deep ok⟩
   | answered site fits actual _ _ ih =>
     have child := site.child fits
-    refine .answered ?_ child site.inputs actual
-      (services.routed pinned requests.1 child site.inputs actual) ?_
+    obtain ⟨vs,path,ok⟩ := ih (requests.2 _) he
+    refine ⟨_, .step ?_ child site.inputs actual
+      (services.routed pinned requests.1 child site.inputs actual) ?_,
+      .cons (by simp [Visit.entryValue,site.view]) ok⟩
     · exact site.others
     rw [segment,site.view]
-    refine (ih (requests.2 _) he).rebase (Off.static ?_ actual (child.static site.view))
-    exact site.others
+    exact path.rebase (Off.static (by exact site.others) actual (child.static site.view))
 
 theorem Handles.delivered (h : Handles j f held post obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
     Delivered P j.ledger.code f.owner obs o.observed :=
-  (h.threaded services pinned requests).delivered
+  by
+    obtain ⟨_,path,_⟩ := h.scan services pinned requests
+    exact path.threaded.delivered
 
 namespace Sequence
 
@@ -233,6 +312,18 @@ private theorem Sent.segment_eq {p : Process} {target : World.Address} {kind : K
     simp only [Token.valid,Bool.and_eq_true,Bool.not_eq_true'] at ok
     exact ⟨ok.1.1.2,by rw [segment,ok.1.1.1.1]; rfl⟩
 
+private theorem Sent.entryValue {p : Process} {target : World.Address} {kind : Kind}
+    (site : Sent j f obs req p target kind) (a : Outcome) :
+    Visit.entryValue ⟨req,kind.entry p target,kind.child p target req,a⟩ =
+      (req,kind.reply a.exit) := by
+  cases kind with
+  | read => simp [Visit.entryValue,site.site.1.1,Kind.reply]
+  | move =>
+    obtain ⟨_,_,_,_,_,typed⟩ := site.site.2
+    have ok := typed.typed
+    simp only [Token.valid,Bool.and_eq_true,Bool.not_eq_true'] at ok
+    simp [Visit.entryValue,ok.1.1.1.1,Kind.reply]
+
 private theorem Sent.current {p : Process} {target : World.Address} {kind : Kind}
     (site : Sent j f obs req p target kind) : Off f.owner j (kind.entry p target) := by
   obtain ⟨_,_,_,_,point,_⟩ := site.before
@@ -248,32 +339,37 @@ private theorem Sent.resume {p : Process} {target : World.Address} {kind : Kind}
   | read => exact site.current.static actual rfl
   | move => exact fun _ _ => rfl
 
-theorem Handles.threaded {entry : State}
+theorem Handles.scan {entry : State}
     (h : Handles entry f post j obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
-    Threaded P j.ledger.code f.owner o j obs := by
+    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs := by
   generalize he : some o = out at h
   induction h with
-  | exhausted | denied | explained => cases he; exact .done (by intro _ ok; contradiction)
-  | returned _ ledger _ _ => cases he; exact .done (fun _ _ => Off.patched ledger)
+  | exhausted | denied | explained => cases he; exact ⟨[],.done (by intro _ ok; contradiction),by intro ok; contradiction⟩
+  | returned _ ledger _ _ => cases he; exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl⟩⟩
   | unsupported => contradiction
-  | deep _ _ _ ih => exact ih pinned (requests.2 _) he
+  | deep _ _ _ ih =>
+    obtain ⟨vs,path,ok⟩ := ih pinned (requests.2 _) he
+    exact ⟨vs,path,.deep ok⟩
   | @answered _ _ _ _ _ _ _ childOut _ site fits actual _ _ ih =>
     have child := site.child fits
     obtain ⟨valid,eq⟩ := site.segment_eq childOut
-    refine .answered site.current child valid actual
-      (services.routed pinned requests.1 child valid actual) ?_
-    rw [eq]
     rw [site.images_after fits actual] at ih
-    exact (ih pinned (requests.2 _) he).rebase (site.resume actual)
+    obtain ⟨vs,path,ok⟩ := ih pinned (requests.2 _) he
+    refine ⟨_,.step site.current child valid actual
+      (services.routed pinned requests.1 child valid actual) ?_,.cons (site.entryValue _) ok⟩
+    rw [eq]
+    exact path.rebase (site.resume actual)
 
 theorem Handles.delivered {entry : State}
     (h : Handles entry f post j obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
     Delivered P j.ledger.code f.owner obs o.observed :=
-  (h.threaded services pinned requests).delivered
+  by
+    obtain ⟨_,path,_⟩ := h.scan services pinned requests
+    exact path.threaded.delivered
 
 end Sequence
 end FormalEVM.IR.Auto.FrameProof.Remote
@@ -346,20 +442,44 @@ def ThreadedRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : Lis
     Remote.pins j.ledger.code (targets a) codes = true →
     Remote.Threaded P j.ledger.code f.owner o j []
 
-theorem Certified.threadedRoles
+/-- Successful dispatch and source replay over exactly the direct calls
+whose states and outcomes occur in the peer ledger proof. -/
+def Calls.Accepted (ds : List (Endpoint σ)) (a : σ) (j : State) (f : World.Frame)
+    (o : Outcome) (vs : List Calls.Visit) :=
+  o.exit.success = true → ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ Remote.Matches (Remote.program d a j f) o vs
+
+theorem Calls.Accepted.shape {a : σ} {j f o vs}
+    (h : Calls.Accepted ds a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
+    (ok : o.exit.success = true) :
+    ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ ∃ r,
+      Dialogue.Shape (Remote.program d a j f) (vs.map Calls.Visit.entryValue) r := by
+  obtain ⟨d,mem,hit,allowed,run⟩ := h ok
+  have strict : Dialogue.Strict (Remote.program d a j f) := ordered d mem a _ _
+  obtain ⟨r,done⟩ := run ok strict
+  exact ⟨d,mem,hit,allowed,r,strict.ordered done⟩
+
+def ScanRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
+    (encode targets : σ → List Nat) (codes : List Bytes) (P : Remote.EffectLaw) :=
+  ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
+    Remote.pins j.ledger.code (targets a) codes = true →
+    ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds a j f o vs
+
+theorem Certified.scanRoles
     (_v : Certified init rt plan ctor encode inv router events ds groups ready)
     (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
-    ThreadedRoles router ds groups encode targets codes P := by
+    ScanRoles router ds groups encode targets codes P := by
   intro j a f o b step pinned
   have actual := step.actual
   have empty : ∀ {t exit cost need}, Charge j f t exit cost need →
-      Remote.Threaded P j.ledger.code f.owner o j [] := by
-    intro t exit cost need bill
-    rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;>
-      exact .done (fun seen => False.elim (seen rfl))
+      (exit.success = true → Calls.Accepted ds a j f o []) →
+      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds a j f o vs := by
+    intro t exit cost need bill admit
+    rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩
+    · exact ⟨[],.done (fun seen => False.elim (seen rfl)),by intro ok; contradiction⟩
+    · exact ⟨[],.done (fun seen => False.elim (seen rfl)),fun ok => admit ok ok⟩
   cases step.classified with
-  | busy _ bill | unknown _ _ bill | malformed _ _ _ _ bill => exact empty bill
-  | @selected _ d mem _ _ g _ _ checked =>
+  | busy _ bill | unknown _ _ bill | malformed _ _ _ _ bill => exact empty bill (by intro; contradiction)
+  | @selected _ d mem hit allow g _ _ checked =>
     cases calls : g.mode.calls with
     | true =>
       have used : (Remote.program d a j f).Requests (Routed roles (targets a)) :=
@@ -369,22 +489,35 @@ theorem Certified.threadedRoles
       | remote =>
         have receipt := Remote.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
-        exact receipt.threaded services pinned used
+        obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
+        exact ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay⟩⟩
       | sequence =>
         have receipt := Remote.Sequence.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
-        exact receipt.threaded services pinned used
+        obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
+        exact ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay⟩⟩
       | _ => contradiction
     | false =>
       have priced := checked.metered calls
-      generalize Remote.program d a j f = prog at priced
+      generalize eq : Remote.program d a j f = prog at priced
       cases priced with
-      | returned _ _ bill | rejected bill =>
+      | returned r _ bill =>
         obtain ⟨_,_,charge⟩ := bill
-        exact empty charge
+        exact empty charge fun _ _ => ⟨d,mem,hit,allow,by rw [eq]; exact fun _ _ => ⟨r,rfl⟩⟩
+      | rejected bill =>
+        obtain ⟨_,_,charge⟩ := bill
+        exact empty charge (by intro; contradiction)
       | staticViolation _ _ fail =>
         cases Option.some.inj (actual.symm.trans fail)
-        exact .done (fun seen => False.elim (seen rfl))
+        exact ⟨[],.done (fun seen => False.elim (seen rfl)),by intro ok; contradiction⟩
+
+theorem Certified.threadedRoles
+    (_v : Certified init rt plan ctor encode inv router events ds groups ready)
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
+    ThreadedRoles router ds groups encode targets codes P := by
+  intro j a f o b step pinned
+  obtain ⟨_,path,_⟩ := _v.scanRoles routes services step pinned
+  exact path.threaded
 
 theorem Certified.boundRoles
     (v : Certified init rt plan ctor encode inv router events ds groups ready)

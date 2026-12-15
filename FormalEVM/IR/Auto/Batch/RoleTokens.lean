@@ -48,34 +48,6 @@ theorem checkedServices {roles : List (List Header)} {codes : List Bytes}
       · rw [ite_eq_right same] at head ⊢
         exact List.all_eq_true.mp head _ mem
 
-structure Visit where
-  request : Request
-  entry : State
-  frame : World.Frame
-  outcome : Outcome
-
-/-- Project the child that actually ran to its DSL request and decoded reply.
-This is independent of the token book and uses the same two decoders as the machine. -/
-def Visit.entryValue (v : Visit) : Request × Reply :=
-  (v.request, if v.request.method.view then Remote.decode v.outcome.exit
-    else Remote.Token.decode v.outcome.exit)
-
-/-- This list is fixed by the observation certificate before quantifying
-over representations or separation. Internal descendants stay in segment. -/
-inductive Scan (P : Remote.EffectLaw) (images : Remote.Images) (caller : World.Address) (final : Outcome) :
-    State → List Observation → List Visit → Prop
-  | done {j} (endSlots : final.observed ≠ [] → final.exit.success = true →
-        Remote.Off caller j final.pending) :
-      Scan P images caller final j final.observed []
-  | step {anchor obs req j f o more}
-      (current : Remote.Off caller anchor j)
-      (child : Remote.Child images caller req j f)
-      (valid : req.method.accepts req.args = true)
-      (ran : World.Execution.run j f = some o)
-      (kind : P caller req j f o)
-      (rest : Scan P images caller final o.pending (obs ++ Remote.segment req f o) more) :
-      Scan P images caller final anchor obs (⟨req,j,f,o⟩ :: more)
-
 abbrev Visits := Scan readOrToken
 
 variable {images : Remote.Images} {caller : World.Address} {final : Outcome}
