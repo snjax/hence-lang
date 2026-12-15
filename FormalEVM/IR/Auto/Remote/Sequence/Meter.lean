@@ -119,7 +119,7 @@ theorem pricedInvoke (ready : Ready j f true) (journal : t.logs = j.ledger.state
   let target : Address := ⟨req.target,abi.2.2.2⟩
   let c : Call := ⟨.read,p,target,req,ret,xs⟩
   have point : Checkpoint j f true p target req (.jump ret) xs := by
-    refine ⟨abi,rfl,h.env,h.depth,?_,h.callSite (ret:=.jump ret) instructions abi.2.2.2 room,d,?_⟩
+    refine ⟨abi,rfl,h.env,h.depth,?_,h.callSite (ret:=.jump ret) instructions abi.2.2.2 room,True.intro,d,?_⟩
     · rw [ite_eq_left rfl,←h.owner]; exact (h.protected ready rfl).1
     · rw [h.code,h.cpu]; exact guard
   rw [point.bill init,← debit.zero (pay:=readBill init p target req (.jump ret) xs)

@@ -62,13 +62,16 @@ def emit(reads, arm, emit, *, done):
         emit(f"{r.tag} 0 STORE")
         for k, src in enumerate(r.args, 1):
             emit(f"{SOURCES[src]} {32*k} STORE")
-        inputs = f"32 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD"
+        # No argument words means the selector is the only allocated word.
+        # Replay must prove MSIZE both here and on return from the child.
+        word = "MSIZE" if len(reads) == 1 and not r.args else "32"
+        inputs = f"{word} 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD"
         if len(reads) == 1:
             # STATICCALL writes exactly the requested word on this success path.
             # A view can return it in place, and an action needs no return label.
-            emit(f"{inputs} GAS STATICCALL RETURNDATASIZE 32 EQ AND ISZERO @reject JUMPI")
+            emit(f"{inputs} GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI")
             if r.output is None:
-                emit("32 0 RETURN")
+                emit(f"{word} 0 RETURN")
             else:
                 emit(f"0 MLOAD {r.output} SSTORE {done}")
             continue

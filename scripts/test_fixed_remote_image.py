@@ -110,7 +110,7 @@ class RemoteImage(unittest.TestCase):
             self.assertIn(".done", hint)
 
     def test_inline_mutations(self):
-        for row in (SYNC, FUNDS):
+        for row in (SYNC, FUNDS, FUNDS | dict(args=[])):
             out = remote_only([row], {row["name"]: METHODS[row["name"]]})
             pc = out.code.index(bytes.fromhex("5afa3d"))
             effects = row["output"] is not None
@@ -118,7 +118,10 @@ class RemoteImage(unittest.TestCase):
             self.assertIn(".direct ", hint)
             if not effects:
                 self.assertNotIn(".mload", hint)
-            for offset in range(1, 11):
+            short = not row["args"]
+            self.assertIn(f" {str(short).lower()} ", hint)
+            self.assertEqual(hint.count(".msize"), (1 + int(not effects)) if short else 0)
+            for offset in range(1, 10 if short else 11):
                 changed = bytearray(out.code)
                 changed[pc + offset] ^= 1
                 with self.subTest(offset=offset, method=row["name"]):
@@ -169,7 +172,7 @@ class RemoteImage(unittest.TestCase):
                 ok = size == 32 and terminal == "f3"
                 peer = deploy(bytes.fromhex(f"602a5f5260{size:02x}5f{terminal}"))
                 target = int(peer, 16)
-                for rows in (reads, reads[:1], reads[1:]):
+                for rows in (reads, reads[:1], reads[1:], [SYNC | dict(name="funds", output=None)]):
                     methods = {r["name"]: METHODS[r["name"]] for r in rows}
                     out = remote_only(rows, methods)
                     addr = deploy(out.code, [(0, "lit", 7), (3, "addr", target), (5, "addr", target)])
@@ -180,7 +183,7 @@ class RemoteImage(unittest.TestCase):
                         self.assertEqual(receipt["status"], hex(int(ok)))
                         trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
                         call, = trace["calls"]
-                        expected = "0xdd62ed3e" + word(addr) + word(base["from"]) if view else "0x18160ddd"
+                        expected = "0xdd62ed3e" + word(addr) + word(base["from"]) if view and rows[0]["args"] else "0x18160ddd"
                         self.assertEqual((call["type"], call["to"], call["input"]), ("STATICCALL", peer, expected))
                         cached = rpc.call("eth_getStorageAt", addr, "0x0", "latest")
                         self.assertEqual(int(cached, 16), 42 if ok and not view else 7)

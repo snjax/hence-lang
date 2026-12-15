@@ -51,6 +51,34 @@ def address_inputs(folder):
     with patch.object(compiler.fixed_updates, "address_checks", too_short):
         reject_candidate(source, folder / "partial", index=0, args=live["args"])
 
+def check_inline_width(source, folder):
+    # A non-empty request allocates two words. Writing MSIZE in place of
+    # 32 in the result guard would then accept the wrong ABI length.
+    path = folder / source.name
+    text = source.read_text().replace("_msg", "msg").replace('"count" []', '"balanceOf" [msg.self]')
+    path.write_text(text)
+    valid = compiler.run("build", path, folder / "singleArg", "native")
+    assert "5afa3d60201416" in valid["runtime.hex"]
+    remote = compiler.fixed_update_image.fixed_remote
+    emit = remote.emit
+
+    def too_wide(reads, arm, send, *, done):
+        def bad_length(fragment):
+            send(fragment.replace("RETURNDATASIZE 32 EQ", "RETURNDATASIZE MSIZE EQ"))
+        emit(reads, arm, bad_length, done=done)
+
+    bad = folder / "badLength"
+    with patch.object(remote, "emit", too_wide):
+        try:
+            compiler.run("build", path, bad, "native")
+        except SystemExit as exc:
+            if "Certificate.lean" not in str(exc):
+                raise
+            assert not bad.exists()
+            print("Lean rejected MSIZE as a one-word length after encoding an argument")
+            return
+    raise AssertionError("accepted a two-word length guard")
+
 
 def main():
     with TemporaryDirectory() as tmp:
@@ -85,6 +113,8 @@ def main():
         plan, = json.loads(files["assumptions.json"])["staticcalls"]
         assert plan == dict(name="refresh", method="count", args=[], tag=0x06661abd,
                             target=1, output=0)
+        assert "5afa3d591416" in files["runtime.hex"]
+        check_inline_width(second, folder)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ structure Checkpoint (j : State) (f : World.Frame) (held : Bool)
   depth : p.journal.depth = j.depth
   state : if held then Gate.locked p.journal f.owner else p.journal.ledger = j.ledger
   site : StaticRead.Site p target (calldata req) (ret.rest xs) 28
+  small : ret.fits p.cpu.memory.length
   guard : ∃ d, ret.check (image p) (jumpdests (image p)) p.cpu.pc d = true
 
 theorem Checkpoint.bill (h : Checkpoint j f held p target req ret xs) (init : State) :
@@ -39,7 +40,7 @@ theorem Checkpoint.bill (h : Checkpoint j f held p target req ret xs) (init : St
   funext gas
   have hp : StaticRead.Site (fund p gas) target (calldata req) (ret.rest xs) 28 :=
     ⟨h.site.op,h.site.call,h.site.stack,h.site.payload,h.site.room,h.site.width⟩
-  exact StaticRead.Site.resume ret hp (d:=d) ok init
+  exact StaticRead.Site.resume ret hp (d:=d) ok h.small init
 
 theorem Checkpoint.eq (h : Checkpoint j f held p target req ret xs) :
     payment j p = readBill j p target req ret xs := h.bill j
@@ -97,21 +98,22 @@ theorem forgetPrice (h : Priced j f held Q pc xs ws t prog) : At j f held Q pc x
 
 theorem pricedInvoke (ready : Ready j f held) (abi : readOK req)
     (ok : checkedRead (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
-    (room : xs.length ≤ 1017)
+    (small : ret.fits (32 * (encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
     (reverted : resume .reverted = .fail) (malformed : resume .malformed = .fail)
     (cont : ∀ n, n < 2^256 → ∀ warm,
       Priced j f held Q ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} (resume (.returned [n]))) :
     Priced j f held Q pc (argsFor req ret xs) (encoded req ++ scratch) t (.call req resume) := by
   intro p h staged
-  refine ⟨At.invokeScratch ready abi ok room reverted malformed
+  refine ⟨At.invokeScratch ready abi ok small room reverted malformed
     (fun n hn w => forgetPrice (cont n hn w)) p h staged,?_⟩
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   let target : Address := ⟨req.target,abi.2.2.2⟩
   have point : Checkpoint j f held p target req ret xs := by
-    refine ⟨abi,rfl,h.env,h.depth,?_,h.callSite instructions abi.2.2.2 room,d,?_⟩
+    refine ⟨abi,rfl,h.env,h.depth,?_,h.callSite instructions abi.2.2.2 room,?_,d,?_⟩
     · split
       next busy => rw [←h.owner]; exact (h.protected ready busy).1
       next free => exact staged (Bool.eq_false_iff.mpr free)
+    · rw [h.cpu];simp only [payload_size]; exact small
     · rw [h.code,h.cpu]; exact guard
   rw [point.eq,← debit.zero (pay:=readBill j p target req ret xs) (entry:=j) (obs:=p.observations)]
   refine .invoke (Nat.le_refl _) point reverted malformed ?_

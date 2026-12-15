@@ -20,7 +20,8 @@ inductive Trace where
   | mstore (tail : Trace)
   | mload (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
-  | direct (d : Nat) (tail : Trace)
+  | direct (d : Nat) (short : Bool) (tail : Trace)
+  | msize (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
   -- Raw EVM arithmetic for offsets. Unlike .calc, none of these operations can branch.
@@ -39,7 +40,10 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
   | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
-  | .direct d tail, pc => checkedRead c labels pc d (.direct (pc+11)) && tail.check c labels (pc+11)
+  | .msize tail, pc => Region.sees c pc [.op 89] && tail.check c labels (pc+1)
+  | .direct d short tail, pc =>
+      let ret := World.Execution.StaticRead.Resume.after pc short
+      checkedRead c labels pc d (.direct ret short) && tail.check c labels ret
   | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
       tail.check c labels (Arithmetic.nextPC pc reject binOp)
@@ -100,10 +104,13 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm,
       tail.eval data i e time held Q (n::rest) {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
-  | .direct _ tail, xs, t, ws, .call req resume =>
+  | .msize tail, xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time held Q (32*ws.length::xs) t ws prog else False
+  | .direct _ short tail, xs, t, ws, .call req resume =>
     let rest := xs.drop 5
     let scratch := ws.drop (req.args.length+1)
-    readOK req ∧ xs = argsFor req (.direct 0) rest ∧ ws = encoded req ++ scratch ∧ rest.length ≤ 1017 ∧
+    readOK req ∧ xs = argsFor req (.direct 0 short) rest ∧ ws = encoded req ++ scratch ∧
+    (short = true → 32*ws.length = 32) ∧ rest.length ≤ 1017 ∧
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm,
       tail.eval data i e time held Q rest {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
@@ -223,14 +230,23 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
     rw [eval] at proof
     obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact pricedInvoke (ret:=.jump ret) ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
-  | direct d tail ih =>
+    exact pricedInvoke (ret:=.jump ret) ready abi call True.intro room denied bad (fun n hn w => ih (cont n hn w) last)
+  | msize tail ih =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih proof ok.2).pureOp (g:=2) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1,payload_size,show EVM.words (32*ws.length) = ws.length by
+      unfold EVM.words; omega]
+  | direct d short tail ih =>
     cases prog <;> try contradiction
     obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
-    obtain ⟨abi,stk,mem,room,denied,bad,cont⟩ := proof
+    obtain ⟨abi,stk,mem,small,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact pricedInvoke (ret:=.direct (_+11)) ready abi call room denied bad (fun n hn w => ih (cont n hn w) last)
+    rw [mem] at small
+    exact pricedInvoke (ret:=.direct (StaticRead.Resume.after _ short) short) ready abi call small
+      room denied bad (fun n hn w => ih (cont n hn w) last)
   | done =>
     cases prog <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok

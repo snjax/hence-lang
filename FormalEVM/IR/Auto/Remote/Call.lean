@@ -80,7 +80,7 @@ theorem Point.resumed {target : Address} {a : Outcome}
 
 theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
     (ok : checkedRead (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
-    (room : xs.length ≤ 1017)
+    (small : ret.fits (32 * (encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
     (reverted : resume .reverted = .fail) (malformed : resume .malformed = .fail)
     (cont : ∀ n, n < 2^256 → ∀ warm,
       At j f held Q ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} (resume (.returned [n]))) :
@@ -91,7 +91,8 @@ theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
   have site : StaticRead.Site p target (calldata req) (ret.rest xs) 28 :=
     h.callSite instructions abi.2.2.2 room
   have pcEq : p.cpu.pc = pc := by rw [h.cpu]
-  rw [StaticRead.Site.resume ret site (d:=d) (by rw [h.code,pcEq];exact guard)]
+  rw [StaticRead.Site.resume ret site (d:=d) (by rw [h.code,pcEq];exact guard)
+    (by rw [h.cpu]; simp only [payload_size]; exact small)]
   split
   · exact .exhausted
   next enough =>
@@ -136,7 +137,7 @@ theorem At.invoke {ret : Nat} (ready : Ready j f held) (abi : readOK req)
     (cont : ∀ n, n < 2^256 → ∀ warm,
       At j f held Q ret (n::xs) (n::req.args) {t with warm} (resume (.returned [n]))) :
     At j f held Q pc (operands req ret xs) (encoded req) t (.call req resume) := by
-  simpa only [List.append_nil,StaticRead.Resume.stack,StaticRead.Resume.pc,argsFor,operands,StaticRead.Resume.rest] using invokeScratch (scratch := []) (ret := .jump ret) ready abi ok room reverted malformed
+  simpa only [List.append_nil,StaticRead.Resume.stack,StaticRead.Resume.pc,argsFor,operands,StaticRead.Resume.rest] using invokeScratch (scratch := []) (ret := .jump ret) ready abi ok True.intro room reverted malformed
     (fun n hn w => by simpa only [List.append_nil,StaticRead.Resume.stack,StaticRead.Resume.pc,argsFor,operands,StaticRead.Resume.rest] using cont n hn w)
 
 end FormalEVM.IR.Auto.FrameProof.Remote
