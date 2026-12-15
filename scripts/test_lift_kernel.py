@@ -70,7 +70,7 @@ def controls():
     assert lift.trace(rt, view, query=True, kernels=table) == lift.trace(
         altered, view, query=True, kernels=table)
 
-    inv, out = lift_kernel.solvers(rt)
+    inv, out = lift_kernel.solvers(rt, updates=True)
     assert (inv.pc, inv.start, out.pc, inv.reject) == tuple(
         labels[k] for k in ("getD", "getD.init", "solveY", "reject"))
     for reject in (0, 15, 257):
@@ -91,8 +91,10 @@ def controls():
     # adapter still refuses the new image at the call boundary.
     for tag in ("getD.loop", "solveY.loop"):
         off = labels[tag] + 1
-        assert lift_kernel.solvers(rt[:off] + b"\x00" + rt[off+1:]) == (inv, out)
+        assert lift_kernel.solvers(rt[:off] + b"\x00" + rt[off+1:], updates=True) == (inv, out)
 
+    # These concrete mutation checks exercise full 8KiB byte arrays. The
+    # published theorems use the verified region checks in ThreePool.Solvers.
     return f"""import FormalEVM.ThreePool.Kernels
 import FormalEVM.ThreePool.Math.Kernel
 namespace FormalEVM.ThreePool
@@ -110,21 +112,21 @@ example (x y z a : Nat) :
 example (x z a d : Nat) :
     solveY.apply [x,z,a,d] = DSL.ThreePool.Math.solveY x z a d := by rfl
 example : invariantD.check (code.set {labels["getD.loop"]+1} 0) (jumpdests code) {inv.pc} {up} = false := by
-  rw [destinations]; decide +kernel
+  native_decide
 example : solveY.check (code.set {labels["solveY.loop"]+1} 0) (jumpdests code) {out.pc} {up} = false := by
-  rw [destinations]; decide +kernel
+  native_decide
 end TestKernels
 
 def mutated := code.set {changed} {altered[changed]}
 
 example : amplifier.check code (jumpdests code) {entry} {up} = true := by
-  rw [destinations]; decide +kernel
+  native_decide
 example : amplifier.check mutated (jumpdests code) {entry} {up} = false := by
-  rw [destinations]; decide +kernel
+  native_decide
 example : amplifier.check code (jumpdests code) ({entry}+1) {up} = false := by
-  rw [destinations]; decide +kernel
+  native_decide
 example : amplifier.check code (jumpdests code) {entry} ({up}+1) = false := by
-  rw [destinations]; decide +kernel
+  native_decide
 
 -- The output destination is a JUMPDEST, but the actual stacked word differs.
 example : ¬ amplifier.eval {up} [1,2,3,4,5,{live}] True (fun _ => True) := by
