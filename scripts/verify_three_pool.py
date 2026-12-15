@@ -137,8 +137,8 @@ def certify(files, *, peers=None, out=None):
     if audit:
         proof = expected + binding.removeprefix("import Expected\n")
         auto_trust.publish(out, proof, audit.report)
-        print("LP and coin ABI, route and exact runtime coverage verified. Coin effects require "
-              "token state and key premises. LP mint and burn ledger effects remain open.")
+        print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
+              "coin effects require valid represented token states and key premises.")
     return abi
 
 

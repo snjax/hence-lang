@@ -61,7 +61,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Local.tagged", "IR.Auto.FrameProof.Remote.Local.serves",
     "IR.Auto.FrameProof.Remote.Local.fromMethodBytes", "IR.Auto.Batch.Timed.Certified.totalWithInterfaces",
     "ThreePool.peerRequirements", "ThreePool.totalWithInterfaces",
-    "ThreePool.routed", "ThreePool.link", "IR.Auto.Batch.Timed.Certified.totalWithRoles",
+    "ThreePool.routed", "ThreePool.link", "CurveLP.mint", "CurveLP.burnFrom", "IR.Auto.Batch.Timed.Certified.totalWithRoles",
     "IR.Auto.Coverage.SupportedSeries.ofDependencies", "ThreePool.fixedPeers", "ThreePool.totalWithPeers",
     "IR.Auto.Batch.Timed.Certified.totalWithPeers", "IR.Auto.Coverage.Complete.totalHistory",
     "IR.Auto.Coverage.SupportedSeries.ofRegistry", "IR.Auto.Coverage.Classification.existsReceipt",
