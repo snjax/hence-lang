@@ -72,14 +72,15 @@ private def coverageField : Market.Replay.Role → String
   let price := w.trades.map fun r =>
     (r.endpoint.canonical, (r.exact matches .input), r.strict)
   let empty := (w.limits.rules .ethToToken .input).select 0 true
-  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price)).compress)
+  let floor := (w.floor.strict, w.floor.amount, w.lpLayout.minimum)
+  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor)).compress)
 """
 
 
 class MarketAudit(auto_trust.Audit):
     def __init__(self):
         super().__init__("native", ("Candidate",))
-        self.rows = self.guards = self.prices = None
+        self.rows = self.guards = self.prices = self.floor = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -87,7 +88,7 @@ class MarketAudit(auto_trust.Audit):
                 if line.startswith("FEM_ROLES ")]
         if len(rows) != 1:
             raise ValueError("Missing or ambiguous Market roles")
-        self.rows, (self.guards, self.prices) = json.loads(rows[0])
+        self.rows, (self.guards, (self.prices, self.floor)) = json.loads(rows[0])
 
     def coverage(self, abi):
         methods = [item["name"] + "(" + ",".join(a["type"] for a in item["inputs"]) + ")"
@@ -109,6 +110,10 @@ class MarketAudit(auto_trust.Audit):
         if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
+        strict, (amount, minimum) = self.floor
+        if minimum != (amount + 1 if strict else max(1, amount)):
+            raise ValueError("Market initial payment differs from the source condition")
+        seed = dict(comparison=">" if strict else ">=", amount=amount, effectiveMinimum=minimum)
         expected = groups["swap"] + groups["routedResult"] + liquidity
         if Counter(name for name, _ in self.guards) != Counter(expected):
             raise ValueError("Market guard coverage differs from the checked method roles")
@@ -128,6 +133,7 @@ class MarketAudit(auto_trust.Audit):
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
+                    initialPayment=seed,
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",
                                         reasons=["invalidReserveReply", "quoteFailure", "priceLimit"],
                                         rollback="meteredParentFrame"),

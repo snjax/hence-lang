@@ -11,18 +11,18 @@ open ServiceReplay (passes)
 open DSL.Exchange (factory token)
 open DSL.LP (supply)
 
-def LPGuards (j : State) (f : Frame) (s : DSL.State) (branch : Branch) : Prop :=
+def LPGuards (minimum : Nat) (j : State) (f : Frame) (s : DSL.State) (branch : Branch) : Prop :=
   let a := Exchange.ambient j f
   let u := fun k => Token.arg (Pure.input f) (4+32*k)
   match branch with
   | .seed => supply s = 0 ∧ a.timestamp < u 2 ∧ 0 < u 1 ∧ 0 < a.value ∧
-      factory s ≠ 0 ∧ token s ≠ 0 ∧ 10^9 ≤ a.value
+      factory s ≠ 0 ∧ token s ≠ 0 ∧ minimum ≤ a.value
   | .add => 0 < supply s ∧ a.timestamp < u 2 ∧ 0 < u 1 ∧ 0 < a.value ∧ 0 < u 0
   | .remove => a.value = 0 ∧ 0 < u 0 ∧ a.timestamp < u 3 ∧ 0 < u 1 ∧ 0 < u 2 ∧ 0 < supply s
 
 theorem AdmittedLP.guards {actions w j f branch live s}
     (h : AdmittedLP actions w j f branch) (rep : Exchange.Represents live (project j f.owner) s) :
-    LPGuards j f s branch := by
+    LPGuards w.floor.minimum j f s branch := by
   obtain ⟨shape,p,_,_,g,mem,matched,before,header,tests⟩ := h
   obtain ⟨common,funded,minimum,redeemed,nonpayable⟩ := of_decide_eq_true shape
   have yes := of_decide_eq_true (Bool.and_eq_true_iff.mp header).1
@@ -38,7 +38,7 @@ theorem AdmittedLP.guards {actions w j f branch live s}
     obtain ⟨empty,passed,floor,asset,registered⟩ := tests
     have k := issue before passed
     exact ⟨rep.lp.total.symm.trans empty,k.1,k.2.1,k.2.2.1,
-      rep.factory ▸ registered,rep.token ▸ asset,Nat.le_trans minimum floor⟩
+      rep.factory ▸ registered,rep.token ▸ asset,minimum.symm ▸ floor⟩
   | add =>
     obtain ⟨full,passed,test⟩ := tests
     have k := issue before passed

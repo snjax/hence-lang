@@ -168,8 +168,10 @@ private theorem Resize.accounting {kind : Branch}
 structure LiquidityResult (actions : List Nat) (w : Witness) (prog : DSL.Service.Program)
     (live : LP.Scope) (j : State) (f : Frame) (s : DSL.State) (o : Outcome) (t : DSL.State)
     (m : Method) (words : List Nat) : Prop where
-  issue : prog.method w.issueName = some (Market.Liquidity.Replay.addEntry w.adds w.issueName)
-  burn : prog.method w.burnName = some (Market.Liquidity.Replay.removeEntry w.removes w.burnName)
+  issue : Market.Liquidity.Replay.Agrees (prog.method w.issueName)
+    (Market.Liquidity.Replay.addEntry w.adds w.issueName w.floor)
+  burn : Market.Liquidity.Replay.Agrees (prog.method w.burnName)
+    (Market.Liquidity.Replay.removeEntry w.removes w.burnName)
   selected : Region.sig (Pure.input f) = ServiceRoute.tag (m.endpoint w.issueName w.burnName)
   writable : f.readOnly = false
   resize : Resize actions w live j f s o t (m.branch (project j f.owner))
