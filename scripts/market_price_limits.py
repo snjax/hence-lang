@@ -59,7 +59,7 @@ def generate(plan, code, labels):
   call := by native_decide
   path := by
     intro dir k i e s x l t m fit
-    cases dir <;> cases k <;> simp only [landing, saved, IR.Auto.ServicePriceInputs.fromValue,
+    cases dir <;> cases k <;> simp only [landing, choose, saved, IR.Auto.ServicePriceInputs.fromValue,
       Bool.false_eq_true, ite_false, ite_true]
 {proof}
 end

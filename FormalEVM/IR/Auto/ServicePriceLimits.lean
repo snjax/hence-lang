@@ -21,21 +21,52 @@ structure Targets where
 def saved (dir : Direction) (k : Exact) (limit recipient : Nat) :=
   if ServicePriceInputs.fromValue dir k then [limit, recipient] else [recipient]
 
-def landing (out : Targets) (reject : Nat) (i : Input) (caller x l t : Nat) (m : Bytes) :
-    Direction → Exact → Nat × EVM.Frame
+/-- Branch over economic quantities, before assigning a PC or stack.
+    The result of an exact-output purchase is the amount spent. -/
+inductive Decision where
+  | denied
+  | token (bought sold result : Nat)
+  | refund (spent : Nat)
+  | eth (sold bought result : Nat)
+
+def choose (i : Input) (x l : Nat) : Direction → Exact → Nat × Decision
   | .ethToToken, .input =>
-    if x < l then (23, ⟨reject,[x,t],m⟩)
-    else (42, ⟨out.payToken,[x,i.value,x,t],m⟩)
+    if x < l then (23, .denied) else (42, .token x i.value x)
   | .ethToToken, .output =>
-    if i.value < x then (22, ⟨reject,[x,t],m⟩)
-    else if i.value = x then (53, ⟨out.payToken,[read 32 (i.data.drop 4),x,x,t],m⟩)
-    else (63, ⟨out.refund,[0,caller,i.value-x,0,0,0,0,x,t],m⟩)
+    if i.value < x then (22, .denied)
+    else if i.value = x then (53, .token (read 32 (i.data.drop 4)) x x)
+    else (63, .refund x)
   | .tokenToEth, .input =>
-    if read 32 (i.data.drop 36) > x then (26, ⟨reject,[x,t],m⟩)
-    else (46, ⟨out.payEth,[read 32 (i.data.drop 4),x,x,t],m⟩)
+    if read 32 (i.data.drop 36) > x then (26, .denied)
+    else (46, .eth (read 32 (i.data.drop 4)) x x)
   | .tokenToEth, .output =>
-    if read 32 (i.data.drop 36) < x then (26, ⟨reject,[x,t],m⟩)
-    else (38, ⟨out.payEth,[x,read 32 (i.data.drop 4),x,t],m⟩)
+    if read 32 (i.data.drop 36) < x then (26, .denied)
+    else (38, .eth x (read 32 (i.data.drop 4)) x)
+
+def Decision.valid (i : Input) : Decision → Prop
+  | .denied => True
+  | .token n _ _ | .eth n _ _ => n < modulus
+  | .refund n => n < i.value
+
+theorem validChoice (i : Input) (x l : Nat) (dir : Direction) (e : Exact) (fit : x < modulus) :
+    Decision.valid i (choose i x l dir e).2 := by
+  have word : read 32 (i.data.drop 4) < modulus := EVM.read_lt 32 _
+  cases dir <;> cases e <;> simp only [choose] <;> split
+  all_goals try split
+  all_goals simp only [Decision.valid, word, fit]
+  omega
+
+def Decision.frame (out : Targets) (reject : Nat) (i : Input) (caller x t : Nat)
+    (m : Bytes) : Decision → EVM.Frame
+  | .denied => ⟨reject,[x,t],m⟩
+  | .token a b z => ⟨out.payToken,[a,b,z,t],m⟩
+  | .refund n => ⟨out.refund,[0,caller,i.value-n,0,0,0,0,n,t],m⟩
+  | .eth a b z => ⟨out.payEth,[a,b,z,t],m⟩
+
+def landing (out : Targets) (reject : Nat) (i : Input) (caller x l t : Nat) (m : Bytes)
+    (dir : Direction) (e : Exact) : Nat × EVM.Frame :=
+  let r := choose i x l dir e
+  (r.1,r.2.frame out reject i caller x t m)
 
 /-- The same calldata, caller and storage state span every constituent
     fragment, including the branch which skips a zero refund. -/
@@ -73,7 +104,7 @@ theorem Certificate.refundSite (h : Certificate code queryAt reject exit locks s
       .ethToToken .output).2) (aligned : m.length % 32 = 0) :
     Send.Site p p.env.sender (p.env.value-x) [x,t] := by
   have hi : x < (World.Pure.input p.env).value := excess
-  simp only [landing,ite_eq_right (Nat.not_lt_of_ge (Nat.le_of_lt hi)),
+  simp only [landing,choose,ite_eq_right (Nat.not_lt_of_ge (Nat.le_of_lt hi)),
     ite_eq_right (Nat.ne_of_gt hi)] at cpu
   refine ⟨?_,by rw [cpu]; rfl,by rw [cpu]; exact aligned,by simp⟩
   rw [opcode,img,cpu]
