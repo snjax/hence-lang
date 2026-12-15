@@ -16,7 +16,7 @@ private def constant : EmitOp → Option Nat
   | .next (.push _ n) => some n
   | _ => none
 
-private def unitLimit : EmitOp → Option Nat
+def localOpLimit : EmitOp → Option Nat
   | .log _ | .mstore => none
   | op => some (emitLimit 0 op)
 
@@ -25,7 +25,7 @@ private def unitLimit : EmitOp → Option Nat
     offsets without a proof of boundedness are not assigned a price. -/
 def Trace.quoteLocal : Trace → Option Nat → Option Nat
   | .op inst tail, _ => do
-    let cost ← unitLimit inst
+    let cost ← localOpLimit inst
     return cost + (← tail.quoteLocal (constant inst))
   | .branch _ no yes, _ => do
     let a ← no.quoteLocal none
@@ -76,11 +76,11 @@ private theorem marked {step : EmitOp} {tail : List Nat → Storage.State → Li
   case next op => cases op <;> simp [constant]
   all_goals exact Or.inr (Or.inr rfl)
 
-private theorem unitLimit_eq {step : EmitOp} {n : Nat} (ok : unitLimit step = some n)
+theorem localOpLimit_eq {step : EmitOp} {n : Nat} (ok : localOpLimit step = some n)
     (size : Nat) : emitLimit size step = n := by
-  cases step <;> simp [unitLimit,emitLimit] at ok ⊢ <;> exact ok
+  cases step <;> simp [localOpLimit,emitLimit] at ok ⊢ <;> exact ok
 
-private theorem expand_le (m : EVM.Bytes) (off : Nat) : expand m off 32 ≤ memCost (off+32) := by
+theorem expand_le (m : EVM.Bytes) (off : Nat) : expand m off 32 ≤ memCost (off+32) := by
   unfold expand
   split <;> omega
 
@@ -100,7 +100,7 @@ private theorem Trace.within {top : Option Nat}
     rw [eval] at proof
     simp only [quoteLocal,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
     obtain ⟨n,hn,m,rest,rfl⟩ := bound
-    rw [← unitLimit_eq hn ws.length]
+    rw [← localOpLimit_eq hn ws.length]
     exact Within.emitOp ready proof.1 first (marked proof.2)
       (fun _ _ _ h => ih last h.2 rest h.1 finish)
   | mul tail ih =>
