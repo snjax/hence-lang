@@ -33,24 +33,39 @@ inductive Runs (code : Bytes) (l : Layout) (start : Storage.State) : Storage.Sta
       Runs code l start old → state l s = state l old → s.Valid → e.Valid →
       Runs code l start (Storage.run code i e gas s).2
 
+/-- Resolve source and observable identity once, independently of execution. -/
+theorem Verified.propertyFacts {xs init} (v : Verified raw d l xs init c)
+    {ord : DSL.Property.Order} (claim : Claim raw query ord) (parsed : (parse raw query).toOption = some measure) :
+    (∀ s, Ordered measure s s ord) ∧ Monotone d measure ord := by
+  obtain ⟨p,f,source,obs,total,mono⟩ := claim
+  obtain rfl := v.source.unique source
+  obtain rfl := Option.some.inj (parsed.symm.trans obs)
+  exact ⟨total,mono⟩
+
+/-- Transport a property of the contract to storage runs from any Good state.
+    No constructor or source encoding is required by this step. -/
+theorem Runtime.histories (cert : Runtime d l c) {ord : DSL.Property.Order}
+    (total : ∀ s, Ordered measure s s ord) (steps : Monotone d measure ord)
+    (valid : Good d l s) (calls : Runs c l s t) :
+    Good d l t ∧ Ordered measure (state l s) (state l t) ord := by
+  induction calls with
+  | nil => exact ⟨valid,total _⟩
+  | @next prev start i e gas _ same well env ih =>
+    rw [← same] at ih
+    have ok : Good d l start := ⟨well, same.symm ▸ ih.1.2⟩
+    rcases cert i e start env ok with bad | ⟨m,_,_,_,r,u,_,_,adm,good,run,_⟩
+    · rcases outcomes bad.2 gas with h|h <;> rw [h] <;> exact ⟨ok,ih.2⟩
+    · rcases settled run gas with h|h
+      · rw [h]; exact ⟨ok,ih.2⟩
+      · rw [h]; exact ⟨good,ih.2.trans (steps _ _ _ _ _ adm)⟩
+
 /-- Transfer a separately verified model property to a literal code image.
 Nothing in the proof of the property depends on layout, opcodes or gas. -/
 theorem Verified.histories {xs init} (v : Verified raw d l xs init c)
     {ord : DSL.Property.Order} (claim : Claim raw query ord) (parsed : (parse raw query).toOption = some measure)
     (valid : Good d l s) (calls : Runs c l s t) :
     Good d l t ∧ Ordered measure (state l s) (state l t) ord := by
-  obtain ⟨p,f,source,obs,total,mono⟩ := claim
-  obtain rfl := v.source.unique source
-  obtain rfl := Option.some.inj (parsed.symm.trans obs)
-  induction calls with
-  | nil => exact ⟨valid,total _⟩
-  | @next prev start i e gas _ same well env ih =>
-    rw [← same] at ih
-    have ok : Good d l start := ⟨well, same.symm ▸ ih.1.2⟩
-    rcases v.runtime i e start env ok with bad | ⟨m,_,_,_,r,u,_,_,adm,good,run,_⟩
-    · rcases outcomes bad.2 gas with h|h <;> rw [h] <;> exact ⟨ok,ih.2⟩
-    · rcases settled run gas with h|h
-      · rw [h]; exact ⟨ok,ih.2⟩
-      · rw [h]; exact ⟨good,ih.2.trans (mono _ _ _ _ _ adm)⟩
+  obtain ⟨total,steps⟩ := v.propertyFacts claim parsed
+  exact v.runtime.histories total steps valid calls
 
 end FormalEVM.IR.Auto

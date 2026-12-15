@@ -73,20 +73,24 @@ def WorldProperty (d : DSL.Contract) (l : Layout) (c : Bytes)
         (WorldProperty.Measured d l c measure ord)
         calls j (WorldProperty.read l f j) receipts final (WorldProperty.read l f final)
 
-theorem Verified.worldHistories {xs init} (v : Verified raw d l xs init c)
-    (claim : Claim raw query ord) (parsed : (parse raw query).toOption = some measure) :
+theorem Runtime.worldHistories (cert : Runtime d l c)
+    (total : ∀ s, Ordered measure s s ord) (steps : Monotone d measure ord) :
     WorldProperty d l c measure ord := by
+  have orderedHistory {a b} (path : DSL.Property.History d a b) : Ordered measure a b ord := by
+    induction path with
+    | nil => exact total _
+    | next _ step ih => exact ih.trans (steps _ _ _ _ _ step)
   intro j f calls ready follows
   induction calls generalizing j with
   | nil =>
-    exact ⟨[],j,rfl,ready,claim.histories v.source parsed .nil,.nil ⟨ready,rfl⟩⟩
+    exact ⟨[],j,rfl,ready,total _,.nil ⟨ready,rfl⟩⟩
   | cons i rest ih =>
     have same := follows i (by simp)
     have entry := same.enter ready
     have start := entry.1.reframe same.1 same.2.1
-    obtain ⟨a,exec,post⟩ := v.runtime.receipt start
+    obtain ⟨a,exec,post⟩ := cert.receipt start
     have next := post.ready.reframe same.1.symm same.2.1.symm
-    have step := claim.histories v.source parsed (v.runtime.worldStepHistory start exec post)
+    have step := orderedHistory (cert.worldStepHistory start exec post)
     have ordered : Ordered measure (WorldProperty.read l f j)
         (WorldProperty.read l f a.pending) ord := by
       rw [entry.2]
@@ -94,7 +98,13 @@ theorem Verified.worldHistories {xs init} (v : Verified raw d l xs init c)
     obtain ⟨receipts,final,tail,done,history,path⟩ :=
       ih next (fun call mem => follows call (by simp [mem]))
     refine ⟨a :: receipts,final,?_,done,ordered.trans history,
-      .cons ⟨ready,rfl⟩ entry exec ⟨post,v.runtime.explains start exec,ordered⟩ path⟩
+      .cons ⟨ready,rfl⟩ entry exec ⟨post,cert.explains start exec,ordered⟩ path⟩
     simp [series,exec,tail]
+
+theorem Verified.worldHistories {xs init} (v : Verified raw d l xs init c)
+    (claim : Claim raw query ord) (parsed : (parse raw query).toOption = some measure) :
+    WorldProperty d l c measure ord := by
+  obtain ⟨total,steps⟩ := v.propertyFacts claim parsed
+  exact v.runtime.worldHistories total steps
 
 end FormalEVM.IR.Auto
