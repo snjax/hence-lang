@@ -48,4 +48,37 @@ example (payment : Calls.Payment scope ⟨x,sendTo,[f.sender.val,n]⟩ j f a s t
 #check_failure (fun (payment : Calls.Payment scope ⟨x,sendTo,[dst,n]⟩ j f a s t m) =>
   (show Calls.Delta scope j f a f.sender.val dst (n+1) from payment.transfer rfl rfl))
 
+/- Exercise the public projection from a certificate to a *physical* slot.
+The only end-state fact passed here is the actual client's final patch. -/
+example {peers : Calls.Peers} {keys : Calls.Keys} {book final : Calls.Books}
+    {hs : List Header} {reqs : List Request} {anchor : State} {localState : Storage.State}
+    (trace : Calls.Transfers peers keys f anchor final j [] reqs book)
+    (initial : Calls.Ready peers keys f.owner j book)
+    (covered : Calls.Covered hs peers keys f.owner reqs)
+    (ledger : a.pending.ledger = (patch anchor f.owner localState).ledger)
+    (token : World.Address) (peer : peers token) (key : keys token (.balance x)) :
+    a.pending.ledger.state.current token (Token.balanceSlot x) + Calls.debits f.owner token x reqs =
+      j.ledger.state.current token (Token.balanceSlot x) + Calls.credits f.owner token x reqs :=
+  trace.net initial covered ledger token peer x key
+
+/- Duplicate pull, partial refund, self-transfer, second token, allowance.
+The allowance has the same argument layout as transfer. -/
+private def requests : List Request :=
+  [⟨30,pull,[9,7,5]⟩, ⟨30,sendTo,[9,2]⟩, ⟨30,sendTo,[7,3]⟩,
+   ⟨40,sendTo,[9,13]⟩, ⟨30,pull,[9,7,5]⟩, ⟨30,TokenPeer.interface .approve,[9,100]⟩]
+
+example : Calls.debits 7 30 7 requests = 5 ∧ Calls.credits 7 30 7 requests = 13 ∧
+    Calls.debits 7 30 9 requests = 10 ∧ Calls.credits 7 30 9 requests = 2 ∧
+    Calls.debits 7 40 7 requests = 13 ∧ Calls.credits 7 40 9 requests = 13 ∧
+    Calls.debits 7 50 7 requests = 0 ∧ Calls.credits 7 50 9 requests = 0 := by decide +kernel
+
+example : Calls.debits 7 30 7 [⟨30,sendTo,[7,2^256-1]⟩, ⟨30,pull,[7,7,1]⟩] = 2^256 ∧
+    Calls.credits 7 30 7 [⟨30,sendTo,[7,2^256-1]⟩, ⟨30,pull,[7,7,1]⟩] = 2^256 := by decide +kernel
+
+#guard_msgs (drop info) in
+#check_failure (show Calls.debits 7 30 9 requests = 5 from by decide +kernel)
+
+#guard_msgs (drop info) in
+#check_failure (show Calls.credits 7 30 9 requests = 102 from by decide +kernel)
+
 end FormalEVM.IR.Auto.Batch.Timed.TestTokenSends

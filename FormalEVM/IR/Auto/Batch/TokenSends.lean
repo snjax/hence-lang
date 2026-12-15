@@ -268,6 +268,120 @@ theorem Payment.transferFrom (pay : Payment scope req j f a s t m)
     repeat' first | split at ok | contradiction
     all_goals grind only
 
+/-- Count both legs independently. Approval changes allowances only. -/
+def movement (owner token : World.Address) (who : Nat) (req : Request) : Nat × Nat :=
+  if req.target = token.val then
+    match req.args with
+    | [dst,n] =>
+      if req.method = TokenPeer.interface .transfer then
+        (if owner.val = who then n else 0, if dst = who then n else 0)
+      else (0,0)
+    | [src,dst,n] =>
+      if req.method = TokenPeer.interface .transferFrom then
+        (if src = who then n else 0, if dst = who then n else 0)
+      else (0,0)
+    | _ => (0,0)
+  else (0,0)
+
+def debits (owner token : World.Address) (who : Nat) (calls : List Request) : Nat :=
+  (calls.map fun r => (movement owner token who r).1).sum
+
+def credits (owner token : World.Address) (who : Nat) (calls : List Request) : Nat :=
+  (calls.map fun r => (movement owner token who r).2).sum
+
+def balance (j : State) (token : World.Address) (who : Nat) : Nat :=
+  j.ledger.state.current token (Token.balanceSlot who)
+
+/-- Gross amounts are summed in Nat, even when a physical word is touched
+many times. The equality also applies to tracked tokens with no requests. -/
+def Net (peers : Peers) (keys : Keys) (owner : World.Address)
+    (j k : State) (calls : List Request) : Prop :=
+  ∀ token, peers token → ∀ who, keys token (.balance who) →
+    balance k token who + debits owner token who calls =
+      balance j token who + credits owner token who calls
+
+private theorem Payment.net (pay : Payment scope req j f a s t m)
+    (address : req.target = f.owner.val) (view : req.method.view = false)
+    (who : Nat) (tracked : scope (.balance who)) :
+    balance a.pending f.owner who + (movement f.sender f.owner who req).1 =
+      balance j f.owner who + (movement f.sender f.owner who req).2 := by
+  rw [pay.abi] at view
+  have args := pay.args.symm
+  cases m <;> try (change true = false at view; contradiction)
+  case transfer =>
+    have eq := (pay.transfer pay.abi args).2.2.2 who tracked
+    simp only [Token.arguments] at args
+    simp [movement,address,args,pay.abi]
+    exact eq
+  case transferFrom =>
+    have eq := (pay.transferFrom pay.abi args).2.2.2 who tracked
+    simp only [Token.arguments] at args
+    simp [movement,address,args,pay.abi]
+    exact eq
+  case approve =>
+    have wire := pay.decoded.2
+    rw [DSL.Signature.accepts,Token.typed] at wire
+    simp [Token.arguments,Token.inputTypes,DSL.Ty.fits] at wire
+    obtain ⟨_,post,_⟩ := pay.applied
+    have step := (post _ _).mpr ⟨rfl,rfl⟩
+    obtain ⟨_,change⟩ := (DSL.Examples.Token.approve_iff (isStatic := f.readOnly)
+      pay.initial.valid.1 f.sender.isLt wire.1 wire.2).mp step
+    have pre : balance j f.owner who = s (bal who) := pay.before (.balance who) tracked
+    have eq : balance a.pending f.owner who = t (bal who) := pay.rep (.balance who) tracked
+    have diff : TokenPeer.interface .approve ≠ TokenPeer.interface .transfer := by decide +kernel
+    rw [eq,pre,change]
+    simp only [Token.arguments] at args
+    simp [movement,address,args,pay.abi,diff,DSL.Examples.Token.approveNext]
+    split <;> simp [DSL.replace,limit,bal]
+
+private theorem balance_patch {base k : State} {owner token : World.Address}
+    {localState : Storage.State} {who : Nat} (eq : k.ledger = (patch base owner localState).ledger)
+    (distinct : token ≠ owner) : balance k token who = balance base token who := by
+  unfold balance
+  rw [eq]
+  exact congrFun (ite_eq_right distinct) _
+
+private theorem Transfers.netAtAnchor {final : Books} {calls : List Request} {hs : List Header}
+    (chain : Transfers peers keys f last final j obs calls book)
+    (separate : ∀ x, peers x → x ≠ f.owner) (covered : Covered hs peers keys f.owner calls) :
+    Net peers keys f.owner j last calls := by
+  induction chain with
+  | done => intro token _ who _; simp [debits,credits]
+  | @paid j obs req p target mode a tail book next m site fits registered child pay sub ih =>
+    intro token registeredToken who tracked
+    have rest := ih (fun r h => covered r (List.mem_cons_of_mem _ h)) token registeredToken who tracked
+    change balance last token who + debits f.owner token who tail =
+      balance a.pending token who + credits f.owner token who tail at rest
+    have old : balance ((Kind.move mode).entry p target) token who = balance j token who := by
+      obtain ⟨_,_,_,_,point,_⟩ := site.before
+      exact balance_patch (base := Remote.base j f true) (k := p.journal) point.ledger
+        (separate token registeredToken)
+    have head : balance a.pending token who + (movement f.owner token who req).1 =
+        balance j token who + (movement f.owner token who req).2 := by
+      rw [←old]
+      by_cases same : token = target
+      · subst token
+        rw [←child.sender]
+        exact pay.net site.address (covered req List.mem_cons_self).2.1 who tracked
+      · have diff : req.target ≠ token.val := fun h => same (Fin.ext (h.symm.trans site.address))
+        simp [movement,diff]
+        exact balance_patch (k := a.pending) (base := (Kind.move mode).entry p target)
+          (owner := target) (congrArg (·.ledger) pay.summary.isolated) same
+    simp only [debits,credits,List.map_cons,List.sum_cons] at rest ⊢
+    omega
+
+theorem Transfers.net {final : Books} {calls : List Request} {hs : List Header}
+    {k : State} {localState : Storage.State}
+    (chain : Transfers peers keys f last final j obs calls book)
+    (initial : Ready peers keys f.owner j book)
+    (covered : Covered hs peers keys f.owner calls)
+    (ledger : k.ledger = (patch last f.owner localState).ledger) :
+    Net peers keys f.owner j k calls := by
+  intro token registered who tracked
+  have sep := fun x h => (initial x h).1
+  rw [balance_patch ledger (sep token registered)]
+  exact chain.netAtAnchor sep covered token registered who tracked
+
 end Deltas
 
 end Calls
@@ -288,7 +402,8 @@ def TokenOutgoing (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) 
         ∃ anchor t final, Calls.Path f anchor j [] (calls.map Sends.ack) ∧
           o.pending.ledger = (patch anchor f.owner t).ledger ∧
           Calls.Transfers peers keys f anchor final j [] calls book ∧
-          Calls.Ready peers keys f.owner o.pending final
+          Calls.Ready peers keys f.owner o.pending final ∧
+          Calls.Net peers keys f.owner j o.pending calls
 
 theorem Outgoing.tokens (h : Outgoing rt router ds groups encode ready name spec)
     (effects : TokenPeer.Effects hs Token.code) :
@@ -296,6 +411,6 @@ theorem Outgoing.tokens (h : Outgoing rt router ds groups encode ready name spec
   intro j a f o b image direct start step d mem method hit success calls peers keys book initial covered
   obtain ⟨anchor,t,path,ledger⟩ := h image direct start step d mem method hit success
   obtain ⟨final,trace,post⟩ := path.tokens effects initial covered
-  exact ⟨anchor,t,final,path,ledger,trace,post.reframe rfl rfl ledger⟩
+  exact ⟨anchor,t,final,path,ledger,trace,post.reframe rfl rfl ledger,trace.net initial covered ledger⟩
 
 end FormalEVM.IR.Auto.Batch.Timed
