@@ -8,6 +8,8 @@ import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServicePeerPayment
 import FormalEVM.IR.Auto.ServiceCompletion
+import FormalEVM.IR.Auto.ServiceLiquidityLogs
+import FormalEVM.IR.Auto.ServiceProportion
 import FormalEVM.Market.SetupReplay
 
 /-! Independent obligations for a recompiled Market. These are linked
@@ -48,6 +50,9 @@ structure Witness where
   peerOutput : Nat
   adds : List ServiceLimits.Bound
   removes : List ServiceLimits.Bound
+  addReserve : ServiceReserve.Site
+  removeReserve : ServiceReserve.Site
+  removed : Nat
   addPriced : Nat
   issued : Nat
   removePriced : Nat
@@ -94,6 +99,9 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   payment : ServicePeerPayment.Certificate body w.reject w.ethPaid
     ⟨(w.settlements .input).collected, w.peerInput⟩ ⟨(w.settlements .output).collected, w.peerOutput⟩
   completion : ServiceCompletion.Certificate actions imports body w.tokenPaid w.ethPaid w.done w.reply
+  lpPrice : ServiceProportion.Certificate body w.query w.reject w.addReserve w.removeReserve
+    w.addPriced w.removePriced
+  lpLogs : ServiceLiquidityLogs.Certificate actions imports body w.issued w.removed w.done w.reply
   liquidity : Market.Liquidity.Replay.Certificate actions body w.adds w.removes w.addPriced w.collect
     w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName
 

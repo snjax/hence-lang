@@ -20,6 +20,8 @@ import market_peer_quote
 import market_routed_price
 import market_peer_payment
 import market_completion
+import market_liquidity_logs
+import market_proportion
 import market_reserve
 import market_trades
 from market_trades import bounds
@@ -136,7 +138,8 @@ def raw : List Nat := {raw}
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
-OPS = {"dup3": (0x82, 3), "swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
+OPS = {"dup5": (0x84, 3), "dup6": (0x85, 3), "sub": (0x03, 3), "load": (0x51, 3),
+       "selfbalance": (0x47, 5), "dup3": (0x82, 3), "swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
        "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
        "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
        "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
@@ -144,9 +147,17 @@ OPS = {"dup3": (0x82, 3), "swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2)
        "eq": (0x14, 3), "zero": (0x5f, 2), "jump": (0x56, 8), "value": (0x34, 2)}
 
 
-def entry_steps(pc, ops, *, reach=False, guard=None):
+def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None, arguments=None):
     """One closed bytes check, followed by symbolic execution with its facts."""
     gas, proof, facts, span = 0, [], [], []
+    if arguments is not None:
+        # Put the expected offsets in the byte check. This also keeps Lean
+        # from normalising 32 symbolic calldata bytes during unification.
+        ops = list(ops)
+        for pos, offset in zip((i for i, op in enumerate(ops) if op == "arg"), arguments, strict=True):
+            if pos == 0 or not isinstance(ops[pos - 1], tuple):
+                raise ValueError("expected an immediate calldata offset")
+            ops[pos - 1] = (ops[pos - 1][0], offset)
     for index, op in enumerate(ops):
         name = f"op{index}"
         if guard is not None:
@@ -164,6 +175,10 @@ def entry_steps(pc, ops, *, reach=False, guard=None):
             byte, fee = OPS[op]
             span.append(f".op {byte}")
             apply = f"{op} {name}"
+            if op == "load":
+                if not load:
+                    raise ValueError("MLOAD requires a proved memory bound and value")
+                apply += " " + load
             if op in ("branch", "jump"):
                 apply += " (by rw [destinations]; decide)"
         gas += fee
@@ -177,6 +192,8 @@ def entry_steps(pc, ops, *, reach=False, guard=None):
             proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
             continue
         proof.append(f"  refine ReadPath.first (ReadPath.{apply} (by simp)) (by decide) ?_")
+        if op == "branch" and fallthrough:
+            proof.append(f"  {fallthrough}")
     if guard is None and ops[-1] not in ("branch", "jump"):
         raise ValueError("entry does not end at a branch or jump")
     predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
@@ -418,6 +435,9 @@ def witness : Market.Replay.Witness where
   peerOutput := {labels['peerOutput']}
   adds := {bounds(add)}
   removes := {bounds(remove)}
+  addReserve := {market_proportion.site(labels, True)}
+  removeReserve := {market_proportion.site(labels, False)}
+  removed := {labels['removed']}
   addPriced := {labels['addPriced']}
   issued := {labels['issued']}
   removePriced := {labels['removePriced']}
@@ -441,6 +461,8 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   routedPrice := routedPrice
   payment := peerPayment
   completion := completion
+  lpPrice := lpPrice
+  lpLogs := liquidityLogs
   liquidity := settlement
 """
     bundle = f"""
@@ -462,7 +484,9 @@ end FormalEVM.Request
                        market_routes.generate(plan, code, labels, OPS, entry_steps),
                        market_find.generate(plan, code, labels), market_peer_quote.generate(plan, code, labels),
                        market_routed_price.generate(plan, code, labels),
-                       market_peer_payment.generate(plan, code, labels), market_completion.generate(plan, code, labels), spec,
+                       market_peer_payment.generate(plan, code, labels), market_completion.generate(plan, code, labels),
+                       market_proportion.generate(plan, code, labels, OPS, entry_steps),
+                       market_liquidity_logs.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, stages, "end FormalEVM.Candidate\n"])
     if not standalone:

@@ -41,7 +41,7 @@ def main():
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block0"} <= names
         assert set(report["sha256"]) == package.FILES
         files = package.load(source, folder)
-        assert {"routedPrice", "peerPayment", "completion", "stages"} <= names
+        assert {"routedPrice", "peerPayment", "completion", "stages", "lpPrice", "pairKernel", "liquidityLogs"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "Market.Replay.Required shares base actions boot body" in expected
         assert "Candidate" not in expected and "Candidate.witness, Candidate.stages" in binding

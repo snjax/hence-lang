@@ -214,6 +214,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceQuotes.Certificate.execution", "IR.Auto.ServiceTrades.Certificate.execution",
     "IR.Auto.ServiceRoutes.Certificate.execution", "IR.Auto.ServiceReplay.Admission.blocked",
     "IR.Auto.ServicePeerPayment.Certificate.eval", "IR.Auto.ServicePeerPayment.Certificate.blocked",
+    "IR.Auto.ServiceProportion.execute", "IR.Auto.ServiceReserve.Checked.eval", "IR.Auto.ServiceReserve.Checked.blocked",
+    "IR.Auto.ServiceLiquidityLogs.Certificate.issue", "IR.Auto.ServiceLiquidityLogs.Certificate.remove",
     "IR.Auto.ServiceCompletion.Certificate.eth", "IR.Auto.ServiceCompletion.Certificate.token",
     "IR.Auto.ServiceRoutedPrice.certify", "IR.Auto.ServicePeerQuote.Certificate.eval",
     "IR.Auto.ServicePeerQuote.Certificate.blocked", "IR.Auto.ServiceFind.Certificate.checked",
@@ -798,6 +800,8 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_peer_quote.py")
     run(sys.executable, "-B", "scripts/test_market_peer_payment.py")
     run(sys.executable, "-B", "scripts/test_market_completion.py")
+    run(sys.executable, "-B", "scripts/test_market_proportion.py")
+    run(sys.executable, "-B", "scripts/test_market_liquidity_logs.py")
     run(sys.executable, "-B", "scripts/test_market_routed_price.py")
     run(sys.executable, "-B", "scripts/test_market_find.py")
     run(sys.executable, "-B", "scripts/test_market_routes.py")
