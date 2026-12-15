@@ -1,0 +1,110 @@
+import FormalEVM.Market.Replay
+import FormalEVM.IR.Auto.ServiceSeedResult
+
+/-! Join the LP guard, actual external observation and payment proof at
+    the next persistent state. All prices are evaluated at this frame. -/
+namespace FormalEVM.Market.Replay
+open World World.Execution IR IR.Auto DSL.Exchange.Full
+open ServiceLiquidityEntry (Method Branch)
+open ServiceLPResult (Issued Redeemed Committed)
+open DSL.LP (mint burn supply)
+
+set_option maxRecDepth 16000
+set_option maxHeartbeats 600000
+attribute [local irreducible] run project EVM.read
+
+variable {actions : List Nat} {boot body : EVM.Bytes} {base total : Nat} {w : Witness}
+  {j : State} {f : World.Frame} {o : Outcome} {live : LP.Scope} {s : DSL.State}
+
+/-- The witness for a quote is tied to an actual static call, the observed
+    prefix, and the successful payment and event receipt at that prefix. -/
+def Resize (actions : List Nat) (w : Witness) (live : LP.Scope)
+    (j : State) (f : World.Frame) (s : DSL.State) (o : Outcome) (t : DSL.State)
+    (branch : Branch) : Prop :=
+  o.pending.ledger.state.transient f.owner 0 = 0 ∧
+  ∃ (p b : Process) (token : Address),
+    p.env = {f with gas := p.env.gas} ∧ snapshot p = snapshot (start j f) ∧
+    p.observations = [] ∧ DSL.Exchange.token s = token.val ∧
+    b.env.owner = f.owner ∧ b.env.sender = f.sender ∧
+    match branch with
+    | .seed =>
+      supply s = 0 ∧ t = mint s f.sender.val (j.ledger.balance f.owner) ∧
+      ∃ factory : Address, DSL.Exchange.factory s = factory.val ∧
+        ServiceSeedResult.Registry p w.seedSite factory token b ∧
+        Issued actions imports b o s (ServiceSeed.amount (Pure.input p.env))
+          (snapshot p).balance (Committed live t)
+    | .add =>
+      ∃ n x y, ServiceReserveHistory.Read p token b.observations n ∧
+        ServiceMoreIssue.quote (snapshot p) (supply s) n = some (x,y) ∧
+        (w.adds.all (·.holds (Pure.input p.env) x y) = true ∧ supply s + y < EVM.modulus) ∧
+        t = mint s f.sender.val y ∧ Issued actions imports b o s x y (Committed live t)
+    | .remove =>
+      ∃ n x y, ServiceReserveHistory.Read p token b.observations n ∧
+        ServiceRedemption.quote (snapshot p) (supply s) n = some (x,y) ∧
+        (w.removes.all (·.holds (Pure.input p.env) x y) = true ∧
+          Token.arg (Pure.input p.env) 4 ≤ DSL.LP.balance s p.env.sender.val) ∧
+        t = burn s f.sender.val (EVM.read 32 (f.data.drop 4)) ∧
+        Redeemed actions imports b o s x y (Committed live t)
+
+private theorem cleanMint (h : DSL.Ambient.Clean s) (who amount : Nat) :
+    DSL.Ambient.Clean (mint s who amount) :=
+  ⟨h.address,h.balance,h.timestamp,h.payment⟩
+
+private theorem cleanBurn (h : DSL.Ambient.Clean s) (who amount : Nat) :
+    DSL.Ambient.Clean (burn s who amount) :=
+  ⟨h.address,h.balance,h.timestamp,h.payment⟩
+
+theorem Checked.resize {prog : DSL.Service.Program} (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports prog) (m : Method)
+    (img : j.ledger.code f.codeAt = body) (owner : f.codeAt = f.owner)
+    (native : Calls.precompile f.codeAt = false)
+    (hit : Region.sig (Pure.input f) = ServiceRoute.tag (m.endpoint w.issueName w.burnName))
+    (rep : Exchange.Represents live (project j f.owner) s) (valid : DSL.Exchange.Valid s)
+    (clean : DSL.Ambient.Clean s) (eth : j.ledger.balance f.owner < EVM.modulus)
+    (payment : f.value ≤ j.ledger.balance f.owner) (ran : run j f = some o)
+    (ok : o.exit.success = true) :
+    ∃ t, Resize actions w live j f s o t (m.branch (project j f.owner)) ∧
+      DSL.Ambient.Clean t ∧ Committed live t (project o.pending f.owner) := by
+  obtain ⟨l,_,g,_,_,_,p,ready,settled⟩ :=
+    h.liquidityRun.success src m img owner native hit rep valid eth payment ran ok
+  generalize m.branch (project j f.owner) = kind at ready settled ⊢
+  let token : Address := ⟨DSL.Exchange.token s,valid.metadata.token⟩
+  have labels : p.env.owner = f.owner ∧ p.env.sender = f.sender ∧ p.env.data = f.data := by
+    rw [ready.frame]; exact ⟨rfl,rfl,rfl⟩
+  cases kind with
+  | seed =>
+    let factory : Address := ⟨DSL.Exchange.factory s,valid.metadata.factory⟩
+    have zero : supply s = 0 := rep.lp.total.symm.trans ready.tests.1
+    have atOwner : p.env.codeAt = p.env.owner := by rw [ready.frame]; exact owner
+    obtain ⟨b,reg,paid⟩ := ServiceSeedResult.success (seed := w.seedSite) (target := factory)
+      (token := token) h.lpResult ready.img atOwner (ready.represented rep) valid zero
+      (by rw [ready.snap]; exact eth) rfl (Eq.symm settled) ok
+    have addr := reg.owner.trans labels.1
+    have free := paid.2.2.1
+    have post := paid.2.2.2.1
+    rw [addr] at free post
+    refine ⟨_,⟨free,p,b,token,ready.frame,ready.snap,ready.observed,rfl,addr,
+      reg.sender.trans labels.2.1,zero,?_,factory,rfl,reg,paid⟩,cleanMint clean _ _,post⟩
+    rw [labels.2.1,ready.snap]
+    rfl
+  | add =>
+    obtain ⟨b,n,ans,read,_,_,x,y,quote,guards,paid⟩ := settled
+    have addr : b.env.owner = f.owner := by rw [ans.frame]; exact labels.1
+    have sender : b.env.sender = f.sender := by rw [ans.frame]; exact labels.2.1
+    have free := paid.2.2.1
+    have post := paid.2.2.2.1
+    rw [addr] at free post
+    exact ⟨_,⟨free,p,b,token,ready.frame,ready.snap,ready.observed,rfl,addr,sender,
+      n,x,y,read,quote,guards,by rw [sender],paid⟩,cleanMint clean _ _,post⟩
+  | remove =>
+    obtain ⟨b,n,ans,read,_,_,x,y,quote,guards,paid⟩ := settled
+    have addr : b.env.owner = f.owner := by rw [ans.frame]; exact labels.1
+    have sender : b.env.sender = f.sender := by rw [ans.frame]; exact labels.2.1
+    have data : b.env.data = f.data := by rw [ans.frame]; exact labels.2.2
+    have free := paid.2.2.1
+    have post := paid.2.2.2.1
+    rw [addr] at free post
+    exact ⟨_,⟨free,p,b,token,ready.frame,ready.snap,ready.observed,rfl,addr,sender,
+      n,x,y,read,quote,guards,by rw [sender,data],paid⟩,cleanBurn clean _ _,post⟩
+
+end FormalEVM.Market.Replay

@@ -452,10 +452,4 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
   · intro b token factory img cpu coin reg j
     exact ServiceFirstIssue.eval h.seed h.settlement.ether.charge h.lpPay.logs img cpu coin reg j
 
-def Required (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop :=
-  lp = DSL.LP.raw ∧ exchange = DSL.Exchange.raw ∧
-  DSL.Source.Translation lp DSL.LP.program ∧
-  DSL.Source.Translation exchange DSL.Exchange.program DSL.Exchange.imports ∧
-  ∃ w, Checked actions boot body base total w
-
 end FormalEVM.Market.Replay
