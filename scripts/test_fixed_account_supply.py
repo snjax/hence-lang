@@ -40,6 +40,14 @@ def run(folder):
     assert "Accounts.Funded" not in archive["Certificate.lean"]
     assert accounts.check(model, archive, deploy=True, conserve=True)
 
+    # Three selectors bypass the dispatch search. Check legacy replay
+    # still selects the original image when the linker uses that fast path.
+    short = SHARES.replace("  view totalSupply() : uint256 => s.total\n", "")
+    _, small = compile_book("Shares", short)
+    original = accounts.emit(*small, deploy=True)
+    assert accounts.emit(*small, deploy=True, conserve=True, match_code=bytes.fromhex(
+        original["runtime.hex"]))["runtime.hex"] == original["runtime.hex"]
+
     # Replay the real optimized image with the extra premise missing.
     stripped = proven["Certificate.lean"].replace(" (Accounts.Funded columns)", "")
     reject(model, proven | {"Certificate.lean": stripped}, "obligations")

@@ -235,9 +235,14 @@ class Updates(fixed_updates.Updates):
 def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
          expected_calls=None, call_weights=None, match_code=None):
     def compile_image(updates):
-        return fixed_update_image.compile_runtime(
+        image = fixed_update_image.compile_runtime(
             updates, getters=getters, methods=methods, order=[r["name"] for r in abi],
             expected_calls=expected_calls, call_weights=call_weights, match_code=match_code)
+        # Outside the dispatch search range the linker returns its default
+        # image regardless of match_code. Check that path here as well.
+        if match_code is not None and image.code != match_code:
+            raise ValueError("runtime.hex differs from local compilation")
+        return image
 
     updates = Updates(plans, conserve=conserve)
     try:
