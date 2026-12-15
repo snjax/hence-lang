@@ -156,6 +156,15 @@ def rotate := publish[1].admit ⟨4, 7, 42, 71⟩ ⟨10, 11, 0⟩ [8, 9, 12]
       | _ => false
   | _ => false)
 
+def calculated : List (Endpoint State) := api (s, msg) {
+  external half(n : uint256) => do
+    require (0 < n)
+    let a ← DSL.Checked.div n 2
+    transfer s.token msg.sender a
+    update s { last += a }
+}
+#guard (infer_sends calculated using slots).map (·.args) == [["sender","temp0"]]
+
 def invalid : List (Endpoint State) := api (s, msg) {
   external lateWrong(n : uint256) => do
     transfer s.token msg.sender n
@@ -202,11 +211,15 @@ def invalid : List (Endpoint State) := api (s, msg) {
   external badAmount(owner : address, n : address) => do
     transferFrom s.token owner msg.self n
     unchanged s
+  external forged(n : uint256) => do
+    let dst ← DSL.Checked.add n 1
+    transfer s.token dst n
+    unchanged s
   external unsupported(_flag : bool, n : uint256) => do
     transfer s.token msg.sender n
     unchanged s
 }
-#guard invalid.length == 15
+#guard invalid.length == 16
 
 def ambiguous (s : State) := [s.token, s.token, s.manager, s.last, s.other]
 #guard_msgs (drop info) in
@@ -241,5 +254,8 @@ def ambiguous (s : State) := [s.token, s.token, s.manager, s.last, s.other]
 #check_failure (infer_sends ((invalid.drop 13).take 1) using slots)
 #guard_msgs (drop info) in
 #check_failure (infer_sends ((invalid.drop 14).take 1) using slots)
+
+#guard_msgs (drop info) in
+#check_failure (infer_sends ((invalid.drop 15).take 1) using slots)
 
 end TestInferSends

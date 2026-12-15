@@ -26,6 +26,8 @@ inductive Test where
   | le (lhs rhs : Source)
   | add (lhs rhs : Source)
   | sub (lhs rhs : Source)
+  | mul (lhs rhs : Source)
+  | div (lhs rhs : Source)
   deriving Repr, ToExpr
 
 structure Emission where
@@ -77,26 +79,38 @@ private partial def Scope.conditions (env : Scope) (p : Expr) : MetaM (List Test
     throwError "expected a Nat comparison, got {p}"
   return [op (← env.source x) (← env.source p.appArg!)]
 
-/-- Bind each intermediate once to a fresh symbol. Preserve source order
-even for unused results, which can still reject the entire transition. -/
-private partial def Scope.lower (env : Scope) (encode d term : Expr)
-    (tests : Array Test := #[]) : MetaM Expr := do
+/-- Bind checked intermediate values to fresh symbols, preserving source order.
+A continuation can consume these same values after one or more calls. -/
+private def Scope.calculation (env : Scope) (guard : Expr) : MetaM Test := do
+  let op := guard.appArg!.consumeMData
+  let step ← if op.isAppOfArity ``DSL.Checked.add 2 then pure Test.add
+             else if op.isAppOfArity ``DSL.Checked.sub 2 then pure Test.sub
+             else if op.isAppOfArity ``DSL.Checked.mul 2 then pure Test.mul
+             else if op.isAppOfArity ``DSL.Checked.div 2 then pure Test.div
+             else throwError "expected checked arithmetic, got {op}"
+  return step (← env.source op.appFn!.appArg!) (← env.source op.appArg!)
+
+private partial def Scope.prefix {α : Type} (env : Scope) (term : Expr)
+    (tests : Array Test) (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α := do
   let body := (← zetaReduce term.headBeta).headBeta.consumeMData
   if body.isAppOf ``Bind.bind then
     let guard := body.appFn!.appArg!.consumeMData
+    if guard.isAppOf ``liftM then
+      let test ← env.calculation guard
+      return ← withLocalDeclD `tmp (mkConst ``Nat) fun x =>
+        Scope.prefix {env with temps := env.temps.push x} (mkApp body.appArg! x)
+          (tests.push test) k
     if guard.isAppOf ``DSL.Fixed.require then
-      return ← env.lower encode d (mkApp body.appArg! (mkConst ``Unit.unit))
-        (tests ++ (← env.conditions guard.appFn!.appArg!).toArray)
-    unless guard.isAppOf ``liftM do
-      throwError "expected require or checked arithmetic before a local update, got {guard}"
-    let op := guard.appArg!.consumeMData
-    let step ← if op.isAppOfArity ``DSL.Checked.add 2 then pure Test.add
-               else if op.isAppOfArity ``DSL.Checked.sub 2 then pure Test.sub
-               else throwError "expected Checked.add or Checked.sub, got {op}"
-    let t := step (← env.source op.appFn!.appArg!) (← env.source op.appArg!)
-    return ← withLocalDeclD `tmp (mkConst ``Nat) fun x =>
-      Scope.lower {env with temps := env.temps.push x} encode d
-        (mkApp body.appArg! x) (tests.push t)
+      return ← env.prefix (mkApp body.appArg! (mkConst ``Unit.unit))
+        (tests ++ (← env.conditions guard.appFn!.appArg!).toArray) k
+  k env.temps tests body
+
+def withPrefix {α : Type} (ctx : Expr) (args slots : Array Expr) (term : Expr)
+    (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α :=
+  Scope.prefix ⟨ctx,args,slots,#[]⟩ term #[] k
+
+private def Scope.finish (env : Scope) (encode d body : Expr) (tests : Array Test)
+    (allowEmpty : Bool) : MetaM Expr := do
   let result ← whnf body
   unless result.isAppOf ``Flow.done do
     throwError "expected an unconditional local result after checks, got {body}"
@@ -117,15 +131,18 @@ private partial def Scope.lower (env : Scope) (encode d term : Expr)
     if event.hasFVar then throwError "expected a static event signature"
     logs := logs.push (← mkAppM ``Emission.mk #[event,toExpr fields.toList])
   if logs.size > 1 then throwError "expected at most one event per update"
-  if writes.isEmpty then throwError "no encoded state change in local update"
+  if writes.isEmpty && !allowEmpty then throwError "no encoded state change in local update"
   let events ← mkListLit (mkConst ``Emission) logs.toList
   let header ← mkAppM ``Endpoint.header #[d]
   mkAppM ``Plan.mk #[header,toExpr tests.toList,toExpr writes.toList,events]
 
 /-- Lower the continuation of an acknowledged call using the same rules,
 symbols and simultaneous writes as a standalone local action. -/
-def lowerContinuation (ctx encode d term : Expr) (args slots : Array Expr) : MetaM Expr :=
-  Scope.lower ⟨ctx,args,slots,#[]⟩ encode d term
+def lowerContinuation (ctx encode d term : Expr) (args slots : Array Expr)
+    (temps : Array Expr := #[]) (allowEmpty := false) : MetaM Expr :=
+  let env : Scope := ⟨ctx,args,slots,temps⟩
+  env.prefix term #[] fun values tests body =>
+    Scope.finish {env with temps := values} encode d body tests allowEmpty
 
 private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr) : MetaM Expr := do
   let d := d.consumeMData

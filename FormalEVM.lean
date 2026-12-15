@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.CheckedMath
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.IR.Auto.InferSends
 import FormalEVM.DSL.Fixed.AssumeBounds

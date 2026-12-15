@@ -16,6 +16,8 @@ private def src : Source → Json
 private def test : Test → Json
   | .add x y => .arr #[.str "add", src x, src y]
   | .sub x y => .arr #[.str "sub", src x, src y]
+  | .mul x y => .arr #[.str "mul", src x, src y]
+  | .div x y => .arr #[.str "div", src x, src y]
   | .eq x y => .arr #[.str "eq", src x, src y]
   | .lt x y => .arr #[.str "lt", src x, src y]
   | .le x y => .arr #[.str "le", src x, src y]
@@ -29,16 +31,20 @@ private def emission (log : Emission) : IO Json := do
     ("tag", toJson (EVM.keccak log.event.canonical.toUTF8.toList)),
     ("args", toJson (index.zip (log.values.map src)))]
 
-def exportPlans (plans : List Plan) : IO Unit := do
-  let rows ← plans.mapM fun p => do
+def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
+  let rows ← plans.mapM fun (before, p) => do
     unless p.header.valid && !p.header.view do throw <| IO.userError "invalid update header"
-    return Json.mkObj [
+    return Json.mkObj <| [
       ("name", toJson p.header.name),
       ("selector", toJson (EVM.methodID p.header.canonical)),
       ("types", toJson (p.header.layout.map (·.abi))),
       ("tests", toJson (p.tests.map test)),
       ("writes", toJson (p.writes.map fun (k,v) => (k, src v))),
-      ("logs", toJson (← p.logs.mapM emission))]
+      ("logs", toJson (← p.logs.mapM emission))] ++
+      (if before.isEmpty then [] else [("before", toJson (before.map test))])
   IO.println (toJson rows).compress
+
+def exportPlans (plans : List Plan) : IO Unit :=
+  exportCalls (plans.map ([],·))
 
 end FormalEVM.IR.Auto.Update

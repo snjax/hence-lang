@@ -69,7 +69,7 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
 #eval IR.Auto.SendPlan.exportPlans sends
-#eval IR.Auto.Update.exportPlans (infer_send_updates _root_.{ns}.methods using slots)
+#eval IR.Auto.Update.exportCalls (infer_send_updates _root_.{ns}.methods using slots)
 #eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
 #eval IR.Auto.Surface.getters fields
@@ -87,6 +87,8 @@ end FormalEVM.FixedRequest
         raise ValueError("duplicate post-call continuation")
     for row in sends:
         if effect := tails.pop(row["name"], None):
+            if effect.get("before"):
+                row["before"] = effect["before"]
             row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
     if tails:
         raise ValueError("post-call continuation without a CALL")
@@ -158,16 +160,23 @@ def call_methods(dsl, out, sends):
         if tactic == "replay_sequence":
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
         else:
-            replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, DSL.Checked.add, modulus]"
+            replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
+    if any(row.get("before") for row in sends):
+        # Keep the same zero tests on both sides of the CALL. Unfolding
+        # (x+y = 0) only on the DSL side loses the symbolic branch fact.
+        scope = "section\nattribute [-simp] Nat.add_eq_zero_iff Nat.div_eq_zero_iff\n"
+    else:
+        scope = ""
+    end = "\nend" if scope else ""
     return f"""
-def sendIds : List Nat := {list(out.send_indices)}
+{scope}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
     ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
     rfl (by verify_sequence_paths)
-  {replay}
+  {replay}{end}
 """
 
 
@@ -310,7 +319,8 @@ def workers():
 
 def build_modules(*extra):
     # One Lake invocation per batch. Never reuse readiness between commands.
-    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", *MODULES, *extra))
+    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
+                             "DSL.Fixed.CheckedMath", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 
 
@@ -323,6 +333,25 @@ def validate(action, path, directory, trust):
         raise ValueError("unknown action")
     if action == "build" and directory.exists() and any(directory.iterdir()):
         raise FileExistsError("output folder must be empty")
+
+
+def explain_checks(tests):
+    operators = {"add": "+", "sub": "-", "div": "/", "mul": "*", "eq": "=", "lt": "<", "le": "≤"}
+
+    def render(x):
+        key, i = x
+        if key in ("caller", "time"):
+            return key
+        return str(i) if key == "lit" else f"{key}{i}"
+
+    index = 0
+    for op, a, b in tests:
+        expr = f"{render(a)} {operators[op]} {render(b)}"
+        if op in fixed_updates.ARITHMETIC:
+            print(f"    temp{index} = checked ({expr})")
+            index += 1
+        else:
+            print(f"    require {expr}")
 
 
 def generate_package(action, path, directory, trust, program, *, mixed_built=False):
@@ -342,9 +371,14 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
         for call in calls:
+            if call.get("before"):
+                print(f"  {call['name']} before CALL")
+                explain_checks(call["before"])
             for step in (call, *call.get("following", [])):
                 print(f"  {call['name']} 0x{methods[call['name']][0]:08x} CALL slot {step['target']} "
                       f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → strict true")
+            if effect := call.get("effect"):
+                print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
         return
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))

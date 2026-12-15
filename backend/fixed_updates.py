@@ -18,7 +18,7 @@ def load(module, declaration):
     return Updates(rows)
 
 
-def _source(x, depth=0):
+def source_word(x, depth=0):
     kind, n = x
     if kind == "temp":
         if not 1 <= depth - n <= 16:
@@ -44,29 +44,39 @@ def address_checks(types, reject):
     return " ".join(checks)
 
 
-def _requirements(tests, reject):
-    depth = i = 0
+ARITHMETIC = ("add", "sub", "mul", "div")
+
+
+def results(tests):
+    return sum(t[0] in ARITHMETIC for t in tests)
+
+
+def requirements(tests, reject, depth=0):
+    i = 0
     while i < len(tests):
         op, a, b = tests[i]
         i += 1
-        if op in ("add", "sub"):
+        if op in ARITHMETIC:
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.
             guard = checked.GUARDS[op.upper() + "!"]
-            yield f"{_source(b, depth)} {_source(a, depth+1)} {guard} {reject}"
+            # The checked MUL relation carries the product in push order.
+            if op == "mul":
+                a, b = b, a
+            yield f"{source_word(b, depth)} {source_word(a, depth+1)} {guard} {reject}"
             depth += 1
             continue
         # Fuse 0 < x && x <= limit. The source is read once and the two
         # failure edges are still independently checked by the lifter.
         if (op == "lt" and a == ["lit", 0] and i < len(tests)
                 and tests[i][:2] == ["le", b]):
-            yield f"{_source(tests[i][2], depth)} {_source(b, depth+1)} DUP1 ISZERO {reject} GT {reject}"
+            yield f"{source_word(tests[i][2], depth)} {source_word(b, depth+1)} DUP1 ISZERO {reject} GT {reject}"
             i += 1
         elif op == "lt" and a == ["lit", 0]:
-            yield f"{_source(b, depth)} ISZERO {reject}"
+            yield f"{source_word(b, depth)} ISZERO {reject}"
         else:
             compare = {"eq": "XOR", "lt": "LT ISZERO", "le": "GT"}[op]
-            yield f"{_source(b, depth)} {_source(a, depth+1)} {compare} {reject}"
+            yield f"{source_word(b, depth)} {source_word(a, depth+1)} {compare} {reject}"
 
 
 def _effects(writes, logs, depth):
@@ -92,7 +102,7 @@ def _effects(writes, logs, depth):
             if key in seen and depth - seen[key] <= 16:
                 yield f"DUP{depth - seen[key]}"
             else:
-                yield _source(x, depth)
+                yield source_word(x, depth)
             seen[key] = depth
             depth += 1
         for k, _ in writes:
@@ -107,9 +117,9 @@ def _effects(writes, logs, depth):
             if v in data or v in topics:
                 pending.append((k, v))
             else:
-                yield f"{_source(v)} {k} SSTORE"
+                yield f"{source_word(v)} {k} SSTORE"
         for i, v in enumerate(data + topics):
-            yield _source(v)
+            yield source_word(v)
             for k, x in pending:
                 if x == v:
                     yield f"DUP1 {k} SSTORE"
@@ -120,10 +130,10 @@ def _effects(writes, logs, depth):
         yield f"{logs[0]['tag']} {len(data)*32} 0 LOG{1+len(topics)}"
 
 
-def effects(row, reject):
-    """Checked transition on an empty stack, including any saved pre-state values."""
-    yield from _requirements(row["tests"], reject)
-    depth = sum(t[0] in ("add", "sub") for t in row["tests"])
+def effects(row, reject, depth=0):
+    """Checked transition with any pre-call values still on the stack."""
+    yield from requirements(row["tests"], reject, depth)
+    depth += results(row["tests"])
     yield from _effects(row["writes"], row["logs"], depth)
 
 

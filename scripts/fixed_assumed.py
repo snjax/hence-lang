@@ -166,7 +166,7 @@ def prove(source, query, assumptions=(), out=None, package=None, *, trust=None):
     auto_trust.check_output(out, trust)
     sidecar = out.with_name(out.name + ".assumptions.json") if out is not None else None
     auto_trust.check_output(sidecar, None)
-    modules = [*MODEL, "DSL.Fixed.Peer"]
+    modules = [*MODEL, "DSL.Fixed.Peer", "DSL.Fixed.CheckedMath"]
     if auto_trust.Tactics(trust).solver:
         modules.append("Automation.Solver")
     if package is not None:

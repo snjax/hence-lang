@@ -75,11 +75,14 @@ private def parameter (params : Params) (a : Expr) (expected : Option Atom := no
 
 /-- Both ABI types elaborate to Nat. Match the declared types at each
 end of the call before forwarding a parameter, even under reordering. -/
-private def argument (ctx : Expr) (params : Params) (field a : Expr) : MetaM String := do
+private def argument (ctx : Expr) (params : Params) (temps : Array Expr) (field a : Expr) : MetaM String := do
   let ty ← kind field
   if ty == .address then
     if ← isDefEq a (mkApp (mkConst ``Context.self) ctx) then return "self"
     if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
+  if ty == .uint then
+    for x in temps, i in [:temps.size] do
+      if ← isDefEq a x then return "temp" ++ toString i
   parameter params a (some ty)
 
 /-- State is committed only once, after a successful reply. Compare on
@@ -119,7 +122,7 @@ private structure Call where
   header : Expr
   address : Expr
 
-private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (body : Expr)
+private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (temps : Array Expr) (body : Expr)
     (acc : List Call := []) : MetaM (List Call × Expr) := do
   unless body.isAppOf ``Bind.bind do throwError "expected an external call followed by a local result"
   let call := body.appFn!.appArg!.consumeMData
@@ -140,13 +143,13 @@ private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params)
   let fields ← elements (← mkAppM ``Header.inputs #[header])
   let values ← elements (← mkAppM ``Request.args #[req])
   unless fields.size == values.size do throwError "external call arity mismatch"
-  let args ← (fields.zip values).mapM fun (field,a) => argument ctx params field a
+  let args ← (fields.zip values).mapM fun (field,a) => argument ctx params temps field a
   let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
   let cont := body.appArg!
   let rest ← normalize (mkApp cont (mkConst ``Unit.unit))
   let acc := {target,tag,args := args.toList,header,address := slots[target]!} :: acc
   if rest.isAppOf ``Bind.bind && !rest.appFn!.appArg!.consumeMData.isAppOf ``liftM then
-    sequence ctx slots params rest acc
+    sequence ctx slots params temps rest acc
   else
     return (acc.reverse, cont)
 
@@ -166,25 +169,28 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     if body.isAppOf ``Bind.bind then
       let pre := body.appFn!.appArg!.consumeMData
       if pre.isAppOf ``DSL.Fixed.require then
-        caller := some (← authority slots ctx pre.appFn!.appArg!)
-        body ← normalize (mkApp body.appArg! (mkConst ``Unit.unit))
-    if body.isAppOf ``Bind.bind then
+        if let some index ← observing? (authority slots ctx pre.appFn!.appArg!) then
+          caller := some index
+          body ← normalize (mkApp body.appArg! (mkConst ``Unit.unit))
+    if body.isAppOf ``Bind.bind && !body.appFn!.appArg!.consumeMData.isAppOf ``liftM then
       let pre ← whnf body.appFn!.appArg!
       if pre.isAppOf ``Flow.done then
         body ← normalize (mkApp body.appArg! pre.appArg!)
-    let (calls, last) ← sequence ctx slots params body
-    let first :: following := calls | throwError "missing external request"
-    let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
-    let tail ← mkListLit (mkConst ``SendStep) more
-    let result ← normalize (mkApp last (mkConst ``Unit.unit))
-    let effect ← if result.isAppOf ``Bind.bind then
-        pure (some (← Update.lowerContinuation ctx encode d result vars slots))
-      else pure none
-    let writes ← if effect.isSome then pure [] else changes slots params encode last
-    let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-    let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
-      toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail]
-    return some ⟨plan, calls.map (·.header), calls.map (·.address),effect⟩
+    Update.withPrefix ctx vars slots body fun temps leading rest => do
+      let (calls, last) ← sequence ctx slots params temps rest
+      let first :: following := calls | throwError "missing external request"
+      let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
+      let tail ← mkListLit (mkConst ``SendStep) more
+      let result ← normalize (mkApp last (mkConst ``Unit.unit))
+      let effect ← if result.isAppOf ``Bind.bind || !leading.isEmpty then
+          let post ← Update.lowerContinuation ctx encode d result vars slots temps true
+          pure (some (← mkAppM ``Prod.mk #[toExpr leading.toList,post]))
+        else pure none
+      let writes ← if effect.isSome then pure [] else changes slots params encode last
+      let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
+      let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
+        toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail]
+      return some ⟨plan, calls.map (·.header), calls.map (·.address),effect⟩
 
 private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
     Term.TermElabM Expr := do
@@ -204,7 +210,10 @@ elab "infer_sends " ds:term " using " enc:term : term =>
   infer ds enc fun _ rows => mkListLit (mkConst ``SendPlan) (rows.map (·.plan))
 
 elab "infer_send_updates " ds:term " using " enc:term : term =>
-  infer ds enc fun _ rows => mkListLit (mkConst ``Update.Plan) (rows.filterMap (·.effect))
+  infer ds enc fun _ rows => do
+    let tests ← mkAppM ``List #[mkConst ``Update.Test]
+    let pair ← mkAppM ``Prod #[tests, mkConst ``Update.Plan]
+    mkListLit pair (rows.filterMap (·.effect))
 
 elab "infer_call_interfaces " ds:term " using " enc:term : term =>
   infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.flatMap (·.headers))
