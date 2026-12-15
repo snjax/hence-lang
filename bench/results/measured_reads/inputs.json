@@ -1,0 +1,101 @@
+{
+  "DistinctMarket": {
+    "assumptions_sha256": "b2fd6154af8f2f2b3c501d6089ced1d285b2ef4616664a5209bf322a0786da06",
+    "default": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "both_max": false,
+        "both_zero": false,
+        "dirty": false,
+        "equal": false,
+        "first_zero": true,
+        "high_bit": true,
+        "payable": false,
+        "second_zero": true,
+        "short": false,
+        "suffix": false
+      },
+      "creation_sha256": "c1f6cd4c7fd260059f03cdef28ab6e78ab49643818c13cb357fc7fda9b7c957e",
+      "init_bytes": 410,
+      "rejected_creation_gas": {
+        "both_max": 60516,
+        "both_zero": 60036,
+        "equal": 60516
+      },
+      "runtime_bytes": 336,
+      "runtime_sha256": "9bed15574e49a53bae95fa035bd701f207318aded36297e14ff9f29be16efd4d",
+      "trust_sha256": "5aa091675c97d765c3e2e29d91f7529953c67440dba4a52b097198f8f0fbb657"
+    },
+    "expected_calls_200": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "both_max": false,
+        "both_zero": false,
+        "dirty": false,
+        "equal": false,
+        "first_zero": true,
+        "high_bit": true,
+        "payable": false,
+        "second_zero": true,
+        "short": false,
+        "suffix": false
+      },
+      "creation_sha256": "518680a12c5cae93ccf134d1631b25a501c36cffa5b41526e01883a55143d06b",
+      "init_bytes": 416,
+      "rejected_creation_gas": {
+        "both_max": 60612,
+        "both_zero": 60132,
+        "equal": 60612
+      },
+      "runtime_bytes": 342,
+      "runtime_sha256": "1b8b7a3ba154ebed83bbf3d348af72ecb0c003c555bcbaefd2345722f2d87de3",
+      "trust_sha256": "acf21e97d39b5d8c4f2cb6f98a51e83539615d552d1f8f975bc41195fac8aabe"
+    },
+    "history_sha256": "4950c24ae26edfb3a31eff19563e45a2fa4e66ec32ccd0c4a2079fc481dfa39b",
+    "native_obligations": 6,
+    "source_sha256": "bbba0a2be4db1fc8b7a6c79ff9e6e6db2ad555bcde74abbf0840534fc5b2b6d4"
+  },
+  "MeasuredMarket": {
+    "assumptions_sha256": "b2fd6154af8f2f2b3c501d6089ced1d285b2ef4616664a5209bf322a0786da06",
+    "default": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": false
+      },
+      "creation_sha256": "7921c30934dd2334f59d1f9b68eb597c2d8040511d61475c6f45b4432ca68f1b",
+      "init_bytes": 398,
+      "runtime_bytes": 336,
+      "runtime_sha256": "9bed15574e49a53bae95fa035bd701f207318aded36297e14ff9f29be16efd4d",
+      "trust_sha256": "a81225a1d5b0353e2a50242f770178d6c4065dfe4857c1ecbc65e100e67c0059"
+    },
+    "expected_calls_200": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": false
+      },
+      "creation_sha256": "c685bedf97ef4b150d498fdb65d182ab6594f068f08d6d16d41b5266dc3461d1",
+      "init_bytes": 404,
+      "runtime_bytes": 342,
+      "runtime_sha256": "1b8b7a3ba154ebed83bbf3d348af72ecb0c003c555bcbaefd2345722f2d87de3",
+      "trust_sha256": "f39a5559211821fe9eb72fef2794bf3c5b6b22cb18fed2bfca072dc6efbc4403"
+    },
+    "history_sha256": "4950c24ae26edfb3a31eff19563e45a2fa4e66ec32ccd0c4a2079fc481dfa39b",
+    "native_obligations": 6,
+    "source_sha256": "68549444bf6d5317ff582dbef154c0dceb9b1205f13cdfc2806c6af300b7b6d2"
+  },
+  "anvil": "1.4.4+05794498",
+  "engine": "fixed",
+  "expected_calls": 200,
+  "hardfork": "Cancun",
+  "token": {
+    "creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "trust": "native"
+}
