@@ -3,7 +3,6 @@ import argparse
 import json
 from pathlib import Path
 import sys
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -11,48 +10,13 @@ from backend import checked, fixed, fixed_remote, fixed_series, generate, lift, 
 
 
 def integrated():
-    rows = fixed_series.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                             [19, 21, 20], "FormalEVM.ThreePool.storage")
-    generate_body = three_pool.generate_body
-
-    def inferred(image, methods, events):
-        generate_body(image, methods, events)
-        src = image.source
-
-        def replace(start, stop, build):
-            part = generate.Image()
-            build(part.emit)
-            src[src.index(start + ":"):src.index(stop + ":")] = part.source
-
-        replace("funds", "read", lambda emit: rows.emit_reader(emit, reader="funds"))
-        replace("pay", "pull", lambda emit: rows.emit_payer(emit, payer="pay", ack="coinReply"))
-
-        def methods_from_dsl(emit):
-            def arm(name):
-                end = src.index(name + ".body:") + 1
-                if not methods[name][2]:
-                    assert src[end:end+3] == ["1", "0", "TSTORE"]
-                    end += 3
-                emit(" ".join(src[src.index(name + ":"):end]))
-
-            rows.emit(arm, lambda text: emit(checked.checked(text, "reject")),
-                      reader="funds", payer="pay", sites=("surplus", "donation", "admin"),
-                      skip="skip", sent="sent", arg=three_pool.I, reject=three_pool.BAD,
-                      reply=three_pool.EXIT, done=three_pool.END)
-
-        replace("admin_balances", "get_virtual_price", methods_from_dsl)
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     lifted = lift_remote.module("FormalEVM.ThreePool", code, {
         "withdrawBody": (labels["withdraw_admin_fees.body"], True)}, mixed=True)
     assert lifted == (ROOT / "FormalEVM/ThreePool/SequenceHints.lean").read_text()
-    print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and full payment trace")
+    print(f"Matched {len(code)} linked bytes and full payment trace")
 
 
 PREFIX = """

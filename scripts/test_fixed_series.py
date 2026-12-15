@@ -124,7 +124,7 @@ def wrongOperation := infer_series addition selecting [1] using layout
 
 def integrated():
     plans = fixed_series.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                              [19, 21], "FormalEVM.ThreePool.storage")
+                              [19, 21, 20], "FormalEVM.ThreePool.storage")
     assert plans == three_pool.series()
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))

@@ -53,7 +53,6 @@ SCALE = 10**12
 BAD = "@reject JUMPI"
 EXIT = "@reply JUMP"
 END = "@done JUMP"
-OWNER = f"8 SLOAD CALLER XOR {BAD}"
 LIVE = f"19 SLOAD {BAD}"
 I = "4 LOAD"
 J = "36 LOAD"
@@ -122,8 +121,7 @@ def generate_body(image, methods, events):
     series().emit_reader(emit, reader="funds")
     emit(f"read: DEST GAS STATICCALL ISZERO {BAD} RETURNDATASIZE 32 XOR {BAD} 0 MLOAD SWAP1 JUMP")
     # [index,receiver-amount,ret] or [amount,ret] for LP.
-    emit("pay: DEST SLOAD SWAP1 64 STORE 0xa9059cbb 0 STORE CALLER 32 STORE")
-    emit("32 0 68 28 0 DUP6 GAS CALL @coinReply JUMP")
+    series().emit_payer(emit, payer="pay", ack="coinReply")
     emit("pull: DEST SLOAD SWAP1 96 STORE 0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE")
     emit("32 0 100 28 0 DUP6 GAS CALL coinReply: DEST")
     emit(f"ISZERO {BAD} POP RETURNDATASIZE ISZERO @ack JUMPI @truth JUMP")
@@ -135,14 +133,8 @@ def generate_body(image, methods, events):
     emit("taken: DEST SWAP1 JUMP measure: DEST POP")
     emit(f"{call('funds','before','2')} SWAP1 @pulled SWAP1 2 @pull JUMP pulled: DEST")
     emit(f"{call('funds','after','2')} SUB! SWAP1 JUMP")
-    series().emit(arm, emit, reader="funds", sites=("surplus", "donation"),
-                  arg=I, reject=BAD, reply=EXIT, done=END)
-    arm("withdraw_admin_fees")
-    emit(OWNER)
-    for i in range(3):
-        emit(f"{i+3} SLOAD {call('funds',f'admin{i}',str(i))} SUB! DUP1 ISZERO @skip{i} JUMPI")
-        emit(f"@sent{i} SWAP1 {i} @pay JUMP skip{i}: DEST POP sent{i}: DEST")
-    emit(END)
+    series().emit(arm, emit, reader="funds", payer="pay", sites=("surplus", "donation", "admin"),
+                  skip="skip", sent="sent", arg=I, reject=BAD, reply=EXIT, done=END)
 
     # Persistent scratch across internal calls. All offsets are in bytes.
     AMP, SUPPLY, RATE, D0, D1, SHARES = range(128, 320, 32)

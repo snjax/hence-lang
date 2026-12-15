@@ -44,7 +44,8 @@ def ampPlan := infer_kernel methods selecting (quoteA ++ changeA ++ freezeA)
   using storage with_fn DSL.ThreePool.Math.ramp
 
 def remoteRows : List Nat := [19,21]
-def seriesPlans := infer_series methods selecting remoteRows using storage
+def sequenceRows := [20]
+def seriesPlans := infer_series methods selecting (remoteRows ++ sequenceRows) using storage
 
 theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 

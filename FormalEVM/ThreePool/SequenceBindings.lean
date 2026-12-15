@@ -6,7 +6,6 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool
 set_option maxHeartbeats 6400000
 set_option maxRecDepth 64000
 
-def sequenceRows := [20]
 theorem sequenceNames : (pick methods sequenceRows).map (·.header.name) =
     ["withdraw_admin_fees"] := by decide +kernel
 
