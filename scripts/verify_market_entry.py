@@ -47,14 +47,17 @@ private def coverageField : Market.Replay.Role → String
   let rows := w.roles.map fun r => ((w.describe r).canonical, coverageField r)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
-  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards)).compress)
+  let price := w.trades.map fun r =>
+    (r.endpoint.canonical, (r.exact matches .input), r.strict)
+  let empty := (w.limits.rules .ethToToken .input).select 0 true
+  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price)).compress)
 """
 
 
 class MarketAudit(auto_trust.Audit):
     def __init__(self):
         super().__init__("native", ("Candidate",))
-        self.rows = self.guards = None
+        self.rows = self.guards = self.prices = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -62,7 +65,7 @@ class MarketAudit(auto_trust.Audit):
                 if line.startswith("FEM_ROLES ")]
         if len(rows) != 1:
             raise ValueError("Missing or ambiguous Market roles")
-        self.rows, self.guards = json.loads(rows[0])
+        self.rows, (self.guards, self.prices) = json.loads(rows[0])
 
     def coverage(self, abi):
         methods = [item["name"] + "(" + ",".join(a["type"] for a in item["inputs"]) + ")"
@@ -78,8 +81,18 @@ class MarketAudit(auto_trust.Audit):
         expected = groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
         if Counter(name for name, _ in self.guards) != Counter(expected):
             raise ValueError("Market guard coverage differs from the checked method roles")
+        if Counter(name for name, _ in self.prices) != Counter(groups["swap"]):
+            raise ValueError("Market direct price coverage differs from the checked method roles")
+        bounds = {name: (">" if exact_input else "<") + ("" if strict else "=")
+                  for name, (exact_input, strict) in self.prices}
+        # An empty guard list has no failing instance. Count each condition
+        # once per signature, even if it occurs twice along the same path.
+        empty = [name for name, conditions in self.guards if not conditions]
+        early = dict(entriesWithConditions=len(self.guards) - len(empty),
+                     conditionCount=sum(len(set(gs)) for _, gs in self.guards),
+                     entriesWithoutConditions=empty)
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",
-                    earlyRequirements=dict(self.guards),
+                    earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     checkedFailures=["invalidABI", "nonpayableValue", "lockedEntry"],
                     rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=False)
 

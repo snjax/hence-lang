@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import verify_market_entry as entry
+from test_market_boundaries import split_prices
 
 package = entry.package
 
@@ -26,6 +27,7 @@ def main():
         texts = package.read(entry.replay.DEFAULT.parent, package.SOURCES)
         for name, text in texts.items():
             if name == "ExchangeActions.fem":
+                text = split_prices(text.decode()).encode()
                 text = text.replace(b"addLiquidity", b"issueUnits").replace(
                     b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity")
             (source / name).write_bytes(text)
@@ -46,6 +48,16 @@ def main():
         assert "arg[3] > block.timestamp" in guards["removeLiquidity(uint256,uint256,uint256,uint256)"]
         assert guards["receive()"] == ["msg.value > 0"]
         assert "arg[1] >= block.timestamp" in guards["ethToTokenSwapInput(uint256,uint256)"]
+        summary = coverage["earlySummary"]
+        assert summary["entriesWithConditions"] == 13 and summary["conditionCount"] == 40
+        assert set(summary["entriesWithoutConditions"]) == {name for name in guards if not guards[name]}
+        assert len(summary["entriesWithoutConditions"]) == 6
+        bounds = coverage["directPriceBounds"]
+        assert set(bounds) == set(groups["swap"])
+        assert bounds["receive()"] == ">"
+        for name, op in bounds.items():
+            if name != "receive()":
+                assert op == (">" if "Input" in name else "<") + ("" if "Transfer" in name else "=")
         assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
         assert not coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
         trust = report["trust"]
@@ -72,7 +84,14 @@ def main():
                       for sig in names if sig != "receive()"]
         abi = json.loads(files["abi.json"])
         audit.guards = list(guards.items())
+        audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         assert audit.coverage(abi) == coverage
+        audit.prices.append(audit.prices[0])
+        reject(lambda: audit.coverage(abi), "direct price coverage differs")
+        audit.prices.pop()
+        audit.guards = [(name, gs * 2) for name, gs in guards.items()]
+        assert audit.coverage(abi)["earlySummary"] == summary
+        audit.guards = list(guards.items())
         audit.guards[0] = audit.guards[1]
         reject(lambda: audit.coverage(abi), "guard coverage differs")
         audit.guards = list(guards.items())
