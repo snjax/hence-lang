@@ -52,7 +52,8 @@ def main():
             methods = explanation.split("Methods  ")[1].strip().split(", ")
             assert len(methods) == count + (source != pool)
             if source == edited:
-                assert "PARTIAL" in explanation and "issueUnits" in methods and "addLiquidity" not in methods
+                assert "PARTIAL" in explanation and "storage history" in explanation
+                assert "issueUnits" in methods and "addLiquidity" not in methods
             linked = engine == "three-pool-linked"
             if source == edited or linked:
                 flags.extend(["--trust", "native"])
@@ -67,6 +68,12 @@ def main():
                 assert report["trust"]["policy"] == ("native" if source == edited or linked else "kernel")
                 assert report["sha256"] == {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                             for p in folder.iterdir()}
+                if source == edited:
+                    coverage = report["coverage"]
+                    history = coverage["storageHistory"]
+                    assert "issueUnits(uint256,uint256,uint256)" in history["liquidityTransitions"]
+                    assert "receive()" in history["swapsPreservingStorage"]
+                    assert not any(coverage[key] for key in ("lifetime", "completeFailureCoverage", "sufficientGasForCalls"))
                 if linked:
                     assert [x["provider"] for x in report["trust"]["additional"]] == ["native_decide"] * 5
                     lp, token = [hashlib.sha256(bytes.fromhex((ROOT / "backend" / f"{name}.runtime.hex")

@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote execution, trade guards and LP settlement."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote execution, trade guards, LP settlement and storage history."""
 import argparse
 import json
 from pathlib import Path
@@ -47,7 +47,8 @@ BOOT = "FormalEVM.IR.Auto.ServiceInstall"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
-REPLAY_MODULES = ("FormalEVM.Market.Replay",)
+HISTORY = "FormalEVM.Market.StateHistory"
+REPLAY_MODULES = (HISTORY,)
 
 
 def fragments(code, labels, row, side):
@@ -523,7 +524,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
 namespace FormalEVM.Request
 open Candidate
 theorem delivered : Market.Replay.Required DSL.LP.raw DSL.Exchange.raw raw init code {base} {total} :=
-  ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated, witness, stages.verify⟩
+  ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated, witness, stages.verify, stages.verify.stateHistory⟩
 end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
@@ -583,7 +584,9 @@ def main():
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
-    print("Market linked slices verified (Lean + native_decide). Includes creation, dispatch, local methods, quotes, direct and routed trade stages, purchase logs and LP settlement. No end-to-end history claim.")
+    print("Market linked slices verified (Lean + native_decide). Includes creation, dispatch, local methods, "
+          "quotes, direct and routed trade stages, purchase logs, LP settlement and storage history for completed "
+          "calls. Full lifetime behavior, failure coverage and gas sufficiency remain outside this certificate.")
 
 
 if __name__ == "__main__":

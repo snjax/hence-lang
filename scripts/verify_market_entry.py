@@ -13,7 +13,7 @@ import market_replay as replay
 import verify
 import verify_market as package
 
-ENTRY = "FormalEVM.Market.Replay"
+ENTRY = replay.HISTORY
 ABI = "FormalEVM.DSL.Service.Json"
 
 
@@ -101,7 +101,11 @@ class MarketAudit(auto_trust.Audit):
         early = dict(entriesWithConditions=len(self.guards) - len(empty),
                      conditionCount=sum(len(set(gs)) for _, gs in self.guards),
                      entriesWithoutConditions=empty)
-        return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",
+        history = dict(scope="allCompletedCalls", fromDeployment=True,
+                       frames=["kept", "discarded"], rollback=["failed", "discarded"],
+                       liquidityTransitions=groups["liquidityRun.success"],
+                       swapsPreservingStorage=groups["swap"] + groups["routedResult"])
+        return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",
                                         reasons=["invalidReserveReply", "quoteFailure", "priceLimit"],
@@ -134,7 +138,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required :=
   ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
-    Candidate.witness, Candidate.stages.verify⟩
+    Candidate.witness, Candidate.stages.verify, Candidate.stages.verify.stateHistory⟩
 """ + COVERAGE + """
 end FormalEVM.Request
 """

@@ -42,6 +42,11 @@ def main():
         assert any(sig.startswith("issueUnits(") for sig in groups["liquidityRun.success"])
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
+        history = coverage["storageHistory"]
+        assert history["scope"] == "allCompletedCalls" and history["fromDeployment"]
+        assert history["frames"] == ["kept", "discarded"] and history["rollback"] == ["failed", "discarded"]
+        assert history["liquidityTransitions"] == groups["liquidityRun.success"]
+        assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
         guards = coverage["earlyRequirements"]
         assert set(guards) == set(groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"])
         assert "arg[2] > block.timestamp" in guards["issueUnits(uint256,uint256,uint256)"]
@@ -78,8 +83,9 @@ def main():
         assert {"routedPrice", "peerPayment", "completion", "stages", "lpPrice", "pairKernel",
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
-        assert "Market.Replay.Required shares base actions boot body" in expected
-        assert "Candidate" not in expected and "Candidate.witness, Candidate.stages.verify" in binding
+        assert "import FormalEVM.Market.StateHistory" in expected
+        assert "Market.Replay.Required shares base actions boot body" in expected and "Candidate" not in expected
+        assert "Candidate.witness, Candidate.stages.verify, Candidate.stages.verify.stateHistory⟩" in binding
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
         # Replacing an endpoint by a duplicate keeps the total method

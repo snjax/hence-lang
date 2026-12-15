@@ -6,7 +6,7 @@ from test_market_boundaries import check_rules, split_prices
 import subprocess
 
 from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit, certificate,
-                           check, decoding, lake_build, market, REPLAY_MODULES, prelude)
+                           check, decoding, lake_build, market, REPLAY_MODULES, prelude, pricing)
 
 
 def verify(text):
@@ -72,8 +72,20 @@ def main():
             assert all(not row["limits"] for row in plan["routes"])
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
-        text = certificate(model, plan, runtime, labels)
-        assert "witness, stages.verify⟩" in text
+        init = market.lp.creation({"slots": [], "initial": []}, {}, runtime)
+        text = certificate(model, plan, runtime, labels, init=init)
+        assert "import FormalEVM.Market.StateHistory" in text
+        assert "witness, stages.verify, stages.verify.stateHistory⟩" in text
+        # Consume the public claim, so a weaker Required with only Checked
+        # cannot pass by providing an unrelated private history proof.
+        intrinsic, deployment = pricing(init, runtime)
+        text += f"""
+namespace FormalEVM.Candidate
+example : ∃ w, Market.Replay.Checked raw init code {intrinsic} {deployment} w ∧
+    Market.Replay.StateHistory raw init code {intrinsic} {deployment} w :=
+  Request.delivered.2.2.2.2
+end FormalEVM.Candidate
+"""
         assert "ReadPath.block" in text and "ReadPath.arg " in text
         # Strictness is checked against the selected source on every path.
         text += """
