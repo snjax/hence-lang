@@ -9,11 +9,11 @@ set_option maxHeartbeats 36000000
 set_option maxRecDepth 64000
 
 def depositSet (c : Bytes) (p : Bucket.Plan) : Prop :=
-  (pick methods [3]).length = 1 ∧ ∀ d ∈ pick methods [3],
+  (pick methods depositRows).length = 1 ∧ ∀ d ∈ pick methods depositRows,
     Remote.Sequence.Linked c p (Eventful.Ready singleWriteWords storage) storage d
 
 theorem depositPaths : verifyWith Remote.Sequence.check code plan (jumpdests code)
-    (pick methods [3]) (pick tags [3]) [depositBody] = true :=
+    (pick methods depositRows) (pick tags depositRows) [depositBody] = true :=
   Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp changePaths).1,rfl⟩
 
 theorem unpackEach {α : Type} (f : Nat → DSL.Fixed.Flow Nat) (k : Triple → DSL.Fixed.Flow α) :
@@ -23,7 +23,7 @@ theorem unpackEach {α : Type} (f : Nat → DSL.Fixed.Flow Nat) (k : Triple → 
   simp only [each,Bind.bind,Pure.pure,flowAssoc,DSL.Fixed.Flow.bind]
 
 theorem deposited : depositSet code plan := by
-  apply Remote.Sequence.certify (ts := [depositBody]) (indices := [3]) entries rfl allTags
+  apply Remote.Sequence.certify (ts := [depositBody]) (indices := depositRows) entries rfl allTags
     (by decide +kernel) depositPaths
   replay_batch_entry 3 Pool.killed using depositBody storage
     with [singleWriteWords,ampWords,remoteWords,Triple.Fits]

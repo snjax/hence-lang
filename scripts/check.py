@@ -473,9 +473,9 @@ def audit(tmp):
         lines.append(f"example : IR.Auto.Coverage.{theorem} ThreePool.code ThreePool.plan ThreePool.storage "
                      f"DSL.ThreePool.Events.all DSL.ThreePool.methods ThreePool.groups := ThreePool.{cert}")
     lines.append("example : IR.Auto.Surface.Views ThreePool.code ThreePool.plan ThreePool.fields "
-                 "(DSL.ThreePool.methods.drop 24) := ThreePool.publicReads")
-    lines.append("example : (IR.Auto.FrameProof.pick DSL.ThreePool.methods [15,18,22,23]).length = 4 ∧ "
-                 "∀ d ∈ IR.Auto.FrameProof.pick DSL.ThreePool.methods [15,18,22,23], "
+                 "(IR.Auto.FrameProof.pick DSL.ThreePool.methods ThreePool.readRows) := ThreePool.publicReads")
+    lines.append("example : (IR.Auto.FrameProof.pick DSL.ThreePool.methods ThreePool.admin).length = ThreePool.admin.length ∧ "
+                 "∀ d ∈ IR.Auto.FrameProof.pick DSL.ThreePool.methods ThreePool.admin, "
                  "IR.Auto.FrameProof.Linked ThreePool.code ThreePool.plan ThreePool.storage d := ThreePool.localWrites")
     for claim, proof in (("eventSet", "applyEvents"), ("proposalSet", "proposalEvents"),
                          ("ampQuery", "amplification"), ("ampAction", "freeze"), ("ampChange", "schedule"),
@@ -803,7 +803,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
-        "LocalImages", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
+        "LocalImages", "InferUintAction", "InferRows", "InferReadRows", "InferLocalRows", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
         "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
         "FixedPostExpr", "FixedPost", "FixedSends", "Preservation"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))

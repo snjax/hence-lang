@@ -281,7 +281,7 @@ def controls(folder, package, source):
         "namespace FormalEVM.Certificate",
         "open IR DSL.ThreePool Auto.FrameProof",
         f"example : Auto.Surface.check (code.set {view} 0) route (EVM.jumpdests code) "
-        "ThreePool.fields (ThreePool.tags.drop 24) reads = false := by rw [destinations]; verify_read_paths",
+        "ThreePool.fields (pick ThreePool.tags ThreePool.readRows) reads = false := by rw [destinations]; verify_read_paths",
         f"example : Auto.FrameProof.verify (code.set {action} 0) route (EVM.jumpdests code) "
         "(pick methods ThreePool.admin) (pick ThreePool.tags ThreePool.admin) writes = false := by "
         "rw [destinations]; verify_write_paths",

@@ -12,8 +12,6 @@ set_option maxRecDepth 64000
 def singleWriteWords (a : Pool) :=
   ampWords a ∧ remoteWords a ∧ a.token < 2^160 ∧ a.fee < modulus ∧ a.adminFee < modulus
 
-def singleWriteRows := [10]
-
 def singleWriteSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods singleWriteRows).length = 1 ∧ ∀ d ∈ pick methods singleWriteRows,
     Remote.Sequence.Linked c p (Eventful.Ready singleWriteWords storage) storage d

@@ -28,6 +28,15 @@ def load(module, methods, index, storage, helpers):
         raise ValueError("expected a static method index")
     expr = (f"FormalEVM.IR.Auto.Payout.exportPlan (infer_payout {methods} "
             f"selecting [{index}] using {storage})")
+    return _load(module, expr, helpers)
+
+
+def load_plan(module, name, helpers):
+    fixed.validate_names(module, name)
+    return _load(module, f"FormalEVM.IR.Auto.Payout.exportPlan {name}", helpers)
+
+
+def _load(module, expr, helpers):
     data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
                        drivers=(fixed_updates.DRIVER, DRIVER),
                        options=OPTIONS)

@@ -40,7 +40,7 @@ def getters():
 
 @_plans.plan
 def updates():
-    return fixed_updates.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.updates")
+    return fixed_updates.load_local("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.localRows")
 
 
 @_plans.plan
@@ -63,16 +63,14 @@ def amplification():
 
 @_plans.plan
 def exchange():
-    return fixed_exchange.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                               6, "FormalEVM.ThreePool.storage", external(), amplification(),
-                               kernels=tuple("FormalEVM.DSL.ThreePool.Math." + k
-                                             for k in ("ramp", "norm", "gross")))
+    return fixed_exchange.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.tradePlan",
+                                external(), amplification())
 
 
 @_plans.plan
 def removal():
-    return fixed_payout.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                             7, "FormalEVM.ThreePool.storage", external())
+    return fixed_payout.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.payoutPlan",
+                                external())
 
 
 def invariant_kernels():
@@ -101,10 +99,8 @@ def single():
 
 @_plans.plan
 def deposit():
-    ns = "FormalEVM.DSL.ThreePool.Math."
-    return fixed_deposit.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                              3, "FormalEVM.ThreePool.storage", external(), amplification(),
-                              kernels=(ns+"ramp", ns+"getD_mem", ns+"mint"))
+    return fixed_deposit.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.depositPlan",
+                                external(), amplification())
 
 
 @_plans.plan
@@ -196,9 +192,7 @@ def generate_body(image, methods, events):
 
     # Select a schedule from the inferred transition. The order of arms
     # preserves the existing router and all certified entry points.
-    for name in _declarations():
-        if name not in updates().rows:
-            continue
+    for name in updates().names:
         updates().emit(name, arm, emit, reject=BAD, done=END, stage=True, defer_inputs=True)
 
     external().emit(emit, reject=BAD, call=call, query="funds", pay="pay", pull="pull",
@@ -353,11 +347,10 @@ end FormalEVM.ThreePool
     # The order is the DSL interface order. The independent binding to each
     # storage field and the required coverage live in ThreePool/Reads.lean.
     hints = lift.module(ns, runtime_code, [labels[n+".body"] for n in getters().names])
-    local = [name for name, row in updates().rows.items() if not row["logs"]]
+    local = updates().replay("write")
     writes = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in local])
-    scheduled = [name for name, row in updates().rows.items()
-                 if fixed_updates.results(row["tests"])]
-    changes = [name for name, row in updates().rows.items() if row["logs"] and name not in scheduled]
+    scheduled = updates().replay("guarded")
+    changes = updates().replay("event")
     events = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in changes], name="changes")
     proposals = lift.guarded_module(ns, runtime_code, [labels[n+".body"] for n in scheduled],
                                     name="proposals")

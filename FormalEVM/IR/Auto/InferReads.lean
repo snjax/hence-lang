@@ -43,10 +43,13 @@ private def shape (σ d : Expr) (indexed : Bool) : MetaM (Option Getter) := with
   if name.hasMVar || kind.hasMVar || get.hasMVar then return none
   return some ⟨name,kind,get,n⟩
 
-private def position (state : Expr) (slots : Array Expr) (r : Getter) : MetaM Nat := do
+-- A projection mismatch is a normal result during discovery. Keep it distinct
+-- from elaboration failures (including heartbeat and recursion limits).
+private def position (state : Expr) (slots : Array Expr) (r : Getter) :
+    MetaM (Except MessageData Nat) := do
   let width := r.count.getD 1
   unless 0 < width && width ≤ slots.size do
-    throwError "invalid storage width {width} for getter {r.name}"
+    return .error m!"invalid storage width {width} for getter {r.name}"
   let mut found := none
   for i in [:slots.size - width + 1] do
     let mut same := true
@@ -57,12 +60,12 @@ private def position (state : Expr) (slots : Array Expr) (r : Getter) : MetaM Na
         same := false
         break
     if same then
-      if found.isSome then throwError "ambiguous storage position for getter {r.name}"
+      if found.isSome then return .error m!"ambiguous storage position for getter {r.name}"
       found := some i
-  let some n := found | throwError "no matching storage position for getter {r.name}"
-  return n
+  let some n := found | return .error m!"no matching storage position for getter {r.name}"
+  return .ok n
 
-elab "infer_reads " ds:term " using " encode:term : term => do
+private def inferReads (ds encode : Term) (select : Bool) : Term.TermElabM Expr := do
   let encode ← Term.elabTerm encode none
   let t ← whnf (← inferType encode)
   unless t.isForall do throwError "expected a storage encoder"
@@ -73,13 +76,26 @@ elab "infer_reads " ds:term " using " encode:term : term => do
   withLocalDeclD `state σ fun state => do
     let words ← elements (mkApp encode state)
     let mut rows := #[]
-    for d in methods do
-      let r ← match ← shape σ d false with
-        | some r => pure r
-        | none => do
-          let some r ← shape σ d true | throwError "expected a scalar or indexed storage getter, got {d}"
-          pure r
-      rows := rows.push (← r.row (← position state words r))
+    let mut indices := #[]
+    for d in methods, i in [:methods.size] do
+      let getter ← match ← shape σ d false with
+        | some r => pure (some r)
+        | none => shape σ d true
+      let some r := getter | do
+        if select then continue
+        throwError "expected a scalar or indexed storage getter, got {d}"
+      match ← position state words r with
+      | .error why => unless select do throwError why
+      | .ok slot =>
+        if select then indices := indices.push i
+        else rows := rows.push (← r.row slot)
+    if select then return toExpr indices.toList
     mkListLit (mkApp (mkConst ``FieldRead) σ) rows.toList
+
+elab "infer_reads " ds:term " using " encode:term : term =>
+  inferReads ds encode false
+
+elab "infer_read_rows " ds:term " using " encode:term : term =>
+  inferReads ds encode true
 
 end FormalEVM.IR.Auto.Surface

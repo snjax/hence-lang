@@ -48,7 +48,7 @@ def stage(root):
     assert not (root / ".work").exists() and not (root / ".git").exists()
 
 
-def mutate(root, rename):
+def mutate(root, rename, reorder=False):
     def replace(name, old, new):
         path = root / SOURCE / name
         text = path.read_text()
@@ -60,6 +60,17 @@ def mutate(root, rename):
     replace("State.lean", '"AddLiquidity"', '"Contributed"')
     if rename:
         replace("Contract.lean", "external add_liquidity(", "external contribute(")
+    if reorder:
+        contract = root / SOURCE / "Contract.lean"
+        source = contract.read_text()
+        rows = list(re.finditer(r"(?m)^  (?:external|view) (\w+)\(", source))
+        assert len(rows) == 38
+        start, end = rows[0].start(), source.index("\n}", rows[-1].start())
+        bounds = [r.start() for r in rows] + [end]
+        blocks = [source[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
+        contract.write_text(source[:start] + "\n\n".join(reversed(blocks)) + source[end:])
+        return [r[1] for r in reversed(rows)]
+    return None
 
 
 def literal(text, name):
@@ -99,7 +110,7 @@ def check_change(before, after, rename):
         assert new.count(push) > old.count(push)
 
 
-def check_export(root, package, proof, after, rename):
+def check_export(root, package, proof, after, rename, order=None):
     for name, data in after.items():
         assert (package / name).read_bytes() == b"0x" + data.hex().encode() + b"\n", name
     for name in ("Liquidity.lean", "State.lean", "Contract.lean"):
@@ -107,6 +118,8 @@ def check_export(root, package, proof, after, rename):
     abi = json.loads((package / "abi.json").read_text())
     events = [row["name"] for row in abi if row["type"] == "event"]
     methods = [row["name"] for row in abi if row["type"] == "function"]
+    if order is not None:
+        assert methods == order, "ABI lost the new declaration order"
     assert events.count("Contributed") == 1 and "AddLiquidity" not in events
     assert methods.count("contribute") == int(rename)
     assert methods.count("add_liquidity") == int(not rename)
@@ -127,6 +140,7 @@ def check_export(root, package, proof, after, rename):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rename", action="store_true", help="also change the public method to contribute")
+    parser.add_argument("--reverse", action="store_true", help="reverse all 38 DSL declarations before rebuilding")
     parser.add_argument("--write-only", action="store_true", help="skip export and linked proof replay")
     args = parser.parse_args()
     # A sibling directory allows reflinks even when /tmp is on another filesystem.
@@ -134,7 +148,7 @@ def main():
         root = Path(tmp)
         stage(root)
         before = images(root)
-        mutate(root, args.rename)
+        order = mutate(root, args.rename, args.reverse)
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
 
         def run(*command):
@@ -148,7 +162,7 @@ def main():
         after = images(root)
         check_change(before, after, args.rename)
         if not args.write_only:
-            check_export(root, package, proof, after, args.rename)
+            check_export(root, package, proof, after, args.rename, order)
 
 
 if __name__ == "__main__":

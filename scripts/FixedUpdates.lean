@@ -36,4 +36,14 @@ def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
 def exportPlans (plans : List Plan) : IO Unit :=
   exportCalls (plans.map ([],·))
 
+-- Keep the replay partition in one place for both Lean and the lifter.
+def exportLocalRows (data : LocalRows) : IO Unit := do
+  let rows ← callRows (data.plans.map ([],·))
+  let annotated := (rows.zip data.plans).map fun (row,p) =>
+    row.setObjVal! "replay" <| .str <| match p.replay with
+      | .write => "write"
+      | .event => "event"
+      | .guarded => "guarded"
+  IO.println (toJson annotated).compress
+
 end FormalEVM.IR.Auto.Update
