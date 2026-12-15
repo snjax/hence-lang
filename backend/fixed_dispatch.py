@@ -8,7 +8,8 @@ from . import bucket, constructor
 
 
 def supported(count):
-    return 4 <= count <= 10
+    # The wide linear fallback has a one-byte shared rejection PC.
+    return 1 <= count and 10 + count * 11 < 256
 
 
 def deployment(code, plan):
@@ -32,7 +33,7 @@ def profile(methods, weights):
         if name not in methods:
             raise ValueError(f"unknown Fixed method in call weights: {name!r}")
     if not supported(len(methods)):
-        raise ValueError("call weights require 4–10 Fixed methods")
+        raise ValueError("call weights require 1–22 Fixed methods")
     return {tag: weights.get(name, 0) for name, (tag, _, _) in methods.items()}
 
 
@@ -62,8 +63,38 @@ def linear_order(code, tags):
     return None
 
 
+def chain_order(tags, mode, *, weights=None, code=None, reference=None):
+    """Reorder comparisons only within each chain, keeping interleaving canonical.
+
+    Use the locally compiled table to locate selector literals on replay.
+    Never read addresses, opcodes, or bucket membership from the candidate.
+    """
+    if code is not None and len(code) != len(reference):
+        return None
+    ordered = list(tags)
+    positions = {tag: i for i, tag in enumerate(tags)}
+    for k, group in enumerate(bucket.groups(tags, mode, sized_arms=True)):
+        if len(group) < 2:
+            continue
+        if weights is not None:
+            ranked = sorted(group, key=lambda t: -weights[t])
+        else:
+            scale = 1 if reference[3] == 49 else 4
+            # JUMPDEST + (DUP1 PUSH4 selector EQ PUSH2 dest JUMPI)*
+            pc = scale * reference[11 + k] + 3
+            ranked = [int.from_bytes(code[i:i+4], "big")
+                      for i in range(pc, pc + 11 * len(group), 11)]
+            if set(ranked) != set(group):
+                return None
+        for before, after in zip(group, ranked):
+            ordered[positions[before]] = after
+    return ordered
+
+
 def alternatives(tags, default, assemble):
     yield default
+    if len(tags) <= 3:
+        return
     yield assemble("high", 1)
     # Include collisions as a middle ground between linear and perfect tables,
     # while bounding the extra work on any individual indexed hit.
@@ -99,19 +130,19 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
         return winner(n) == image
 
     if weights is not None:
-        # Keep the same indexed candidates that a verifier can already
-        # reproduce for some uniform forecast. A linear layout has constant
-        # deployment cost under permutation, so sort hot selectors first.
-        # Equal frequencies retain source order. Bodies never move.
-        ranked = sorted(tags, key=lambda tag: -weights[tag])
+        # Sorting within each chain is optimal for its fixed layout.
+        # No target or instruction width changes, so deployment cost is stable.
         volume = sum(weights.values())
         ranked_options = []
         for row in options:
             image = row[2]
             if image != default and not eligible(*row):
                 continue
-            if image[3].startswith("linear") and ranked != tags:
-                image = assemble("high", 1, ranked)
+            linear = image[3].startswith("linear")
+            ranked = (sorted(tags, key=lambda t: -weights[t]) if linear
+                      else chain_order(tags, image[1], weights=weights))
+            if ranked != tags:
+                image = assemble(image[1], int(linear), ranked)
             code, mode, _, encoding, order = image
             hit = hits(order, mode, encoding, weights)
             ranked_options.append((volume * deployment(code, plan) + calls * hit, hit, image))
@@ -120,10 +151,13 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
         return winner(calls)
     for row in options:
         image = row[2]
-        if image[3].startswith("linear"):
-            order = linear_order(match_code, tags)
-            if order and order != tags:
-                image = assemble("high", 1, order)
-        if image[0] == match_code and eligible(*row):
+        if image != default and not eligible(*row):
+            continue
+        linear = image[3].startswith("linear")
+        order = (linear_order(match_code, tags) if linear
+                 else chain_order(tags, image[1], code=match_code, reference=image[0]))
+        if order and order != tags:
+            image = assemble(image[1], int(linear), order)
+        if image[0] == match_code:
             return image
     return None

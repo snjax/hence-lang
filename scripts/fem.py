@@ -325,10 +325,10 @@ def main():
 
     def expected_calls(cmd):
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
-                         help="Fixed or accounts with 4–10 methods: repeat for expected valid calls by name. "
+                         help="Fixed or accounts with 1–22 methods: repeat for expected valid calls by name. "
                               "Unlisted methods have zero weight. Total defaults to the count sum.")
         cmd.add_argument("--expected-calls", type=int, metavar="N",
-                         help="Fixed or accounts with 4–10 methods: optimize deploy + N uniformly distributed "
+                         help="Fixed or accounts with 1–22 methods: optimize deploy + N uniformly distributed "
                               "valid calls. Compare default, linear and tables with at most two "
                               "selectors per bucket (0 for deploy only, omit for default dispatch)")
 

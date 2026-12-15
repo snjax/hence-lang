@@ -38,6 +38,35 @@ class WeightedDispatch(unittest.TestCase):
         self.assertEqual(getters(tags, call_weights=broad), getters(tags))
         self.assertEqual(getters(tags, expected_calls=0, call_weights=broad).encoding, "linear8")
 
+    def test_chains(self):
+        tags = range(1, 11)
+        opts = {f"g{i}": 4 if i < 5 else 3 for i in range(10)}
+        base = getters(tags, expected_calls=275)
+        hot = getters(tags, expected_calls=275, call_weights=opts)
+        self.assertEqual((hot.mode, hot.encoding), (5, "absolute"))
+        self.assertEqual(hot.dispatch_tags, (5, 4, 3, 2, 1, 10, 9, 8, 7, 6))
+        self.assertEqual(hot.arms, base.arms)
+        self.assertEqual(hot, getters(tags, match_code=hot.code))
+        self.assertEqual(sorted(hot.code), sorted(base.code))
+        prices = [fixed_dispatch.hits(r.dispatch_tags, r.mode, r.encoding,
+                                      {i+1: opts[f"g{i}"] for i in range(10)}) for r in (base, hot)]
+        self.assertEqual(prices[0] - prices[1], 110)
+        # Even a valid order hint does not authorise changes to selectors or destinations.
+        pc = hot.code[11]
+        for offset in (pc+6, pc+10):
+            bad = bytearray(hot.code)
+            bad[offset] ^= 1
+            with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                getters(tags, match_code=bytes(bad))
+
+    def test_small(self):
+        for n in range(1, 4):
+            tags = range(1, n+1)
+            out = getters(tags, call_weights={"g0": 1})
+            self.assertEqual(out.dispatch_tags[0], 1)
+            self.assertEqual(out, getters(tags, match_code=out.code))
+            self.assertEqual(out.arms, getters(tags).arms)
+
     def test_cli_weights(self):
         self.assertIsNone(fem.method_weights(None))
         self.assertEqual(fem.method_weights(["sellX=0", "sellY=3"]), {"sellX": 0, "sellY": 3})
@@ -50,8 +79,8 @@ class WeightedDispatch(unittest.TestCase):
                         {"g3": 1.5}, {"g0": 1, "g1": "2"}, [1, 2, 3, 4]):
             with self.subTest(weights=weights), self.assertRaises(ValueError):
                 getters(TAGS, call_weights=weights)
-        for count in (3, 11):
-            with self.assertRaisesRegex(ValueError, "4–10"):
+        for count in (23, 24):
+            with self.assertRaisesRegex(ValueError, "1–22"):
                 getters(range(count), call_weights={"g0": 1})
 
     def test_wide_and_short(self):
@@ -90,6 +119,33 @@ class WeightedDispatch(unittest.TestCase):
                                     ("verify", [])):
                 subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, target,
                                 "--engine", "fixed", *options], cwd=ROOT, check=True)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
+    def test_chain_receipts(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        tags = list(range(1, 11))
+        weights = {f"g{i}": 4 if i < 5 else 3 for i in range(10)}
+        images = [getters(tags, expected_calls=275, call_weights=w) for w in (None, weights)]
+        totals = []
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            for image in images:
+                init = constructor.creation(image.code, types=[], bindings=[])
+                tx = rpc.send(dict(base, data="0x"+init.hex()))
+                self.assertEqual(tx["status"], "0x1")
+                target = dict(base, to=tx["contractAddress"])
+                paid = 0
+                for i, tag in enumerate(tags):
+                    call = dict(target, data=f"0x{tag:08x}")
+                    receipt = rpc.send(call)
+                    self.assertEqual(receipt["status"], "0x1")
+                    paid += int(receipt["gasUsed"], 16) * weights[f"g{i}"]
+                for bad in ("0x", "0x000000", "0x0000000b"):
+                    self.assertEqual(rpc.query(dict(target, data=bad)), (False, "0x"))
+                totals.append((int(tx["gasUsed"], 16), paid))
+        self.assertEqual(totals[0][0], totals[1][0])
+        self.assertEqual(totals[0][1] - totals[1][1], 110)
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_receipts(self):

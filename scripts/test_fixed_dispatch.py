@@ -152,6 +152,19 @@ class Dispatch(unittest.TestCase):
                 f"def forecast{n} : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
                 f"example : GatedBucket.check {list(out.code)} forecast{n} true = true := by decide +kernel",
             ])
+        for i, out in enumerate((
+            getters(range(1, 11), expected_calls=275, call_weights={f"g{j}": 4 if j < 5 else 3 for j in range(10)}),
+            getters(range(1, 23), expected_calls=0),
+            getters(range(1, 16), expected_calls=10000),
+            getters([0, 2, 3], call_weights={"g0": 1}),
+        )):
+            rows = ", ".join(f"⟨{t}, {pc}⟩" for t, pc, *_ in out.route_arms)
+            source.extend([
+                f"def ranked{i} : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
+                f"def linked{i} : EVM.Bytes := {list(out.code)}",
+                f"example : GatedBucket.check linked{i} ranked{i} true = true := by decide +kernel",
+                f"example : GatedBucket.check (linked{i}.set 3 0) ranked{i} true = false := by decide +kernel",
+            ])
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "CheckSelector.lean"
             path.write_text("\n".join(source) + "\n")
@@ -232,17 +245,25 @@ class Dispatch(unittest.TestCase):
 
     def test_forecast(self):
         # Consecutive tags exercise the divisor-5 table with five pairs.
-        for n in range(3, 12):
+        for n in range(3, 24):
             tags = range(1, n+1)
             original = getters(tags)
             with patch.object(fixed_dispatch, "choose", side_effect=AssertionError):
                 self.assertEqual(getters(tags, match_code=original.code), original)
             compact = getters(tags, expected_calls=0)
-            if 4 <= n <= 10:
+            if 4 <= n <= 22:
                 self.assertLess(len(compact.code), len(original.code))
-                self.assertEqual(compact.encoding, "linear8")
+                self.assertIn(compact.encoding, ("linear8", "linear16"))
                 self.assertEqual(getters(tags, match_code=compact.code), compact)
-                self.assertEqual(getters(tags, expected_calls=10000), original)
+                fast = getters(tags, expected_calls=10000)
+                self.assertEqual(getters(tags, match_code=fast.code), fast)
+                if n == 15:
+                    # Two short chains fit under PC 256, beating a scaled perfect table.
+                    self.assertEqual((fast.encoding, fast.mode), ("absolute", 13))
+                    self.assertEqual(fixed_dispatch.hits(tags, fast.mode, fast.encoding), 929)
+                    self.assertEqual(fixed_dispatch.hits(tags, original.mode, original.encoding), 945)
+                else:
+                    self.assertEqual(fast, original)
             else:
                 self.assertEqual(compact, original)
         tags = range(1, 11)

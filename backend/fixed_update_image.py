@@ -281,7 +281,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     then remote reads. A remote plan has name, target slot, external tag,
     args (self/sender), and output slot (None for views).
 
-    For 4–10 methods, call_weights maps public names to nonnegative hit
+    For 1–22 methods, call_weights maps public names to nonnegative hit
     counts. They set the call mix and, unless expected_calls is explicit,
     the forecast volume. Package replay only requires match_code.
     """

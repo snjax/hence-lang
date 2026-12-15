@@ -413,7 +413,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"Fixed dispatch {out.encoding} ({out.mode}), {expected_calls} expected calls "
                   f"uniformly distributed over {len(methods)} methods")
         else:
-            print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 4–10)")
+            print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 1–22)")
     boot, proof = certificate(path.stem, plan, out, trust, methods, remotes, sends)
     code = out.code
     expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends))
