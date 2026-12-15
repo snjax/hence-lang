@@ -13,7 +13,7 @@ def inputs(method, query):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", method) or len(method) > 255:
         raise ValueError("expected a single method name")
     if len(query) > 4096 or not re.fullmatch(r"[A-Za-z0-9_.*+() =<>!&]+", query):
-        raise ValueError("expected a comparison over fields and result.field using Nat + and *")
+        raise ValueError("expected a comparison over fields, result.field, args.name and msg.sender using Nat + and *")
     # Both are string literals. Lean resolves fields and checks the expression
     # and the unique choice of method in the actual endpoint list.
     return json.dumps(method), json.dumps(query)
@@ -50,11 +50,17 @@ def obligation(path, method, query, trust, files, *, delivery="Delivery"):
         witness = """⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
     FixedRequest.certified.post FixedModel.checked (fun _ _ h => h.2.2.2)⟩"""
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
+    # Preserve the state-only notation for definitions without a call binder.
+    # Lean independently resolves method, argument names, offsets and types.
+    if re.search(r"\b(args|msg) *\.", query):
+        relation = f"fixed_call_post {ns}.State using {ns}.methods {name} from {expr}"
+    else:
+        relation = f"DSL.Fixed.Post.onState <| fixed_post {ns}.State from {expr}"
     spec = f"""
 namespace FormalEVM.Request
 open FixedRequest
 set_option maxRecDepth 64000
-def relation := fixed_post {ns}.State from {expr}
+def relation := {relation}
 def Transition : Prop := DSL.Fixed.Post.Claim condition {ns}.methods {name} relation
 def {delivery} : Prop := Transition{extra}
 #eval IO.println ("ABI " ++ abi.json.compress)

@@ -56,7 +56,7 @@ def test(folder, linked, solver):
         raise AssertionError(term)
     count = BASE / "Count.lean"
     if linked:
-        prove(buckets, "result.left <= left && left + right == result.left + result.right",
+        prove(buckets, "manager == msg.sender && result.left + args.amount == left && result.right == right + args.amount",
               method="move", out=folder / "Move.lean")
         prove(count, "total <= result.total", method="increasE", reject="increasE",
               out=folder / "Missing.lean")
@@ -82,7 +82,7 @@ def test(folder, linked, solver):
                       out=folder / "Calls.lean")
         if solver:
             assert {x["provider"] for x in facts} == {solver, "native_decide"}
-        prove(count, "total <= result.total", method="increase", package=package,
+        prove(count, "total + args.n == result.total", method="increase", package=package,
               trust=solver, out=folder / "Post.lean")
         # The requested measure is unchanged, the deployed image no longer matches.
         runtime = package / "runtime.hex"

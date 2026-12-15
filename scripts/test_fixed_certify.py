@@ -68,7 +68,7 @@ def exercise(folder, product):
         for name, bound in release.PRODUCT_BOUNDS:
             args.extend(["--post", name, bound])
     else:
-        args.extend(["--post", "deposit", "result.total >= total && token == result.token"])
+        args.extend(["--post", "deposit", "result.total == total + args.amount && token == result.token"])
     start = monotonic()
     check(["certify", client, out, *args])
     print(f"certify {contract} in {monotonic() - start:.2f}s", flush=True)

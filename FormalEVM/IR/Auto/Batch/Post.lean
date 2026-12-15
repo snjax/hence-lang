@@ -9,14 +9,15 @@ open EVM World.Execution DSL.Fixed Coverage
 variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {encode : σ → List Nat} {inv P : σ → Prop} {router : Bucket.Plan}
     {events : List Event} {ds : List (Endpoint σ)} {groups : List (Group σ)}
-    {ready : σ → Storage.State → Prop} {name : String} {R : σ → σ → Prop}
+    {ready : σ → Storage.State → Prop} {name : String} {R : Post.Relation σ}
 
 def Postcondition (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
     (encode : σ → List Nat) (ready : σ → Storage.State → Prop)
-    (name : String) (R : σ → σ → Prop) : Prop :=
+    (name : String) (R : Post.Relation σ) : Prop :=
   ∀ ⦃j a⦄ ⦃f : World.Frame⦄ ⦃o b⦄, ready a (project j f.owner) →
     StrictStep router ds groups encode j a f o b →
-    ∀ d ∈ ds, d.header.name = name → Hit f d → o.exit.success = true → R a b
+    ∀ d ∈ ds, d.header.name = name → Hit f d → o.exit.success = true →
+      R a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) b
 
 theorem Certified.post
     (certified : Certified init rt plan ctor encode inv router events ds groups ready)

@@ -1,8 +1,9 @@
 import FormalEVM.DSL.Source.Expressions
-import Lean
+import FormalEVM.DSL.Fixed.Protocol
+import Lean.Elab.Tactic.ElabTerm
 
-/-! A postcondition is closed data. Only the projections of the chosen
-record may occur in the two-state proposition passed to the prover. -/
+/-! A postcondition is closed data. Names resolve against the state record
+and the declared method, independently of enclosing Lean declarations. -/
 namespace FormalEVM.DSL.Fixed.PostExpr
 open Lean Meta Elab
 
@@ -12,6 +13,8 @@ private structure Scope where
   names : Source.Bindings
   input : Lean.Expr
   output : Lean.Expr
+  actuals : List (String × Lean.Expr) := []
+  message : Option Lean.Expr := none
 
 private def Scope.project (ctx : Scope) (s : Lean.Expr) (field : String) : MetaM Lean.Expr := do
   let some proj := ctx.fields.lookup field | throwError "unknown field {field}"
@@ -23,6 +26,15 @@ private def Scope.project (ctx : Scope) (s : Lean.Expr) (field : String) : MetaM
 private def Scope.value (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
   | .scalar n => ctx.project ctx.input n
   | .field n (.arg 0) => ctx.project ctx.output n
+  | .field n (.arg 1) => do
+    let some value := ctx.actuals.lookup n | throwError "unknown ABI argument {n}"
+    return value
+  | .sender => do
+    let some c := ctx.message | throwError "expected a method for msg.sender"
+    mkAppM ``DSL.Fixed.Context.sender #[c]
+  | .field "self" (.arg 2) => do
+    let some c := ctx.message | throwError "expected a method for msg.self"
+    mkAppM ``DSL.Fixed.Context.self #[c]
   | .lit n => return mkRawNatLit n
   | .add a b => do return mkNatAdd (← ctx.value a) (← ctx.value b)
   | .mul a b => do return mkNatMul (← ctx.value a) (← ctx.value b)
@@ -55,7 +67,66 @@ private def Scope.read (ctx : Scope) : Nat → Source.Tokens → MetaM (Lean.Exp
     let (q, tail) ← ctx.read k more
     return (mkAnd p q, tail)
 
-elab "fixed_post " σ:ident " from " q:str : term => withRef q do
+/-- Select the declared endpoint before looking at its curried binders.
+    Never infer argument order from occurrences in the assertion. -/
+private def signature (methods : Lean.Expr) (label : String) : MetaM (List (String × Nat)) := do
+  let mut remaining := methods
+  let mut found := none
+  repeat
+    remaining ← whnf remaining
+    if remaining.isAppOf ``List.nil then break
+    unless remaining.isAppOfArity ``List.cons 3 do throwError "expected a static method table"
+    let row := remaining.appFn!.appArg!.consumeMData
+    remaining := remaining.appArg!
+    unless row.isAppOfArity ``action 4 || row.isAppOfArity ``query 5 do
+      throwError "expected a declared Fixed action or view"
+    let parts := row.getAppArgs
+    unless ← isDefEq parts[1]! (toExpr label) do continue
+    if found.isSome then throwError "duplicate method {label}"
+    let mut body := parts.back!.consumeMData
+    let mut fields := parts[2]!
+    for _ in [:2] do
+      unless body.isLambda do throwError "expected state and message binders"
+      body := body.bindingBody!.consumeMData
+    let mut ns := []
+    let mut offset := 0
+    repeat
+      fields ← whnf fields
+      if fields.isAppOf ``List.nil then break
+      unless fields.isAppOfArity ``List.cons 3 && body.isLambda do
+        throwError "expected one binder per ABI field in {label}"
+      let field := fields.appFn!.appArg!
+      let key := body.bindingName!.eraseMacroScopes.toString
+      if (← isDefEq field (mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint))) ||
+         (← isDefEq field (mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address))) then
+        if (ns : List (String × Nat)).lookup key |>.isSome then throwError "duplicate ABI name {key}"
+        ns := (key, offset) :: ns
+      let shape ← whnf field
+      if shape.isAppOfArity ``Field.vector 2 then
+        let some n ← getNatValue? shape.appArg! | throwError "expected a fixed ABI width"
+        offset := offset + n
+      else if shape.isAppOfArity ``Field.scalar 1 then offset := offset + 1
+      else throwError "unsupported ABI field"
+      fields := fields.appArg!
+      body := body.bindingBody!.consumeMData
+    found := some ns
+  let some ns := found | throwError "unknown method {label}"
+  return ns
+
+def word : List Nat → Nat → Nat
+  | x :: _, 0 => x
+  | _ :: xs, n+1 => word xs n
+  | [], _ => 0
+
+-- The common parser treats msg.sender as a Solidity address. The fixed
+-- model represents it as a bounded Nat, like other address projections.
+private def messageTokens : Source.Tokens → Source.Tokens
+  | "msg" :: "." :: "sender" :: rest => "$sender" :: messageTokens rest
+  | t :: rest => t :: messageTokens rest
+  | [] => []
+
+private def compile (σ : Ident) (q : StrLit) (call : Option (Ident × StrLit)) :
+    Term.TermElabM Lean.Expr := withRef q do
   let type ← Term.elabType σ
   let some name := type.constName? | throwErrorAt σ "expected a state record"
   let env ← getEnv
@@ -71,8 +142,28 @@ elab "fixed_post " σ:ident " from " q:str : term => withRef q do
   let names : Source.Bindings := ("result", ⟨.entity "result", .arg 0, false⟩) ::
     fields.map fun (n, _) => (n, ⟨.nat, .scalar n, false⟩)
   withLocalDeclD `s type fun s => withLocalDeclD `t type fun t => do
-    let ctx : Scope := ⟨fields, types, names, s, t⟩
-    let (p, []) ← ctx.read 64 ts | throwError "trailing input in postcondition"
-    mkLambdaFVars #[s, t] p
+    let ctx : Scope := { fields, types, names, input := s, output := t }
+    let some (methods, label) := call | do
+      let (p, []) ← ctx.read 64 ts | throwError "trailing input in postcondition"
+      return ← mkLambdaFVars #[s, t] p
+    let endpoints ← Term.elabTermEnsuringType methods
+      (mkApp (mkConst ``List [.zero]) (mkApp (mkConst ``Endpoint) type))
+    let params ← signature endpoints label.getString
+    withLocalDeclD `c (mkConst ``DSL.Fixed.Context) fun c =>
+      withLocalDeclD `xs (mkApp (mkConst ``List [.zero]) (mkConst ``Nat)) fun xs => do
+        let actuals := params.map fun (n, i) => (n, mkApp2 (mkConst ``word) xs (toExpr i))
+        let types : Source.Catalog := {entities :=
+          ("args", params.map Prod.fst) :: ("msg", ["self"]) :: types.entities}
+        let names : Source.Bindings :=
+          ("$sender", ⟨.nat, .sender, false⟩) :: ("msg", ⟨.entity "msg", .arg 2, false⟩) ::
+          ("args", ⟨.entity "args", .arg 1, false⟩) :: names
+        let full := {ctx with types, names, actuals, message := some c}
+        let (p, []) ← full.read 64 (messageTokens ts) | throwError "trailing input in postcondition"
+        mkLambdaFVars #[s, c, xs, t] p
+
+elab "fixed_post " σ:ident " from " q:str : term => compile σ q none
+
+elab "fixed_call_post " σ:ident " using " methods:ident label:str " from " q:str : term =>
+  compile σ q (some (methods, label))
 
 end FormalEVM.DSL.Fixed.PostExpr

@@ -347,7 +347,7 @@ def main():
     certify.add_argument("--post", nargs=2, action="append", default=[], metavar=("METHOD", "CONDITION"),
                          help="check a successful transition, repeat for multiple claims")
     orders.add_argument("--post", nargs=2, metavar=("METHOD", "CONDITION"),
-                        help="Fixed successful transition, e.g. --post sellX 'x * y <= result.x * result.y'")
+                        help="Fixed successful transition, e.g. --post sellX 'result.y + args.minY <= y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
                         help="Fixed Nat upper bound, including initialization")
     prop.add_argument("--assume", metavar="GETTER<=LIMIT", action="append", default=[],
