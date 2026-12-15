@@ -11,6 +11,10 @@ def queryPath (c : Bytes) (labels : List Nat) : Query.Trace → Nat → Bool
   | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && queryPath c labels tail d
   | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
       queryPath c labels no (pc+1) && queryPath c labels yes d
+  | .dup n tail, pc => test c pc [.op (n-1+128)] && decide (1 ≤ n ∧ n ≤ 16) &&
+      queryPath c labels tail (pc+1)
+  | .swap n tail, pc => test c pc [.op (n+143)] && decide (1 ≤ n ∧ n ≤ 16) &&
+      queryPath c labels tail (pc+1)
   | .shr tail, pc => test c pc [.op 28] && queryPath c labels tail (pc+1)
   | .clock tail, pc => test c pc [.op 66] && queryPath c labels tail (pc+1)
   | .invoke k ret tail, pc => k.check c labels pc ret && queryPath c labels tail ret

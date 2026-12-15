@@ -33,6 +33,13 @@ def run():
     # Do not pay for private exits when the forecast favors the shared path.
     assert compile_mixed(call_weights={"sample": 10000}).code.count(lift.SIZED_RETURN) == 1
     assert compile_mixed(expected_calls=10000).code.count(lift.SIZED_RETURN) == 2
+    split = compile_mixed(call_weights={"factor": 5000})
+    check(split, ORDER)
+    assert compile_mixed(match_code=split.code) == split
+    kernel, _ = link.ramp(split.code)
+    trace = lift.trace(split.code, split.body_pc[ORDER.index("factor")], query=True,
+                       kernels={kernel.pc: (kernel.name, kernel.arity)})
+    assert ".branch " in trace and ".swap 1" in trace and trace.count(".word") == 2
     print("Shared exits, weighted inlining and archived layouts passed")
 
 

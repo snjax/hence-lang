@@ -96,6 +96,21 @@ def negative(rt, group):
     rejected(source.split("def path2")[0], "unsolved goals", "< 920", "< 921")
 
 
+def check_split(group):
+    # The sample's deadline is in slot 0. Exercise the short path at an
+    # unrelated layout and re-lift a substitution of initial for future.
+    rt = link.compile_runtime(group, three_math.emit_ramp, call_weights={"coefficient": 5000})
+    source = certificate(rt, group)
+    assert "then [0, 3] else [0, 4, 3, 1]" in source
+    fixed._lake("env", "lean", "--trust=0", "--stdin", source=source.split("def path1")[0])
+    read = b"\x50" + generate.push(3) + b"\x54"
+    assert rt.code.count(read) == 1
+    code = rt.code.replace(read, b"\x50" + generate.push(1) + b"\x54")
+    bad = certificate(replace(rt, code=code), group).split("def path1")[0]
+    assert bad != source.split("def path1")[0]
+    rejected(bad, "obligations")
+
+
 def run(linked):
     fixed._lake("build", "FormalEVM.ThreePool.Storage", "FormalEVM.EVM.Keccak")
     group = candidate(SAMPLE)
@@ -117,6 +132,7 @@ def run(linked):
     if linked:
         fixed._lake("build", *link.IMPORTS, "FormalEVM.ThreePool.Math.Ramp", "FormalEVM.IR.Auto.Batch.Infer")
         fixed._lake("env", "lean", "--trust=0", "--stdin", source=certificate(rt, group, deployment(rt)))
+        check_split(group)
         negative(rt, group)
     for variant, reason in [
         (SAMPLE.replace("x ← s.amp msg.time", "x ← s.amp s.futureTime"), "different operands"),

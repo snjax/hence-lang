@@ -47,7 +47,10 @@ def check_mixed(tmp):
 
     shared = package("combined", 1, "--expected-calls", "200", "--call-weight", "manager=120")
     inline = package("inline", 2, "--call-weight", "endTime=10000")
-    assert shared == inline
+    split = package("split", 1, "--call-weight", "current=5000")
+    cert = (tmp / "split" / "Certificate.lean").read_text()
+    assert ".branch " in cert and ".swap 1" in cert and "then [4, 2] else [4, 3, 2, 1]" in cert
+    assert shared == inline == split
     assert [r["name"] for r in shared if r["type"] == "function"] == [
         "manager", "postpone", "freeze", "current", "endTime", "schedule"]
     print("Mixed Schedule certified and replayed with shared and private getter exits")
@@ -109,7 +112,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--linked", action="store_true", help="also test mixed and renamed deployments")
-    modes.add_argument("--mixed", action="store_true", help="only test the two mixed Schedule profiles")
+    modes.add_argument("--mixed", action="store_true", help="only test the mixed Schedule profiles")
     args = parser.parse_args()
     if args.mixed:
         with TemporaryDirectory() as tmp:
