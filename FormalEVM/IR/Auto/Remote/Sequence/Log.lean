@@ -74,6 +74,21 @@ theorem window (ws : List Nat) (atWord size : Nat) :
 
 end Journal
 
+theorem Within.log {j entry : State} {f : World.Frame} {K : Process → Prop} {budget : Nat}
+    {pc k off n : Nat} {xs ws : List Nat} {t : Storage.State}
+    (tail : Within j f true entry K budget (pc+1) (xs.drop k) (Journal.grow ws off n)
+      (Journal.record f.owner.val k xs (payload ws) off n t))
+    (ready : Ready j f true)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 160+k)
+    (count : k ≤ 4) (slots : k ≤ xs.length) (room : (xs.drop k).length ≤ 1024)
+    (fitsWord : Journal.fits ws off n) :
+    Within j f true entry K (Journal.price k (payload ws) off n + budget) pc (off::n::xs) ws t := by
+  rw [← Nat.max_zero (Journal.price k (payload ws) off n)]
+  refine tail.localOp (g := Journal.price k (payload ws) off n) (guard := 0) ?_
+    (fun free => by contradiction) (by unfold Journal.price; omega) room
+  rw [Journal.step op count slots (ready.writable rfl),Journal.expanded fitsWord]
+  rfl
+
 theorem Through.log {j : State} {f : World.Frame} {transport : Relay}
     {pc k off n : Nat} {xs ws : List Nat} {t : Storage.State}
     (tail : Through j f true transport (pc+1) (xs.drop k) (Journal.grow ws off n)
@@ -83,9 +98,7 @@ theorem Through.log {j : State} {f : World.Frame} {transport : Relay}
     (count : k ≤ 4) (slots : k ≤ xs.length) (room : (xs.drop k).length ≤ 1024)
     (fitsWord : Journal.fits ws off n) :
     Through j f true transport pc (off::n::xs) ws t := by
-  refine tail.localOp (g := Journal.price k (payload ws) off n) (guard := 0) ?_
-    (fun free => by contradiction) (by unfold Journal.price; omega) room
-  rw [Journal.step op count slots (ready.writable rfl),Journal.expanded fitsWord]
-  rfl
+  exact Within.forget (transport:=transport)
+    (Within.log (Within.stop tail) ready op count slots room fitsWord)
 
 end FormalEVM.IR.Auto.FrameProof.Remote

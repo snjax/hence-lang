@@ -110,17 +110,24 @@ def Known (top : Option Nat) (xs : List Nat) :=
 
 theorem unknown {ys : List Nat} : Known none ys := by intro _ h; contradiction
 
-theorem marked {step : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+/-- At a literal push the previous top is still known one position down.
+    All other instructions discard both facts. -/
+def previous (step : EmitOp) (top : Option Nat) :=
+  if (constant step).isSome then top else none
+
+theorem marked {top : Option Nat} {step : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     {data : Nat → Nat} {i : Input} {e : Storage.Env} {time : Nat}
+    (before : Known top xs)
     (h : step.eval data i e time tail xs t ws) :
-    step.eval data i e time (fun ys u zs => Known (constant step) ys ∧ tail ys u zs) xs t ws := by
+    step.eval data i e time (fun ys u zs =>
+      Known (constant step) ys ∧ Known (previous step top) ys.tail ∧ tail ys u zs) xs t ws := by
   suffices step = .next .zero ∨ (∃ w n, step = .next (.push w n)) ∨ constant step = none by
     rcases this with rfl|⟨w,n,rfl⟩|eq
-    · simpa [EmitOp.eval,Op.exec,Known,constant] using h
+    · simp [EmitOp.eval,Op.exec,Known,constant,previous] at h ⊢; exact ⟨h.1,before,h.2⟩
     · by_cases yes : 1 ≤ w ∧ w ≤ 32
-      · simpa [EmitOp.eval,Op.exec,Known,constant,yes] using h
+      · simp [EmitOp.eval,Op.exec,Known,constant,previous,yes] at h ⊢; exact ⟨h.1,before,h.2⟩
       · simp [EmitOp.eval,Op.exec,yes] at h
-    · rw [eq]
+    · rw [previous,eq,ite_eq_right (by decide)]
       simpa only [show ∀ ys, Known none ys from fun _ => unknown,true_and] using h
   cases step
   case next op => cases op <;> simp [constant]
@@ -151,8 +158,8 @@ private theorem Trace.within {top : Option Nat}
     simp only [quoteLocal,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
     obtain ⟨n,hn,m,rest,rfl⟩ := bound
     rw [← localOpLimit_eq hn ws.length]
-    exact Within.emitOp ready proof.1 first (marked proof.2)
-      (fun _ _ _ h => ih last h.2 rest h.1 finish)
+    exact Within.emitOp ready proof.1 first (marked known proof.2)
+      (fun _ _ _ h => ih last h.2.2 rest h.1 finish)
   | mul tail ih =>
     simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
