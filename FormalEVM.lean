@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.ServiceQuotes
+import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceDecoder
 import FormalEVM.IR.Auto.ServiceInstall
 import FormalEVM.IR.Auto.QuoteReplay

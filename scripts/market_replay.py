@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding and post-quote LP settlement."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, quote paths and LP settlement."""
 import argparse
 import json
 from pathlib import Path
@@ -9,12 +9,14 @@ import tempfile
 import auto_trust
 import inventory_profile
 import lake_build
+import market_quotes
 import segments
 import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 import market
+from generate import jumpdests
 
 MODULE = "FormalEVM.Market.Liquidity.Replay"
 ROUTER = "FormalEVM.IR.Auto.ServiceDecoder"
@@ -87,21 +89,37 @@ theorem dispatch : IR.Auto.ServiceReplay.Certificate raw DSL.Exchange.Full.impor
 """
 
 
-def prelude(source, plan, code, labels, *, init=None):
+def prelude(source, plan, code, labels, *, init=None, bound=False):
     if init is None:
         init = market.lp.creation({"slots": [], "initial": []}, {}, code)
     if not code or not init.endswith(code):
         raise ValueError("constructor must include the proposed runtime verbatim")
-    header = market.lean_module("Candidate", code, init, labels["reject"])
-    header = header.replace("backend/candidate.py", "scripts/market_replay.py")
-    header = header.replace("import FormalEVM.EVM.Machine", f"import {MODULE}\nimport {ROUTER}\nimport {BOOT}")
-    header = header.replace("by decide +kernel", "by native_decide")
-    header = header.replace("end FormalEVM.Candidate", "")
+    imports = f"import {MODULE}\nimport {ROUTER}\nimport {BOOT}\nimport {market_quotes.MODULE}"
+    if bound:
+        # The independent request supplies all literals once. Reusing them
+        # avoids reducing String.toUTF8 to compare a long list byte by byte.
+        header = f"""import Expected
+{imports}
+
+namespace FormalEVM.Candidate
+def code := Request.body
+def init := Request.boot
+def reject : Nat := {labels['reject']}
+theorem destinations : EVM.jumpdests code = {jumpdests(code)} := by native_decide
+"""
+        raw = "Request.actions"
+    else:
+        header = market.lean_module("Candidate", code, init, labels["reject"])
+        header = header.replace("backend/candidate.py", "scripts/market_replay.py")
+        header = header.replace("import FormalEVM.EVM.Machine", imports)
+        header = header.replace("by decide +kernel", "by native_decide")
+        header = header.replace("end FormalEVM.Candidate", "")
+        raw = f"{json.dumps(source, ensure_ascii=False)}.toUTF8.data.toList.map UInt8.toNat"
     spec = f"""open EVM Market.Liquidity.Replay
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 32000
 
-def raw : List Nat := {json.dumps(source, ensure_ascii=False)}.toUTF8.data.toList.map UInt8.toNat
+def raw : List Nat := {raw}
 
 """
     return "\n".join([header, spec, dispatch(plan, labels)])
@@ -297,11 +315,16 @@ end
 """
 
 
-def certificate(source, plan, code, labels, *, init=None):
-    if init is None:
-        init = market.lp.creation({"slots": [], "initial": []}, {}, code)
+def pricing(init, code):
     base = 53000 + inventory_profile.calldata(init) + 2 * ((len(init) + 31) // 32)
     total = inventory_profile.creation({"initial": []}, init, code)
+    return base, total
+
+
+def certificate(source, plan, code, labels, *, init=None, standalone=True):
+    if init is None:
+        init = market.lp.creation({"slots": [], "initial": []}, {}, code)
+    base, total = pricing(init, code)
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
     names = f"{json.dumps(add['name'])} {json.dumps(remove['name'])}"
     spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} {names} = true := by native_decide
@@ -316,22 +339,25 @@ theorem creation : {install_type} := IR.Auto.ServiceReplay.installation image
     theorem = f"""theorem settlement : {settlement} :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
-    bundle = f"""end FormalEVM.Candidate
-
+    bundle = f"""
 namespace FormalEVM.Request
 open Candidate
 theorem delivered :
     {install_type} ∧
     IR.Auto.ServiceReplay.Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers ∧
+    {market_quotes.claim(labels)} ∧
     {settlement} :=
-  ⟨creation, decoding, settlement⟩
+  ⟨creation, decoding, prices, settlement⟩
 end FormalEVM.Request
 """
-    proof = "\n".join([prelude(source, plan, code, labels, init=init), creation,
-                       admission(plan, labels), decoding(plan, code, labels), spec,
+    proof = "\n".join([prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
+                       admission(plan, labels), decoding(plan, code, labels),
+                       market_quotes.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
-                       theorem, bundle])
-    return auto_trust.instrument(proof, "native", ("Candidate",))[0]
+                       theorem, "end FormalEVM.Candidate\n"])
+    if not standalone:
+        return proof
+    return auto_trust.instrument(proof + bundle, "native", ("Candidate",))[0]
 
 
 def audit(result):
@@ -358,14 +384,14 @@ def main():
     source = args.source.read_bytes().decode("utf-8")
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE, ROUTER, BOOT)
+    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE)
     text = certificate(source, plan, code, labels)
     try:
         report = audit(check(text))
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
-    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, price routes, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":

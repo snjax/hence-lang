@@ -37,17 +37,20 @@ def images(files):
         yield bytes.fromhex(data[2:].decode("ascii"))
 
 
-def request(files):
+def literals(files):
     data = [files[key] for key in SOURCES] + list(images(files))
     names = ("shares", "base", "actions", "boot", "body")
     kinds = ["List Nat"] * 3 + ["EVM.Bytes"] * 2
-    definitions = "".join(f"def {k} : {ty} := {list(bs)}\n" for k, ty, bs in zip(names, kinds, data))
+    return "".join(f"def {k} : {ty} := {list(bs)}\n" for k, ty, bs in zip(names, kinds, data))
+
+
+def request(files):
     expected = f"""import FormalEVM.Market.Delivery
 import FormalEVM.DSL.Service.Json
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
-{definitions}
+{literals(files)}
 def Required : Prop := Market.Delivery shares base actions boot body
 
 #eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)

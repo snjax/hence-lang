@@ -33,21 +33,21 @@ def source (raw : List Nat) (code : Bytes) (plan : Bucket.Plan) (routes : List R
 
 /-- Match restored stack order, jump destination and the two checked
     price kernels against the same image as the ABI router. -/
-def continuation (code : Bytes) (r : Route) (reply : Nat) : Bool :=
+def continuation (code : Bytes) (r : Route) (reply : Nat) (reject : Nat := 48) : Bool :=
   let order := match r.direction with
     | .ethToToken => [Region.Insn.op 0x5f, .op 0x51, .op 0x47]
     | .tokenToEth => [Region.Insn.op 0x47, .op 0x5f, .op 0x51]
   decide (r.resumeAt ∈ jumpdests code) &&
   Region.sees code r.resumeAt ([.op 0x5b] ++ order ++ [.lit 2 r.priceAt, .op 0x56]) &&
-  Exchange.Price.check code r.priceAt 48 reply r.exact
+  Exchange.Price.check code r.priceAt reject reply r.exact
 
 /-- Pin the shared balanceOf(self) request, return-size guard and reply
     endpoint. The proof of the child execution is separate. -/
-def balancePath (code : Bytes) (queryAt reply : Nat) : Bool :=
+def balancePath (code : Bytes) (queryAt reply : Nat) (reject : Nat := 48) : Bool :=
   Region.sees code queryAt [
     .lit 4 (methodID DSL.Exchange.query.method.canonical), .lit 1 224, .op 0x1b, .op 0x5f, .op 0x52,
     .op 0x30, .lit 1 4, .op 0x52, .lit 1 32, .op 0x5f, .lit 1 36, .op 0x5f, .op 0x5f, .op 0x54,
-    .op 0x5a, .op 0xfa, .op 0x15, .lit 1 32, .op 0x3d, .op 0x10, .op 0x17, .lit 1 48, .op 0x57,
+    .op 0x5a, .op 0xfa, .op 0x15, .lit 1 32, .op 0x3d, .op 0x10, .op 0x17, .lit 1 reject, .op 0x57,
     .op 0x90, .op 0x56] &&
   Region.sees code reply [.op 0x5b, .op 0x5f, .op 0x52, .lit 1 32, .op 0x5f, .op 0xf3]
 

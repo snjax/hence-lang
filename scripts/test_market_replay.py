@@ -3,7 +3,7 @@ import re
 import subprocess
 
 from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit, certificate,
-                           check, decoding, lake_build, market, prelude)
+                           check, decoding, lake_build, market, market_quotes, prelude)
 
 
 def verify(text):
@@ -11,7 +11,8 @@ def verify(text):
         report = audit(check(text))
         assert report["policy"] == "native"
         native = {r["name"].split(".")[2] for r in report["additional"]}
-        assert {"image", "destinations", "dispatch", "decoding", "parsed", "decode1_block0"} <= native
+        assert {"image", "destinations", "dispatch", "decoding", "parsed", "decode1_block0",
+                "prices", "quoteRoute0", "quoteRoute3"} <= native
     except subprocess.CalledProcessError as err:
         raise AssertionError(err.stdout + err.stderr) from err
 
@@ -29,7 +30,7 @@ def main():
     changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
     changed = changed.replace("addLiquidity", "supplyAssets").replace("removeLiquidity", "redeemAssets")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
-    lake_build.build(MODULE, ROUTER, BOOT)
+    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE)
     base, variant, bare = market.trade_plans([source, changed, empty])
     code, at, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
@@ -101,6 +102,13 @@ def main():
     revert = at["reject"] + 3
     assert (bad[cmp], bad[key], bad[revert]) == (0x10, 1, 0xfd)
     bad[cmp], bad[key], bad[revert] = 0x11, 2, 0
+    # A bad reserve selector and the wrong order of operands after the
+    # external read must each fail, even though the ABI dispatch still works.
+    query = at["query"] + 2
+    resume = at[base["surface"]["quotes"][0]["name"] + ".price"] + 1
+    assert bad[query] == 0x70 and bad[resume] in (0x47, 0x5f)
+    bad[query] ^= 1
+    bad[resume] = 0x47 if bad[resume] == 0x5f else 0x5f
     # Break the deployment copy offset independently of the runtime edits.
     init = bytearray(market.lp.creation({"slots": [], "initial": []}, {}, bytes(bad)))
     assert init[14] == len(init) - len(bad)
@@ -112,6 +120,8 @@ def main():
         output = err.stdout + err.stderr
         failures = {
             "theorem image": "Tactic `native_decide` evaluated",
+            "  query := by native_decide": "Tactic `native_decide` evaluated",
+            "  resume := by native_decide": "Tactic `native_decide` evaluated",
             "theorem parsed": "Tactic `native_decide` evaluated",
             "  verify_limits addLimit": "omega could not prove",
             "  replay_remove": "Application type mismatch",
@@ -124,7 +134,7 @@ def main():
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market deployment, router, entry gates, ABI decoding and LP replay passed for reference, shifted and unguarded layouts, plus sixteen rejected obligations")
+    print("Market deployment, router, entry gates, ABI decoding, quote and LP replay passed for reference, shifted and unguarded layouts, plus eighteen rejected obligations")
 
 
 if __name__ == "__main__":

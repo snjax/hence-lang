@@ -782,6 +782,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_pc.py")
     run(sys.executable, "-B", "scripts/test_market_trade.py")
     run(sys.executable, "-B", "scripts/test_market_replay.py")
+    run(sys.executable, "-B", "scripts/test_market_entry.py")
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_lift.py")
