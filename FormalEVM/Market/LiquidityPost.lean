@@ -22,7 +22,8 @@ def AdmittedLP (actions : List Nat) (w : Witness) (j : State) (f : Frame)
     (branch : Branch) : Prop :=
   let d := snapshot (start j f)
   let m : Method := match branch with | .remove => .burn | _ => .issue
-  ∃ prog l, DSL.Service.Translation actions imports prog ∧
+  let l := w.lpLayout
+  liquidityGuards w = true ∧ ∃ prog, DSL.Service.Translation actions imports prog ∧
     ServiceLiquidityEntry.linked actions imports l w.issueName w.burnName = true ∧
     ∃ g ∈ w.gates, g.matchesSource prog w.targets (m.endpoint w.issueName w.burnName) = true ∧
       g.before = m.before l ∧ g.accepts d = true ∧ branch.admits l d (project j f.owner)
@@ -79,21 +80,27 @@ theorem Checked.resize {prog : DSL.Service.Program} (h : Checked actions boot bo
     (ok : o.exit.success = true) :
     ∃ t, Resize actions w live j f s o t (m.branch (project j f.owner)) ∧
       DSL.Ambient.Clean t ∧ Committed live t (project o.pending f.owner) := by
-  obtain ⟨l,linked,g,mem,matched,before,p,ready,settled⟩ :=
+  obtain ⟨_,_,_,_,_,_,p,ready,settled⟩ :=
     h.liquidityRun.success src m img owner native hit rep valid eth payment ran ok
   have rwMode := ready.rw
   rw [ready.frame] at rwMode
   have admission : AdmittedLP actions w j f (m.branch (project j f.owner)) := by
-    have admitted := ready.admitted
-    have tests := ready.tests
-    rw [ready.snap] at admitted tests
+    -- The history can supply any linked layout. Resolve the stored one
+    -- directly, so the guard projection uses the very same witness.
+    obtain ⟨g,mem,matched,before,path⟩ :=
+      (h.lpPaths.resolve h.views.decoding h.lpSource src m).2 j f img native hit
     have method : (match m.branch (project j f.owner) with
         | .remove => Method.burn | _ => Method.issue) = m := by
       by_cases zero : (project j f.owner).current 1 = 0 <;> cases m <;> simp [Method.branch,zero]
     unfold AdmittedLP
     dsimp only
     rw [method]
-    exact ⟨prog,l,src,linked,g,mem,matched,before,admitted,tests⟩
+    refine ⟨h.lpGuards,prog,src,h.lpSource,g,mem,matched,before,?_⟩
+    apply Classical.byContradiction
+    intro denied
+    obtain ⟨_,eq⟩ := ServiceLiquidityEntry.Resolved.refused path denied
+    rw [eq] at ran
+    prune_failures ran with ok
   generalize m.branch (project j f.owner) = kind at admission ready settled ⊢
   let token : Address := ⟨DSL.Exchange.token s,valid.metadata.token⟩
   have labels : p.env.owner = f.owner ∧ p.env.sender = f.sender ∧ p.env.data = f.data := by

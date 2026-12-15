@@ -103,6 +103,16 @@ def Witness.early (w : Witness) : List ServiceReplay.Early :=
 
 abbrev Witness.reject (w : Witness) := GatedBucket.rejectPC w.plan
 
+/-- Preconditions needed by the full LP model. The entry certificate alone
+    still admits other floors and deadlines. Compare required tests by
+    inclusion so their order and any additional tests are immaterial. -/
+def liquidityGuards (w : Witness) : Bool :=
+  let l := w.lpLayout
+  decide ([.after 2, .positive 1, .value] ⊆ ServiceLiquidityEntry.Method.issue.guards l ∧
+    [.positive 0] ⊆ l.funded ∧ 10^9 ≤ l.minimum ∧
+    [.positive 0, .after 3, .positive 1, .positive 2] ⊆ l.redeemed ∧
+    ∀ g ∈ w.gates, g.name = w.burnName → g.payable = false)
+
 structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop where
   covered : w.covered actions = true
   earlyLinked : ServiceReplay.Early.linked actions imports w.early = true
@@ -132,6 +142,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   redemption : ServiceRedemption.Execution actions body w.removes w.query w.reject w.removeReserve
     w.removePriced w.refundShares w.perform w.transferGas w.removed
   lpSource : ServiceLiquidityEntry.linked actions imports w.lpLayout w.issueName w.burnName = true
+  lpGuards : liquidityGuards w = true
   lpPaths : ServiceLiquidityEntry.Paths body w.gates w.readers w.acquireFirst
     w.addReserve.acquire w.removeReserve.acquire w.reject w.issueName w.burnName w.lpLayout
   seed : ServiceSeed.Certificate body w.reject
