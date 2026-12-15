@@ -1,6 +1,8 @@
 import Lean.Elab.Tactic.ElabTerm
 import FormalEVM.IR.Auto.Inference
 import FormalEVM.IR.Auto.EventReplay
+import FormalEVM.IR.Auto.ProjectionWidths
+import FormalEVM.DSL.Fixed.Normalize
 import FormalEVM.IR.Auto.OffsetGuard
 import FormalEVM.IR.Checked.Dispatch
 
@@ -12,10 +14,14 @@ open EVM DSL.Fixed FrameProof
 
 variable {σ : Type}
 
-def Verified (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat)
+def VerifiedAt (pre : σ → Storage.State → Prop) (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat)
     (events : List Event) (ds : List (Endpoint σ)) : Prop :=
   (∃ rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows) ∧
-  ∀ d ∈ ds, WidthGuard.Linked c p (Fits encode) (Eventful.Agrees events encode) d
+  ∀ d ∈ ds, WidthGuard.Linked c p pre (Eventful.Agrees events encode) d
+
+abbrev Verified (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat)
+    (events : List Event) (ds : List (Endpoint σ)) :=
+  VerifiedAt (Fits encode) c p encode events ds
 
 variable {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
     {ds : List (Endpoint σ)} {labels tags : List Nat}
@@ -41,6 +47,7 @@ theorem certifySelected
     entry scan wire count paths model (fun h m s id ok imp => WidthGuard.link h m s id ok imp)
 
 theorem certify
+    {pre : σ → Storage.State → Prop}
     (indices : List Nat) (ts : List WidthGuard.Trace)
     (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels)
@@ -49,17 +56,45 @@ theorem certify
     (count : (pick ds indices).length = indices.length)
     (paths : verifyWith WidthGuard.check c p labels
       (pick ds indices) (pick tags indices) ts = true)
-    (model : obligations (WidthGuard.Implements (Fits encode) (Eventful.Agrees events encode))
-      (pick ds indices) ts) : Verified c p encode events ds := by
+    (model : obligations (WidthGuard.Implements pre (Eventful.Agrees events encode))
+      (pick ds indices) ts) : VerifiedAt pre c p encode events ds := by
   have verified := certifySelected indices ts entry scan wire count paths model
   rw [complete] at verified
   exact ⟨⟨rows,entry⟩,verified.2⟩
+
+/-- Checked operations remain symbolic. The arithmetic decoder supplies
+the same Option equations that the source computation binds, so even an
+unused overflowing result must roll back the whole action. -/
+macro "replay_ready" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat
+    apply addWrite
+    · factor_words
+      constructor
+      · check_widths []
+      intro j f a s ready input
+      obtain ⟨fits, bounds⟩ := ready
+      have senderWidth := f.sender.isLt
+      apply symbolic input
+      intro w accepted
+      unfold expectation Endpoint.admit
+      simp only [accepted,↓reduceIte]
+      rw [expand fits]
+      simp [action,Header.accepts,Header.layout,Field.layout,
+        arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
+      simp [FrameProof.Words, Surface.Narrow, Surface.scalar, Surface.array,
+        Atom.accepts, EVM.modulus, -List.mem_range, List.range_succ, $[$rules:ident],*] at bounds
+      as_aux_lemma =>
+        normalize_events [Field.decode, Atom.decode, List.range_succ,
+          Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
+          timeBound, guardThenFail, arguments, accepted, $[$rules:ident],*]
+        finish_events
+   exact True.intro))
 
 /- Compute each declared topic once. Discharge the numeric equalities in
 the kernel before symbolic replay, so a mismatched PUSH32 is a simple
 constant comparison even on the rejection path of the prover. -/
 open Lean Elab Meta Tactic in
-elab "replay_updates " store:ident " with " events:term : tactic => withMainContext do
+elab "replay_updates " store:ident " with " events:term " using " "[" extra:ident,* "]" : tactic => withMainContext do
   let es ← elabTerm events none
   let mut rules := #[store]
   for event in (← Inference.elements es) do
@@ -71,6 +106,14 @@ elab "replay_updates " store:ident " with " events:term : tactic => withMainCont
     let lit := Syntax.mkNumLit (toString n)
     evalTactic (← `(tactic| have $key : Eventful.tag $subject = $lit := by decide +kernel))
     rules := rules.push key
-  evalTactic (← `(tactic| replay_guarded [$[$rules:ident],*]))
+  rules := rules ++ extra.getElems
+  let goal ← instantiateMVars (← getMainTarget)
+  if (goal.find? (·.isAppOfArity ``Eventful.Ready 3)).isSome then
+    evalTactic (← `(tactic| replay_ready [$[$rules:ident],*]))
+  else
+    evalTactic (← `(tactic| replay_guarded [$[$rules:ident],*]))
+
+macro "replay_updates " store:ident " with " events:term : tactic =>
+  `(tactic| replay_updates $store with $events using [])
 
 end FormalEVM.IR.Auto.Update

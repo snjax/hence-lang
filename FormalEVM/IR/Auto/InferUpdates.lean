@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Inference
 import FormalEVM.DSL.Fixed.Protocol
+import FormalEVM.DSL.Checked
 import Lean
 
 /-! Untrusted lowering for local Fixed actions. Apply each source lambda to a
@@ -12,6 +13,7 @@ open DSL.Fixed Lean Meta Elab Inference
 
 inductive Source where
   | arg (index : Nat)
+  | temp (index : Nat)
   | slot (index : Nat)
   | lit (value : Nat)
   | caller
@@ -22,6 +24,8 @@ inductive Test where
   | eq (lhs rhs : Source)
   | lt (lhs rhs : Source)
   | le (lhs rhs : Source)
+  | add (lhs rhs : Source)
+  | sub (lhs rhs : Source)
   deriving Repr, ToExpr
 
 structure Emission where
@@ -40,8 +44,11 @@ private structure Scope where
   ctx : Expr
   args : Array Expr
   slots : Array Expr
+  temps : Array Expr
 
 private def Scope.source (env : Scope) (e : Expr) : MetaM Source := do
+  for x in env.temps, i in [:env.temps.size] do
+    if ← isDefEq e x then return .temp i
   for arg in env.args, i in [:env.args.size] do
     if ← isDefEq e arg then return .arg i
   if ← isDefEq e (mkApp (mkConst ``Context.sender) env.ctx) then return .caller
@@ -70,15 +77,26 @@ private partial def Scope.conditions (env : Scope) (p : Expr) : MetaM (List Test
     throwError "expected a Nat comparison, got {p}"
   return [op (← env.source x) (← env.source p.appArg!)]
 
-private def Scope.lower (env : Scope) (encode d : Expr) (term : Expr) : MetaM Expr := do
-  let mut tests := #[]
-  let mut body := (← zetaReduce term.headBeta).headBeta.consumeMData
-  while body.isAppOf ``Bind.bind do
+/-- Bind each intermediate once to a fresh symbol. Preserve source order
+even for unused results, which can still reject the entire transition. -/
+private partial def Scope.lower (env : Scope) (encode d term : Expr)
+    (tests : Array Test := #[]) : MetaM Expr := do
+  let body := (← zetaReduce term.headBeta).headBeta.consumeMData
+  if body.isAppOf ``Bind.bind then
     let guard := body.appFn!.appArg!.consumeMData
-    unless guard.isAppOf ``DSL.Fixed.require do
-      throwError "expected require before a local update, got {guard}"
-    tests := tests ++ (← env.conditions guard.appFn!.appArg!).toArray
-    body := (mkApp body.appArg! (mkConst ``Unit.unit)).headBeta.consumeMData
+    if guard.isAppOf ``DSL.Fixed.require then
+      return ← env.lower encode d (mkApp body.appArg! (mkConst ``Unit.unit))
+        (tests ++ (← env.conditions guard.appFn!.appArg!).toArray)
+    unless guard.isAppOf ``liftM do
+      throwError "expected require or checked arithmetic before a local update, got {guard}"
+    let op := guard.appArg!.consumeMData
+    let step ← if op.isAppOfArity ``DSL.Checked.add 2 then pure Test.add
+               else if op.isAppOfArity ``DSL.Checked.sub 2 then pure Test.sub
+               else throwError "expected Checked.add or Checked.sub, got {op}"
+    let t := step (← env.source op.appFn!.appArg!) (← env.source op.appArg!)
+    return ← withLocalDeclD `tmp (mkConst ``Nat) fun x =>
+      Scope.lower {env with temps := env.temps.push x} encode d
+        (mkApp body.appArg! x) (tests.push t)
   let result ← whnf body
   unless result.isAppOf ``Flow.done do
     throwError "expected an unconditional local result after checks, got {body}"
@@ -115,7 +133,7 @@ private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr) : MetaM
       throwError "expected a uint256 or address input, got {field}"
   let decls := fields.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
   withLocalDeclsD decls fun args =>
-    Scope.lower ⟨ctx,args,slots⟩ encode d (mkAppN d.appArg! (#[state,ctx] ++ args))
+    Scope.lower ⟨ctx,args,slots,#[]⟩ encode d (mkAppN d.appArg! (#[state,ctx] ++ args))
 
 private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermElabM Expr := do
   let encode ← Term.elabTerm encoder none

@@ -16,6 +16,7 @@ class Runtime:
     mode: str | int
     arms: tuple  # (selector, entry PC, body PC, calldata width) in DSL order
     action_indices: tuple[int, ...]
+    bounded: bool = False
 
     @property
     def body_pc(self):
@@ -35,15 +36,17 @@ class Runtime:
         entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.arms)
         tags = [tag for tag, _, _, _ in self.arms]
         widths = [width for _, _, _, width in self.arms]
-        hints = ",\n  ".join(lift.guarded(self.code, self.body_pc[i]) for i in self.action_indices)
+        hints = ",\n  ".join(lift.guarded(self.code, self.body_pc[i], arithmetic=True) for i in self.action_indices)
+        pre = f"(Eventful.Ready (Words {storage}) {storage})" if self.bounded else f"(Fits {storage})"
+        claim_type = "VerifiedAt " + pre if self.bounded else "Verified"
         if self.action_indices == tuple(range(len(tags))):
-            claim = f"""theorem certified : IR.Auto.Update.Verified code table {storage} {events} {methods} :=
-  IR.Auto.Update.certify indices traces entry destinations wiring rfl"""
+            claim = f"""theorem certified : IR.Auto.Update.{claim_type} code table {storage} {events} {methods} :=
+  IR.Auto.Update.certify (pre := {pre}) indices traces entry destinations wiring rfl"""
         else:
             claim = f"""theorem selected : (pick {methods} indices).length = indices.length ∧
     ∀ d ∈ pick {methods} indices, WidthGuard.Linked code table
-      (Fits {storage}) (Eventful.Agrees {events} {storage}) d :=
-  IR.Auto.Update.certifySelected indices traces entry destinations wiring"""
+      {pre} (Eventful.Agrees {events} {storage}) d :=
+  IR.Auto.Update.certifySelected (pre := {pre}) indices traces entry destinations wiring"""
         return f"""
 namespace {namespace}
 open FormalEVM IR IR.Auto IR.Auto.FrameProof
@@ -128,7 +131,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None):
     if len(prefix) != len(stub) or len(data) > 24576:
         raise ValueError("invalid runtime size")
     indices = tuple(i for i, (_, _, view) in enumerate(methods.values()) if not view)
-    return Runtime(prefix + data[len(stub):], mode, arms, indices)
+    # State values consumed by arithmetic and event payloads need
+    # canonical word bounds beyond simple correspondence with storage.
+    bounded = any(any(t[0] in ("add", "sub") for t in r["tests"]) or
+                  any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])
+                  for r in updates.rows.values())
+    return Runtime(prefix + data[len(stub):], mode, arms, indices, bounded)
 
 
 def infer(module, methods, storage, *, indices=None):

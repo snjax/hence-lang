@@ -6,6 +6,7 @@ namespace FormalEVM.IR.Auto.Update
 open Lean
 
 private def src : Source → Json
+  | .temp i => toJson ("temp", i)
   | .arg i => toJson ("arg", i)
   | .slot k => toJson ("slot", k)
   | .lit n => toJson ("lit", n)
@@ -13,6 +14,8 @@ private def src : Source → Json
   | .time => toJson ("time", 0)
 
 private def test : Test → Json
+  | .add x y => .arr #[.str "add", src x, src y]
+  | .sub x y => .arr #[.str "sub", src x, src y]
   | .eq x y => .arr #[.str "eq", src x, src y]
   | .lt x y => .arr #[.str "lt", src x, src y]
   | .le x y => .arr #[.str "le", src x, src y]

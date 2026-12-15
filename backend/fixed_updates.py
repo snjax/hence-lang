@@ -4,9 +4,9 @@ The plan is an untrusted hint. The bytecode lifter and FrameProof replay
 consume the original endpoint and the linked image independently.
 """
 if __package__:
-    from . import fixed
+    from . import checked, fixed
 else:
-    import fixed
+    import checked, fixed
 
 DRIVER = fixed.ROOT / "scripts/FixedUpdates.lean"
 EXPORT = "FormalEVM.IR.Auto.Update.exportPlans"
@@ -18,8 +18,12 @@ def load(module, declaration):
     return Updates(rows)
 
 
-def _source(x):
+def _source(x, depth=0):
     kind, n = x
+    if kind == "temp":
+        if not 1 <= depth - n <= 16:
+            raise ValueError("checked result outside EVM DUP window")
+        return f"DUP{depth - n}"
     if kind == "arg":
         return f"{4 + 32*n} LOAD"
     if kind == "slot":
@@ -41,24 +45,31 @@ def _checks(types, reject):
 
 
 def _requirements(tests, reject):
-    i = 0
+    depth = i = 0
     while i < len(tests):
         op, a, b = tests[i]
         i += 1
+        if op in ("add", "sub"):
+            # The EVM pops the left operand first. Keep one result per
+            # source bind on the stack until the transition is committed.
+            guard = checked.GUARDS[op.upper() + "!"]
+            yield f"{_source(b, depth)} {_source(a, depth+1)} {guard} {reject}"
+            depth += 1
+            continue
         # Fuse 0 < x && x <= limit. The source is read once and the two
         # failure edges are still independently checked by the lifter.
         if (op == "lt" and a == ["lit", 0] and i < len(tests)
                 and tests[i][:2] == ["le", b]):
-            yield f"{_source(tests[i][2])} {_source(b)} DUP1 ISZERO {reject} GT {reject}"
+            yield f"{_source(tests[i][2], depth)} {_source(b, depth+1)} DUP1 ISZERO {reject} GT {reject}"
             i += 1
         elif op == "lt" and a == ["lit", 0]:
-            yield f"{_source(b)} ISZERO {reject}"
+            yield f"{_source(b, depth)} ISZERO {reject}"
         else:
             compare = {"eq": "XOR", "lt": "LT ISZERO", "le": "GT"}[op]
-            yield f"{_source(b)} {_source(a)} {compare} {reject}"
+            yield f"{_source(b, depth)} {_source(a, depth+1)} {compare} {reject}"
 
 
-def _effects(writes, logs):
+def _effects(writes, logs, depth):
     """Preserve simultaneous assignment and log arguments in the pre-state."""
     if len(logs) > 1:
         raise ValueError("expected at most one log")
@@ -69,12 +80,21 @@ def _effects(writes, logs):
     if len(slots) != len(writes):
         raise ValueError("duplicate update target")
     reads = data + topics + [v for _, v in writes]
-    if any(kind == "slot" and n in slots for kind, n in reads):
+    if depth or any(kind == "slot" and n in slots for kind, n in reads):
         # Snapshots, including cycles like (a,b) := (b,a). No scratch slot.
-        if len(reads) > 1023:
+        if depth + len(reads) > 1023:
             raise ValueError("update snapshot exceeds stack capacity")
+        # Reuse repeated reads before any SSTORE. A staged copy can
+        # bring a temporary back into reach even in a wide snapshot.
+        seen = {}
         for x in topics + data[::-1] + [v for _, v in reversed(writes)]:
-            yield _source(x)
+            key = tuple(x)
+            if key in seen and depth - seen[key] <= 16:
+                yield f"DUP{depth - seen[key]}"
+            else:
+                yield _source(x, depth)
+            seen[key] = depth
+            depth += 1
         for k, _ in writes:
             yield f"{k} SSTORE"
         for i in range(len(data)):
@@ -116,6 +136,7 @@ class Updates:
         arm(name, _checks(row["types"], reject))
         for part in _requirements(row["tests"], reject):
             emit(part)
-        for part in _effects(row["writes"], row["logs"]):
+        depth = sum(t[0] in ("add", "sub") for t in row["tests"])
+        for part in _effects(row["writes"], row["logs"], depth):
             emit(part)
         emit(done)
