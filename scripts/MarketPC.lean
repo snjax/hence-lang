@@ -68,6 +68,20 @@ private def sites (env : Environment) (e : Expr) (s : Syntax) : Sites := Id.run 
       return argSites env name args
   return []
 
+-- A literal pushed immediately before JUMP or JUMPI is the destination.
+-- Other pushes may be constants or continuations. Leave those unchanged.
+private def walkSites (s : Syntax) : Sites := Id.run do
+  unless s.isOfKind `FormalEVM.Market.tacticWalk_ do return []
+  let ops := s[1].getArgs
+  let mut out := []
+  for i in [:ops.size - 2] do
+    let push := ops[i]!
+    let jump := ops[i+2]!
+    if push.isOfKind ``Lean.Parser.Term.app && [`push1, `push2].contains push[0].getId &&
+        push[1].getNumArgs == 1 && jump.isIdent && [`jump, `branch].contains jump.getId then
+      out := ("jump", push[1][0]) :: out
+  return out
+
 def main (args : List String) : IO Unit := do
   let repair := args.head? == some "--repair"
   let [file] := (if repair then args.drop 1 else args)
@@ -94,6 +108,7 @@ def main (args : List String) : IO Unit := do
     let rows := tree.foldInfo (init := []) fun ctx i rows =>
       match i with
       | .ofTermInfo t => sites ctx.env t.expr t.stx ++ rows
+      | .ofTacticInfo t => walkSites t.stx ++ rows
       | _ => rows
     for (kind, stx) in rows do
       let some n := stx.isNatLit? | continue

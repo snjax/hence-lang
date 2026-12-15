@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.Liquidity.Entry
 import FormalEVM.Market.QueryReturn
 import FormalEVM.Market.FindReturn
@@ -49,7 +50,7 @@ theorem registry (img : image p = code) (cpu : p.cpu = ⟨1559,[],[]⟩)
       rw [project_patch]; exact slot
 
 def fetching (p : Process) (shares ret : Nat) : Process :=
-  next p 17 ⟨1203,[shares,ret],[]⟩ p.journal
+  next p 17 ⟨Layout.query,[shares,ret],[]⟩ p.journal
 
 def readReserve (j : State) (p : Process) (asset : Address) (shares ret : Nat) : Option Outcome :=
   let t := fetching p shares ret

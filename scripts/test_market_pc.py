@@ -4,9 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import lake_build
-from market_pc import IMPORT, candidates, layout, references, relocate, rewrite
+from market_pc import IMPORT, MARKET, candidates, layout, references, relocate, rewrite
 
-MODULES = ("Query", "QueryReturn", "QuoteBody", "QuoteFinish")
+MODULES = ("Query", "QueryReturn", "QuoteBody", "QuoteFinish", "Direct.Lock")
 
 # Expected references are marked explicitly so the assertion checks *every*
 # other byte, including comments, gas, ABI words and literal stack data.
@@ -106,6 +106,17 @@ end FormalEVM.Market.Sites
         raise AssertionError("accepted a repair with unsolved goals")
 
 
+def check_walk(f, env, labels, refs):
+    # Restore only the old immediates. Running the actual proof catches
+    # accidental rewrites of both the other PUSH2 before SWAP and stack data.
+    expected = (MARKET / "Direct/Lock.lean").read_bytes()
+    src = expected.replace(b"push2 Layout.query,jump",
+                           f"push2 {labels['query']},jump".encode())
+    assert src != expected
+    f.write_bytes(src)
+    assert rewrite(src, candidates(f, env), refs) == expected
+
+
 def main():
     labels, code = layout()
     plain = references(labels, code)
@@ -135,7 +146,8 @@ def main():
         f.write_bytes(edited)
         assert rewrite(edited, candidates(f, env), opted) == edited
         check_repair(f, env, labels, code)
-    print("Market PC relocation passed typed, ambiguous, opt-in and idempotence checks")
+        check_walk(f, env, labels, plain)
+    print("Market PC relocation passed typed, ambiguous, opt-in, repair, walk and idempotence checks")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.Direct.Plan
 import FormalEVM.World.GateWrites
 import FormalEVM.Market.QueryReturn
@@ -13,7 +14,7 @@ namespace Arm
 
 def top (d : Snapshot) (k : Arm) : Nat := (k.stack d).headD 0
 def rest (d : Snapshot) (k : Arm) := (k.stack d).tail
-def query (d : Snapshot) (k : Arm) : Frame := ⟨1203,k.top d::k.reserve::k.rest d,[]⟩
+def query (d : Snapshot) (k : Arm) : Frame := ⟨Layout.query,k.top d::k.reserve::k.rest d,[]⟩
 
 theorem stack_eq (d : Snapshot) (k : Arm) : k.stack d = k.top d::k.rest d := by
   have nz : k.stack d ≠ [] := by
@@ -45,15 +46,15 @@ theorem toQuery (d : Snapshot) (k : Arm) :
   generalize k.rest d = xs at small ⊢
   cases k <;> (try cases ‹Exact›)
   all_goals simp only [acquire,reserve]
-  · walk push2 2240,swap,push2 1203,jump
+  · walk push2 2240,swap,push2 Layout.query,jump
     exact .refl _
-  · walk push2 2303,swap,push2 1203,jump
+  · walk push2 2303,swap,push2 Layout.query,jump
     exact .refl _
-  · walk push2 2447,swap,push2 1203,jump
+  · walk push2 2447,swap,push2 Layout.query,jump
     exact .refl _
-  · walk push2 2504,swap,push2 1203,jump
+  · walk push2 2504,swap,push2 Layout.query,jump
     exact .refl _
-  · walk push2 2240,swap,push2 1203,jump
+  · walk push2 2240,swap,push2 Layout.query,jump
     exact .refl _
 
 end Arm

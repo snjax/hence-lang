@@ -14,7 +14,7 @@ macro_rules
     let mut steps := #[]
     for op in ops.getElems do
       let check ← match op with
-        | `($id:ident $n:num) =>
+        | `($id:ident $n:term) =>
           let th := mkIdent (`FormalEVM.World.Execution.ReadPath ++ id.getId)
           `(term| $th $n (by decide +kernel) (by decide +kernel) (by simp <;> omega))
         | `($id:ident) =>
