@@ -108,7 +108,7 @@ def _catalogue(updates, getters, methods, order, reads, calls):
 
 def _prefix(targets, mode, width):
     if not width:
-        return bucket.prefix(targets, None, mode, gate=True)
+        return bucket.prefix(targets, None, mode, gate=True, sized_arms=True)
     miss = 10 + (9 + width) * len(targets)
     code = bytearray.fromhex(f"5f5c60{miss:02x}575f3560e01c")
     for tag, pc in targets.items():
@@ -125,12 +125,10 @@ def _link(body, methods, names):
         raise ValueError("expected distinct method selectors in a nonempty table")
     width = 1 if len(tags) <= 3 else 0
     if width:
-        # Both layouts omit a size test before CALLDATALOAD. Short inputs
-        # are zero padded, so a valid selector must end in a nonzero byte.
         mode = "high"
-        bucket.groups(tags, mode)
+        bucket.groups(tags, mode, sized_arms=True)
     else:
-        mode = bucket.choose(tags, False)
+        mode = bucket.choose(tags, False, sized_arms=True)
     while True:
         stub = _prefix(dict.fromkeys(tags, 0), mode, width)
         miss = stub[3]  # the shared gate starts with PUSH0 TLOAD PUSH1 miss
@@ -140,7 +138,8 @@ def _link(body, methods, names):
         data = image.link()
         arms = tuple((tag, image.labels[names[name]], image.labels[names[name]+".body"], 4 + 32*n)
                      for name, (tag, n, _) in methods.items())
-        targets = {tag: pc for tag, pc, _, _ in arms}
+        targets = {tag: image.labels[names[name]+".landing"]
+                   for name, (tag, _, _) in methods.items()}
         if width == 1 and max(targets.values()) >= 256:
             # Widen the whole dispatcher, then relocate every body reference.
             width = 2
@@ -184,10 +183,15 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     def arm(name, checks=""):
         label = names[name]
-        _, n, view = methods[name]
+        tag, n, view = methods[name]
         width = 4 + 32 * n
         if width >= 256:
             raise ValueError("Fixed arm gate expects a one-byte calldata width")
+        # CALLDATALOAD right-pads short inputs. Guard just the selectors
+        # whose low byte could therefore match fewer than four bytes.
+        image.emit(f"{label}.landing:")
+        if type(tag) is int and tag % 256 == 0:
+            image.emit("DEST 4 SIZE LT @reject JUMPI")
         size = f"{width} SIZE LT OR" if width > 4 else ""
         image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks}")
         if not view:

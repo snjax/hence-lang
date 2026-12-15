@@ -28,6 +28,9 @@ def absent (p : Plan) (i : Input) :=
 
 def target (p : Plan) (i : Input) := ((select p i).map Method.pc).getD (absent p i)
 
+def landingPC (p : Plan) (i : Input) :=
+  ((select p i).map GatedLinear.landing).getD (absent p i)
+
 def validMiss (c : Bytes) (p : Plan) :=
   decide (miss ∈ jumpdests c) && reject c (rejectPC p) &&
   match p.fallback with
@@ -40,7 +43,7 @@ def validGroup (c : Bytes) (p : Plan) (k : Nat) :=
   let last := a + 1 + 11 * ms.length
   decide (a ∈ jumpdests c) &&
   if ms.isEmpty then decide (a = miss)
-  else dispatch Method.tag Method.pc c last (a+1) ms && sees c last [.lit 1 miss,.op 0x56]
+  else dispatch Method.tag GatedLinear.landing c last (a+1) ms && sees c last [.lit 1 miss,.op 0x56]
 
 def outputs (p : Plan) := rejectPC p :: (p.fallback.toList ++ p.methods.map Method.pc)
 
@@ -49,13 +52,19 @@ def selector (c : Bytes) (p : Plan) := match p.encoding with
   | .linear8 => p.fallback.isNone && GatedLinear.check1 c p
   | .linear16 => p.fallback.isNone && GatedLinear.check c p
 
-def check (c : Bytes) (p : Plan) :=
+/-- The ordinary service router requires a selector match to imply four
+    available bytes. Fixed entries may discharge this obligation with a
+    verified prologue. They have no empty-calldata receive arm. -/
+def check (c : Bytes) (p : Plan) (sized : Bool := false) :=
   sees c 0 [.op 0x5f,.op 0x5c,.lit 1 (rejectPC p),.op 0x57] &&
   reject c (rejectPC p) && selector c p &&
-  p.methods.all (fun m => decide (m.tag % 256 ≠ 0)) &&
+  p.methods.all (fun m => if m.tag % 256 = 0 then
+    sized && decide (8 ≤ m.pc) &&
+      sees c (GatedLinear.landing m) [.op 0x5b,.lit 1 4,.op 0x36,.op 0x10,.lit 1 (rejectPC p),.op 0x57]
+    else true) &&
   decide ((p.methods.map Method.tag).Nodup ∧ (outputs p).Nodup)
 
-variable {c : Bytes} {p : Plan} {i : Input} {m : Method} {n : Nat}
+variable {sized : Bool} {c : Bytes} {p : Plan} {i : Input} {m : Method} {n : Nat}
 
 private theorem noMatch (enc : p.encoding = .indexed) (op : validMiss c p = true) :
     Path c i ⟨miss,[sig i],[]⟩ (missCost p) ⟨absent p i,[sig i],[]⟩ := by
@@ -93,7 +102,7 @@ private theorem skip {pc : Nat} (enc : p.encoding = .indexed) (op : sees c pc [.
 
 private theorem follow {k : Nat} (enc : p.encoding = .indexed) (valid : validMiss c p = true) (op : validGroup c p k = true) :
     Path c i ⟨entry c k,[sig i],[]⟩ (groupCost p i (group p k))
-      ⟨((lookup Method.tag (sig i) (group p k)).map Method.pc).getD (absent p i),[sig i],[]⟩ := by
+      ⟨((lookup Method.tag (sig i) (group p k)).map GatedLinear.landing).getD (absent p i),[sig i],[]⟩ := by
   obtain ⟨good,code⟩ := Bool.and_eq_true_iff.mp op
   by_cases empty : (group p k).isEmpty = true
   · rw [ite_eq_left empty,decide_eq_true_eq] at code
@@ -102,7 +111,7 @@ private theorem follow {k : Nat} (enc : p.encoding = .indexed) (valid : validMis
   · rw [ite_eq_right empty] at code
     obtain ⟨arms,last⟩ := Bool.and_eq_true_iff.mp code
     have here := Compact.atJumpdest (x := sig i) (i := i) (of_decide_eq_true good)
-    have path := here.trans (Region.route Method.tag Method.pc (group p k) arms)
+    have path := here.trans (Region.route Method.tag GatedLinear.landing (group p k) arms)
     cases found : lookup Method.tag (sig i) (group p k) with
     | none =>
       simp only [groupCost,empty,found,Option.isSome_none,Bool.false_eq_true,↓reduceIte]
@@ -122,8 +131,8 @@ private theorem exactGroup (p : Plan) (i : Input) :
 
 /-- Complete first-stage path over the final bytes and actual jump destinations.
     No body semantics, address checks or callvalue conditions are assumed. -/
-theorem route (i : Input) (ok : check c p = true) :
-    Path c i ⟨5,[],[]⟩ (cost p i) ⟨target p i,[sig i],[]⟩ := by
+theorem toLanding (i : Input) (ok : check c p sized = true) :
+    Path c i ⟨5,[],[]⟩ (cost p i) ⟨landingPC p i,[sig i],[]⟩ := by
   simp only [check,Bool.and_eq_true] at ok
   have valid := ok.1.1.2
   cases enc : p.encoding with
@@ -138,12 +147,12 @@ theorem route (i : Input) (ok : check c p = true) :
     exact (arrive a dest).trans tail
   | linear8 =>
     simp only [selector,enc,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
-    simpa [cost,target,absent,rejectPC,enc,valid.1] using GatedLinear.route1 i valid.2
+    simpa [cost,landingPC,absent,rejectPC,enc,valid.1] using GatedLinear.route1 i valid.2
   | linear16 =>
     simp only [selector,enc,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
-    simpa [cost,target,absent,rejectPC,enc,valid.1] using GatedLinear.route i valid.2
+    simpa [cost,landingPC,absent,rejectPC,enc,valid.1] using GatedLinear.route i valid.2
 
-theorem distinct (ok : check c p = true) :
+theorem distinct (ok : check c p sized = true) :
     (p.methods.map Method.tag).Nodup ∧ (outputs p).Nodup :=
   of_decide_eq_true (Bool.and_eq_true_iff.mp ok).2
 
@@ -160,7 +169,7 @@ private theorem hit {ms : List Method} (tags : (ms.map Method.tag).Nodup) (membe
 
 /-- The exact tag is necessary and sufficient for an installed method.
     Two distinct methods cannot be selected, even if their indices collide. -/
-theorem selected (ok : check c p = true) :
+theorem selected (ok : check c p sized = true) :
     select p i = some m ↔ m ∈ p.methods ∧ sig i = m.tag := by
   constructor
   · intro h
@@ -169,7 +178,7 @@ theorem selected (ok : check c p = true) :
     rw [select,eq]
     exact hit (distinct ok).1 member
 
-theorem unique {n : Method} (ok : check c p = true)
+theorem unique {n : Method} (ok : check c p sized = true)
     (hm : m ∈ p.methods) (hn : n ∈ p.methods) (x : sig i = m.tag) (y : sig i = n.tag) :
     m = n := by
   have u := (selected (i := i) ok).mpr ⟨hm,x⟩
@@ -184,14 +193,27 @@ theorem longEnough (ok : check c p = true) (chosen : select p i = some m) :
   obtain ⟨member,eq⟩ := (selected ok).mp chosen
   apply Compact.fullSelector
   rw [eq]
-  exact of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp
-    (Bool.and_eq_true_iff.mp ok).1).2 m member)
+  have a := List.all_eq_true.mp (Bool.and_eq_true_iff.mp
+    (Bool.and_eq_true_iff.mp ok).1).2 m member
+  intro z
+  simp [z] at a
 
 /-- Every short input, even one padded to a live bucket, misses all tags. -/
 theorem short (ok : check c p = true) (tiny : i.data.length < 4) : select p i = none := by
   cases h : select p i with
   | none => rfl
   | some _ => exact False.elim (Nat.not_le_of_gt tiny (longEnough ok h))
+
+theorem route (i : Input) (ok : check c p = true) :
+    Path c i ⟨5,[],[]⟩ (cost p i) ⟨target p i,[sig i],[]⟩ := by
+  have r := toLanding i ok
+  cases h : select p i with
+  | none => simpa only [landingPC,target,h,Option.map_none] using r
+  | some m =>
+    have a := List.all_eq_true.mp (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp ok).1).2 m ((selected ok).mp h).1
+    have nz : m.tag % 256 ≠ 0 := by intro z; simp [z] at a
+    simpa only [landingPC,target,h,Option.map_some,GatedLinear.landing,nz,↓reduceIte] using r
 
 theorem enter (ok : check c p = true) (member : m ∈ p.methods) (eq : sig i = m.tag) :
     Path c i ⟨5,[],[]⟩ (cost p i) ⟨m.pc,[m.tag],[]⟩ := by
@@ -203,10 +225,10 @@ theorem empty {f : Nat} (ok : check c p = true) (enabled : p.fallback = some f)
   have h := short (i := i) ok (by omega)
   simpa [target,h,absent,enabled,zero] using route i ok
 
-theorem refused (ok : check c p = true) (unknown : select p i = none)
+theorem refused (ok : check c p sized = true) (unknown : select p i = none)
     (nonempty : i.data.length ≠ 0 ∨ p.fallback = none) :
     Path c i ⟨5,[],[]⟩ (cost p i) ⟨rejectPC p,[sig i],[]⟩ := by
-  rcases nonempty with h | h <;> simpa [target,unknown,absent,h] using route i ok
+  rcases nonempty with h | h <;> simpa [landingPC,unknown,absent,h] using toLanding i ok
 
 private theorem length_fee (ms : List Method) (t : Nat) :
     charge Method.tag t ms ≤ 22*ms.length := by
@@ -216,7 +238,7 @@ private theorem length_fee (ms : List Method) (t : Nat) :
     rw [charge,List.length_cons]
     split <;> omega
 
-theorem cost_bound (ok : check c p = true) (limit : bounded p n = true) (i : Input) :
+theorem cost_bound (ok : check c p sized = true) (limit : bounded p n = true) (i : Input) :
     cost p i ≤ 74 + 22*n := by
   by_cases enc : p.encoding = .indexed
   case neg =>
@@ -239,11 +261,11 @@ theorem cost_bound (ok : check c p = true) (limit : bounded p n = true) (i : Inp
   split <;> split <;> (try split) <;> omega
 
 
-theorem deny (ok : check c p = true) : reject c (rejectPC p) = true := by
+theorem deny (ok : check c p sized = true) : reject c (rejectPC p) = true := by
   simp only [check,Bool.and_eq_true] at ok
   exact ok.1.1.1.2
 
-theorem installed (ok : check c p = true) :
+theorem installed (ok : check c p sized = true) :
     World.Execution.Gate.Installed c (rejectPC p) := by
   have bad := deny ok
   simp only [check,Bool.and_eq_true] at ok
@@ -258,7 +280,7 @@ open World.Execution
 variable {j : State} {f : World.Frame} {k : Nat} {b : EVM.Frame}
 
 /-- Compositional entry for arbitrary validated continuations from pc 5. -/
-theorem prepend (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
+theorem prepend (ok : check c p sized = true) (code : j.ledger.code f.codeAt = c)
     (free : j.ledger.state.transient f.owner 0 = 0)
     (path : EVM.Path c (World.Pure.input f) ⟨5,[],[]⟩ k b) :
     Gate.Linear (start j f) (115 + k) (next (start j f) (115+k) b j) := by
@@ -299,7 +321,7 @@ theorem dispatch (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
 
 /-- For an unknown selector with no applicable receive arm, the whole
     frame is resolved, including the last REVERT and any OOG. -/
-theorem denied (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
+theorem denied (ok : check c p sized = true) (code : j.ledger.code f.codeAt = c)
     (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
     (unknown : select p (World.Pure.input f) = none)

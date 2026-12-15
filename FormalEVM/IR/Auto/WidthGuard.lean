@@ -86,11 +86,7 @@ theorem route (ok : FixedEntry.Checked c p hs rows)
     if accepted h (World.Pure.input f) then
       Prefix p h (endPC (Bucket.body m.pc h.size) ts) j f amount
     else run j f = refused j f (FixedEntry.fee p f h + amount) := by
-  have chosen := (GatedBucket.selected ok.router).mpr ⟨mem,hit⟩
-  have pre := (GatedBucket.enter ok.router mem hit).trans
-    (Bucket.guarded (tag := m.tag) gate (GatedBucket.deny ok.router)
-      (GatedBucket.longEnough ok.router chosen))
-  simp only [allow,↓reduceIte] at pre
+  have pre := ok.allowedPath (h := h) mem hit gate allow
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp (GatedBucket.deny ok.router)).2
   have full := pre.trans (path valid dest)
   rw [same _] at full

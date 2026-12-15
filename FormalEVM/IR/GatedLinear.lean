@@ -9,10 +9,15 @@ set_option maxHeartbeats 700000
 
 variable {c : Bytes} {p : Bucket.Plan} {i : Input}
 
+/-- A padded selector can coincide with a zero-terminated tag. Its jump
+    target is a checked CALLDATASIZE prologue before the ordinary ABI arm.
+    All other tags land directly on the arm as before. -/
+def landing (m : Bucket.Method) := if m.tag % 256 = 0 then m.pc - 8 else m.pc
+
 def miss (p : Bucket.Plan) := 10 + 11 * p.methods.length
 
 def check (c : Bytes) (p : Bucket.Plan) :=
-  GatedBucket.header c && dispatch Bucket.Method.tag Bucket.Method.pc c (miss p) 10 p.methods
+  GatedBucket.header c && dispatch Bucket.Method.tag landing c (miss p) 10 p.methods
 
 def cost (p : Bucket.Plan) (i : Input) := 11 + charge Bucket.Method.tag (sig i) p.methods
 
@@ -33,16 +38,16 @@ theorem extract (h : GatedBucket.header c = true) :
 
 theorem route (i : Input) (ok : check c p = true) :
     Path c i ⟨5,[],[]⟩ (cost p i)
-      ⟨((Bucket.select p i).map Bucket.Method.pc).getD (miss p),[sig i],[]⟩ := by
+      ⟨((Bucket.select p i).map landing).getD (miss p),[sig i],[]⟩ := by
   obtain ⟨head,arms⟩ := Bool.and_eq_true_iff.mp ok
-  exact (extract head).trans (Region.route Bucket.Method.tag Bucket.Method.pc p.methods arms)
+  exact (extract head).trans (Region.route Bucket.Method.tag landing p.methods arms)
 
 /-- PUSH1 saves one byte per entry when every target fits in a byte. -/
 def miss1 (p : Bucket.Plan) := 10 + 10 * p.methods.length
 
 def branch1 (c : Bytes) (pc : Nat) (m : Bucket.Method) :=
-  sees c pc [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 1 m.pc,.op 0x57] &&
-    decide (m.pc ∈ jumpdests c)
+  sees c pc [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 1 (landing m),.op 0x57] &&
+    decide ((landing m) ∈ jumpdests c)
 
 def dispatch1 (c : Bytes) (dest : Nat) : Nat → List Bucket.Method → Bool
   | pc, [] => decide (pc = dest)
@@ -52,7 +57,7 @@ def check1 (c : Bytes) (p : Bucket.Plan) :=
   GatedBucket.header c && dispatch1 c (miss1 p) 10 p.methods
 
 private theorem compare1 {pc x : Nat} {m : Bucket.Method} (ok : branch1 c pc m = true) :
-    Path c i ⟨pc,[x],[]⟩ 22 ⟨if x = m.tag then m.pc else pc+10,[x],[]⟩ := by
+    Path c i ⟨pc,[x],[]⟩ 22 ⟨if x = m.tag then (landing m) else pc+10,[x],[]⟩ := by
   simp only [branch1,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨a,⟨b,v⟩,d,⟨f,u⟩,j,_⟩,dest⟩ := ok
   refine Path.first (g := 3) (b := ⟨pc+1,[x,x],[]⟩) ?_ (by simp) ?_
@@ -70,7 +75,7 @@ private theorem compare1 {pc x : Nat} {m : Bucket.Method} (ok : branch1 c pc m =
 
 private theorem arms1 {pc dest x : Nat} (ms : List Bucket.Method) (ok : dispatch1 c dest pc ms = true) :
     Path c i ⟨pc,[x],[]⟩ (charge Bucket.Method.tag x ms)
-      ⟨((lookup Bucket.Method.tag x ms).map Bucket.Method.pc).getD dest,[x],[]⟩ := by
+      ⟨((lookup Bucket.Method.tag x ms).map landing).getD dest,[x],[]⟩ := by
   induction ms generalizing pc with
   | nil =>
     simp only [dispatch1,decide_eq_true_eq] at ok
@@ -87,7 +92,7 @@ private theorem arms1 {pc dest x : Nat} (ms : List Bucket.Method) (ok : dispatch
 
 theorem route1 (i : Input) (ok : check1 c p = true) :
     Path c i ⟨5,[],[]⟩ (cost p i)
-      ⟨((Bucket.select p i).map Bucket.Method.pc).getD (miss1 p),[sig i],[]⟩ := by
+      ⟨((Bucket.select p i).map landing).getD (miss1 p),[sig i],[]⟩ := by
   obtain ⟨head,arms⟩ := Bool.and_eq_true_iff.mp ok
   exact (extract head).trans (arms1 p.methods arms)
 

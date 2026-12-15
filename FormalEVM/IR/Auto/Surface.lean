@@ -23,7 +23,7 @@ def message (j : State) (f : World.Frame) : Context :=
 def origin : EVM.Frame := ⟨5,[],[]⟩
 
 def entryCost (p : Bucket.Plan) (h : Header) (i : Input) :=
-  GatedBucket.cost p i + Bucket.gateCost h.size
+  FixedEntry.charge p h.size i
 
 def Entered (c : Bytes) (p : Bucket.Plan) (h : Header) (pc : Nat)
     (i : Input) (e : Storage.Env) (s : Storage.State) :=
@@ -34,10 +34,7 @@ theorem enter (ok : FixedEntry.Checked c p hs rows) (mem : m ∈ p.methods)
     (hit : Region.sig i = m.tag) (allowed : Region.allowed h.size i)
     (e : Storage.Env) (s : Storage.State) :
     Entered c p h (Bucket.body m.pc h.size) i e s := by
-  have chosen := (GatedBucket.selected ok.router).mpr ⟨mem,hit⟩
-  have path := (GatedBucket.enter ok.router mem hit).trans
-    (Bucket.guarded (tag := m.tag) gate (GatedBucket.deny ok.router) (GatedBucket.longEnough ok.router chosen))
-  simp only [allowed,↓reduceIte] at path
+  have path := ok.allowedPath (h := h) mem hit gate allowed
   exact ReachedFrom.start (Storage.Path.ofPure path) (Nat.le_refl _)
 
 /-- Successful reads have exactly one return word and no logs or effects

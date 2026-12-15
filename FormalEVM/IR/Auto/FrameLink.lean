@@ -32,10 +32,7 @@ theorem dispatch (ok : FixedEntry.Checked c p hs rows)
     (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p) = true)
     (hit : Region.sig (World.Pure.input f) = m.tag) (allow : Region.allowed h.size (World.Pure.input f)) :
     Prefix p h (Bucket.body m.pc h.size) j f := by
-  have chosen := (GatedBucket.selected ok.router).mpr ⟨mem,hit⟩
-  have path := (GatedBucket.enter ok.router mem hit).trans
-    (Bucket.guarded (tag := m.tag) gate (GatedBucket.deny ok.router) (GatedBucket.longEnough ok.router chosen))
-  simp only [allow,↓reduceIte] at path
+  have path := ok.allowedPath (h := h) mem hit gate allow
   intro gas
   exact GatedBucket.prepend (f := {f with gas}) ok.router img free path
 

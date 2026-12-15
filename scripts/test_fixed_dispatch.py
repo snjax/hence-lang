@@ -23,12 +23,12 @@ def getters(tags):
                            order=reversed(methods))
 
 
-def boundary(last_slot):
+def boundary(last_slot, tag=TAGS[2]):
     # A PUSH2 for the final slot instead of PUSH1 moves the next entry
     # from PC 255 to PC 256 before widening both branches.
     writes = [[i, ["arg", 0]] for i in (*range(1, 33), last_slot)]
     fill = dict(name="fill", selector=TAGS[1], types=["uint256"], tests=[], writes=writes, logs=[])
-    save = fill | dict(name="save", selector=TAGS[2], writes=[[0, ["arg", 0]]])
+    save = fill | dict(name="save", selector=tag, writes=[[0, ["arg", 0]]])
     return compile_runtime(fixed_updates.Updates([fill, save]), order=["save", "fill"])
 
 
@@ -40,7 +40,9 @@ class Dispatch(unittest.TestCase):
         for tag, pc, body, _ in out.arms:
             self.assertIn(pc, generate.jumpdests(out.code))
             self.assertEqual(out.code[body-3:body], bytes([0x60, miss, 0x57]))
-            prefix += f"8063{tag:08x}14{0x5f + width:02x}{pc:0{2*width}x}57"
+            target = pc - (8 if tag % 256 == 0 else 0)
+            self.assertIn(target, generate.jumpdests(out.code))
+            prefix += f"8063{tag:08x}14{0x5f + width:02x}{target:0{2*width}x}57"
         self.assertEqual(out.code[:miss+4], bytes.fromhex(prefix + "5b5f5ffd"))
         plan = dict(width=257, types=[], bindings=[])
         _, cert = fixed_views.certificate("Example", plan, out, "native")
@@ -52,6 +54,18 @@ class Dispatch(unittest.TestCase):
         for count, miss in [(1, 20), (2, 30), (3, 40)]:
             tags = TAGS[:count]
             self.check_linear(getters(tags), tags[::-1], 1, miss)
+
+    def test_zero_suffix(self):
+        short = getters([0, 0x12000000, TAGS[1]])
+        wide = boundary(256, 0x12345600)
+        indexed = getters([0, 0x12000000, 0x12340000, 0x12345600, TAGS[1]])
+        self.check_linear(short, [TAGS[1], 0x12000000, 0], 1, 40)
+        self.check_linear(wide, [0x12345600, TAGS[1]], 2, 32)
+        self.assertEqual(indexed.encoding, "indexed")
+        for out in (short, wide, indexed):
+            for tag, pc, _, _ in out.arms:
+                guard = bytes.fromhex(f"5b6004361060{out.code[3]:02x}57")
+                self.assertEqual(out.code[pc-8:pc] == guard, tag % 256 == 0)
 
     def test_relocation(self):
         narrow, wide = boundary(255), boundary(256)
@@ -77,10 +91,49 @@ class Dispatch(unittest.TestCase):
             for pc in (3, 8, 14, 17, 18):
                 source.append(f"example : GatedBucket.check (c{slot}.set {pc} {out.code[pc] ^ 1}) "
                               f"p{slot} = false := by decide +kernel")
+        for n, out in enumerate((getters([0]), boundary(256, 0x12345600),
+                                 getters([*TAGS[:3], 0x12340000]))):
+            rows = ", ".join(f"⟨{t}, {pc}⟩" for t, pc, *_ in out.arms)
+            tag, pc, *_ = out.arms[0]
+            width = 1 if out.encoding == "linear8" else 2
+            landing = pc - 8
+            dest = out.code.index(b"\x80\x63" + tag.to_bytes(4, "big") +
+                                  bytes([0x14, 0x5f + width])) + 8
+            source.extend([
+                f"def plan{n} : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
+                f"def code{n} : EVM.Bytes := {list(out.code)}",
+                f"example : GatedBucket.check code{n} plan{n} true = true := by decide +kernel",
+                f"example : GatedBucket.check code{n} plan{n} = false := by decide +kernel",
+            ])
+            # Reject any jump past the size guard, shorter length check or wrong reject PC.
+            for k, b in [(dest + width - 1, pc % 256), (landing + 2, 3), (landing + 6, 0)]:
+                source.append(f"example : GatedBucket.check (code{n}.set {k} {b}) "
+                              f"plan{n} true = false := by decide +kernel")
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "CheckSelector.lean"
             path.write_text("\n".join(source) + "\n")
             subprocess.run(["lake", "env", "lean", "--trust=0", path], cwd=ROOT, check=True)
+
+    @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for replay")
+    def test_fixed_package(self):
+        # Actual ABI selectors with a zero suffix, both query and update.
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "ZeroCount.lean"
+            source.write_text((ROOT / "examples/fixed/Count.lean").read_text()
+                              .replace("contract Count", "contract ZeroCount")
+                              .replace(" count(", " count1(")
+                              .replace(" increase(", " increase68("))
+            package = Path(tmp) / "Package"
+            for action in ("build", "verify"):
+                subprocess.run([sys.executable, "scripts/fem.py", action, source, package,
+                                "--engine", "fixed"], cwd=ROOT, check=True)
+            code = bytes.fromhex((package / "runtime.hex").read_text())
+            for tag in (0x7477f700, 0x557efb00):
+                at = code.index(b"\x80\x63" + tag.to_bytes(4, "big"))
+                self.assertEqual(code[at+7], 0x60)
+                landing = code[at+8]
+                self.assertEqual(code[landing:landing+8],
+                                 bytes.fromhex(f"5b6004361060{code[3]:02x}57"))
 
     def test_indexed(self):
         out = getters(TAGS)
@@ -91,7 +144,7 @@ class Dispatch(unittest.TestCase):
                          "0640123b4fb0be492d5bac9a44fb79e0218ce7a190b3e35001fd7ca133e97cd9")
 
     def test_bad_selectors(self):
-        for tags in ((), (1, 1), (1, 0x01020300), (0,), (-1,), (True,), (2**32+1,)):
+        for tags in ((), (1, 1), (0, 0), (-1,), (True,), (2**32+1,)):
             with self.subTest(tags=tags), self.assertRaises(ValueError):
                 getters(tags)
 
@@ -101,12 +154,24 @@ class Dispatch(unittest.TestCase):
         import chain
         with chain.anvil() as rpc:
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
-            for slot in (255, 256):
-                out = boundary(slot)
+            for tags in ([0], [0x12340000, TAGS[0]], [0, 0x12000000, 0x12340000, 0x12345600]):
+                out = getters(tags)
+                deployed = rpc.send(dict(base, data="0x" + constructor.creation(out.code, [], []).hex()))
+                self.assertEqual(deployed["status"], "0x1")
+                for tag in tags:
+                    call = dict(base, to=deployed["contractAddress"], data=f"0x{tag:08x}")
+                    for n in range(4):
+                        self.assertEqual(rpc.query(dict(call, data=call["data"][:2+2*n])), (False, "0x"))
+                    for suffix in ("", "112233"):
+                        self.assertEqual(rpc.query(dict(call, data=call["data"]+suffix)),
+                                         (True, "0x" + "00"*32))
+                    self.assertEqual(rpc.query(dict(call, value="0x1")), (False, "0x"))
+            for slot, last in ((255, TAGS[2]), (256, TAGS[2]), (256, 0x12345600)):
+                out = boundary(slot, last)
                 deployed = rpc.send(dict(base, data="0x" + constructor.creation(out.code, [], []).hex()))
                 self.assertEqual(deployed["status"], "0x1")
                 addr = deployed["contractAddress"]
-                for tag, key in ((TAGS[1], slot), (TAGS[2], 0)):
+                for tag, key in ((TAGS[1], slot), (last, 0)):
                     call = dict(base, to=addr, data=f"0x{tag:08x}{key+1:064x}")
                     self.assertEqual(rpc.send(call)["status"], "0x1")
                     self.assertEqual(int(rpc.call("eth_getStorageAt", addr, hex(key), "latest"), 16), key+1)

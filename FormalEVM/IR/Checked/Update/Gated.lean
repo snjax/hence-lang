@@ -61,7 +61,7 @@ def check (c : EVM.Bytes) (d : Update) (p : Plan) (r : Bucket.Plan) (m : Bucket.
     (GatedBucket.rejectPC r) ret
 
 def paid (d : Update) (r : Bucket.Plan) (ret : Nat) (i : EVM.Input) :=
-  GatedBucket.cost r i + Bucket.gateCost d.signature.size + (pushFee ret + 6*d.names.length)
+  FixedEntry.charge r d.signature.size i + (pushFee ret + 6*d.names.length)
 
 def filtered (d : Update) (p : Plan) (j : State) (f : World.Frame)
     (pc reject paid : Nat) (args : List Nat) :=
@@ -136,11 +136,7 @@ theorem runtime (table : FixedEntry.Checked c r hs rows) (hdr : d.signature ∈ 
       have widthOK := limit.2.2.1.1.1.1.1.2.2.2.2.2
       unfold width at widthOK
       have eq := hit.trans tag
-      have chosen := (GatedBucket.selected table.router).mpr ⟨mem,eq⟩
-      have path := (GatedBucket.enter table.router mem eq).trans
-        (Bucket.guarded (tag:=m.tag) guard (GatedBucket.deny table.router)
-          (GatedBucket.longEnough table.router chosen))
-      simp only [allowed,↓reduceIte] at path
+      have path := table.allowedPath (h := d.signature) mem eq guard allowed
       have prep := EVM.Path.cons (push (i:=Pure.input f) (xs:=[]) (m:=[]) a b)
         (by unfold pushFee;split <;> simp) (readArgs load (by simp;omega))
       exact filteredCut (f:={f with gas:=f.gas-115}) (origin:=⟨5,[],[]⟩)

@@ -9,11 +9,11 @@ open EVM Bucket
 def dispatch (targets : List Nat) (endPC : Nat) : Bytes → Nat → List Method → Bool
   | _, pc, [] => decide (pc = endPC)
   | c, pc, m::ms =>
-    sees c [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 2 m.pc,.op 0x57] &&
-    decide (m.pc ∈ targets) && dispatch targets endPC (c.drop 11) (pc+11) ms
+    sees c [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 2 (GatedLinear.landing m),.op 0x57] &&
+    decide ((GatedLinear.landing m) ∈ targets) && dispatch targets endPC (c.drop 11) (pc+11) ms
 
 theorem dispatch_eq (c : Bytes) (endPC pc : Nat) (ms : List Method) :
-    Region.dispatch Method.tag Method.pc c endPC pc ms =
+    Region.dispatch Method.tag GatedLinear.landing c endPC pc ms =
       dispatch (jumpdests c) endPC (c.drop pc) pc ms := by
   induction ms generalizing pc with
   | nil => rfl
