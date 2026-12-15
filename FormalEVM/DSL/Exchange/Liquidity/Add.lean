@@ -11,19 +11,20 @@ variable {a : Ambient} {s : State} {caller minimum maximum deadline : Nat}
 
 /-- A different public name or pricing policy on an existing pool does not
     affect admission or the choice between first and subsequent deposits. -/
-def issueWith (name : String) (pricing : Service.Body) : Service.Entry :=
+def issueWith (name : String) (pricing : Service.Body)
+    (floor : Term.Floor := Term.defaultFloor) : Service.Entry :=
   { Term.issuance with name, body := match Term.issuance.body with
-    | .branch checks choice _ fresh => .branch checks choice pricing fresh
+    | .branch checks choice _ _ => .branch checks choice pricing (Term.freshWith floor)
     | other => other }
 
-theorem enterIssue {name : String} {pricing : Service.Body}
+theorem enterIssue {name : String} {pricing : Service.Body} {floor : Term.Floor}
     (lo : minimum < 2^256) (hi : maximum < 2^256) (time : deadline < 2^256) :
-    (issueWith name pricing).execute a.value (frame a s caller [minimum,maximum,deadline] static) rs =
+    (issueWith name pricing floor).execute a.value (frame a s caller [minimum,maximum,deadline] static) rs =
       if a.timestamp < deadline ∧ 0 < maximum ∧ 0 < a.value then
         if 0 < LP.supply s then
           pricing.run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs}
         else
-          Term.fresh.run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs}
+          (Term.freshWith floor).run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs}
       else done rs [] [] := by
   simp [Service.Entry.execute,issueWith,Term.issuance,Ty.fits,lo,hi,time,frame]
   by_cases t : a.timestamp < deadline
@@ -61,7 +62,8 @@ theorem add_iff {o : Service.Outcome} {t : State} (ok : a.Valid) (pre : Ambient.
   next passed =>
     split
     · exact funded ok pre h sender passed.2.2 hi
-    next zero => exact fresh ok pre h sender (Nat.eq_zero_of_not_pos zero) hi
+    next zero =>
+      exact fresh (floor := Term.defaultFloor) ok pre h sender (Nat.eq_zero_of_not_pos zero) hi passed.2.2
   · exact Matches.done pre _ _ _ _
 
 end FormalEVM.DSL.Exchange.Full.Liquidity

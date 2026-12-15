@@ -14,7 +14,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 variable {a : Ambient} {s : State} {caller minimum maximum deadline q x y : Nat}
-  {static : Bool} {rs : List Answer} {gs : List Bound} {name : String} {i : EVM.Input}
+  {static : Bool} {rs : List Answer} {gs : List Bound} {name : String} {floor : Term.Floor} {i : EVM.Input}
 
 def seedTrace (a : Ambient) (s : State) : Trace :=
   [.call (.abi (factory s) 0 registry [token s] .abi .closed) (.abi (.returned a.self))]
@@ -61,24 +61,24 @@ private def pricing (gs : List Bound) : Service.Body := .finish (
 
 private theorem issue (lo : minimum < 2^256) (hi : maximum < 2^256) (time : deadline < 2^256)
     (t : a.timestamp < deadline) (m : 0 < maximum) (v : 0 < a.value) :
-    (addEntry gs name).execute a.value (frame a s caller [minimum,maximum,deadline] static) rs =
-      (if 0 < LP.supply s then pricing gs else Term.fresh).run [.uint]
+    (addEntry gs name floor).execute a.value (frame a s caller [minimum,maximum,deadline] static) rs =
+      (if 0 < LP.supply s then pricing gs else Term.freshWith floor).run [.uint]
         (frame a s caller [minimum,maximum,deadline] static) {pending := rs} := by
-  have eq : addEntry gs name = issueWith name (pricing gs) := rfl
+  have eq : addEntry gs name floor = issueWith name (pricing gs) floor := rfl
   rw [eq,enterIssue lo hi time,ite_eq_left ⟨t,m,v⟩]
   split <;> rfl
 
 theorem seed (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s) (sender : caller < 2^160)
     (lo : minimum < 2^256) (hi : maximum < 2^256) (time : deadline < 2^256)
     (guards : LP.supply s = 0 ∧ a.timestamp < deadline ∧ 0 < maximum ∧ 0 < a.value ∧
-      factory s ≠ 0 ∧ token s ≠ 0 ∧ 10^9 ≤ a.value) :
-    Matches a s ((addEntry gs name).execute a.value
+      factory s ≠ 0 ∧ token s ≠ 0 ∧ floor.minimum ≤ a.value) :
+    Matches a s ((addEntry gs name floor).execute a.value
       (frame a s caller [minimum,maximum,deadline] static) (.abi (.returned a.self) :: rs))
       (collect a s caller maximum a.balance static rs (seedTrace a s)) := by
   obtain ⟨empty,t,m,v,ready⟩ := guards
   rw [issue lo hi time t m v,ite_eq_right (by simp [empty])]
-  have api := fresh (rs := .abi (.returned a.self) :: rs) (minimum := minimum)
-    (deadline := deadline) (static := static) ok pre h sender empty hi
+  have api := fresh (floor := floor) (rs := .abi (.returned a.self) :: rs) (minimum := minimum)
+    (deadline := deadline) (static := static) ok pre h sender empty hi v
   rw [ite_eq_left ready] at api
   simpa only [ask,registry,Ty.fits,ok.address,decide_true,ite_true,List.nil_append,seedTrace] using api
 
@@ -101,7 +101,7 @@ theorem add (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s) (sender : calle
     (quote : proportion q (LP.supply s) a.value (a.balance-a.value) 1 = some (x,y))
     (decoded : ∀ g ∈ gs, [minimum,maximum,deadline][g.idx]? = some (Token.arg i (4+32*g.idx)))
     (holds : gs.all (·.holds i x y) = true) (fits : LP.supply s + y < 2^256) :
-    Matches a s ((addEntry gs name).execute a.value
+    Matches a s ((addEntry gs name floor).execute a.value
       (frame a s caller [minimum,maximum,deadline] static) (.abi (.returned q) :: rs))
       (collect a s caller x y static rs (reserveTrace a s q)) := by
   obtain ⟨pos,t,m,v,positive⟩ := guards

@@ -27,18 +27,25 @@ private theorem seed (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
     · exact Matches.done pre _ _ _ _
   · rfl
 
-theorem fresh (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
-    (sender : caller < 2^160) (empty : LP.supply s = 0) (fit : maximum < 2^256) :
+theorem Term.Floor.accepts (floor : Term.Floor) (c : Context)
+    (paid : 0 < c.read (.scalar "$value")) :
+    floor.test.eval c = some 1 ↔ floor.minimum ≤ c.read (.scalar "$value") := by
+  rcases floor with ⟨_|_,n⟩ <;>
+    simp [Term.Floor.test,Term.Floor.minimum,Term.value,Expr.eval,Nat.max_le,paid,Nat.succ_le_iff]
+
+theorem fresh {floor : Term.Floor} (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
+    (sender : caller < 2^160) (empty : LP.supply s = 0) (fit : maximum < 2^256)
+    (paid : 0 < a.value) :
     Matches a s
-      (Term.fresh.run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs})
-      (if factory s ≠ 0 ∧ token s ≠ 0 ∧ 10^9 ≤ a.value then
+      ((Term.freshWith floor).run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs})
+      (if factory s ≠ 0 ∧ token s ≠ 0 ∧ floor.minimum ≤ a.value then
         ask s rs [] (factory s) registry [token s] fun exchange rest tr =>
           if exchange = a.self then collect a s caller maximum a.balance static rest tr
           else stop s rest tr
        else stop s rs) := by
   unfold factory token
-  simp [Term.fresh,Term.asset,Term.value,run_start,run_demand,Expr.eval,
-    frame,Ambient.inject,ite_and]
+  simp [Term.freshWith,Term.asset,run_start,run_demand,Expr.eval,
+    frame,Ambient.inject,ite_and,Term.Floor.accepts,paid]
   split
   · exact Matches.done pre _ _ _ _
   split

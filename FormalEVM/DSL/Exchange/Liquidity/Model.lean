@@ -30,10 +30,27 @@ def contribute (tokens minted : Expr) : List Action := [
 def seed : List Action := act (.write shares (.assign cash)) ::
   act (.write units (.assign cash)) :: contribute (arg 1) cash
 
-def fresh : Body := .finish (
+/-- Preserve the comparison written in the DSL. The common entry guard also
+    requires a positive payment, so the effective minimum is at least one.
+    A strict comparison against the largest word admits no payment. -/
+structure Floor where
+  strict : Bool
+  amount : Nat
+  deriving DecidableEq, Repr
+
+def Floor.minimum (x : Floor) := if x.strict then x.amount + 1 else max 1 x.amount
+
+def Floor.test (x : Floor) : Expr :=
+  if x.strict then (lit x.amount).lt value else (lit x.amount).le value
+
+def defaultFloor : Floor := ⟨false,10^9⟩
+
+def freshWith (floor : Floor) : Body := .finish (
   demand ((scalar "factory").ne (addr 0)) :: demand (asset.ne (addr 0)) ::
-  demand ((lit (10^9)).le value) ::
+  demand floor.test ::
   request (scalar "factory") registry [asset] :: demand ((response 0).eq who) :: seed) [cash]
+
+def fresh : Body := freshWith defaultFloor
 
 def deposit := ((value.mul (response 0)).div (cash.sub value)).add (lit 1)
 def minted := (value.mul shares).div (cash.sub value)

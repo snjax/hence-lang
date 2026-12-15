@@ -19,10 +19,31 @@ private def sample (s : State) (a : Ambient) (name : String) (args : List Nat)
   unless actual.map (·.toOutcome) == expected.map Prod.fst do
     throw (IO.userError s!"{name} {repr a} {args} {static} {repr rs} {repr actual}")
 
+private def floors (deployed pool : State) (top : Nat) : IO Unit := do
+  for strict in [false,true] do
+    for amount in [0,1,17,10^9,top] do
+      let floor := Term.Floor.mk strict amount
+      let entry := issueWith "issue" Term.funded floor
+      for value in [0,1,amount-1,amount,min top (amount+1),top] do
+        let allowed := value > 0 && (if strict then value > amount else value ≥ amount)
+        let a : Ambient := {self := 90,timestamp := 9,balance := value,value}
+        let args := frame a deployed 15 [0,301,10] false
+        let rs := if allowed then [ret 90,ret 1] else []
+        let result := (entry.execute value args rs).map (·.result)
+        let expected : Service.Return := if allowed then .success [value] else .failure .empty
+        unless result == some expected && (floor.minimum ≤ value) == allowed do
+          throw (IO.userError s!"first deposit {repr floor} {value} {repr result}")
+      let a : Ambient := {self := 90,timestamp := 9,balance := 1100,value := 100}
+      let args := frame a pool 15 [10,301,10] false
+      let result := entry.execute a.value args [ret 3000,ret 1]
+      unless result.map (·.result) == some (.success [10]) do
+        throw (IO.userError s!"subsequent deposit {repr floor} {repr result}")
+
 def main : IO Unit := do
   let deployed := Exchange.installed empty 50 34
   let pool := LP.mint deployed 15 100
   let top := 2^256 - 1
+  floors deployed pool top
   let sent := Answer.send true [222,173,190,239]
   let mut n := 0
   for (s,balance,value) in [(deployed,10^9,10^9),(deployed,10^9+1,10^9),
