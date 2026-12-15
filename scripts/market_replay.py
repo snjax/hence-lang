@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote execution and LP settlement."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote execution, trade guards and LP settlement."""
 import argparse
 import json
 from pathlib import Path
@@ -10,6 +10,10 @@ import auto_trust
 import inventory_profile
 import lake_build
 import market_quotes
+import market_price_inputs
+import market_price_limits
+import market_reserve
+import market_trades
 import market_views
 import market_updates
 import segments
@@ -127,40 +131,53 @@ def raw : List Nat := {raw}
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
-def entry_steps(pc, ops, *, reach=False):
+OPS = {"dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
+       "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
+       "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
+       "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
+       "shr": (0x1c, 3), "caller": (0x33, 2), "address": (0x30, 2),
+       "eq": (0x14, 3), "zero": (0x5f, 2), "jump": (0x56, 8), "value": (0x34, 2)}
+
+
+def entry_steps(pc, ops, *, reach=False, guard=None):
     """One closed bytes check, followed by symbolic execution with its facts."""
-    costs = {"dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
-             "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
-             "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
-             "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
-             "shr": (0x1c, 3), "caller": (0x33, 2), "address": (0x30, 2),
-             "eq": (0x14, 3), "zero": (0x5f, 2)}
     gas, proof, facts, span = 0, [], [], []
     for index, op in enumerate(ops):
         name = f"op{index}"
+        if guard is not None:
+            name = "facts" + ".2" * index + ".1"
         facts.append(name)
-        if type(op) is int:
-            span.append(f".lit 1 {op}")
+        if type(op) is int or isinstance(op, tuple):
+            width, op = op if isinstance(op, tuple) else (1, op)
+            span.append(f".lit {width} {op}")
             param = f"v{index}"
+            if guard is not None:
+                name, param = name + ".1", name + ".2"
             facts[-1] = f"⟨{name}, {param}⟩"
-            fee, apply = 3, f"push1 {op} {name} {param}"
+            fee, apply = 3, f"push{width} {op} {name} {param}"
         else:
-            byte, fee = costs[op]
+            byte, fee = OPS[op]
             span.append(f".op {byte}")
             apply = f"{op} {name}"
-            if op == "branch":
+            if op in ("branch", "jump"):
                 apply += " (by rw [destinations]; decide)"
         gas += fee
+        if guard is not None:
+            proof.append(f"  refine CheckedPath.step (ReadPath.{apply} (by simp)) ?_")
+            if op == "branch":
+                proof.extend(["  refine CheckedPath.fork (by simp) ?_ ?_",
+                              "  · intro needed", f"    {guard}", f"  intro ok{pc}_{index}"])
+            continue
         if reach:
             proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
             continue
         proof.append(f"  refine ReadPath.first (ReadPath.{apply} (by simp)) (by decide) ?_")
-    if ops[-1] != "branch":
+    if guard is None and ops[-1] != "branch":
         raise ValueError("entry does not end at a conditional branch")
     predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
     return gas, predicate, "\n".join([
         "  simp only [IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq] at facts",
-        f"  obtain ⟨{', '.join(facts)},_⟩ := facts", *proof])
+        *([f"  obtain ⟨{', '.join(facts)},_⟩ := facts"] if guard is None else []), *proof])
 
 
 def admission(plan, labels):
@@ -350,15 +367,20 @@ theorem delivered :
     {market_views.claim(labels)} ∧
     {market_updates.claim(labels)} ∧
     {market_quotes.claim(labels, execution=True)} ∧
+    {market_trades.claim(labels, execution=True)} ∧
+    {market_price_limits.claim(labels)} ∧
     {settlement} :=
-  ⟨creation, decoding, views, updates, prices.execution, settlement⟩
+  ⟨creation, decoding, views, updates, prices.execution, direct.execution, priceLimits, settlement⟩
 end FormalEVM.Request
 """
-    extra = f"import {market_updates.MODULE}\nimport {market_views.MODULE}\nimport {market_quotes.MODULE}"
+    extra = f"import {market_updates.MODULE}\nimport {market_views.MODULE}\nimport {market_trades.MODULE}\nimport {market_price_limits.MODULE}"
     proof = "\n".join([extra, prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
                        admission(plan, labels), decoding(plan, code, labels),
                        market_views.views(plan, code, labels), market_updates.generate(plan, code, labels),
-                       market_quotes.generate(plan, code, labels), spec,
+                       market_quotes.generate(plan, code, labels), market_reserve.generate(plan, code, labels),
+                       market_price_inputs.generate(plan, code, labels),
+                       market_price_limits.generate(plan, code, labels),
+                       market_trades.generate(plan, code, labels, OPS, entry_steps), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, "end FormalEVM.Candidate\n"])
     if not standalone:
@@ -390,14 +412,14 @@ def main():
     source = args.source.read_bytes().decode("utf-8")
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE, market_views.MODULE, market_updates.MODULE)
+    lake_build.build(MODULE, ROUTER, BOOT, market_trades.MODULE, market_price_limits.MODULE, market_views.MODULE, market_updates.MODULE)
     text = certificate(source, plan, code, labels)
     try:
         report = audit(check(text))
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
-    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, eight getters, quote execution, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, eight getters, quote execution, trade guards and reserve reads, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":

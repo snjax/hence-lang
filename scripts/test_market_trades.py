@@ -1,0 +1,66 @@
+"""Direct guard proofs must follow changed predicates and reject inconsistent bytes."""
+import re
+import subprocess
+
+import market_replay as replay
+from test_market_reserve import accepted
+
+
+def certificate(source, plan, code, at):
+    generated = replay.market_trades.generate(plan, code, at, replay.OPS, replay.entry_steps)
+    text = "\n".join([f"import {replay.market_trades.MODULE}", replay.prelude(source, plan, code, at),
+                      replay.admission(plan, at), replay.decoding(plan, code, at),
+                      replay.market_quotes.generate(plan, code, at),
+                      replay.market_reserve.generate(plan, code, at), generated,
+                      f"""end FormalEVM.Candidate
+namespace FormalEVM.Request
+open Candidate
+theorem delivered : {replay.market_trades.claim(at, execution=True)} := direct.execution
+end FormalEVM.Request
+"""])
+    return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
+
+
+def main():
+    replay.lake_build.build(replay.market_trades.MODULE, replay.MODULE, replay.BOOT)
+    source = replay.DEFAULT.read_text()
+    changed = source.replace("deadline >= block.timestamp && eth > 0",
+                             "maxTokens > 0 && deadline > block.timestamp && eth > 0", 1)
+    changed = changed.replace("recipient != self && recipient != zero",
+                              "recipient != zero && recipient != self", 1)
+    plan, = replay.market.trade_plans([changed])
+    code, at, _ = replay.market.link_runtime(plan)
+    assert ["after", 2] in plan["direct"][6]["guards"]
+    assert ["positive", 1] in plan["direct"][6]["guards"]
+    accepted(certificate(changed, plan, code, at))
+
+    # Rebuild traces *from* the changed bytes. A stale trace mismatch would
+    # only test the opcode reader. Preserve every instruction boundary.
+    bad = bytearray(code)
+    for pc, old, new in [(at["ethInput"] + 5, 0x11, 0x10),
+                         (at["receive"] + 4, 1, 2),
+                         (at["tokenOutput"] + 2, 36, 4)]:
+        assert bad[pc] == old, (pc, bad[pc])
+        bad[pc] = new
+    text = certificate(source, plan, bytes(bad), at)
+    try:
+        replay.check(text)
+    except subprocess.CalledProcessError as exc:
+        out = exc.stdout + exc.stderr
+        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", out)
+        assert errors and not any("timeout" in msg for _, msg in errors), out
+        lines = text.splitlines()
+        failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
+                  for n, _ in errors}
+        expect = {"direct", "trade0_checked", "trade1_checked", "trade6_checked",
+                  "trade7_checked", "receiveGuard_checked"}
+        assert failed == expect, (expect, failed, out)
+        assert any(lines[int(n)-1].strip() == "parsed := by native_decide" and
+                   "native_decide" in msg for n, msg in errors), out
+    else:
+        raise AssertionError("accepted stale guards, changed calldata offsets or receiver amount")
+    print("All direct guards and receive passed on changed DSL, six independent obligations rejected")
+
+
+if __name__ == "__main__":
+    main()

@@ -211,7 +211,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Liquidity.checkedAdd", "Market.Liquidity.checkedRemove", "Market.Liquidity.collect",
     "Market.Liquidity.payout", "Market.Liquidity.send", "Market.Liquidity.Resized.preserves",
     "Market.Direct.quoted", "Market.Direct.Arm.clean_iff", "Market.Direct.Reaches.guarded",
-    "IR.Auto.ServiceQuotes.Certificate.execution",
+    "IR.Auto.ServiceQuotes.Certificate.execution", "IR.Auto.ServiceTrades.Certificate.execution",
+    "IR.Auto.ServicePriceInputs.Certificate.fromAnswer", "IR.Auto.ServicePriceLimits.Certificate.read",
     "Market.Quote.agreement", "Market.Quote.body", "Market.Quote.finishCall", "Market.Quote.returnBound",
     "Market.Quote.startPath", "Market.Quote.beginFrame", "Market.Quote.priceReturn", "Market.Quote.priceBound",
     "Market.Query.checked", "Market.Query.preserved", "Market.Query.blocked", "Market.Peer.Mode.checked",
@@ -782,6 +783,10 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_segments.py", "--linked")
     run(sys.executable, "-B", "scripts/test_market_pc.py")
     run(sys.executable, "-B", "scripts/test_market_trade.py")
+    run(sys.executable, "-B", "scripts/test_market_reserve.py")
+    run(sys.executable, "-B", "scripts/test_market_trades.py")
+    run(sys.executable, "-B", "scripts/test_market_price_inputs.py")
+    run(sys.executable, "-B", "scripts/test_market_price_limits.py")
     run(sys.executable, "-B", "scripts/test_market_replay.py")
     run(sys.executable, "-B", "scripts/test_market_views.py")
     run(sys.executable, "-B", "scripts/test_market_entry.py")
@@ -821,7 +826,7 @@ def checks(args):
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
         "LocalImages", "InferUintAction", "InferRows", "InferReadRows", "InferLocalRows", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
         "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
-        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery"))
+        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery", "ServiceReserve"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")

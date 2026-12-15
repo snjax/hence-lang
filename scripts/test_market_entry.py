@@ -30,18 +30,21 @@ def main():
                     b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity")
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
-        assert report["scope"] == "entry-local-quote-and-lp-slices"
+        assert report["scope"] == "entry-local-quote-direct-query-price-limits-and-lp-slices"
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
         names = {item["name"].split(".")[2] for item in trust["additional"]}
         assert {"prices", "quoteRoute0", "quoteRoute1", "quoteRoute2", "quoteRoute3"} <= names
+        assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block0"} <= names
         assert set(report["sha256"]) == package.FILES
         files = package.load(source, folder)
         # The route certificate alone has the same native facts. Check that
         # the independent goal requires execution of the entire quote.
         expected, _ = entry.request(files, report["intrinsic"], report["deployment"])
         assert "IR.Auto.ServiceQuotes.Execution actions" in expected
+        assert "IR.Auto.ServiceTrades.Execution actions" in expected
+        assert "IR.Auto.ServicePriceLimits.Certificate body" in expected
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
         assert entry.run(source, folder) == report
