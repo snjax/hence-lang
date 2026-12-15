@@ -61,20 +61,24 @@ private def argument (ctx a : Expr) : MetaM String := do
   if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
   throwError "expected self or sender as the readWord argument, got {a}"
 
-/-- Derive the selector from the request actually made by readWord.
+/-- Derive the ABI from the request actually made by readWord.
 Replace the symbolic receiver and address values with closed placeholders;
 the canonical signature depends only on the method and argument types. -/
-private def selector (method : Expr) (arity : Nat) : MetaM Expr := do
+private def requestHeader (method : Expr) (arity : Nat) : MetaM Expr := do
   let method ← whnf method
   if method.hasFVar then throwError "expected a static readWord method name"
   let args := List.replicate arity (0 : Nat)
   let call ← whnf (← mkAppM ``readWord #[mkNatLit 0,method,toExpr args])
   unless call.isAppOf ``Flow.call do throwError "expected a readWord request"
-  let header ← mkAppM ``Request.method #[call.appFn!.appArg!]
-  mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
+  whnf (← mkAppM ``Request.method #[call.appFn!.appArg!])
+
+private structure Inferred where
+  plan : Expr
+  header : Expr
+  address : Expr
 
 private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
-    MetaM (Option Expr) := do
+    MetaM (Option Inferred) := do
   let d := d.consumeMData
   unless (d.find? (·.isConstOf ``readWord)).isSome do return none
   let view := d.isAppOfArity ``query 5
@@ -92,12 +96,18 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
   let values ← elements call.appArg!
   unless values.size ≤ 1 do throwError "expected at most one readWord argument"
   let args ← values.mapM (argument ctx)
-  let tag ← selector call.appFn!.appArg! values.size
+  let header ← requestHeader call.appFn!.appArg! values.size
+  let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
   let out ← if view then pure none else some <$> destination slots encode body.appArg!
   let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-  return some (← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out])
+  let plan ← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out]
+  return some ⟨plan,header,slots[target]!⟩
 
-elab "infer_remotes " ds:term " using " enc:term : term => do
+/-- All projections retain one entry per remote endpoint in source order.
+Address expressions are identified on a fresh state before any concrete
+values are substituted, even when several fields have the same value. -/
+private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
+    Term.TermElabM Expr := do
   let encode ← Term.elabTerm enc none
   let ty ← whnf (← inferType encode)
   unless ty.isForall do throwError "expected a storage encoder"
@@ -108,7 +118,19 @@ elab "infer_remotes " ds:term " using " enc:term : term => do
   withLocalDeclD `state σ fun state => withLocalDeclD `ctx (mkConst ``DSL.Fixed.Context) fun ctx => do
     let slots ← elements (mkApp encode state)
     let rows ← methods.filterMapM fun d => infer? state ctx encode slots d
-    mkListLit (mkConst ``RemotePlan) rows.toList
+    project state rows.toList
+
+elab "infer_remotes " ds:term " using " enc:term : term =>
+  infer ds enc fun _ rows => mkListLit (mkConst ``RemotePlan) (rows.map (·.plan))
+
+elab "infer_interfaces " ds:term " using " enc:term : term =>
+  infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.map (·.header))
+
+elab "infer_targets " ds:term " using " enc:term " at " s:term : term => do
+  let fn ← infer ds enc fun state rows => do
+    mkLambdaFVars #[state] (← mkListLit (mkConst ``Nat) (rows.map (·.address)))
+  let actual ← Term.elabTermEnsuringType s fn.bindingDomain!
+  return (mkApp fn actual).headBeta
 
 end RemotePlan
 end FormalEVM.IR.Auto
