@@ -193,22 +193,43 @@ private def infer (state ctx encode d : Expr) (slots : Array Expr) : MetaM Expr 
     let #[.eq .caller (.slot owner)] := tests | throwError "expected a sender check"
     collect ctx encode d slots owner body
 
-elab "infer_series " ds:term " selecting " indices:term " using " enc:term : term => do
-  let encode ← Term.elabTerm enc none
-  let ty ← whnf (← inferType encode)
-  unless ty.isForall do throwError "expected a storage encoder"
-  let σ := ty.bindingDomain!
-  let methods ← Term.elabTermEnsuringType ds (mkApp (mkConst ``List [.zero]) (mkApp (mkConst ``Endpoint) σ))
-  let ks ← Term.elabTermEnsuringType indices (mkApp (mkConst ``List [.zero]) (mkConst ``Nat))
-  Term.synthesizeSyntheticMVarsNoPostponing
-  let methods ← elements (← instantiateMVars methods)
-  let indices ← elements (← instantiateMVars ks)
-  withLocalDeclD `state σ fun state => withLocalDeclD `ctx (mkConst ``DSL.Fixed.Context) fun ctx => do
-    let slots ← elements (mkApp encode state)
-    let rows ← indices.mapM fun k => do
-      let some i ← getNatValue? k | throwError "expected a static method index"
-      let some d := methods[i]? | throwError "missing series endpoint at index {i}"
-      infer state ctx encode d slots
+inductive Kind where
+  | view | commit | payout
+  deriving BEq, Repr
+
+/-- Classification follows from the same plan that emits the calls. A payout
+requires a validated conditional payment for every read in the series. -/
+def Plan.kind (p : Plan) : Kind :=
+  if p.owner.isNone then .view else if p.payer.isSome then .payout else .commit
+
+structure Rows where
+  entries : List (Nat × Plan)
+
+def Rows.group (rows : Rows) (kind : Kind) : List (Nat × Plan) :=
+  rows.entries.filter fun (_,p) => p.kind == kind
+
+def Rows.indices (rows : Rows) (kind : Kind) : List Nat :=
+  (rows.group kind).map Prod.fst
+
+/-- Keep the same order for the shared reader, snapshots and payment paths
+as for replay. Within each family, keep the original declaration order. -/
+def Rows.plans (rows : Rows) : List Plan :=
+  (rows.group .view ++ rows.group .commit ++ rows.group .payout).map Prod.snd
+
+/-- Only complete symbolic lowerings become candidates. Other methods need
+their own compiler and remain subject to the independent coverage check. -/
+elab "infer_series_rows " ds:term " using " enc:term : term =>
+  Update.withSelection ds enc none fun state ctx encode slots methods => do
+    let mut pairs := #[]
+    for d in methods, i in [:methods.size] do
+      if let some p ← observing? (infer state ctx encode d slots) then
+        pairs := pairs.push (← mkAppM ``Prod.mk #[mkNatLit i,p])
+    let pair ← mkAppM ``Prod #[mkConst ``Nat, mkConst ``Plan]
+    mkAppM ``Rows.mk #[← mkListLit pair pairs.toList]
+
+elab "infer_series " ds:term " selecting " indices:term " using " enc:term : term =>
+  Update.withSelection ds enc (some indices) fun state ctx encode slots methods => do
+    let rows ← methods.mapM fun d => infer state ctx encode d slots
     mkListLit (mkConst ``Plan) rows.toList
 
 end FormalEVM.IR.Auto.Series

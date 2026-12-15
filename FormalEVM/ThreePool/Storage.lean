@@ -95,11 +95,12 @@ def quoteRows := infer_rows methods using storage views_with [Pool.quote] withou
 def quotePlan := infer_queries methods selecting quoteRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getDy]
 
-def surplusRows := infer_rows methods using storage views_with [Pool.surplus] without_refs []
-def donationRows := infer_rows methods using storage actions_with [commit,Pool.funds] without_refs []
+def seriesRows := infer_series_rows methods using storage
+def surplusRows := seriesRows.indices .view
+def donationRows := seriesRows.indices .commit
 def remoteRows := surplusRows ++ donationRows
-def sequenceRows := infer_rows methods using storage actions_with [commit,Pool.pay] without_refs []
-def seriesPlans := infer_series methods selecting (remoteRows ++ sequenceRows) using storage
+def sequenceRows := seriesRows.indices .payout
+def seriesPlans := seriesRows.plans
 
 /-- The compiler infers each external helper on the same symbolic layout,
 including every supported coin index. -/
