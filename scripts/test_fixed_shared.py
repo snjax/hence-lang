@@ -103,8 +103,11 @@ def main(linked):
             alt.write_text(program.replace("contract Schedule ", "contract Auction ")
                            .replace("initial, target, started, deadline", "deadline, started, initial, target")
                            .replace("Scheduled(", "Updated(").replace("3600", "600")
-                           .replace("freeze()", "stopNow()"))
-            variant = views.run("build", alt, tmp / "second")
+                           .replace("freeze()", "stopNow()").replace("10000", "257")
+                           .replace("schedule(rate : uint256, untilTime : uint256)",
+                                    "offer(untilTime : uint256, rate : uint256)"))
+            variant = views.run("build", alt, tmp / "second", call_weights={"current": 1200})
+            assert ".binary .sub" in variant["Certificate.lean"]
             assert variant["runtime.hex"] != built["runtime.hex"]
             assert '"Updated"' in variant["abi.json"]
             source.write_text(program.replace("s.started ≤ s.deadline", "s.started < s.deadline"))

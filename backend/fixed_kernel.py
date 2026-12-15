@@ -59,6 +59,17 @@ def guard_order(row):
     return before[n:], before[:n]
 
 
+def bounded_input(row):
+    """Match unsigned strict bounds on the same immutable ABI word."""
+    checks = row["tests"]
+    if len(checks) == 2:
+        (lo, start, arg), (hi, other, end) = checks
+        if (lo == hi == "lt" and arg == other and arg[0] == "arg"
+                and start == ["lit", 0] and end[0] == "lit"
+                and 2 <= end[1] < (1 << 256)):
+            return arg, end[1]
+
+
 def _ratio(branch, label, reject):
     """Fold the two directions of max(x,y) <= min(x,y)*k into one check."""
     cond, yes, no = branch
@@ -108,7 +119,7 @@ def _stages(row, retain):
 
 
 def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, reply,
-               ramp_exit=None, continuations=None, inputs_first=False):
+               ramp_exit=None, continuations=None, inputs_first=False, compact=False):
     """Emit the users and return a possible fallthrough prefix for the kernel."""
     args = [updates.source_word(x) for x in reversed(group["operands"])]
     arm(group["name"])
@@ -140,10 +151,17 @@ def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, re
             raise ValueError("unused arithmetic after shared function")
         late = any(x[0] == "temp" for _, a, b in checks for x in (a, b))
         before, deferred = guard_order(row) if inputs_first else (row.get("before", ()), ())
+        loads, resolve, post = _stages(row, retain=continuations is not None and not branch and not late)
+        interval = bounded_input(row) if compact and deferred else None
+        if interval:
+            # (x - 1) mod 2^256 > bound - 2 rejects zero and every x >= bound.
+            arg, bound = interval
+            for part in loads:
+                emit(part)
+            emit(f"{bound - 2} 1 {resolve(arg, 2)} SUB GT {reject}")
         for part in _before(before, reject):
             emit(part)
-        loads, resolve, post = _stages(row, retain=continuations is not None and not branch and not late)
-        if not late:
+        if not late and not interval:
             for part in loads:
                 emit(part)
             for part in updates.requirements(checks, reject, resolve=resolve):

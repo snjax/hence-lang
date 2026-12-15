@@ -50,6 +50,31 @@ def input_checks():
         yield old, new
 
 
+def range_checks():
+    # The bounded argument is the second word. The same word is reused by
+    # an arithmetic guard, two log fields and a storage assignment.
+    opts = dict(call_weights={"factor": 1200})
+    read = ["lt", ["lit", 0], ["slot", 3]]
+    before = [read, ["add", B, ["lit", 1]], ["le", RESULT, A]]
+    row = dict(CHANGE, before=before, tests=[["lt", ["lit", 0], B], ["lt", B, ["lit", 8]]])
+    with patch.object(link, "_layouts", return_value=[("local-ramp-packed-fallthrough-inputs", {})]):
+        old = linked(row, **opts)
+    new = linked(row, **opts)
+    assert len(new.code) < len(old.code)
+    for rt in (old, new):
+        assert linked(row, match_code=rt.code) == rt
+    trace = hints(new)[0]
+    assert trace.index(".binary .sub") < trace.index(".binary .gt") < trace.index(".calc .add")
+    assert ".binary .sub" not in hints(old)[0]
+    # Do not combine guards for different operands, weak bounds or an empty range.
+    for lower, upper in ((A, 8), (B, 1)):
+        other = dict(row, tests=[["lt", ["lit", 0], lower], ["lt", B, ["lit", upper]]])
+        assert ".binary .sub" not in hints(linked(other, **opts))[0]
+    weak = dict(row, tests=[row["tests"][0], ["le", B, ["lit", 8]]])
+    assert ".binary .sub" not in hints(linked(weak, **opts))[0]
+    return old, new
+
+
 def run():
     # A probe is local all the way to the terminal opcode. A real acquire
     # must release the slot on success, even for an empty body.
@@ -123,7 +148,7 @@ def check_gate(rpc, tx):
             assert child.get("output", "0x") == "0x" + encode([77] if view and not busy else [])
 
 
-def exercise(rpc, rt):
+def exercise(rpc, rt, *, upper=None):
     from allowance_fixture import encode, word
     owner = rpc.call("eth_accounts")[0]
     tx = {"from": owner, "gas": hex(1_000_000)}
@@ -134,9 +159,12 @@ def exercise(rpc, rt):
     check_gate(rpc, tx)
     gas, denied = [int(receipt["gasUsed"], 16)], []
     state = [0, 0, 0, 77, 0]
-    for a, b in ((9, 0), (9, 9), (9, 4), (1, 7), (15, 7)):
+    cases = [(9, 0), (9, 9), (9, 4), (1, 7), (15, 7)]
+    if upper is not None:
+        cases.extend([(15, 1), (15, upper), ((1 << 256)-1, (1 << 256)-2)])
+    for a, b in cases:
         receipt = rpc.send(dict(tx, data=f"0x{CHANGE['selector']:08x}" + encode([a, b])))
-        if 0 < b < a:
+        if 0 < b < a and (upper is None or b < upper):
             assert receipt["status"] == "0x1"
             log, = receipt["logs"]
             assert log["topics"] == ["0x" + word(TAG)]
@@ -163,9 +191,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
     images = run()
     guarded = list(input_checks())
+    ranges = range_checks()
     if args.anvil:
         from allowance_fixture import chain
         with chain.anvil() as rpc:
+            (old, failures), (new, denied) = (exercise(rpc, x, upper=8) for x in ranges)
+            assert sum(new) < sum(old) and sum(denied) <= sum(failures)
+            print(f"Anvil merged range: rejects {failures} -> {denied}, deployment and writes {old} -> {new}")
             for pair in guarded:
                 (before, rejected), (after, denied) = (exercise(rpc, x) for x in pair)
                 assert before == after and len(rejected) == 3

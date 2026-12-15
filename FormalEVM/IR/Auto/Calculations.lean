@@ -58,6 +58,29 @@ theorem quotientBound {x y : Nat} (h : x < 2^256) : x/y < 2^256 :=
 /-- Decimal scale factors reduce without expanding binary ABI bounds. -/
 theorem decimalStep (n : Nat) : (10:Nat)^(n+1) = 10^n * 10 := Nat.pow_succ _ _
 
+/-- Keep the unsigned predecessor opaque during symbolic execution of SUB
+until GT supplies the upper bound. Expanding its modulus eagerly is costly. -/
+def predWord (x : Nat) : Nat := (x+modulus-1) % modulus
+
+theorem subOne (x : Nat) : Checked.Plain.word .sub x 1 = predWord x := rfl
+
+theorem positiveBelow {n x : Nat} (hx : x < 2^256) (bound : n+2 ≤ 2^256) :
+    n < predWord x ↔ x = 0 ∨ ¬ x < n+2 := by
+  unfold predWord
+  change x < modulus at hx
+  change n+2 ≤ modulus at bound
+  by_cases h : x = 0
+  · rw [Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem bindChoice {α β : Type} (p : Prop) [Decidable p] (x y : DSL.Fixed.Flow β)
+    (f : β → DSL.Fixed.Flow α) :
+    DSL.Fixed.Flow.bind (if p then x else y) f =
+      if p then DSL.Fixed.Flow.bind x f else DSL.Fixed.Flow.bind y f :=
+  apply_ite (fun v => DSL.Fixed.Flow.bind v f) p x y
+
 macro "replay_calculations" "[" rules:ident,* "]" : tactic => `(tactic|
   (apply addWrite
    · factor_words
@@ -73,14 +96,21 @@ macro "replay_calculations" "[" rules:ident,* "]" : tactic => `(tactic|
      simp [action,Header.accepts,Header.layout,Field.layout,
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
      as_aux_lemma =>
-       simp (config := { maxSteps := 300000 }) [FrameProof.Flow.eval, WP.Op.exec, Emit.eval,
-          Emit.evalFrom, EmitOp.eval, recordLog, World.Execution.context, Checked.Plain.word,
+       simp (config := { maxSteps := 300000 }) [FrameProof.Flow.eval, WP.Op.exec,
+          Emit.eval, Emit.evalFrom, EmitOp.eval, recordLog, World.Execution.context,
+          ↓subOne, Checked.Plain.word,
           Proof.xor_zero,Proof.flag_zero,Storage.State.touch,stored,logs,storeOverlay,cover,
           overlay,Kernel.eval,arithmeticAdd,arithmeticMul, timeBound, $[$rules:ident],*]
+       simp (config := { failIfUnchanged := false }) (disch := omega) only [← Nat.not_lt,
+          positiveBelow, or_imp]
        normalize_events [Field.decode,Atom.decode,List.range_succ,
           timeBound,checkedAdd,checkedMul,arithmeticAdd,arithmeticMul,
           guardThenFail,ignorePure,expectation,arguments,accepted,$[$rules:ident],*]
        finish_events
+       -- Early input rejection can precede a DSL-local checked expression.
+       -- Resolve its pure branches after the shared failure is known.
+       all_goals dsimp (config := { instances := true, failIfUnchanged := false }) only [List.head?, Option.getD]
+       all_goals simp (config := { failIfUnchanged := false }) only [bindChoice, ite_self, DSL.Fixed.Flow.bind]
        done
    exact True.intro))
 

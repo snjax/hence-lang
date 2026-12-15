@@ -97,9 +97,15 @@ def _layouts(group, getters, compare_inline, *, archive=False):
     # Shared kernels and local effects have no external calls (checked by
     # FrameProof). Keep both earlier local and acquire/release images
     # for replay when checking archived bytecode.
-    reorder = any(fixed_kernel.guard_order(row)[1] for row, _ in group["uses"])
+    reorder = [row for row, _ in group["uses"] if fixed_kernel.guard_order(row)[1]]
+    # One fewer branch and comparison saves at least 16 gas on success.
+    # Charge the deploy cost from the actual linked image, as usual.
+    compact = {row["name"] for row in reorder if fixed_kernel.bounded_input(row)}
     for layout, gains in _exits(group, getters, compare_inline):
         if reorder:
+            if compact and layout.startswith("ramp-"):
+                savings = {name: gains.get(name, 0) + 16 for name in compact}
+                yield "local-" + layout + "-inputs-range", gains | savings
             yield "local-" + layout + "-inputs", gains
         if not reorder or archive:
             yield "local-" + layout, gains
@@ -139,6 +145,8 @@ def _body(group, emit_library, methods, getters, updates, layout):
     body = generate.Image()
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
+    compact = layout.endswith("-range")
+    layout = layout.removesuffix("-range")
     inputs_first = layout.endswith("-inputs")
     layout = layout.removesuffix("-inputs")
     local = layout.startswith("local-")
@@ -171,7 +179,7 @@ def _body(group, emit_library, methods, getters, updates, layout):
         group, arm, emit, target="pure", entry="callPure", ramp_exit=layout if split else None,
         sites=[f"resume{i}" for i in range(len(group["uses"]))],
         join="ratio", reject="@reject JUMPI", done=done, reply="reply", continuations=continuations,
-        inputs_first=inputs_first)
+        inputs_first=inputs_first, compact=compact)
 
     def kernel():
         if before_kernel:
