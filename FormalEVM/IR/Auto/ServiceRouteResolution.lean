@@ -17,6 +17,20 @@ set_option maxHeartbeats 550000
 
 namespace ServiceRoutes
 
+/-- The successful resolution records the actual child, not a synthetic
+    address. Its complete subtree is in the incoming price journal. -/
+def Observed (j : State) (f : World.Frame) (r : Hop) (peer : Address) (os : List Observation) : Prop :=
+  if r.lookup then
+    ∃ (q : Process) (target asset : Address) (a : Outcome),
+      let child := StaticRead.child q target (Factory.query asset)
+      (project j f.owner).current Find.slot = target.val ∧
+      asset.val = r.target (snapshot (start j f)) ∧ q.env.owner = f.owner ∧
+      run (StaticRead.entry q target) child = some a ∧
+      Gate.Covered f.owner (StaticRead.entry q target) child a ∧
+      StaticRead.answer a.exit = some peer.val ∧
+      os = ⟨.staticCall,child,a.exit,a.gasLeft⟩ :: a.observed
+  else os = []
+
 structure Ready (code : Bytes) (sites : Sites) (j : State) (f : World.Frame)
     (r : Hop) (token peer recipient : Address) (b : Process) : Prop where
   img : image b = code
@@ -34,6 +48,7 @@ structure Ready (code : Bytes) (sites : Sites) (j : State) (f : World.Frame)
   frame : b.env = {f with gas := b.env.gas}
   direct : r.lookup = false → peer.val = r.target (snapshot b)
   valid : r.valid (snapshot b)
+  observed : Observed j f r peer b.observations
 
 end ServiceRoutes
 
@@ -227,6 +242,7 @@ private theorem EntryPath.shared (path : EntryPath r code reject find)
     (size : b.cpu.memory.length ≤ 64)
     (to : recipient.val = r.recipient (snapshot (start j f)))
     (direct : r.lookup = false → peer.val = r.target (snapshot (start j f)))
+    (observed : Observed j f r peer b.observations)
     (cont : Continue) (resume : ∀ p a t, Ready code sites j f r token a t p → World.Execution.eval j p = cont p a t) :
     World.Execution.eval j b = path.guarded j cont recipient b peer := by
   have same : image b = code := by rw [image,ledger,frame]; exact img
@@ -241,7 +257,7 @@ private theorem EntryPath.shared (path : EntryPath r code reject find)
   have asset : (project b.journal b.env.owner).current 0 = token.val := by
     rw [project,ledger,frame]; exact slot
   refine resume _ _ _ ⟨same,?_,asset,bal,fun h => path.positive _ _ h ok.2 tests,?_,size,busy,
-    ?_,snap,tests,to,?_,direct,ok⟩
+    ?_,snap,tests,to,?_,direct,ok,observed⟩
   · rw [←aligned]; rfl
   · change b.env.readOnly = false
     rw [frame]; exact rw
@@ -311,17 +327,24 @@ private theorem EntryPath.arrived (path : EntryPath r code reject find)
         _ = _ := stable
         _ = _ := congrArg (fun e : World.Frame => {e with gas := t.env.gas}) env
     refine path.shared (peer := address x) (recipient := to) (b := t) registry.gate.deny img owner cash slot aligned ok rw
-      ?_ (same.trans book) frame size width.2 ?_ cont resume
+      ?_ (same.trans book) frame size width.2 ?_ ?_ cont resume
     · rw [clean (StaticRead.clean dec)]; rfl
     · simp [yes]
+    · rw [Observed,ite_eq_left yes]
+      refine ⟨q,factory,asset,a,lookup yes,width.1,rfl,ran,
+        registry.blocked (p := b) (asset := asset) (target := factory) (ret := r.resume)
+          (xs := [to.val]) img' owner (r.held find p) ran,?_,rfl⟩
+      rw [clean (StaticRead.clean dec)]
+      exact dec
   · rw [ite_eq_right yes]
     refine path.shared (peer := asset) (recipient := to) (b := b) registry.gate.deny img owner cash slot aligned ok rw
-      ?_ book env ?_ width.2 (fun _ => width.1) cont resume
+      ?_ book env ?_ width.2 (fun _ => width.1) ?_ cont resume
     · dsimp only [b,Hop.arrival,next,Hop.stack]
       rw [ite_eq_right yes,sameInput]
       dsimp only [asset,to]; rw [width.1,width.2]
     · dsimp only [b,Hop.arrival,next]
       rw [ite_eq_right yes]; exact Nat.zero_le 64
+    · rw [Observed,ite_eq_right yes]; rfl
 
 theorem Execution.resolve
     (routes : Execution raw deps code q ts receiver hs rs hops find sites query collect settlements)
