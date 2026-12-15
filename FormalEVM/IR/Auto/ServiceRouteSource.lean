@@ -42,6 +42,7 @@ structure Shape (p : Program) (r : Hop) (e : Entry) (front : List Action) : Prop
   outputs : e.outputs = [.uint]
   payable : e.payable = false
   body : e.body = .finish (front ++ r.suffix (peer r)) [result r]
+  limits : ∀ l ∈ r.limits, l.idx < 4
   guards : ∃ rest : List Action,
     front.filter (fun a => !(totalCheck e.inputs.length a)) =
       r.reader.guards.map Guard.demand ++ (if r.lookup then [request r] else []) ++ rest ∧
@@ -61,10 +62,13 @@ theorem shape (ok : p.valid = true) (mem : e ∈ p.methods)
   let f := fun a : Action => match a with
     | .rule ⟨_, .call _⟩ _ => a == request r
     | _ => true
-  refine ⟨xs.takeWhile f,mem,base,selected,name,types,abi,out,pay,?_,_,?_,late⟩
+  refine ⟨xs.takeWhile f,mem,base,selected,name,types,abi,out,pay,?_,?_,_,?_,late⟩
   · change xs.drop (xs.takeWhile f).length = r.suffix (peer r) at tail
     rw [body,ret,← tail,ServiceGuardPrefix.cut]
     rfl
+  · intro l member
+    have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp linked).2 l member
+    exact of_decide_eq_true (Bool.and_eq_true_iff.mp checked).1
   · exact (List.take_append_drop _ _).symm.trans (congrArg (· ++ _) early)
 
 def ambient (d : Snapshot) : DSL.Ambient := ⟨d.owner,d.balance,d.time,d.input.value⟩

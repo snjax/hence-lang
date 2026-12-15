@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceSourceSteps
 import FormalEVM.IR.Auto.ServiceRouteSource
 import FormalEVM.IR.Auto.ServiceGuardPrefix
 
@@ -63,16 +64,7 @@ private theorem lookup (rs : List Answer) (xs : List Action) (ts : List DSL.Ty)
     (width : x < 2^160) :
     run c (live (.abi (.returned x) :: rs)) (Term.request f registry [t] :: xs) ts ys =
       run c (live rs [.call (.abi a 0 registry [b] .abi .closed) (.abi (.returned x))] [x]) xs ts ys := by
-  let init := live (.abi (.returned x) :: rs)
-  have step : Execution.step c init (Term.request f registry [t]) =
-      init.invoke c.static (.abi a 0 registry [b] .abi .closed) := by
-    change (do
-      let some to := f.output .address {c with responses := []} | return init.fail
-      let some vs := DSL.wireArgs {c with responses := []} registry.inputs [t] | return init.fail
-      init.invoke c.static (.abi to 0 registry vs .abi .closed)) = _
-    rw [addr,ready]
-  rw [run_cons,step]
-  simp [init,Execution.invoke,Invocation.amount,registry,DSL.Ty.fits,width,live,-Nat.reducePow]
+  exact ServiceSourceSteps.read (sig := registry) addr ready (decide_eq_true width)
 
 private theorem addressArg {t : DSL.Expr} {n : Nat} (value : t.eval c = some n)
     (width : n < 2^160) : t.output .address c = some n := by
