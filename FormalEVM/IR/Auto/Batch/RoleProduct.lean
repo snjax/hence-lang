@@ -11,7 +11,7 @@ open EVM World.Execution DSL.Fixed Coverage FrameProof Calls
 and pool, with all arithmetic in Nat. No cancellation by truncated subtraction. -/
 def Product (input output : σ → Nat) (fee scale : Nat) : Calls.Property σ :=
   fun a opening f o => ∀ x y : World.Address, input a = x.val → output a = y.val →
-    x ≠ y → f.sender ≠ f.owner →
+    x ≠ y → f.sender ≠ f.owner ∧
     let n := Surface.word f 0
     let minimum := Surface.word f 1
     let pool := f.owner.val
@@ -73,7 +73,7 @@ theorem maxSettlement {x y userX userY x' y' userX' userY' amount minimum fee sc
 No price law, token names, or endpoint indices are built into this step. -/
 theorem measuredExchange {pool x y trader : World.Address} {first reserve last amount paid : Nat}
     {before after : World.Address → Nat → Nat} {tr : Transcript}
-    (separate : x ≠ y) (other : trader ≠ pool)
+    (separate : x ≠ y)
     (left : ∀ who, Tracks pool x who tr → FlowBalance pool x who tr (before x who) (after x who))
     (right : ∀ who, Tracks pool y who tr → FlowBalance pool y who tr (before y who) (after y who))
     (shape : tr =
@@ -81,7 +81,9 @@ theorem measuredExchange {pool x y trader : World.Address} {first reserve last a
        (⟨y.val,TokenPeer.interface .balanceOf,[pool.val]⟩,.returned [reserve]),
        Sends.ack ⟨x.val,TokenPeer.interface .transferFrom,[trader.val,pool.val,amount]⟩,
        (⟨x.val,TokenPeer.interface .balanceOf,[pool.val]⟩,.returned [last]),
-       Sends.ack ⟨y.val,TokenPeer.interface .transfer,[trader.val,paid]⟩]) :
+       Sends.ack ⟨y.val,TokenPeer.interface .transfer,[trader.val,paid]⟩])
+    (gain : last = first → paid = 0) (positive : 0 < paid) :
+    trader ≠ pool ∧
     (first = before x pool.val ∧ last = before x pool.val + amount ∧
       after x pool.val = before x pool.val + amount) ∧
     (reserve = before y pool.val ∧ paid ≤ before y pool.val ∧
@@ -90,18 +92,24 @@ theorem measuredExchange {pool x y trader : World.Address} {first reserve last a
     after y trader.val = before y trader.val + paid := by
   subst tr
   have src := left pool.val (by track_balance [])
+  -- In a self-transfer the two balance reads agree, regardless of amount.
+  have other : trader ≠ pool := by
+    intro same
+    subst trader
+    normalize_balances [separate, Ne.symm separate] at src
+    exact (Nat.ne_of_gt positive) (gain (by omega))
   have dst := right pool.val (by track_balance [])
   have userIn := left trader.val (by track_balance [])
   have userOut := right trader.val (by track_balance [])
   normalize_balances [separate, Ne.symm separate, other, Ne.symm other] at src, dst, userIn, userOut
-  exact ⟨src,dst,userIn,userOut⟩
+  exact ⟨other,src,dst,userIn,userOut⟩
 
 macro "verify_product " table:ident " with " fields:ident images:ident : tactic =>
   `(tactic| (
     refine ⟨List.getElem_mem _,?_⟩
     intro router a s opening j f o world visits addresses pins hit accepted paid
     unfold Product
-    intro x y first second separate other
+    intro x y first second separate
     have same : ∀ c ∈ $images, c = Token.code := by
       unfold $images
       simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true]
@@ -112,9 +120,12 @@ macro "verify_product " table:ident " with " fields:ident images:ident : tactic 
     unfold $fields at addresses
     simp only [List.cons.injEq, and_true] at addresses
     simp only [Surface.message, addresses, first, second, Nat.zero_add] at trace
-    obtain ⟨src, dst, userIn, userOut⟩ :=
+    obtain ⟨other, src, dst, userIn, userOut⟩ :=
       measuredExchange (before := balance opening) (after := balance o.pending)
-        separate other (paid x left) (paid y right) trace
+        separate (paid x left) (paid y right) trace
+        (by intro eq; simp only [eq, Nat.sub_self, Nat.zero_mul, Nat.zero_div]; done)
+        (by with_reducible assumption)
+    refine ⟨other,?_⟩
     obtain ⟨start, closingRead, deposit⟩ := src
     obtain ⟨reserve, enough, remaining⟩ := dst
     clear trace

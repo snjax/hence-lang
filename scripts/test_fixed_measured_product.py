@@ -1,4 +1,4 @@
-"""Check both observed-reserve swap directions and reject three altered rules."""
+"""Check both observed-reserve swap directions and reject altered rules."""
 import lake_build
 
 
@@ -58,16 +58,18 @@ def regression():
     body = "open FormalEVM" + body
     fee = body.replace("received * 997", "received * 995")
     weak = body.replace("minimum ≤ dy", "minimum ≤ dy + 1")
-    if body in (fee, weak):
+    nominal = body.replace("received * 997", "n * 997").replace("let received", "let _received")
+    if body in (fee, weak, nominal):
         raise AssertionError("MeasuredMarket fixture no longer matches the mutations")
     guarded = (lake_build.ROOT / "examples/fixed/DistinctMarket.lean").read_text()
     guarded = "open FormalEVM" + guarded.split("open FormalEVM", 1)[1].replace("DistinctMarket", "MeasuredMarket")
     return ("import FormalEVM.IR.Auto.Batch.RoleProduct\nimport FormalEVM.IR.Auto.Batch.Apart\n" + imports +
-            "set_option maxHeartbeats 16000000\n" +
+            "set_option maxHeartbeats 16000000\nset_option maxRecDepth 4096\n" +
             market("Guarded", guarded, separation()) +
             market("Original", body, separation(reject=True), rule(0, 997), rule(1, 997),
                    rule(1, 997, reverse=True, reject=True)) +
             market("NewFee", fee, rule(0, 995), rule(1, 995), rule(0, 997, reject=True)) +
+            market("Nominal", nominal, rule(0, 997, reject=True)) +
             market("WeakMinimum", weak, rule(0, 997, reject=True)))
 
 
@@ -78,4 +80,4 @@ if __name__ == "__main__":
     lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                    check=True, input=regression(), text=True)
     print("Rejected an unguarded pair. Checked the reversed pair under the deployment guard.")
-    print("Checked both swaps at 997/1000 and 995/1000. Rejected swapped roles, stale fee and weaker minimum.")
+    print("Checked both swaps at 997/1000 and 995/1000. Rejected swapped roles, stale fee, nominal input and weaker minimum.")
