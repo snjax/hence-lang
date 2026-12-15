@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServicePaymentResult
+import FormalEVM.IR.Auto.ServicePaymentReplay
 import FormalEVM.IR.Auto.ServiceLiquidityExecution
 import FormalEVM.Exchange.Observation
 
@@ -101,14 +101,7 @@ theorem issue (shared : ServicePayout.Shared code reject perform gas)
     (eq : ServiceCharge.outcome j p perform gas issued tokens token tail
       (issueResult raw deps code issued tokens minted j) = some o)
     (ok : o.exit.success = true) : Issued raw deps p o st tokens minted := by
-  unfold ServiceCharge.outcome at eq
-  split at eq
-  · cases eq; contradiction
-  obtain ⟨q,step,finish⟩ := ServicePayout.invokeThen_success eq ok
-  let b := ServiceCharge.packed p perform issued tokens tail
-  have openB : Open code b := h.next _ _
-  obtain ⟨hist,same,owner,sender,value,_⟩ :=
-    transferred shared openB (r:=ServiceCharge.request p tokens) fit (.nil _) step
+  replay_payments eq with ok using shared, h, fit giving q, finish, hist, same, owner, sender, value, data
   change q.env.sender = p.env.sender at sender
   change q.env.value = p.env.value at value
   unfold issueResult at finish
@@ -127,25 +120,13 @@ theorem redeem (shared : ServicePayout.Shared code reject perform gas)
     (eq : ServicePayEth.sendThen j p p.env.sender eth (eth::tokens::tail)
       (ServiceLiquidityPay.payToken raw deps code perform gas removed eth tokens tail j token) = some o)
     (ok : o.exit.success = true) : Redeemed raw deps p o st eth tokens := by
-  let rest := eth::tokens::tail
-  obtain ⟨a,ran,paid,_,eq⟩ := ServicePayEth.sendThen_success eq ok
-  let b := Send.proceed (Send.finish p p.env.sender eth rest a) rest
-  obtain ⟨openB,keep,seen⟩ := sent shared h (.nil _) ran paid rest
-  unfold ServiceLiquidityPay.payToken at eq
-  dsimp only at eq
-  split at eq
-  · cases eq; contradiction
-  obtain ⟨q,step,finish⟩ := ServicePayout.invokeThen_success eq ok
-  have start : Open code (ServiceLiquidityPay.atTransfer b perform removed tokens rest) :=
-    openB.next _ _
-  obtain ⟨hist,same,owner,sender,_,data⟩ :=
-    transferred shared start (r:=.transfer p.env.sender tokens) fit seen step
+  replay_payments eq with ok using shared, h, fit giving q, finish, hist, same, owner, sender, value, data
   change q.env.sender = p.env.sender at sender
   change q.env.data = p.env.data at data
   unfold ServiceLiquidityPay.receipt at finish
   rw [sender,data] at finish
   refine close (p:=p) (q:=q) (words:=[eth,tokens]) (fee:=removeFee raw deps code removed)
-    (j:=j) (declarations logs).2 owner (same.trans keep) hist ?_ ?_ ok
+    (j:=j) (declarations logs).2 owner same hist ?_ ?_ ok
   · intro prior
     rw [h.rw]
     simp only [refund,DSL.Exchange.Full.Liquidity.send,DSL.Exchange.Full.Liquidity.ask,
