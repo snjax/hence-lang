@@ -68,6 +68,8 @@ def _tree(name, checks, block, yes="exact WarmPath.done", no="exact WarmPath.don
 
 
 def generate(plan, code, labels, ops, entry_steps=None):
+    from market import liquidity_guards
+
     # Storage loads require WarmPath.step/slot instead of the pure entry_steps.
     lp = plan["liquidity"]
     issue, burn = (lp[k] for k in ("issue", "burn"))
@@ -80,9 +82,7 @@ def generate(plan, code, labels, ops, entry_steps=None):
     seed = _tree("lpSeed", checks, minimum, _tree("lpRegistered", checks, registered))
     contribution = _tree("lpIssue", checks, supply, seed, _tree("lpFunded", checks, funded))
     withdrawal = _tree("lpBurn", checks, redeemed, _tree("lpEnough", checks, enough))
-    (kind, deadline), *common = lp["common"]
-    if kind != "after":
-        raise ValueError("expected a fused exclusive LP deadline")
+    deadline, common = liquidity_guards(lp)
     return f"""section
 open IR.Auto.ServiceReplay IR.Auto.ServiceLiquidityEntry World.Execution
 attribute [local irreducible] WarmPath

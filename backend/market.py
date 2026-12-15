@@ -138,11 +138,26 @@ def proportional(emit, row, label, issue):
     emit(f"{label}.checked:")
 
 
+def liquidity_guards(plan):
+    """Fuse one strict deadline into the header, keeping all other distinct tests."""
+    atoms = guard_atoms(plan["common"])
+    for op, i in atoms:
+        if op == "after":
+            return i, [g for g in atoms if g != (op, i)]
+    raise ValueError("expected an exclusive LP deadline")
+
+
 def liquidity(emit, method, logs, plan):
     issue, burn = plan["issue"], plan["burn"]
-    # Fold deadlines into the ABI gate. The seed minimum subsumes VALUE > 0.
-    method(issue["name"], [deadline(op, i) for op, i in plan["common"] if op in TIME])
-    common = [(op, i) for op, i in plan["common"] if op not in TIME and op != "value"]
+    if any(op == "after" for op, _ in plan["common"]):
+        before, body = liquidity_guards(plan)
+        method(issue["name"], [deadline("after", before)])
+    else:
+        # Keep the existing emitter for profiles outside the strict header certificate.
+        method(issue["name"], [deadline(op, i) for op, i in plan["common"] if op in TIME])
+        body = [(op, i) for op, i in plan["common"] if op not in TIME]
+    # The seed minimum subsumes VALUE > 0. The funded branch checks it below.
+    common = [(op, i) for op, i in body if op != "value"]
     emit("1 SLOAD DUP1 @more JUMPI")
     emit("POP " + predicates(common, [f"{plan['minimum']} VALUE LT"]))
     emit(f"{FACTORY} ISZERO 0 SLOAD ISZERO OR {FAIL} acquireFirst: {ACQUIRE}")

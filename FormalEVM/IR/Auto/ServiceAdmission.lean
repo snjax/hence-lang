@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceReplay
+import FormalEVM.DSL.Service.Conjunction
 import FormalEVM.DSL.Service.Payment
 import FormalEVM.World.ReadPath.Blocks
 import FormalEVM.IR.BucketGate
@@ -18,14 +19,17 @@ structure Header where
   body : Nat
   gas : Nat
 
+/-- A deadline may be selected anywhere in the initial conjunction. Never
+    move it across a state change, interaction, typed error or conditional. -/
 def firstGuard (p : Program) (name : String) (idx : Nat) : Bool :=
   match p.method name with
   | none => false
   | some m =>
     let pre := match m.body with
       | .branch xs .. | .finish xs .. => xs
-    decide (idx < m.inputs.length ∧ pre.head? =
-      some (.rule ⟨[],.require (.lt (.scalar "$timestamp") (.arg idx)) none⟩ none))
+    decide (idx < m.inputs.length ∧
+      (.rule ⟨[],.require (.lt (.scalar "$timestamp") (.arg idx)) none⟩ none) ∈
+        pre.takeWhile Conjunction.plain)
 
 def Header.matchesSource (h : Header) (p : Program) (ts : Targets) (e : Endpoint) :=
   decide (h.name = e.name ∧ h.pc = (arm ts e).pc ∧ h.width = 4 + 32*e.types.length ∧

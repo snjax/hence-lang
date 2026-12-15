@@ -8,7 +8,8 @@ import market_replay as replay
 
 def exercise(plan, changed):
     entries = replay.market.entries(plan)
-    add, burn = (entries[plan["liquidity"][key]["name"]][0] for key in ("issue", "burn"))
+    issue, remove = (plan["liquidity"][key]["name"] for key in ("issue", "burn"))
+    add, burn = (entries[key][0] for key in (issue, remove))
     return f"""section
 open World World.Execution
 -- Keep the code and storage addresses different. The first child has empty
@@ -27,6 +28,12 @@ def probe (data : EVM.Bytes) (shares value : Nat) (gas := 50000) (warm := false)
     (o.exit, o.gasLeft, o.observed.map fun t => (t.frame.codeAt.val,t.frame.readOnly))
 
 def entryOK : Bool := Id.run do
+  -- Check both directions of the common guard set comparison. Preserve the
+  -- required value guard so it cannot mask either stale schedule.
+  let linked := fun l => IR.Auto.ServiceLiquidityEntry.linked raw DSL.Exchange.Full.imports l
+    "{issue}" "{remove}"
+  if linked {{liquidityLayout with common := [.value]}} ||
+     linked {{liquidityLayout with common := .positive 2 :: liquidityLayout.common}} then return false
   let add := EVM.write 4 {add} ++ [1,2,1].flatMap (EVM.write 32)
   let burn := fun d => EVM.write 4 {burn} ++ [1,1,1,d].flatMap (EVM.write 32)
   let floor := {16 if changed else 1000000000}
@@ -84,11 +91,25 @@ def main():
     replay.lake_build.build(lp.RESOLUTION, replay.MODULE, replay.ROUTER, replay.BOOT)
     base = replay.DEFAULT.read_text()
     altered = variant(base)
+    original = "deadline > block.timestamp && maxTokens > 0 && msg.value > 0"
+    shuffled = ("msg.value > 0 && maxTokens > 0 && deadline > block.timestamp && "
+                "deadline > block.timestamp && maxTokens > 0")
+    duplicate = base.replace(original, shuffled)
+    # Keep another strict and a non-strict time check in the body.
+    extra = altered.replace(original, "minLiquidity >= block.timestamp && " + shuffled +
+                            " && maxTokens > block.timestamp")
+    sources = [base, duplicate, extra]
     sites = set()
-    for source, plan in zip((base, altered), replay.market.trade_plans([base, altered]), strict=True):
+    for source, plan in zip(sources, replay.market.trade_plans(sources), strict=True):
         code, at, _ = replay.market.link_runtime(plan)
+        deadline, body = replay.market.liquidity_guards(plan["liquidity"])
+        assert deadline == 2
+        if source == extra:
+            assert body == [("until", 0), ("value", 0), ("positive", 1), ("after", 1)]
+        else:
+            assert code.hex() == (replay.ROOT / "backend/market.runtime.hex").read_text().strip()
         sites.add(tuple(at[key] for key in lp.LOCKS))
-        proof = certificate(source, plan, code, at, changed=source == altered)
+        proof = certificate(source, plan, code, at, changed=source == extra)
         try:
             report = replay.audit(replay.check(proof))
         except subprocess.CalledProcessError as err:
@@ -110,7 +131,7 @@ def main():
     lock = at["acquireAdd"] + 1
     assert bad[lock] == 1
     bad[lock] = 2
-    mismatch = altered.replace("msg.value > 15", "msg.value > 16")
+    mismatch = extra.replace("msg.value > 15", "msg.value > 16")
     proof = certificate(mismatch, plan, bytes(bad), at)
     try:
         replay.check(proof)
@@ -124,8 +145,8 @@ def main():
         assert failed == {"lpAddition", "lpRemoval", "lpSource", "liquidityEntryPaths"}, (failed, output)
     else:
         raise AssertionError("accepted an altered LP slot, argument, lock or minimum")
-    print("Verified LP dispatch, cold/warm SLOADs, admission and all three lock sites "
-          "on two images and rejected four mutations")
+    print("Verified LP dispatch, reordered and repeated guards, cold/warm SLOADs and all "
+          "three locks on three sources, rejecting stale schedules and four mutations")
 
 
 if __name__ == "__main__":

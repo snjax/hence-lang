@@ -108,6 +108,10 @@ def Layout.source (l : Layout) (p : Program) (issueName burnName : String) : Boo
   let clean := fun n (as : List DSL.Service.Action) => as.filter fun a => !(totalCheck n a)
   let a::b::.rule ⟨[], .require q none⟩ none::k::_ := clean add.inputs.length no | return false
   let .finish (x::y::_::r::_) _ := fresh | return false
+  -- Only the unconditional checks before the branch commute. Each scheduled
+  -- demand is pure and reverts with the same empty error.
+  let actual := clean add.inputs.length pre
+  let scheduled := (Guard.after l.deadline :: l.common).map Guard.demand
   let floor := match q with
     | .le (.lit n) (.scalar "$value") => l.minimum == max 1 n
     | .lt (.lit n) (.scalar "$value") => l.minimum == n+1
@@ -115,7 +119,7 @@ def Layout.source (l : Layout) (p : Program) (issueName burnName : String) : Boo
   return floor && decide (p.base = DSL.Exchange.program ∧
     add.inputs = issuance.inputs ∧ add.outputs = issuance.outputs ∧ add.payable = true ∧
     remove.inputs = redemption.inputs ∧ remove.outputs = redemption.outputs ∧ remove.payable = false ∧
-    clean add.inputs.length pre = (Guard.after l.deadline :: l.common).map Guard.demand ∧
+    (actual ⊆ scheduled ∧ scheduled ⊆ actual) ∧
     Guard.value ∈ l.common ∧ test = (DSL.Expr.lit 0).lt shares ∧
     [a,b,k] = [x,y,r] ∧
     (clean add.inputs.length yes).take (l.funded.length+2) =
