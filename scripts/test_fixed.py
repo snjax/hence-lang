@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-import fixed
+import fixed_supply as fixed
 import verify_fixed
 
 SAMPLE = (fixed.ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")

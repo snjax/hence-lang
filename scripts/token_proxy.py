@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from account_proxy import Config, text_address
 import verify_token_proxy as checker
-import fixed
+import fixed_supply as fixed
 
 ROOT = fixed.ROOT
 SITES = checker.SITES

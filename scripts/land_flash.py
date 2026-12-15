@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 import allowance
-import fixed
+import fixed_supply as fixed
 import segments
 
 ROOT = Path(__file__).resolve().parents[1]

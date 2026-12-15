@@ -230,7 +230,7 @@ def project(folder, link, init, runtime, origin=None, images=None):
         return out
 
     emit(PREFIX + "CycleVolume")
-    import fixed
+    import fixed_supply as fixed
     token_src = (ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")
     package, token_files, _ = fixed.library(folder, token_src)
     files.update(token_files)

@@ -32,7 +32,7 @@ def assemble(link):
     import sys
     if str(ROOT / "backend") not in sys.path:
         sys.path.insert(0, str(ROOT / "backend"))
-    import fixed
+    import fixed_supply as fixed
     from stable import artifacts
     stable = artifacts(assets=link.coins, pool=link.pool)
     six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")))

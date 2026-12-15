@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-import fixed
+import fixed_supply as fixed
 from verify_fixed import ALLOWED, ROOT, run, unique
 
 SITES = ("first", "second", "proxy")
