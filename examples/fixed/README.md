@@ -111,6 +111,29 @@ python3 scripts/fem.py build examples/fixed/BatchPay.lean .work/BatchPay --engin
 python3 scripts/test_fixed_batchpay.py .work/BatchPay
 ```
 
+## Общий интерфейс для чтения и записи
+
+В [Collection](Collection.lean) один интерфейс задаёт ABI для обоих направлений. `readFrom` использует `STATICCALL`, а `requireTrue` использует `CALL`. При перепутанном виде метода или количестве аргументов Lean отклоняет описание.
+
+```lean
+interface Asset {
+  view balanceOf(address) : uint256
+  external transferFrom(address, address, uint256) : bool
+}
+
+-- Внутри контракта
+view balance() : uint256 => readFrom s.token Asset.balanceOf(msg.self)
+external deposit(amount : uint256) => do
+  requireTrue s.token Asset.transferFrom(msg.sender, msg.self, amount)
+  update s { total += amount }
+```
+
+[Deposits](Deposits.lean) накапливает подтверждённые суммы. После последнего подтверждения допускаются `+=` и `-=` с проверкой диапазона. Если результат отрицателен или не помещается в слово, откатывается вся операция, включая эффекты уже выполненных переводов. При одной лишь привязке ABI счётчик описывает запрошенные суммы. Для вывода о реальных балансах требуется дополнительное свойство токена. У примера нет метода вывода, используйте его только для тестов.
+
+```sh
+FIXED_ANVIL=1 python3 -B scripts/test_fixed_deposits.py
+```
+
 ## Другие методы с подтверждением
 
 В [Settlement](Settlement.lean) интерфейс сервиса задаёт типы один раз. Для его объявления откройте `FormalEVM.DSL.Fixed.Peer`.

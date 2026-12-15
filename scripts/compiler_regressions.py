@@ -136,6 +136,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_writes.py")
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
+        run(sys.executable, "-B", "scripts/test_fixed_deposits.py")
         run(sys.executable, "-B", "scripts/test_fixed_token_link.py")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_allowances.py", "--anvil", "--trust", "native")
