@@ -11,40 +11,77 @@ IMPORTS = ("FormalEVM.IR.Auto.Coverage", "FormalEVM.IR.Auto.Calculations",
            "FormalEVM.IR.Auto.Batch.Replay")
 
 
-def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None, call_weights=None,
-                    creation_plan=None):
-    """emit_library receives the same reject and target symbols as the calling code."""
-    methods = {group["name"]: (group["selector"], 0, True)}
+def _catalogue(group, getters, updates, methods, order):
+    rows = [(group["name"], group["selector"], 0, True)]
     for row, _ in group["uses"]:
-        if row["name"] in methods or row.get("ack") or set(row["types"]) - {"uint256"}:
-            raise ValueError("expected distinct uint256 actions with empty returns")
-        methods[row["name"]] = (row["selector"], len(row["types"]), False)
+        if row.get("ack") or set(row["types"]) - {"uint256"}:
+            raise ValueError("expected uint256 shared actions with empty returns")
+        rows.append((row["name"], row["selector"], len(row["types"]), False))
+    for field in getters.rows:
+        if methods is None or field.name not in methods:
+            raise ValueError(f"expected a getter selector for {field.name}")
+        rows.append((field.name, methods[field.name][0], getters.arity(field), True))
+    for name, row in updates.rows.items():
+        rows.append((name, row["selector"], len(row["types"]), False))
+
+    # Check label and selector uniqueness across all four families before
+    # assigning any jump destinations. Catalogue order is not DSL order.
+    planned, _ = fixed.catalogue({"methods": rows, "events": []})
+    if methods is not None and methods != planned:
+        raise ValueError("endpoint plans disagree with the Fixed catalogue")
+    if order is None:
+        return planned
+    order = tuple(order)
+    if len(order) != len(planned) or set(order) != planned.keys():
+        raise ValueError("order must list each endpoint exactly once")
+    return {name: planned[name] for name in order}
+
+
+def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None, call_weights=None,
+                    creation_plan=None, order=None, getters=None, updates=None, methods=None):
+    """Link the shared query and actions, then optional getters and local actions.
+
+    Pass fixed.catalogue(...)[0] as methods for getters. The arm table follows
+    order (DSL names), independent of the placement of bodies and router tests.
+    The original standalone API reports shared actions in action_indices.
+    Mixed layouts reserve those indices for the ordinary local update replay.
+    """
+    standalone = order is None and getters is None and updates is None and methods is None
+    getters = getters or fixed.Getters(())
+    updates = updates or fixed_updates.Updates(())
+    methods = _catalogue(group, getters, updates, methods, order)
+    indices = (tuple(range(1, len(methods))) if standalone else
+               tuple(i for i, name in enumerate(methods) if name in updates.rows))
 
     generate.OPS.setdefault("LOG1", 0xa1)
     body = generate.Image()
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
-    def arm(name):
-        image.arm_gate(body, names, methods, name)
+    def arm(name, checks=""):
+        image.arm_gate(body, names, methods, name, checks)
 
     def emit(text):
         body.emit(checked.checked(text, "reject"))
 
     emit("reply: DEST 0 STORE 32 0 RETURN")
-    shared = len(group["uses"]) > 5
-    if shared:
-        emit("done: DEST 0 0 TSTORE STOP")
+    done = "0 0 TSTORE STOP"
+    if len(group["uses"]) + sum(not r.get("ack") for r in updates.rows.values()) > 5:
+        emit(f"done: DEST {done}")
+        done = "@done JUMP"
     fixed_kernel.emit_group(group, arm, emit, target="pure", entry="callPure",
                             sites=[f"resume{i}" for i in range(len(group["uses"]))],
                             join="ratio", reject="@reject JUMPI",
-                            done="@done JUMP" if shared else "0 0 TSTORE STOP", reply="reply")
+                            done=done, reply="reply")
+    getters.emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply="@reply JUMP")
+    for name in updates.names:
+        exit_code = "0 0 TSTORE 1 0 STORE 32 0 RETURN" if updates.rows[name].get("ack") else done
+        updates.emit(name, arm, body.emit, reject="@reject JUMPI", done=exit_code)
     emit_library(body, label="pure", reject="reject")
     linked = image._link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
     if linked is None or (match_code is not None and linked[0] != match_code):
         raise ValueError("unrecognized runtime image")
-    code, mode, arms, encoding, order = linked
-    return image.Runtime(code, mode, arms, tuple(range(1, len(methods))), bounded=True,
-                         encoding=encoding, dispatch_tags=order)
+    code, mode, arms, encoding, tags = linked
+    return image.Runtime(code, mode, arms, indices, bounded=True, encoding=encoding, dispatch_tags=tags)
 
 
 def ramp(code):
