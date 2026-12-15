@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 16  # add history across interleaved ERC20 reads and writes
+TRUSTED_FORMAT = 17  # bind interleaved token observations to successful DSL dialogues
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -29,9 +29,10 @@ FIXED_V15 = FIXED_V6 | {ROLES_CLIENT}
 MARKET_CLIENT = "MeasuredMarket-native"
 MARKET_SOURCE = "examples/fixed/MeasuredMarket.lean"
 MARKET_PROOF = "MeasuredMarket/MeasuredMarket.lean"
+FIXED_V16 = FIXED_V15 | {MARKET_CLIENT}
 FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4,
                     **dict.fromkeys(range(6, 15), FIXED_V6),
-                    15: FIXED_V15, 16: FIXED_V15 | {MARKET_CLIENT}}
+                    15: FIXED_V15, 16: FIXED_V16, 17: FIXED_V16}
 COMPILER_SCOPES = {
     2: "Scalar and certified peer compiler certificate suite",
     3: "Scalar, Fixed and certified peer compiler certificate suite",
@@ -48,6 +49,7 @@ COMPILER_SCOPES = {
     14: "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
     15: "Compiler certificates including mixed provider roles and observed child state transitions",
     16: "Compiler certificates including interleaved ERC20 reads, transfers and token history",
+    17: "Compiler certificates including interleaved ERC20 token history and successful DSL dialogues",
 }
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_RULES = "examples/fixed/Product.rules"
@@ -797,8 +799,10 @@ def token_dependencies(path, proof=None):
     return [r["name"] for r in rows]
 
 
-def measured_market_record(root, source):
+def measured_market_record(root, source, version=TRUSTED_FORMAT):
     """Check the two-token history in the public statement before independent replay."""
+    if not 16 <= version <= TRUSTED_FORMAT:
+        raise ValueError("Unexpected MeasuredMarket format")
     package = root / MARKET_CLIENT
     report = MARKET_PROOF + ".trust.json"
     files = {name: sha((root / name).read_bytes()) for name in (MARKET_PROOF, report)}
@@ -869,20 +873,41 @@ def Delivery : Prop :=
     Timed.TokenThread rc {ns}.methods gc Client.slots targets images ∧
     Timed.TokenHistory {list(boot)} {list(code)} pc {ns}.init targets images ∧
 """
+    claim = "Timed.TokenHistory"
+    if version >= 17:
+        # Pin the entire public conjunction through its final field. A stray
+        # line in another declaration is not a guarantee of Delivery.
+        claim += " and Timed.DialogueHistory"
+        expected += f"""    Timed.DialogueHistory {list(boot)} {list(code)} pc {ns}.init targets images {ns}.methods ∧
+    Interfaces requests {ns}.methods ∧
+    Remote.Services providerLaw roles images ∧
+    Timed.BoundRoles rc {ns}.methods gc Client.slots targets images providerLaw ∧
+    Timed.ThreadedRoles rc {ns}.methods gc Client.slots targets images providerLaw ∧
+    Timed.BoundAnswers {list(code)} rc {ns}.methods gc Client.slots
+      (Views.ready Client.slots ic) requests targets answers ∧
+    Remote.Supplies roles images ∧
+    Timed.TotalWithChecks (fun world ns => Remote.pins world ns images = true)
+      {list(boot)} {list(code)} pc {ns}.init Client.slots ic rc {ns}.methods gc
+      (Views.ready Client.slots ic) targets
+#eval IO.println ("ABI " ++ (Lean.toJson [Client.abi.json]).compress)
+"""
     if (not all((boot, code, init, peer)) or any(lines.count(d) != 1 for d in declarations)
             or body.count(expected) != 1):
-        raise ValueError("Missing or mismatched Timed.TokenHistory in MeasuredMarket delivery")
+        raise ValueError(f"Missing or mismatched {claim} in MeasuredMarket delivery")
     token = dict(creationSha256=sha(init), runtimeSha256=sha(peer))
-    return dict(client=MARKET_CLIENT, clientImages=dict(creationSha256=sha(boot), runtimeSha256=sha(code)),
-                clientAssumptions=conditions, clientFacts={"native_decide": len(client)},
-                roles={"coinX": token, "coinY": token}, proof=MARKET_PROOF, files=files, policy="native",
-                theorem="FormalEVM.Request.delivered", facts={"native_decide": len(linked)},
-                observations="Timed.TokenThread", history="Timed.TokenHistory",
-                assumptions=["Successful creation, a non-precompile client and direct client calls.",
-                             "Both constructor-selected token addresses must satisfy Remote.pins.",
-                             "Token accounting requires Calls.Aligned on the initial peer ledger "
-                             "and Calls.Separated for all observed keys."],
-                availability="Observed reads and transfers include rollback. Success is not guaranteed.")
+    record = dict(client=MARKET_CLIENT, clientImages=dict(creationSha256=sha(boot), runtimeSha256=sha(code)),
+                  clientAssumptions=conditions, clientFacts={"native_decide": len(client)},
+                  roles={"coinX": token, "coinY": token}, proof=MARKET_PROOF, files=files, policy="native",
+                  theorem="FormalEVM.Request.delivered", facts={"native_decide": len(linked)},
+                  observations="Timed.TokenThread", history="Timed.TokenHistory",
+                  assumptions=["Successful creation, a non-precompile client and direct client calls.",
+                               "Both constructor-selected token addresses must satisfy Remote.pins.",
+                               "Token accounting requires Calls.Aligned on the initial peer ledger "
+                               "and Calls.Separated for all observed keys."],
+                  availability="Observed reads and transfers include rollback. Success is not guaranteed.")
+    if version >= 17:
+        record["dialogue"] = "Timed.DialogueHistory"
+    return record
 
 
 def fixed_token_record(root, source, version=TRUSTED_FORMAT):
@@ -1118,6 +1143,11 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 raise ValueError("missing mixed provider roles")
             if version >= 16 and "MeasuredMarket" not in payload["composition"]:
                 raise ValueError("missing MeasuredMarket token history")
+            if version >= 17:
+                market = payload["composition"]["MeasuredMarket"]
+                if (not isinstance(market, dict) or market.get("history") != "Timed.TokenHistory"
+                        or market.get("dialogue") != "Timed.DialogueHistory"):
+                    raise ValueError("missing MeasuredMarket dialogue history")
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)

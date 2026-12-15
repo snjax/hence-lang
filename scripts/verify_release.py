@@ -196,10 +196,12 @@ def trusted_profile(bundle, files, pinned):
                 if (not isinstance(market, dict) or market.get("files") != indexed or set(indexed) != required
                         or client.get("source") != release.MARKET_SOURCE):
                     raise ValueError("Invalid MeasuredMarket inventory")
-                expected = release.measured_market_record(bundle / base, bundle)
+                expected = release.measured_market_record(bundle / base, bundle, version)
                 if (json.dumps(client.get("facts"), sort_keys=True) != json.dumps(expected["clientFacts"], sort_keys=True)
                         or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
                     raise ValueError("Mismatched MeasuredMarket history, dependencies or images")
+                if version >= 17:
+                    return "trusted v17 including MeasuredMarket token history and successful DSL dialogues"
                 return "trusted v16 including MeasuredMarket interleaved ERC20 reads, transfers and token history"
             if version == 14:
                 return "trusted v14 including ERC20 method gas bounds at client frame entry"
@@ -297,6 +299,8 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
             if checks["format"] >= 16:
                 market = checks["composition"]["MeasuredMarket"]
                 print("MeasuredMarket", market["history"], market["roles"], market["availability"])
+                if checks["format"] >= 17:
+                    print("MeasuredMarket", market["dialogue"])
                 print("Assumptions", *market["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):
