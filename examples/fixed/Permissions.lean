@@ -26,6 +26,6 @@ contract Permissions (s, msg) {
     update s { limits[msg.sender, spender] = n } emit Approval(msg.sender, spender, n)
 
   external transferFrom(owner : address, dst : address, n : uint256) : bool =>
-    update s { balance[owner] -= n, balance[dst] += n, limits[owner, msg.sender] -= n }
+    update s { balance[owner] -= n, balance[dst] += n, limits[owner, msg.sender] -= n unless max }
     emit Transfer(owner, dst, n)
 }

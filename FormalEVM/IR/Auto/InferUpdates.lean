@@ -26,6 +26,7 @@ inductive Test where
   | le (lhs rhs : Source)
   | add (lhs rhs : Source)
   | sub (lhs rhs : Source)
+  | subFinite (lhs rhs : Source)
   | mul (lhs rhs : Source)
   | div (lhs rhs : Source)
   deriving Repr, ToExpr

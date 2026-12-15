@@ -233,6 +233,19 @@ theorem safeCredit {x n : Nat} (ok : x + n < 2^256) :
     DSL.Checked.add x n = some (x + n) :=
   ite_eq_left ok
 
+/-- The EVM mask consumes no permission exactly when ADD wraps. -/
+theorem finiteWord {x n : Nat} (fit : x < modulus) (bound : n < modulus) :
+    n >>> ((flag ((1 + x) % modulus = 0) <<< 8) % modulus) = finiteDebit x n := by
+  unfold finiteDebit
+  split
+  · rename_i maxed
+    subst x
+    change (n >>> 256) = 0
+    rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt bound]
+  · have h : 1 + x < modulus := by unfold modulus at *; omega
+    rw [Nat.mod_eq_of_lt h, flag, ite_eq_right (by omega)]
+    rfl
+
 theorem safeDebit {x n : Nat} (ok : n ≤ x) :
     DSL.Checked.sub x n = some (x - n) :=
   ite_eq_left ok
@@ -325,6 +338,7 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
         have targetFits := widths _ target
         obtain ⟨allowed,limitFits⟩ := atPair (by rfl)
         simp only [$columns:ident,limitKey,wrapHash,Surface.message] at allowed limitFits
+        have masked := finiteWord limitFits (bound 68)
         have apartSrc := LP.distinct dest (w 4) f.sender.val
         have apartDst := LP.distinct target (w 4) f.sender.val
         simp only [limitKey,wrapHash] at apartSrc apartDst
@@ -435,9 +449,12 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
       unless bind.isAppOf ``Bind.bind do throwError "expected a checked movement"
       return ← withLocalDeclD `moved (← mkArrow (mkConst ``Nat) (mkConst ``Nat)) fun moved => do
         let available ← mkAppM ``Columns.limits #[cols,state,args[0]!,sender]
-        Update.withPrefix ctx args #[available] (mkApp bind.appArg! moved) fun temps tests body => do
-          let #[Update.Test.sub (.slot 0) (.arg 2)] := tests |
-            throwError "expected a checked debit of the permission for the current caller"
+        let debit ← mkAppM ``finiteDebit #[available,args[2]!]
+        Update.withPrefix ctx args #[available,debit] (mkApp bind.appArg! moved) fun temps tests body => do
+          let op ← match tests with
+            | #[.sub (.slot 0) (.arg 2)] => pure Update.Test.sub
+            | #[.sub (.slot 0) (.slot 1)] => pure Update.Test.subFinite
+            | _ => throwError "expected a checked debit of the permission for the current caller"
           let result ← whnf body
           unless result.isAppOf ``DSL.Fixed.Flow.done do throwError "expected a local update"
           let post ← mkAppM ``DSL.Fixed.Result.state #[result.appArg!]
@@ -446,7 +463,7 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
           unless updated.isAppOf ``ite && (← isDefEq updated.appFn!.appArg! temps[0]!) do
             throwError "expected a pair debit"
           mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d],
-            toExpr [Update.Test.sub (.slot 2) (.arg 2)], toExpr [(2, Update.Source.temp 0)],
+            toExpr [op (.slot 2) (.arg 2)], toExpr [(2, Update.Source.temp 0)],
             ← Update.emissions ctx args result.appArg!]
     if pairSignature then
       let bind := (← zetaReduce call.headBeta).headBeta.consumeMData

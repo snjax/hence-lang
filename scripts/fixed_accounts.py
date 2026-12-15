@@ -25,8 +25,10 @@ like s.limits owner spender. With --conserve, an action with arguments
 
     update s { balance[owner] -= n, balance[dst] += n, limits[owner, msg.sender] -= n }
 
-Each permission is finite, including 2^256 - 1. A transfer back to the
-owner still consumes it. Pair slots use LP.limit. Recovering the table
+By default all permissions are finite, even 2^256 - 1, and a transfer
+back to the owner consumes the permission. Write
+`limits[owner, msg.sender] -= n unless max` to keep 2^256 - 1 unchanged.
+All balance checks still apply. Pair slots use LP.limit. Recovering the table
 across writes requires distinct slots for the pairs in the history
 (Accounts.Covers). Histories that spend a permission use this same
 separation premise. No global injectivity of Keccak is assumed.
@@ -223,7 +225,8 @@ class Updates(fixed_updates.Updates):
     def delegated(row):
         return (row["types"] == ["address", "address", "uint256"]
                 and row["writes"] == [[2, ["temp", 0]]]
-                and row["tests"] == [["sub", ["slot", 2], ["arg", 2]]])
+                and any(row["tests"] == [[op, ["slot", 2], ["arg", 2]]]
+                        for op in ("sub", "subFinite")))
 
     @staticmethod
     def resize(row):
@@ -265,7 +268,12 @@ class Updates(fixed_updates.Updates):
             if not self.conserve:
                 raise ValueError("delegated transfers require --conserve")
             emit("68 LOAD 4 LOAD 0 STORE CALLER 32 STORE 64 0 KECCAK 1 161 SHL OR")
-            emit(f"DUP2 DUP2 SLOAD DUP2 DUP2 LT {reject} SUB SWAP1 SSTORE")
+            if row["tests"][0][0] == "subFinite":
+                # Mask the permission debit by shifting n right by 256 iff available+1 wraps.
+                emit("DUP1 SLOAD DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1")
+            else:
+                emit("DUP2 DUP2 SLOAD")
+            emit(f"DUP2 DUP2 LT {reject} SUB SWAP1 SSTORE")
             emit(f"4 LOAD 2 ADD DUP2 DUP2 SLOAD DUP2 DUP2 LT {reject} SUB SWAP1 SSTORE")
             emit("36 LOAD 2 ADD SWAP1 DUP2 SLOAD ADD SWAP1 SSTORE")
             finish()

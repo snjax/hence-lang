@@ -16,6 +16,7 @@ private def src : Source → Json
 private def test : Test → Json
   | .add x y => .arr #[.str "add", src x, src y]
   | .sub x y => .arr #[.str "sub", src x, src y]
+  | .subFinite x y => .arr #[.str "subFinite", src x, src y]
   | .mul x y => .arr #[.str "mul", src x, src y]
   | .div x y => .arr #[.str "div", src x, src y]
   | .eq x y => .arr #[.str "eq", src x, src y]

@@ -85,6 +85,7 @@ scoped syntax ident "[" term "]" "-=" term : wireWrite
 scoped syntax ident "[" term "]" "=" term : wireWrite
 scoped syntax ident "[" term "," term "]" "=" term : wireWrite
 scoped syntax ident "[" term "," term "]" "-=" term : wireWrite
+scoped syntax ident "[" term "," term "]" "-=" term:max &"unless" &"max" : wireWrite
 scoped syntax ident "(" term,* ")" : wireLog
 scoped syntax "update" ident "{" wireWrite,+ "}" (&"emit" wireLog)* : term
 
@@ -94,16 +95,20 @@ private def eventTerm : TSyntax `wireLog → MacroM Term
 
 private def change (s : Ident) (w : TSyntax `wireWrite) :
     MacroM (Ident × Term × Option (Ident × Term)) := do
+  let debit (k : Ident) (i j x : Term) : MacroM (Ident × Term × Option (Ident × Term)) := do
+    let tmp := mkIdentFrom k (← withFreshMacroScope <| MonadQuotation.addMacroScope `remaining)
+    return (k, ← `(fun a b => if a = $i ∧ b = $j then $tmp else $s.$k a b),
+      some (tmp, ← `(DSL.Checked.sub ($s.$k $i $j) $x)))
   let (name, key, op, value) ← match w with
     | `(wireWrite| $k:ident = $x) => return (k, x, none)
     | `(wireWrite| $k:ident += $x) => pure (k, none, ← `(DSL.Checked.add), x)
     | `(wireWrite| $k:ident -= $x) => pure (k, none, ← `(DSL.Checked.sub), x)
     | `(wireWrite| $k:ident [$i] += $x) => pure (k, some i, ← `(DSL.Checked.add), x)
     | `(wireWrite| $k:ident [$i] -= $x) => pure (k, some i, ← `(DSL.Checked.sub), x)
+    | `(wireWrite| $k:ident [$i, $j] -= $x unless max) =>
+      return ← debit k i j (← `(finiteDebit ($s.$k $i $j) $x))
     | `(wireWrite| $k:ident [$i, $j] -= $x) =>
-      let tmp := mkIdentFrom k (← withFreshMacroScope <| MonadQuotation.addMacroScope `remaining)
-      return (k, ← `(fun a b => if a = $i ∧ b = $j then $tmp else $s.$k a b),
-        some (tmp, ← `(DSL.Checked.sub ($s.$k $i $j) $x)))
+      return ← debit k i j x
     | `(wireWrite| $k:ident [$i, $j] = $x) =>
       return (k, ← `(fun a b => if a = $i ∧ b = $j then $x else $s.$k a b), none)
     | `(wireWrite| $k:ident [$i] = $x) =>

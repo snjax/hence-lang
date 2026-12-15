@@ -12,7 +12,7 @@ import fixed_accounts as accounts
 from test_fixed_account_supply import reject
 
 
-def anvil(files):
+def anvil(files, *, unlimited):
     sys.path.insert(0, str(accounts.verify.ROOT / "bench"))
     from run import chain, word, toolchain
     toolchain.activate()
@@ -26,6 +26,7 @@ def anvil(files):
         topic = rpc.keccak(b"Approval(address,address,uint256)")
         transfer = rpc.keccak(b"Transfer(address,address,uint256)")
         spend = b"transferFrom(address,address,uint256)"
+        maximum = (1 << 256) - 1
         expected = {(a, b): 0, (a, a): 0, (b, a): 0, (a, c): 0}
 
         def query(owner, spender, *, ok=True):
@@ -56,7 +57,9 @@ def anvil(files):
                 assert log["data"] == "0x" + word(n).hex()
             elif ok and signature == spend:
                 owner, dst, n = args
-                expected[owner, int(sender, 16)] -= n
+                pair = (owner, int(sender, 16))
+                if not unlimited or expected[pair] != maximum:
+                    expected[pair] -= n
                 log, = receipt["logs"]
                 assert log["topics"] == [transfer, "0x" + word(owner).hex(), "0x" + word(dst).hex()]
                 assert log["data"] == "0x" + word(n).hex()
@@ -68,10 +71,19 @@ def anvil(files):
         check_table()
         query(1 << 160, b, ok=False)
         query(a, 1 << 160, ok=False)
-        call(alice, approve, b, (1 << 256) - 1)
+        call(alice, approve, b, maximum)
         call(bob, approve, a, 7)
         call(alice, approve, a, 17)
-        call(alice, b"joinPool(uint256)", 42)
+        call(alice, b"joinPool(uint256)", maximum)
+        call(bob, spend, a, a, maximum)
+        call(bob, spend, a, a, 1, ok=unlimited)
+        call(alice, b"leavePool(uint256)", maximum - 42)
+        call(alice, approve, b, maximum)
+        call(bob, spend, a, b, 43, ok=False)
+        call(bob, spend, a, c, 1)
+        call(alice, approve, b, maximum - 1)
+        call(bob, spend, a, a, 5)
+        assert expected[a, b] == maximum - 6
         call(alice, b"send(address,uint256)", b, 13)
         call(alice, approve, c, 19)
         call(alice, approve, b | (1 << 160), 9, ok=False)
@@ -87,7 +99,7 @@ def anvil(files):
         call(bob, spend, a, b | (1 << 160), 3, ok=False)
         call(bob, spend, a, b, ok=False)
         call(bob, spend, a, b, 18)
-        call(carol, spend, a, c, 7)
+        call(carol, spend, a, c, 6)
         call(alice, spend, a, b, 4)
         assert int(rpc.call("eth_getStorageAt", at, "0x1", "latest"), 16) == 42
         for owner, n in ((a, 0), (b, 35), (c, 7)):
@@ -114,7 +126,17 @@ def run(folder, prebuilt, live):
         ("address", True), ("address", True), ("uint256", False)]
     print(f"Verified {size} bytes with Approval, Transfer, balances and conserved supply")
     if live:
-        anvil(files)
+        anvil(files, unlimited=True)
+
+    finite = folder / path.name
+    finite.write_text(path.read_text().replace(" unless max", ""))
+    ordinary = account_package.model(finite)
+    plain = accounts.emit(*accounts.infer(ordinary), deploy=True, conserve=True)
+    assert accounts.check(ordinary, plain, deploy=True, conserve=True, condition=True)
+    assert plain["runtime.hex"] != files["runtime.hex"]
+    print("Replayed finite permissions, including the maximum")
+    if live:
+        anvil(plain, unlimited=False)
 
     # Different field order, names, no event, no return word.
     other = folder / "Grants.lean"
@@ -129,7 +151,7 @@ contract Grants (s, msg) {
   external grant(delegate : address, units : uint256) =>
     update s { permissions[msg.sender, delegate] = units }
   external draw(source : address, target : address, units : uint256) =>
-    update s { permissions[source, msg.sender] -= units, shares[target] += units, shares[source] -= units }
+    update s { permissions[source, msg.sender] -= units unless max, shares[target] += units, shares[source] -= units }
 }
 """)
     spec = account_package.model(other, legacy=True)
@@ -143,7 +165,8 @@ contract Grants (s, msg) {
     for before, after in (("36 LOAD CALLER", "4 LOAD CALLER"),
                           ("CALLER 0 STORE", "4 LOAD 0 STORE"),
                           ("CALLER 32 STORE", "36 LOAD 32 STORE"),
-                          ("68 LOAD 4 LOAD", "36 LOAD 4 LOAD")):
+                          ("68 LOAD 4 LOAD", "36 LOAD 4 LOAD"),
+                          ("DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1", "DUP3 SWAP1")):
         with patch.object(accounts.generate.Image, "emit",
                           lambda image, text: emit(image, text.replace(before, after))):
             forged = accounts.emit(*rows, deploy=True, conserve=True)
