@@ -39,11 +39,21 @@ def abiField : TSyntax `wireTy → MacroM Term
     `(Field.vector $(← atom t) $n)
   | _ => Macro.throwUnsupported
 
+/-- Leave effectful syntax in its expected monad. For other terms try the
+original type first, so helpers returning Flow need no extra annotation. -/
+private def viewResult (body : Term) : MacroM Term :=
+  match body with
+  | `(do $_:doSeq) | `(pure $_) => `(show Flow Nat from $body)
+  | _ => `(show Flow Nat from by
+      first
+      | exact $body
+      | exact pure (show Nat from $body))
+
 private def entry (s c : Ident) : TSyntax `wireEntry → MacroM Term
   | `(wireEntry| view $name:ident ($[$xs:ident : $ts:wireTy],*) : $ty:ident => $b) => do
     let name := Syntax.mkStrLit name.getId.toString
     let fields ← ts.mapM abiField
-    `(query $name [$fields,*] $(← atom ty) fun $s $c $xs* => (show Flow _ from $b))
+    `(query $name [$fields,*] $(← atom ty) fun $s $c $xs* => $(← viewResult b))
   | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) => $b) => do
     let name := Syntax.mkStrLit name.getId.toString
     let fields ← ts.mapM abiField
