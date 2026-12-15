@@ -19,7 +19,10 @@ LOCAL_METHODS = {"configure": (0x33445566, 1, False), "cached": (0x21222324, 0, 
 FUNDS = dict(name="funds", target=3, tag=0x70a08231, args=["self"], output=None)
 SYNC = dict(name="sync", target=5, tag=0x18160ddd, args=[], output=0)
 METHODS = {"funds": (0x12345678, 0, True), "sync": (0x22345679, 0, False)}
-HELPER = bytes.fromhex("5b5afa156038573d6020186038575f519056")
+
+
+def read_helper(reject):
+    return bytes.fromhex(f"5b5afa1560{reject:02x}573d60201860{reject:02x}575f519056")
 
 
 def remote_only(reads, methods=METHODS):
@@ -118,9 +121,9 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual([a[0] for a in out.arms], [methods[k][0] for k in order])
         self.assertEqual([a[3] for a in out.arms], [4, 36, 4, 4])
         code = out.code
-        self.assertTrue(code.startswith(bytes.fromhex("5f5c603857")))  # guard before dispatch
-        self.assertTrue(code.startswith(lift.REJECT, 56))
-        self.assertEqual(code.count(HELPER), 1)
+        self.assertTrue(code.startswith(bytes.fromhex("5f5c603157")))  # guard before dispatch
+        self.assertTrue(code.startswith(lift.REJECT, 49))
+        self.assertEqual(code.count(read_helper(49)), 1)
         action, local, view, getter = out.body_pc
         self.assertIn(".done", lift.guarded(code, local, arithmetic=True))
         self.assertIn(".word", lift.trace(code, getter))
@@ -131,7 +134,7 @@ class RemoteImage(unittest.TestCase):
         read = lift_remote.trace(code, view)
         write = lift_remote.trace(code, action, effects=True)
         for hint in (read, write):
-            self.assertEqual(hint.count(".invoke 56 "), 1)
+            self.assertEqual(hint.count(".invoke 49 "), 1)
         self.assertIn(".self ", read)
         self.assertIn(".reply", read)
         self.assertNotIn(".store", read)
@@ -163,11 +166,11 @@ class RemoteImage(unittest.TestCase):
         # Force PUSH2 references to the common helper and each continuation.
         rows = [write | dict(name=f"r{i}") for i in range(15)]
         out = remote_only(rows, {r["name"]: (0x10000001+i, 0, False) for i, r in enumerate(rows)})
-        self.assertGreater(out.code.index(HELPER), 255)
-        self.assertEqual(out.code.count(HELPER), 1)
+        self.assertGreater(out.code.index(read_helper(56)), 255)
+        self.assertEqual(out.code.count(read_helper(56)), 1)
         for pc in out.body_pc:
             hint = lift_remote.trace(out.code, pc, effects=True)
-            self.assertIn(f".go {out.code.index(HELPER)}", hint)
+            self.assertIn(f".go {out.code.index(read_helper(56))}", hint)
             self.assertIn(".done", hint)
 
     def test_inline_mutations(self):

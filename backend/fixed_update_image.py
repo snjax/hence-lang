@@ -26,7 +26,7 @@ class Runtime:
         """Lean Bucket.Plan fields shared by both certificate generators."""
         if self.mode not in bucket.MODES:
             raise ValueError("invalid routing mode")
-        if self.encoding not in ("indexed", "linear8", "linear16"):
+        if self.encoding not in ("indexed", "absolute", "linear8", "linear16"):
             raise ValueError("invalid routing encoding")
         mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
         extra = "" if self.encoding == "indexed" else f", encoding := .{self.encoding}"
@@ -106,9 +106,9 @@ def _catalogue(updates, getters, methods, order, reads, calls):
     return {name: rows[name] for name in names}
 
 
-def _prefix(targets, mode, width):
+def _prefix(targets, mode, width, absolute):
     if not width:
-        return bucket.prefix(targets, None, mode, gate=True, sized_arms=True)
+        return bucket.prefix(targets, None, mode, gate=True, sized_arms=True, absolute=absolute)
     miss = 10 + (9 + width) * len(targets)
     code = bytearray.fromhex(f"5f5c60{miss:02x}575f3560e01c")
     for tag, pc in targets.items():
@@ -137,8 +137,17 @@ def _link(body, methods, names):
             mode = "low"
         else:
             mode = bucket.choose(tags, False, sized_arms=True)
+    # Absolute jump destinations save a shift and need no padding. Only
+    # the start of the last collision chain has to fit in one byte.
+    absolute = not width
     while True:
-        stub = _prefix(dict.fromkeys(tags, 0), mode, width)
+        try:
+            stub = _prefix(dict.fromkeys(tags, 0), mode, width, absolute)
+        except bucket.BranchOverflow:
+            if not absolute:
+                raise
+            absolute = False
+            continue
         miss = stub[3]  # the shared gate starts with PUSH0 TLOAD PUSH1 miss
         image = generate.Image()
         image.emit("0 " * miss + "reject: " + "0 " * (len(stub) - miss))
@@ -152,10 +161,10 @@ def _link(body, methods, names):
             # Widen the whole dispatcher, then relocate every body reference.
             width = 2
             continue
-        prefix = _prefix(targets, mode, width)
+        prefix = _prefix(targets, mode, width, absolute)
         if len(prefix) != len(stub) or len(data) > 24576:
             raise ValueError("invalid runtime size")
-        encoding = ("indexed", "linear8", "linear16")[width]
+        encoding = "absolute" if absolute else ("indexed", "linear8", "linear16")[width]
         return prefix + data[len(stub):], mode, arms, encoding
 
 

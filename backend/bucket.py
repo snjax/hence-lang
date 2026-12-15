@@ -65,14 +65,15 @@ theorem entries : FixedEntry.Checked code {route} DSL.{family}.abi.methods rows 
     Checked.Cursor.reorder (rs:=physical) (by decide +kernel) (by decide +kernel)⟩"""
 
 
-def front(mode, table):
+def front(mode, table, *, absolute=False):
     if mode == "high":
         pick = bytes.fromhex("81601b1c")
     elif mode == "low":
         pick = bytes.fromhex("81601f16")
     else:
         pick = bytes([0x60, mode, 0x82, 6])
-    return bytes.fromhex("5f3560e01c7f") + bytes(table) + pick + bytes.fromhex("1a60021b5600")
+    jump = bytes.fromhex("1a56" if absolute else "1a60021b5600")
+    return bytes.fromhex("5f3560e01c7f") + bytes(table) + pick + jump
 
 
 def branch(tag, pc):
@@ -84,18 +85,25 @@ def refusal(fallback):
     return empty + bytes.fromhex("5b5f5ffd")
 
 
-def prefix(targets, fallback, mode, *, gate=False, sized_arms=False):
+class BranchOverflow(ValueError):
+    """A first-level jump destination no longer fits a table entry."""
+
+
+def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=False):
     """Emit code before arbitrary external JUMPDESTs. Targets map selectors to absolute PCs."""
-    miss = 56 if gate else 48
+    if absolute and not gate:
+        raise ValueError("absolute table requires a gated dispatcher")
+    scale = 1 if absolute else 4
+    miss = 49 if absolute else 56 if gate else 48
     code = bytearray(miss) + refusal(fallback)
-    table = [miss // 4] * 32
+    table = [miss // scale] * 32
     for k, bucket in enumerate(groups(targets, mode, sized_arms=sized_arms)):
         if not bucket:
             continue
-        code.extend(bytes(-len(code) % 4))
-        if len(code) >= 1024:
-            raise ValueError("no room for aligned branch")
-        table[k] = len(code) // 4
+        code.extend(bytes(-len(code) % scale))
+        if len(code) >= 256 * scale:
+            raise BranchOverflow("no room for branch destination")
+        table[k] = len(code) // scale
         code.append(0x5b)
         for tag in bucket:
             code.extend(branch(tag, targets[tag]))
@@ -103,7 +111,8 @@ def prefix(targets, fallback, mode, *, gate=False, sized_arms=False):
     if gate:
         reject = miss if fallback is None else miss + 7
         code[:5] = bytes((0x5f, 0x5c, 0x60, reject, 0x57))
-        code[5:53] = front(mode, table)
+        head = front(mode, table, absolute=absolute)
+        code[5:5+len(head)] = head
     else:
         code[:48] = front(mode, table)
     return bytes(code)

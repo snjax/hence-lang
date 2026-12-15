@@ -22,13 +22,13 @@ theorem dispatch_eq (c : Bytes) (endPC pc : Nat) (ms : List Method) :
 
 theorem groups_eq (c : Bytes) (p : Plan) :
     GatedBucket.validGroup c p = fun k =>
-      let a := GatedBucket.entry c k
+      let a := GatedBucket.entry c k (GatedBucket.absolute p)
       let ms := group p k
       let last := a+1+11*ms.length
       decide (a ∈ jumpdests c) &&
-        if ms.isEmpty then decide (a = GatedBucket.miss)
+        if ms.isEmpty then decide (a = GatedBucket.miss p)
         else dispatch (jumpdests c) last (c.drop (a+1)) (a+1) ms &&
-          sees (c.drop last) [.lit 1 GatedBucket.miss,.op 0x56] := by
+          sees (c.drop last) [.lit 1 (GatedBucket.miss p),.op 0x56] := by
   funext k
   simp only [GatedBucket.validGroup, dispatch_eq, sees_eq]
 

@@ -13,7 +13,7 @@ structure Method where
 /-- Selector encodings for the transient-gated entry point. The plain
 router continues to use indexed dispatch only. -/
 inductive Encoding
-  | indexed | linear8 | linear16
+  | indexed | linear8 | linear16 | absolute
   deriving Repr, DecidableEq
 
 structure Plan where

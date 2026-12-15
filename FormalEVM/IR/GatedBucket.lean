@@ -9,19 +9,24 @@ open EVM Region
 open Bucket (Mode Plan Method select group missCost groupCost)
 set_option maxHeartbeats 900000
 
-def miss := 56
-def rejectPC (p : Plan) := match p.encoding with
-  | .indexed => if p.fallback.isSome then miss+7 else miss
-  | .linear8 => GatedLinear.miss1 p
-  | .linear16 => GatedLinear.miss p
+def indexed (p : Plan) := match p.encoding with
+  | .indexed | .absolute => true
+  | _ => false
 
-def cost (p : Plan) (i : Input) := match p.encoding with
-  | .indexed => Bucket.cost p i
-  | _ => GatedLinear.cost p i
+def absolute (p : Plan) := p.encoding == .absolute
 
-def bounded (p : Plan) (limit : Nat) := match p.encoding with
-  | .indexed => Bucket.bounded p limit
-  | _ => decide (p.methods.length ≤ limit)
+def miss (p : Plan) := if absolute p then 49 else 56
+
+def rejectPC (p : Plan) :=
+  if indexed p then (if p.fallback.isSome then miss p + 7 else miss p)
+  else if p.encoding == .linear8 then GatedLinear.miss1 p else GatedLinear.miss p
+
+def cost (p : Plan) (i : Input) :=
+  if indexed p then headCost p.mode (absolute p) + groupCost p i (group p (p.mode.index (sig i)))
+  else GatedLinear.cost p i
+
+def bounded (p : Plan) (limit : Nat) :=
+  if indexed p then Bucket.bounded p limit else decide (p.methods.length ≤ limit)
 
 def absent (p : Plan) (i : Input) :=
   if i.data.length = 0 then p.fallback.getD (rejectPC p) else rejectPC p
@@ -32,25 +37,24 @@ def landingPC (p : Plan) (i : Input) :=
   ((select p i).map GatedLinear.landing).getD (absent p i)
 
 def validMiss (c : Bytes) (p : Plan) :=
-  decide (miss ∈ jumpdests c) && reject c (rejectPC p) &&
+  decide (miss p ∈ jumpdests c) && reject c (rejectPC p) &&
   match p.fallback with
   | none => true
-  | some f => sees c miss [.op 0x5b,.op 0x36,.op 0x15,.lit 2 f,.op 0x57] && decide (f ∈ jumpdests c)
+  | some f => sees c (miss p) [.op 0x5b,.op 0x36,.op 0x15,.lit 2 f,.op 0x57] && decide (f ∈ jumpdests c)
 
 def validGroup (c : Bytes) (p : Plan) (k : Nat) :=
-  let a := entry c k
+  let a := entry c k (absolute p)
   let ms := group p k
   let last := a + 1 + 11 * ms.length
   decide (a ∈ jumpdests c) &&
-  if ms.isEmpty then decide (a = miss)
-  else dispatch Method.tag GatedLinear.landing c last (a+1) ms && sees c last [.lit 1 miss,.op 0x56]
+  if ms.isEmpty then decide (a = miss p)
+  else dispatch Method.tag GatedLinear.landing c last (a+1) ms && sees c last [.lit 1 (miss p),.op 0x56]
 
 def outputs (p : Plan) := rejectPC p :: (p.fallback.toList ++ p.methods.map Method.pc)
 
-def selector (c : Bytes) (p : Plan) := match p.encoding with
-  | .indexed => head c p.mode && validMiss c p && (List.range 32).all (validGroup c p)
-  | .linear8 => p.fallback.isNone && GatedLinear.check1 c p
-  | .linear16 => p.fallback.isNone && GatedLinear.check c p
+def selector (c : Bytes) (p : Plan) :=
+  if indexed p then head c p.mode (absolute p) && validMiss c p && (List.range 32).all (validGroup c p)
+  else p.fallback.isNone && if p.encoding == .linear8 then GatedLinear.check1 c p else GatedLinear.check c p
 
 /-- The ordinary service router requires a selector match to imply four
     available bytes. Fixed entries may discharge this obligation with a
@@ -66,8 +70,8 @@ def check (c : Bytes) (p : Plan) (sized : Bool := false) :=
 
 variable {sized : Bool} {c : Bytes} {p : Plan} {i : Input} {m : Method} {n : Nat}
 
-private theorem noMatch (enc : p.encoding = .indexed) (op : validMiss c p = true) :
-    Path c i ⟨miss,[sig i],[]⟩ (missCost p) ⟨absent p i,[sig i],[]⟩ := by
+private theorem noMatch (enc : indexed p = true) (op : validMiss c p = true) :
+    Path c i ⟨miss p,[sig i],[]⟩ (missCost p) ⟨absent p i,[sig i],[]⟩ := by
   have code := (Bool.and_eq_true_iff.mp op).2
   cases h : p.fallback with
   | none =>
@@ -78,30 +82,30 @@ private theorem noMatch (enc : p.encoding = .indexed) (op : validMiss c p = true
     simp only [h,sees,Bool.and_eq_true,decide_eq_true_eq] at code
     obtain ⟨⟨a,b,d,⟨e,v⟩,j,_⟩,ok⟩ := code
     simp only [missCost,absent,rejectPC,enc,h,Option.isSome_some,Option.getD_some,↓reduceIte]
-    refine Path.first (g := 1) (b := ⟨miss+1,[sig i],[]⟩) ?_ (by simp) ?_
+    refine Path.first (g := 1) (b := ⟨miss p+1,[sig i],[]⟩) ?_ (by simp) ?_
     · simp only [step,a]
-    refine Path.first (g := 2) (b := ⟨miss+2,[i.data.length,sig i],[]⟩) ?_ (by simp) ?_
+    refine Path.first (g := 2) (b := ⟨miss p+2,[i.data.length,sig i],[]⟩) ?_ (by simp) ?_
     · simp only [step,b]
-    refine Path.first (g := 3) (b := ⟨miss+3,[flag (i.data.length = 0),sig i],[]⟩) ?_ (by simp) ?_
+    refine Path.first (g := 3) (b := ⟨miss p+3,[flag (i.data.length = 0),sig i],[]⟩) ?_ (by simp) ?_
     · simp only [step,d]
     refine Path.first (push2 e v) (by simp) ?_
     refine Path.first (Proof.Steps.conditional j ok) (by simp) ?_
     by_cases empty : i.data.length = 0 <;> simp [flag,empty] <;> exact .refl _
 
-private theorem skip {pc : Nat} (enc : p.encoding = .indexed) (op : sees c pc [.lit 1 miss,.op 0x56] = true)
+private theorem skip {pc : Nat} (enc : indexed p = true) (op : sees c pc [.lit 1 (miss p),.op 0x56] = true)
     (valid : validMiss c p = true) :
     Path c i ⟨pc,[sig i],[]⟩ (11 + missCost p) ⟨absent p i,[sig i],[]⟩ := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at op
   obtain ⟨⟨a,v⟩,j,_⟩ := op
-  have good : miss ∈ jumpdests c :=
+  have good : miss p ∈ jumpdests c :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
   refine Path.trans (cost := 11) ?_ (noMatch enc valid)
   refine Path.first (Proof.Steps.push1 a v) (by simp) ?_
-  refine Path.first (g := 8) (b := ⟨miss,[sig i],[]⟩) ?_ (by simp) (.refl _)
+  refine Path.first (g := 8) (b := ⟨miss p,[sig i],[]⟩) ?_ (by simp) (.refl _)
   simp only [step,j,ite_eq_left good]
 
-private theorem follow {k : Nat} (enc : p.encoding = .indexed) (valid : validMiss c p = true) (op : validGroup c p k = true) :
-    Path c i ⟨entry c k,[sig i],[]⟩ (groupCost p i (group p k))
+private theorem follow {k : Nat} (enc : indexed p = true) (valid : validMiss c p = true) (op : validGroup c p k = true) :
+    Path c i ⟨entry c k (absolute p),[sig i],[]⟩ (groupCost p i (group p k))
       ⟨((lookup Method.tag (sig i) (group p k)).map GatedLinear.landing).getD (absent p i),[sig i],[]⟩ := by
   obtain ⟨good,code⟩ := Bool.and_eq_true_iff.mp op
   by_cases empty : (group p k).isEmpty = true
@@ -135,22 +139,21 @@ theorem toLanding (i : Input) (ok : check c p sized = true) :
     Path c i ⟨5,[],[]⟩ (cost p i) ⟨landingPC p i,[sig i],[]⟩ := by
   simp only [check,Bool.and_eq_true] at ok
   have valid := ok.1.1.2
-  cases enc : p.encoding with
-  | indexed =>
-    simp only [selector,enc,Bool.and_eq_true] at valid
+  by_cases enc : indexed p = true
+  · simp only [selector,enc,↓reduceIte,Bool.and_eq_true] at valid
     obtain ⟨⟨a,b⟩,groups⟩ := valid
-    rw [cost,enc]
+    rw [cost,ite_eq_left enc]
     have arm := List.all_eq_true.mp groups _ (List.mem_range.mpr (bound i a))
     have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp arm).1
     have tail := follow (i := i) enc b arm
     rw [exactGroup] at tail
     exact (arrive a dest).trans tail
-  | linear8 =>
-    simp only [selector,enc,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
-    simpa [cost,landingPC,absent,rejectPC,enc,valid.1] using GatedLinear.route1 i valid.2
-  | linear16 =>
-    simp only [selector,enc,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
-    simpa [cost,landingPC,absent,rejectPC,enc,valid.1] using GatedLinear.route i valid.2
+  · simp only [selector,enc,Bool.false_eq_true,↓reduceIte,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
+    by_cases h : (p.encoding == .linear8) = true
+    · rw [ite_eq_left h] at valid
+      simpa [cost,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route1 i valid.2
+    · rw [ite_eq_right h] at valid
+      simpa [cost,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route i valid.2
 
 theorem distinct (ok : check c p sized = true) :
     (p.methods.map Method.tag).Nodup ∧ (outputs p).Nodup :=
@@ -240,22 +243,23 @@ private theorem length_fee (ms : List Method) (t : Nat) :
 
 theorem cost_bound (ok : check c p sized = true) (limit : bounded p n = true) (i : Input) :
     cost p i ≤ 74 + 22*n := by
-  by_cases enc : p.encoding = .indexed
+  by_cases enc : indexed p = true
   case neg =>
-    cases e : p.encoding <;> simp [cost,bounded,e,GatedLinear.cost] at enc limit ⊢
-    all_goals have h := length_fee p.methods (sig i)
-    all_goals omega
-  simp only [bounded,enc] at limit
-  simp only [cost,enc]
-  have op : head c p.mode = true := by
-    simp only [check,selector,enc,Bool.and_eq_true] at ok
+    simp [cost,bounded,enc,GatedLinear.cost] at limit ⊢
+    have h := length_fee p.methods (sig i)
+    omega
+  simp only [bounded,enc,↓reduceIte] at limit
+  simp only [cost,enc,↓reduceIte]
+  have op : head c p.mode (absolute p) = true := by
+    simp only [check,selector,enc,↓reduceIte,Bool.and_eq_true] at ok
     exact ok.1.1.2.1.1
   let ms := group p (p.mode.index (sig i))
   have length : ms.length ≤ n :=
     of_decide_eq_true (List.all_eq_true.mp limit _ (List.mem_range.mpr (bound i op)))
-  have fee : p.mode.cost ≤ 42 := by cases p.mode <;> simp [Mode.cost]
+  have fee : headCost p.mode (absolute p) ≤ 42 := by
+    cases p.mode <;> cases absolute p <;> simp [headCost,Mode.cost]
   have h := Nat.le_trans (length_fee ms (sig i)) (Nat.mul_le_mul_left 22 length)
-  change p.mode.cost + groupCost p i ms ≤ _
+  change headCost p.mode (absolute p) + groupCost p i ms ≤ _
   unfold groupCost missCost
   dsimp only
   split <;> split <;> (try split) <;> omega

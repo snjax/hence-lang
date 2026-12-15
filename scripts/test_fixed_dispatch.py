@@ -6,6 +6,7 @@ import sys
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
@@ -23,6 +24,19 @@ def getters(tags):
     methods = {f"g{i}": (tag, 0, True) for i, tag in enumerate(tags)}
     return compile_runtime(fixed_updates.Updates([]), getters=rows, methods=methods,
                            order=reversed(methods))
+
+
+def scaled(tags):
+    """Force legacy branch scaling on the same selectors for A/B tests."""
+    prefix = bucket.prefix
+
+    def force(*args, **kwargs):
+        if kwargs.get("absolute"):
+            raise bucket.BranchOverflow("simulate a large jump table")
+        return prefix(*args, **kwargs)
+
+    with patch.object(bucket, "prefix", side_effect=force):
+        return getters(tags)
 
 
 def boundary(last_slot, tag=TAGS[2]):
@@ -63,7 +77,7 @@ class Dispatch(unittest.TestCase):
         indexed = getters([0, 0x12000000, 0x12340000, 0x12345600, TAGS[1]])
         self.check_linear(short, [TAGS[1], 0x12000000, 0], 1, 40)
         self.check_linear(wide, [0x12345600, TAGS[1]], 2, 32)
-        self.assertEqual(indexed.encoding, "indexed")
+        self.assertEqual(indexed.encoding, "absolute")
         for out in (short, wide, indexed):
             for tag, pc, _, _ in out.arms:
                 guard = bytes.fromhex(f"5b6004361060{out.code[3]:02x}57")
@@ -117,9 +131,19 @@ class Dispatch(unittest.TestCase):
             f"def shortPlan : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
             f"def shortCode : EVM.Bytes := {list(out.code)}",
             "example : GatedBucket.check shortCode shortPlan true = true := by decide +kernel",
-            # Change the table entry for zero and the AND mask independently.
+            "example : GatedBucket.check shortCode { shortPlan with encoding := .indexed } true = false := by decide +kernel",
+            # Corrupt the jump itself, the table entry for zero and the AND mask independently.
+            "example : GatedBucket.check (shortCode.set 48 87) shortPlan true = false := by decide +kernel",
             "example : GatedBucket.check (shortCode.set 11 15) shortPlan true = false := by decide +kernel",
             "example : GatedBucket.check (shortCode.set 45 30) shortPlan true = false := by decide +kernel",
+        ])
+        big = getters(range(1, 16))
+        rows = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, *_ in big.arms)
+        source.extend([
+            f"def bigPlan : Bucket.Plan := {{ {big.routing}, methods := [{rows}], fallback := none }}",
+            f"def bigCode : EVM.Bytes := {list(big.code)}",
+            "example : GatedBucket.check bigCode bigPlan true = true := by decide +kernel",
+            "example : GatedBucket.check bigCode { bigPlan with encoding := .absolute } true = false := by decide +kernel",
         ])
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "CheckSelector.lean"
@@ -149,16 +173,36 @@ class Dispatch(unittest.TestCase):
 
     def test_indexed(self):
         out = getters(TAGS)
-        self.assertEqual((out.encoding, out.code[3]), ("indexed", 56))
-        self.assertEqual(out.routing, "mode := .low")
+        self.assertEqual((out.encoding, out.code[3]), ("absolute", 49))
+        self.assertEqual(out.routing, "mode := .low, encoding := .absolute")
+        self.assertEqual(out.code[47:49], bytes.fromhex("1a56"))
+        old = scaled(TAGS)
+        self.assertEqual(len(old.code) - len(out.code), 10)
+        self.assertEqual((old.encoding, old.code[3]), ("indexed", 56))
+        self.assertEqual(old.routing, "mode := .low")
         self.assertEqual(out.code.count(bytes.fromhex("5f52595ff3")), 1)  # shared MSIZE return
-        self.assertEqual(sha256(out.code).hexdigest(),
+        self.assertEqual(sha256(old.code).hexdigest(),
                          "0640123b4fb0be492d5bac9a44fb79e0218ce7a190b3e35001fd7ca133e97cd9")
+
+    def test_absolute_limit(self):
+        small, big = getters(range(1, 15)), getters(range(1, 16))
+        self.assertEqual((small.encoding, max(small.code[11:43])), ("absolute", 248))
+        self.assertEqual((big.encoding, max(big.code[11:43]) * 4), ("indexed", 284))
+        self.assertEqual(big, scaled(range(1, 16)))
+        self.assertGreater(min(small.body_pc), 255)  # only the bucket start must fit
+        # Include collisions for bucket heads exactly at PC 255 and PC 256.
+        tags = [*range(1, 14), 33, 34]
+        image = bucket.prefix(dict.fromkeys(tags, 0), None, "low", gate=True, absolute=True)
+        self.assertEqual(image[11 + 13], 255)
+        self.assertEqual(image[255], 0x5b)
+        tags = [*range(1, 6), *(1 + 32 * k for k in range(1, 14))]
+        with self.assertRaises(bucket.BranchOverflow):
+            bucket.prefix(dict.fromkeys(tags, 0), None, "low", gate=True, absolute=True)
 
     def test_short_index(self):
         out = getters(SHORT)
         self.assertEqual(out.mode, "low")
-        self.assertEqual(4 * out.code[11], out.code[3])  # index zero goes straight to REVERT
+        self.assertEqual(out.code[11], out.code[3])  # index zero goes straight to REVERT
         self.assertEqual(out.code[43:47], bytes.fromhex("81601f16"))
         # Preserve the ordinary choice if low bits collide or occupy index zero.
         for late in (0x75000021, 0x75000020):
@@ -175,7 +219,7 @@ class Dispatch(unittest.TestCase):
         import chain
         out = getters(SHORT)
         targets = {tag: pc for tag, pc, *_ in out.arms}
-        high = bucket.prefix(targets, None, "high", gate=True)
+        high = bucket.prefix(targets, None, "high", gate=True, absolute=True)
         with chain.anvil() as rpc:
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
 
@@ -198,6 +242,10 @@ class Dispatch(unittest.TestCase):
 
             old = run(high + out.code[len(high):])
             new = run(out.code)
+            legacy = run(scaled(SHORT).code)
+            self.assertLess(int(new[0], 16), int(legacy[0], 16))
+            for before, after in zip(legacy[1:], new[1:], strict=True):
+                self.assertEqual([a - b for a, b in zip(before, after, strict=True)], [6] * len(after))
             self.assertEqual(new[:2], old[:2])  # deploy, normal calls and CALLVALUE
             self.assertEqual([a - b for a, b in zip(old[2], new[2])], [34, 34, 34, 34, 0])
             self.assertEqual([a - b for a, b in zip(old[3], new[3])], [-34, 34])
