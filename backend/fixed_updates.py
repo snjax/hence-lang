@@ -63,9 +63,22 @@ def _scale(a, b, depth, resolve):
             return args + " DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR"
 
 
-def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None):
+def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None,
+                 consume=None):
     def known(x):
         return 0 < x[1] < 2**256 if x[0] == "lit" else tuple(x) in positive
+
+    def operands(first, second, *, commute=False):
+        # Reuse the top word on its last use. The consumer remaps subsequent
+        # logical bindings to the shorter physical stack after both reads.
+        if consume:
+            for x, y in ((first, second), (second, first)) if commute else ((first, second),):
+                if x[0] == "temp" and resolve(x, depth) == "DUP1":
+                    rhs = resolve(y, depth)
+                    if consume(x[1], i):
+                        return rhs
+                    break
+        return f"{resolve(first, depth)} {resolve(second, depth+1)}"
 
     i = 0
     while i < len(tests):
@@ -80,7 +93,7 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
                     (op == "mul" and known(a) and known(b))):
                 positive.add(("temp", depth))
             if op == "div" and known(b):
-                yield f"{resolve(b, depth)} {resolve(a, depth+1)} DIV"
+                yield f"{operands(b, a)} DIV"
                 depth += 1
                 continue
         if op in ARITHMETIC:
@@ -96,7 +109,8 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
             # matches the same Checked.mul in EVM pop order.
             if op == "mul" and flip_mul:
                 a, b = b, a
-            yield f"{resolve(b, depth)} {resolve(a, depth+1)} {guard} {reject}"
+            args = operands(b, a, commute=op in ("add", "mul"))
+            yield f"{args} {guard} {reject}"
             depth += 1
             continue
         # Fuse 0 < x && x <= limit. The source is read once and the two

@@ -199,7 +199,7 @@ def _assemble(body, methods, names, tags, mode, width):
 
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
-          inline_calls=False, share_mixed=True, scale=True, simplify_div=True, live_targets=True):
+          inline_calls=False, share_mixed=True, scale=True, simplify_div=True, live_targets=True, last_use=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -272,7 +272,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, share_mixed=share_mixed, scale=scale, simplify_div=simplify_div,
-                     live_targets=live_targets)
+                     live_targets=live_targets, last_use=last_use)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -302,11 +302,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
     def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False,
-                  share_mixed=True, scale=False, simplify_div=False, live_targets=False):
+                  share_mixed=True, scale=False, simplify_div=False, live_targets=False, last_use=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              share_mixed=share_mixed and compact, scale=scale, simplify_div=simplify_div,
-                             live_targets=live_targets)
+                             live_targets=live_targets, last_use=last_use)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -332,17 +332,16 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.
     linked, best = None, {}
-    # Recover successive releases of mixed target caching, DIV and MUL only
-    # when matching an existing image. New builds use the latest lowering.
-    variants = [(True, True, True)]
+    # For archived images, undo mixed-call optimizations in reverse order.
+    # The first two releases also changed ordinary CALLs.
+    features = ("scale", "simplify_div", "live_targets", "last_use")
+    variants = [dict.fromkeys(features, True)]
     if match_code is not None and calls:
-        if any(c.reads for c in calls):
-            variants.append((True, True, False))
-        variants.extend(((True, False, False), (False, False, False)))
-    for (scale, simplify_div, live), (direct, flat, gains) in product(variants, layouts):
+        count = len(features) if any(c.reads for c in calls) else 2
+        variants.extend(dict.fromkeys(features[:n], True) for n in reversed(range(count)))
+    for options, (direct, flat, gains) in product(variants, layouts):
         try:
-            choice = candidate(False, inline=direct, inline_calls=flat, scale=scale, simplify_div=simplify_div,
-                               live_targets=live)
+            choice = candidate(False, inline=direct, inline_calls=flat, **options)
         except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):
             continue
         if choice is None:

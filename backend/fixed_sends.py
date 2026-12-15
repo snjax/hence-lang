@@ -313,7 +313,7 @@ def _cache(call, budget, reuse):
 
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
-         scale=True, simplify_div=True, live_targets=True):
+         scale=True, simplify_div=True, live_targets=True, last_use=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -341,20 +341,26 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 call.before and call.effect and not call.effect["logs"]):
             pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
 
+        # A retired binding stays in DSL numbering (including nonzero
+        # facts). Only physical offsets into the EVM stack change.
+        retired = set()
+
         def key(k, depth):
             if k not in keys:
                 return str(k)
-            return fixed_updates.source_word(("temp", keys[k]), len(keys) + len(saved) + depth)
+            return fixed_updates.source_word(("temp", keys[k]), len(keys) + len(saved) + depth - len(retired))
 
         def resolve(v, depth):
             if tuple(v) in saved:
-                return fixed_updates.source_word(("temp", saved[tuple(v)]), len(saved) + depth)
+                return fixed_updates.source_word(("temp", saved[tuple(v)]), len(saved) + depth - len(retired))
             if v[0] == "slot":
                 return key(v[1], depth) + " SLOAD"
             if v[0] == "temp":
                 # Logical bind numbers exclude the words inserted by caching.
-                pos = v[1] + sum(index <= v[1] for index in saved_at)
-                return fixed_updates.source_word(("temp", pos), len(saved) + depth)
+                if v[1] in retired:
+                    raise ValueError("retired temporary is still live")
+                pos = v[1] + sum(index <= v[1] for index in saved_at) - sum(t < v[1] for t in retired)
+                return fixed_updates.source_word(("temp", pos), len(saved) + depth - len(retired))
             return fixed_updates.source_word(v, depth)
 
         # Split only immediately before a new cache entry. Consecutive guards
@@ -405,7 +411,21 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         previous = ()
         for j, step in enumerate((call, *call.following)):
             if j and step.before:
-                for part in requirements(step.before, reject, depth):
+                consume = None
+                if (last_use and live_targets and call.reads and step is call.following[-1]
+                        and not call.writes and not call.effect and step.target not in pending_targets):
+                    # No continuation after this call. Keep every request
+                    # argument, even if a previous MSTORE can be reused.
+                    last = {v[1]: n for n, (_, a, b) in enumerate(step.before, 1)
+                            for v in (a, b) if v[0] == "temp"}
+
+                    def consume(index, at):
+                        if last[index] != at or f"temp{index}" in step.args:
+                            return False
+                        retired.add(index)
+                        return True
+
+                for part in requirements(step.before, reject, depth, consume=consume):
                     emit(part)
                 depth += fixed_updates.results(step.before)
             # Load only at the first actual request, never across its
@@ -441,7 +461,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             # Only shared CALL windows load their own slot. All reads
             # and direct calls consume an address in the same position.
             at = depth + (1 if windows[0] else 5)
-            if step.target in keys and len(keys) + len(saved) + at - keys[step.target] > 16:
+            if step.target in keys and len(keys) + len(saved) + at - len(retired) - keys[step.target] > 16:
                 raise InlineTooDeep("target outside inline CALL DUP window")
             address = ("target", step.target)
             target = resolve(address, at) if address in saved else key(step.target, at)

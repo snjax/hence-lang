@@ -265,7 +265,7 @@ macro "replay_sequence_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* 
    all_goals first | exact True.intro |
      one_sequence [Kernel.eval, arithmeticMul, arithmeticDiv, arithmeticAdd, arithmeticSub,
        timeBound,modulus,Checked.words_cons,Checked.words_nil,$[$rules:ident],*]
-       model [DSL.Checked.mul,Nat.mul_comm,Nat.add_eq_zero_iff,Nat.mul_eq_zero,
+       model [DSL.Checked.mul,Nat.mul_comm,Nat.add_comm,Nat.add_eq_zero_iff,Nat.mul_eq_zero,
          DSL.Checked.div,DSL.Checked.add,Option.bind_eq_bind,
          checkedBind,refusedBind,quotientBound,decimalStep,$[$semRules:ident],*]))
 

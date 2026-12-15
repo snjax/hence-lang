@@ -98,11 +98,15 @@ class RemoteImage(unittest.TestCase):
                 prior = build()
         self.assertEqual(sha256(prior.code).hexdigest(),
                          "b95432ac9b105ab77aedbe40a1f1dd4688fea20837e8a9e463560708d5e061dc")
+        with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                          emit(*args, **(kw | dict(last_use=False)))):
+            cached = build()
         out = build()
         self.assertLess(len(archived.code), len(prior.code))
-        self.assertEqual(len(archived.code) - len(out.code), 2)
+        self.assertEqual(len(archived.code) - len(cached.code), 2)
+        self.assertEqual(len(cached.code) - len(out.code), 6)
         self.assertEqual(out.code.count(bytes.fromhex("f01bae99")), 1)
-        for image in (prior, archived, out):
+        for image in (prior, archived, cached, out):
             self.assertEqual(build(match_code=image.code), image)
             for pc in image.body_pc:
                 hint = lift_remote.trace(image.code, pc, effects=True, mixed=True, arithmetic=True)
@@ -112,8 +116,11 @@ class RemoteImage(unittest.TestCase):
                 self.assertEqual(hint.count("(.next .load)"), 5 if image is prior else 2)
                 if image is archived:
                     self.assertIn("(.dup 16)", hint)
-                elif image is out:
+                elif image is cached:
                     self.assertIn("(.dup 13) (.move .direct", hint)
+                    self.assertNotIn("(.dup 16)", hint)
+                elif image is out:
+                    self.assertIn("(.dup 7) (.move .direct", hint)
                     self.assertNotIn("(.dup 16)", hint)
         # One more arithmetic result would require DUP17. Keep separate paths.
         self.assertEqual(build(7).code.count(bytes.fromhex("f01bae99")), 2)
@@ -208,7 +215,12 @@ class RemoteImage(unittest.TestCase):
                           emit(*args, **(kw | dict(live_targets=False)))):
             archived = build(y)
         self.assertEqual(build(y, match=archived.code), archived)
-        self.assertEqual(len(archived.code) - len(build(y).code), 2)
+        with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                          emit(*args, **(kw | dict(last_use=False)))):
+            cached = build(y)
+        self.assertEqual(build(y, match=cached.code), cached)
+        self.assertEqual(len(archived.code) - len(cached.code), 2)
+        self.assertEqual(len(cached.code) - len(build(y).code), 2)
         for scale in (True, False):
             with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
                               emit(*args, **(kw | dict(scale=scale, simplify_div=False, live_targets=False)))):
