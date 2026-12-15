@@ -42,7 +42,50 @@ def send_image(count, slots, sizes, *, separate=False):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows)
 
 
+def checked_request():
+    arg = ["arg", 0]
+    val = ["slot", 3]
+    return dict(name="redeem", types=["uint256"], target=0, tag=0x12345678,
+                before=[["add", val, arg], ["sub", ["temp", 0], arg]],
+                args=["sender", "arg0", "temp1"], writes=[],
+                effect=dict(tests=[["add", ["temp", 1], val]],
+                            writes=[[3, ["temp", 2]]], logs=[]))
+
+
 class RemoteImage(unittest.TestCase):
+    def test_checked_cache_across_calls(self):
+        row = checked_request()
+        kw = dict(methods={"redeem": (0x11335577, 1, False)}, sends=[row])
+        arg, val = ["arg", 0], ["slot", 3]
+        local = fixed_updates.Updates([])
+        call = fixed_sends.Send.parse(row)
+        self.assertEqual(fixed_sends._cache(call, 1, True), {tuple(val)})
+        self.assertEqual(fixed_sends._cache(call, 2, True), {tuple(val), tuple(arg)})
+        old_emit = fixed_sends.emit
+        with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                          old_emit(*args, **(kw | {"reuse": False}))):
+            old = compile_runtime(local, **kw)
+        new = compile_runtime(local, **kw)
+        self.assertEqual(sha256(old.code).hexdigest(),
+                         "541af11c1aa872b9bfb896476ae81060ee4e0c58bb516989d96b48b8f20cf72a")
+        self.assertEqual(len(old.code) - len(new.code), 4)
+        load = bytes.fromhex("600435")
+        for image, count in ((old, 3), (new, 1)):
+            self.assertEqual(image.code.count(load), count)
+            trace = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
+            self.assertEqual(trace.count(".calc "), 3)
+            self.assertIn(".done", trace)
+            self.assertEqual(compile_runtime(local, **kw, match_code=image.code), image)
+            with self.assertRaisesRegex(ValueError, "runtime.hex"):
+                compile_runtime(local, **kw, match_code=image.code.replace(load, bytes.fromhex("602435")))
+
+        # The second call keeps the first argument word in memory. One
+        # arithmetic use and one effective argument load do not justify caching.
+        twice = row | dict(before=row["before"][:1], args=["arg0"], following=[
+            dict(target=1, tag=0x98765432, args=["arg0"])],
+            effect=dict(tests=[], writes=[[3, ["temp", 0]]], logs=[]))
+        self.assertFalse(fixed_sends._cache(fixed_sends.Send.parse(twice), 2, True))
+
     def test_strict_call_layout(self):
         for count in (1, 2, 3, 16):
             for slots, sizes in ((1, 1), (2, 1), (1, 2), (2, 2)):
@@ -296,6 +339,18 @@ class RemoteImage(unittest.TestCase):
                 self.assertEqual([(c["type"], c["to"], c["input"]) for c in frame["calls"]],
                                  [("CALL", peers[i % slots], f"0xaabbcc0{i}" + word(base["from"]) + word(addr) * (i % sizes))
                                   for i in range(3)])
+
+            # Retain the slot and argument across the checked path, then
+            # consume the result of the last addition in the final store.
+            out = compile_runtime(fixed_updates.Updates([]), methods={"redeem": (0x11335577, 1, False)},
+                                  sends=[checked_request()])
+            addr = deploy(out.code, [(0, "addr", int(peers[0], 16)), (3, "lit", 7)])
+            receipt = rpc.send(dict(base, to=addr, data="0x11335577"+word(19)))
+            self.assertEqual(receipt["status"], "0x1")
+            frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+            call, = frame["calls"]
+            self.assertEqual(call["input"], "0x12345678"+word(base["from"])+word(19)+word(7))
+            self.assertEqual(int(rpc.call("eth_getStorageAt", addr, "0x3", "latest"), 16), 14)
 
             for size, terminal in ((32, "f3"), (0, "f3"), (31, "f3"), (33, "f3"), (64, "f3"), (32, "fd")):
                 ok = size == 32 and terminal == "f3"

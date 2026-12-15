@@ -80,7 +80,7 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True):
             yield f"{resolve(b, depth)} {resolve(a, depth+1)} {compare} {reject}"
 
 
-def _effects(writes, logs, depth, offset=0):
+def _effects(writes, logs, depth, offset=0, *, reuse=False):
     """Preserve simultaneous assignment and log arguments in the pre-state."""
     if len(logs) > 1:
         raise ValueError("expected at most one log")
@@ -100,6 +100,10 @@ def _effects(writes, logs, depth, offset=0):
         seen = {}
         for x in topics + data[::-1] + [v for _, v in reversed(writes)]:
             key = tuple(x)
+            if reuse and depth and not seen and key == ("temp", depth - 1):
+                # Start the snapshot at the already computed top word.
+                seen[key] = depth - 1
+                continue
             if key in seen and depth - seen[key] <= 16:
                 yield f"DUP{depth - seen[key]}"
             else:
@@ -137,11 +141,11 @@ def event_tail(log, offset=0):
     return f"{log['tag']} {size} {offset} LOG{1 + topics}"
 
 
-def effects(row, reject, depth=0, *, flip_mul=True):
+def effects(row, reject, depth=0, *, flip_mul=True, reuse=False):
     """Checked transition with any pre-call values still on the stack."""
     yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul)
     depth += results(row["tests"])
-    yield from _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0))
+    yield from _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0), reuse=reuse)
 
 
 def emit_effects(row, emit, reject, done, event):

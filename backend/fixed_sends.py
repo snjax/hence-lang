@@ -179,7 +179,31 @@ def _shared(group, i, arm, emit):
     return {group[0][1][j]: pos for pos, j in enumerate(varying)}
 
 
-def emit(calls, arm, emit, *, done):
+def _cache(call, budget, reuse):
+    """Prioritize repeated SLOADs. A calldata load costs 6, a DUP costs 3."""
+    reads = Counter(tuple(v) for _, a, b in call.before for v in (a, b) if v[0] == "slot")
+    reads.update(tuple(v) for _, a, b in call.effect["tests"] for v in (a, b) if tuple(v) in reads)
+    keep = {k for k, count in reads.most_common(budget) if count > 1}
+    if reuse and budget > len(keep):
+        # Only cache at the first arithmetic use. No load may move over
+        # an earlier check or a call. Count actual arguments written to
+        # memory, excluding words reused unchanged by the next request.
+        args = Counter(tuple(v) for op, a, b in call.before if op in fixed_updates.ARITHMETIC
+                       for v in (a, b) if v[0] == "arg")
+        args.update(tuple(v) for _, a, b in call.effect["tests"] for v in (a, b) if tuple(v) in args)
+        prev = ()
+        for step in (call, *call.following):
+            for i, src in enumerate(step.args):
+                if src.startswith("arg") and (i >= len(prev) or prev[i] != src):
+                    key = ("arg", int(src[3:]))
+                    if key in args:
+                        args[key] += 1
+            prev = step.args
+        keep.update(k for k, count in args.most_common(budget - len(keep)) if count >= 3)
+    return keep
+
+
+def emit(calls, arm, emit, *, done, reuse=True):
     if not calls:
         return
     windows = _windows(calls)
@@ -195,13 +219,7 @@ def emit(calls, arm, emit, *, done):
         saved = {}
         pending = set()
         if call.before and call.effect and not call.effect["logs"]:
-            reads = Counter(v[1] for _, a, b in call.before for v in (a, b) if v[0] == "slot")
-            # Count later uses too. Cache on first use in the quote, before
-            # any CALL, and prefer the most frequently loaded words.
-            reads.update(v[1] for _, a, b in call.effect["tests"] for v in (a, b)
-                         if v[0] == "slot" and v[1] in reads)
-            budget = max(0, _headroom(call, len(keys)))
-            pending.update(k for k, count in reads.most_common(budget) if count > 1)
+            pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
 
         def key(k, depth):
             if k not in keys:
@@ -209,9 +227,9 @@ def emit(calls, arm, emit, *, done):
             return fixed_updates.source_word(("temp", keys[k]), len(keys) + len(saved) + depth)
 
         def resolve(v, depth):
+            if tuple(v) in saved:
+                return fixed_updates.source_word(("temp", saved[tuple(v)]), len(saved) + depth)
             if v[0] == "slot":
-                if v[1] in saved:
-                    return fixed_updates.source_word(("temp", saved[v[1]]), len(saved) + depth)
                 return key(v[1], depth) + " SLOAD"
             if v[0] == "temp":
                 # Logical bind numbers exclude the words inserted by caching.
@@ -223,15 +241,16 @@ def emit(calls, arm, emit, *, done):
         # in the same segment remain eligible for fusion.
         saved_at = []
         start = depth = 0
-        for index, (_, a, b) in enumerate(call.before):
-            needed = pending.intersection(v[1] for v in (a, b) if v[0] == "slot")
+        for index, (op, a, b) in enumerate(call.before):
+            needed = pending.intersection(tuple(v) for v in (a, b)
+                                          if v[0] == "slot" or op in fixed_updates.ARITHMETIC)
             if needed:
                 block = call.before[start:index]
                 for part in fixed_updates.requirements(block, reject, depth, resolve=resolve):
                     emit(part)
                 depth += fixed_updates.results(block)
                 for k in sorted(needed):
-                    emit(f"{key(k, depth)} SLOAD")
+                    emit(resolve(k, depth))
                     saved[k] = depth + len(saved)
                     saved_at.append(depth)
                 pending -= needed
@@ -243,6 +262,8 @@ def emit(calls, arm, emit, *, done):
         def source(src):
             if src.startswith("temp"):
                 return resolve(("temp", int(src[4:])), depth)
+            if src.startswith("arg"):
+                return resolve(("arg", int(src[3:])), depth)
             return SOURCES[src]
 
         # Replies overwrite only word zero. The trace checker ensures that
@@ -263,13 +284,18 @@ def emit(calls, arm, emit, *, done):
                 emit(part)
             depth += fixed_updates.results(tests)
             writes = call.effect["writes"]
-            for _, v in reversed(writes):
-                emit(resolve(v, depth))
+            for pos, (_, v) in enumerate(reversed(writes)):
+                operand = resolve(v, depth)
+                # The top result can be consumed as the bottom word of
+                # the snapshot. No further use after the last SSTORE.
+                if reuse and pos == 0 and operand == "DUP1":
+                    continue
+                emit(operand)
                 depth += 1
             for k, _ in writes:
                 emit(f"{key(k, depth)} SSTORE")
                 depth -= 1
         elif call.effect:
-            for part in fixed_updates.effects(call.effect, reject, depth):
+            for part in fixed_updates.effects(call.effect, reject, depth, reuse=reuse):
                 emit(part)
         emit(done)

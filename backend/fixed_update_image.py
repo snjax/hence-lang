@@ -197,7 +197,7 @@ def _assemble(body, methods, names, tags, mode, width):
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
-def _body(updates, getters, methods, reads, calls, *, lock_local):
+def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -268,7 +268,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local):
         done = ack_done if updates.rows[name].get("ack") else local_done
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release)
-    fixed_sends.emit(calls, arm, image.emit, done=release)
+    fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -294,15 +294,18 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local):
-        image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local)
+    def candidate(lock_local, *, reuse=True):
+        image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local, reuse=reuse)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     linked = candidate(False)
+    if match_code is not None and calls and (linked is None or linked[0] != match_code):
+        # Regenerate earlier strict CALL packages before stack reuse.
+        linked = candidate(False, reuse=False)
     if match_code is not None and updates.rows and (linked is None or linked[0] != match_code):
         # Earlier packages acquired the lock even for local actions. Replay
         # the whole previous layout, including shared releases and jump widths.
-        linked = candidate(True)
+        linked = candidate(True, reuse=False)
     if linked is None or (match_code is not None and linked[0] != match_code):
         raise ValueError("runtime.hex differs from local compilation")
     code, mode, arms, encoding, dispatch_tags = linked
