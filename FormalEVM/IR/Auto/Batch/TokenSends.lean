@@ -300,7 +300,7 @@ def Net (peers : Peers) (keys : Keys) (owner : World.Address)
     balance k token who + debits owner token who calls =
       balance j token who + credits owner token who calls
 
-private theorem Payment.net (pay : Payment scope req j f a s t m)
+theorem Payment.net (pay : Payment scope req j f a s t m)
     (address : req.target = f.owner.val) (view : req.method.view = false)
     (who : Nat) (tracked : scope (.balance who)) :
     balance a.pending f.owner who + (movement f.sender f.owner who req).1 =

@@ -54,6 +54,12 @@ structure Visit where
   frame : World.Frame
   outcome : Outcome
 
+/-- Project the child that actually ran to its DSL request and decoded reply.
+This is independent of the token book and uses the same two decoders as the machine. -/
+def Visit.entryValue (v : Visit) : Request × Reply :=
+  (v.request, if v.request.method.view then Remote.decode v.outcome.exit
+    else Remote.Token.decode v.outcome.exit)
+
 /-- This list is fixed by the observation certificate before quantifying
 over representations or separation. Internal descendants stay in segment. -/
 inductive Scan (P : Remote.EffectLaw) (images : Remote.Images) (caller : World.Address) (final : Outcome) :
