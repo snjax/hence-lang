@@ -94,7 +94,6 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
   unless call.isAppOfArity ``readWord 3 do throwError "expected a direct readWord call"
   let target ← position slots call.appFn!.appFn!.appArg!
   let values ← elements call.appArg!
-  unless values.size ≤ 1 do throwError "expected at most one readWord argument"
   let args ← values.mapM (argument ctx)
   let header ← requestHeader call.appFn!.appArg! values.size
   let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]

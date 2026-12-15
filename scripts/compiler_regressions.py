@@ -112,8 +112,8 @@ def main():
     modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if args.linked:
-        modules.extend(["IR.Auto.Batch.Property", "IR.Auto.InferRemote", "IR.Auto.Interfaces"])
-        probes.extend(["TimedProperty", "InferRemote"])
+        modules.extend(["IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote", "IR.Auto.Interfaces"])
+        probes.extend(["TimedProperty", "Assumed", "InferRemote"])
     run("lake", "build", *("FormalEVM." + mod for mod in modules))
     run("lake", "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean")
     for probe in probes:
@@ -132,6 +132,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_remote.py")
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
+        run(sys.executable, "-B", "scripts/test_fixed_assumed.py")
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")
         run(sys.executable, "-B", "scripts/test_auto_batch.py")
 

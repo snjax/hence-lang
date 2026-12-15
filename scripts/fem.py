@@ -325,6 +325,11 @@ def main():
     for order in ("nondecreasing", "nonincreasing", "constant"):
         orders.add_argument("--" + order, metavar="EXPR", dest=order,
                             help="Nat expression over contract fields, e.g. 'x * y'")
+    orders.add_argument("--bound", metavar="EXPR<=N",
+                        help="Fixed Nat upper bound, including initialization")
+    prop.add_argument("--assume", metavar="GETTER<=N", action="append", default=[],
+                      help="with --bound, assume a successful uint256 view reply bound "
+                           "at any target and argument, e.g. 'balanceOf(address)<=100'")
     prop.add_argument("--out", type=Path, help="write the Lean proof on success")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
@@ -357,6 +362,14 @@ def main():
                 from auto_upgrade import upgrade
             return upgrade(args.earlier, args.first, args.later, args.second, args.out, trust=args.trust)
         if args.command == "prove":
+            if args.bound is not None:
+                if args.engine != "fixed":
+                    raise ValueError("--bound requires --engine fixed")
+                import fixed_assumed
+                return fixed_assumed.prove(args.source, args.bound, args.assume,
+                                           args.out, args.package, trust=args.trust)
+            if args.assume:
+                raise ValueError("--assume requires --bound")
             from property_proof import ORDERS, prove
             order = next(k for k in ORDERS if getattr(args, k) is not None)
             try:

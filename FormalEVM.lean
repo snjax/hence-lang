@@ -1,3 +1,5 @@
+import FormalEVM.DSL.Fixed.AssumeBounds
+import FormalEVM.IR.Auto.Batch.Assumed
 import FormalEVM.IR.Auto.Batch.GetterValues
 import FormalEVM.IR.Auto.Batch.GetterPeer
 import FormalEVM.IR.Auto.Batch.Catalog

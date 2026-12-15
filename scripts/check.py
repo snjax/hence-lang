@@ -71,6 +71,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Batch.Local.getterValues", "IR.Auto.Batch.Local.GetterValues.success",
     "IR.Auto.FrameProof.Remote.Local.afterFrame",
     "IR.Auto.Batch.Local.serveGetters", "IR.Auto.Batch.Timed.Certified.totalWithCatalog",
+    "DSL.Fixed.Assumed.Starts.result", "IR.Auto.Batch.Timed.Certified.assumed",
     "IR.Auto.Batch.Timed.Certified.peerProperty", "IR.Auto.Batch.Local.certify", "IR.Auto.Coverage.Closed.ofStable", "IR.Auto.Preload.runtime",
     "IR.Auto.Update.certifySelected", "IR.Auto.Update.certify",
     "IR.Auto.Batch.Timed.Certified.total", "IR.Auto.Batch.Views.certify",

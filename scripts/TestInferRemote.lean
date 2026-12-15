@@ -91,11 +91,23 @@ def ambiguous (s : State) := [s.token, s.token, s.cached, s.amount, s.oracle]
 #guard_msgs (drop info) in
 #check_failure (infer_targets methods using ambiguous at ⟨0, 0, 0, 0⟩)
 
+def allowance : List (Endpoint State) := api (s, msg) {
+  view first() : uint256 => readWord s.token "allowance" [msg.sender, msg.self]
+  external second() => do
+    let n ← readWord s.token "allowance" [msg.self, msg.sender]
+    update s { cached = n }
+}
+#guard (infer_remotes allowance using slots) == [
+  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none⟩,
+  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2⟩]
+#guard (infer_interfaces allowance using slots).map Header.canonical ==
+  ["allowance(address,address)", "allowance(address,address)"]
+
 def invalid : List (Endpoint State) := api (s, msg) {
   view addressParam(who : address) : uint256 => readWord s.token "balanceOf" [who]
   view wrongTarget() : uint256 => readWord msg.sender "funds" []
   view wrongArgs() : uint256 => readWord s.token "ownerOf" [s.amount]
-  view tooMany() : uint256 => readWord s.token "allowance" [msg.sender, msg.self]
+  view badArgument() : uint256 => readWord s.token "allowance" [msg.sender, s.amount]
   view wrongType() : address => readWord s.oracle "admin" []
   external transformed() => do
     let n ← readWord s.token "supply" []
