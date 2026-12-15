@@ -1,6 +1,7 @@
 """Exercise entry checks for direct and routed swaps on two live V1 pools."""
 from itertools import product
 
+from test_market_boundaries import check_plans, split_prices
 from test_market_routes import split_limits, split_routes
 from test_market_trade import ROOT, live_market, market
 from test_market_trades import split_source
@@ -97,9 +98,11 @@ def exercise(code):
 
 def split_guards():
     source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
-    plan, = market.trade_plans([split_limits(split_routes(split_source(source)))])
+    plan, *direct = market.trade_plans([split_limits(split_routes(split_source(source))),
+                                         split_prices(source), split_prices(source, False, False)])
     code, _, _ = market.link_runtime(plan)
     exercise(code)
+    check_plans(direct, anvil=True)
     print("V1 split direct guards and all eight routed methods passed on two Anvil pools")
 
 

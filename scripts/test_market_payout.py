@@ -41,7 +41,11 @@ def continuation(source, plan, code, labels, *, valid=False):
     resume, = [row for row in market_price_limits.fragments(code, labels) if row[0] == "noRefund0"]
     text = "\n".join([f"import {payout.MODULE}", replay.prelude(source, plan, code, labels),
                       segments.segment(*resume, code=code),
-                      f"""variable (locks : IR.Auto.ServiceReserve.Sites)
+                      # The isolated reference payout proof still checks
+                      # .refund in a closed Targets value by native_decide.
+                      f"""def directRules (_ : DSL.Exchange.Direction) (_ : DSL.Exchange.Exact) :
+    IR.Auto.ServicePriceLimits.Rule := ⟨fun _ _ => false, 0⟩
+variable (locks : IR.Auto.ServiceReserve.Sites)
   (priceSites : IR.Auto.ServicePriceInputs.Sites)
   (priceLimits : {market_price_limits.claim(labels)})""",
                       payout.generate(plan, code, labels).replace("theorem payout :",

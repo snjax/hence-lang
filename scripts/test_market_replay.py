@@ -2,6 +2,7 @@
 import re
 import read_blocks
 from test_market_routes import split_limits
+from test_market_boundaries import check_rules, split_prices
 import subprocess
 
 from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit, certificate,
@@ -48,8 +49,13 @@ def main():
     head, tail = empty.split("  transition routeInput(", 1)
     empty = head + "  transition routeInput(" + tail.replace("    require eth >= minEth\n", "").replace(
         "    require sold <= maxTokens && eth <= maxEth\n", "")
+    # Cover both strict selector choices and both empty-calldata policies.
+    changed = split_prices(changed)
+    empty = split_prices(empty, transfer=False, receive=False)
     lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     base, variant, bare = market.trade_plans([source, changed, empty])
+    check_rules(variant, True)
+    check_rules(bare, False)
     code, at, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
     for model, plan in [(source, base), (changed, variant), (empty, bare)]:
@@ -69,6 +75,19 @@ def main():
         text = certificate(model, plan, runtime, labels)
         assert "witness, stages.verify⟩" in text
         assert "ReadPath.block" in text and "ReadPath.arg " in text
+        # Strictness is checked against the selected source on every path.
+        text += """
+namespace FormalEVM.Candidate
+example : IR.Auto.ServiceTradeHistory.linked raw DSL.Exchange.Full.imports
+    (trades.map fun r => {r with strict := !r.strict}) witness.limits = false := by native_decide
+def otherReceive : IR.Auto.ServicePriceLimits.Targets :=
+  {witness.limits with rules := fun d k =>
+    {directRules d k with select := fun tag empty =>
+      if empty then !(directRules d k).select tag empty else (directRules d k).select tag empty}}
+example : IR.Auto.ServiceTradeHistory.linked raw DSL.Exchange.Full.imports
+    trades otherReceive = false := by native_decide
+end FormalEVM.Candidate
+"""
         # Consume the result from this generated certificate, including
         # renamed routes, changed guards and the layout without price limits.
         # Flipping both exact modes preserves all eight roles, ABI names and
