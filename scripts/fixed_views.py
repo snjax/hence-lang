@@ -69,6 +69,7 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
 #eval IR.Auto.SendPlan.exportPlans sends
+#eval IR.Auto.Update.exportPlans (infer_send_updates _root_.{ns}.methods using slots)
 #eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
 #eval IR.Auto.Surface.getters fields
@@ -79,8 +80,16 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 end FormalEVM.FixedRequest
 """
     out = fixed._lake("env", "lean", "--stdin", source=request)
-    headers, remotes, sends, signatures, plan, reads, actions, rows, abi, names = map(
-        json.loads, out.splitlines()[-10:])
+    headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
+        json.loads, out.splitlines()[-11:])
+    tails = {row["name"]: row for row in effects}
+    if len(tails) != len(effects):
+        raise ValueError("duplicate post-call continuation")
+    for row in sends:
+        if effect := tails.pop(row["name"], None):
+            row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
+    if tails:
+        raise ValueError("post-call continuation without a CALL")
     # Preserve the exact declared ABI for review, independently of the wire plan.
     calls = deepcopy(sends)
     steps = (step for row in calls for step in (row, *row.get("following", [])))
@@ -139,11 +148,17 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
 
 
 def call_methods(dsl, out, sends):
-    hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True)
+    hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True, arithmetic=True)
              for i in out.send_indices]
     tactic = "replay_sequence_inputs" if any("address" in r["types"] for r in sends) else "replay_sequence"
     replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
               "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
+    if any("effect" in row for row in sends):
+        replay = replay[:-1] + ", FrameProof.Words, List.forall_mem_cons, List.not_mem_nil, false_implies]"
+        if tactic == "replay_sequence":
+            replay = replay.replace(tactic, "replay_sequence_math") + " model []"
+        else:
+            replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, DSL.Checked.add, modulus]"
     return f"""
 def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]

@@ -120,6 +120,13 @@ def _effects(writes, logs, depth):
         yield f"{logs[0]['tag']} {len(data)*32} 0 LOG{1+len(topics)}"
 
 
+def effects(row, reject):
+    """Checked transition on an empty stack, including any saved pre-state values."""
+    yield from _requirements(row["tests"], reject)
+    depth = sum(t[0] in ("add", "sub") for t in row["tests"])
+    yield from _effects(row["writes"], row["logs"], depth)
+
+
 class Updates:
     def __init__(self, rows):
         self.rows = {r["name"]: r for r in rows}
@@ -134,9 +141,6 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
-        for part in _requirements(row["tests"], reject):
-            emit(part)
-        depth = sum(t[0] in ("add", "sub") for t in row["tests"])
-        for part in _effects(row["writes"], row["logs"], depth):
+        for part in effects(row, reject):
             emit(part)
         emit(done)

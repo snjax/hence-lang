@@ -22,13 +22,14 @@ class Send:
     writes: tuple[tuple[int, str], ...]
     caller: int | None
     following: tuple[Step, ...] = ()
+    effect: dict | None = None
 
     @classmethod
     def parse(cls, row):
         def word(v):
             return type(v) is int and 0 <= v < 2**256
 
-        if not isinstance(row, dict) or set(row) - {"caller", "following"} != {
+        if not isinstance(row, dict) or set(row) - {"caller", "following", "effect"} != {
                 "name", "target", "tag", "args", "types", "writes"}:
             raise ValueError("invalid external call plan")
         name, target, tag = row["name"], row["target"], row["tag"]
@@ -45,6 +46,11 @@ class Send:
                 not isinstance(w, list) or len(w) != 2 or not word(w[0]) or
                 not isinstance(w[1], str) or w[1] not in sources for w in writes):
             raise ValueError("invalid post-call write")
+        effect = row.get("effect")
+        if effect is not None:
+            if (writes or not isinstance(effect, dict) or set(effect) != {"tests", "writes", "logs"}
+                    or not effect["tests"] or any(test[0] not in ("add", "sub") for test in effect["tests"])):
+                raise ValueError("expected checked post-call arithmetic")
         tail = row.get("following", [])
         if not isinstance(tail, list):
             raise ValueError("invalid call sequence")
@@ -58,7 +64,7 @@ class Send:
                 raise ValueError("invalid nested external call")
             following.append(Step(step["target"], step["tag"], tuple(step["args"])))
         return cls(name, target, tag, tuple(args), tuple(types), tuple(map(tuple, writes)), row.get("caller"),
-                   tuple(following))
+                   tuple(following), effect)
 
 
 def emit(calls, arm, emit, *, done):
@@ -92,4 +98,7 @@ def emit(calls, arm, emit, *, done):
                 emit(f"{window} GAS CALL 0 MLOAD 1 EQ AND RETURNDATASIZE 32 EQ AND ISZERO @reject JUMPI")
         for slot, src in call.writes:
             emit(f"{SOURCES[src]} {slot} SSTORE")
+        if call.effect:
+            for part in fixed_updates.effects(call.effect, "@reject JUMPI"):
+                emit(part)
         emit(done)

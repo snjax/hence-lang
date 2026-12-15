@@ -1,6 +1,6 @@
 import FormalEVM.DSL.Fixed.Peer
 import FormalEVM.EVM.Keccak
-import FormalEVM.IR.Auto.Inference
+import FormalEVM.IR.Auto.InferUpdates
 import Lean
 
 /-! Untrusted lowering for a sequence of strict external calls per action. Plans describe
@@ -110,6 +110,7 @@ private structure Inferred where
   plan : Expr
   headers : List Expr
   addresses : List Expr
+  effect : Option Expr
 
 private structure Call where
   target : Nat
@@ -144,7 +145,7 @@ private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params)
   let cont := body.appArg!
   let rest ← normalize (mkApp cont (mkConst ``Unit.unit))
   let acc := {target,tag,args := args.toList,header,address := slots[target]!} :: acc
-  if rest.isAppOf ``Bind.bind then
+  if rest.isAppOf ``Bind.bind && !rest.appFn!.appArg!.consumeMData.isAppOf ``liftM then
     sequence ctx slots params rest acc
   else
     return (acc.reverse, cont)
@@ -175,11 +176,15 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     let first :: following := calls | throwError "missing external request"
     let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
     let tail ← mkListLit (mkConst ``SendStep) more
-    let writes ← changes slots params encode last
+    let result ← normalize (mkApp last (mkConst ``Unit.unit))
+    let effect ← if result.isAppOf ``Bind.bind then
+        pure (some (← Update.lowerContinuation ctx encode d result vars slots))
+      else pure none
+    let writes ← if effect.isSome then pure [] else changes slots params encode last
     let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
     let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
       toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail]
-    return some ⟨plan, calls.map (·.header), calls.map (·.address)⟩
+    return some ⟨plan, calls.map (·.header), calls.map (·.address),effect⟩
 
 private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
     Term.TermElabM Expr := do
@@ -197,6 +202,9 @@ private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Ex
 
 elab "infer_sends " ds:term " using " enc:term : term =>
   infer ds enc fun _ rows => mkListLit (mkConst ``SendPlan) (rows.map (·.plan))
+
+elab "infer_send_updates " ds:term " using " enc:term : term =>
+  infer ds enc fun _ rows => mkListLit (mkConst ``Update.Plan) (rows.filterMap (·.effect))
 
 elab "infer_call_interfaces " ds:term " using " enc:term : term =>
   infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.flatMap (·.headers))

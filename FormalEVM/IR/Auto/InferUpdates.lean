@@ -122,6 +122,11 @@ private partial def Scope.lower (env : Scope) (encode d term : Expr)
   let header ← mkAppM ``Endpoint.header #[d]
   mkAppM ``Plan.mk #[header,toExpr tests.toList,toExpr writes.toList,events]
 
+/-- Lower the continuation of an acknowledged call using the same rules,
+symbols and simultaneous writes as a standalone local action. -/
+def lowerContinuation (ctx encode d term : Expr) (args slots : Array Expr) : MetaM Expr :=
+  Scope.lower ⟨ctx,args,slots,#[]⟩ encode d term
+
 private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr) : MetaM Expr := do
   let d := d.consumeMData
   unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action, got {d}"
@@ -133,7 +138,7 @@ private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr) : MetaM
       throwError "expected a uint256 or address input, got {field}"
   let decls := fields.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
   withLocalDeclsD decls fun args =>
-    Scope.lower ⟨ctx,args,slots,#[]⟩ encode d (mkAppN d.appArg! (#[state,ctx] ++ args))
+    lowerContinuation ctx encode d (mkAppN d.appArg! (#[state,ctx] ++ args)) args slots
 
 private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermElabM Expr := do
   let encode ← Term.elabTerm encoder none
