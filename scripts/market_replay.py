@@ -15,8 +15,10 @@ import market_price_limits
 import market_payout
 import market_pay_eth
 import market_routes
+import market_find
 import market_reserve
 import market_trades
+from market_trades import bounds
 import market_views
 import market_updates
 import segments
@@ -35,14 +37,7 @@ DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 REPLAY_MODULES = (market_updates.MODULE, market_views.MODULE, market_trades.MODULE,
                   market_price_limits.MODULE, market_payout.MODULE, market_pay_eth.MODULE,
-                  market_routes.MODULE)
-
-
-def bounds(row):
-    return "[" + ",".join(
-        "⟨" + ",".join(map(json.dumps, (g["slot"] == 2, g["bound"] == "min",
-                                        g["strict"], g["argument"]))) + "⟩"
-        for g in row["limits"]) + "]"
+                  market_routes.MODULE, market_find.MODULE)
 
 
 def fragments(code, labels, row, side):
@@ -139,7 +134,7 @@ def raw : List Nat := {raw}
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
-OPS = {"swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
+OPS = {"dup3": (0x82, 3), "swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
        "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
        "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
        "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
@@ -403,9 +398,10 @@ theorem delivered :
     {market_payout.claim(labels)} ∧
     {market_pay_eth.claim(labels)} ∧
     {market_routes.claim(labels)} ∧
+    {market_find.claim(labels)} ∧
     {settlement} :=
   ⟨creation, decoding, views, updates, prices.execution, direct.execution, priceLimits,
-    payout, payEth, routed, settlement⟩
+    payout, payEth, routed, factoryLookup, settlement⟩
 end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
@@ -417,7 +413,8 @@ end FormalEVM.Request
                        market_price_limits.generate(plan, code, labels),
                        market_payout.generate(plan, code, labels), market_pay_eth.generate(plan, code, labels),
                        market_trades.generate(plan, code, labels, OPS, entry_steps),
-                       market_routes.generate(plan, code, labels, OPS, entry_steps), spec,
+                       market_routes.generate(plan, code, labels, OPS, entry_steps),
+                       market_find.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, "end FormalEVM.Candidate\n"])
     if not standalone:

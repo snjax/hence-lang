@@ -36,6 +36,13 @@ def block(code, pc, ops, end=None):
     return result
 
 
+def bounds(row):
+    return "[" + ",".join(
+        "⟨" + ",".join(map(json.dumps, (g["slot"] == 2, g["bound"] == "min",
+                                        g["strict"], g["argument"]))) + "⟩"
+        for g in row["limits"]) + "]"
+
+
 def guards(rows):
     return "[" + ", ".join(".value" if op == "value" else f".{op} {i}" for op, i in rows) + "]"
 
@@ -53,7 +60,7 @@ def guarded_steps(key, blocks, entry_steps):
         body.extend([f"  have facts := {key}_block{i}", steps])
         accepted.extend(f"ok{pc}_{j}" for j, op in enumerate(parts) if op == "branch")
     at = f"at {' '.join(accepted)} ⊢" if accepted else ""
-    body.extend(["  refine CheckedPath.done ?_", f"  {simplify} {at} <;> omega"])
+    body.extend(["  refine CheckedPath.done ?_", f"  first | trivial | ({simplify} {at} <;> omega)"])
     return "\n".join(checks), "\n".join(body)
 
 

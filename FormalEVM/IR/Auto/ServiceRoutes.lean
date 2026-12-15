@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceLimits
 import FormalEVM.IR.Auto.ServiceDecoder
 import FormalEVM.DSL.Exchange.Route.Model
 import FormalEVM.World.GateWrites
@@ -24,17 +25,7 @@ def passesAt (d : Snapshot) (peer : Nat) : List Test → Prop
   | .nonzero :: gs => peer ≠ 0 ∧ passesAt d peer gs
   | .notSelf :: gs => peer ≠ d.owner ∧ passesAt d peer gs
 
-structure Limit where
-  minimum : Bool
-  strict : Bool
-  quote : Bool
-  index : Nat
-
-def Limit.demand (price quote : Expr) (l : Limit) : Service.Action :=
-  let value := if l.quote then quote else price
-  let input := Expr.arg l.index
-  let (a,b) := if l.minimum then (input,value) else (value,input)
-  Liquidity.Term.demand (if l.strict then a.lt b else a.le b)
+open ServiceLimits (Bound)
 
 structure Hop where
   reader : Decoder
@@ -42,7 +33,7 @@ structure Hop where
   exact : Exact
   transfer : Bool
   shared : List Test
-  limits : List Limit
+  limits : List Bound
   resume : Nat
   pricing : Nat
 
@@ -64,7 +55,7 @@ def Hop.suffix (h : Hop) (peer : Expr) : List Service.Action :=
   let before := if out then [Liquidity.Term.request peer Route.peerPrice [.arg 0]] else []
   let (sold,eth,tokens) := if out then (price,quote,Expr.arg 0) else (Expr.arg 0,price,Expr.arg 1)
   before ++ Liquidity.Term.readReserve :: Trade.Build.arithmetic h.exact (.response j) Liquidity.Term.cash quote
-    (h.limits.map (Limit.demand price quote) ++ Route.Build.forward h.exact (j+1) peer to sold eth tokens)
+    (h.limits.map (fun l => Liquidity.Term.demand (l.test price quote)) ++ Route.Build.forward h.exact (j+1) peer to sold eth tokens)
 
 /-- Only total expression checks may be removed. A response can be read
     only after its request. No other call can precede the pricing suffix. -/
@@ -88,7 +79,7 @@ def Hop.matchesEntry (h : Hop) (e : Entry) : Bool := Id.run do
     guards.take split = early ++ (if h.lookup then [request] else []) ∧
     shared = h.shared.map (Test.demand peer) ∧
     actions.drop front.length = h.suffix peer) &&
-    h.limits.all (fun l => decide (l.index < 4) && (!l.quote || h.exact == .output))
+    h.limits.all (fun l => decide (l.idx < 4) && (!l.second || h.exact == .output))
 
 def linked (raw : List Nat) (deps : Imports) (hs : List Header) (hops : List Hop) : Bool :=
   match parse raw deps with
@@ -126,13 +117,38 @@ abbrev Sites := Exact → Nat × Nat
 def aligned (hops : List Hop) (sites : Sites) :=
   hops.all fun h => (h.resume,h.pricing) == sites h.exact
 
+structure Settlement where
+  price : Nat
+  collected : Nat
+  reserve : Nat
+
+abbrev Settlements := Exact → Settlement
+
+def Hop.priced (h : Hop) (code : Bytes) (bad collect : Nat) (s : Settlement) :=
+  ∀ (d : Snapshot) (price quote peer to : Nat) (m : Bytes),
+    let tail := if h.exact == .input then [price,peer,to] else [price,quote,peer,to]
+    let amount := if h.exact == .input then arg d 0 else price
+    CheckedPath code d ⟨s.price,tail,m⟩ (h.limits.all (·.holds d.input price quote) = true)
+      collect bad (amount :: s.collected :: tail) m
+
+/-- The exact-input route goes straight to the reserve request. Output
+    instead calls the peer before requesting the local token balance. -/
+def reservePath (code : Bytes) (pc query reserve : Nat) :=
+  ∀ (d : Snapshot) (peer to : Nat) (m : Bytes),
+    ReadPath code d ⟨pc,[peer,to],m⟩ 17 ⟨query,[peer,reserve,to],m⟩
+
 structure Certificate (raw : List Nat) (deps : Imports) (code : Bytes)
     (q : Bucket.Plan) (ts : Targets) (receiver : Nat) (hs : List Header) (rs : List Decoder)
-    (hops : List Hop) (find : Nat) (sites : Sites) : Prop where
+    (hops : List Hop) (find : Nat) (sites : Sites)
+    (query collect : Nat) (settlements : Settlements) : Prop where
   decoded : Decoding raw deps code q ts receiver hs rs
   parsed : linked raw deps hs hops = true
   connected : aligned hops sites = true
   readers : ∀ h ∈ hops, h.reader ∈ rs
   paths : ∀ h ∈ hops, EntryPath h code (GatedBucket.rejectPC q) find
+  reserve : reservePath code (sites .input).2 query (settlements .input).reserve
+  returns : ∀ k, (settlements k).reserve ∈ jumpdests code ∧
+    (settlements k).price ∈ jumpdests code ∧ (settlements k).collected ∈ jumpdests code
+  priced : ∀ h ∈ hops, h.priced code (GatedBucket.rejectPC q) collect (settlements h.exact)
 
 end FormalEVM.IR.Auto.ServiceRoutes

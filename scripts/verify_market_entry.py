@@ -27,6 +27,7 @@ import {replay.market_updates.MODULE}
 import {replay.market_pay_eth.MODULE}
 import {replay.market_payout.MODULE}
 import {replay.market_routes.MODULE}
+import {replay.market_find.MODULE}
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -37,7 +38,7 @@ def Required : Prop :=
   DSL.Source.Translation base DSL.Exchange.program DSL.Exchange.imports ∧
   IR.Auto.ServiceReplay.Entry actions DSL.Exchange.Full.imports boot body {base} {total} ∧
   (∃ plan ts receiver hs rs routes query reply exitPC trades locks priceSites limits
-      perform gas tokenPaid sendEth collect ethPaid hops find peerSites,
+      perform gas tokenPaid sendEth collect ethPaid hops find peerSites settlements factoryGas,
     Market.GetterReplay.Certificate actions body plan ts receiver hs rs ∧
     Market.UpdateReplay.Certificate actions body plan ts receiver hs rs ∧
     IR.Auto.ServiceQuotes.Execution actions DSL.Exchange.Full.imports body plan ts receiver
@@ -50,7 +51,9 @@ def Required : Prop :=
     IR.Auto.ServicePayEth.Certificate body query (IR.GatedBucket.rejectPC plan) exitPC locks priceSites
       limits perform gas sendEth collect ethPaid ∧
     IR.Auto.ServiceRoutes.Certificate actions DSL.Exchange.Full.imports body plan ts receiver hs rs
-      hops find peerSites) ∧
+      hops find peerSites query collect settlements ∧
+    IR.Auto.ServiceFind.Certificate body (IR.GatedBucket.rejectPC plan) find factoryGas
+      (peerSites .input).1 (peerSites .output).1) ∧
   ∃ adds removes addPc collect issued removePc refund reject issueName burnName,
     Market.Liquidity.Replay.Certificate actions body adds removes addPc collect issued
       removePc refund reject issueName burnName
@@ -70,9 +73,9 @@ theorem delivered : Required :=
   ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
     IR.Auto.ServiceReplay.entry Candidate.creation Candidate.decoding,
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, Candidate.views, Candidate.updates,
+      _, _, _, _, _, _, _, _, _, _, _, Candidate.views, Candidate.updates,
       Candidate.prices.execution, Candidate.direct.execution, Candidate.priceLimits,
-      Candidate.payout, Candidate.payEth, Candidate.routed⟩,
+      Candidate.payout, Candidate.payEth, Candidate.routed, Candidate.factoryLookup⟩,
     _, _, _, _, _, _, _, _, _, _, Candidate.settlement⟩
 end FormalEVM.Request
 """
@@ -106,7 +109,7 @@ def certify(files, *, export=False):
         abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit)
     if export:
         files["abi.json"] = abi.encode("utf-8")
-    return dict(scope="entry-local-quote-direct-payout-routed-guards-and-lp-slices", trust=audit.report, intrinsic=base, deployment=total,
+    return dict(scope="entry-local-quote-direct-payout-factory-routed-limits-and-lp-slices", trust=audit.report, intrinsic=base, deployment=total,
                 proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
                 sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
 
