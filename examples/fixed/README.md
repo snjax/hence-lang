@@ -134,6 +134,36 @@ external deposit(amount : uint256) => do
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_deposits.py
 ```
 
+## Расчёт до внешнего вызова
+
+[Product](Product.lean) задаёт два направления обмена через один интерфейс токена. В методе `sellX` автор указывает формулу, границы допустимого результата и итоговые изменения резервов.
+
+```lean
+external sellX(dx : uint256, minY : uint256) => do
+  let nextX ← checked (s.x + dx)
+  let dy ← checked (dx * s.y / nextX)
+  require (0 < dy ∧ minY ≤ dy)
+  requireTrue s.coinX Asset.transferFrom(msg.sender, msg.self, dx)
+  requireTrue s.coinY Asset.transfer(msg.sender, dy)
+  update s { x = nextX, y -= dy }
+```
+
+Вычисления идут над `Nat`. Оператор `checked` раскрывается в проверки каждой операции `+`, `-`, `*` или `/`. Отрицательная разность, промежуточный результат больше `2^256 - 1` и деление на ноль приводят к отказу. Деление округляется вниз. В примере умножение должно поместиться в слово до деления. Результат такого расчёта можно передать на место `uint256`, использовать в последующих проверках, изменениях состояния и событии. Поле `before` в `assumptions.json` хранит план расчёта и проверок до первого вызова.
+
+```sh
+python3 scripts/fem.py explain examples/fixed/Product.lean --engine fixed
+python3 scripts/fem.py build examples/fixed/Product.lean .work/Product --engine fixed --trust z3
+python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
+  --trust z3 --nondecreasing 'x * y' --out .work/ProductBound.lean
+python3 scripts/fem.py link-token examples/fixed/Product.lean .work/Product \
+  --trust z3 --out .work/ProductTokens.lean
+FIXED_ANVIL=1 python3 -B scripts/test_fixed_product.py --linked
+```
+
+Проверка `prove` устанавливает неубывание произведения двух полей состояния. Для пакета это свойство переносится на каждый шаг поддерживаемых историй прямых вызовов после успешного создания. Проверка `link-token` отдельно связывает запросы с поведением двух экземпляров конкретного ERC‑20 при выполнении условий о коде и состоянии токенов. Равенство резервов фактическим балансам при произвольных переводах извне из этих двух утверждений не следует.
+
+Это тест компилятора. Метод `supply` зачисляет средства без выпуска долей и без права вывода. Не предусмотрены комиссия, проверка отличия адресов токенов или защита от произвольного пополнения. Используйте только в локальном стенде.
+
 ## Другие методы с подтверждением
 
 В [Settlement](Settlement.lean) интерфейс сервиса задаёт типы один раз. Для его объявления откройте `FormalEVM.DSL.Fixed.Peer`.
@@ -149,7 +179,7 @@ external record(n : uint256) => do
   update s { last = n }
 ```
 
-`requireTrue` требует успешного `CALL` с единственным словом `true`. Аргументами могут быть `msg.sender`, `msg.self` и входные параметры соответствующего типа (`address` или `uint256`). Компилятор сверяет типы до кодирования, даже если в модели оба числа имеют тип `Nat`. Адрес сервиса берётся из состояния. На время вызова действует та же блокировка, что при переводах.
+`requireTrue` требует успешного `CALL` с единственным словом `true`. Аргументами могут быть `msg.sender`, `msg.self` и входные параметры соответствующего типа (`address` или `uint256`), а для `uint256` также результаты `checked`. Компилятор сверяет типы до кодирования, даже если в модели оба числа имеют тип `Nat`. Адрес сервиса берётся из состояния. На время вызова действует та же блокировка, что при переводах.
 
 ```sh
 python3 scripts/fem.py explain examples/fixed/Settlement.lean --engine fixed
@@ -160,7 +190,7 @@ python3 scripts/fem.py build examples/fixed/Settlement.lean .work/Settlement --e
 
 ## Связь с проверенным ERC‑20
 
-Для `Collection`, `Deposits`, `Treasury` и `BatchPay` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
+Для `Collection`, `Deposits`, `Treasury`, `Product` и `BatchPay` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
 
 ```sh
 python3 scripts/fem.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native

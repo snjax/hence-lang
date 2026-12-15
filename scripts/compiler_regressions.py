@@ -139,6 +139,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_deposits.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py")
         run(sys.executable, "-B", "scripts/test_fixed_product.py")
+        run(sys.executable, "-B", "scripts/test_fixed_mul_div.py")
         run(sys.executable, "-B", "scripts/test_fixed_token_link.py")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_allowances.py", "--anvil", "--trust", "native")

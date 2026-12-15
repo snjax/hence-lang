@@ -51,7 +51,7 @@ def results(tests):
     return sum(t[0] in ARITHMETIC for t in tests)
 
 
-def requirements(tests, reject, depth=0, *, flip_mul=True):
+def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True):
     i = 0
     while i < len(tests):
         op, a, b = tests[i]
@@ -64,20 +64,20 @@ def requirements(tests, reject, depth=0, *, flip_mul=True):
             # matches the same Checked.mul in EVM pop order.
             if op == "mul" and flip_mul:
                 a, b = b, a
-            yield f"{source_word(b, depth)} {source_word(a, depth+1)} {guard} {reject}"
+            yield f"{resolve(b, depth)} {resolve(a, depth+1)} {guard} {reject}"
             depth += 1
             continue
         # Fuse 0 < x && x <= limit. The source is read once and the two
         # failure edges are still independently checked by the lifter.
         if (op == "lt" and a == ["lit", 0] and i < len(tests)
                 and tests[i][:2] == ["le", b]):
-            yield f"{source_word(tests[i][2], depth)} {source_word(b, depth+1)} DUP1 ISZERO {reject} GT {reject}"
+            yield f"{resolve(tests[i][2], depth)} {resolve(b, depth+1)} DUP1 ISZERO {reject} GT {reject}"
             i += 1
         elif op == "lt" and a == ["lit", 0]:
-            yield f"{source_word(b, depth)} ISZERO {reject}"
+            yield f"{resolve(b, depth)} ISZERO {reject}"
         else:
             compare = {"eq": "XOR", "lt": "LT ISZERO", "le": "GT"}[op]
-            yield f"{source_word(b, depth)} {source_word(a, depth+1)} {compare} {reject}"
+            yield f"{resolve(b, depth)} {resolve(a, depth+1)} {compare} {reject}"
 
 
 def _effects(writes, logs, depth):

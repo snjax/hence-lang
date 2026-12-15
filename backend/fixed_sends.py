@@ -88,10 +88,10 @@ def _windows(calls):
     return True, len({s.target for s in steps}) > 1, len({len(s.args) for s in steps}) > 1
 
 
-def _call(emit, step, i, j, shared, varying_slot, varying_size):
+def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target):
     size = 4 + 32 * len(step.args)
     if not shared:
-        emit(f"32 0 {size} 28 0 {step.target} SLOAD {DIRECT}")
+        emit(f"32 0 {size} 28 0 {target} SLOAD {DIRECT}")
         return
 
     # Fall through once. Even with PUSH2 labels, for two calls the strict
@@ -101,7 +101,7 @@ def _call(emit, step, i, j, shared, varying_slot, varying_size):
     ret = f"accepted{i}_{j}"
     emit(f"@{ret}")
     if varying_slot:
-        emit(str(step.target))
+        emit(target)
     if varying_size:
         emit(str(size))
     if i == j == 0:
@@ -120,23 +120,121 @@ def _call(emit, step, i, j, shared, varying_slot, varying_size):
     emit(f"{ret}: DEST")
 
 
+def _shape(call):
+    """Number storage references in order of use, retaining all aliasing."""
+    slots = {}
+
+    def key(i):
+        return slots.setdefault(i, len(slots))
+
+    def value(src):
+        return ("slot", key(src[1])) if src[0] == "slot" else tuple(src)
+
+    def tests(rows):
+        return tuple((op, value(a), value(b)) for op, a, b in rows)
+
+    before = tests(call.before)
+    steps = tuple((key(s.target), s.tag, s.args) for s in (call, *call.following))
+    after = tests(call.effect["tests"])
+    writes = tuple(sorted((key(k), value(v)) for k, v in call.effect["writes"]))
+    return (call.types, before, steps, after, writes), tuple(slots)
+
+
+def _groups(calls):
+    """Share long arithmetic paths up to a bijective renaming of storage keys."""
+    groups = {}
+    for i, call in enumerate(calls):
+        # Only checked tails with distinct scalar destinations are reordered.
+        # Keep dynamic stack indices well inside DUP16 for the shared paths.
+        if (call.caller is None and call.before and call.effect and not call.effect["logs"]
+                and len(call.effect["writes"]) <= 3 and len(call.before) + len(call.effect["tests"]) <= 8
+                and fixed_updates.results(call.before) >= 2):
+            shape, keys = _shape(call)
+            if len(keys) <= 5:
+                groups.setdefault(shape, []).append((call, keys))
+                continue
+        groups[i] = [(call, ())]
+    return list(groups.values())
+
+
+def _shared(group, i, arm, emit):
+    """Each gate leaves its own constants on the stack. Each trace is re-lifted."""
+    varying = [j for j, column in enumerate(zip(*(row[1] for row in group))) if len(set(column)) > 1]
+    for n, (call, keys) in enumerate(group):
+        arm(call.name)
+        if "address" in call.types:
+            emit(fixed_updates.address_checks(call.types, "@reject JUMPI"))
+        for j in varying:
+            emit(str(keys[j]))
+        if n + 1 < len(group):
+            emit(f"@sequence{i} JUMP")
+    if len(group) > 1:
+        emit(f"sequence{i}: DEST")
+    return {group[0][1][j]: pos for pos, j in enumerate(varying)}
+
+
 def emit(calls, arm, emit, *, done):
     if not calls:
         return
     windows = _windows(calls)
-    for i, call in enumerate(calls):
-        arm(call.name)
-        if "address" in call.types:
-            emit(fixed_updates.address_checks(call.types, "@reject JUMPI"))
+    reject = "@reject JUMPI"
+    for i, group in enumerate(_groups(calls)):
+        call = group[0][0]
+        keys = _shared(group, i, arm, emit)
         if call.caller is not None:
-            emit(f"{call.caller} SLOAD CALLER XOR @reject JUMPI")
-        for part in fixed_updates.requirements(call.before, "@reject JUMPI"):
+            emit(f"{call.caller} SLOAD CALLER XOR {reject}")
+
+        # A cached word lives across the external calls, with the same
+        # storage obligation as a reload. Never hoist it over a failure edge.
+        saved = {}
+        pending = set()
+        if call.before and call.effect and not call.effect["logs"]:
+            reads = {v[1] for _, a, b in call.before for v in (a, b) if v[0] == "slot"}
+            after = {v[1] for _, a, b in call.effect["tests"] for v in (a, b) if v[0] == "slot"}
+            budget = (16 - len(keys) - max(2, len(call.effect["writes"]))
+                      - fixed_updates.results([*call.before, *call.effect["tests"]]))
+            pending.update(sorted(reads & after)[:max(0, budget)])
+
+        def key(k, depth):
+            if k not in keys:
+                return str(k)
+            return fixed_updates.source_word(("temp", keys[k]), len(keys) + len(saved) + depth)
+
+        def resolve(v, depth):
+            if v[0] == "slot":
+                if v[1] in saved:
+                    return fixed_updates.source_word(("temp", saved[v[1]]), len(saved) + depth)
+                return key(v[1], depth) + " SLOAD"
+            if v[0] == "temp":
+                # Logical bind numbers exclude the words inserted by caching.
+                pos = v[1] + sum(index <= v[1] for index in saved_at)
+                return fixed_updates.source_word(("temp", pos), len(saved) + depth)
+            return fixed_updates.source_word(v, depth)
+
+        # Split only immediately before a new cache entry. Consecutive guards
+        # in the same segment remain eligible for fusion.
+        saved_at = []
+        start = depth = 0
+        for index, (_, a, b) in enumerate(call.before):
+            needed = pending.intersection(v[1] for v in (a, b) if v[0] == "slot")
+            if needed:
+                block = call.before[start:index]
+                for part in fixed_updates.requirements(block, reject, depth, resolve=resolve):
+                    emit(part)
+                depth += fixed_updates.results(block)
+                for k in sorted(needed):
+                    emit(f"{key(k, depth)} SLOAD")
+                    saved[k] = depth + len(saved)
+                    saved_at.append(depth)
+                pending -= needed
+                start = index
+        for part in fixed_updates.requirements(call.before[start:], reject, depth, resolve=resolve):
             emit(part)
         depth = fixed_updates.results(call.before)
 
         def source(src):
             if src.startswith("temp"):
-                return fixed_updates.source_word(("temp", int(src[4:])), depth)
+                return resolve(("temp", int(src[4:])), depth)
             return SOURCES[src]
 
         # Replies overwrite only word zero. The trace checker ensures that
@@ -148,10 +246,22 @@ def emit(calls, arm, emit, *, done):
                 if k > len(previous) or src != previous[k - 1]:
                     emit(f"{source(src)} {32*k} STORE")
             previous = step.args
-            _call(emit, step, i, j, *windows)
+            _call(emit, step, i, j, *windows, target=key(step.target, depth + 1))
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
-        if call.effect:
-            for part in fixed_updates.effects(call.effect, "@reject JUMPI", depth):
+        if call.effect and (keys or saved):
+            tests = call.effect["tests"]
+            for part in fixed_updates.requirements(tests, reject, depth, resolve=resolve):
+                emit(part)
+            depth += fixed_updates.results(tests)
+            writes = call.effect["writes"]
+            for _, v in reversed(writes):
+                emit(resolve(v, depth))
+                depth += 1
+            for k, _ in writes:
+                emit(f"{key(k, depth)} SSTORE")
+                depth -= 1
+        elif call.effect:
+            for part in fixed_updates.effects(call.effect, reject, depth):
                 emit(part)
         emit(done)
