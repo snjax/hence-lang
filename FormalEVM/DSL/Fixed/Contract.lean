@@ -13,6 +13,7 @@ scoped syntax wireTy : wireParam
 scoped syntax "event" ident "(" wireParam,* ")" : wireEvent
 scoped syntax "constructor" "(" (ident ":" wireTy),* ")" "=>" term : wireCtor
 scoped syntax "state" ident,+ ":" ident : wireState
+scoped syntax "state" ident,+ ":" ident "[" ident "]" : wireState
 scoped syntax "contract" ident "(" ident "," ident ")" "{"
   wireState+
   ("invariant" term)* wireEvent* (wireCtor)? wireEntry* "}" : command
@@ -32,11 +33,19 @@ private def checkParams (context : Array Ident) (args : Array Ident) : MacroM Un
 /-- Preserve slot order across declarations. An address is a Nat whose
 width the compiler must prove initially and after every successful action. -/
 private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
-    MacroM (Array Ident × Array Term) := do
+    MacroM (Array Ident × Array Term × Array Term × Array Term) := do
   let mut fields : Array Ident := #[]
   let mut bounds := #[]
+  let mut types := #[]
+  let mut defaults := #[]
   for row in rows do
-    let `(wireState| state $names:ident,* : $ty:ident) := row | Macro.throwUnsupported
+    let (names, ty, byAddress) ← match row with
+      | `(wireState| state $ks:ident,* : $t:ident) => pure (ks, t, false)
+      | `(wireState| state $ks:ident,* : $t:ident [$key:ident]) => do
+        unless t.getId.eraseMacroScopes == `Nat && key.getId.eraseMacroScopes == `address do
+          Macro.throwErrorAt row "expected Nat[address] for an indexed state field"
+        pure (ks, t, true)
+      | _ => Macro.throwUnsupported
     let kind := ty.getId.eraseMacroScopes
     unless kind == `Nat || kind == `address do
       Macro.throwErrorAt ty "expected Nat or address for a state field"
@@ -44,9 +53,11 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
       if fields.any (fun f => f.getId == k.getId) then
         Macro.throwErrorAt k "duplicate state field"
       fields := fields.push k
+      types := types.push (← if byAddress then `(Nat → Nat) else `(Nat))
+      defaults := defaults.push (← if byAddress then `(fun _ => 0) else `(0))
       if kind == `address then
         bounds := bounds.push (← `($s.$k < 2^160))
-  return (fields, bounds)
+  return (fields, types, defaults, bounds)
 
 /-- This is surface syntax for the same State, invariant, events, init
 and methods that the Fixed compiler binds to its deployment theorem. -/
@@ -63,11 +74,11 @@ macro_rules
         checkParams #[s,c] xs
       | _ => Macro.throwUnsupported
     let ty := mkIdent `State
-    let (fields, bounds) ← stateFields s rows
+    let (fields, types, defaults, bounds) ← stateFields s rows
     let ps := bounds ++ ps
     let start ← `(namespace $ns)
     let decl ← `(structure $ty:ident where
-      $[$fields:ident : Nat := 0]*)
+      $[$fields:ident : $types:term := $defaults:term]*)
     let mut cmds := #[start.raw,decl.raw]
     if let some first := ps[0]? then
       let mut pred := first

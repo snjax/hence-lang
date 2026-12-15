@@ -1,0 +1,75 @@
+"""The public accounts profile always proves deployment and conservation.
+
+Only the approved local Lean source is executed. The package is compared
+byte-for-byte against freshly generated files before the local Lean replay.
+"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import fixed_accounts as accounts
+
+MODULE = "FormalEVM.IR.Auto.Batch.AccountLayout"
+
+
+def model(path):
+    ns = path.stem
+    if path.suffix != ".lean" or "." in ns:
+        raise ValueError("expected a trusted Namespace.lean source")
+    accounts.fixed.validate_names(ns)
+    return f"""import {MODULE}
+import FormalEVM.DSL.Fixed.Json
+{path.read_text()}
+namespace FormalEVM.Request
+open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
+set_option maxRecDepth 32000
+export _root_.{ns} (methods)
+abbrev ctor := _root_.{ns}.init
+def columns : Accounts.Columns _root_.{ns}.State := account_columns _root_.{ns}.State
+def invariantOfSource : _root_.{ns}.State → Prop := declared_invariant {ns}
+example : (declared_events {ns} : List Event) = [] := rfl
+def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
+def abi : Interface := ⟨[], methods.map Endpoint.header, []⟩
+def publicABI := Lean.toJson (abi.methods.map Header.json)
+end FormalEVM.Request
+"""
+
+
+def compare(directory, files):
+    if directory.is_symlink() or {p.name for p in directory.iterdir()} != set(files):
+        raise ValueError("expected the exact accounts package file set")
+    for name, value in files.items():
+        item = directory / name
+        if item.is_symlink() or not item.is_file() or item.read_bytes() != value.encode():
+            raise ValueError(f"accounts package differs from local compilation at {name}")
+
+
+def run(action, path, directory):
+    if action not in ("build", "verify", "explain"):
+        raise ValueError("unsupported accounts command")
+    if action == "build" and (directory.is_symlink() or directory.exists()):
+        raise FileExistsError(directory)
+    source = model(path)
+    accounts.fixed._lake("build", MODULE, *accounts.MODULES)
+    plan = accounts.infer(source)
+    files = accounts.emit(*plan, deploy=True, conserve=True)
+    if action == "explain":
+        print(f"Accounts {path.stem}, total at slot 1, balances at slot 2 + owner")
+        print("Methods", ", ".join(plan[0]))
+        print("Requires zero initialization and conservation of the sum of balances.")
+        return
+    if action == "verify":
+        compare(directory, files)
+    size = accounts.check(source, files, deploy=True, conserve=True, condition=True)
+    if action == "build":
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=directory.parent) as tmp:
+            stage = Path(tmp) / "package"
+            stage.mkdir()
+            for name, value in files.items():
+                (stage / name).write_text(value)
+            if directory.is_symlink() or directory.exists():
+                raise FileExistsError(directory)
+            stage.rename(directory)
+    print(f"Verified {path.stem}, {size} runtime bytes, kernel replay. "
+          "Supply equals all balances combined on every finite direct history "
+          "after successful creation outside precompiles.")

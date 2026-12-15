@@ -182,7 +182,7 @@ def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False):
     return files
 
 
-def check(model, files, *, deploy=False, conserve=False):
+def check(model, files, *, deploy=False, conserve=False, condition=False):
     if conserve and not deploy:
         raise ValueError("--conserve requires --deploy")
     if ("creation.hex" in files) != deploy:
@@ -196,6 +196,12 @@ def check(model, files, *, deploy=False, conserve=False):
                      "IR.Auto.Batch.Accounts.Package columns initCode code ctor methods")
         delivery = f"""def initCode : EVM.Bytes := {list(init)}
 def Delivery : Prop := {predicate}"""
+    if condition:
+        if not (deploy and conserve):
+            raise ValueError("declared account conditions require deployment and supply conservation")
+        delivery += """
+def Checked : Prop :=
+  IR.Auto.Batch.Accounts.Checked columns initCode code ctor methods invariantOfSource"""
     expected = model + f"""
 namespace FormalEVM.Request
 def code : EVM.Bytes := {list(code)}
@@ -210,6 +216,11 @@ theorem delivered : Delivery := certified
 #print axioms delivered
 end FormalEVM.Request
 """
+    if condition:
+        binding = binding.replace("delivered : Delivery := certified", """delivered : Checked :=
+  ⟨certified.1, certified.2, by
+    intro s sum
+    first | exact sum | exact True.intro⟩""")
     with TemporaryDirectory() as tmp:
         verify.replay(files, Path(tmp), expected, binding)
     return len(code)

@@ -15,6 +15,7 @@ ENGINES = {
     "solver": "checked arithmetic with bounded iteration",
     "inventory": "conserved balances in named slots",
     "ledger": "balances and allowances indexed by account",
+    "accounts": "trusted Lean Fixed DSL with indexed balances and automatic supply conservation",
     "static": "views forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar compilation",
     "bundle": "explicit CREATE plan and linked calls",
@@ -196,6 +197,13 @@ def perform(args, source):
         raise ValueError("--call-weight requires --engine fixed")
     if calls is not None and args.engine != "fixed":
         raise ValueError("--expected-calls requires --engine fixed")
+    if args.engine == "accounts":
+        import account_package
+        unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
+                       "pack", "layout_from", "router", "smt", "trust")
+        if any(getattr(args, k, None) is not None and getattr(args, k) is not False for k in unsupported):
+            raise ValueError("accounts uses kernel replay with the standard Ledger layout")
+        return account_package.run(args.command, source, getattr(args, "package", None))
     if args.engine == "fixed":
         import fixed_views
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
@@ -351,7 +359,7 @@ def main():
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,
-                         help="require this profile. Use fixed only for trusted local Lean source. JSON deployment plans require bundle.")
+                         help="require this profile. Use fixed and accounts only for trusted local Lean source. JSON deployment plans require bundle.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
     prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",

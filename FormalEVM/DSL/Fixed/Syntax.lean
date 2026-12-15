@@ -75,6 +75,9 @@ declare_syntax_cat wireLog
 scoped syntax ident "=" term : wireWrite
 scoped syntax ident "+=" term : wireWrite
 scoped syntax ident "-=" term : wireWrite
+scoped syntax ident "[" term "]" "+=" term : wireWrite
+scoped syntax ident "[" term "]" "-=" term : wireWrite
+scoped syntax ident "[" term "]" "=" term : wireWrite
 scoped syntax ident "(" term,* ")" : wireLog
 scoped syntax "update" ident "{" wireWrite,+ "}" (&"emit" wireLog)* : term
 
@@ -83,14 +86,21 @@ private def eventTerm : TSyntax `wireLog → MacroM Term
   | _ => Macro.throwUnsupported
 
 private def change (s : Ident) (w : TSyntax `wireWrite) :
-    MacroM (Ident × Term × Option Term) := do
-  let (name, op, value) ← match w with
+    MacroM (Ident × Term × Option (Ident × Term)) := do
+  let (name, key, op, value) ← match w with
     | `(wireWrite| $k:ident = $x) => return (k, x, none)
-    | `(wireWrite| $k:ident += $x) => pure (k, ← `(DSL.Checked.add), x)
-    | `(wireWrite| $k:ident -= $x) => pure (k, ← `(DSL.Checked.sub), x)
+    | `(wireWrite| $k:ident += $x) => pure (k, none, ← `(DSL.Checked.add), x)
+    | `(wireWrite| $k:ident -= $x) => pure (k, none, ← `(DSL.Checked.sub), x)
+    | `(wireWrite| $k:ident [$i] += $x) => pure (k, some i, ← `(DSL.Checked.add), x)
+    | `(wireWrite| $k:ident [$i] -= $x) => pure (k, some i, ← `(DSL.Checked.sub), x)
+    | `(wireWrite| $k:ident [$i] = $x) =>
+      return (k, ← `(fun a => if a = $i then $x else $s.$k a), none)
     | _ => Macro.throwUnsupported
   let tmp := mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope `result)
-  return (name, tmp, some (← `($op ($s.$name) $value)))
+  if let some i := key then
+    let updated ← `(fun a => if a = $i then $tmp else $s.$name a)
+    return (name, updated, some (tmp, ← `($op ($s.$name $i) $value)))
+  return (name, tmp, some (tmp, ← `($op ($s.$name) $value)))
 
 macro_rules
   | `(update $s:ident { $ws:wireWrite,* } $[emit $ls:wireLog]*) => do
@@ -103,7 +113,7 @@ macro_rules
         Macro.throwErrorAt k "duplicate assignment in a simultaneous update"
       names := names.push k
       values := values.push x
-      if let some op := check then checks := checks.push (x,op)
+      if let some pair := check then checks := checks.push pair
     let logs ← ls.mapM eventTerm
     let mut out ← `(pure {state := {$s with $[$names:ident := $values],*}, logs := [$logs,*]})
     for (tmp,op) in checks.reverse do

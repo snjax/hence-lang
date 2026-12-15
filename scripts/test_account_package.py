@@ -1,0 +1,57 @@
+"""Check the concise accounts profile, including exact ABI, image and source policy."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check(action, source, folder, error=None):
+    cmd = [sys.executable, "-B", "scripts/fem.py", action, source, folder, "--engine", "accounts"]
+    run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    log = run.stdout + run.stderr
+    if error is None:
+        assert run.returncode == 0 and "kernel replay" in log, log
+    else:
+        assert run.returncode and error in log, log
+        if action == "build":
+            assert not folder.exists()
+
+
+def exercise(folder):
+    path = folder / "Shares.lean"
+    text = (ROOT / "examples/fixed/Shares.lean").read_text()
+    source = text.replace("total", "issued").replace("balance", "units")
+    path.write_text(source)
+    package = folder / "checked"
+    check("build", path, package)
+    check("verify", path, package)
+    methods = json.loads((package / "abi.json").read_text())
+    assert [row["name"] for row in methods][:2] == ["issuedSupply", "unitsOf"]
+    print("The renamed address fields and ABI replayed.")
+    for file in ("runtime.hex", "creation.hex", "Certificate.lean", "abi.json"):
+        item = package / file
+        before = item.read_bytes()
+        item.write_bytes(before + b"00")
+        check("verify", path, package, f"differs from local compilation at {file}")
+        item.write_bytes(before)
+    print("Rejected changes in code, certificate and ABI.")
+    for before, after, failure in (
+        ("state issued : Nat", "state issued, extra : Nat", "expected exactly one Nat"),
+        ("Nat[address]", "Nat[uint256]", "expected Nat[address]"),
+        ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] -= n", "duplicate assignment"),
+        ("sumsTo s.units s.issued", "s.issued = 0", "Request.lean:"),
+        ("issued -= n", "issued += n", "Certificate.lean:"),
+    ):
+        variant = source.replace(before, after)
+        assert variant != source
+        path.write_text(variant)
+        check("build", path, folder / "rejected", failure)
+    print("Rejected unsupported storage, duplicate updates, a false source invariant and an inconsistent delta.")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as tmp:
+        exercise(Path(tmp))
