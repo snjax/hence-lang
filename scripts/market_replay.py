@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 import market
 
 MODULE = "FormalEVM.Market.Liquidity.Replay"
-ROUTER = "FormalEVM.IR.Auto.ServiceAdmission"
+ROUTER = "FormalEVM.IR.Auto.ServiceDecoder"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
@@ -100,7 +100,7 @@ def raw : List Nat := {json.dumps(source, ensure_ascii=False)}.toUTF8.data.toLis
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
-def entry_steps(pc, ops, *, terminal=True):
+def entry_steps(pc, ops, *, reach=False):
     """One closed bytes check, followed by symbolic execution with its facts."""
     costs = {"dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
              "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
@@ -124,8 +124,11 @@ def entry_steps(pc, ops, *, terminal=True):
             if op == "branch":
                 apply += " (by rw [destinations]; decide)"
         gas += fee
+        if reach:
+            proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
+            continue
         proof.append(f"  refine ReadPath.first (ReadPath.{apply} (by simp)) (by decide) ?_")
-    if terminal and ops[-1] != "branch":
+    if ops[-1] != "branch":
         raise ValueError("entry does not end at a conditional branch")
     predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
     return gas, predicate, "\n".join([
@@ -133,7 +136,7 @@ def entry_steps(pc, ops, *, terminal=True):
         f"  obtain ⟨{', '.join(facts)},_⟩ := facts", *proof])
 
 
-def admission(plan, code, labels):
+def admission(plan, labels):
     """Bind every first branch to its parsed name, calldata width and payment rule."""
     basic, paid, proofs = [], [], []
     for row in plan["surface"]["abi"]:
@@ -147,7 +150,7 @@ def admission(plan, code, labels):
         before = "none"
         ops = ["dest", "pop", size, "size", "lt"]
         simplify = "Proof.flag_zero"
-        if name == "addLiquidity":
+        if name == plan["liquidity"]["issue"]["name"]:
             guard, = [(op, i) for op, i in plan["liquidity"]["common"] if op in market.TIME]
             if guard[0] != "after":
                 raise ValueError("expected exclusive entry deadline")
@@ -189,16 +192,115 @@ end
 """
 
 
+def decoder_blocks(row, routes, reject, first):
+    """Recover the type-specific entry prefix without relying on external names."""
+    name = row["name"]
+    types = row["canonical"].split("(", 1)[1].removesuffix(")").split(",")
+    types = [{"uint256": "uint", "address": "address"}[ty] for ty in types if ty]
+    slots = [i for i, ty in enumerate(types) if ty == "address"]
+    clean = ["dup1", 160, "shr", reject, "branch"]
+    extra, blocks = "none", []
+    if name in routes:
+        route = routes[name]
+        head = route["recipient"]
+        last = route["target"]
+        if head is None:
+            start = ["caller"]
+        else:
+            start = []
+            blocks.append([4+32*head, "arg", *clean])
+            if ["notSelf", head] in route["guards"]:
+                blocks.append(["dup1", "address", "eq", reject, "branch"])
+                extra = f"some {head}"
+        blocks.append([*start, 4+32*last, "arg", *clean])
+    elif len(slots) == 2:
+        a, b = (4+32*i for i in slots)
+        prefix = ([1, b, "arg", a, "arg", "dup2", "dup2"] if len(types) > 2
+                  else [a, "arg", b, "arg", "dup2"])
+        blocks.append([*prefix, "lor", 160, "shr", reject, "branch"])
+    elif len(slots) == 1:
+        start = ["zero"] if first == 0x5f else []
+        blocks.append([*start, 4+32*slots[0], "arg", *clean])
+    elif slots:
+        raise ValueError("unsupported ABI prefix")
+    return "[" + ", ".join("." + ty for ty in types) + "]", extra, blocks
+
+
+def decoding(plan, code, labels):
+    routes = {r["name"]: r for r in plan["routes"]}
+    keys, proofs = [], []
+    for i, row in enumerate(plan["surface"]["abi"]):
+        name, key = row["name"], f"decode{i}"
+        start = pc = labels[name + ".body"]
+        types, extra, blocks = decoder_blocks(row, routes, labels["reject"], code[start])
+        body = []
+        for j, block in enumerate(blocks):
+            _, span, steps = entry_steps(pc, block, reach=True)
+            pc += sum(2 if type(op) is int else 1 for op in block)
+            proofs.append(f"theorem {key}_block{j} : {span} := by native_decide")
+            body.extend([f"  have facts := {key}_block{j}", steps])
+            rules = "Proof.flag_zero" if "eq" in block else "narrow"
+            if "lor" in block:
+                rules += ", Nat.shiftRight_or_distrib, Nat.or_eq_zero_iff"
+            body.append(f"  simp [{rules}, -Nat.reducePow]")
+            if j + 1 < len(blocks):
+                # simp turns the flag_zero test into a positive equality with flipped arms.
+                denied = "isTrue" if "eq" in block else "isFalse"
+                body.extend(["  split", f"  case {denied} h => simp [h, -Nat.reducePow] <;> exact Reach.done (by simp)",
+                             "  rename_i accepted" + str(j),
+                             f"  simp [accepted{j}, -Nat.reducePow]"])
+        body.append("  exact Reach.done (by simp)")
+        simp = [key, "fits", "IR.ServiceRoute.values", "Decoder.extra", "DSL.Ty.fits", "-Nat.reducePow"]
+        if types != "[]":
+            simp.append("List.range_succ")
+        if ".uint" in types:
+            simp.append("full")
+        steps = "\n".join(body)
+        keys.append(key)
+        proofs.append(f"""def {key} : Decoder := ⟨{json.dumps(name)}, {types}, {start}, {pc}, {extra}⟩
+theorem {key}_checked : {key}.Checked code reject := by
+  intro d
+  simp [{', '.join(simp)}]
+{steps}
+""")
+    paths = "\n".join(f"    · exact {key}_checked" for key in keys)
+    return f"""section
+open IR.Auto.ServiceReplay World.Execution
+{chr(10).join(proofs)}
+def readers : List Decoder := [{', '.join(keys)}]
+theorem decoding : Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers where
+  admission := admission
+  linked := by native_decide
+  distinct := by native_decide
+  paths := by
+    intro r mem
+    simp only [readers, List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with {" | ".join(["rfl"] * len(keys))}
+{paths}
+
+theorem invalidCall {{p : DSL.Service.Program}} (source : DSL.Service.Translation raw DSL.Exchange.Full.imports p)
+    {{j : State}} {{f : World.Frame}} (installed : j.ledger.code f.codeAt = code)
+    (ordinary : World.Calls.precompile f.codeAt = false)
+    (invalid : IR.ServiceRoute.route p (World.Pure.input f) = (.invalid,[])) :
+    ∃ gas, World.Execution.run j f =
+      if f.gas < gas then some ⟨j,.exception,0,[]⟩
+      else some ⟨j,.reverted [],f.gas - gas,[]⟩ :=
+  decoding.rejects source installed ordinary invalid
+end
+"""
+
+
 def certificate(source, plan, code, labels):
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
-    spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} = true := by native_decide
+    names = f"{json.dumps(add['name'])} {json.dumps(remove['name'])}"
+    spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} {names} = true := by native_decide
 """
     theorem = f"""theorem settlement : Certificate raw code {bounds(add)} {bounds(remove)}
     {labels['addPriced']} {labels['collect']} {labels['issued']} {labels['removePriced']}
-    {labels['refundShares']} reject :=
+    {labels['refundShares']} reject {names} :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
-    return "\n".join([prelude(source, plan, code, labels), admission(plan, code, labels), spec, *fragments(code, labels, add, "add"),
+    return "\n".join([prelude(source, plan, code, labels), admission(plan, labels), decoding(plan, code, labels), spec, *fragments(code, labels, add, "add"),
                       *fragments(code, labels, remove, "remove"), theorem, "end FormalEVM.Candidate\n"])
 
 
@@ -206,7 +308,7 @@ def check(text):
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "Settlement.lean"
         path.write_text(text)
-        lake_build.run(ROOT, "env", "lean", str(path), check=True, text=True, capture_output=True)
+        lake_build.run(ROOT, "env", "lean", "-j3", str(path), check=True, text=True, capture_output=True)
 
 
 def main():
@@ -225,7 +327,7 @@ def main():
         raise SystemExit(error.stdout + error.stderr) from error
     if args.output:
         args.output.write_text(text)
-    print("Gated service dispatch, ABI length/value checks, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Gated service dispatch, ABI decoding and invalid-call rollback, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":

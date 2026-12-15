@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-from market_replay import DEFAULT, ROOT, MODULE, ROUTER, admission, certificate, prelude, check, lake_build, market
+from market_replay import DEFAULT, ROOT, MODULE, ROUTER, admission, certificate, decoding, prelude, check, lake_build, market
 
 
 def verify(text):
@@ -23,6 +23,7 @@ def main():
     changed = changed.replace(remove, "tokens > minTokens")
     changed = changed.replace("tokenToEthSwapOutput", "exitExactly")
     changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
+    changed = changed.replace("addLiquidity", "supplyAssets").replace("removeLiquidity", "redeemAssets")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     lake_build.build(MODULE, ROUTER)
     base, variant, bare = market.trade_plans([source, changed, empty])
@@ -31,6 +32,8 @@ def main():
     for model, plan in [(source, base), (changed, variant), (empty, bare)]:
         runtime, labels, _ = market.link_runtime(plan)
         if model == changed:
+            assert "addLiquidity" not in labels and "supplyAssets" in labels
+            assert "removeLiquidity" not in labels and "redeemAssets" in labels
             assert "tokenToEthSwapOutput" not in labels
             assert "tokenToExchangeTransferOutput" not in labels and "acquireFor" in labels
             assert market.entries(plan)["exitExactly"] == (0xcaf475e6, 100)
@@ -56,16 +59,22 @@ def main():
         else:
             raise AssertionError(f"accepted wrong service routing ({obligation})")
 
-    # Four independent faults. All selectors, instruction widths and jump
+    # Independent faults in the header, narrowed ABI words and early guards. All selectors, instruction widths and jump
     # targets remain unchanged. Require an explicit false goal for each.
     bad = bytearray(code)
     for pc, old, new in [(at["addLiquidity"]+10, 0x11, 0x10),
                          (at["removeLiquidity"]+4, 132, 100),
-                         (at["ethToTokenTransferInput"]+3, 100, 68)]:
+                         (at["ethToTokenTransferInput"]+3, 100, 68),
+                         (at["balanceOf.body"]+5, 160, 161),
+                         (at["allowance.body"]+7, 0x17, 0x16),
+                         (at["tokenToExchangeTransferInput.body"]+12, 0x14, 0x11),
+                         (at["tokenToTokenTransferInput.body"]+11, 164, 132)]:
         assert bad[pc] == old
         bad[pc] = new
     no_eth = source.replace("payable ethToTokenSwapInput", "ethToTokenSwapInput")
-    text = prelude(no_eth, base, bytes(bad), at) + admission(base, bytes(bad), at)
+    no_self = no_eth.replace("require recipient != self\n", "require recipient != zero\n", 1)
+    assert no_self != no_eth
+    text = prelude(no_self, base, bytes(bad), at) + admission(base, at) + decoding(base, bad, at)
     try:
         check(text + "\nend FormalEVM.Candidate\n")
     except subprocess.CalledProcessError as err:
@@ -73,8 +82,10 @@ def main():
         errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
         failures = [text.splitlines()[int(n)-1].strip().split(" :")[0] for n, msg in errors
                     if "Tactic `native_decide` evaluated" in msg]
-        assert len(errors) == 4 and set(failures) == {
-            "theorem standard", "theorem paid0_bytes", "theorem paid2_bytes", "matched"}, output
+        assert len(errors) == 9 and set(failures) == {
+            "theorem standard", "theorem paid0_bytes", "theorem paid2_bytes", "matched",
+            "theorem decode1_block0", "theorem decode2_block0", "theorem decode31_block1",
+            "theorem decode27_block1", "linked"}, output
     else:
         raise AssertionError("accepted inconsistent ABI width, payment policy or deadline")
 
@@ -104,7 +115,7 @@ def main():
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market router, entry gates and LP replay passed for reference, shifted and unguarded layouts, plus ten rejected obligations")
+    print("Market router, entry gates, ABI decoding and LP replay passed for reference, shifted and unguarded layouts, plus fifteen rejected obligations")
 
 
 if __name__ == "__main__":

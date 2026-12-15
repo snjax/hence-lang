@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceAdmission
+import FormalEVM.IR.Auto.ServiceDecoder
 import FormalEVM.IR.Auto.QuoteReplay
 import FormalEVM.IR.Auto.MarketSurface
 import FormalEVM.IR.Auto.InferRows
