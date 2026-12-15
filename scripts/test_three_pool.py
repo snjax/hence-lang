@@ -3,11 +3,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import argparse
-import hashlib
-import json
 
 import verify_three_pool as pool
 from test_market import rejected
+from test_three_pool_rebuild import check_linked_trust
 
 
 def rebuild_controls():
@@ -67,15 +66,7 @@ def controls(package):
 
 
 def peer_controls(package, proof, *, native_images=False):
-    report = json.loads(proof.with_name(proof.name + ".trust.json").read_text())
-    assert report["sourceProofSHA256"] == hashlib.sha256(proof.read_bytes()).hexdigest()
-    assert report["policy"] == "native"
-    assert [a["provider"] for a in report["additional"]] == ["native_decide"] * (5 if native_images else 1)
-    if native_images:
-        claims = {" ".join(a["claim"].split()) for a in report["additional"]}
-        for image, target in (("boot", "ThreePool.init"), ("body", "ThreePool.code"),
-                              ("lpImage", "CurveLP.code"), ("coinImage", "Token.code")):
-            assert f"decide (FormalEVM.Request.{image} = FormalEVM.{target}) = true" in claims, claims
+    check_linked_trust(proof, native_images)
     files = pool.load(pool.APPROVED, package)
     lp, coin = (pool.peer_image(pool.ROOT / f"backend/{n}.runtime.hex") for n in ("curve_lp", "token"))
     rejected(lambda: pool.run(pool.APPROVED, package, native_images=True), "requires --link-peers")

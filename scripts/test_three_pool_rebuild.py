@@ -1,6 +1,6 @@
 """Optional long test: change only the trusted ThreePool DSL and replay all linked proofs.
 
-Run python3 scripts/test_three_pool_rebuild.py [--rename]. Use --write-only to
+Run python3 scripts/test_three_pool_rebuild.py [--rename] [--reverse] [--native-images]. Use --write-only to
 exercise the compiler and generated images without the full Lean replay.
 """
 import argparse
@@ -110,7 +110,26 @@ def check_change(before, after, rename):
         assert new.count(push) > old.count(push)
 
 
-def check_export(root, package, proof, after, rename, order=None):
+def check_linked_trust(proof, native_images):
+    report = json.loads(proof.with_suffix(".lean.trust.json").read_text())
+    assert report["theorem"] == "FormalEVM.Request.delivered" and report["policy"] == "native"
+    assert report["sourceProofSHA256"] == digest(proof.read_bytes())
+    expected = {
+        "decide (FormalEVM.IR.Auto.FrameProof.Remote.checks FormalEVM.ThreePool.roles "
+        "[FormalEVM.CurveLP.code, FormalEVM.Token.code, FormalEVM.Token.code, FormalEVM.Token.code] "
+        "= true) = true"
+    }
+    if native_images:
+        for image, target in (("boot", "ThreePool.init"), ("body", "ThreePool.code"),
+                              ("lpImage", "CurveLP.code"), ("coinImage", "Token.code")):
+            expected.add(f"decide (FormalEVM.Request.{image} = FormalEVM.{target}) = true")
+    extra = report["additional"]
+    assert [a["provider"] for a in extra] == ["native_decide"] * len(expected)
+    claims = {" ".join(a["claim"].split()) for a in extra}
+    assert claims == expected, claims ^ expected
+
+
+def check_export(root, package, proof, after, rename, order=None, *, native_images=False):
     for name, data in after.items():
         assert (package / name).read_bytes() == b"0x" + data.hex().encode() + b"\n", name
     for name in ("Liquidity.lean", "State.lean", "Contract.lean"):
@@ -125,15 +144,14 @@ def check_export(root, package, proof, after, rename, order=None):
     assert methods.count("add_liquidity") == int(not rename)
     text = proof.read_text()
     assert "theorem delivered : Required" in text and "ThreePool.Linked boot body lpImage coinImage" in text
-    assert literal(text, "boot") == after["creation.hex"]
+    prefix = re.search(r"def boot : EVM.Bytes := (\[[^]]*\]) \+\+ body", text)
+    boot = bytes(json.loads(prefix[1])) + literal(text, "body") if prefix else literal(text, "boot")
+    assert boot == after["creation.hex"]
     assert literal(text, "body") == after["runtime.hex"]
     for role, name in (("lpImage", "curve_lp"), ("coinImage", "token")):
         image = (root / f"backend/{name}.runtime.hex").read_text().strip()
         assert literal(text, role) == bytes.fromhex(image.removeprefix("0x"))
-    report = json.loads(proof.with_suffix(".lean.trust.json").read_text())
-    assert report["theorem"] == "FormalEVM.Request.delivered" and report["policy"] == "native"
-    assert report["sourceProofSHA256"] == digest(proof.read_bytes())
-    assert [a["provider"] for a in report["additional"]] == ["native_decide"]
+    check_linked_trust(proof, native_images)
     print("Verified the modified ABI, exact exported images and linked proof with native trust report.")
 
 
@@ -142,7 +160,10 @@ def main():
     parser.add_argument("--rename", action="store_true", help="also change the public method to contribute")
     parser.add_argument("--reverse", action="store_true", help="reverse all 38 DSL declarations before rebuilding")
     parser.add_argument("--write-only", action="store_true", help="skip export and linked proof replay")
+    parser.add_argument("--native-images", action="store_true", help="use and audit native image equality checks")
     args = parser.parse_args()
+    if args.native_images and args.write_only:
+        parser.error("--native-images requires a linked proof")
     # A sibling directory allows reflinks even when /tmp is on another filesystem.
     with TemporaryDirectory(prefix="three-pool-rebuild-", dir=ROOT.parent) as tmp:
         root = Path(tmp)
@@ -158,11 +179,12 @@ def main():
             run("backend/three_pool.py", "--write")
         else:
             package, proof = root / "Pool", root / "Linked.lean"
-            run("scripts/verify_three_pool.py", SOURCE, package, "--rebuild", "--link-peers", proof)
+            options = ["--native-images"] if args.native_images else []
+            run("scripts/verify_three_pool.py", SOURCE, package, "--rebuild", "--link-peers", proof, *options)
         after = images(root)
         check_change(before, after, args.rename)
         if not args.write_only:
-            check_export(root, package, proof, after, args.rename, order)
+            check_export(root, package, proof, after, args.rename, order, native_images=args.native_images)
 
 
 if __name__ == "__main__":
