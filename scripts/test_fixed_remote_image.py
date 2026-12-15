@@ -4,10 +4,11 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import fixed, fixed_updates, lift, lift_remote
+from backend import fixed, fixed_sends, fixed_updates, lift, lift_remote
 from backend.fixed_update_image import compile_runtime
 
 
@@ -25,7 +26,39 @@ def remote_only(reads, methods=METHODS):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, remotes=reads)
 
 
+def send_image(count, slots, sizes, *, separate=False):
+    # Both changing and constant operands. The first argument can stay in
+    # memory throughout a sequence even though CALL overwrites word zero.
+    steps = [dict(target=i % slots, tag=0xAABBCC00+i,
+                  args=["sender"] + ["self"] * (i % sizes)) for i in range(count)]
+    rows = [dict(step, name=f"call{i}", types=[], writes=[])
+            for i, step in enumerate(steps if separate else steps[:1])]
+    if not separate:
+        rows[0]["following"] = steps[1:]
+    methods = {r["name"]: (0x11223344+i, 0, False) for i, r in enumerate(rows)}
+    return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows)
+
+
 class RemoteImage(unittest.TestCase):
+    def test_strict_call_layout(self):
+        for count in (1, 2, 3, 16):
+            for slots, sizes in ((1, 1), (2, 1), (1, 2), (2, 2)):
+                for separate in (False, True):
+                    with self.subTest(count=count, slots=slots, sizes=sizes, separate=separate):
+                        out = send_image(count, slots, sizes, separate=separate)
+                        with patch.object(fixed_sends, "_windows", return_value=(False, False, False)):
+                            direct = send_image(count, slots, sizes, separate=separate)
+                        if count == 1:
+                            self.assertEqual(out, direct)
+                        else:
+                            self.assertLess(len(out.code), len(direct.code))
+                        self.assertEqual(out.code.count(bytes.fromhex("5af15f51600114")), 1)
+                        for pc in out.body_pc:
+                            hint = lift_remote.trace(out.code, pc, effects=True, mixed=True)
+                            self.assertEqual(hint.count(".move .direct "), 1 if separate else count)
+                            self.assertEqual(hint.count("(.word 1 "), 1)
+                            self.assertIn(".done", hint)
+
     def test_local_compatibility(self):
         kw = dict(getters=GETTERS, methods=LOCAL_METHODS, order=["configure", "cached"])
         out = compile_runtime(LOCAL, **kw)
@@ -167,6 +200,18 @@ class RemoteImage(unittest.TestCase):
                 receipt = rpc.send(tx)
                 self.assertEqual(receipt["status"], "0x1")
                 return receipt["contractAddress"]
+
+            # Check the four possible CALL windows using two actual callees.
+            peers = [deploy(bytes.fromhex("60015f5260205ff3")) for _ in range(2)]
+            for slots, sizes in ((1, 1), (2, 1), (1, 2), (2, 2)):
+                out = send_image(3, slots, sizes)
+                addr = deploy(out.code, [(i, "addr", int(p, 16)) for i, p in enumerate(peers)])
+                receipt = rpc.send(dict(base, to=addr, data="0x11223344"))
+                self.assertEqual(receipt["status"], "0x1")
+                frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                self.assertEqual([(c["type"], c["to"], c["input"]) for c in frame["calls"]],
+                                 [("CALL", peers[i % slots], f"0xaabbcc0{i}" + word(base["from"]) + word(addr) * (i % sizes))
+                                  for i in range(3)])
 
             for size, terminal in ((32, "f3"), (0, "f3"), (31, "f3"), (33, "f3"), (64, "f3"), (32, "fd")):
                 ok = size == 32 and terminal == "f3"

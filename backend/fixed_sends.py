@@ -67,13 +67,55 @@ class Send:
                    tuple(following), effect)
 
 
+# The lifter checks the conjunction at the GAS site, including the exact
+# return length. A continuation (if any) stays below the six CALL operands.
+DIRECT = "GAS CALL 0 MLOAD 1 EQ AND RETURNDATASIZE 32 EQ AND ISZERO @reject JUMPI"
+
+
+def _windows(calls):
+    """Factor the CALL window, passing only operands that differ between sites."""
+    steps = [step for c in calls for step in (c, *c.following)]
+    if len(steps) == 1:
+        return False, False, False
+    return True, len({s.target for s in steps}) > 1, len({len(s.args) for s in steps}) > 1
+
+
+def _call(emit, step, i, j, shared, varying_slot, varying_size):
+    size = 4 + 32 * len(step.args)
+    if not shared:
+        emit(f"32 0 {size} 28 0 {step.target} SLOAD {DIRECT}")
+        return
+
+    # Fall through once. Even with PUSH2 labels, for two calls the strict
+    # check, entry, return JUMP and continuations cost 17 + 2 + 4 + 8 bytes
+    # versus 2 * 17 inline. Sharing the window also saves at least seven
+    # bytes per extra site at the cost of at most two SWAPs in the helper.
+    ret = f"accepted{i}_{j}"
+    emit(f"@{ret}")
+    if varying_slot:
+        emit(str(step.target))
+    if varying_size:
+        emit(str(size))
+    if i == j == 0:
+        emit("acknowledge: DEST")
+        # Stack after setup (top first): slot, value=0, inOff=28, inSize,
+        # outOff=0, outSize=32, return PC.
+        if varying_slot:
+            emit("0 SWAP1" if varying_size else f"0 {size}")
+            emit("28 0 32 SWAP5")
+        else:
+            emit("0 32 SWAP2" if varying_size else f"32 0 {size}")
+            emit(f"28 0 {step.target}")
+        emit(f"SLOAD {DIRECT} JUMP")
+    else:
+        emit("@acknowledge JUMP")
+    emit(f"{ret}: DEST")
+
+
 def emit(calls, arm, emit, *, done):
     if not calls:
         return
-    shared = len(calls) > 1 or bool(calls[0].following)
-    if shared:
-        emit("acknowledge: DEST GAS CALL ISZERO @reject JUMPI DEST RETURNDATASIZE 32 XOR "
-             "@reject JUMPI 0 MLOAD 1 XOR @reject JUMPI DEST JUMP")
+    windows = _windows(calls)
     for i, call in enumerate(calls):
         arm(call.name)
         if "address" in call.types:
@@ -89,13 +131,7 @@ def emit(calls, arm, emit, *, done):
                 if k > len(previous) or src != previous[k - 1]:
                     emit(f"{SOURCES[src]} {32*k} STORE")
             previous = step.args
-            window = f"32 0 {4+32*len(step.args)} 28 0 {step.target} SLOAD"
-            if shared:
-                emit(f"@accepted{i}_{j} {window} @acknowledge JUMP")
-                emit(f"accepted{i}_{j}: DEST")
-            else:
-                # Status, ABI true and exact length must all hold.
-                emit(f"{window} GAS CALL 0 MLOAD 1 EQ AND RETURNDATASIZE 32 EQ AND ISZERO @reject JUMPI")
+            _call(emit, step, i, j, *windows)
         for slot, src in call.writes:
             emit(f"{SOURCES[src]} {slot} SSTORE")
         if call.effect:
