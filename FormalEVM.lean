@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Batch.Extension
+import FormalEVM.IR.Auto.Batch.Migration
 import FormalEVM.IR.Auto.Remote.Local.Selectors
 import FormalEVM.DSL.Fixed.Contract
 import FormalEVM.ThreePool.External

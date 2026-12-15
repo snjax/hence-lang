@@ -45,6 +45,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Coverage.Complete.strictHistory", "IR.Auto.Coverage.StrictStep.rejection",
     "IR.Auto.Coverage.StrictStep.exception", "IR.Auto.Coverage.StrictStep.noRevert",
     "IR.Auto.Coverage.Complete.progress", "IR.Auto.Coverage.StrictStep.progress",
+    "IR.Auto.Batch.Timed.Extension.switch", "IR.Auto.Batch.Timed.Extension.resume",
     "IR.Auto.Batch.Timed.Certified.totalWithRegistry", "IR.Auto.Coverage.SupportedSeries.pinned",
     "IR.Auto.FrameProof.Remote.Catalog.checked", "IR.Auto.FrameProof.Remote.Local.totalImage",
     "IR.Auto.FrameProof.Remote.Local.validate", "IR.Auto.FrameProof.Remote.Local.fromCatalog",
