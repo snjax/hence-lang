@@ -34,6 +34,39 @@ def reject(src, dest, name, **changes):
     raise AssertionError(f"certified changed {name} plan {changes}")
 
 
+def check_direct(files):
+    code = bytes.fromhex(files["runtime.hex"])
+    pc = code.index(bytes.fromhex("5af15f51600114163d602014161560"))
+    assert code[pc+16] == 0x57 and code[pc+17] != 0x5b
+    assert ".move .direct " in files["Certificate.lean"]
+
+
+def typed_write(folder):
+    # Reordered ABI addresses + caller check + recording an argument after success.
+    source = folder / "Payout.lean"
+    source.write_text("""import FormalEVM.DSL.Fixed.Contract
+import FormalEVM.DSL.Fixed.Send
+open FormalEVM DSL.Fixed DSL.Fixed.Concise
+
+contract Payout (s, msg) {
+  state asset, manager, last : Nat
+  invariant s.asset < 2^160
+  constructor(token : address) => return {asset := token, manager := msg.sender}
+  view stored() : uint256 => s.last
+  external pay(dst : address, amount : uint256, src : address) => do
+    require (msg.sender = s.manager)
+    transferFrom s.asset src dst amount
+    update s { last = amount }
+}
+""")
+    files = compiler.run("build", source, folder / "payout", "native")
+    check_direct(files)
+    call, = json.loads(files["assumptions.json"])["calls"]
+    assert call["args"] == ["arg2", "arg0", "arg1"] and call["caller"] == 1
+    assert call["writes"] == [[2, "arg1"]]
+    reject(source, folder / "changedWrite", "pay", writes=[[2, "arg2"]])
+
+
 def check(folder, name):
     src, package = BASE / (name + ".lean"), folder / name
     files = compiler.run("build", src, package, "native")
@@ -41,6 +74,8 @@ def check(folder, name):
     assert note["profile"] == "abi-only" and note["requires"] == "Coverage.SupportedSeries"
     assert note["acknowledgement"] == "true-only"
     assert "Timed.TotalWithPeers " in files["Expected.lean"]
+    if len(note["calls"]) == 1:
+        check_direct(files)
     if os.environ.get("FIXED_ANVIL") == "1":
         subprocess.run([sys.executable, "-B", f"scripts/test_fixed_{name.lower()}.py", package],
                        check=True, cwd=ROOT)
@@ -69,6 +104,7 @@ def main():
         assert collect["writes"] == [[1, "arg0"]]
         reject(src, folder / "wrongRecipient", "collect", args=["self", "sender", "arg0"])
         reject(src, folder / "forgetWrite", "collect", writes=[])
+        typed_write(folder)
         src, calls = check(folder, "Treasury")
         assert calls["fund"]["writes"] == [[2, "arg0"]]
         pay = calls["pay"]
