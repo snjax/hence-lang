@@ -412,6 +412,12 @@ def main():
     pair.add_argument("peer", type=Path, help="trusted Fixed peer source")
     pair.add_argument("peer_package", type=Path, help="compiled peer")
     pair.add_argument("--out", type=Path, help="write the joint Lean proof on success")
+    roles = actions.add_parser("link-roles", help="prove per-field links to Fixed getters and ERC20 tokens")
+    roles.add_argument("client", type=Path)
+    roles.add_argument("package", type=Path)
+    roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"), default=[])
+    roles.add_argument("--token", action="append", metavar="FIELD", default=[])
+    roles.add_argument("--out", type=Path, help="write the joint Lean proof on success")
     token_link = actions.add_parser("link-token", help="prove a Fixed client against the certified ERC20 image")
     token_link.add_argument("client", type=Path, help="trusted local Fixed client source")
     token_link.add_argument("package", type=Path, help="compiled Fixed client")
@@ -420,7 +426,7 @@ def main():
         command.add_argument("--creation", type=Path, help="token creation hex, defaults to backend/token.creation.hex")
         command.add_argument("--runtime", type=Path, help="token runtime hex, defaults to backend/token.runtime.hex")
     token_link.add_argument("--out", type=Path, help="write the joint Lean proof on success")
-    for command in (prop, up, pair, token_link, certify):
+    for command in (prop, up, pair, roles, token_link, certify):
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
@@ -448,6 +454,9 @@ def main():
             from fixed_token_link import link
             return link(args.client, args.package, args.out, trust=args.trust, funded=args.funded,
                         creation=args.creation, runtime=args.runtime)
+        if args.command == "link-roles":
+            from fixed_roles import link
+            return link(args.client, args.package, args.peer, args.token, args.out, trust=args.trust)
         if args.command == "link":
             from fixed_link import link
             return link(args.client, args.package, args.peer, args.peer_package, args.out,

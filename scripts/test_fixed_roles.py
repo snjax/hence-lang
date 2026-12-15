@@ -1,0 +1,57 @@
+"""Check the complete Portfolio link and negative controls with regenerated statements."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import fixed_roles as roles
+import fixed_views as views
+from test_market import rejected
+
+BASE = views.fixed.ROOT / "examples/fixed"
+
+
+def controls(package, provider, proof):
+    items = []
+    for name, directory in (("Portfolio", package), ("Count", provider)):
+        files = {p.name: p.read_text() for p in directory.iterdir()}
+        items.append(((BASE / f"{name}.lean").read_text(), name, files))
+    receipt = json.loads(proof.with_name(proof.name + ".trust.json").read_text())
+    assert receipt["sourceProofSHA256"] == hashlib.sha256(proof.read_bytes()).hexdigest()
+    assert {a["provider"] for a in receipt["additional"]} == {"native_decide"}
+    assert any("RoleLink" in a["name"] for a in receipt["additional"])
+    token = (roles.literal(roles.DEFAULT / "token.creation.hex"),
+             roles.literal(roles.DEFAULT / "token.runtime.hex"))
+    for fields in ([], ["token", "token"]):
+        rejected(lambda: roles.validate(fields), "unique field")
+    for field in ("s.counter", "token ", "bad\nfield"):
+        rejected(lambda: roles.validate([field]), "invalid external field")
+    # Keep the client bytes unchanged. Even a fresh proposal must fail if it
+    # puts the counter on the token address, omits a route or adds a dead role.
+    for fields, tok, marker in ((["token", "counter"], token, "ERC20 ABI mismatch at counter"),
+                                (["counter"], None, "an external address field is missing"),
+                                (["counter", "token", "last"], token, "unused external role")):
+        rejected(lambda: roles.replay(items, fields, tok, "native"), marker)
+        print("Rejected role selection", fields, flush=True)
+    changed = token[1].copy()
+    changed[-1] ^= 1
+    rejected(lambda: roles.replay(items, ["counter", "token"], (token[0], changed), "native"),
+             "Type mismatch")
+    print("Rejected a mismatched token runtime. Joint proof and trust ledger checked.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("provider", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        out = Path(tmp) / "Portfolio.lean"
+        roles.link(BASE / "Portfolio.lean", args.package,
+                   [("counter", BASE / "Count.lean", args.provider)], ["token"], out, trust="native")
+        controls(args.package, args.provider, out)
+
+
+if __name__ == "__main__":
+    main()

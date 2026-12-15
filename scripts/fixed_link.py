@@ -106,11 +106,16 @@ def certify(items, trust, out):
 
 
 def link(client, package, peer, peer_package, out=None, *, trust=None):
+    join(((client, package), (peer, peer_package)), trust, out, MODULES, _replay_link)
+    print("Linked both Fixed images and proved successful getter values for represented provider states. Constructor-selected addresses must contain the verified "
+          "provider runtime after deployment and must not be precompiles.")
+
+
+def join(inputs, trust, out, modules, replay):
     auto_trust.check_output(out, trust)
-    inputs = ((client, package), (peer, peer_package))
     for path, directory in inputs:
         views.validate("verify", path, directory, trust)
-    views.build_modules(*views.MIXED, *MODULES)
+    views.build_modules(*views.MIXED, *modules)
     # Pin each source once. Only regenerated, byte-matched files enter the
     # replays. The standalone and namespaced obligations remain independent.
     programs = [path.read_text() for path, _ in inputs]
@@ -120,14 +125,12 @@ def link(client, package, peer, peer_package, out=None, *, trust=None):
                     for (path, directory), program in zip(inputs, programs, strict=True)]
         items = [(program, path.stem, future.result())
                  for (path, _), program, future in zip(inputs, programs, packages, strict=True)]
-        linked = pool.submit(_replay_link, items, trust)
+        linked = pool.submit(replay, items, trust)
         checks = [pool.submit(views.replay, files, trust) for _, _, files in items]
         reports = [task.result() for task in checks]
         proof, report = linked.result()
-    # Never publish a joint certificate if either original receipt fails, or
+    # Never publish a joint certificate if any original receipt fails, or
     # package bytes (including the trust report) changed during verification.
     for (path, directory), (_, _, files), audit in zip(inputs, items, reports, strict=True):
         views.finish("verify", path, directory, trust, files, audit)
     auto_trust.publish(out, proof, report)
-    print("Linked both Fixed images and proved successful getter values for represented provider states. Constructor-selected addresses must contain the verified "
-          "provider runtime after deployment and must not be precompiles.")

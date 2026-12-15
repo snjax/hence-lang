@@ -29,6 +29,19 @@ python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine f
 
 Для [вызовов с подтверждением](../examples/fixed/README.md#другие-методы-с-подтверждением) объявите `interface` и используйте `requireTrue`. Команда [`link-token`](../examples/fixed/README.md#связь-с-проверенным-erc‑20) дополнительно проверяет связь с конкретным байткодом ERC‑20 и его моделью при явно перечисленных условиях на окружение.
 
+У [Portfolio](../examples/fixed/Portfolio.lean) два разных внешних контракта. `link-roles` принимает по одной привязке для каждого поля с адресом. Укажите `--peer` для проверенного контракта Fixed с локальными геттерами и `--token` для встроенного образа ERC‑20. Обе опции можно повторять.
+
+```sh
+python3 -B scripts/fem.py build examples/fixed/Portfolio.lean .work/Portfolio --engine fixed --trust native
+python3 -B scripts/fem.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
+python3 -B scripts/fem.py link-roles examples/fixed/Portfolio.lean .work/Portfolio \
+  --peer counter examples/fixed/Count.lean .work/Count --token token \
+  --trust native --out .work/PortfolioLink.lean
+python3 -B scripts/test_fixed_roles.py .work/Portfolio .work/Count
+```
+
+Список методов для каждого поля выводится из DSL. Lean проверяет полные заголовки ABI и адрес каждого запроса, включая продолжения после ответа, а также неизменность полей адресов. При развёртывании по этим адресам должен находиться указанный код. Адреса прекомпиляций исключены. Для доказательств значений геттеров и эффектов ERC‑20 требуется корректное представление состояния внешнего контракта на момент вызова. Успех всех вызовов и достаточность газа для них в эту теорему не входят. В режиме `--trust native` список доверенных вычислений сохраняется рядом с доказательством.
+
 Для [балансов по адресам](../examples/fixed/README.md#балансы-по-адресам) укажи `--engine accounts` при сборке и проверке. Профиль автоматически доказывает равенство общего выпуска сумме балансов после развёртывания и всей дальнейшей истории прямых вызовов.
 
 При обновлении добавляй новые поля в конец записи. [Пример с двумя версиями счётчика](../examples/fixed/README.md#обновление-без-перемещения-данных) показывает, как `upgrade --engine fixed` проверяет сохранение хранилища и выполнение инварианта после замены кода.
