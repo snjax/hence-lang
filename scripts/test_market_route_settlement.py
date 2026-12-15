@@ -3,12 +3,34 @@ import subprocess
 
 import market_replay as replay
 import market_trades
-import test_market_routes as routes
+import market_routes as routes
 from market_peer_payment import sites
 
 
 MODULE = "FormalEVM.IR.Auto.ServiceRouteSettlement"
-PRICING = "FormalEVM.IR.Auto.ServiceRoutePrice"
+PRICING = "FormalEVM.IR.Auto.ServiceRouteReserve"
+
+
+def certificate(source, plan, code, at):
+    text = "\n".join([
+        f"import {MODULE}\nimport {PRICING}", replay.prelude(source, plan, code, at),
+        replay.admission(plan, at), replay.decoding(plan, code, at),
+        replay.market_quotes.generate(plan, code, at),
+        routes.generate(plan, code, at, replay.OPS, replay.entry_steps),
+        replay.market_peer_quote.generate(plan, code, at),
+        replay.market_routed_price.generate(plan, code, at),
+        f"""theorem routePrices : IR.Auto.ServiceRoutePrice.Certificate code peerSites settlements
+    {at['query']} reject {at['priceExit']} {at['peerQuote']} := ⟨routed.reserve, peerQuote, routedPrice⟩
+end FormalEVM.Candidate
+namespace FormalEVM.Request
+open Candidate
+theorem delivered : {routes.claim(at, execution=True)} ∧
+    IR.Auto.ServiceRoutePrice.History code peerSites settlements
+      {at['query']} reject {at['priceExit']} {at['peerQuote']} :=
+  ⟨routed.execution, routePrices.history⟩
+end FormalEVM.Request
+"""])
+    return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 
 
 def variant(source):
@@ -142,6 +164,17 @@ def priced (r : Hop) (reserve quote : UInt8) (expected : Option (Nat × Nat)) : 
     (if r.exact == .input then [] else [(500,.staticCall)]) ++ [(400,.staticCall)]
   let calls := x.seen.map fun a => (a.frame.owner,a.kind)
   unless fromPrice r reserve quote true == some x && x.lock == 0 do return false
+  let some obs := x.seen[reads.length-1]? | return false
+  unless ServiceReserveHistory.matched 200 400 reserve.toNat obs &&
+    !(ServiceReserveHistory.matched 200 500 reserve.toNat obs) &&
+    !(ServiceReserveHistory.matched 200 400 (reserve.toNat+1) obs) do return false
+  if r.exact == .output then
+    let first := x.seen.head?
+    let some peer := first | return false
+    let req := DSL.Service.Invocation.abi 500 0 Market.Peer.quoteSig [5] .abi .closed
+    unless ServiceRouteSource.matchRead 200 req (.abi (.returned quote.toNat)) peer &&
+      !(ServiceRouteSource.matchRead 200 req (.abi (.returned (quote.toNat+1))) peer) &&
+      !(ServiceRouteSource.matchRead 200 req (.abi (.returned quote.toNat)) obs) do return false
   match expected with
   | none =>
     return x.exit == .reverted [] && x.balance == 20 && x.logs.isEmpty && calls == reads
@@ -169,7 +202,7 @@ end FormalEVM.TestRouteSettlement
 
 
 def main():
-    replay.lake_build.build(MODULE, PRICING, routes.routes.MODULE, replay.MODULE, replay.BOOT)
+    replay.lake_build.build(MODULE, PRICING, routes.MODULE, replay.MODULE, replay.BOOT)
     source = replay.DEFAULT.read_text()
     sources = [source, variant(source)]
     plans = replay.market.trade_plans(sources)
@@ -177,14 +210,13 @@ def main():
     for changed, (raw, plan) in enumerate(zip(sources, plans, strict=True)):
         code, at, _ = replay.market.link_runtime(plan)
         addresses.append(at["roPrice"])
-        text = (f"import {MODULE}\nimport {PRICING}\n" + routes.certificate(raw, plan, code, at) +
-                exercise(plan, code, at, bool(changed)))
+        text = certificate(raw, plan, code, at) + exercise(plan, code, at, bool(changed))
         try:
             report = replay.audit(replay.check(text))
         except subprocess.CalledProcessError as err:
             raise AssertionError(err.stdout + err.stderr) from err
         names = {item["name"].split(".")[2] for item in report["additional"]}
-        assert {"routed", "routedLimit0_block0", "routedLimit1_block0"} <= names
+        assert {"routed", "routedLimit0_block0", "routedLimit1_block0", "peerQuote", "routedPrice"} <= names
     assert addresses[0] != addresses[1]
     print("Verified both priced routes, variable peer replies, empty and strict limits, revert and out-of-gas boundaries")
 
