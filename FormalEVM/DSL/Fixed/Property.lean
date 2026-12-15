@@ -1,5 +1,6 @@
 import FormalEVM.DSL.Fixed.Bounds
 import FormalEVM.DSL.Property
+import Lean.Elab.Tactic.ElabTerm
 
 /-! Properties of a Fixed API, independent of deployment, layout and bytecode.
 The same declaration must cover every method and every possible external reply. -/
@@ -64,5 +65,46 @@ theorem Claim.histories {t : σ} (h : Claim P ds measure ord) (pre : P s)
   induction calls with
   | nil => exact ⟨pre, reflexive _ _⟩
   | next _ mem env ok ih => exact after (h (measure s)) mem ih env ok
+
+/-- Keep exact results for measures that use checked products or quotients. -/
+theorem exactMul {x y} :
+    Optional (fun z => z = x * y ∧ InWord z) (Checked.mul x y) := by
+  simp [Optional, Checked.mul, InWord]
+
+theorem exactDiv {x y} :
+    Optional (fun z => z = x / y ∧ y ≠ 0) (Checked.div x y) := by
+  simp [Optional, Checked.div]
+
+open Lean Elab Tactic
+
+private def entries (xs : List (Endpoint σ)) := xs
+
+/-- Normalize only the method list spine. The bodies remain unevaluated
+until verify_bounds_by handles their declared inputs and guard facts. -/
+private def prepare : TacticM Unit := withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  unless goal.isAppOfArity ``Stable 3 do throwError "expected a Fixed property"
+  let ty ← Meta.whnf (← Meta.inferType goal.appArg!)
+  let mut xs := goal.appArg!
+  let mut ds := #[]
+  repeat
+    xs ← Meta.whnf xs
+    if xs.isAppOfArity ``List.nil 1 then break
+    unless xs.isAppOfArity ``List.cons 3 do throwError "expected a static method table"
+    ds := ds.push xs.appFn!.appArg!
+    xs := xs.appArg!
+  let table ← Meta.mkAppM ``entries #[← Meta.mkListLit ty.appArg! ds.toList]
+  replaceMainGoal [← (← getMainGoal).change (mkApp goal.appFn! table)]
+
+/-- Reuse the Fixed dataflow prover and expose just the residual scalar
+conditions to the solver policy supplied by the caller. -/
+elab "verify_fixed_property " "with " "[" defs:ident,* "]" " finish " close:tacticSeq : tactic => do
+  evalTactic (← `(tactic| intro baseline))
+  prepare
+  evalTactic (← `(tactic| verify_bounds_by entries with
+    [DSL.Property.Order.holds, Field.Denote, Atom.Denote, $[$defs:ident],*]
+    using derive_with [Optional.exactAdd, Optional.exactSub, exactMul, exactDiv] finish (
+      repeat' apply And.intro
+      all_goals first | assumption | exact True.intro | ($close:tacticSeq))))
 
 end FormalEVM.DSL.Fixed.Property
