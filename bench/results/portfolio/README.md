@@ -5,13 +5,19 @@ On x86-64 Linux, use the project Lean toolchain and run from the repository root
 ```sh
 python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 bench/portfolio.py --check
+LEAN_NUM_THREADS=2 python3 bench/portfolio_weights.py --check
 ```
 
 The [runner](../../portfolio.py) builds [Portfolio](../../../examples/fixed/Portfolio.lean)
 and [Count](../../../examples/fixed/Count.lean) with
 `fem.py build --engine fixed --trust native`. To verify an existing native Portfolio
 build instead, append `--package .work/Portfolio`. Count is always rebuilt.
-Use `--write` in place of `--check` to regenerate just this series.
+The [weighted replay](../../portfolio_weights.py) builds with selector counts
+and independently verifies the new package without passing those counts.
+Use `--write` in place of `--check` in the same order to regenerate both runs.
+The archived [shared-helper measurements](legacy/measurements.json) came from
+`7de4bb60`. Run the first check at that revision to reproduce them. Neither
+command here overwrites that archive.
 
 ## Gas on Cancun
 
@@ -21,37 +27,73 @@ history has six successful deposits, three reads per service and eleven reverts.
 
 | Setting | Runtime bytes | Deploy | Successful calls | Reverts | All calls | Deploy + calls |
 |---|---:|---:|---:|---:|---:|---:|
-| Fixed | 201 | 142,461 | 453,070 | 258,940 | 712,010 | 854,471 |
+| Fixed, shared helper (archive) | 201 | 142,461 | 453,070 | 258,940 | 712,010 | 854,471 |
+| Fixed, default | 193 | 140,731 | 452,779 | 258,940 | 711,719 | 852,450 |
+| Fixed, selector weights | 193 | 140,731 | 452,647 | 258,764 | 711,411 | 852,142 |
 | solc via IR, 1 run | 309 | 167,847 | 454,054 | 258,434 | 712,488 | 880,335 |
 | Solar size, 1 run | 204 | 143,563 | 453,259 | 258,119 | 711,378 | 854,941 |
 | Lithe | 286 | 161,063 | 454,354 | 257,880 | 712,234 | 873,297 |
 
-Against Solar size, Fixed saves 1,102 on deployment and 189 on successful calls,
-then spends 821 more on reverts. The net saving is **470 gas**. For calls alone,
-Solar gas at 10,000 runs does best with 711,339 gas, 671 below Fixed.
+Against Solar size, default Fixed saves 2,832 on deployment and 480 on
+successful calls, then spends 821 more on reverts. The net saving is **2,491
+gas**, or **2,799** with [weights](weighted/summary.tsv). For calls alone,
+Solar gas at 10,000 runs does best with 711,339 gas, 380 below default Fixed
+and 72 below weighted Fixed.
 
 [calls.tsv](calls.tsv) takes the minimum **separately for each transaction**.
 Those minima can come from different builds.
 
-| Transaction | Fixed | solc | Solar | Lithe |
-|---|---:|---:|---:|---:|
-| First nonzero deposit | 83,014 | 83,104 | 83,078 | 83,106 |
-| Repeat amount | 46,014 | 46,104 | 46,078 | 46,106 |
-| Read counter | 28,315 | 28,361 | 28,276 | 28,433 |
-| Read token balance | 28,342 | 28,384 | 28,303 | 28,468 |
-| Insufficient allowance | 28,815 | 28,911 | 28,881 | 28,811 |
-| Deposit with ETH | 21,430 | 21,247 | 21,224 | 21,235 |
+| Transaction | Fixed default | Fixed weighted | solc | Solar | Lithe |
+|---|---:|---:|---:|---:|---:|
+| First nonzero deposit | 83,014 | 82,970 | 83,104 | 83,078 | 83,106 |
+| Repeat amount | 46,014 | 45,970 | 46,104 | 46,078 | 46,106 |
+| Read counter | 28,265 | 28,287 | 28,361 | 28,276 | 28,433 |
+| Read token balance | 28,295 | 28,317 | 28,384 | 28,303 | 28,468 |
+| Insufficient allowance | 28,815 | 28,771 | 28,911 | 28,881 | 28,811 |
+| Deposit with ETH | 21,430 | 21,386 | 21,247 | 21,224 | 21,235 |
 
 The client accounts for the difference in read costs. The runner requires
 identical gas inside each real child frame, including 2,280 for `count()` and
 2,273 for `balanceOf(address)`. [measurements.json](measurements.json) also
 records gas before the first `SLOAD` or `TSTORE`, including the lock check,
 dispatch and any request preparation up to that point. For `index()` and
-`cash()` these prefixes cost 193 and 227 in Fixed versus 177 and 200 in Solar.
-Both complete reads cost 39 more in Fixed than the lowest Solar result.
-Fixed saves 64 on every successful deposit. It spends 4 more than Lithe when
+`cash()` these prefixes cost 189 and 224 in default Fixed versus 177 and 200 in
+Solar. The default compiler now inlines both STATICCALLs and returns the output
+word in place. This cuts 50 and 47 gas per successful read respectively
+against the old helper, beating Solar by 11 and 8. Default Fixed saves 64
+on every successful deposit. It spends 4 more than Lithe when
 the token rejects a transfer. On all eight malformed, unknown or nonpayable
 inputs, Fixed pays 100 for an early `TLOAD` that the references avoid.
+
+## Selector weights
+
+The weighted run uses exactly the original 23 client attempts as its forecast.
+This measures tuning for a known workload. It does not estimate how well
+the forecast will transfer to new traffic. The driver extracts the selector
+from the first four bytes of each payload, padding short inputs on the right
+with zeros as CALLDATALOAD does. It counts the short deposit and three
+value-bearing calls as known selectors. The build adds these arguments
+
+```sh
+--call-weight deposit=11 --call-weight index=4 --call-weight cash=4 \
+--call-weight 0x00000000=1 --call-weight 0x2986c000=1 \
+--call-weight 0x961be300=1 --call-weight 0xffffffff=1
+```
+
+Moving `deposit` from third to first saves 44 gas for each of its 11
+attempts. The eight read attempts each cost 22 more, with no change for the
+four misses. The net saving is **308 gas** relative to default Fixed.
+[Weighted per-transaction receipts](weighted/calls.tsv) show the tradeoff.
+The two complete reads now cost 11 and 14 more than Solar respectively.
+The estimate for inlining assumes that recognized reads complete, so a
+recognized selector that rejects ETH may overstate the expected savings.
+The reported figures use actual receipts including all refusals.
+
+Both commands run all 17 compiler settings. The weighted replay checks that
+the [archived](legacy/summary.tsv), default and weighted runs have identical
+calls, effects, peer gas, reference prices and trust assumptions.
+[Weighted measurements](weighted/measurements.json) record the client and
+bind the two full reports by hash.
 
 ## Controls and scope
 
