@@ -45,6 +45,18 @@ set_option linter.unusedSimpArgs false"""]
     proof.append(f"""def settlements : IR.Auto.ServiceRoutes.Settlements
   | .input => ⟨{labels['riPrice']}, {labels['riCollected']}, {labels['riReserve']}⟩
   | .output => ⟨{labels['roPrice']}, {labels['roCollected']}, {labels['roReserve']}⟩""")
+    # Several DSL conjunctions may be proved against the same instructions.
+    # Reuse the closed byte check, but replay the ordered predicates separately.
+    blocks = {}
+
+    def guarded(title, start, stop=None):
+        span = start, stop
+        if span not in blocks:
+            actual = market_trades.block(code, start, ops, stop)
+            checks, blocks[span] = market_trades.guarded_steps(title, [(start, actual)], entry_steps)
+            proof.append(checks)
+        return blocks[span]
+
     names, readers, shared, priced = [], [], {}, {}
     for row in plan["routes"]:
         key = f"hop{len(names)}"
@@ -60,10 +72,8 @@ set_option linter.unusedSimpArgs false"""]
         if path not in shared:
             title = f"peerTests{len(shared)}"
             shared[path] = title
-            actual = market_trades.block(code, resume, ops, pricing)
-            checks, body = market_trades.guarded_steps(title, [(resume, actual)], entry_steps)
-            proof.append(f"""{checks}
-theorem {title} : sharedPath code {resume} {pricing} reject {demands} := by
+            body = guarded(title, resume, pricing)
+            proof.append(f"""theorem {title} : sharedPath code {resume} {pricing} reject {demands} := by
   intro d peer recipient m
   simp only [passesAt, Guard.holds, arg]
 {body}""")
@@ -95,10 +105,8 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
             title = f"routedLimit{len(priced)}"
             priced[settle] = title
             start = labels["riPrice" if side == "Input" else "roPrice"]
-            actual = market_trades.block(code, start, ops)
-            checks, body = market_trades.guarded_steps(title, [(start, actual)], entry_steps)
-            proof.append(f"""{checks}
-theorem {title} : Hop.priced {key} code reject {labels['collect']} (settlements .{side.lower()}) := by
+            body = guarded(title, start)
+            proof.append(f"""theorem {title} : Hop.priced {key} code reject {labels['collect']} (settlements .{side.lower()}) := by
   intro d price quote peer to m
   simp only [{key}, settlements, IR.Auto.ServiceLimits.Bound.holds, Token.arg, arg, List.all,
     Bool.and_eq_true, decide_eq_true_eq, and_true, ite_true, ite_false, Bool.false_eq_true, beq_self_eq_true]

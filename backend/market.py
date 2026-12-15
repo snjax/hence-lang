@@ -295,29 +295,42 @@ def direct(emit, method, rows, logs):
     emit(f"ethPaid: DEST CALLER {logs['EthPurchase']} @done JUMP")
 
 
+def route_guards(side, variants, common):
+    """Compare pure conjunctions within each phase, never across a call.
+
+    Dict equality ignores order and repeated tests. Emit in first-use order,
+    leaving every row intact for replay against the original DSL.
+    """
+    def atoms(row):
+        guards = dict.fromkeys(map(tuple, row["shared"]))
+        limits = {frozenset(limit.items()): limit for limit in row["limits"]}
+        return guards, limits
+
+    guards, limits = atoms(variants[0])
+    if any(atoms(row) != (guards, limits) for row in variants[1:]):
+        raise ValueError(f"inconsistent guards sharing route{side}")
+    return predicates(common | guards), price_guards(limits.values())
+
+
 def routes(emit, method, rows, selectors):
     # Preserve a common prefix of pure checks for both pricing directions.
-    common = [g for g in rows[0]["shared"] if all(g in row["shared"] for row in rows)]
-    for side, variants in groupby(rows, key=lambda row: row["path"]):
-        shared = None
+    common = dict.fromkeys(tuple(g) for g in rows[0]["shared"] if all(g in row["shared"] for row in rows))
+    for side, group in groupby(rows, key=lambda row: row["path"]):
+        variants = list(group)
+        checks, limits = route_guards(side, variants, common)
         for row in variants:
             name = row["name"]
             method(name)
             emit(entry_guards(emit, row))
             emit(f"{4 + 32*row['target']} LOAD {CLEAN} acquire_{name}: {ACQUIRE}")
             emit(f"@route{side} SWAP1 @find JUMP" if row["lookup"] else f"@route{side} JUMP")
-            checks = predicates(common + [g for g in row["shared"] if g not in common])
-            blocks = (checks, price_guards(row["limits"]))
-            if shared is not None and shared != blocks:
-                raise ValueError(f"inconsistent guards sharing route{side}")
-            shared = blocks
 
         # [peer, recipient]. The ABI-only lookup precedes every shared guard.
-        emit(f"route{side}: DEST {shared[0]} route{side}Pricing:")
+        emit(f"route{side}: DEST {checks} route{side}Pricing:")
         if side == "Input":
             reserve(emit, "riReserve")
             emit("@riPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
-            emit(f"riPrice: DEST {shared[1]}")
+            emit(f"riPrice: DEST {limits}")
             emit("@riCollected 4 LOAD @collect JUMP riCollected: DEST")
             # [ETH payment, peer, recipient]
             emit(f"{selectors['Input']} 224 SHL 0 STORE 36 LOAD 4 STORE 100 LOAD 36 STORE DUP3 68 STORE")
@@ -330,7 +343,7 @@ def routes(emit, method, rows, selectors):
             # An ABI-only peer may return a zero price. Require a positive
             # reserve explicitly since the reverse product check needs n > 0.
             emit(f"@roPrice DUP2 SELFBALANCE 0 MLOAD DUP1 ISZERO {FAIL} @priceOutput JUMP")
-            emit(f"roPrice: DEST {shared[1]}")
+            emit(f"roPrice: DEST {limits}")
             emit("@roCollected DUP2 @collect JUMP roCollected: DEST")
             # [sold, ETH payment, peer, recipient]
             emit(f"{selectors['Output']} 224 SHL 0 STORE 4 LOAD 4 STORE 100 LOAD 36 STORE DUP4 68 STORE")
