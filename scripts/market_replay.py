@@ -151,6 +151,27 @@ def _fork(guard, pc, index):
             "  · intro needed", f"    {guard}", f"  intro ok{pc}_{index}"]
 
 
+def _cached_guard(shape, pc, guard):
+    """Replay one closed byte check in maximal single-exit blocks."""
+    start, steps = 0, []
+    for index, op in enumerate(shape):
+        if op not in (0x56, 0x57):
+            continue
+        part = shape[start:index+1]
+        if part not in read_blocks.HOT:
+            return None
+        facts = "facts"
+        if index + 1 < len(shape):
+            steps.append(f"  obtain ⟨part, facts⟩ := ReadPath.splitBlock {len(part)} facts")
+            facts = "part"
+        rule = f"ReadPath.{read_blocks.name(part)} {facts} (by rw [destinations]; decide) (by simp)"
+        steps.append(f"  refine CheckedPath.step ({rule}) ?_")
+        if op == 0x57:
+            steps.extend(_fork(guard, pc, index))
+        start = index + 1
+    return steps if start == len(shape) else None
+
+
 def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None, arguments=None):
     """One closed bytes check, followed by symbolic execution with its facts."""
     gas, proof, facts, span = 0, [], [], []
@@ -202,16 +223,14 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
     predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
     shape = bytes(0x60 if type(op) is int else 0x5f + op[0] if isinstance(op, tuple)
                   else OPS[op][0] for op in ops)
-    if shape in read_blocks.HOT and fallthrough is None:
+    if guard is not None:
+        cached = _cached_guard(shape, pc, guard)
+        if cached:
+            return gas, predicate, "\n".join(cached)
+    elif shape in read_blocks.HOT and fallthrough is None:
         rule = f"(ReadPath.{read_blocks.name(shape)} facts (by rw [destinations]; decide) (by simp))"
-        if guard is not None:
-            tail = _fork(guard, pc, len(ops)-1) if ops[-1] == "branch" else []
-            proof = [f"  refine CheckedPath.step {rule} ?_", *tail]
-        elif reach:
-            proof = [f"  refine Reach.step {rule} ?_"]
-        else:
-            proof = [f"  refine ReadPath.first {rule} (by decide) ?_"]
-        return gas, predicate, "\n".join(proof)
+        step = f"Reach.step {rule}" if reach else f"ReadPath.first {rule} (by decide)"
+        return gas, predicate, f"  refine {step} ?_"
     return gas, predicate, "\n".join([
         "  simp only [IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq] at facts",
         *([f"  obtain ⟨{', '.join(facts)},_⟩ := facts"] if guard is None else []), *proof])
