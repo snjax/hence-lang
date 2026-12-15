@@ -1,4 +1,6 @@
 """Check fail-closed handling of Lean subprocess results without starting Lean."""
+from concurrent.futures import Future
+from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
@@ -12,12 +14,16 @@ MODULES = ("Expected", "Certificate", "Request")
 
 
 class Replay(TestCase):
-    def exercise(self, fault=None, target=None, extra=()):
+    def exercise(self, fault=None, target=None, extra=(), *, package=None):
+        if package is None:
+            package = {"Certificate.lean": "", "abi.json": "[]"}
+        self.steps = []
         checked = []
         overlap = Barrier(2, timeout=5)
 
         def run(cmd, **kwargs):
             if cmd[0] == "leanchecker":
+                self.steps.append("leanchecker")
                 self.assertEqual(cmd[1], "-v")
                 modules = cmd[2:]
                 checked.extend(modules)
@@ -29,6 +35,11 @@ class Replay(TestCase):
                 return CompletedProcess(cmd, code, output, "")
             self.assertEqual(cmd[:2], ["lean", "--trust=0"])
             obj = Path(cmd[-2])
+            self.steps.append(obj.stem)
+            if fault == "producer" and obj.stem == "PropertyExpected":
+                package.set_result({"Certificate.lean": "", "abi.json": target})
+            if fault == "late_abi" and obj.stem == "Request":
+                package["abi.json"] = '["changed"]'
             if fault == "overlap" and obj.stem in {"PropertyExpected", "Certificate"}:
                 overlap.wait()
             if fault == "elaborate" and obj.stem == target:
@@ -51,13 +62,47 @@ class Replay(TestCase):
 
         with TemporaryDirectory() as tmp, patch.object(verify.lake_build, "read", run):
             jobs = ((prefix, "", "", "", None) for prefix in extra)
-            result = verify.replay({"Certificate.lean": "", "abi.json": "[]"}, Path(tmp), "", "",
-                                   extensions=jobs)
+            result = verify.replay(package, Path(tmp), "", "", extensions=jobs)
         self.assertCountEqual(checked, [prefix + m for prefix in ("", *extra) for m in MODULES])
         self.assertEqual(result, "[]\n")
 
     def test_complete(self):
         self.exercise()
+        self.exercise(package={"Certificate.lean": ""})  # export: derive ABI from Expected
+
+    def test_early_abi(self):
+        bad = {"Certificate.lean": "", "abi.json": '["wrong"]'}
+        ready = Future()
+        ready.set_result(bad)
+        for package in (bad, ready):
+            with self.assertRaisesRegex(SystemExit, "ABI differs"):
+                self.exercise(extra=("Property", "TokenLink"), package=package)
+            self.assertEqual(self.steps, ["Expected"])
+        with self.assertRaisesRegex(ValueError, "Duplicate JSON key"):
+            self.exercise(package={"abi.json": '[{"name":"f","name":"g"}]'})
+        self.assertEqual(self.steps, ["Expected"])
+        with self.assertRaisesRegex(SystemExit, "ABI differs"):
+            self.exercise("abi", "PropertyExpected", ("Property",))
+        self.assertNotIn("PropertyCertificate", self.steps)
+        with self.assertRaisesRegex(SystemExit, "ABI differs"):
+            self.exercise("late_abi")
+
+    def test_producer(self):
+        # A pending producer must not serialize independent extension statements.
+        for abi in ("[]", '["wrong"]'):
+            pending = Future()
+            with patch.object(pending, "result", side_effect=partial(pending.result, timeout=5)):
+                if abi == "[]":
+                    self.exercise("producer", abi, ("Property",), package=pending)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "ABI differs"):
+                        self.exercise("producer", abi, ("Property",), package=pending)
+                    self.assertCountEqual(self.steps, ["Expected", "PropertyExpected"])
+        failed = Future()
+        failed.set_exception(ValueError("producer failed"))
+        with self.assertRaisesRegex(ValueError, "producer failed"):
+            self.exercise(package=failed)
+        self.assertEqual(self.steps, ["Expected"])
 
     def test_shared_image(self):
         # Each module must be replayed exactly once, including both final requests.

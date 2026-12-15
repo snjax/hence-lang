@@ -182,6 +182,15 @@ def compare_abi(package, abi):
         raise SystemExit("ABI differs from the independent specification")
 
 
+def _expected_abi(package, report):
+    emitted = re.findall(r"^ABI (.*)$", report, re.M)
+    if len(emitted) != 1:
+        raise SystemExit("Missing or ambiguous ABI")
+    abi = json.loads(emitted[0])
+    compare_abi(package, abi)
+    return abi
+
+
 def check(source, package, folder, *, make_obligation=obligation):
     if make_obligation is obligation and "inline.hex" not in package:
         return replay(package, folder, *library_obligation(source, package))
@@ -233,6 +242,8 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         prefix, _, proof, request, audit = job
         spec, cert, req = (prefix + m for m in ("Expected", "Certificate", "Request"))
         spec_report, statement = spec_result.result()
+        if "abi.json" in package:
+            _expected_abi(package, spec_report)
         proof_report, proved = elaborate(cert, proof)
         request_report, delivered = elaborate(req, request)
         _check_modules(env, spec, cert, req)
@@ -246,13 +257,25 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
     if "" in prefixes or len(prefixes) != len(extensions):
         raise ValueError("Duplicate replay module prefix")
     expected_report, statement = elaborate("Expected", expected)
-    # Start independent statements as soon as their sole input exists. A
-    # package producer may also be running. Never wait while holding a Lake lock.
+
+    def statements(pool):
+        return [pool.submit(elaborate, prefix + "Expected", spec)
+                for prefix, spec, *_ in extensions]
+
     with ThreadPoolExecutor(max_workers=2 if extensions else 1) as pool:
-        specs = [pool.submit(elaborate, prefix + "Expected", spec)
-                 for prefix, spec, *_ in extensions]
+        # Overlap independent statements only while waiting for the producer.
+        # Never wait for it while holding a Lake lock.
+        specs = None
         if isinstance(package, Future):
+            if not package.done():
+                specs = statements(pool)
             package = package.result()
+        # Reject mismatches before proof work. Successful packages still go
+        # through the final audit, including a fresh comparison of the ABI.
+        if "abi.json" in package:
+            _expected_abi(package, expected_report)
+        if specs is None:
+            specs = statements(pool)
         certificate, proved = elaborate("Certificate", package["Certificate.lean"])
         before = {"Expected": statement, "Certificate": proved}
         jobs = [pool.submit(check_extension, job, spec)
@@ -283,16 +306,12 @@ def delivered_axioms(request_report):
 
 
 def _audit(package, trust_audit, expected_report, certificate, request_report):
-    emitted = re.findall(r"^ABI (.*)$", expected_report, re.M)
     used = delivered_axioms(request_report)
     if trust_audit is not None:
         trust_audit.collect(used, certificate, request_report)
     elif used - ALLOWED:
         raise SystemExit("Unexpected axioms in delivery proof\n" + request_report)
-    if len(emitted) != 1:
-        raise SystemExit("Missing or ambiguous ABI")
-    abi = json.loads(emitted[0])
-    compare_abi(package, abi)
+    abi = _expected_abi(package, expected_report)
     return json.dumps(abi, indent=2, sort_keys=True) + "\n"
 
 
