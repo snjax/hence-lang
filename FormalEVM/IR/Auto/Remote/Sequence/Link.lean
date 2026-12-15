@@ -68,6 +68,32 @@ theorem acquire (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
   · rw [Gate.Acquire.static (p := p) lock (by simp [p,proc]) rw j]
     exact .exhausted
 
+/-- The semantic receipt applies for every budget, including static
+violations. For a writable frame its tariff follows each accepted reply. -/
+structure PricedReceipt (j : State) (f : World.Frame) (Q : Postcondition σ)
+    (prog : DSL.Fixed.Flow (Result σ)) : Prop where
+  receipt : Receipt j f Q prog
+  tariff : (f.readOnly = true ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩) ∨
+    (f.readOnly = false ∧ Tariff j f Q j [] prog (fun gas => run j {f with gas}))
+
+instance : CoeFun (PricedReceipt j f Q prog) (fun _ => Receipt j f Q prog) :=
+  ⟨PricedReceipt.receipt⟩
+
+theorem pricedAction (path : Prefix p h pc j f extra)
+    (native : Calls.precompile f.codeAt = false)
+    (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
+    (tail : f.readOnly = false → Priced j j f Q (pc+4) [] [] (project j f.owner) prog) :
+    PricedReceipt j f Q prog := by
+  refine ⟨fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
+  by_cases rw : f.readOnly = false
+  · refine .inr ⟨rw,?_⟩
+    rw [invoice path native,acquireBill lock rw]
+    have hp := tail rw (Gate.acquire (proc f ⟨pc,[],[]⟩ j 0))
+      ⟨rfl,rfl,(congrArg (·.ledger)
+        (patch_project (writeTransient j f.owner 0 1) f.owner)).symm,rfl,rfl⟩ (fun bad => by contradiction)
+    exact (hp.2.prepend (Nat.le_refl _)).prepend (Nat.le_refl _)
+  · exact .inl ⟨by simpa using rw,acquireStatic path native lock (by simpa using rw)⟩
+
 def check (c : EVM.Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
     (tr : Trace) :=
   p.methods.any fun m =>
@@ -87,7 +113,7 @@ def Linked (c : EVM.Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     (Gate.locked j f.owner → run j f = some (Gate.refusal j f.gas)) ∧
     (¬Gate.locked j f.owner →
       if Region.allowed d.header.size (Pure.input f) then
-        Receipt j f (Agrees encode d.header (project j f.owner)) (program d a j f)
+        PricedReceipt j f (Agrees encode d.header (project j f.owner)) (program d a j f)
       else run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
@@ -109,10 +135,9 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
   next allow =>
     have route := dispatch ok img free member gate (hit.trans (sig.trans eq.symm)) allow
     have proof := model j f a _ rfl rep
-    apply fromPrefix route native
     have acq := acquireOf lock
     rw [←img] at acq
-    exact acquire acq fun rw => Trace.sound img scan ⟨free,fun _ => rw,fun _ => gateAtOwner⟩ valid proof
+    exact pricedAction route native acq fun rw => Trace.pricedSound img scan ⟨free,fun _ => rw,fun _ => gateAtOwner⟩ valid proof
   next bad => exact ok.malformed img native free mem hit bad
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

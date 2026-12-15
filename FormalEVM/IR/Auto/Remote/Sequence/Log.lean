@@ -74,7 +74,7 @@ theorem window (ws : List Nat) (atWord size : Nat) :
 
 end Journal
 
-theorem Through.log {j : State} {f : World.Frame} {transport : Transport}
+theorem Through.log {j : State} {f : World.Frame} {transport : Relay}
     {pc k off n : Nat} {xs ws : List Nat} {t : Storage.State}
     (tail : Through j f true transport (pc+1) (xs.drop k) (Journal.grow ws off n)
       (Journal.record f.owner.val k xs (payload ws) off n t))

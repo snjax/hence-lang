@@ -20,7 +20,7 @@ private theorem restored (k : State) (busy : k.ledger.state.transient f.owner 0 
     · rfl
   simp only [base,ite_true,writeTransient,same]
 
-private theorem rebase {stack : List Nat}
+theorem rebase {stack : List Nat}
     (h : Point j f true pc stack ws t p) (ready : Ready j f true)
     (ans : Token.Answer p target req mode ret xs scratch a q) :
     let k := (Kind.move mode).after j f a

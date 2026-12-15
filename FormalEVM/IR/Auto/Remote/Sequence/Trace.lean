@@ -1,7 +1,5 @@
 import FormalEVM.IR.Auto.Remote.Sequence.Log
-import FormalEVM.IR.Auto.Remote.Sequence.Read
-import FormalEVM.IR.Auto.Remote.Sequence.Move
-import FormalEVM.IR.Auto.Remote.Sequence.Reason
+import FormalEVM.IR.Auto.Remote.Sequence.Meter
 import FormalEVM.IR.Auto.Remote.Trace
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
@@ -143,9 +141,17 @@ theorem revert (h : Gate.Deny (j.ledger.code f.codeAt) pc)
   rw [h.eval path lim]
   exact Handles.rejected denied _
 
-theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+theorem pricedRevert (h : Gate.Deny (j.ledger.code f.codeAt) pc)
+    (lim : xs.length ≤ 1022) (denied : prog = .fail) : Priced init j f Q pc xs ws t prog := by
+  subst prog
+  intro p pt stage
+  refine ⟨Sequence.revert h lim rfl p pt stage,?_⟩
+  rw [pt.billRevert init h lim]
+  exact .denied (Nat.le_refl _)
+
+theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
     (ready : Ready j f true) (ok : tr.check c labels pc = true)
-    (proof : Models j f Q tr xs t ws prog) : At init j f Q pc xs ws t prog := by
+    (proof : Models j f Q tr xs t ws prog) : Priced init j f Q pc xs ws t prog := by
   subst labels
   unfold Models at proof
   induction tr generalizing pc xs t ws prog j with
@@ -195,7 +201,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [←img] at first
     apply Kernel.resume (World.Pure.input f) (payload ws) first proof
     · intro paid ys path deny lim bad
-      exact Through.path (Sequence.revert deny lim bad) path
+      exact Through.path (Sequence.pricedRevert deny lim bad) path
     · intro paid ys path model
       exact Through.path (ih img ready model last) path
   | «calc» op reject tail ih =>
@@ -205,7 +211,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [←img] at first
     apply Arithmetic.paths (World.Pure.input f) (payload ws) first proof
     · intro paid ys path deny lim bad
-      exact Through.path (Sequence.revert deny lim bad) path
+      exact Through.path (Sequence.pricedRevert deny lim bad) path
     · intro paid ys path model
       exact Through.path (ih img ready model last) path
   | self tail ih =>
@@ -241,7 +247,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     obtain ⟨journal,abi,stk,mem,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact Sequence.invoke (d:=d) ready journal abi (by rw [img]; exact call) room denied bad
+    exact Sequence.pricedInvoke (d:=d) ready journal abi (by rw [img]; exact call) room denied bad
       (fun n hn w => ih img ready (cont n hn w) last)
   | move mode d ret tail ih =>
     cases prog <;> try contradiction
@@ -249,7 +255,7 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     obtain ⟨journal,abi,stk,mem,room,policy,cont⟩ := proof
     rw [stk,mem]
-    refine Sequence.move (d:=d) ready journal abi (by rw [img];exact call) room policy ?_
+    refine Sequence.pricedMove (d:=d) ready journal abi (by rw [img];exact call) room policy ?_
     intro k ready' code same v u cur logs
     refine ih (code.trans img) ready' ?_ last
     rw [same,←logs]
@@ -263,18 +269,22 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     split at proof <;> try contradiction
     next room =>
       rw [←img] at ok
-      exact Through.done ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room
-        (fun _ _ _ hd eq => Handles.returned hd eq proof.1 proof.2)
+      exact Sequence.pricedDone ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room proof.1 proof.2
   | reason =>
     rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
     cases prog <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
-    exact explain (by rw [img];exact ok) proof.1 proof.2
+    exact pricedExplain (by rw [img];exact ok) proof.1 proof.2
   | revert =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     rw [←img] at ok
-    exact Sequence.revert ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ proof.1 proof.2
+    exact Sequence.pricedRevert ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ proof.1 proof.2
+
+theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
+    (ready : Ready j f true) (ok : tr.check c labels pc = true)
+    (proof : Models j f Q tr xs t ws prog) : At init j f Q pc xs ws t prog :=
+  forgetPrice (Trace.pricedSound img scan ready ok proof)
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
