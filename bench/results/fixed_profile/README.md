@@ -32,8 +32,8 @@ share one measurement.
 | Count deployment | 71,188 | 67,367 | 70,175 |
 | Initial count read | 23,344 | 23,228 | 23,343 |
 | First increment | 43,753 | 43,412 | 43,653 |
-| Buckets deployment | 207,440 | 164,845 | 176,603 |
-| First move | 52,340 | 52,021 | 52,240 |
+| Buckets deployment | 192,086 | 164,845 | 176,603 |
+| First move | 52,352 | 52,021 | 52,240 |
 
 * The linear dispatcher and inlined exits shrink Count from 148 to 82
   runtime bytes. Its dispatch prefix including the transient read and
@@ -44,13 +44,16 @@ share one measurement.
   Lithe by 8,621 and 1,562 respectively but trails guarded Solar by
   2,351. The [auto compiler](../auto_count/README.md) also runs the same
   Count history, with its own policy for static calls.
-* Buckets has a 158-byte indexed prefix and shared exits. Its absolute
-  jump table shrinks the runtime from 520 to 507 bytes, saving 2,694 gas
-  on deployment and 6 gas on each of the 40 calls. Deployment beats local
-  solc by 12,929 but costs 42,595 more than local Lithe. That accounts
-  for 42,595 of the 48,328 difference over the whole history. Buckets
-  repeats the 32-byte Updated topic three times. Sharing an event tail
-  could save code.
+* Buckets keeps its 158-byte indexed prefix. The three emitters now
+  share one `Updated` topic and LOG instruction. Compared with the
+  previous measurements at `c17a3ed9`, the runtime shrank from 507 to
+  436 bytes and deployment saved 15,354 gas. The two successful
+  `appoint` calls each cost 1 gas more. Each successful `move` or
+  `rotateRight` costs 12 more. All other calls cost the same.
+  Deployment plus 40 calls saves 15,292 gas overall. At 1,221,052 gas
+  the history beats guarded solc by 44,935 and trails guarded Solar
+  by 17,396 and guarded Lithe by 12,480. Of the 33,036 gap to local
+  Lithe, deployment accounts for 27,241.
 * Both examples have no external calls. The Fixed transient instructions
   alone cost 100 gas on a successful read and 300 on a successful update.
   This column uses opcode traces on the same pre-state. Removing those
