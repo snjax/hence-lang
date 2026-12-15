@@ -128,7 +128,7 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
             yield f"{resolve(b, depth)} {resolve(a, depth+1)} {compare} {reject}"
 
 
-def _effects(writes, logs, depth, offset=0, *, reuse=False):
+def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False):
     """Preserve simultaneous assignment and log arguments in the pre-state."""
     if len(logs) > 1:
         raise ValueError("expected at most one log")
@@ -139,7 +139,13 @@ def _effects(writes, logs, depth, offset=0, *, reuse=False):
     if len(slots) != len(writes):
         raise ValueError("duplicate update target")
     reads = data + topics + [v for _, v in writes]
-    if depth or any(kind == "slot" and n in slots for kind, n in reads):
+    # An existing return value can supply both the first event field
+    # and every write of that word. No other temporary may be live.
+    fields = data + topics
+    top = (stream_top and depth == 1 and fields[:1] == [["temp", 0]]
+           and all(v[0] != "temp" for v in fields[1:])
+           and all(v[0] != "temp" or v == fields[0] for _, v in writes))
+    if (depth and not top) or any(kind == "slot" and n in slots for kind, n in reads):
         # Snapshots, including cycles like (a,b) := (b,a). No scratch slot.
         if depth + len(reads) > 1023:
             raise ValueError("update snapshot exceeds stack capacity")
@@ -171,8 +177,9 @@ def _effects(writes, logs, depth, offset=0, *, reuse=False):
                 pending.append((k, v))
             else:
                 yield f"{source_word(v)} {k} SSTORE"
-        for i, v in enumerate(data + topics):
-            yield source_word(v)
+        for i, v in enumerate(fields):
+            if i or not top:
+                yield source_word(v)
             for k, x in pending:
                 if x == v:
                     yield f"DUP1 {k} SSTORE"

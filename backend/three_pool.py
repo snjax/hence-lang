@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_kernel, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_kernel, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -35,6 +35,11 @@ def series():
     return fixed_series.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.seriesPlans")
 
 
+@lru_cache(maxsize=1)
+def amplification():
+    return fixed_kernel.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.ampPlan")
+
+
 def __getattr__(name):
     # Keep the old public mapping available without running Lake at import time.
     if name == "SCALARS":
@@ -42,7 +47,6 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-DAY = 86400
 DEN = 10**10
 PREC = 10**18
 SCALE = 10**12
@@ -101,24 +105,9 @@ def generate_body(image, methods, events):
     emit("reply: DEST 0 STORE 32 0 RETURN done: DEST 0 0 TSTORE STOP")
     getters().emit(arm, emit, arg=I, reject=BAD, reply=EXIT)
 
-    amp_args = ("10 SLOAD", "11 SLOAD", "12 SLOAD", "13 SLOAD", "TIMESTAMP")
-    arm("A")
-    emit("@reply " + " ".join(reversed(amp_args)) + " @ramp JUMP")
-    emit("amp: DEST " + " ".join(reversed(amp_args)) + " @ramp JUMP")
-
-    arm("ramp_A")
-    emit(f"{OWNER} {DAY} 12 SLOAD ADD! TIMESTAMP LT {BAD} {DAY} TIMESTAMP ADD! {J} LT {BAD}")
-    emit(f"{I} ISZERO {BAD} 1000000 {I} LT ISZERO {BAD} {call('amp','current')}")
-    # Keep current under min(current, target), max(current, target). Both
-    # branches now share the checked multiply, refusal and final writes.
-    emit(f"DUP1 {I} DUP2 DUP2 LT @saveRamp JUMPI SWAP1 saveRamp: DEST")
-    emit(f"10 MUL! SWAP1 GT {BAD} DUP1 10 SSTORE 0 STORE")
-    emit(f"{I} DUP1 11 SSTORE 32 STORE TIMESTAMP DUP1 12 SSTORE 64 STORE {J} DUP1 13 SSTORE 96 STORE")
-    event("RampA", 4)
-    arm("stop_ramp_A")
-    emit(f"{OWNER} {call('amp','stopAmp')} DUP1 10 SSTORE DUP1 11 SSTORE 0 STORE")
-    emit("TIMESTAMP DUP1 12 SSTORE DUP1 13 SSTORE 32 STORE")
-    event("StopRampA", 2)
+    fixed_kernel.emit_group(amplification(), arm, emit, target="ramp", entry="amp",
+                            sites=("current", "stopAmp"), join="saveRamp",
+                            reject=BAD, done=END, reply="reply")
 
     # Select a schedule from the inferred transition. The order of arms
     # preserves the existing router and all certified entry points.

@@ -14,7 +14,7 @@ private def emission (log : Emission) : IO Json := do
     ("tag", toJson (EVM.keccak log.event.canonical.toUTF8.toList)),
     ("args", toJson (index.zip (log.values.map Source.json)))]
 
-def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
+def callRows (plans : List (List Test × Plan)) : IO (List Json) := do
   let rows ← plans.mapM fun (before, p) => do
     unless p.header.valid && !p.header.view do throw <| IO.userError "invalid update header"
     unless p.header.outputs.isEmpty || p.header.outputs = [.scalar .bool] do
@@ -28,7 +28,10 @@ def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
       ("logs", toJson (← p.logs.mapM emission))] ++
       (if p.header.outputs.isEmpty then [] else [("ack", toJson true)]) ++
       (if before.isEmpty then [] else [("before", toJson (before.map Test.json))])
-  IO.println (toJson rows).compress
+  return rows
+
+def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
+  IO.println (toJson (← callRows plans)).compress
 
 def exportPlans (plans : List Plan) : IO Unit :=
   exportCalls (plans.map ([],·))

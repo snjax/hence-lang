@@ -91,11 +91,12 @@ private partial def Scope.conditions (env : Scope) (p : Expr) : MetaM (List Test
     return (← env.conditions p.appFn!.appArg!) ++ (← env.conditions p.appArg!)
   let op ← if p.isAppOf ``Eq then pure Test.eq
            else if p.isAppOf ``LT.lt then pure Test.lt
-           else if p.isAppOf ``LE.le then pure Test.le
+           else if p.isAppOf ``LE.le || p.isAppOf ``GE.ge then pure Test.le
            else throwError "unsupported update requirement {p}"
   let x := p.appFn!.appArg!
   unless ← isDefEq (← inferType x) (mkConst ``Nat) do
     throwError "expected a Nat comparison, got {p}"
+  if p.isAppOf ``GE.ge then return [op (← env.source p.appArg!) (← env.source x)]
   return [op (← env.source x) (← env.source p.appArg!)]
 
 /-- Bind checked intermediate values to fresh symbols, preserving source order.
@@ -110,25 +111,34 @@ private def Scope.calculation (env : Scope) (guard : Expr) : MetaM Test := do
   return step (← env.source op.appFn!.appArg!) (← env.source op.appArg!)
 
 private partial def Scope.prefix {α : Type} (env : Scope) (term : Expr)
-    (tests : Array Test) (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α := do
+    (tests : Array Test) (k : Array Expr → Array Test → Expr → MetaM α)
+    (stop : Expr → MetaM Bool := fun _ => pure false) : MetaM α := do
   let body := (← zetaReduce term.headBeta).headBeta.consumeMData
   if body.isAppOf ``Bind.bind then
     let guard := body.appFn!.appArg!.consumeMData
     if guard.isAppOf ``liftM then
+      if ← stop guard.appArg! then return ← k env.temps tests body
       let test ← env.calculation guard
       return ← withLocalDeclD `tmp (mkConst ``Nat) fun x =>
         Scope.prefix {env with temps := env.temps.push x} (mkApp body.appArg! x)
-          (tests.push test) k
+          (tests.push test) k stop
     if guard.isAppOf ``DSL.Fixed.require then
       return ← env.prefix (mkApp body.appArg! (mkConst ``Unit.unit))
-        (tests ++ (← env.conditions guard.appFn!.appArg!).toArray) k
+        (tests ++ (← env.conditions guard.appFn!.appArg!).toArray) k stop
   k env.temps tests body
+
+def sources (ctx : Expr) (args slots temps operands : Array Expr) : MetaM (Array Source) :=
+  operands.mapM (Scope.source ⟨ctx,args,slots,temps⟩)
+
+def comparisons (ctx : Expr) (args slots temps : Array Expr) (p : Expr) : MetaM (List Test) :=
+  Scope.conditions ⟨ctx,args,slots,temps⟩ p
 
 /-- Continue lowering local checks after external replies. The additional
 symbols are already on the stack and precede results from these checks. -/
 def withTemps {α : Type} (ctx : Expr) (args slots temps : Array Expr) (term : Expr)
-    (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α :=
-  Scope.prefix ⟨ctx,args,slots,temps⟩ term #[] k
+    (k : Array Expr → Array Test → Expr → MetaM α)
+    (stop : Expr → MetaM Bool := fun _ => pure false) : MetaM α :=
+  Scope.prefix ⟨ctx,args,slots,temps⟩ term #[] k stop
 
 def withPrefix {α : Type} (ctx : Expr) (args slots : Array Expr) (term : Expr)
     (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α :=
@@ -189,7 +199,8 @@ private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr) : MetaM
   withLocalDeclsD decls fun args =>
     lowerContinuation ctx encode d (mkAppN d.appArg! (#[state,ctx] ++ args)) args slots
 
-private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermElabM Expr := do
+def withSelection (ds encoder : Term) (ks : Option Term)
+    (k : Expr → Expr → Expr → Array Expr → Array Expr → MetaM Expr) : Term.TermElabM Expr := do
   let encode ← Term.elabTerm encoder none
   let ty ← whnf (← inferType encode)
   unless ty.isForall do throwError "expected a storage encoder"
@@ -208,6 +219,10 @@ private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermE
     methods := selected
   withLocalDeclD `state σ fun state => withLocalDeclD `ctx (mkConst ``DSL.Fixed.Context) fun ctx => do
     let slots ← elements (mkApp encode state)
+    k state ctx encode slots methods
+
+private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermElabM Expr :=
+  withSelection ds encoder ks fun state ctx encode slots methods => do
     let rows ← methods.mapM fun d => inferUpdate state ctx encode d slots
     mkListLit (mkConst ``Plan) rows.toList
 

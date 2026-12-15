@@ -9,10 +9,6 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool
 def ampWords (a : Pool) := a.initialA < modulus ∧ a.futureA < modulus ∧
     a.initialTime < modulus ∧ a.futureTime < modulus
 
-def quoteA := [0]
-def changeA := [11]
-def freezeA := [12]
-
 theorem ampNames : (pick methods (quoteA ++ changeA ++ freezeA)).map (·.header.name) =
     ["A","ramp_A","stop_ramp_A"] := by decide +kernel
 
