@@ -53,6 +53,50 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
     indices = (tuple(range(1, len(methods))) if standalone else
                tuple(i for i, name in enumerate(methods) if name in updates.rows))
 
+    from . import fixed_dispatch
+
+    linked, best = None, {}
+    forecast = expected_calls is not None or call_weights is not None
+    for layout, gains in _layouts(group, getters, forecast or match_code is not None):
+        body, names = _body(group, emit_library, methods, getters, updates, layout)
+        try:
+            choice = image._link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
+        except fixed_dispatch.RuntimeTooLarge:
+            continue
+        if choice is None:
+            continue
+        if match_code is not None:
+            if choice[0] == match_code:
+                linked = choice
+                break
+            continue
+        # Compare complete images: moving a label can change PUSH widths
+        # and the best dispatch encoding for the same traffic forecast.
+        savings = {name: gain - best.get(name, 0) for name, gain in gains.items()}
+        if linked is None or fixed_dispatch.prefer_direct(
+                linked, choice, methods, creation_plan, expected_calls, call_weights, savings):
+            linked, best = choice, gains
+    if linked is None:
+        if match_code is None:
+            raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
+        raise ValueError("unrecognized runtime image")
+    code, mode, arms, encoding, tags = linked
+    return image.Runtime(code, mode, arms, indices, bounded=True, encoding=encoding, dispatch_tags=tags)
+
+
+def _layouts(group, getters, compare_inline):
+    yield "legacy", {}
+    if getters.rows:
+        # MSIZE saves 1 on all views. The first getter also loses PUSH +
+        # JUMP (11), while inlining the others removes DEST as well (12).
+        gains = dict.fromkeys((group["name"], *getters.names), 1)
+        gains[getters.names[0]] = 12
+        yield "shared", gains
+        if compare_inline and len(getters.rows) > 1:
+            yield "inline", gains | dict.fromkeys(getters.names[1:], 13)
+
+
+def _body(group, emit_library, methods, getters, updates, layout):
     generate.OPS.setdefault("LOG1", 0xa1)
     body = generate.Image()
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
@@ -63,7 +107,14 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
     def emit(text):
         body.emit(checked.checked(text, "reject"))
 
-    emit("reply: DEST 0 STORE 32 0 RETURN")
+    if layout == "legacy":
+        emit("reply: DEST 0 STORE 32 0 RETURN")
+    else:
+        # One getter falls through into the kernel's ABI exit. Both paths
+        # preserve empty memory until the result word is stored at zero.
+        fixed.Getters(getters.rows[:1]).emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply="")
+        getters = fixed.Getters(getters.rows[1:])
+        emit("reply: DEST 0 STORE MSIZE 0 RETURN")
     done = "0 0 TSTORE STOP"
     if len(group["uses"]) + sum(not r.get("ack") for r in updates.rows.values()) > 5:
         emit(f"done: DEST {done}")
@@ -72,16 +123,13 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
                             sites=[f"resume{i}" for i in range(len(group["uses"]))],
                             join="ratio", reject="@reject JUMPI",
                             done=done, reply="reply")
-    getters.emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply="@reply JUMP")
+    reply = "0 STORE MSIZE 0 RETURN" if layout == "inline" else "@reply JUMP"
+    getters.emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
         exit_code = "0 0 TSTORE 1 0 STORE 32 0 RETURN" if updates.rows[name].get("ack") else done
         updates.emit(name, arm, body.emit, reject="@reject JUMPI", done=exit_code)
     emit_library(body, label="pure", reject="reject")
-    linked = image._link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
-    if linked is None or (match_code is not None and linked[0] != match_code):
-        raise ValueError("unrecognized runtime image")
-    code, mode, arms, encoding, tags = linked
-    return image.Runtime(code, mode, arms, indices, bounded=True, encoding=encoding, dispatch_tags=tags)
+    return body, names
 
 
 def ramp(code):
