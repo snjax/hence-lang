@@ -51,6 +51,24 @@ theorem Flow.All.pair {m : Flow (α × β)} {P : σ → Prop} {k : α × β → 
 
 def InWord (n : Nat) := n < 2^256
 
+/-- Opt-in dataflow for relational invariants. A successful subtraction
+supplies its own underflow check even when no word bound on x was assumed. -/
+theorem Optional.exactSub {x y} :
+    Optional (fun z => z = x - y ∧ y ≤ x) (Checked.sub x y) := by
+  unfold Checked.sub
+  split
+  · apply Optional.ret
+    exact ⟨rfl, by assumption⟩
+  · intro _ h; contradiction
+
+theorem Optional.exactAdd {x y} :
+    Optional (fun z => z = x + y ∧ InWord z) (Checked.add x y) := by
+  unfold Checked.add
+  split
+  · apply Optional.ret
+    exact ⟨rfl, by assumption⟩
+  · intro _ h; contradiction
+
 theorem Optional.add {x y} : Optional InWord (Checked.add x y) := by
   unfold Checked.add
   split
@@ -122,7 +140,7 @@ macro "value_rule " "[" tests:term,* "]" : tactic => do
       | ($tac:tactic))
   return tac
 
-macro "derive_bounds " "[" rules:term,* "]" : tactic =>
+macro "derive_with " "[" rules:term,* "]" : tactic =>
   `(tactic| (
     repeat' first
       | (with_reducible intro)
@@ -135,17 +153,20 @@ macro "derive_bounds " "[" rules:term,* "]" : tactic =>
       | (with_reducible refine Flow.All.branch ?_ ?_ <;> intro)
       | (with_reducible refine Optional.ret ?_)
       | (with_reducible refine Optional.branch ?_ ?_ <;> intro)
-      | (value_rule [Optional.add, Optional.mul, Optional.sub ?_, Optional.div ?_, $[$rules],*])
+      | (value_rule [$[$rules],*])
       | (with_reducible refine Flow.All.pair ?_; intro x y)
       | (with_reducible refine Flow.All.bind ?_; intro)
       | (with_reducible refine Optional.bind ?_; intro)))
 
 
+macro "derive_bounds " "[" rules:term,* "]" : tactic =>
+  `(tactic| derive_with [Optional.add, Optional.mul, Optional.sub ?_, Optional.div ?_, $[$rules],*])
+
 /-- Verify the entire API with one set of primitive producer rules. The
 tactic following 'finish' solves the remaining scalar and projection goals
 from the context and the initial predicate. -/
-macro "verify_bounds " table:ident " with " "[" defs:ident,* "]"
-    " using " "[" rules:term,* "]" " finish " close:tacticSeq : tactic =>
+macro "verify_bounds_by " table:ident " with " "[" defs:ident,* "]"
+    " using " derive:tactic " finish " close:tacticSeq : tactic =>
   `(tactic| (
     unfold $table:ident
     repeat' with_reducible apply Stable.cons
@@ -158,9 +179,15 @@ macro "verify_bounds " table:ident " with " "[" defs:ident,* "]"
          simp only [$[$defs:ident],*] at before
          simp only [Inputs, Field.Legal, Atom.Legal, $[$defs:ident],*]
          intros
-         derive_bounds [$[$rules],*]
+         $derive:tactic
          all_goals try dsimp only
          all_goals try simp only [InWord, $[$defs:ident],*, forall_const, and_true, true_and] at *
          all_goals try simp only [before, context, *, and_true, true_and, and_self]
          all_goals ($close:tacticSeq))))
+
+macro "verify_bounds " table:ident " with " "[" defs:ident,* "]"
+    " using " "[" rules:term,* "]" " finish " close:tacticSeq : tactic =>
+  `(tactic| verify_bounds_by $table:ident with [$[$defs:ident],*]
+      using derive_bounds [$[$rules],*] finish $close:tacticSeq)
+
 end FormalEVM.DSL.Fixed

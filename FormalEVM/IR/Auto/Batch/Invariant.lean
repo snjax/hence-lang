@@ -33,16 +33,22 @@ elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
     repeat' apply And.intro
     all_goals first | assumption | exact True.intro | omega)))
 
+-- The width-only rules don't retain the value relationship required for a
+-- conservation invariant. Exact add/sub also avoid requiring word bounds
+-- on private fields in a proof about just the public ABI.
+private def arithmetic : TacticM (TSyntax `tactic) :=
+  `(tactic| derive_with [Optional.exactAdd, Optional.exactSub, Optional.mul, Optional.div ?_])
+
 /-- Check narrower ABI fields for every successful state transition. The
 optional definitions unfold the invariant wrapper and record accessors. -/
 elab "verify_field_bounds " fields:ident " with " "[" rules:ident,* "]" : tactic =>
     withMainContext do
   normalizeAPI
-  evalTactic (← `(tactic| verify_bounds endpointList with
+  evalTactic (← `(tactic| verify_bounds_by endpointList with
     [Surface.Narrow, $fields:ident, Surface.scalar, Surface.array, Atom.accepts,
       List.forall_mem_cons, List.not_mem_nil, false_implies, List.range_succ,
       List.range_zero, List.cons_append, List.nil_append, Option.getD, Field.Denote, Atom.Denote,
-      decide_eq_true_eq, $[$rules:ident],*] using [] finish (
+      decide_eq_true_eq, $[$rules:ident],*] using $(← arithmetic) finish (
     try simp [-List.mem_range, List.range_succ] at *
     repeat' apply And.intro
     all_goals first | assumption | exact True.intro | omega)))
@@ -52,8 +58,8 @@ It runs after exposing the source precondition, guard and resulting record. -/
 elab "verify_state_invariant " rule:ident " finish " close:tacticSeq : tactic =>
     withMainContext do
   normalizeAPI
-  evalTactic (← `(tactic| verify_bounds endpointList with
-    [$rule:ident, Field.Denote, Atom.Denote] using [] finish (
+  evalTactic (← `(tactic| verify_bounds_by endpointList with
+    [$rule:ident, Field.Denote, Atom.Denote] using $(← arithmetic) finish (
     repeat' apply And.intro
     all_goals first | assumption | exact True.intro | ($close:tacticSeq))))
 
