@@ -1,8 +1,11 @@
 """Fast tests of the release verifier's comparisons, without invoking the Lean build."""
+from contextlib import redirect_stdout
 import io
 import json
 import os
 from pathlib import Path
+import runpy
+import shutil
 import subprocess
 import tempfile
 from threading import Barrier
@@ -19,6 +22,86 @@ import verify_release as verifier
 
 
 MARKET_GAS = {"sellX(uint256,uint256)": 94551, "sellY(uint256,uint256)": 94562}
+
+
+class BenchTools(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.work = self.root / ".work"
+        self.cache = self.work / "bench"
+        self.cache.mkdir(parents=True)
+        self.tools = ("anvil", "solc", "solar", "lithe")
+        pins = {name: ("local", release.sha(name.encode())) for name in self.tools}
+        (self.root / "bench").mkdir()
+        (self.root / "bench/toolchain.py").write_text(f"TOOLS = {pins!r}\n")
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts/test_auto_select.py").touch()
+        self.enterContext(patch.object(release, "ROOT", self.root))
+        self.enterContext(patch.object(release, "WORK", self.work))
+        self.enterContext(patch.dict(os.environ, FIXED_ANVIL="0"))
+        for key in list(os.environ):
+            if key.startswith("GIT_"):
+                del os.environ[key]
+
+    def test_trusted_build_and_replay_use_git_pins(self):
+        # Exercise both clean git archives, with a small legacy trusted build.
+        driver = self.root / "scripts/release.py"
+        driver.write_text("""
+import hashlib, json, shutil
+from pathlib import Path
+
+def build_artifacts(source, revision, **opts):
+    tool = source / ".work/bench/anvil"
+    assert Path(shutil.which("anvil")) == tool and not tool.is_symlink()
+    assert list(tool.parent.iterdir()) == [tool] and tool.read_bytes() == b"anvil"
+    out = source / "artifacts"
+    (out / "Trusted").mkdir(parents=True)
+    (out / "Trusted/manifest.json").write_bytes(b"{}")
+    trusted = {"checks": "Trusted/manifest.json", "sha256": hashlib.sha256(b"{}").hexdigest()}
+    (out / "manifest.json").write_text(json.dumps({"commit": revision, "trusted": trusted}))
+""")
+        for args in (["init", "-q"], ["add", "bench", "scripts"],
+                     ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+                      "commit", "-qm", "pins", "--no-gpg-sign"]):
+            subprocess.run(["git", *args], cwd=self.root, check=True)
+        (self.root / "bench/toolchain.py").write_text("raise AssertionError('uncommitted')\n")
+        (self.cache / "anvil").write_bytes(b"anvil")
+        (self.cache / "other").write_bytes(b"ignore")
+        build = runpy.run_path(str(driver))["build_artifacts"]
+        with (redirect_stdout(io.StringIO()), patch("sys.argv", ["release.py", "--trusted"]),
+              patch.object(release, "offline_reports"), patch.object(release, "build_artifacts", build)):
+            release.main()
+            archive, = (self.work / "releases").glob("*.tar.gz")
+            subprocess.run(["tar", "-xzf", archive, "-C", self.root], check=True)
+            bundle, = self.root.glob("formal-evm-*")
+            self.assertFalse((bundle / ".work").exists())
+            verifier.verify(bundle, "HEAD", trusted=True)
+            (self.cache / "anvil").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "SHA256.*anvil"):
+                verifier.verify(bundle, "HEAD", trusted=True)
+            (self.cache / "anvil").unlink()
+            with self.assertRaisesRegex(ValueError, "Missing.*anvil"):
+                release.main()
+
+    def test_extended_tools_and_cleanup(self):
+        os.environ["FIXED_ANVIL"] = "1"
+        for name in self.tools:
+            (self.cache / name).write_text(name)
+        source = self.root / "source"
+        for folder in ("bench", "scripts"):
+            shutil.copytree(self.root / folder, source / folder)
+        path = os.environ["PATH"]
+        with release.bench_tools(source, compiler_only=True):
+            self.assertFalse((source / ".work").exists())
+        with self.assertRaisesRegex(RuntimeError, "build failed"):
+            with release.bench_tools(source, compiler_only=False):
+                target = source / ".work/bench"
+                self.assertEqual({p.name for p in target.iterdir()}, set(self.tools))
+                raise RuntimeError("build failed")
+        self.assertEqual(os.environ["PATH"], path)
+        self.assertFalse(target.exists())
 
 
 class Bundle(unittest.TestCase):

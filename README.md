@@ -162,6 +162,8 @@ python3 scripts/quota.py verify --policy reporting --creator 0x201 --proxy 0x300
 
 Для сборки архива также нужны Git, GNU tar и sha256sum. Для [отдельной проверки компилятора](scripts/fem.md#воспроизведение-проверки-компилятора) есть `python3 scripts/release.py --trusted --compiler-only`. Нужны оба SMT-решателя. Этот режим проверяет выбранные примеры компилятора и составной клиент. Следующие команды относятся к полному исследовательскому проекту.
 
+Для полной сборки и повторной проверки подготовьте локальный кэш командой `python3 bench/toolchain.py`. Скрипты выпуска копируют Anvil из `.work/bench` во временную директорию и сверяют SHA-256 по `bench/toolchain.py` выбранного коммита. При `FIXED_ANVIL=1` дополнительно проверяются solc, Solar и Lithe. Бинарники в архив не входят. Режиму `--compiler-only` этот кэш не нужен.
+
 ```sh
 python3 scripts/check.py
 lake env lean --run scripts/ABI.lean

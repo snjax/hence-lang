@@ -1,10 +1,12 @@
 """Make a local, reproducible research archive after fresh Lean compilation and replay."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -552,6 +554,41 @@ def verify_linkers(source, linked):
     if sorted(line.split()[1] for line in evidence) != sorted(expected):
         raise SystemExit("Incomplete deployment linker replay")
     return evidence
+
+
+@contextmanager
+def bench_tools(source, *, compiler_only):
+    """Stage only the tools required by the selected, freshly extracted Git source."""
+    if compiler_only or not (source / "scripts/test_auto_select.py").is_file():
+        yield
+        return
+    # The host supplies bytes only. Pins come from the selected revision,
+    # never from a supplied release bundle or the checkout's toolchain.
+    pins = runpy.run_path(str(source / "bench/toolchain.py"))["TOOLS"]
+    names = ["anvil"]
+    if os.environ.get("FIXED_ANVIL") == "1":
+        # The extended live tests also call toolchain.activate().
+        names.extend(("solc", "solar", "lithe"))
+    work = source / ".work"
+    work.mkdir()
+    target = work / "bench"
+    target.mkdir()
+    path = os.environ["PATH"]
+    try:
+        for name in names:
+            cache = WORK / "bench" / name
+            binary = target / name
+            if not cache.is_file():
+                raise ValueError(f"Missing {cache}. Run python3 bench/toolchain.py for the selected revision")
+            shutil.copyfile(cache, binary)
+            if sha(binary.read_bytes()) != pins[name][1]:
+                raise ValueError(f"Incorrect SHA256 for {cache} at the selected revision")
+            binary.chmod(0o755)
+        os.environ["PATH"] = str(target) + os.pathsep + path
+        yield
+    finally:
+        os.environ["PATH"] = path
+        shutil.rmtree(target)
 
 
 def verify_source(source, *, linked=False):
@@ -1262,8 +1299,9 @@ def main():
         subprocess.run(["git", "archive", "-o", tmp / "src.tar", revision], cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", tmp / "src.tar", "-C", source], check=True)
         original = inventory(source)
-        build_artifacts(source, revision, linked=args.linked, trusted=args.trusted,
-                        compiler_only=args.compiler_only)
+        with bench_tools(source, compiler_only=args.compiler_only):
+            build_artifacts(source, revision, linked=args.linked, trusted=args.trusted,
+                            compiler_only=args.compiler_only)
         files = inventory(source)
         if {k: v for k, v in files.items() if not k.startswith("artifacts/")} != original:
             raise SystemExit("Source files changed during verification")

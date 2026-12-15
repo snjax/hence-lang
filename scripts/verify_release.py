@@ -252,11 +252,13 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
             if "build_artifacts" not in pinned:
                 raise ValueError("This revision does not support trusted releases")
             description = trusted_profile(bundle, files, pinned)
-            pinned["build_artifacts"](source, revision, linked=linked, trusted=True, compiler_only=compiler_only)
-        else:
-            options = {"linked": True} if linked else {}
-            evidence = pinned["verify_source"](source, **options)
-            pinned["export"](source, source / "artifacts", revision, evidence, **options)
+        with release.bench_tools(source, compiler_only=compiler_only):
+            if trusted:
+                pinned["build_artifacts"](source, revision, linked=linked, trusted=True, compiler_only=compiler_only)
+            else:
+                options = {"linked": True} if linked else {}
+                evidence = pinned["verify_source"](source, **options)
+                pinned["export"](source, source / "artifacts", revision, evidence, **options)
         compare("Rebuilt release", files, release.inventory(source))
         if not compiler_only:
             release.offline_reports(source)
