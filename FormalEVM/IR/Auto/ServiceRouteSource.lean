@@ -110,7 +110,7 @@ structure Arguments (p : Program) (r : Hop) (d : Snapshot) : Prop where
   guards : passes d r.reader.guards
   recipient : (order r d).recipient.getD d.caller = r.recipient d
 
-private theorem words (r : Hop) (d : Snapshot) :
+theorem words (r : Hop) (d : Snapshot) :
     (order r d).args = ServiceRoute.values d.input.data 4 r.endpoint.types.length := by
   cases t : r.transfer <;> simp [order,Route.Order.args,Hop.target,Hop.endpoint,
     Route.Build.entry,Route.Build.types,Hop.order,t] <;> rfl

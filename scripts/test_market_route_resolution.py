@@ -1,4 +1,4 @@
-"""Check both routes into pricing on generated Market runtimes."""
+"""Check both routes into pricing and reduce the corresponding DSL prefix."""
 import subprocess
 
 import market_find as registry
@@ -6,11 +6,11 @@ import market_replay as replay
 import market_routes as routes
 from test_market_routes import variant
 
-MODULE = "FormalEVM.IR.Auto.ServiceRouteSource"
+MODULE = "FormalEVM.IR.Auto.ServiceRoutePrefix"
 
 
 def certificate(source, plan, code, labels):
-    claim = routes.claim(labels).replace("ServiceRoutes.Certificate", "ServiceRouteSource.Certificate")
+    claim = routes.claim(labels).replace("ServiceRoutes.Certificate", "ServiceRouteSource.Pricing")
     gas = labels["factoryGas"]
     parts = [f"import {MODULE}", replay.prelude(source, plan, code, labels),
              replay.admission(plan, labels), replay.decoding(plan, code, labels),
@@ -19,9 +19,13 @@ def certificate(source, plan, code, labels):
              f"""end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
+open IR.Auto.ServiceRouteSource
+#guard hops.all fun h => !(bounded {{h with shared := [.input (.positive h.endpoint.types.length)]}})
+#guard hops.all fun h =>
+  !(bounded {{h with reader := {{h.reader with guards := [.nonzero h.endpoint.types.length]}}}})
 theorem delivered : {claim} {gas} := by
-  fail_if_success exact (routed.execution.resolve (gas := {gas+1}) factoryLookup).source
-  exact (routed.execution.resolve factoryLookup).source
+  fail_if_success exact (routed.execution.resolve (gas := {gas+1}) factoryLookup).source.pricing (by decide +kernel)
+  exact (routed.execution.resolve factoryLookup).source.pricing (by decide +kernel)
 end FormalEVM.Request
 """]
     return replay.auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
