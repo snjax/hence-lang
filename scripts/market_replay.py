@@ -16,10 +16,12 @@ import market_payout
 import market_pay_eth
 import market_routes
 import market_find
+import market_seed
 import market_peer_quote
 import market_routed_price
 import market_peer_payment
 import market_completion
+import market_direct_eth
 import market_liquidity_entry
 import market_liquidity_pay
 import market_liquidity_logs
@@ -432,6 +434,7 @@ def witness : Market.Replay.Witness where
   peerSites := peerSites
   settlements := settlements
   factoryGas := {labels['factoryGas']}
+  registry := {labels['registry']}
   peerQuote := {labels['peerQuote']}
   peerInput := {labels['peerInput']}
   peerOutput := {labels['peerOutput']}
@@ -456,16 +459,13 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   updates := updates
   prices := prices.execution
   direct := direct.execution
-  priceLimits := priceLimits
-  payout := payout
-  payEth := payEth
+  settlement := ⟨payout, directEth⟩
   routed := routed.execution
   factory := factoryLookup
+  seed := seed
   peerQuote := peerQuote
   routedPrice := routedPrice
-  charge := IR.Auto.ServiceCharge.certify payEth
   payment := peerPayment
-  completion := completion
   lpPrice := lpPrice
   lpEntry := liquidityEntry
   lpPay := liquidityPay
@@ -488,9 +488,11 @@ end FormalEVM.Request
                        market_payout.generate(plan, code, labels), market_pay_eth.generate(plan, code, labels),
                        market_trades.generate(plan, code, labels, OPS, entry_steps),
                        market_routes.generate(plan, code, labels, OPS, entry_steps),
-                       market_find.generate(plan, code, labels), market_peer_quote.generate(plan, code, labels),
+                       market_find.generate(plan, code, labels), market_seed.generate(plan, code, labels),
+                       market_peer_quote.generate(plan, code, labels),
                        market_routed_price.generate(plan, code, labels),
                        market_peer_payment.generate(plan, code, labels), market_completion.generate(plan, code, labels),
+                       market_direct_eth.generate(plan, code, labels),
                        market_proportion.generate(plan, code, labels, OPS, entry_steps),
                        market_liquidity_entry.generate(plan, code, labels, OPS, entry_steps),
                        market_liquidity_logs.generate(plan, code, labels),

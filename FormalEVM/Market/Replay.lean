@@ -1,14 +1,12 @@
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceInteraction
-import FormalEVM.IR.Auto.ServiceCharge
-import FormalEVM.IR.Auto.ServicePayout
+import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteEntry
 import FormalEVM.IR.Auto.ServiceRoutedPrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServicePeerCompletion
-import FormalEVM.IR.Auto.ServiceCompletion
-import FormalEVM.IR.Auto.ServiceLiquidityEntry
+import FormalEVM.IR.Auto.ServiceSeed
 import FormalEVM.IR.Auto.ServiceLiquidityPay
 import FormalEVM.IR.Auto.ServiceProportion
 import FormalEVM.Market.SetupReplay
@@ -51,6 +49,7 @@ structure Witness where
   peerOutput : Nat
   adds : List ServiceLimits.Bound
   removes : List ServiceLimits.Bound
+  registry : Nat
   acquireFirst : Nat
   payShares : Nat
   addReserve : ServiceReserve.Site
@@ -86,11 +85,8 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.gates w.readers w.quotes w.query w.reply w.priceExit
   direct : ServiceTrades.Execution actions imports body w.plan w.targets w.receiver
     w.gates w.trades w.query w.locks
-  priceLimits : ServicePriceLimits.Certificate body w.query w.reject w.priceExit w.locks w.priceSites w.limits
-  payout : ServicePayout.Certificate body w.query w.reject w.priceExit w.locks w.priceSites
-    w.limits w.perform w.transferGas w.tokenPaid
-  payEth : ServicePayEth.Certificate body w.query w.reject w.priceExit w.locks w.priceSites
-    w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid
+  settlement : ServiceSettlement.Certificate actions imports body w.query w.reject w.priceExit
+    w.locks w.priceSites w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid w.tokenPaid w.done w.reply
   routed : ServiceRoutes.Execution actions imports body w.plan w.targets w.receiver w.gates w.readers
     w.hops w.find w.peerSites w.query w.collect w.settlements
   factory : ServiceFind.Certificate body w.reject w.find w.factoryGas (w.peerSites .input).1 (w.peerSites .output).1
@@ -99,12 +95,12 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   routedPrice : ServiceRoutedPrice.Certificate body w.reject w.priceExit
     (w.settlements .input).reserve (w.settlements .output).reserve
     (w.settlements .input).price (w.settlements .output).price
-  charge : ServiceCharge.Certificate body w.reject w.collect w.perform w.transferGas
   payment : ServicePeerPayment.Certificate body w.reject w.ethPaid
     ⟨(w.settlements .input).collected, w.peerInput⟩ ⟨(w.settlements .output).collected, w.peerOutput⟩
-  completion : ServiceCompletion.Certificate actions imports body w.tokenPaid w.ethPaid w.done w.reply
   lpEntry : ServiceLiquidityEntry.Certificate actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
+  seed : ServiceSeed.Certificate body w.reject
+    ⟨w.acquireFirst, w.find, w.factoryGas, w.registry, w.collect, w.issued⟩
   lpPrice : ServiceProportion.Certificate body w.query w.reject w.addReserve w.removeReserve
     w.addPriced w.removePriced
   lpPay : ServiceLiquidityPay.Certificate actions imports body w.reject w.perform w.transferGas

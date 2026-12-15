@@ -216,7 +216,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServicePeerPayment.Certificate.eval", "IR.Auto.ServicePeerPayment.Certificate.blocked",
     "IR.Auto.ServicePeerPayment.Certificate.complete", "IR.Auto.ServiceCharge.Certificate.routedComplete",
     "IR.Auto.ServicePayout.Certificate.refundThenChecked", "IR.Auto.ServiceReceipt.refund",
+    "IR.Auto.ServicePriceInputs.Certificate.direct", "IR.Auto.ServiceSettlement.Certificate.trade",
+    "IR.Auto.ServiceDirectEth.Certificate.run", "IR.Auto.ServiceSettlement.Certificate.run",
     "IR.Auto.ServiceReceipt.link", "IR.Auto.ServiceReceipt.payout", "IR.Auto.ServiceReceipt.issue",
+    "IR.Auto.ServiceSeed.Certificate.eval", "IR.Auto.ServiceSeed.Certificate.blocked",
+    "IR.Auto.ServiceSeed.response", "IR.Auto.ServiceSeed.Certificate.charge",
     "IR.Auto.ServiceLiquidityEntry.enter", "IR.Auto.ServiceLiquidityPay.Certificate.run",
     "IR.Auto.ServiceLiquidityPay.Certificate.bound",
     "IR.Auto.ServiceCharge.Certificate.eval", "IR.Auto.ServiceCharge.Certificate.bound",
@@ -804,6 +808,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_price_limits.py")
     run(sys.executable, "-B", "scripts/test_market_payout.py")
     run(sys.executable, "-B", "scripts/test_market_pay_eth.py")
+    run(sys.executable, "-B", "scripts/test_market_direct_eth.py")
     run(sys.executable, "-B", "scripts/test_market_peer_quote.py")
     run(sys.executable, "-B", "scripts/test_market_peer_payment.py")
     run(sys.executable, "-B", "scripts/test_market_completion.py")
@@ -815,6 +820,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_liquidity_pay.py")
     run(sys.executable, "-B", "scripts/test_market_routed_price.py")
     run(sys.executable, "-B", "scripts/test_market_find.py")
+    run(sys.executable, "-B", "scripts/test_market_seed.py")
     run(sys.executable, "-B", "scripts/test_market_routes.py")
     run(sys.executable, "-B", "scripts/test_market_replay.py")
     run(sys.executable, "-B", "scripts/test_market_views.py")
