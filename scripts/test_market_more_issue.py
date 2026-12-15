@@ -10,10 +10,15 @@ import market_replay as replay
 MODULE = "FormalEVM.IR.Auto.ServiceMoreIssue"
 
 
-def exercise(plan, at, strict):
+def source_claim(plan):
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
-    parsed = (f"Source raw {replay.bounds(add)} {replay.bounds(remove)} "
-              f"{json.dumps(add['name'])} {json.dumps(remove['name'])} = true")
+    return (f"Source raw {replay.bounds(add)} {replay.bounds(remove)} "
+            f"{json.dumps(add['name'])} {json.dumps(remove['name'])} = true")
+
+
+def exercise(plan, at, strict):
+    add = plan["liquidity"]["issue"]
+    parsed = source_claim(plan)
     return f"""section
 open World World.Execution IR.Auto
 
@@ -98,21 +103,22 @@ end FormalEVM.Request
 """
 
 
-def check(source, plan, code, at, strict):
-    parts = [f"import {MODULE}", replay.prelude(source, plan, code, at),
+def check(source, plan, code, at, strict, *, module=MODULE, case=exercise,
+          row="issue", side="add", extra="charge"):
+    parts = [f"import {module}", replay.prelude(source, plan, code, at),
              replay.admission(plan, at), replay.decoding(plan, code, at),
              market_quotes.generate(plan, code, at),
              lp.generate(plan, code, at, replay.OPS, replay.entry_steps),
              market_liquidity_logs.generate(plan, code, at),
-             *replay.fragments(code, at, plan["liquidity"]["issue"], "add"),
-             exercise(plan, at, strict)]
+             *replay.fragments(code, at, plan["liquidity"][row], side),
+             case(plan, at, strict)]
     text = replay.auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:
         report = replay.audit(replay.check(text))
     except subprocess.CalledProcessError as err:
         raise AssertionError(err.stdout + err.stderr) from err
     names = {item["name"].split(".")[2] for item in report["additional"]}
-    assert {"parsed", "pairKernel", "lpPrice", "liquidityLogs", "charge", "checkedExecution"} <= names, names
+    assert {"parsed", "pairKernel", "lpPrice", "liquidityLogs", extra, "checkedExecution"} <= names, names
 
 
 def main():

@@ -1,8 +1,5 @@
-import FormalEVM.IR.Auto.ServiceQuoteResult
-import FormalEVM.IR.Auto.ServiceProportion
+import FormalEVM.IR.Auto.ServiceLPSettlement
 import FormalEVM.IR.Auto.ServiceReceipt
-import FormalEVM.Market.Liquidity.Replay
-import FormalEVM.World.GatedStorage
 
 /-! Compose the proportional issue branch with arbitrary source limits and
     relocatable receipt code. Both token calls use actual World outcomes. -/
@@ -14,7 +11,6 @@ open Market.Liquidity (credit credit_resize)
 open Market.Liquidity.Replay (Bound Guards Addition wraps)
 open DSL.LP (supply balance mint)
 open DSL.Exchange.Full.Liquidity (proportion)
-open Exchange.Proportion (fee)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 300000
 
@@ -28,13 +24,7 @@ def quote (d : Snapshot) (shares reserve : Nat) :=
   proportion reserve shares d.input.value (d.balance - d.input.value) 1
 
 theorem widths {d : Snapshot} {shares : Nat} (ok : quote d shares n = some (x,y)) :
-    x < modulus ∧ y < modulus := by
-  unfold quote proportion at ok
-  split at ok
-  next safe =>
-    cases ok
-    exact ⟨safe.2.2.2.2,Nat.lt_of_le_of_lt (Nat.div_le_self _ _) safe.2.2.2.1⟩
-  contradiction
+    x < modulus ∧ y < modulus := ServiceLPSettlement.widths ok
 
 /-- The credit is the provisional state before transferFrom. The path
     witnesses distinguish gas spent from the minimum needed at SSTORE.
@@ -47,12 +37,9 @@ def Payment (raw : List Nat) (code : Bytes) (collect issued perform gas : Nat)
   let t := credit s e (supply st+y) (balance st e.caller+y)
   let post := mint st e.caller y
   let frame : EVM.Frame := ⟨collect,[x,issued,x,y,supply st],q.cpu.memory⟩
-  Exchange.Represents live t post ∧ DSL.Exchange.Valid post ∧ DSL.Exchange.contract.invariant post ∧
-    ∃ spent need, Storage.Path code (Pure.input q.env) e q.cpu s spent need frame t ∧
-      ∀ j, eval j q = Market.Exact.low j q need
-        (ServiceCharge.outcome j (applyStorage q spent frame t) perform gas issued x token
-          [x,y,supply st] (ServiceLiquidityLogs.issueResult raw DSL.Exchange.Full.imports
-            code issued x y j))
+  ServiceLPSettlement.Provisional code q frame t live post fun j ready =>
+    ServiceCharge.outcome j ready perform gas issued x token [x,y,supply st]
+      (ServiceLiquidityLogs.issueResult raw DSL.Exchange.Full.imports code issued x y j)
 
 private theorem pay
     (settle : Addition code gs priced collect issued bad)
@@ -69,23 +56,16 @@ private theorem pay
   let s := project p.journal p.env.owner
   let t := credit s e (supply st+y) (balance st e.caller+y)
   let f : EVM.Frame := ⟨collect,[x,issued,x,y,supply st],p.cpu.memory⟩
-  obtain ⟨⟨cost,need,path⟩,post,v,inv⟩ :=
-    (settle _ e s x y p.cpu.memory live st rw p.env.sender.isLt rep valid wy).1 ok
-  have writes : Storage.Path code (Pure.input p.env) e p.cpu s cost need f t := by
-    exact cpu.symm ▸ path
-  refine ⟨post,v,inv,cost,need,writes,?_⟩
-  rw [←img] at writes
-  intro j
-  unfold Market.Exact.low
-  split
-  · exact storage_short (p:=p) writes (by assumption) j
-  next enough =>
-    refine (eval_storage (p:=p) writes (Nat.le_of_not_lt enough) j).trans ?_
-    refine ServiceReceipt.issue (p:=applyStorage p cost f t) (tail:=[supply st])
-      charge logs img rfl space wx ?_ (by simp) rw j
-    change (project (patch p.journal p.env.owner t) p.env.owner).current 0 = _
-    rw [project_patch]
-    exact ((credit_resize s e _ _).frame 0 (by decide) (by unfold LP.units; omega)).trans slot
+  unfold Payment
+  dsimp only
+  refine ServiceLPSettlement.commit
+    (settle _ e s x y p.cpu.memory live st rw p.env.sender.isLt rep valid wy) img cpu ok ?_
+  intro cost j
+  refine ServiceReceipt.issue (p:=applyStorage p cost f t) (tail:=[supply st])
+    charge logs img rfl space wx ?_ (by simp) rw j
+  change (project (patch p.journal p.env.owner t) p.env.owner).current 0 = _
+  rw [project_patch]
+  exact ((credit_resize s e _ _).frame 0 (by decide) (by unfold LP.units; omega)).trans slot
 
 /-- Reuse the two generated slices also on failure. The weaker rejection
     clause of Replay.Settlement deliberately hides the final stack length. -/
@@ -128,14 +108,8 @@ private theorem deny
 def Result (raw : List Nat) (code : Bytes) (gs : List Bound)
     (bad priced collect issued perform gas guardCost testCost : Nat)
     (token : Address) (live : LP.Scope) (st : DSL.State) (p b : Process) (n : Nat) : Prop :=
-  let result := quote (snapshot p) (supply st) n
-  let cost := 60 + fee bad result
-  match result with
-  | none => ∀ j, eval j b = Gate.rejected j b (cost + 5)
-  | some (x,y) =>
-    let q := next b cost ⟨priced,[x,y,supply st],b.cpu.memory⟩ b.journal
+  ServiceLPSettlement.Priced b 60 bad priced (supply st) (quote (snapshot p) (supply st) n) fun q x y =>
     let pass := gs.all (·.holds (Pure.input p.env) x y)
-    (∀ j, eval j b = Market.Exact.low j b cost (eval j q)) ∧
     if pass = true ∧ supply st + y < modulus then
       Payment raw code collect issued perform gas token live st q x y
     else ∀ j, eval j q = Gate.rejected j q ((if pass then guardCost+testCost else guardCost)+5)
@@ -165,37 +139,17 @@ theorem certify
   intro p token live st img cpu slot rep valid bound paid
   refine ⟨prices.addQuery.withContinuation img cpu slot (by simp),?_⟩
   intro b n ans
-  obtain ⟨a,_,_,_,back⟩ := ans.receipt
-  have stack : b.cpu = ⟨deposit.reserve,[supply st],b.cpu.memory⟩ := by
-    rw [←back.pc,←back.stack]
   have path := prices.add (snapshot p) b.cpu.memory (supply st)
     (by rw [ans.size]; decide) bound valid.lp.fits paid
-  have path := path b ans.img ans.snap stack
   rw [ans.word] at path
-  rw [show proportion n (supply st) (snapshot p).input.value
-    ((snapshot p).balance-(snapshot p).input.value) 1 = quote (snapshot p) (supply st) n from rfl] at path
-  unfold Result
+  unfold Result quote
+  refine ServiceLPSettlement.proceed ans prices.addQuery.gate.deny rep path ?_
+  intro q x y imageQ stack space rw slotQ post input _ wx wy
+  rw [←input]
   dsimp only
-  cases result : quote (snapshot p) (supply st) n with
-  | none =>
-    rw [result] at path
-    intro j
-    refine Gate.Deny.linear (d:=bad) ?_ path rfl (by simp [Exchange.Proportion.values]) j
-    exact ans.img.symm ▸ prices.addQuery.gate.deny
-  | some pair =>
-    obtain ⟨x,y⟩ := pair
-    rw [result] at path
-    have input : Pure.input b.env = Pure.input p.env := back.input
-    have post : Exchange.Represents live (project b.journal b.env.owner) st :=
-      rep.same back.storage
-    obtain ⟨wx,wy⟩ := widths result
-    let q := next b (60 + fee bad (some (x,y))) ⟨priced,[x,y,supply st],b.cpu.memory⟩ b.journal
-    refine ⟨fun j => Market.Exact.adv path rfl,?_⟩
-    rw [←input]
-    split
-    · exact pay (p:=q) settle charge logs ans.img rfl ans.size ans.rw ans.slot post valid wx wy
-        (by assumption)
-    · exact deny (p:=q) (x:=x) (y:=y) guards fits prices.addQuery.gate.deny ans.img rfl
-        valid.lp.fits wy (by assumption)
+  split
+  · exact pay (p:=q) settle charge logs imageQ stack space rw slotQ post valid wx wy (by assumption)
+  · exact deny (p:=q) (x:=x) (y:=y) guards fits prices.addQuery.gate.deny imageQ stack
+      valid.lp.fits wy (by assumption)
 
 end FormalEVM.IR.Auto.ServiceMoreIssue
