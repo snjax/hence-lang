@@ -41,9 +41,16 @@ the main history total.
 ## Result on the recorded images
 
 Of the 35 settings including Fixed, 13 produced distinct creation/runtime pairs.
-For the guarded comparison Fixed used 800,730 gas across deployment and the
+For the guarded comparison Fixed used 794,475 gas across deployment and the
 18 calls, Solar 788,295, Lithe 793,812 and solc 828,108. Without a guard the
 lowest total was 781,169 for Solar.
+
+Fixed tests independent input bounds before reading the owner. This avoids
+a cold SLOAD on three invalid requests, saving 2,120 gas each. A caller with
+valid arguments and no permission pays 105 more. The net saving is 6,255.
+The references in this table read the owner first. See the
+[matched comparison](../schedule-inputs-first/README.md) for the same
+order of checks across all compilers.
 
 On an active ramp the rising and falling reads consumed 29,861 and 29,857
 gas in Fixed, 59 and 77 below the best guarded alternatives. The initial,
