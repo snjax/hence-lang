@@ -443,7 +443,11 @@ class Bundle(unittest.TestCase):
                 "Scalar, Fixed and certified peer compiler certificate suite",
                 "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
                 "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
-                "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite"), start=1):
+                "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
+                "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
+                "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
+                "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
+                "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds"), start=1):
             source = self.root / f"revision{version}"
             source.mkdir()
             (source / "lean-toolchain").write_text("toolchain")
@@ -460,6 +464,8 @@ class Bundle(unittest.TestCase):
             if version >= 6:
                 payload["fixed"]["Collection-native"] = {}
                 payload["composition"]["TokenLink"] = {}
+            if version >= 7:
+                payload["composition"]["Product"] = {}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)

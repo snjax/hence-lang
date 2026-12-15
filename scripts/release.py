@@ -830,9 +830,11 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                     3: "Scalar, Fixed and certified peer compiler certificate suite",
                     4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
                     5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
-                    8: "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
-                    7: "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
                     6: "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
+                    7: "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
+                    8: "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
+                    9: "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
+                    10: "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds",
                 }[version]
         dump(target / "manifest.json", manifest)
 
