@@ -605,12 +605,12 @@
           "labels": [
             "forecast"
           ],
-          "init_bytes": 430,
-          "runtime_bytes": 384,
-          "init_sha256": "60c4e4a7fc1ff7f273afd5b25a7a1c5f44c8e5b687c8bab8214dd497ceb9fd11",
-          "runtime_sha256": "132d1b77d64d82e708b7ea1c49acc669bf07f20e41100a6156a2bd07fc220bb7",
-          "deploy": 203260,
-          "deploy_value": 60048,
+          "init_bytes": 428,
+          "runtime_bytes": 382,
+          "init_sha256": "da3d6cd3af444b2a483b1b8c5c0eb29e9d2d09180330e64114f146e72252a51b",
+          "runtime_sha256": "9030e85851441f7d41090f5599d76273b0c2cc5a73d9f136ca2f49f4e12f1f9f",
+          "deploy": 202828,
+          "deploy_value": 60016,
           "gas": {
             "current.initial": 25481,
             "schedule.unauthorized": 23909,
@@ -619,17 +619,17 @@
             "schedule.zero": 21710,
             "schedule.limit": 21734,
             "current.value": 21235,
-            "schedule.rise": 77232,
-            "current.rise": 29871,
+            "schedule.rise": 77213,
+            "current.rise": 29848,
             "freeze.unauthorized": 23503,
-            "schedule.redirect": 45961,
-            "current.fall": 29867,
-            "freeze.midway": 45016,
+            "schedule.redirect": 45959,
+            "current.fall": 29844,
+            "freeze.midway": 45014,
             "current.frozen": 25481,
-            "schedule.resume": 43032,
-            "current.before": 29871,
+            "schedule.resume": 43013,
+            "current.before": 29848,
             "current.deadline": 25481,
-            "freeze.expired": 42079
+            "freeze.expired": 42060
           },
           "transient": {
             "current.initial": 100,
@@ -659,27 +659,27 @@
             "schedule.zero": 0,
             "schedule.limit": 0,
             "current.value": 0,
-            "schedule.rise": 5,
+            "schedule.rise": 3,
             "current.rise": 4,
             "freeze.unauthorized": 1,
             "schedule.redirect": 5,
             "current.fall": 4,
             "freeze.midway": 5,
             "current.frozen": 2,
-            "schedule.resume": 5,
+            "schedule.resume": 3,
             "current.before": 4,
             "current.deadline": 2,
-            "freeze.expired": 5
+            "freeze.expired": 3
           },
           "overflow_control": {
-            "deploy": 203632,
-            "deploy_value": 60420,
+            "deploy": 203200,
+            "deploy_value": 60388,
             "gas": {
-              "schedule.max": 77220,
-              "current.large": 29867,
-              "current.overflow": 29837,
-              "freeze.overflow": 32085,
-              "schedule.overflow": 32490,
+              "schedule.max": 77201,
+              "current.large": 29844,
+              "current.overflow": 29814,
+              "freeze.overflow": 32083,
+              "schedule.overflow": 32488,
               "current.recovered": 25481
             },
             "transient": {
@@ -691,7 +691,7 @@
               "current.recovered": 100
             },
             "sloads": {
-              "schedule.max": 5,
+              "schedule.max": 3,
               "current.large": 4,
               "current.overflow": 4,
               "freeze.overflow": 5,

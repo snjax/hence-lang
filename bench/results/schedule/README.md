@@ -65,4 +65,4 @@ once. These methods make no external calls. The
 code selection tuned for frequent reads of `current`. On that build the
 compiler combines the rate bounds and checks the deadline first. With
 [the same check order](../schedule-inputs-first/README.md), deployment saves
-4,293 gas and the 18 calls cost 392 more than guarded Solar.
+4,725 gas and the 18 calls cost 262 more than guarded Solar.
