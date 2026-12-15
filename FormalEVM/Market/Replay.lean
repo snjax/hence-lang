@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceInteraction
-import FormalEVM.IR.Auto.ServicePayEth
+import FormalEVM.IR.Auto.ServiceCharge
 import FormalEVM.IR.Auto.ServicePayout
 import FormalEVM.IR.Auto.ServiceRouteEntry
 import FormalEVM.IR.Auto.ServiceRoutedPrice
@@ -96,6 +96,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   routedPrice : ServiceRoutedPrice.Certificate body w.reject w.priceExit
     (w.settlements .input).reserve (w.settlements .output).reserve
     (w.settlements .input).price (w.settlements .output).price
+  charge : ServiceCharge.Certificate body w.reject w.collect w.perform w.transferGas
   payment : ServicePeerPayment.Certificate body w.reject w.ethPaid
     ⟨(w.settlements .input).collected, w.peerInput⟩ ⟨(w.settlements .output).collected, w.peerOutput⟩
   completion : ServiceCompletion.Certificate actions imports body w.tokenPaid w.ethPaid w.done w.reply

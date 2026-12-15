@@ -214,6 +214,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceQuotes.Certificate.execution", "IR.Auto.ServiceTrades.Certificate.execution",
     "IR.Auto.ServiceRoutes.Certificate.execution", "IR.Auto.ServiceReplay.Admission.blocked",
     "IR.Auto.ServicePeerPayment.Certificate.eval", "IR.Auto.ServicePeerPayment.Certificate.blocked",
+    "IR.Auto.ServiceCharge.Certificate.eval", "IR.Auto.ServiceCharge.Certificate.bound",
+    "IR.Auto.ServiceCharge.Certificate.returned", "IR.Auto.ServiceCharge.Certificate.routed",
     "IR.Auto.ServiceProportion.execute", "IR.Auto.ServiceReserve.Checked.eval", "IR.Auto.ServiceReserve.Checked.blocked",
     "IR.Auto.ServiceLiquidityLogs.Certificate.issue", "IR.Auto.ServiceLiquidityLogs.Certificate.remove",
     "IR.Auto.ServiceCompletion.Certificate.eth", "IR.Auto.ServiceCompletion.Certificate.token",
@@ -844,7 +846,7 @@ def checks(args):
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
         "LocalImages", "InferUintAction", "InferRows", "InferReadRows", "InferLocalRows", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
         "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
-        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery", "ServiceReserve"))
+        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery", "ServiceReserve", "ServiceCharge"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")

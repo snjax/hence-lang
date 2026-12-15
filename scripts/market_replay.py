@@ -459,6 +459,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   factory := factoryLookup
   peerQuote := peerQuote
   routedPrice := routedPrice
+  charge := IR.Auto.ServiceCharge.certify payEth
   payment := peerPayment
   completion := completion
   lpPrice := lpPrice
