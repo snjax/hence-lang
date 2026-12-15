@@ -29,7 +29,8 @@ SOURCE = SAMPLE.replace("  external adjust", MORE + "  external adjust")
 
 
 def local():
-    fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay", "FormalEVM.IR.Auto.InferUpdates")
+    fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay", "FormalEVM.IR.Auto.InferUpdates",
+                "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.IR.Auto.NamedStorage")
     actions = compile_sample(SOURCE)
     runtime = compile_runtime(actions)
     assert runtime.bounded and len(runtime.arms) == 8
