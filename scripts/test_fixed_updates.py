@@ -61,7 +61,10 @@ def mutations(runtime):
     mismatch(first+4, 160, 159)
     mismatch(code.index(bytes.fromhex("602435600255"), second)+1, 36, 4)
     mismatch(code.index(bytes.fromhex("5f543318"), deadline)+3, 0x18, 0x10)
-    mismatch(code.index(bytes.fromhex("60205fa2"), first)+3, 0xa2, 0xa1)
+    log = code.index(bytes.fromhex("60205fa2"), first)
+    mismatch(log+3, 0xa2, 0xa1)
+    assert code[log-33] == 0x7f
+    mismatch(log-32, code[log-32], code[log-32] ^ 1)
 
 
 def mixed(first):

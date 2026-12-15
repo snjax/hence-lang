@@ -63,7 +63,7 @@ theorem entry : FixedEntry.Checked code table ({methods}.map DSL.Fixed.Endpoint.
   ⟨by verify_gated_router destinations,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩
 
 {claim}
-    rfl (by verify_guard_paths) (by replay_guarded [{storage}])
+    rfl (by verify_guard_paths) (by replay_updates {storage} with {events})
 
 end {namespace}
 """

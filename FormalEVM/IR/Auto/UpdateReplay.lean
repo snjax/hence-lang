@@ -1,3 +1,5 @@
+import Lean.Elab.Tactic.ElabTerm
+import FormalEVM.IR.Auto.Inference
 import FormalEVM.IR.Auto.EventReplay
 import FormalEVM.IR.Auto.OffsetGuard
 import FormalEVM.IR.Checked.Dispatch
@@ -51,5 +53,23 @@ theorem certify
   have verified := certifySelected indices ts entry scan wire count paths model
   rw [complete] at verified
   exact ⟨⟨rows,entry⟩,verified.2⟩
+
+/- Compute each declared topic once. Discharge the numeric equalities in
+the kernel before symbolic replay, so a mismatched PUSH32 is a simple
+constant comparison even on the rejection path of the prover. -/
+open Lean Elab Meta Tactic in
+elab "replay_updates " store:ident " with " events:term : tactic => withMainContext do
+  let es ← elabTerm events none
+  let mut rules := #[store]
+  for event in (← Inference.elements es) do
+    let app := mkApp (mkConst ``Eventful.tag) event
+    let .ok value := Kernel.whnf (← getEnv) (← getLCtx) app | throwError "expected a closed event signature"
+    let some n ← getNatValue? value | throwError "expected a constant signature topic, got {value}"
+    let key := mkIdent (← mkFreshUserName `eventTag)
+    let subject ← Term.exprToSyntax event
+    let lit := Syntax.mkNumLit (toString n)
+    evalTactic (← `(tactic| have $key : Eventful.tag $subject = $lit := by decide +kernel))
+    rules := rules.push key
+  evalTactic (← `(tactic| replay_guarded [$[$rules:ident],*]))
 
 end FormalEVM.IR.Auto.Update
