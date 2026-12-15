@@ -18,7 +18,7 @@ inductive Source where
   | lit (value : Nat)
   | caller
   | time
-  deriving Repr, ToExpr
+  deriving Repr, ToExpr, DecidableEq
 
 inductive Test where
   | eq (lhs rhs : Source)
@@ -29,7 +29,25 @@ inductive Test where
   | subFinite (lhs rhs : Source)
   | mul (lhs rhs : Source)
   | div (lhs rhs : Source)
-  deriving Repr, ToExpr
+  deriving Repr, ToExpr, DecidableEq
+
+def Source.json : Source → Json
+  | .temp i => toJson ("temp", i)
+  | .arg i => toJson ("arg", i)
+  | .slot k => toJson ("slot", k)
+  | .lit n => toJson ("lit", n)
+  | .caller => toJson ("caller", 0)
+  | .time => toJson ("time", 0)
+
+def Test.json : Test → Json
+  | .add x y => .arr #[.str "add", x.json, y.json]
+  | .sub x y => .arr #[.str "sub", x.json, y.json]
+  | .subFinite x y => .arr #[.str "subFinite", x.json, y.json]
+  | .mul x y => .arr #[.str "mul", x.json, y.json]
+  | .div x y => .arr #[.str "div", x.json, y.json]
+  | .eq x y => .arr #[.str "eq", x.json, y.json]
+  | .lt x y => .arr #[.str "lt", x.json, y.json]
+  | .le x y => .arr #[.str "le", x.json, y.json]
 
 structure Emission where
   event : Event
@@ -106,9 +124,15 @@ private partial def Scope.prefix {α : Type} (env : Scope) (term : Expr)
         (tests ++ (← env.conditions guard.appFn!.appArg!).toArray) k
   k env.temps tests body
 
+/-- Continue lowering local checks after external replies. The additional
+symbols are already on the stack and precede results from these checks. -/
+def withTemps {α : Type} (ctx : Expr) (args slots temps : Array Expr) (term : Expr)
+    (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α :=
+  Scope.prefix ⟨ctx,args,slots,temps⟩ term #[] k
+
 def withPrefix {α : Type} (ctx : Expr) (args slots : Array Expr) (term : Expr)
     (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α :=
-  Scope.prefix ⟨ctx,args,slots,#[]⟩ term #[] k
+  withTemps ctx args slots #[] term k
 
 /-- Bind event arguments to the same symbols as the transition. A backend
 without storage snapshots can omit slots and temps to reject such operands. -/

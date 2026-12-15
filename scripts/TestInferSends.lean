@@ -122,7 +122,7 @@ def two : List (Endpoint State) := api (s, msg) {
 }
 #guard (infer_sends two using slots) == [
   ⟨"twice", 0, 0xa9059cbb, ["sender","arg0"], ["uint256"], [], none,
-    [⟨3, 0xa9059cbb, ["sender","arg0"]⟩], []⟩]
+    [⟨3, 0xa9059cbb, ["sender","arg0"], []⟩], []⟩]
 example (s : State) : (infer_call_targets two using slots at s) = [s.token, s.other] := rfl
 #guard (infer_call_interfaces two using slots).map Header.name == ["transfer", "transfer"]
 
@@ -189,9 +189,9 @@ def invalid : List (Endpoint State) := api (s, msg) {
     require (msg.sender ≠ s.manager)
     transfer s.token msg.sender n
     return {state := s}
-  external lateGuard(n : uint256) => do
+  external unsupportedGuard(n : uint256) => do
     transfer s.token msg.sender n
-    require (msg.sender = s.manager)
+    require (msg.sender ≠ s.manager)
     return {state := s}
   external wrongType(n : address) => do
     transfer s.token msg.sender n
@@ -272,5 +272,25 @@ def measured : List (Endpoint State) := api (s, msg) {
 #guard (infer_sends measured using slots).map (·.writes) == [[(1,"temp1")]]
 #guard (infer_sends measured using slots).map (·.following.map (·.args)) == [[["sender","temp0"],["self"]]]
 #guard (infer_call_interfaces measured using slots).map Header.view == [true,false,true]
+
+-- Interleaved checks see only the results available at their location.
+def differential : List (Endpoint State) := api (s, msg) {
+  external exchange(n : uint256, limit : uint256) => do
+    let x ← readWord s.token "balanceOf" [msg.self]
+    transferFrom s.token msg.sender msg.self n
+    let y ← readWord s.token "balanceOf" [msg.self]
+    let delta ← DSL.Checked.sub y x
+    require (limit ≤ delta)
+    transfer s.other msg.sender delta
+    update s { last += delta }
+}
+def exchange := infer_sends differential using slots
+#guard exchange.map (·.reads) == [[0,2]]
+#guard exchange.map (·.following.map (·.before)) ==
+  [[[], [], [.sub (.temp 1) (.temp 0), .le (.arg 1) (.temp 2)]]]
+#guard exchange.map (·.following.map (·.args)) ==
+  [[["sender","self","arg0"], ["self"], ["sender","temp2"]]]
+#guard (infer_send_updates differential using slots).map (·.2.tests) ==
+  [[.add (.slot 1) (.temp 2)]]
 
 end TestInferSends

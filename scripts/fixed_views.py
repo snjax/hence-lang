@@ -200,7 +200,7 @@ def call_methods(dsl, out, sends):
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
         else:
             replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
-    if any(row.get("before") for row in sends):
+    if any(step.get("before") for row in sends for step in (row, *row.get("following", ()))):
         # Keep the same zero tests on both sides of the CALL. Unfolding
         # (x+y = 0) only on the DSL side loses the symbolic branch fact.
         scope = "section\nattribute [-simp] Nat.add_eq_zero_iff Nat.div_eq_zero_iff\n"
@@ -378,7 +378,7 @@ def validate(action, path, directory, trust):
         raise FileExistsError("output folder must be empty")
 
 
-def explain_checks(tests):
+def explain_checks(tests, index=0):
     operators = {"add": "+", "sub": "-", "div": "/", "mul": "*", "eq": "=", "lt": "<", "le": "≤"}
 
     def render(x):
@@ -387,7 +387,6 @@ def explain_checks(tests):
             return key
         return str(i) if key == "lit" else f"{key}{i}"
 
-    index = 0
     for op, a, b in tests:
         expr = f"{render(a)} {operators[op]} {render(b)}"
         if op in fixed_updates.ARITHMETIC:
@@ -395,6 +394,7 @@ def explain_checks(tests):
             index += 1
         else:
             print(f"    require {expr}")
+    return index
 
 
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
@@ -415,14 +415,21 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
         for call in calls:
+            depth = 0
             if call.get("before"):
                 print(f"  {call['name']} before CALL")
-                explain_checks(call["before"])
+                depth = explain_checks(call["before"])
             for i, step in enumerate((call, *call.get("following", []))):
+                if i and step.get("before"):
+                    depth = explain_checks(step["before"], depth)
                 kind, result = ("STATICCALL", "uint256") if i in call.get("reads", []) else ("CALL", "strict true")
+                if kind == "STATICCALL":
+                    result = f"temp{depth} : {result}"
+                    depth += 1
                 print(f"  {call['name']} 0x{methods[call['name']][0]:08x} {kind} slot {step['target']} "
                       f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {result}")
             if effect := call.get("effect"):
+                explain_checks(effect["tests"], depth)
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
         return
     if (remotes or sends) and not mixed_built:

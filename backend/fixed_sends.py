@@ -11,6 +11,7 @@ class Step:
     target: int
     tag: int
     args: tuple[str, ...]
+    before: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -44,19 +45,34 @@ class Send:
             raise ValueError("expected address or uint256 inputs for external action")
         sources = {"sender", "self"} | {f"arg{i}" for i in range(len(types))}
         before = row.get("before", [])
-        if (not isinstance(before, list) or any(not isinstance(t, list) or len(t) != 3
-                or t[0] not in (*fixed_updates.ARITHMETIC, "eq", "le", "lt") for t in before)):
-            raise ValueError("invalid pre-call tests")
-        sources.update(f"temp{i}" for i in range(fixed_updates.results(before)))
+        # A result exists only after its producing operation. Track the single
+        # stack namespace shared by checked expressions and returned words.
+        depth = 0
+
+        def push():
+            nonlocal depth
+            sources.add(f"temp{depth}")
+            depth += 1
+
+        def tests(rows, what):
+            if not isinstance(rows, list):
+                raise ValueError(what)
+            for t in rows:
+                if (not isinstance(t, list) or len(t) != 3 or
+                        t[0] not in (*fixed_updates.ARITHMETIC, "eq", "le", "lt")):
+                    raise ValueError(what)
+                for operand in t[1:]:
+                    if (not isinstance(operand, list) or len(operand) != 2 or not word(operand[1])
+                            or operand[0] not in ("temp", "arg", "lit", "slot", "caller", "time")
+                            or operand[0] in ("arg", "temp") and f"{operand[0]}{operand[1]}" not in sources):
+                        raise ValueError(what)
+                if t[0] in fixed_updates.ARITHMETIC:
+                    push()
+
+        tests(before, "invalid pre-call tests")
         if not isinstance(args, list) or any(not isinstance(a, str) or a not in sources for a in args):
             raise ValueError("invalid external call arguments")
         effect = row.get("effect")
-        if effect is not None:
-            if (writes or not isinstance(effect, dict) or set(effect) != {"tests", "writes", "logs"}
-                    or not (effect["tests"] or before) or
-                    any(not isinstance(t, list) or len(t) != 3 or t[0] not in fixed_updates.ARITHMETIC
-                        for t in effect["tests"])):
-                raise ValueError("expected checked post-call arithmetic")
         tail = row.get("following", [])
         if not isinstance(tail, list):
             raise ValueError("invalid call sequence")
@@ -69,17 +85,24 @@ class Send:
         # ABI replies exist only after their own STATICCALL has succeeded.
         for i in range(len(tail) + 1):
             if i in reads:
-                sources.add(f"temp{fixed_updates.results(before) + reads.index(i)}")
+                push()
             if i == len(tail):
                 break
             step = tail[i]
-            if not isinstance(step, dict) or set(step) != {"target", "tag", "args"}:
+            if not isinstance(step, dict) or set(step) - {"before"} != {"target", "tag", "args"}:
                 raise ValueError("invalid call step")
+            local = step.get("before", [])
+            tests(local, "invalid intermediate tests")
             if (not word(step["target"]) or not word(step["tag"]) or step["tag"] >= 2**32 or
                     not isinstance(step["args"], list) or
                     any(not isinstance(a, str) or a not in sources for a in step["args"])):
                 raise ValueError("invalid nested external call")
-            following.append(Step(step["target"], step["tag"], tuple(step["args"])))
+            following.append(Step(step["target"], step["tag"], tuple(step["args"]), tuple(local)))
+        if effect is not None:
+            if (writes or not isinstance(effect, dict) or set(effect) != {"tests", "writes", "logs"}
+                    or not (effect["tests"] or before)):
+                raise ValueError("expected checked post-call arithmetic")
+            tests(effect["tests"], "expected checked post-call arithmetic")
         if not isinstance(writes, list) or any(
                 not isinstance(w, list) or len(w) != 2 or not word(w[0]) or
                 not isinstance(w[1], str) or w[1] not in sources for w in writes):
@@ -169,7 +192,7 @@ def _groups(calls):
     groups = {}
     for i, call in enumerate(calls):
         # Only checked tails with distinct scalar destinations are reordered.
-        if (not call.reads and call.caller is None and call.before and call.effect and not call.effect["logs"]
+        if (not call.reads and not any(s.before for s in call.following) and call.caller is None and call.before and call.effect and not call.effect["logs"]
                 and fixed_updates.results(call.before) >= 2):
             shape, keys = _shape(call)
             if _headroom(call, len(keys)) >= 0:
@@ -235,7 +258,8 @@ def emit(calls, arm, emit, *, done, reuse=True):
         # storage obligation as a reload. Never hoist it over a failure edge.
         saved = {}
         pending = set()
-        if not call.reads and call.before and call.effect and not call.effect["logs"]:
+        if (not call.reads and not any(s.before for s in call.following) and
+                call.before and call.effect and not call.effect["logs"]):
             pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
 
         def key(k, depth):
@@ -287,6 +311,10 @@ def emit(calls, arm, emit, *, done, reuse=True):
         # retained words still encode exactly the next request's arguments.
         previous = ()
         for j, step in enumerate((call, *call.following)):
+            if j and step.before:
+                for part in fixed_updates.requirements(step.before, reject, depth):
+                    emit(part)
+                depth += fixed_updates.results(step.before)
             emit(f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:

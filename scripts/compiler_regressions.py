@@ -158,7 +158,9 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_behavior.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_fixed_roles.py")
-        run(sys.executable, "-B", "scripts/test_fixed_receipts.py")
+        for action in ("receipts", "measured_swap"):
+            run(sys.executable, "-B", f"scripts/test_fixed_{action}.py",
+                *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
         run(sys.executable, "-B", "scripts/test_fixed_assumed.py")
         run(sys.executable, "-B", "scripts/test_fixed_assumed_args.py", "--linked")
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")

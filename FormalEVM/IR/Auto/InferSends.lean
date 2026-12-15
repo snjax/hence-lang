@@ -12,7 +12,13 @@ structure SendStep where
   target : Nat
   tag : Nat
   args : List String
-  deriving Repr, DecidableEq, Lean.ToJson
+  before : List Update.Test := []
+  deriving Repr, DecidableEq
+
+instance : Lean.ToJson SendStep where
+  toJson s := Lean.Json.mkObj <| [
+    ("target", Lean.toJson s.target), ("tag", Lean.toJson s.tag), ("args", Lean.toJson s.args)] ++
+    (if s.before.isEmpty then [] else [("before", Lean.toJson (s.before.map Update.Test.json))])
 
 structure SendPlan where
   name : String
@@ -127,10 +133,11 @@ private structure Call where
   header : Expr
   address : Expr
   read : Bool
+  before : List Update.Test
 
 private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (temps : Array Expr) (body : Expr)
     (completeCalls : List Call → Array Expr → Expr → MetaM (Option Inferred))
-    (acc : List Call := []) : MetaM (Option Inferred) := do
+    (acc : List Call := []) (before : List Update.Test := []) : MetaM (Option Inferred) := do
   unless body.isAppOf ``Bind.bind do throwError "expected an external call followed by a local result"
   let call := body.appFn!.appArg!.consumeMData
   let read := call.isAppOfArity ``readWord 4
@@ -158,13 +165,17 @@ private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params)
   unless fields.size == values.size do throwError "external call arity mismatch"
   let args ← (fields.zip values).mapM fun (field,a) => argument ctx params temps field a
   let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
-  let acc := {target,tag,args := args.toList,header,address := slots[target]!,read} :: acc
+  let acc := {target,tag,args := args.toList,header,address := slots[target]!,read,before} :: acc
   let resume (reply : Expr) (values : Array Expr) := do
     let rest ← normalize (mkApp body.appArg! reply)
-    if rest.isAppOf ``Bind.bind && !rest.appFn!.appArg!.consumeMData.isAppOf ``liftM then
-      sequence ctx slots params values rest completeCalls acc
-    else
-      completeCalls acc.reverse values rest
+    -- Consecutive requests may have local predicates or calculations between
+    -- them. Keep these on the next step so they run only after this reply.
+    if !rest.isAppOf ``Bind.bind then return ← completeCalls acc.reverse values rest
+    Update.withTemps ctx (params.map Prod.fst) slots values rest fun next tests suffix => do
+      if suffix.isAppOf ``Bind.bind then
+        sequence ctx slots params next suffix completeCalls acc tests.toList
+      else
+        completeCalls acc.reverse values rest
   if read then
     withLocalDeclD `reply (mkConst ``Nat) fun x => resume x (temps.push x)
   else
@@ -195,7 +206,7 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     Update.withPrefix ctx vars slots body fun temps leading rest => do
       sequence ctx slots params temps rest fun calls temps result => do
         let first :: following := calls | throwError "missing external request"
-        let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
+        let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args,toExpr c.before]
         let tail ← mkListLit (mkConst ``SendStep) more
         let reads := (calls.zipIdx.filterMap fun (c,i) => if c.read then some i else none)
         let effect ← if result.isAppOf ``Bind.bind || !leading.isEmpty then
