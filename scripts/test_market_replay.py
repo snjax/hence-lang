@@ -50,6 +50,9 @@ def main():
     # The shared price kernel now returns to different limit checks for
     # two of the eight methods. Keep the full proof on the renamed layout.
     changed = split_limits(changed).replace("tokenToExchangeTransferOutput", "acquireFor")
+    # The decoder hoists the recipient check ahead of the repeated deadline.
+    changed = changed.replace("require recipient != self\n    return routeInput",
+                              "require deadline >= block.timestamp\n    require recipient != self\n    return routeInput")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     empty = empty.replace("msg.value >= 1000000000", "msg.value >= 0")
     head, tail = empty.split("  transition routeInput(", 1)
