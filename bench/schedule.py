@@ -1,4 +1,10 @@
-"""Compare the shipped Fixed Schedule and two reference languages at fixed block times."""
+"""Compare Fixed Schedule and two reference languages at fixed block times.
+
+--forecast adds a Fixed build tuned with --call-weight current=1200. Both
+builds replay the same 18 transactions once each. Six overflow controls run
+on a separate deployment and appear only in measurements.json. Differences
+in the tables use the default Fixed build as their baseline.
+"""
 import argparse
 import json
 import sys
@@ -17,6 +23,7 @@ from experiment.curve.bench import anvil
 
 
 NAME = "Schedule"
+FORECAST = {"current": 1200}
 # Use the same timestamps on every run. Calldata zero bytes affect intrinsic gas.
 START = 1_800_000_000
 SIGNATURES = ("current()", "schedule(uint256,uint256)", "freeze()")
@@ -153,7 +160,19 @@ def replay(rpc, users, init, runtime, initial, cases, policy):
                 gas=gas, transient=transient, sloads=reads)
 
 
-def compare(rpc, candidate):
+def check_fixed(row, cases, controls):
+    assert len(cases) == 18 and len(controls) == 6
+    for result, expected in ((row, cases), (row["overflow_control"], controls)):
+        for field in ("gas", "sloads", "transient"):
+            assert list(result[field]) == list(expected), (row["labels"], field)
+        if row["labels"] == ["forecast"]:
+            for label, case in expected.items():
+                if case["mode"] == "view" and not case["value"]:
+                    active = case["time"] < case["state"][4]
+                    assert result["sloads"][label] == (4 if active else 2), label
+
+
+def compare(rpc, candidate, forecast=None):
     source, native, abi, init, rt = candidate
     users = rpc.call("eth_accounts")[:2]
     ids = {sig: rpc.keccak(sig.encode())[2:10] for sig in SIGNATURES}
@@ -163,6 +182,11 @@ def compare(rpc, candidate):
     for kind in ("fixed", "local", "guarded"):
         if kind == "fixed":
             images = {(init, rt): [kind]}
+            if forecast is not None:
+                other_source, other_native, other_abi, other_init, other_rt = forecast
+                assert other_source == source and other_abi == abi
+                assert other_rt != rt, "expected a distinct runtime for the current() forecast"
+                images[other_init, other_rt] = ["forecast"]
         else:
             hashes[kind], images = references(NAME, kind == "guarded", abi, ids, normalize=normalize)
         for (start, code), labels in images.items():
@@ -176,6 +200,13 @@ def compare(rpc, candidate):
             rows.append(dict(kind=kind, labels=labels, init_bytes=len(start), runtime_bytes=len(code),
                              init_sha256=digest(start), runtime_sha256=digest(code),
                              **result, overflow_control=control))
+    fixed = [row for row in rows if row["kind"] == "fixed"]
+    expected = [["fixed"]] if forecast is None else [["fixed"], ["forecast"]]
+    assert [row["labels"] for row in fixed] == expected
+    for row in fixed:
+        check_fixed(row, cases, boundary[1])
+    if forecast is not None:
+        fixed[1].update(call_weights=FORECAST, native_decide_facts=other_native)
     return {NAME: dict(source_sha256=hashes, native_decide_facts=native, selectors=ids, users=users,
                        initial=initial, cases=cases, overflow_control=dict(initial=boundary[0], cases=boundary[1]),
                        measurements=rows)}
@@ -186,7 +217,9 @@ def main():
     flags = parser.add_mutually_exclusive_group(required=True)
     flags.add_argument("--write", action="store_true")
     flags.add_argument("--check", action="store_true")
-    parser.add_argument("--package", type=Path, help="verify an existing Schedule package before measuring")
+    parser.add_argument("--package", type=Path, help="verify an existing default Schedule package")
+    parser.add_argument("--forecast", action="store_true",
+                        help="also build the current=1200 profile and use results/schedule-forecast")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
@@ -194,17 +227,22 @@ def main():
     with TemporaryDirectory() as tmp:
         path = args.package.resolve() if args.package else Path(tmp) / NAME
         candidate = package(NAME, path, args.package is not None, "fixed")
+        forecast = None
+        if args.forecast:
+            forecast = package(NAME, Path(tmp) / "forecast", False, "fixed", call_weights=FORECAST)
     with anvil("--steps-tracing") as node:
         rpc = chain.RPC(node.conn.port)
         with closing(rpc.conn):
             check_gas_schedule(rpc)
-            contracts = compare(rpc, candidate)
+            contracts = compare(rpc, candidate, forecast)
     report = dict(tools=tools, hardfork="Cancun", contracts=contracts)
     table = summary(contracts, "fixed")
     print(table, end="")
+    variants = ("forecast",) if args.forecast else ()
+    out = RESULTS / ("schedule-forecast" if args.forecast else "schedule")
     for file, text in [("measurements.json", json.dumps(report, indent=2)+"\n"), ("summary.tsv", table),
-                       ("calls.tsv", calls(contracts, "fixed"))]:
-        path = RESULTS / "schedule" / file
+                       ("calls.tsv", calls(contracts, "fixed", variants=variants))]:
+        path = out / file
         if args.write:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
