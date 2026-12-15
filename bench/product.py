@@ -61,7 +61,7 @@ def guard(trace, method, ok, count):
     return sum(s["gasCost"] for s in steps if s["op"].startswith("T"))
 
 
-def measure(rpc, tags, coins, init, rt):
+def measure(rpc, tags, coins, init, rt, *, extra_calls=None):
     owner, user, helper = rpc.call("eth_accounts")[:3]
     base = {"from": owner, "gas": hex(1_000_000)}
     args = bytes.fromhex(encode(coins))
@@ -200,6 +200,8 @@ def measure(rpc, tags, coins, init, rt):
     for name, payload in [("unknown", "0xffffffff"), ("empty", "0x")]:
         assert not record(name, client, None, payload, ok=False)
     validate()
+    if extra_calls is not None:
+        extra_calls(trade, views)
     probes = [create(rpc, owner, callback(tags)) for _ in coins]
     probe, _ = deploy(rpc, base, init+bytes.fromhex(encode(probes)), rt)
     controls(rpc, base, user, tags, probes, probe, record, state)
@@ -275,7 +277,7 @@ def candidates(refs):
                     yield label + "/" + order, image
 
 
-def compare(rpc, path, *, extra=None):
+def compare(rpc, path, *, extra=None, extra_calls=None):
     assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
     tags = {s.split("(")[0]: rpc.keccak(s.encode())[:10] for s in SIGNATURES + TOKEN}
     expected = {s: tags[s.split("(")[0]][2:] for s in SIGNATURES}
@@ -301,7 +303,7 @@ def compare(rpc, path, *, extra=None):
     for (init, rt), labels in builds.items():
         print(" ".join(labels), flush=True)
         with isolated(rpc):
-            row, cases = measure(rpc, tags, coins, init, rt)
+            row, cases = measure(rpc, tags, coins, init, rt, extra_calls=extra_calls)
         if not rows:
             history = cases
         else:

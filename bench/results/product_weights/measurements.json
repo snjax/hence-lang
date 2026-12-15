@@ -1,0 +1,776 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "engine": "fixed",
+  "trust_policy": "native",
+  "fixed": {
+    "fixed": {
+      "expected_calls": null,
+      "call_weights": null,
+      "init_bytes": 530,
+      "runtime_bytes": 468,
+      "init_sha256": "5a2f76a11fc5dab6be6409255bdea41ab1ccb6bbec7f5ebc6ba788b4dab1bc69",
+      "runtime_sha256": "745ebd880cff96c77eb9760201c497a5d88c81faf0836d26c95a5b7ac683a317",
+      "trust": {
+        "additional": [
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Product.methods.length)) =\n  true",
+            "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code =\n      [446, 425, 337, 315, 289, 248, 225, 197, 156, 142, 128, 113, 98, 83, 68, 53, 49]) =\n  true",
+            "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Product.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Product.methods = FormalEVM.FixedRequest.tags) = true",
+            "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          }
+        ],
+        "policy": "native",
+        "standard": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "theorem": "FormalEVM.Request.delivered"
+      },
+      "dispatch": {
+        "layout": "absolute",
+        "mode": "low",
+        "hit_gas": {
+          "supply": 57,
+          "sellX": 57,
+          "sellY": 57,
+          "reserveX": 57,
+          "reserveY": 57
+        }
+      }
+    },
+    "uniform": {
+      "expected_calls": 100,
+      "call_weights": null,
+      "init_bytes": 466,
+      "runtime_bytes": 404,
+      "init_sha256": "8032c39e2ce32dfe64e509b8d940118b71c51b53936a6d9d48894a5141f12eb2",
+      "runtime_sha256": "f4a75508766671f907a8035abefe3af20b1513a9f36c84c3e001ff9f58a19b68",
+      "trust": {
+        "additional": [
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Product.methods.length)) =\n  true",
+            "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [382, 361, 273, 251, 225, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+            "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Product.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Product.methods = FormalEVM.FixedRequest.tags) = true",
+            "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          }
+        ],
+        "policy": "native",
+        "standard": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "theorem": "FormalEVM.Request.delivered"
+      },
+      "dispatch": {
+        "layout": "linear",
+        "mode": null,
+        "hit_gas": {
+          "supply": 77,
+          "sellX": 99,
+          "sellY": 121,
+          "reserveX": 33,
+          "reserveY": 55
+        }
+      }
+    },
+    "swaps": {
+      "expected_calls": 100,
+      "call_weights": {
+        "sellX": 40,
+        "sellY": 40,
+        "reserveX": 9,
+        "reserveY": 9,
+        "supply": 2
+      },
+      "init_bytes": 466,
+      "runtime_bytes": 404,
+      "init_sha256": "c1ef5f7e95b60335872fe6ed6033afe0428733d748452119a08299d275080e6c",
+      "runtime_sha256": "60e4942f161f72ac3ea678b95829624d947b74d0babe7e8d637d3f9cc919b8a7",
+      "trust": {
+        "additional": [
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Product.methods.length)) =\n  true",
+            "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [382, 361, 273, 251, 225, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+            "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Product.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Product.methods = FormalEVM.FixedRequest.tags) = true",
+            "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          }
+        ],
+        "policy": "native",
+        "standard": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "theorem": "FormalEVM.Request.delivered"
+      },
+      "dispatch": {
+        "layout": "linear",
+        "mode": null,
+        "hit_gas": {
+          "supply": 121,
+          "sellX": 33,
+          "sellY": 55,
+          "reserveX": 77,
+          "reserveY": 99
+        }
+      }
+    },
+    "reads": {
+      "expected_calls": 100,
+      "call_weights": {
+        "sellX": 4,
+        "sellY": 4,
+        "reserveX": 45,
+        "reserveY": 45,
+        "supply": 2
+      },
+      "init_bytes": 466,
+      "runtime_bytes": 404,
+      "init_sha256": "ac1e6b201f47ee19bc1c299c834820f33d906159004c8fe51cd660212171dcc1",
+      "runtime_sha256": "4811a9416a21648f85fe359234106a68b91f32ad7e7c64303d3d5ce627f0896b",
+      "trust": {
+        "additional": [
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.readIds ++ FormalEVM.FixedRequest.writeIds ++ FormalEVM.FixedRequest.remoteIds ++\n          FormalEVM.FixedRequest.sendIds).Perm\n      (List.range Product.methods.length)) =\n  true",
+            "name": "FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [382, 361, 273, 251, 225, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+            "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map Prod.fst FormalEVM.FixedRequest.rows = FormalEVM.FixedRequest.router.methods) = true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_3",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.rows.all fun r =>\n        FormalEVM.IR.Bucket.gate FormalEVM.FixedRequest.code r.fst.pc r.snd\n          (FormalEVM.IR.GatedBucket.rejectPC FormalEVM.FixedRequest.router)) =\n      true) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide\n    ((FormalEVM.FixedRequest.tags.zip (List.map (fun d => d.header.size) Product.methods)).Perm\n      (List.map FormalEVM.IR.FixedEntry.wire FormalEVM.FixedRequest.rows)) =\n  true",
+            "name": "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_5",
+            "provider": "native_decide"
+          },
+          {
+            "claim": "decide (List.map (fun d => FormalEVM.IR.FixedEntry.tag d.header) Product.methods = FormalEVM.FixedRequest.tags) = true",
+            "name": "FormalEVM.FixedRequest.wired._native.native_decide.ax_1_1",
+            "provider": "native_decide"
+          }
+        ],
+        "policy": "native",
+        "standard": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "theorem": "FormalEVM.Request.delivered"
+      },
+      "dispatch": {
+        "layout": "linear",
+        "mode": null,
+        "hit_gas": {
+          "supply": 121,
+          "sellX": 77,
+          "sellY": 99,
+          "reserveX": 33,
+          "reserveY": 55
+        }
+      }
+    }
+  },
+  "source_sha256": "83e8cb8a81a8f90cd793f3c79eabf963930ab535de572c2fa72737afe42d5a7e",
+  "abi_sha256": "c0aa790105433b7054f07ddf410b7bd7c83d478312c9274d413d7824ed9c0d3d",
+  "assumptions": {
+    "acknowledgement": "true-only",
+    "calls": [
+      {
+        "args": [
+          "sender",
+          "self",
+          "arg0"
+        ],
+        "effect": {
+          "logs": [],
+          "tests": [
+            [
+              "add",
+              [
+                "slot",
+                2
+              ],
+              [
+                "arg",
+                0
+              ]
+            ],
+            [
+              "add",
+              [
+                "slot",
+                3
+              ],
+              [
+                "arg",
+                1
+              ]
+            ]
+          ],
+          "writes": [
+            [
+              2,
+              [
+                "temp",
+                0
+              ]
+            ],
+            [
+              3,
+              [
+                "temp",
+                1
+              ]
+            ]
+          ]
+        },
+        "following": [
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg1"
+            ],
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 1
+          }
+        ],
+        "name": "supply",
+        "signature": "transferFrom(address,address,uint256)",
+        "tag": 599290589,
+        "target": 0,
+        "types": [
+          "uint256",
+          "uint256"
+        ],
+        "writes": []
+      },
+      {
+        "args": [
+          "sender",
+          "self",
+          "arg0"
+        ],
+        "before": [
+          [
+            "add",
+            [
+              "slot",
+              2
+            ],
+            [
+              "arg",
+              0
+            ]
+          ],
+          [
+            "mul",
+            [
+              "arg",
+              0
+            ],
+            [
+              "slot",
+              3
+            ]
+          ],
+          [
+            "div",
+            [
+              "temp",
+              1
+            ],
+            [
+              "temp",
+              0
+            ]
+          ],
+          [
+            "lt",
+            [
+              "lit",
+              0
+            ],
+            [
+              "temp",
+              2
+            ]
+          ],
+          [
+            "le",
+            [
+              "arg",
+              1
+            ],
+            [
+              "temp",
+              2
+            ]
+          ]
+        ],
+        "effect": {
+          "logs": [],
+          "tests": [
+            [
+              "sub",
+              [
+                "slot",
+                3
+              ],
+              [
+                "temp",
+                2
+              ]
+            ]
+          ],
+          "writes": [
+            [
+              2,
+              [
+                "temp",
+                0
+              ]
+            ],
+            [
+              3,
+              [
+                "temp",
+                3
+              ]
+            ]
+          ]
+        },
+        "following": [
+          {
+            "args": [
+              "sender",
+              "temp2"
+            ],
+            "signature": "transfer(address,uint256)",
+            "tag": 2835717307,
+            "target": 1
+          }
+        ],
+        "name": "sellX",
+        "signature": "transferFrom(address,address,uint256)",
+        "tag": 599290589,
+        "target": 0,
+        "types": [
+          "uint256",
+          "uint256"
+        ],
+        "writes": []
+      },
+      {
+        "args": [
+          "sender",
+          "self",
+          "arg0"
+        ],
+        "before": [
+          [
+            "add",
+            [
+              "slot",
+              3
+            ],
+            [
+              "arg",
+              0
+            ]
+          ],
+          [
+            "mul",
+            [
+              "arg",
+              0
+            ],
+            [
+              "slot",
+              2
+            ]
+          ],
+          [
+            "div",
+            [
+              "temp",
+              1
+            ],
+            [
+              "temp",
+              0
+            ]
+          ],
+          [
+            "lt",
+            [
+              "lit",
+              0
+            ],
+            [
+              "temp",
+              2
+            ]
+          ],
+          [
+            "le",
+            [
+              "arg",
+              1
+            ],
+            [
+              "temp",
+              2
+            ]
+          ]
+        ],
+        "effect": {
+          "logs": [],
+          "tests": [
+            [
+              "sub",
+              [
+                "slot",
+                2
+              ],
+              [
+                "temp",
+                2
+              ]
+            ]
+          ],
+          "writes": [
+            [
+              2,
+              [
+                "temp",
+                3
+              ]
+            ],
+            [
+              3,
+              [
+                "temp",
+                0
+              ]
+            ]
+          ]
+        },
+        "following": [
+          {
+            "args": [
+              "sender",
+              "temp2"
+            ],
+            "signature": "transfer(address,uint256)",
+            "tag": 2835717307,
+            "target": 0
+          }
+        ],
+        "name": "sellY",
+        "signature": "transferFrom(address,address,uint256)",
+        "tag": 599290589,
+        "target": 1,
+        "types": [
+          "uint256",
+          "uint256"
+        ],
+        "writes": []
+      }
+    ],
+    "profile": "abi-only",
+    "requires": "Coverage.SupportedSeries",
+    "staticcalls": [],
+    "totality": "Timed.TotalWithPeers"
+  },
+  "references": {
+    "lazy": "d33516d03d4d651d298370d7a41123488b83045a4aac8b59153a49fc30724beb",
+    "eager": "178d656b0c200abea2c50aa608654ebf835253ddcf35e304f0f9daace6b0e8c5",
+    "lithe": "3840d9b7d05bed652d0b6ebe0407687cadc86c626e50e7732675a42bfda4a3d3"
+  },
+  "peer_sha256": {
+    "creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "probe_runtime_sha256": "48b4c720608e6e5ae88f628a2e4aa76b896f62c4c8364a43b03b4d1b40774c16",
+  "trial_sha256": "9b285250506800e360fe56fd23b621f070e3dcc7636992518f2bb7720329ad48",
+  "images": [
+    {
+      "labels": [
+        "fixed"
+      ],
+      "init_sha256": "5a2f76a11fc5dab6be6409255bdea41ab1ccb6bbec7f5ebc6ba788b4dab1bc69",
+      "runtime_sha256": "745ebd880cff96c77eb9760201c497a5d88c81faf0836d26c95a5b7ac683a317",
+      "accepts_extra_constructor_byte": false
+    },
+    {
+      "labels": [
+        "solc/viaIR/1/lazy",
+        "solc/viaIR/200/lazy"
+      ],
+      "init_sha256": "6af0e8320ccfdf87b85e05a971215166b82e4d3682db8c0f6e20e044ceb8dd58",
+      "runtime_sha256": "1feb7bf867ec4d358a65d4fb3ab8f0d6f3e0fb0803a46f4750954bb648198f24",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/legacy/1/lazy",
+        "solc/legacy/200/lazy"
+      ],
+      "init_sha256": "a1ebbb8b2db6288aa3158686729f63e12039b82781a4e8f428e5b6dafe3051c8",
+      "runtime_sha256": "74bd7d11e803d71a9b2db3949d9aac7a008a0645260201c6a0cb2e237979084a",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/gas/1/lazy"
+      ],
+      "init_sha256": "c263ec1373e9068fad6da000711deb1775e2faea71396688f71309aada9bfd40",
+      "runtime_sha256": "1040e3a85b362123bfa8e194fd03478fdc20323ed3d50171ef1ac5c7a2daddb8",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/size/1/lazy",
+        "solar/size/200/lazy",
+        "solar/size/10000/lazy",
+        "solar/size/1000000/lazy"
+      ],
+      "init_sha256": "854f4bdfb739cf54db18668018ec81d346f0b41060d6fced978a35b53331ae09",
+      "runtime_sha256": "4746d2d6d3bc131d5b07d87b92f646b1aa8b9d17e38db0fca46848dcb58eaf01",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/gas/200/lazy"
+      ],
+      "init_sha256": "b22126c591d3c00ee853e5d5a52d4eb4b686d5abfc331f9f88d5b0c59f3f326d",
+      "runtime_sha256": "f03efd0139aa4d16be795d84c412ca38753fed25a21136477b93c3ba31bb8e42",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/viaIR/10000/lazy",
+        "solc/viaIR/1000000/lazy"
+      ],
+      "init_sha256": "f1ae317c7fcc0e91946402354e46b469de623a500d8ce16db91cca452e847070",
+      "runtime_sha256": "0de9686b2fbeba3c7fb7066ac45a1486c1dab050a335377f08845912d075fe63",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/legacy/10000/lazy",
+        "solc/legacy/1000000/lazy"
+      ],
+      "init_sha256": "26de2ad7e21f592d22f6ef7558d776876202d604bee289af6b347938739c8fc0",
+      "runtime_sha256": "9a7a0689cec3f9d6dc08b57b713e617ea8d086afcbea76b2dba8cffb9e46fa4d",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/gas/10000/lazy",
+        "solar/gas/1000000/lazy"
+      ],
+      "init_sha256": "b0c1191012e373a48967898317de956e7bc31b4c16bf7c18335353ba6179baca",
+      "runtime_sha256": "af3fc0ab94a133f41c33b5c66187f5218a5a707160fe2b738847ab37ab30e21e",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "lithe/prague"
+      ],
+      "init_sha256": "3a3f91fd3ed800b847354551ef139dc11d667963ec6fae1460f838cba01ea961",
+      "runtime_sha256": "b6cf3332df58c590e2eda8b8cec29a3e44778bf12fd402918ad0516df0588482",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/viaIR/1/eager",
+        "solc/viaIR/200/eager"
+      ],
+      "init_sha256": "18d30d1e46b9b76718d2f949b6396f90d8ba952cc68dbe7d75a5f77b617c1c5a",
+      "runtime_sha256": "9fdf9ac85b645333c958c01b7a8bf4119018efa95e2dbabbe71507c5d1b69d69",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/legacy/1/eager",
+        "solc/legacy/200/eager"
+      ],
+      "init_sha256": "5eea04b83d9bbc9c37573b8603d2fc46ab526f45d8d2af696f28e0471bd060e4",
+      "runtime_sha256": "48b20b5e57d4a2c6982842d09144a448f983cf7552d6bf8f929181d8e7bd9d1e",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/gas/1/eager"
+      ],
+      "init_sha256": "f6cb35649829ce5c90625309a6d962479c5c2426a7f38a42b1aad2e886eeba46",
+      "runtime_sha256": "01c6d6d7b531898166b1720ec28ddfc684836b728a78291ab81a37d61ca32f57",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/size/1/eager",
+        "solar/size/200/eager",
+        "solar/size/10000/eager",
+        "solar/size/1000000/eager"
+      ],
+      "init_sha256": "a244644ae98023cd4a6b2063401ea493b865806806e378bd63b37b2b63f03e77",
+      "runtime_sha256": "e03fabed97f35527eeac6584751cadb510572e6db1c93b81e963a8ec61b9e760",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/gas/200/eager"
+      ],
+      "init_sha256": "cc01b68a14ceeb4f72844128672cd4aaaf36eda127d76319a14f834668e0fb42",
+      "runtime_sha256": "c20238141d9b215f8f781d5a83e6b6f66f4c16abda61eb370ec6766583bad1d3",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/viaIR/10000/eager",
+        "solc/viaIR/1000000/eager"
+      ],
+      "init_sha256": "3a397c852f5547cc215fe125027264ccea53e8ab2d39e1e8fdede0f8b07ceef4",
+      "runtime_sha256": "98453c2a530c7f56b3e44e6b6615592cc474ae76b362e3e9f6d78cda62737b33",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solc/legacy/10000/eager",
+        "solc/legacy/1000000/eager"
+      ],
+      "init_sha256": "bf056e93deadc94613c494f9e3a8a75ecb0bd243969832864fcae7312b7a5b52",
+      "runtime_sha256": "e1c69c49f42093eda6fa86629cfa482f2f6a3ab36123b02b84cbf07df4f508a8",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "solar/gas/10000/eager",
+        "solar/gas/1000000/eager"
+      ],
+      "init_sha256": "5d2ea790c755391442786cf07271bbfb773aa6e407632ef8f97c74f98b5d6c3d",
+      "runtime_sha256": "b8da6f2c07dbd2be964bb26860c6820bd8630a6e1664d84aae90f72a74832da3",
+      "accepts_extra_constructor_byte": true
+    },
+    {
+      "labels": [
+        "uniform"
+      ],
+      "init_sha256": "8032c39e2ce32dfe64e509b8d940118b71c51b53936a6d9d48894a5141f12eb2",
+      "runtime_sha256": "f4a75508766671f907a8035abefe3af20b1513a9f36c84c3e001ff9f58a19b68",
+      "accepts_extra_constructor_byte": false
+    },
+    {
+      "labels": [
+        "swaps"
+      ],
+      "init_sha256": "c1ef5f7e95b60335872fe6ed6033afe0428733d748452119a08299d275080e6c",
+      "runtime_sha256": "60e4942f161f72ac3ea678b95829624d947b74d0babe7e8d637d3f9cc919b8a7",
+      "accepts_extra_constructor_byte": false
+    },
+    {
+      "labels": [
+        "reads"
+      ],
+      "init_sha256": "ac1e6b201f47ee19bc1c299c834820f33d906159004c8fe51cd660212171dcc1",
+      "runtime_sha256": "4811a9416a21648f85fe359234106a68b91f32ad7e7c64303d3d5ce627f0896b",
+      "accepts_extra_constructor_byte": false
+    }
+  ]
+}

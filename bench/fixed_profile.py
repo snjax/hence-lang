@@ -17,10 +17,12 @@ VIEWS = {"count": "total", "manager": "manager", "available": "left", "pending":
 TOTAL = 1_000_000
 
 
-def package(name, path, verify, engine, *, expected_calls=None):
+def package(name, path, verify, engine, *, expected_calls=None, call_weights=None):
     extension = "lean" if engine == "fixed" else "fem"
     src = ROOT / f"examples/{engine}/{name}.{extension}"
     options = [] if expected_calls is None else ["--expected-calls", str(expected_calls)]
+    for method, count in (call_weights or {}).items():
+        options.extend(["--call-weight", f"{method}={count}"])
     subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",
                     src, path, "--engine", engine, "--trust", "native", *options], check=True, cwd=ROOT)
     if engine == "auto":
