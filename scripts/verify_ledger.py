@@ -93,10 +93,24 @@ def entry(m):
     return f"⟨{name(m['name'])}, .{op}, {conditions}⟩"
 
 
-def certificate(raw, plan, init, rt):
+def definitions(raw, plan, init, rt, *, quote_creation=False):
     """Only validated identifiers and unsigned literals may cross the code boundary."""
+    # Some DSL imports reserve the token creation. Preserve standalone proof bytes.
+    boot = "«creation»" if quote_creation else "creation"
     amount = "none" if plan["grant"] is None else "some " + nat(plan["grant"])
     positions = pairs((m["name"], plan["offsets"][m["name"]]) for m in plan["methods"])
+    return f"""def sourceBytes : List Nat := {list(raw)}
+def scheme : Scheme :=
+  ⟨{name(plan["name"])}, {amount},
+   {seq(map(entry, plan["methods"]))},
+   {seq(map(name, plan["bytes32Outputs"]))}⟩
+def {boot} : Bytes := {list(init)}
+def runtime : Bytes := {list(rt)}
+def table : IR.Ledger.Table := ⟨{positions}, {nat(plan["fail"])}⟩
+def client := runtime.drop {nat(plan["start"])}"""
+
+
+def certificate(raw, plan, init, rt):
     return f"""import FormalEVM.Proof.Ledger.History
 set_option maxRecDepth 60000
 set_option maxHeartbeats 30000000
@@ -104,15 +118,7 @@ set_option maxHeartbeats 30000000
 namespace LedgerBundle
 open FormalEVM EVM DSL.Ledger Proof.Ledger
 
-def sourceBytes : List Nat := {list(raw)}
-def scheme : Scheme :=
-  ⟨{name(plan["name"])}, {amount},
-   {seq(map(entry, plan["methods"]))},
-   {seq(map(name, plan["bytes32Outputs"]))}⟩
-def creation : Bytes := {list(init)}
-def runtime : Bytes := {list(rt)}
-def table : IR.Ledger.Table := ⟨{positions}, {nat(plan["fail"])}⟩
-def client := runtime.drop {nat(plan["start"])}
+{definitions(raw, plan, init, rt)}
 
 theorem delivered : Package sourceBytes scheme creation runtime :=
   certify table client (by decide +kernel) (by decide +kernel)
@@ -167,6 +173,7 @@ def audit(package, raw, parsed, *, create=False):
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {plan['name']} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)
+    return raw, plan, init, rt
 
 
 def verify(source: Path, bundle: Path):
