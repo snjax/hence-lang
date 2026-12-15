@@ -23,8 +23,8 @@ def shuffle(stack, op, pc):
     return f".swap {n}"
 
 
-def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects):
-    """Return a Flow.emit hint and its instruction count, including the exit selected by the entry."""
+def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False):
+    """Lift a word-returning query or a Flow.emit suffix, including its exit."""
     stack = list(stack)
     visited = set(visited)
     hints = []
@@ -37,7 +37,8 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects):
             # Match the stack limit in Emit.eval for both terminals.
             if len(stack) > 1022:
                 raise ValueError(f"event exit exceeds stack limit at pc {pc}")
-            return "(.emit [" + ", ".join(hints) + "])", len(hints) + 1
+            trace = "[" + ", ".join(hints) + "]"
+            return (trace if query else f"(.emit {trace})"), len(hints) + 1
 
         op, nxt = code[pc], pc + 1
         if 0x60 <= op <= 0x7f:

@@ -45,6 +45,7 @@ Example usage with the interface from test_fixed_accounts.py:
     python3 scripts/fixed_accounts.py verify Shares.lean out/shares
 """
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import sys
@@ -86,6 +87,22 @@ end FormalEVM.Request
 """
 
 
+@dataclass(frozen=True)
+class AccountGetters(fixed.Getters):
+    pairs: tuple[str, ...]
+
+    def arity(self, row):
+        return 2 if row.name in self.pairs else super().arity(row)
+
+    def emit(self, arm, emit, *, arg, reject, reply):
+        ordinary = fixed.Getters(tuple(row for row in self.rows if row.name not in self.pairs))
+        ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply)
+        for name in self.pairs:
+            arm(name, fixed_updates.address_checks(["address", "address"], reject))
+            # The hash input already occupies 64 bytes. Return exactly one.
+            emit("4 LOAD 0 STORE 36 LOAD 32 STORE 64 0 KECCAK 1 161 SHL OR SLOAD 0 STORE 32 0 RETURN")
+
+
 def infer(model):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in path.read_text().splitlines() if not line.startswith("import "))
@@ -103,30 +120,42 @@ end FormalEVM.Request
     methods, _ = fixed.catalogue(catalogue)
     if not methods:
         raise ValueError("expected at least one Fixed method")
-    result = methods, fixed.Getters.parse(rows), abi
+    getters = fixed.Getters.parse(rows)
+    pairs = tuple(name for name in getters.names if methods[name][1] == 2)
+    if pairs:
+        getters = AccountGetters(getters.rows, pairs)
+    result = methods, getters, abi
     return (*result, plans) if plans else result
 
 
-def certificate(image, *, deploy=False, conserve=False, funded=False):
+def certificate(image, *, deploy=False, conserve=False, funded=False, pairs=()):
     if conserve and not deploy:
         raise ValueError("--conserve requires --deploy")
     entries = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in image.route_arms)
     widths = [size for _, _, _, size in image.route_arms]
     tags = [tag for tag, _, _, _ in image.arms]
     writes = image.action_indices
-    reads = [i for i in range(len(tags)) if i not in writes]
+    reads = [i for i in range(len(tags)) if i not in writes and i not in pairs]
     traces = ",\n".join(lift.trace(image.code, image.body_pc[i]) for i in reads)
     actions = ",\n".join(lift.guarded(image.code, image.body_pc[i], arithmetic=True)
                           for i in writes)
     pre = " (Accounts.Funded columns)" if funded else ""
     declaration = (f"theorem runtime : Accounts.Methods columns code methods{pre} :=" if deploy
                    else "theorem certified : Delivery :=")
-    if writes:
+    if writes or pairs:
+        assembly = "Accounts.assemble"
+        extra = ""
+        if pairs:
+            # Two address guards precede the query. Lean checks both guards
+            # and the exact position of the first lifted instruction.
+            queries = ",\n".join(lift.read_memory(image.code, image.body_pc[i] + 18) for i in pairs)
+            assembly = f"Accounts.assemblePairs (pairs := {list(pairs)}) (queries := [{queries}])"
+            extra = " rfl rfl (by decide +kernel) (by replay_pair_reads)"
         proof = f"""def actions : List FrameProof.WidthGuard.Trace := [{actions}]
 {declaration}
-  Accounts.assemble (reads := {reads}) (writes := {list(writes)}) (actions := actions)
+  {assembly} (reads := {reads}) (writes := {list(writes)}) (actions := actions)
     (ts := traces) (tags := tags) entries destinations wired rfl rfl rfl
-    (by verify_read_paths) (by replay_reads) rfl (by verify_guard_paths) (by replay_accounts columns)"""
+    (by verify_read_paths) (by replay_reads) rfl (by verify_guard_paths) (by replay_accounts columns){extra}"""
     else:
         proof = f"""{declaration}
   Accounts.certify (ts := traces) (tags := tags) entries destinations
@@ -262,9 +291,11 @@ class Updates(fixed_updates.Updates):
 
 def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
          expected_calls=None, call_weights=None, match_code=None):
+    order = [r["name"] for r in abi if r["type"] == "function"]
+    pairs = [i for i, name in enumerate(order) if name in getattr(getters, "pairs", ())]
     def compile_image(updates):
         image = fixed_update_image.compile_runtime(
-            updates, getters=getters, methods=methods, order=[r["name"] for r in abi if r["type"] == "function"],
+            updates, getters=getters, methods=methods, order=order,
             expected_calls=expected_calls, call_weights=call_weights, match_code=match_code)
         # Outside the dispatch search range the linker returns its default
         # image regardless of match_code. Check that path here as well.
@@ -283,7 +314,7 @@ def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
         updates = Updates(plans)
         image = compile_image(updates)
     files = {"runtime.hex": image.code.hex() + "\n",
-             "Certificate.lean": certificate(image, deploy=deploy, conserve=conserve, funded=updates.conserve),
+             "Certificate.lean": certificate(image, deploy=deploy, conserve=conserve, funded=updates.conserve, pairs=pairs),
              "abi.json": json.dumps(abi, indent=2) + "\n"}
     if deploy:
         files["creation.hex"] = constructor.creation(image.code, [], []).hex() + "\n"

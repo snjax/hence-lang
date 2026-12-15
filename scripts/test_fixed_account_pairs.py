@@ -26,8 +26,14 @@ def anvil(files):
         topic = rpc.keccak(b"Approval(address,address,uint256)")
         expected = {(a, b): 0, (a, a): 0, (b, a): 0, (a, c): 0}
 
+        def query(owner, spender, *, ok=True):
+            data = rpc.keccak(b"allowance(address,address)")[:10] + (word(owner) + word(spender)).hex()
+            tx = {"from": carol, "to": at, "gas": hex(200000), "data": data}
+            assert rpc.query(tx) == (ok, "0x" + (word(expected[owner, spender]).hex() if ok else ""))
+
         def check_table():
             for (owner, spender), n in expected.items():
+                query(owner, spender)
                 slot = (1 << 161) | int(rpc.keccak(word(owner) + word(spender)), 16)
                 assert int(rpc.call("eth_getStorageAt", at, hex(slot), "latest"), 16) == n
 
@@ -52,6 +58,8 @@ def anvil(files):
 
         approve = b"approve(address,uint256)"
         check_table()
+        query(1 << 160, b, ok=False)
+        query(a, 1 << 160, ok=False)
         call(alice, approve, b, (1 << 256) - 1)
         call(bob, approve, a, 7)
         call(alice, approve, a, 17)
@@ -76,6 +84,8 @@ def run(folder, prebuilt, live):
     files = accounts.emit(*args, deploy=True, conserve=True)
     size = accounts.check(model, files, deploy=True, conserve=True, condition=True)
     abi = {entry["name"]: entry for entry in json.loads(files["abi.json"])}
+    assert [p["type"] for p in abi["allowance"]["inputs"]] == ["address", "address"]
+    assert abi["allowance"]["outputs"] == [{"name": "", "type": "uint256"}]
     assert [p["type"] for p in abi["approve"]["inputs"]] == ["address", "uint256"]
     assert abi["approve"]["outputs"] == [{"name": "", "type": "bool"}]
     assert [(p["type"], p["indexed"]) for p in abi["Approval"]["inputs"]] == [
@@ -93,6 +103,7 @@ contract Grants (s, msg) {
   state issued : Nat
   state shares : Nat[address]
   invariant sumsTo s.shares s.issued
+  view available(source : address, delegate : address) : uint256 => s.permissions source delegate
   external grant(delegate : address, units : uint256) =>
     update s { permissions[msg.sender, delegate] = units }
 }
@@ -113,6 +124,12 @@ contract Grants (s, msg) {
         assert forged["runtime.hex"] != bare["runtime.hex"]
         reject(spec, forged, "obligations")
         print("Rejected altered pair assignment", after)
+    with patch.object(accounts.generate.Image, "emit", lambda image, text: emit(image, text.replace(
+            "4 LOAD 0 STORE 36 LOAD", "36 LOAD 0 STORE 4 LOAD"))):
+        swapped = accounts.emit(*rows, deploy=True, conserve=True)
+    assert swapped["runtime.hex"] != bare["runtime.hex"]
+    reject(spec, swapped, "obligations")
+    print("Rejected swapped getter keys")
     altered = deepcopy(args)
     altered[-1][-1]["logs"][0]["args"][2][1] = ["arg", 0]
     reject(model, accounts.emit(*altered, deploy=True, conserve=True), "obligations")

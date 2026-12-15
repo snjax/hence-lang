@@ -100,6 +100,9 @@ class Getters:
     def scalars(self):
         return {r.name: r.slot for r in self.rows if r.count is None}
 
+    def arity(self, row):
+        return int(row.count is not None)
+
     def emit(self, arm, emit, *, arg, reject, reply):
         """The caller owns the ABI entry guard, rejection target and return path."""
         for name, slot in self.scalars.items():

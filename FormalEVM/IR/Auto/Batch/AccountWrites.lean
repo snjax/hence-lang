@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.AccountTransfers
+import FormalEVM.IR.Auto.Batch.PairRead
 import FormalEVM.IR.Auto.InferUpdates
 
 /-! Runtime certificates for Fixed endpoints that update a local supply
@@ -46,6 +46,7 @@ and its decoded input, independently of the compiler's proposed storage plan. -/
 def Grant (cols : Columns σ) (owner spender : Nat) (a b : σ) (s t : Storage.State) :=
   cols.total b = cols.total a ∧ cols.balance b = cols.balance a ∧
   t.current = assign s.current (LP.limit owner spender) (cols.limits b owner spender) ∧
+  cols.limits b owner spender < modulus ∧
   cols.limits b = fun x y =>
     if x = owner ∧ y = spender then cols.limits b owner spender else cols.limits a x y
 
@@ -111,15 +112,13 @@ theorem expandChange {k : Nat} :
 def Runtime (cols : Columns σ) (c : Bytes) (ds : List (Endpoint σ))
     (pre : σ → Storage.State → Prop := Ready cols) : Prop :=
   ∃ p rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows ∧
-    ∀ d ∈ ds, if d.header.view then Surface.View c p d (Ready cols)
+    ∀ d ∈ ds, if d.header.view then Reader cols c p d
       else WidthGuard.LinkedHeader c p pre (after cols) d
 
-/-- Keep the scalar compilation pipeline independent of indexed layouts.
-The two filters cover precisely the original, ordered ABI. -/
-theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuard.Trace}
+private theorem combined {selectPair : Endpoint σ → Bool} {pre : σ → Storage.State → Prop} {actions : List WidthGuard.Trace}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels) (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
-    (readers : pick ds reads = ds.filter fun d => d.header.view)
+    (readers : pick ds reads = ds.filter fun d => d.header.view && !selectPair d)
     (writers : pick ds writes = ds.filter fun d => !d.header.view)
     (same : ((pick ds reads).map propose).map (endpoint cols) = pick ds reads)
     (paths : Surface.check c p labels (((pick ds reads).map propose).map (field cols))
@@ -127,7 +126,8 @@ theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuar
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
     (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
-    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions) :
+    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions)
+    (other : ∀ d ∈ ds, d.header.view = true → selectPair d = true → Reader cols c p d) :
     Runtime cols c ds pre := by
   have read : ∀ d ∈ ((pick ds reads).map propose).map (endpoint cols),
       Surface.View c p d (Ready cols) := by
@@ -142,8 +142,52 @@ theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuar
   refine ⟨_,_,ok,?_⟩
   intro d mem
   split
-  next h => exact read _ (List.mem_filter.mpr ⟨mem,h⟩)
+  next h =>
+    by_cases paired : selectPair d = true
+    · exact other _ mem h paired
+    exact Or.inl (read _ (List.mem_filter.mpr ⟨mem,by simp [h,paired]⟩))
   next h => exact write.2 _ (List.mem_filter.mpr ⟨mem,by simpa using h⟩)
+
+theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuard.Trace}
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels) (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (readers : pick ds reads = ds.filter fun d => d.header.view)
+    (writers : pick ds writes = ds.filter fun d => !d.header.view)
+    (same : ((pick ds reads).map propose).map (endpoint cols) = pick ds reads)
+    (paths : Surface.check c p labels (((pick ds reads).map propose).map (field cols))
+      (pick tags reads) ts = true)
+    (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
+    (length : (pick ds writes).length = writes.length)
+    (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
+    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions) :
+    Runtime cols c ds pre := by
+  apply combined (selectPair := fun _ => false) ok scan wire _ writers same paths trace length code replay
+  · simp
+  · simpa using readers
+
+theorem assemblePairs {pairs : List Nat} {queries : List FrameProof.Emit}
+    {pre : σ → Storage.State → Prop} {actions : List WidthGuard.Trace}
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels) (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (readers : pick ds reads = ds.filter fun d => d.header.view && !pairView d)
+    (writers : pick ds writes = ds.filter fun d => !d.header.view)
+    (same : ((pick ds reads).map propose).map (endpoint cols) = pick ds reads)
+    (paths : Surface.check c p labels (((pick ds reads).map propose).map (field cols))
+      (pick tags reads) ts = true)
+    (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
+    (length : (pick ds writes).length = writes.length)
+    (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
+    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions)
+    (splitPairs : pick ds pairs = ds.filter pairView)
+    (count : (pick ds pairs).length = pairs.length)
+    (queryCode : verifyHeaders PairRead.check c p labels (pick ds pairs) (pick tags pairs) queries = true)
+    (queryReplay : obligations (PairRead.matchesSource cols) (pick ds pairs) queries) :
+    Runtime cols c ds pre := by
+  have valid := FrameProof.certifyHeaders PairRead.check (Q := Reader cols c p)
+    ok scan wire count queryCode queryReplay PairRead.link
+  rw [splitPairs] at valid
+  exact combined (selectPair := pairView) ok scan wire readers writers same paths trace length code replay
+    (fun _ mem _ h => valid.2 _ (List.mem_filter.mpr ⟨mem,h⟩))
 
 theorem liftedFailure {α β : Type} (x : Option α) :
     DSL.Fixed.Flow.bind (liftM x) (fun _ => (.fail : DSL.Fixed.Flow β)) = .fail := by

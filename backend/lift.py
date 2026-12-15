@@ -187,6 +187,12 @@ end {namespace}
 """
 
 
+def read_memory(code, start):
+    """Lift a linear memory query ending in a one-word ABI reply."""
+    return lift_emit.scan(code, start, (), visited=set(), fuel=256, terminal=RETURN_WORD,
+                          ops=OPS, effects={}, query=True)[0]
+
+
 def guarded(code, start, *, arithmetic=False):
     """Read fixed-width calldata checks up to the static guard or acquisition.
 

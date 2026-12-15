@@ -16,7 +16,7 @@ def EmptyBook (cols : Columns σ) (a : σ) :=
 
 def Methods (cols : Columns σ) (rt : Bytes) (ds : List (Endpoint σ))
     (pre : σ → Storage.State → Prop := Ready cols) :=
-  if ds.all (·.header.view) then Certified cols rt ds else Runtime cols rt ds pre
+  if ds.all (fun d => d.header.view && !pairView d) then Certified cols rt ds else Runtime cols rt ds pre
 
 structure Package (cols : Columns σ) (init rt : Bytes) (ctor : Constructor σ)
     (ds : List (Endpoint σ)) (pre : σ → Storage.State → Prop := Ready cols) : Prop where

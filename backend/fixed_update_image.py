@@ -96,7 +96,7 @@ def _catalogue(updates, getters, methods, order, reads, calls):
     for r in getters.rows:
         if methods is None or r.name not in methods or r.name in rows:
             raise ValueError(f"expected a unique getter selector for {r.name}")
-        rows[r.name] = (methods[r.name][0], int(r.count is not None), True)
+        rows[r.name] = (methods[r.name][0], getters.arity(r), True)
     for r in reads:
         if methods is None or r.name not in methods or r.name in rows:
             raise ValueError(f"expected a unique remote selector for {r.name}")

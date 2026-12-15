@@ -45,29 +45,32 @@ def Agrees (d : Endpoint σ) (a : σ) (ctx : Context) (i : Input) (s : Storage.S
   (∃ x k, rev = false ∧ data = write 32 x ∧ t = s.touch k ∧
     d.admit a ctx (params d.header i) = .done {state := a, values := [x]})
 
-def View (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (rep : σ → Storage.State → Prop) :=
+abbrev Report (σ : Type) :=
+  Endpoint σ → σ → Context → Input → Storage.State → Bool → Bytes → Storage.State → Prop
+
+def ViewFor (post : Report σ) (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (rep : σ → Storage.State → Prop) :=
   ∀ j f a, j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     rep a (project j f.owner) →
     (Gate.locked j f.owner → run j f = some (Gate.refusal j f.gas)) ∧
     (¬Gate.locked j f.owner →
       if Region.allowed d.header.size (World.Pure.input f) then
-        ∃ cap rev data t, Agrees d a (message j f) (World.Pure.input f) (project j f.owner)
+        ∃ cap rev data t, post d a (message j f) (World.Pure.input f) (project j f.owner)
           rev data t ∧ Gate.Tariff j f cap rev data t
       else run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
-def Body (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (rep : σ → Storage.State → Prop) (pc : Nat) :=
+def BodyFor (post : Report σ) (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (rep : σ → Storage.State → Prop) (pc : Nat) :=
   ∀ (a : σ) (s : Storage.State) (ctx : Context) (e : Storage.Env) (i : Input),
     rep a s → Entered c p d.header pc i e s →
-    ∃ cap rev data t, Agrees d a ctx i s rev data t ∧
+    ∃ cap rev data t, post d a ctx i s rev data t ∧
       FinishedFrom origin c i e s cap rev data t
 
-theorem certify {rep : σ → Storage.State → Prop}
+theorem certifyFor {post : Report σ} {rep : σ → Storage.State → Prop}
     (ok : FixedEntry.Checked c p hs rows) (header : d.header ∈ hs)
     (mem : m ∈ p.methods) (tag : m.tag = FixedEntry.tag d.header)
     (gate : Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p) = true)
-    (body : Body c p d rep (Bucket.body m.pc d.header.size)) : View c p d rep := by
+    (body : BodyFor post c p d rep (Bucket.body m.pc d.header.size)) : ViewFor post c p d rep := by
   intro j f model img native hit repr
   have installed := GatedBucket.installed ok.router
   constructor
@@ -83,5 +86,15 @@ theorem certify {rep : σ → Storage.State → Prop}
     exact ⟨_,_,_,_,agree,installed.tariff img native free done⟩
   next bad =>
     exact ok.malformed img native free header hit bad
+
+abbrev View (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) := ViewFor Agrees c p d
+abbrev Body (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) := BodyFor Agrees c p d
+
+theorem certify {rep : σ → Storage.State → Prop}
+    (ok : FixedEntry.Checked c p hs rows) (header : d.header ∈ hs)
+    (mem : m ∈ p.methods) (tag : m.tag = FixedEntry.tag d.header)
+    (gate : Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p) = true)
+    (body : Body c p d rep (Bucket.body m.pc d.header.size)) : View c p d rep :=
+  certifyFor ok header mem tag gate body
 
 end FormalEVM.IR.Auto.Surface

@@ -9,6 +9,7 @@ contract Permissions (s, msg) {
   invariant sumsTo s.balance s.total
 
   event Approval(indexed address, indexed address, uint256)
+  view allowance(owner : address, spender : address) : uint256 => s.limits owner spender
   view totalSupply() : uint256 => s.total
   view balanceOf(owner : address) : uint256 => s.balance owner
 

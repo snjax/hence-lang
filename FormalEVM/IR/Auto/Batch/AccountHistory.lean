@@ -44,9 +44,35 @@ private theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runti
   next all =>
     obtain ⟨p,rows,checked,view⟩ := h
     refine ⟨p,rows,checked,fun d mem => ?_⟩
-    rw [ite_eq_left (List.all_eq_true.mp all d mem)]
-    exact view d mem
+    rw [ite_eq_left (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d mem)).1]
+    exact Or.inl (view d mem)
   exact h
+
+-- Avoid reducing the symbolic Keccak in the constructor-name style lint.
+set_option linter.constructorNameAsVariable false in
+private theorem Reader.effects {c : Bytes} {p : Bucket.Plan} {d : Endpoint σ}
+    (link : Reader cols c p d) (img : j.ledger.code f.codeAt = c)
+    (pre : World.Calls.precompile f.codeAt = false)
+    (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
+    (ready : Ready cols a (project j f.owner)) (unlocked : ¬Gate.locked j f.owner) :
+    if Region.allowed d.header.size (World.Pure.input f) then
+      ∃ cap rev data, ∃ t : Storage.State, t.current = (project j f.owner).current ∧
+        t.logs = (project j f.owner).logs ∧ Gate.Tariff j f cap rev data t
+    else World.Execution.run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
+      else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩ := by
+  rcases link with ordinary | ⟨_,pair⟩
+  · have h := (ordinary j f a img pre hit ready).2 unlocked
+    split at h <;> rename_i pass <;> simp only [pass,↓reduceIte]
+    · obtain ⟨cap,rev,data,t,agree,paid⟩ := h
+      refine ⟨cap,rev,data,t,?_,?_,paid⟩
+      all_goals rcases agree with ⟨_,_,rfl,_⟩|⟨_,_,_,_,rfl,_⟩ <;> rfl
+    exact h
+  · have h := (pair j f a img pre hit ready).2 unlocked
+    split at h <;> rename_i pass <;> simp only [pass,↓reduceIte]
+    · obtain ⟨cap,rev,data,t,⟨result,_⟩,paid⟩ := h
+      refine ⟨cap,rev,data,t,?_,?_,paid⟩
+      all_goals split at result <;> rw [result.2.2] <;> rfl
+    exact h
 
 private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe : Stable (Issued cols) ds)
     (h : Valid cols addr code j a) (native : World.Calls.precompile addr = false)
@@ -73,19 +99,16 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
   obtain ⟨d,mem,same⟩ := hit
   have link := all d mem
   split at link
-  · have answer := (link j f a img pre same h.1.2).2 lock
+  · have answer := link.effects img pre same h.1.2 lock
     split at answer
     case isFalse => split at answer <;> exact h.unchanged answer rfl
-    obtain ⟨_,_,_,t,agree,_,_,_,_,eq⟩ := answer
+    obtain ⟨_,_,_,t,currents,logs,_,_,_,_,eq⟩ := answer
     specialize eq f.gas
     split at eq
     · exact h.unchanged eq rfl
-    have currents : t.current = (project j f.owner).current := by
-      rcases agree with ⟨_,_,rfl,_⟩|⟨_,_,_,_,rfl,_⟩ <;> rfl
     refine ⟨_,a,eq,Or.inl ⟨rfl,?_,?_⟩,⟨h.1.1,?_⟩,h.2⟩
     · exact (congrArg Storage.State.current (project_patch j f.owner t)).trans currents
-    · refine (congrArg Storage.State.logs (project_patch j f.owner t)).trans ?_
-      rcases agree with ⟨_,_,rfl,_⟩|⟨_,_,_,_,rfl,_⟩ <;> rfl
+    · exact (congrArg Storage.State.logs (project_patch j f.owner t)).trans logs
     change Ready cols a (project (patch j f.owner t) f.owner)
     rw [project_patch]
     exact ⟨currents ▸ h.1.2.shares,fun k hk => by rw [currents,h.1.2.funds k hk],
@@ -148,12 +171,13 @@ structure Conserved (cols : Columns σ) (init code : Bytes) (ctor : Constructor 
 actual hash separation premise is scoped to the pairs of interest. Callers
 can include any other pairs whose values they also want to observe. -/
 def Aligned (cols : Columns σ) (live : LP.Scope) (a : σ) (s : Storage.State) :=
-  ∀ x y, live x y → s.current (LP.limit x y) = cols.limits a x y
+  ∀ x y, live x y → s.current (LP.limit x y) = cols.limits a x y ∧ cols.limits a x y < modulus
 
 def Covers (ds : List (Endpoint σ)) (live : LP.Scope) (calls : List Invocation) :=
   ∀ i ∈ calls, ∀ d ∈ ds, Region.sig (World.Pure.input i.frame) = FixedEntry.tag d.header →
-    ∀ z, recipient d.header (Surface.params d.header (World.Pure.input i.frame)) = some z →
-      live i.frame.sender.val z
+    let input := World.Pure.input i.frame
+    (∀ z, recipient d.header (Surface.params d.header input) = some z → live i.frame.sender.val z) ∧
+    (pairView d → live (WP.words input 4) (WP.words input 36))
 
 private theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat}
     {r : DSL.Fixed.Result σ} (ok : d.admit a ctx args = .done r) :
@@ -182,22 +206,28 @@ private theorem Mutation.aligned {b : σ} {s t : Storage.State} {owner : Nat}
     (scope : ∀ z, dst = some z → live owner z) (sep : LP.Separate live)
     (start : Aligned cols live a s) : Aligned cols live b t := by
   intro x y hx
+  have old := start x y hx
   have diff := (LP.distinct src x y).symm
   cases dst with
   | none =>
     have small : LP.limit x y ≠ 1 := Nat.ne_of_gt
       (Nat.lt_of_lt_of_le (by decide) (LP.limit_ge x y))
     rw [mutation.current,mutation.unchanged]
-    simp only [FrameProof.assign,ite_eq_right diff,ite_eq_right small,start x y hx]
+    simp only [FrameProof.assign,ite_eq_right diff,ite_eq_right small]
+    exact old
   | some z =>
-    rcases mutation.2 with ⟨keep,_,_,_,slots,_⟩ | ⟨_,_,slots,table⟩
+    rcases mutation.2 with ⟨keep,_,_,_,slots,_⟩ | ⟨_,_,slots,fits,table⟩
     · rw [slots,keep]
       simp only [FrameProof.assign,ite_eq_right diff,
-        ite_eq_right (LP.distinct (width z rfl) x y).symm,start x y hx]
+        ite_eq_right (LP.distinct (width z rfl) x y).symm]
+      exact old
     · have same : LP.limit x y = LP.limit owner z ↔ x = owner ∧ y = z :=
         ⟨sep hx (scope z rfl),by rintro ⟨rfl,rfl⟩; rfl⟩
       rw [slots,congrFun (congrFun table x) y]
-      simp only [FrameProof.assign,same,start x y hx]
+      simp only [FrameProof.assign,same]
+      split
+      · exact ⟨rfl,fits⟩
+      exact old
 
 theorem alignedSeries {calls : List Invocation} {receipts : List Outcome} {final : State}
     {last : σ} {live : LP.Scope}
@@ -217,9 +247,10 @@ theorem alignedSeries {calls : List Invocation} {receipts : List Outcome} {final
     rw [← own] at rep ⊢
     rcases proof with ⟨rfl,eq,_⟩ | ⟨d,mem,tag,_,r,ok,rfl,change⟩
     · intro x y h
-      rw [eq,rep x y h]
+      rw [eq]
+      exact rep x y h
     · exact Mutation.aligned change.2.2 i.frame.sender.isLt (admittedWidth ok)
-        (scope i (by simp) d mem tag) sep rep
+        (scope i (by simp) d mem tag).1 sep rep
 
 /-- All direct invocations, including malformed inputs, lock, static or gas
 failures. The support and the equality of sums hold at every boundary of
@@ -255,6 +286,7 @@ theorem Conserved.historiesFor (cert : Conserved cols init code ctor ds) :
   intro x y hx
   have zero : cols.limits a = fun _ _ => 0 := congrArg Prod.snd empty.2
   rw [Creation.activated.2,blank,zero]
+  exact ⟨rfl,show 0 < modulus by decide⟩
 
 /-- Existing package statements hide the ABI list in this projection.
 The accompanying Conserved certificate also proves historiesFor for the
