@@ -33,6 +33,8 @@ def main():
     reordered = head + "".join("  external " + row for row in reversed(swaps)) + "}\n"
     changed = reordered.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
     changed = changed.replace(remove, "tokens > minTokens")
+    ret = "return tokenInput(sold, minEth, deadline, recipient)"
+    changed = changed.replace(ret, "require deadline > block.timestamp\n    " + ret)
     changed = changed.replace("tokenToEthSwapOutput", "exitExactly")
     changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
     changed = changed.replace("addLiquidity", "supplyAssets").replace("removeLiquidity", "redeemAssets")

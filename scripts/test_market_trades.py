@@ -45,18 +45,23 @@ def main():
     changed = changed.replace("recipient != self && recipient != zero",
                               "recipient != zero && recipient != self", 1)
     variant = permuted(changed)
-    missing = variant.replace("minTokens > 0 && deadline >=", "deadline >=", 1)
-    reference, plan, invalid = replay.market.trade_plans([changed, variant, missing])
+    split = variant.replace("minTokens > 0 && deadline >=", "deadline >=", 1)
+    ret = "return tokenInput(sold, minEth, deadline, recipient)"
+    split = split.replace(ret, "require deadline > block.timestamp\n    " + ret)
+    reference, plan, partial = replay.market.trade_plans([changed, variant, split])
     assert all(plan["direct"][i] != reference["direct"][i] for i in (1, 3, 5))
     assert plan["direct"][5]["guards"].count(["positive", 0]) == 2
     code, at, mode = replay.market.link_runtime(plan)
     assert (code, at, mode) == replay.market.link_runtime(reference)
-    try:
-        replay.market.link_runtime(invalid)
-    except ValueError as exc:
-        assert "incompatible receive guards" in str(exc), exc
-    else:
-        raise AssertionError("imposed a minimum absent from the transfer alternative")
+    # The extra expiry check and the removed minimum each affect a single
+    # transfer. Receive and both swap alternatives retain their old domains.
+    adjusted, shifted, _ = replay.market.link_runtime(partial)
+    assert adjusted != code
+    assert ["positive", 0] in partial["direct"][0]["guards"]
+    assert ["positive", 0] not in partial["direct"][1]["guards"]
+    assert ["after", 2] not in partial["direct"][4]["guards"]
+    assert ["after", 2] in partial["direct"][5]["guards"]
+    accepted(certificate(split, partial, adjusted, shifted))
     assert ["after", 2] in plan["direct"][6]["guards"]
     assert ["positive", 1] in plan["direct"][6]["guards"]
     proof = certificate(variant, plan, code, at)

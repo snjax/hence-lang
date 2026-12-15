@@ -249,27 +249,43 @@ def entry_guards(emit, row):
     return guards
 
 
+def common_atoms(variants):
+    """Share only a pure conjunction guaranteed by every incoming path."""
+    first, *others = variants
+    return {atom: None for atom in first if all(atom in row for row in others)}
+
+
 def direct(emit, method, rows, logs):
-    guards = {}
+    branches, paths = [], {}
     for row in rows:
-        method(row["name"])
+        prefix = []
+        checks = guard_atoms(entry_guards(prefix.append, row))
+        paths.setdefault(row["path"], []).append(checks)
+        branches.append((row, prefix, checks))
+
+    shared = {path: common_atoms(variants) for path, variants in paths.items()}
+    for row, prefix, checks in branches:
         path = row["path"]
-        check = guard_atoms(entry_guards(emit, row))
-        if path == "ethInput":
-            # ethCheck shares these two tests with receive using the minimum
-            # already on the stack. Neither may be missing from either trade.
-            for shared in (("value", 0), ("positive", 0)):
-                if shared not in check:
-                    raise ValueError("incompatible receive guards")
-                del check[shared]
-        if guards.setdefault(path, check) != check:
-            raise ValueError(f"inconsistent guards sharing {path}")
+        method(row["name"])
+        for op in prefix:
+            emit(op)
+        emit(predicates(atom for atom in checks if atom not in shared[path]))
         emit(f"@{path} JUMP")
 
-    guards = {path: predicates(check) for path, check in guards.items()}
+    # The value is the price input, required positive by the arithmetic kernel.
+    # receive uses a constant minimum of one. A named method may accept zero.
+    eth = shared["ethInput"]
+    if ("value", 0) not in eth:
+        raise ValueError("missing positive price amount before ethCheck")
+    del eth["value", 0]
+    check = "VALUE ISZERO"
+    if ("positive", 0) in eth:
+        del eth["positive", 0]
+        check = "DUP1 ISZERO VALUE ISZERO OR"
+    guards = {path: predicates(atoms) for path, atoms in shared.items()}
     emit("receive: DEST POP CALLER 1 @ethCheck JUMP")
     emit(f"ethInput: DEST {guards['ethInput']} 4 LOAD")
-    emit(f"ethCheck: DEST DUP1 ISZERO VALUE ISZERO OR {FAIL} acquireEI: {ACQUIRE}")
+    emit(f"ethCheck: DEST {check} {FAIL} acquireEI: {ACQUIRE}")
     reserve(emit, "eiReserve")
     emit("@eiPrice VALUE 0 MLOAD")
     eth_before(emit)
@@ -321,7 +337,7 @@ def route_guards(side, variants, common):
 
 def routes(emit, method, rows, selectors):
     # Preserve a common prefix of pure checks for both pricing directions.
-    common = dict.fromkeys(tuple(g) for g in rows[0]["shared"] if all(g in row["shared"] for row in rows))
+    common = common_atoms(guard_atoms(row["shared"]) for row in rows)
     for side, group in groupby(rows, key=lambda row: row["path"]):
         variants = list(group)
         checks, limits = route_guards(side, variants, common)

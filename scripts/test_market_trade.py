@@ -158,9 +158,6 @@ def main():
          "require call token.transfer(msg.sender, tokens)", "unsupported settlement"),
         ("tokenOutput(eth, maxTokens, deadline, msg.sender)",
          "tokenOutput(maxTokens, eth, deadline, msg.sender)", "unsupported settlement"),
-        ("return tokenInput(sold, minEth, deadline, recipient)",
-         "require deadline > block.timestamp\n    return tokenInput(sold, minEth, deadline, recipient)",
-         "inconsistent guards"),
         # Even a repeated guard cannot be folded across the reserve call.
         ("let eth = inputPrice(reserve, self.balance, sold)",
          "require sold > 0\n    let eth = inputPrice(reserve, self.balance, sold)", "unsupported settlement"),
@@ -220,11 +217,14 @@ def main():
     aliases.update(addLiquidity="supplyAssets", removeLiquidity="redeemAssets")
     renamed = renamed.replace(issue + burn, burn.replace("removeLiquidity", aliases["removeLiquidity"]) +
                               issue.replace("addLiquidity", aliases["addLiquidity"]))
+    # One extra check on the transfer alternative must not constrain swap.
+    ret = "return tokenInput(sold, minEth, deadline, recipient)"
+    stricter = source.replace(ret, "require deadline > block.timestamp\n    " + ret)
     duplicate_route = extend(route.replace("tokenToTokenSwapInput", "secondHop"))
     collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
                        extra("buyAndFree22457070633", "Nat"))
-    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, *rejected = market.trade_plans(
-        [source, changed, moved, duplicate, number, address, collision, number, renamed, duplicate_route] +
+    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, split, *rejected = market.trade_plans(
+        [source, changed, moved, duplicate, number, address, collision, number, renamed, duplicate_route, stricter] +
         [source.replace(old, new, 1) for old, new, _ in invalid])
     assert ambiguous == "ambiguous direct role tokenToEthSwapOutput", ambiguous
     assert conflict == "ambiguous routed role tokenToTokenSwapInput", conflict
@@ -249,6 +249,13 @@ def main():
         code, labels, mode = market.link_runtime(base)
         assert reordered["surface"]["abi"] != base["surface"]["abi"]
         assert market.link_runtime(reordered) == (code, labels, mode)
+        changed_code, split_at, _ = market.link_runtime(split)
+        start = split_at["tokenToEthTransferInput.body"]
+        strict = bytes.fromhex("426044351115603f57")
+        assert strict in changed_code[start:split_at["tokenToEthSwapOutput"]]
+        assert strict not in changed_code[split_at["tokenToEthSwapInput.body"]:start]
+        assert strict not in changed_code[split_at["tokenInput"]:split_at["acquireTI"]]
+        assert len(changed_code) == len(code) + len(strict)
         variant, at, _ = market.link_runtime(other)
         rerouted, positions, _ = market.link_runtime(routed)
         rows, historical = market.entries(routed), market.entries(base)
@@ -332,6 +339,8 @@ def main():
     if "--anvil" in sys.argv[1:]:
         live_liquidity(variant)
         live_aliases(rerouted, aliases)
+        from test_market_split import split_guards
+        split_guards()
     print("V1 ABI roles, guards, liquidity proportions, routed limits, event layouts and settlements passed")
 
 
