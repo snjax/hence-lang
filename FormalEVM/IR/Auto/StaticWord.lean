@@ -19,15 +19,21 @@ structure Received (q p : Process) (xs : List Nat) (x : Nat) : Prop where
   stack : p.cpu.stack = xs
   room : 32 ≤ p.cpu.memory.length
   mload : EVM.read 32 p.cpu.memory = x
+  size : q.cpu.memory.length ≤ 64 → p.cpu.memory.length ≤ 64
 
 theorem received (site : StaticRead.Site q target args xs)
     (ran : run (StaticRead.entry q target) (StaticRead.child q target args) = some a)
     (ok : PeerCall.result a.exit = some x) :
     Received q (PeerCall.proceed (StaticRead.finish q target args xs a) xs) xs x := by
-  refine ⟨rfl,StaticRead.ledger ran xs,rfl,rfl,?_,StaticRead.mload ok _ _ _ _⟩
-  change 32 ≤ (StaticRead.memory q a.exit).length
-  rw [StaticRead.memory_length site.room]
-  exact Nat.le_trans site.room (StaticRead.padded q)
+  refine ⟨rfl,StaticRead.ledger ran xs,rfl,rfl,?_,StaticRead.mload ok _ _ _ _,?_⟩
+  · change 32 ≤ (StaticRead.memory q a.exit).length
+    rw [StaticRead.memory_length site.room]
+    exact Nat.le_trans site.room (StaticRead.padded q)
+  · intro bound
+    change (StaticRead.memory q a.exit).length ≤ 64
+    rw [StaticRead.memory_length site.room]
+    unfold EVM.words
+    omega
 
 abbrev Continuation := Process → Nat → Option Outcome
 
