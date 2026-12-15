@@ -163,15 +163,20 @@ theorem Certificate.eth (h : Certificate raw deps code tokenPaid ethPaid done re
   exact path.finish (finish (p:=next t 11 ⟨done,v::xs,buf⟩ t.journal) (xs:=xs) (m:=buf)
     (v:=v) normalExit img rfl (by omega) (by omega) rw j)
 
+def tokenResult (raw : List Nat) (deps : DSL.Service.Imports) (code : Bytes)
+    (tokenPaid bought sold v : Nat) (j : State) (p : Process) :=
+  Gate.finalResult j p
+      (6 + (block code (tokenPaid+3) (event raw deps "TokenPurchase")).fee + 15 +
+        (if p.env.data.length = 0 then 104 else 127))
+      (settled p (event raw deps "TokenPurchase") sold bought)
+      (.returned (if p.env.data.length = 0 then [] else write 32 v))
+
 theorem Certificate.token (h : Certificate raw deps code tokenPaid ethPaid done reply)
     (img : image p = code) (cpu : p.cpu = ⟨tokenPaid,bought::sold::v::xs,m⟩)
     (room : xs.length ≤ 1017) (fits : 96 ≤ m.length)
     (rw : p.env.readOnly = false) (j : State) :
-    eval j p = Gate.finalResult j p
-      (6 + (block code (tokenPaid+3) (event raw deps "TokenPurchase")).fee + 15 +
-        (if p.env.data.length = 0 then 104 else 127))
-      (settled p (event raw deps "TokenPurchase") sold bought)
-      (.returned (if p.env.data.length = 0 then [] else write 32 v)) := by
+    eval j p = tokenResult raw deps code tokenPaid bought sold v j p := by
+  unfold tokenResult
   let ev := event raw deps "TokenPurchase"
   let log := block code (tokenPaid+3) ev
   have ok := h.actual

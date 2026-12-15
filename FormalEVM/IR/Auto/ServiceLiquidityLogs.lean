@@ -114,14 +114,19 @@ theorem finishPair (ok : pair code pc = true)
 def recordedPair (p : Process) (pool shares : Occurrence) :=
   writeTransient (recorded {p with journal := recorded p pool} shares) p.env.owner 0 0
 
+def issueResult (raw : List Nat) (deps : DSL.Service.Imports) (code : Bytes)
+    (issued tokens minted : Nat) (j : State) (p : Process) :=
+  Gate.finalResult j p
+      (issueFee raw deps code issued)
+      (recordedPair p ⟨ServiceCompletion.event raw deps "AddLiquidity",[p.env.sender.val,p.env.value,tokens]⟩
+        ⟨transfer,[0,p.env.sender.val,minted]⟩) (.returned (write 32 minted))
+
 theorem Certificate.issue (h : Certificate raw deps code issued removed done reply)
     (img : image p = code) (cpu : p.cpu = ⟨issued,tokens::minted::xs,m⟩)
     (room : xs.length ≤ 1016) (fits : 96 ≤ m.length)
     (rw : p.env.readOnly = false) (j : State) :
-    eval j p = Gate.finalResult j p
-      (issueFee raw deps code issued)
-      (recordedPair p ⟨ServiceCompletion.event raw deps "AddLiquidity",[p.env.sender.val,p.env.value,tokens]⟩
-        ⟨transfer,[0,p.env.sender.val,minted]⟩) (.returned (write 32 minted)) := by
+    eval j p = issueResult raw deps code issued tokens minted j p := by
+  unfold issueResult
   let ev := ServiceCompletion.event raw deps "AddLiquidity"
   let log := block code (issued+3) ev
   have ok := h.actual

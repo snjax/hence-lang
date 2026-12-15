@@ -42,21 +42,20 @@ def Returned (q : Process) (token : Address) (r : Transfer.Request) (ret : Nat)
 
 abbrev Continuation := Process → Option Outcome
 
+abbrev finishWith := ServicePayout.invokeThen
+
+theorem withContinuation {r : Transfer.Request} (j : State) (cont : Continuation)
+    (resume : ∀ b, Returned (ServicePayout.ready p gas token r (ret::tail)) token r
+      ret tail b → World.Execution.eval j b = cont b) :
+    ServicePayout.invoke j p gas token r ret tail = finishWith j p gas token r ret tail cont := by
+  refine ServicePayout.continuedPaid ?_
+  intro q a ran ok paid b
+  exact resume b ⟨a,ran,ok,paid,rfl⟩
+
 def outcome (j : State) (p : Process) (perform gas ret sold : Nat) (token : Address)
     (tail : List Nat) (cont : Continuation) : Option Outcome :=
-  let start := packed p perform ret sold tail
-  let q := ready p perform gas ret sold token tail
-  let r := request p sold
   if p.env.gas < 51 then some ⟨j,.exception,0,p.observations⟩
-  else if start.env.gas < ServicePayout.cost start then some ⟨j,.exception,0,start.observations⟩
-  else if q.env.gas < Transfer.fee q token then some ⟨j,.exception,0,q.observations⟩
-  else if q.journal.depth+1 > 1024 then Gate.rejected j (Transfer.declined q token r (ret::tail)) 46
-  else (run (Transfer.entry q token) (Transfer.child q token r)).bind fun a =>
-    let u := Transfer.finish q token r (ret::tail) a
-    if Wire.decode .bool a.exit = .value 1 then
-      if u.env.gas < 49 then some ⟨j,.exception,0,u.observations⟩
-      else cont (Gate.back u ret tail 49)
-    else Gate.rejected j u 46
+  else finishWith j (packed p perform ret sold tail) gas token (request p sold) ret tail cont
 
 theorem Certificate.eval (h : Certificate code reject collect perform gas)
     (img : image p = code) (cpu : p.cpu = ⟨collect,sold::ret::tail,m⟩)
@@ -70,34 +69,13 @@ theorem Certificate.eval (h : Certificate code reject collect perform gas)
   have path : Gate.Linear p 51 (packed p perform ret sold tail) :=
     ServiceCollect.prepared h.collector img cpu mem width
   unfold outcome
-  dsimp only
   split
   · exact path.low (by assumption) j
   next enough =>
     rw [path.paid (Nat.le_of_not_lt enough) j,
       h.shared.checked (p := packed p perform ret sold tail) (r := request p sold)
         img rfl fit slot width valid j]
-    unfold ServicePayout.invoke ready
-    dsimp only
-    split
-    · rfl
-    split
-    · rfl
-    split
-    · rfl
-    unfold ready at resume
-    generalize ServicePayout.ready (packed p perform ret sold tail) gas token (request p sold)
-      (ret::tail) = q at resume ⊢
-    cases ran : run (Transfer.entry q token) (Transfer.child q token (request p sold)) with
-    | none => rfl
-    | some a =>
-      simp only [Option.bind_some,Gate.settle,decide_eq_true_eq]
-      split
-      next ok =>
-        split
-        · rfl
-        next paid => exact resume _ ⟨a,ran,ok,Nat.le_of_not_lt paid,rfl⟩
-      · rfl
+    exact withContinuation j cont resume
 
 /-- Execute an arbitrary return point without replacing its semantics. -/
 theorem Certificate.checked (h : Certificate code reject collect perform gas)

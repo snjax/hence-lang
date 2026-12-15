@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceReceipt
 import FormalEVM.IR.Auto.ServicePayEth
 import FormalEVM.IR.Auto.ServiceLiquidityLogs
 
@@ -104,19 +105,10 @@ theorem Certificate.paid (img : image p = code)
   next enough =>
     rw [path.paid (Nat.le_of_not_lt enough) j]
     refine (h.shared.checked (p:=start) (r:=r) (tail:=eth::tokens::xs) img rfl fit slot width
-      h.logs.destinations.2 j).trans (ServicePayout.continued ?_)
-    intro q a ran _ b
-    have site := (h.shared.prepared (p:=start) (r:=r) img rfl fit slot width).2
-    have same : image b = code := (Transfer.image_eq ran (removed::eth::tokens::xs)).trans img
-    have len : 96 ≤ b.cpu.memory.length := by
-      change 96 ≤ (Transfer.memory q a.exit).length
-      rw [site.memory_length]
-      change 96 ≤ 32 * EVM.words r.bytes.length
-      rw [Transfer.Request.bytes_length]
-      change 96 ≤ 32 * EVM.words 68
-      decide
+      h.logs.destinations.2 j).trans (ServiceReceipt.link (p:=start) (r:=r) h.shared img rfl fit slot width rw ?_)
+    intro b frame
     exact h.logs.remove (p:=b) (eth:=eth) (tokens:=tokens) (xs:=xs) (m:=b.cpu.memory)
-      same rfl (by omega) len rw j
+      frame.img frame.cpu (by omega) frame.space frame.rw j
 
 /-- No oracle for either call: failures, missing receipts, successful
     observations and end state are computed from the two actual children. -/

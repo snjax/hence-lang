@@ -123,10 +123,11 @@ theorem Shared.checked (h : Shared code reject perform gas) (img : image p = cod
 /-- Replace the continuation only on actual, accepted token receipts.
     Retain the child outcome in the premise so that the next segment can
     prove its image, memory and journal facts on exactly this execution. -/
-theorem continued {j : State} {k : Process → Option Outcome}
+theorem continuedPaid {j : State} {k : Process → Option Outcome}
     (cont : let q := ready p gas token r (ret::tail)
       ∀ a, run (Transfer.entry q token) (Transfer.child q token r) = some a →
         Wire.decode .bool a.exit = .value 1 →
+        49 ≤ (Transfer.finish q token r (ret::tail) a).env.gas →
         let b := Gate.back (Transfer.finish q token r (ret::tail) a) ret tail 49
         eval j b = k b) :
     invoke j p gas token r ret tail = invokeThen j p gas token r ret tail k := by
@@ -144,7 +145,10 @@ theorem continued {j : State} {k : Process → Option Outcome}
   | some a =>
     simp only [Option.bind_some,decide_eq_true_eq]
     split
-    next ok => rw [cont a ran ok]
+    next ok =>
+      split
+      · rfl
+      next paid => exact cont a ran ok (Nat.le_of_not_lt paid)
     · rfl
 
 theorem Shared.sendLocked (h : Shared code reject perform gas) (img : image p = code) (owner : p.env.codeAt = p.env.owner)
