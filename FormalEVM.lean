@@ -2,6 +2,8 @@ import FormalEVM.Market.Replay
 import FormalEVM.Market.GetterReplay
 import FormalEVM.Market.UpdateReplay
 import FormalEVM.Market.SetupReplay
+import FormalEVM.IR.Auto.Rollback
+import FormalEVM.IR.Auto.ServiceEarlyBody
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceInteraction
 import FormalEVM.IR.Auto.ServicePayEth
