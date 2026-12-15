@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -46,6 +46,14 @@ def external():
 @lru_cache(maxsize=1)
 def amplification():
     return fixed_kernel.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.ampPlan")
+
+
+@lru_cache(maxsize=1)
+def exchange():
+    return fixed_exchange.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
+                               6, "FormalEVM.ThreePool.storage", external(), amplification(),
+                               kernels=tuple("FormalEVM.DSL.ThreePool.Math." + k
+                                             for k in ("ramp", "norm", "gross")))
 
 
 @lru_cache(maxsize=1)
@@ -98,7 +106,6 @@ I = "4 LOAD"
 J = "36 LOAD"
 DX = "68 LOAD"
 LAST = "100 LOAD"
-PAIR = f"3 {I} LT ISZERO {BAD} 3 {J} LT ISZERO {BAD} {I} {J} EQ {BAD}"
 
 
 def call(name, site, *args):
@@ -252,16 +259,8 @@ def generate_body(image, methods, events):
         if not view or count != len(row.inputs):
             raise ValueError(f"query does not match ABI of {row.name}")
         plan.emit(row.name, arm, emit, helper=("amp", "ramp", amplification()), site=row.target.label + "Amp")
-    arm("exchange")
-    emit(f"{LIVE} {PAIR} {amp('swapAmp')} {call('collect','received',I,DX)} {TX} STORE")
-    emit(f"{call('gross','traded',*load_storage(3),mem(AMP),I,J,mem(TX))} {D0} STORE")
-    emit(f"{charge(mem(D0),'6 SLOAD')} {FEES} STORE {payout(mem(FEES)+' '+mem(D0)+' SUB!',J)} {TX+32} STORE")
-    emit(f"{payout(charge(mem(FEES),'7 SLOAD'),J)} {LAST} {mem(TX+32)} LT @swapSlip JUMPI")
-    emit(f"{mem(TX)} {I} 3 ADD SLOAD ADD! {change(I,'')}")
-    emit(f"{mem(TX+32)} {J} 3 ADD SLOAD SUB! SUB! {change(J,'')}")
-    emit(call('pay','paid',J,mem(TX+32)))
-    emit(f"{I} 0 STORE {DX} 32 STORE {J} 64 STORE {mem(TX+32)} 96 STORE")
-    event("TokenExchange", 4, "CALLER")
+    exchange().emit(arm, emit, call=call, amp=AMP, gross=D0, fees=FEES, offset=TX,
+                    reject=BAD, done=END, sites=("swapAmp", "received", "traded", "paid", "swapSlip"))
     removal().emit(arm, emit, call=call, pay="pay", supply=SUPPLY, offset=TX, done=END, site="pro")
 
     arm("add_liquidity")
@@ -308,7 +307,7 @@ def generate_body(image, methods, events):
         emit(f"{u} SUB! {X+32*i} STORE {charge(mem(FEES+32*i),'7 SLOAD')} {u} SUB! {i+3} SSTORE")
     emit(f"{calc_d('priced',norm(load3(X)))} SWAP1 JUMP")
     error("slip","Slippage screwed you")
-    error("swapSlip","Exchange resulted in fewer coins than expected")
+    error("swapSlip", exchange().reason)
     error("few","Not enough coins removed")
     error("proSlip", removal().reason)
 

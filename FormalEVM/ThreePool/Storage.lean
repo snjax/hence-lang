@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferExchange
 import FormalEVM.IR.Auto.InferChoiceQueries
 import FormalEVM.IR.Auto.InferPayout
 import FormalEVM.IR.Auto.InferMixedQueries
