@@ -97,7 +97,14 @@ def selected : KeyId → Method
             # Aliased arms may share a landing pad. Read the PUSH4 tags
             # from the dispatch chain itself. Lean verifies both the
             # permutation and every byte, including each destination.
-            base = 13 + len(image.preload) if image.uniform else 5 if image.mode == "local" else 8 if image.mask else 9
+            if image.uniform or image.mask:
+                at = 11 + len(image.preload) if image.uniform else 6
+                rule = {b"\x1b": "odd", b"\x1c": "high"}.get(image.runtime[at:at+1])
+                if rule:
+                    yield f"  rule := .{rule}"
+                base = at + (1 if rule else 2)
+            else:
+                base = 5 if image.mode == "local" else 9
             by_tag = {t: j for j, t in enumerate(data["selectors"])}
             order = []
             for _ in range(len(ms)-1):

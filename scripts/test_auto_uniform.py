@@ -22,6 +22,34 @@ WORD = b"""contract SameSlot {
 SCALE = WORD.replace(b"= b\n}", b"= b / 11\n}")
 
 
+# These inputs exercise all three places a shift can follow the value test.
+# high bit set, at least one even tag and distinct unhoistable handlers
+HIGH = b"""contract Signals {
+  external view value(x: Nat) = x
+  external view rate(x: Nat) = 7
+}"""
+
+# Both selectors odd with bit 31 clear, shared argument.
+ODD = b"""contract Signals {
+  external view price(x: Nat) = x
+  external view spot(x: Nat) = x / 2
+}"""
+
+# Mixed widths bypass the common size gate.
+MIXED = ODD.replace(b"spot(x: Nat) = x / 2", b"spot() = 33")
+
+
+def wrong_shift(image):
+    # Change the inferred dispatch rule and its instruction at once.
+    # The prefix still parses and its positions are unchanged. Only the
+    # compatibility test against the actual ABI can rule out this switch.
+    code = bytearray(image.runtime)
+    at = 11 + len(image.preload) if image.uniform else 6
+    assert code[at] in (0x1b, 0x1c)
+    code[at] = 0x1c if code[at] == 0x1b else 0x1b
+    image.runtime = bytes(code)
+
+
 def redirect(image):
     # Change the common load to a different, still in-bounds argument.
     assert image.preload == bytes.fromhex("602435")
@@ -64,6 +92,13 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp)
+        for raw, label, at, op in ((HIGH, "high", 11, 0x1c), (ODD, "odd", 11, 0x1b),
+                                   (MIXED, "mixed", 6, 0x1b)):
+            image = trial(root/label, f"Shifted selector {label}", raw)
+            assert bool(image.preload) == (label == "odd")
+            assert image.runtime[at+len(image.preload)] == op
+            trial(root/("bad_"+label), f"Wrong shift {label}", raw, fault=wrong_shift,
+                  reject=True, reason="decide")
         candidate = trial(root/"uniform", "Common gate with heterogeneous types", TYPED)
         original = trial(root/"fused", "Per-method gates", TYPED, router="fused")
         assert candidate.uniform and len(candidate.runtime) == len(original.runtime) - 7

@@ -203,40 +203,40 @@ theorem route (ks : List α) (h : dispatchAt entry width consume pay c dest pc k
     obtain ⟨pos,arm⟩ := Bool.and_eq_true_iff.mp a
     exact viaBranch entry width consume drop gateOk (of_decide_eq_true pos) arm (ih more) reject free
 
-/-- Selector zero cannot reach a handler on a masked entry. This includes
+/-- An absent selector cannot reach a handler on a masked entry. This includes
     both possible lengths of the last comparison and all calldata sizes. -/
-theorem missZero (ks : List α)
+theorem miss (ks : List α)
     (h : dispatchAt entry width consume false c dest pc ks = true)
-    (nonzero : ∀ k ∈ ks, (entry k).tag ≠ 0)
+    (excludes : ∀ k ∈ ks, (entry k).tag ≠ x)
     (reject : Region.reject c dest = true) :
     ∃ fee ≤ 22*ks.length+8, ∃ xs : List Nat, xs.length ≤ 1 ∧
-      Path c i ⟨pc,[0],[]⟩ fee ⟨dest,xs,[]⟩ := by
+      Path c i ⟨pc,[x],[]⟩ fee ⟨dest,xs,[]⟩ := by
   induction ks generalizing pc with
   | nil => simp [dispatchAt] at h
   | cons k ks ih =>
-    have skip := Ne.symm (nonzero k (by simp))
+    have skip := Ne.symm (excludes k (by simp))
     rw [dispatchAt] at h
     by_cases drop : consume k = true
     · rw [ite_eq_left drop,Bool.and_eq_true] at h
       obtain ⟨last,op⟩ := h
       have nil : ks = [] := by simpa using last
       subst ks
-      have p := fusedWith (x := 0) (i := i) op reject
+      have p := fusedWith (x := x) (i := i) op reject
       simp only [skip,false_and,↓reduceIte] at p
       exact ⟨_,by simp [fusedFee,tailFee]; split <;> decide,[],by simp,p⟩
     rw [ite_eq_right drop] at h
     by_cases last : ks = []
     · subst ks
       rw [ite_eq_left (by rfl)] at h
-      have p := Region.Compact.terminal (i := i) (x := 0) (fun j => (entry j).tag)
+      have p := Region.Compact.terminal (i := i) (x := x) (fun j => (entry j).tag)
         (fun j => (entry j).pc) (m := k) (c := c) (pc := pc) (dest := dest) h
       rw [ite_eq_right skip] at p
-      exact ⟨22,by simp,[0],by simp,p⟩
+      exact ⟨22,by simp,[x],by simp,p⟩
     rw [ite_eq_right (by simpa using last)] at h
     obtain ⟨a,more⟩ := Bool.and_eq_true_iff.mp h
-    have p := branch (i := i) (x := 0) (Bool.and_eq_true_iff.mp a).2
+    have p := branch (i := i) (x := x) (Bool.and_eq_true_iff.mp a).2
     rw [ite_eq_right skip] at p
-    obtain ⟨fee,cap,xs,len,tail⟩ := ih more (fun j hj => nonzero j (List.mem_cons_of_mem _ hj))
+    obtain ⟨fee,cap,xs,len,tail⟩ := ih more (fun j hj => excludes j (List.mem_cons_of_mem _ hj))
     exact ⟨22+fee,by rw [List.length_cons]; omega,xs,len,p.trans tail⟩
 
 end Compact
@@ -251,12 +251,14 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   method : α → DSL.Method
   fail : Nat
   mask : Bool := false
+  rule : Compact.Rule := .zero
   pay : Bool := false
-  header : (if pay then Region.header c else if mask then Compact.maskEntry c && order.all (fun k => decide ((entry k).tag ≠ 0))
+  header : (if pay then Region.header c else if mask then Compact.maskEntry c rule &&
+              order.all (fun k => rule.accepts (entry k).tag)
             else Region.Compact.entry c fail) = true
   consume : α → Bool := fun _ => false
   checked : Compact.dispatchAt entry (fun k => size (method k)) consume pay c fail
-    (if pay then 5 else if mask then 8 else 9) order = true
+    (if pay then 5 else if mask then 6+rule.width else 9) order = true
   bounded : order.length ≤ 8
   reject : Region.reject c fail = true
   gates : ∀ k, (consume k || Compact.gate c (entry k) (size (method k)) fail pay) = true
@@ -267,7 +269,7 @@ structure Compact (α : Type) (d : DSL.Contract) (c : Bytes) where
   names : ∀ k, d.method (method k).name = some (method k)
 
 private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : r.pay = false → i.value = 0) :
-    ∃ g ≤ 26, Path c i {} g ⟨if r.pay then 5 else if r.mask then 8 else 9,[sig i],[]⟩ := by
+    ∃ g ≤ 26, Path c i {} g ⟨if r.pay then 5 else if r.mask then 6+r.rule.width else 9,[sig i],[]⟩ := by
   have h := r.header
   by_cases direct : r.pay = true
   · rw [ite_eq_left direct] at h ⊢
@@ -277,8 +279,8 @@ private theorem Compact.start {α d c} (r : Compact α d c) {i : Input} (free : 
   cases mode : r.mask <;> simp only [mode,Bool.false_eq_true,↓reduceIte] at h ⊢
   · exact ⟨26,by decide,Region.Compact.entered h r.reject free⟩
   · have p := Compact.masked (i := i) (Bool.and_eq_true_iff.mp h).1
-    rw [ite_eq_left free] at p
-    exact ⟨21,by decide,p⟩
+    rw [r.rule.pass free] at p
+    exact ⟨_,by cases r.rule <;> decide,p⟩
 
 private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (no : r.pay = false)
     (paid : i.value ≠ 0) (e : Storage.Env) (s : Storage.State) : Finished c i e s 500 true [] s := by
@@ -287,13 +289,16 @@ private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (no :
   simp only [no,Bool.false_eq_true,↓reduceIte] at h ok
   cases mode : r.mask <;> simp only [mode,Bool.false_eq_true,↓reduceIte] at h ok
   · exact ⟨20,20,by decide,by decide,Region.Compact.nonpayable h r.reject paid e s⟩
-  obtain ⟨head,nonzero⟩ := Bool.and_eq_true_iff.mp h
-  simp only [List.all_eq_true,decide_eq_true_eq] at nonzero
+  obtain ⟨head,tags⟩ := Bool.and_eq_true_iff.mp h
+  rw [List.all_eq_true] at tags
   have p := Compact.masked (i := i) head
-  rw [ite_eq_right paid] at p
-  obtain ⟨cost,cap,xs,len,path⟩ := Compact.missZero (i := i) r.entry
-    (fun k => size (r.method k)) r.consume r.order ok nonzero r.reject
-  have bound : 21 + cost ≤ 235 := by have := r.bounded; omega
+  obtain ⟨cost,cap,xs,len,path⟩ := Compact.miss (i := i) r.entry
+    (fun k => size (r.method k)) r.consume r.order ok
+    (fun k hk => Compact.Rule.miss (i := i) paid (tags k hk)) r.reject
+  have bound : 13 + r.rule.cost + cost ≤ 235 := by
+    have := r.bounded
+    have : r.rule.cost ≤ 8 := by cases r.rule <;> decide
+    omega
   have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (p.trans path)) bound
   exact q.abort r.reject (by omega) (by decide)
 

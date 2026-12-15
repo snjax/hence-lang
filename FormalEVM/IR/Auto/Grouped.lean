@@ -165,12 +165,13 @@ structure Grouped (α : Type) (d : DSL.Contract) (c : Bytes) where
   fail : Nat
   consume : α → Bool
   floor : Nat := 0
+  rule : Compact.Rule := .zero
   header : (if floor = 0 then Region.Compact.entry c fail else
-    Compact.uniformEntry c floor && order.all (fun k => decide ((entry k).tag ≠ 0)) &&
-    Compact.dispatch entry (fun _ => 4) consume c fail 13 order && decide (order.length ≤ 8)) = true
+    Compact.uniformEntry c floor rule && order.all (fun k => rule.accepts (entry k).tag) &&
+    Compact.dispatch entry (fun _ => 4) consume c fail (11+rule.width) order && decide (order.length ≤ 8)) = true
   checked : Grouped.dispatch entry (fun k => Grouped.threshold (method k) (entry k).tag) consume c fail
-    (if floor = 0 then 9 else 13) floor order = true
-  bounded : (if floor = 0 then 26 else 32) +
+    (if floor = 0 then 9 else 11+rule.width) floor order = true
+  bounded : (if floor = 0 then 26 else 24+rule.cost) +
     Grouped.budget (fun k => Grouped.threshold (method k) (entry k).tag) floor order + 1 ≤ 235
   reject : Region.reject c fail = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
@@ -181,14 +182,14 @@ structure Grouped (α : Type) (d : DSL.Contract) (c : Bytes) where
 
 private theorem Grouped.gate {α d c} (r : Grouped α d c) {i : Input}
     (ok : allowed r.floor i) :
-    Path c i {} (if r.floor = 0 then 26 else 32)
-      ⟨if r.floor = 0 then 9 else 13,[sig i],[]⟩ := by
+    Path c i {} (if r.floor = 0 then 26 else 24+r.rule.cost)
+      ⟨if r.floor = 0 then 9 else 11+r.rule.width,[sig i],[]⟩ := by
   have h := r.header
   by_cases z : r.floor = 0 <;> simp only [z,↓reduceIte] at h ⊢
   · exact Region.Compact.entered h r.reject ok.1
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨head,_⟩,_⟩,_⟩ := h
-  simpa only [ok,↓reduceIte] using Compact.uniformMask (i := i) head
+  simpa only [r.rule.pass (Compact.guard_zero.mpr ok)] using Compact.uniformMask (i := i) head
 
 private theorem Grouped.deny {α d c} (r : Grouped α d c) {i : Input}
     (no : ¬ allowed r.floor i) (e : Storage.Env) (s : Storage.State) :
@@ -199,13 +200,15 @@ private theorem Grouped.deny {α d c} (r : Grouped α d c) {i : Input}
     have paid : i.value ≠ 0 := fun he => no ⟨he, by rw [z]; omega⟩
     exact ⟨20,20,by decide,by decide,Region.Compact.nonpayable h r.reject paid e s⟩
   simp only [z,↓reduceIte,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at h
-  obtain ⟨⟨⟨head,nonzero⟩,check⟩,bound⟩ := h
+  obtain ⟨⟨⟨head,tags⟩,check⟩,bound⟩ := h
   have p := Compact.uniformMask (i := i) head
-  rw [ite_eq_right no] at p
-  obtain ⟨cost,cap,xs,len,path⟩ := Compact.missZero (i := i) r.entry
-    (fun _ => 4) r.consume r.order check nonzero r.reject
+  have invalid := mt Compact.guard_zero.mp no
+  obtain ⟨cost,cap,xs,len,path⟩ := Compact.miss (i := i) r.entry
+    (fun _ => 4) r.consume r.order check
+    (fun k hk => Compact.Rule.miss (i := i) invalid (tags k hk)) r.reject
+  have max : r.rule.cost ≤ 8 := by cases r.rule <;> decide
   have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (p.trans path))
-    (show 32 + cost ≤ 235 by omega)
+    (show 24 + r.rule.cost + cost ≤ 235 by omega)
   exact q.abort r.reject (by omega) (by decide)
 
 theorem Grouped.runtime {α d c l} (r : Grouped α d c)
@@ -228,7 +231,7 @@ theorem Grouped.runtime {α d c l} (r : Grouped α d c)
     (fun k => Grouped.threshold (r.method k) (r.entry k).tag)
     r.consume r.order r.checked r.reject openGate.1 openGate.2
   have pre := r.gate openGate
-  have bound : (if r.floor = 0 then 26 else 32) + cost ≤ 235 := by have := r.bounded; omega
+  have bound : (if r.floor = 0 then 26 else 24+r.rule.cost) + cost ≤ 235 := by have := r.bounded; omega
   rcases next with ⟨miss,xs,len,path⟩ | ⟨k,mem,eq,accepted,path⟩
   · have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
     refine .inl ⟨?_,q.abort r.reject (by omega) (by decide)⟩

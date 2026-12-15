@@ -126,10 +126,11 @@ structure Preload (α : Type) (d : DSL.Contract) (c : Bytes) where
   consume : α → Bool
   floor : Nat
   cache : Preload.Prefix
-  header : (cache.check c && Compact.uniformAt c cache.size floor &&
-    order.all (fun k => decide ((entry k).tag ≠ 0 ∧ size (method k) = floor))) = true
-  checked : Preload.dispatch entry consume c fail (cache.size + 13) order = true
-  bounded : cache.fee + 32 + (22 * order.length + 1) ≤ 235
+  rule : Compact.Rule := .zero
+  header : (cache.check c && Compact.uniformAt c cache.size floor rule &&
+    order.all (fun k => rule.accepts (entry k).tag && decide (size (method k) = floor))) = true
+  checked : Preload.dispatch entry consume c fail (cache.size + 11 + rule.width) order = true
+  bounded : cache.fee + (24 + rule.cost) + (22 * order.length + 1) ≤ 235
   reject : Region.reject c fail = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
   selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
@@ -154,9 +155,9 @@ theorem Preload.runtime {α d c l} (r : Preload α d c)
   obtain ⟨⟨load,mask⟩,uniform⟩ := h
   have room := r.cache.room i
   have pre := (Prefix.load (i := i) load).trans (Compact.uniformOn mask (by omega))
-  obtain ⟨cost,cap,next⟩ := route (x := if allowed r.floor i then sig i else 0) (i := i)
+  obtain ⟨cost,cap,next⟩ := route (x := r.rule.result (sig i) (Compact.guardWord r.floor i)) (i := i)
     r.entry r.consume r.order r.checked r.reject room
-  have bound : r.cache.fee + 32 + cost ≤ 235 := by have := r.bounded; omega
+  have bound : r.cache.fee + (24 + r.rule.cost) + cost ≤ 235 := by have := r.bounded; omega
   rcases next with ⟨miss,path⟩ | ⟨k,mem,eq,path⟩
   · have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
     refine .inl ⟨?_,q.abort r.reject (by omega) (by decide)⟩
@@ -167,15 +168,14 @@ theorem Preload.runtime {α d c l} (r : Preload α d c)
     have gate := dec.2.1
     rw [(uniform k mem).2] at gate
     apply miss k mem
-    exact (ite_eq_left gate).trans (dec.1.trans (r.selectors k))
+    exact (r.rule.pass (i := i) (Compact.guard_zero.mpr gate)).trans (dec.1.trans (r.selectors k))
   obtain ⟨nz,wide⟩ := uniform k mem
   have gate : allowed r.floor i := by
     by_cases no : allowed r.floor i
     · exact no
-    rw [ite_eq_right no] at eq
-    exact (nz eq.symm).elim
+    exact (Compact.Rule.miss (i := i) (mt Compact.guard_zero.mp no) nz eq.symm).elim
   have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
-  rw [ite_eq_left gate] at eq q
+  rw [r.rule.pass (Compact.guard_zero.mpr gate)] at eq q
   have only : ∀ m ∈ d.methods, Decodes m i → r.method k = m := by
     intro m member dec
     rw [r.methods] at member

@@ -42,6 +42,18 @@ def _hoist(order, arity, emit):
     return prefix, shared
 
 
+def _mask(tags):
+    # SHL by a nonzero rejection word always gives an even word, including
+    # shifts past the top of the EVM word. SHR of a 32-bit selector by a
+    # nonzero word always clears bit 31. Either operation costs 3 gas.
+    if all(t & 1 for t in tags):
+        return b"\x1b"
+    if all(t >= 1 << 31 for t in tags):
+        return b"\x1c"
+    # Otherwise reserve the absent tag zero with ISZERO MUL.
+    return b"\x15\x02"
+
+
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
          local=False, grouped=False, relocations=None, preload=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
@@ -74,8 +86,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         thresholds = [4 + 32*a if a or t % 256 == 0 else 0 for a, t in zip(arities, tags)]
         order.sort(key=thresholds.__getitem__)
         if masked:
-            # A shared minimum plus CALLVALUE produce a single flag. The
-            # invalid selector zero must miss, including the terminal XOR.
+            # A shared minimum plus CALLVALUE produce a single flag.
+            # Every invalid selector must miss, including the terminal XOR.
             if not all(tags) or not arities[0] or len(set(arities)) != 1 or not tags[order[-1]] % 256:
                 raise ValueError("masked group requires equal positive arities, nonzero tags and unpadded terminal")
             common = thresholds[0]
@@ -94,7 +106,13 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     cache = b""
     if common and preload and n > 1:
         cache, emit = _hoist(order, arities[0], emit)
-    prefix = 13 + len(cache) if common else 7 if local else 9 - int(masked)
+    mask = _mask(tags) if masked else b""
+    if common:
+        prefix = 11 + len(cache) + len(mask)
+    elif masked:
+        prefix = 6 + len(mask)
+    else:
+        prefix = 7 if local else 9
     head_size = prefix + 10*n - int(fused) + 5*int(fold_size) + 7*shared
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
@@ -141,10 +159,11 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         head = bytearray.fromhex("5f3560e01c")
     elif common:
         head = bytearray(cache) + bytes.fromhex("5f3560e01c60")
-        head.extend((common, 0x36, 0x10, 0x34, 0x17, 0x15, 0x02))
+        head.extend((common, 0x36, 0x10, 0x34, 0x17))
+        head.extend(mask)
     elif masked:
-        # CALLVALUE ISZERO MUL maps all payable requests to the absent tag 0.
-        head = bytearray.fromhex("5f3560e01c341502")
+        head = bytearray.fromhex("5f3560e01c34")
+        head.extend(mask)
     else:
         head = bytearray((0x34, 0x60, reject, 0x57))
         head.extend(bytes.fromhex("5f3560e01c"))
