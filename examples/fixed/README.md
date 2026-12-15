@@ -442,6 +442,29 @@ r ≤ y  ∧  1000*x*y ≤ (1000*x + 997*n)*(y - r)    ↔    r ≤ p
 
 Тест на Anvil перебором находит максимальную допустимую выплату на небольших резервах и сверяет вложенные вызовы, события, балансы и разрешения. На отдельном шаге тест намеренно меняет комиссию при компиляции одного направления и требует отказа Lean.
 
+### Разные адреса при развёртывании
+
+У [DistinctMarket](DistinctMarket.lean) проверку адресов выполняет конструктор.
+
+```lean
+constructor(token : address, other : address) => do
+  require (token ≠ other)
+  return { coinX := token, coinY := other }
+```
+
+```sh
+python3 scripts/fem.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
+python3 scripts/fem.py link-roles examples/fixed/DistinctMarket.lean .work/DistinctMarket \
+  --token coinX --token coinY --distinct coinX coinY --trust native \
+  --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
+  --out .work/DistinctLinked.lean
+python3 -B scripts/test_fixed_measured_market.py --distinct --package .work/DistinctMarket --anvil
+```
+
+`--distinct coinX coinY` добавляет в сертификат [DeployedApart](../../FormalEVM/IR/Auto/Batch/Apart.lean). При любом успешном создании из указанных байтов результат конструктора имеет разные значения полей `coinX` и `coinY`. Это тот же результат, который используется в обеих `ProductHistory`. Проверка распространяется и на переставленные аргументы. У `MeasuredMarket` без ограничения такой запрос отклоняется. Тесты также сверяют изменённые планы конструктора с исходником.
+
+Одна пара добавила 12 байт к коду создания и 220 gas к транзакции развёртывания в этом примере. Из них 28 gas занимает само сравнение с загрузкой двух слов и условным переходом. Исполняемые 340 байт и ABI обоих вариантов совпадают. Различие адресов допускает один нулевой адрес. Наличие кода по выбранным адресам и его связь с моделью проверяются отдельно при связывании с окружением.
+
 ## Чтение разрешений из проверенного контракта
 
 У [Permissions](Permissions.lean) разрешение хранится по паре адресов. [AllowanceQuery](AllowanceQuery.lean) может читать любую пару, а при `sync` второй ключ равен адресу клиента. Команда `link` проверяет ABI, адрес назначения, код обоих участников и соответствие ответа методу DSL поставщика. Для значений геттеров требуется корректное представление книги счетов поставщика, в том числе согласованность запрошенной пары при чтении.
