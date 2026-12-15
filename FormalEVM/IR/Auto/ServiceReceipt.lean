@@ -24,23 +24,30 @@ variable {code : Bytes} {reject collect perform gas ret : Nat} {p : Process}
   {token : Address} {tail : List Nat} {m : Bytes} {r : Transfer.Request}
   {raw : List Nat} {deps : DSL.Service.Imports} {issued removed done reply : Nat}
 
+theorem frameOfReturned (h : ServicePayout.Shared code reject perform gas)
+    (img : image p = code) (cpu : p.cpu = ⟨perform,r.size::0::32::ret::tail,r.bytes⟩)
+    (fit : r.amount < 2^256) (slot : (project p.journal p.env.owner).current 0 = token.val)
+    (width : (ret::tail).length ≤ 1017) (rw : p.env.readOnly = false)
+    {b : Process} (ok : Returned (ServicePayout.ready p gas token r (ret::tail)) token r ret tail b) :
+    Frame code ret tail b := by
+  let q := ServicePayout.ready p gas token r (ret::tail)
+  have site : Transfer.Site q token r (ret::tail) := (h.prepared img cpu fit slot width).2
+  obtain ⟨a,ran,_,_,rfl⟩ := ok
+  refine ⟨(Transfer.image_eq ran (ret::tail)).trans img,rfl,?_,rw⟩
+  change 96 ≤ (Transfer.memory q a.exit).length
+  rw [site.memory_length]
+  change 96 ≤ 32 * EVM.words r.bytes.length
+  rw [Transfer.Request.bytes_length]
+  cases r <;> simp only [Transfer.Request.size] <;> decide
+
 theorem link (h : ServicePayout.Shared code reject perform gas)
     (img : image p = code) (cpu : p.cpu = ⟨perform,r.size::0::32::ret::tail,r.bytes⟩)
     (fit : r.amount < 2^256) (slot : (project p.journal p.env.owner).current 0 = token.val)
     (width : (ret::tail).length ≤ 1017) (rw : p.env.readOnly = false)
     {j : State} {k : Continuation} (nextBlock : Closes code ret tail j k) :
     ServicePayout.invoke j p gas token r ret tail = finishWith j p gas token r ret tail k := by
-  let q := ServicePayout.ready p gas token r (ret::tail)
-  have site : Transfer.Site q token r (ret::tail) := (h.prepared img cpu fit slot width).2
-  refine withContinuation j k ?_
-  intro b receipt
-  obtain ⟨a,ran,_,_,rfl⟩ := receipt
-  refine nextBlock _ ⟨(Transfer.image_eq ran (ret::tail)).trans img,rfl,?_,rw⟩
-  change 96 ≤ (Transfer.memory q a.exit).length
-  rw [site.memory_length]
-  change 96 ≤ 32 * EVM.words r.bytes.length
-  rw [Transfer.Request.bytes_length]
-  cases r <;> simp only [Transfer.Request.size] <;> decide
+  exact withContinuation j k fun b ok =>
+    nextBlock b (frameOfReturned h img cpu fit slot width rw ok)
 
 theorem issue (h : ServiceCharge.Certificate code reject collect perform gas)
     (logs : ServiceLiquidityLogs.Certificate raw deps code issued removed done reply)

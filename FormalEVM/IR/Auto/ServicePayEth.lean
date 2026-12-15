@@ -74,23 +74,30 @@ theorem Certificate.prepare (h : Certificate code queryAt reject exit locks site
 
 /-- The saved amount, not the ETH amount or the price result, is copied
     into the request. The saved return points to the original continuation. -/
-theorem Certificate.transfer (h : Certificate code queryAt reject exit locks sites out perform gas sendEth collect ethPaid)
-    (img : image p = code) (cpu : p.cpu = ⟨sendEth+5,saved sold eth result to,m⟩)
-    (mem : m.length = 64) :
-    Gate.Linear p 68 (atTransfer p perform ethPaid sold (saved sold eth result to)) := by
+theorem Certificate.toCollect (h : Certificate code queryAt reject exit locks sites out perform gas sendEth collect ethPaid)
+    (img : image p = code) (cpu : p.cpu = ⟨sendEth+5,saved sold eth result to,m⟩) :
+    Gate.Linear p 17 (next p 17 ⟨collect,sold::ethPaid::saved sold eth result to,m⟩ p.journal) := by
   have ok := h.checked
   simp only [check,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨_,jump⟩,valid,_⟩,collector⟩ := ok
+  obtain ⟨⟨⟨_,jump⟩,valid,_⟩,_⟩ := ok
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq] at jump
   obtain ⟨⟨a,x⟩,b,⟨c,y⟩,j,_⟩ := jump
   let xs := saved sold eth result to
-  let q := next p 17 ⟨collect,sold::ethPaid::xs,m⟩ p.journal
   have path : ReadPath code (snapshot p) ⟨sendEth+5,xs,m⟩ 17 ⟨collect,sold::ethPaid::xs,m⟩ := by
     unfold xs saved
     walk_pay ReadPath.push2 _ a x (by simp), ReadPath.dup2 b (by simp),
       ReadPath.push2 _ c y (by simp), ReadPath.jump j valid (by simp)
     exact ReadPath.refl _
-  have before : Gate.Linear p 17 q := path p img rfl cpu
+  exact path p img rfl cpu
+
+theorem Certificate.transfer (h : Certificate code queryAt reject exit locks sites out perform gas sendEth collect ethPaid)
+    (img : image p = code) (cpu : p.cpu = ⟨sendEth+5,saved sold eth result to,m⟩)
+    (mem : m.length = 64) :
+    Gate.Linear p 68 (atTransfer p perform ethPaid sold (saved sold eth result to)) := by
+  let xs := saved sold eth result to
+  let q := next p 17 ⟨collect,sold::ethPaid::xs,m⟩ p.journal
+  have before := h.toCollect img cpu
+  have collector := (Bool.and_eq_true_iff.mp h.checked).2
   have after := ServiceCollect.prepared (p:=q) (n:=sold) (xs:=ethPaid::xs) collector img rfl mem (by simp [xs,saved])
   simpa only [q,atTransfer,next,Nat.sub_sub] using before.trans after
 
@@ -149,25 +156,25 @@ theorem sendThenChecked {rest : List Nat}
       simp only [Option.bind_some,ok,Send.settle,↓reduceIte]
       rw [cont a ran ok]
 
-def execute (j : State) (p : Process) (token to : Address)
-    (perform gas sendEth ethPaid sold eth result : Nat) :=
-  let q := atCall p sendEth sold eth result to
-  let rest := saved sold eth result to
+def payThen (j : State) (p : Process) (to : Address) (sendEth sold eth result : Nat)
+    (k : Process → Option Outcome) :=
   if p.env.gas < 17 then some (⟨j,.exception,0,p.observations⟩ : Outcome)
-  else sendThen j q to eth rest (fun b => charge j b token perform gas ethPaid sold rest)
+  else sendThen j (atCall p sendEth sold eth result to) to eth (saved sold eth result to) k
 
-/-- Exact across all budgets, refusals and child results. Collection can
-    happen only after an accepted ETH call, on the actual post-call journal. -/
-theorem Certificate.run (h : Certificate code queryAt reject exit locks sites out perform gas sendEth collect ethPaid)
+/-- The stipend-limited recipient can only reach a continuation with the
+    same token slot, saved stack, memory size and static flag. -/
+theorem Certificate.payThenChecked (h : Certificate code queryAt reject exit locks sites out perform gas sendEth collect ethPaid)
     (img : image p = code) (cpu : p.cpu = ⟨out.payEth,saved sold eth result to,m⟩)
-    (mem : m.length = 64) (fit : sold < 2^256)
-    (slot : (project p.journal p.env.owner).current 0 = token.val) (j : State) :
-    eval j p = execute j p token to perform gas sendEth ethPaid sold eth result := by
-  let q := atCall p sendEth sold eth result to
+    (mem : m.length = 64) (slot : (project p.journal p.env.owner).current 0 = token.val)
+    (j : State) (k : Process → Option Outcome)
+    (cont : ∀ b : Process, image b = code →
+      b.cpu = ⟨sendEth+5,saved sold eth result to,p.cpu.memory⟩ → p.cpu.memory.length = 64 →
+      (project b.journal b.env.owner).current 0 = token.val → b.env.readOnly = p.env.readOnly →
+      eval j b = k b) :
+    eval j p = payThen j p to sendEth sold eth result k := by
   let rest := saved sold eth result to
   obtain ⟨path,site,guard⟩ := h.prepare img cpu mem
-  unfold execute
-  dsimp only
+  unfold payThen
   split
   · exact path.low (by assumption) j
   next enough =>
@@ -178,8 +185,22 @@ theorem Certificate.run (h : Certificate code queryAt reject exit locks sites ou
     have keep : (project b.journal b.env.owner).current 0 = token.val :=
       (congrFun (congrFun (Send.storage ran rest) p.env.owner) 0).trans slot
     have size : p.cpu.memory.length = 64 := by rw [cpu]; exact mem
-    exact h.charged (p:=b) (to:=to) (sold:=sold) (eth:=eth) (result:=result)
-      same rfl size fit keep j
+    exact cont b same rfl size keep rfl
+
+def execute (j : State) (p : Process) (token to : Address)
+    (perform gas sendEth ethPaid sold eth result : Nat) :=
+  payThen j p to sendEth sold eth result fun b =>
+    charge j b token perform gas ethPaid sold (saved sold eth result to)
+
+/-- Exact across all budgets, refusals and child results. Collection can
+    happen only after an accepted ETH call, on the actual post-call journal. -/
+theorem Certificate.run (h : Certificate code queryAt reject exit locks sites out perform gas sendEth collect ethPaid)
+    (img : image p = code) (cpu : p.cpu = ⟨out.payEth,saved sold eth result to,m⟩)
+    (mem : m.length = 64) (fit : sold < 2^256)
+    (slot : (project p.journal p.env.owner).current 0 = token.val) (j : State) :
+    eval j p = execute j p token to perform gas sendEth ethPaid sold eth result := by
+  refine h.payThenChecked img cpu mem slot j _ ?_
+  exact fun _ same back size keep _ => h.charged same back size fit keep j
 
 /-- Both requests and the two callback intervals are tied to the same stack.
     The ETH callee may differ from the account that supplied the tokens. -/
