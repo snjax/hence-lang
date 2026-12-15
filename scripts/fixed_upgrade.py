@@ -17,6 +17,10 @@ def assemble(items, trust):
     imports = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *MODULES))
     parts, proofs, specifications, names, abi = [], [], [], [], []
     for version, (source, name, files) in zip(VERSIONS, items, strict=True):
+        remote = "assumptions.json" in files
+        if remote:
+            imports.update(dict.fromkeys("import FormalEVM." + m for m in views.MIXED))
+        total = "TotalWithPeers" if remote else "Total"
         program = []
         for line in source.splitlines():
             if re.fullmatch(r"import [a-zA-Z_][a-zA-Z_0-9.]*", line):
@@ -36,10 +40,12 @@ def assemble(items, trust):
         specifications.append(f"""
     Timed.Certified {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
       router{suffix} {version}.events _root_.{ns}.methods gs{suffix} (Views.ready {version}.slots inv{suffix}) ∧
-    Timed.Total {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
+    Timed.{total} {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
       router{suffix} _root_.{ns}.methods gs{suffix} (Views.ready {version}.slots inv{suffix}) ∧
     (∀ a, inv{suffix} a → {version}.condition a) ∧""")
     old, new = names
+    continuation, resume = (("ContinueWithPeers", "resumeWithPeers Later.certified") if remote else
+                            ("Continue", "resume Later.certified (by decide +kernel)"))
     inputs = f"""
 namespace FormalEVM.Request
 open IR.Auto IR.Auto.Batch
@@ -51,7 +57,7 @@ def current := field_names _root_.{new}.State
 def Delivery : Prop :=
   ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
     Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
-    Timed.Continue Earlier.slots Later.slots invE invL migrate {code}
+    Timed.{continuation} Earlier.slots Later.slots invE invL migrate {code}
       routerL _root_.{new}.methods gsL
 #eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
 end FormalEVM.Request
@@ -78,7 +84,7 @@ theorem compatible : Timed.Extension previous current Earlier.slots Later.slots
 theorem verified : Delivery :=
   ⟨_, _, _, _, _, _, _, _, Earlier.certified, Earlier.total, fun _ h => h.2,
     Later.certified, Later.total, fun _ h => h.2, compatible,
-    compatible.resume Later.certified (by decide +kernel)⟩
+    compatible.{resume}⟩
 end FormalEVM.FixedUpgrade
 """
     expected = "\n".join([*imports, *parts, inputs])
@@ -115,4 +121,5 @@ def upgrade(old, first, new, second, out=None, *, trust=None):
             files = views.run("verify", source, bundle, trust)
             items.append((source.read_text(), path.stem, files))
     certify(items, trust, out)
-    print("Checked both Fixed images, unchanged storage and direct histories after replacement.")
+    qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
+    print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")

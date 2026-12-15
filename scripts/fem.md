@@ -25,6 +25,8 @@ python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine f
 
 [Проверка свойства для всех вызовов](../examples/fixed/README.md#свойство-для-всех-вызовов) доступна через `prove --engine fixed`. Для `Buckets.lean` задай `--constant 'left + right + reserve'`. С параметром `--package` файл `--out` включает и доказательство для конкретного байткода.
 
+[Внешний вызов через `readWord`](../examples/fixed/README.md#внешнее-чтение) использует `STATICCALL`. В `assumptions.json` перечислены запросы и условие выполнения вложенных вызовов.
+
 При обновлении добавляй новые поля в конец записи. [Пример с двумя версиями счётчика](../examples/fixed/README.md#обновление-без-перемещения-данных) показывает, как `upgrade --engine fixed` проверяет сохранение хранилища и выполнение инварианта после замены кода.
 
 Для [Count](../examples/auto/Count.fem) проверка диапазона встроена в объявление `state total: uint256`. Команда `python3 scripts/fem.py build examples/auto/Count.fem .work/Count --engine auto` проверяет переходы, сохранение инвариантов и [результат каждого вызова](../FormalEVM/IR/Auto/World.lean) при любом бюджете газа уже открытого кадра. Команда `verify` заново строит эту цель по исходнику и байтам пакета. В профиль `auto` входят только локальные операции. Условия для внешних чтений указаны [отдельно](#внешние-чтения).

@@ -47,8 +47,13 @@ def assemble(path, query, order, trust, files):
     if files is None:
         source = source_model(path)
     else:
-        from fixed_views import prelude
-        headers.append(LINK)
+        from fixed_views import MIXED, prelude
+        remote = "assumptions.json" in files
+        prop, lift = ("ExactPeerProperty", "peerProperty") if remote else ("ExactProperty", "property")
+        if remote:
+            headers.extend([*MIXED, "IR.Auto.Batch.PeerProperty"])
+        else:
+            headers.append(LINK)
         source = prelude(path)
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
         program = files["Certificate.lean"].removeprefix("import Expected\n")
@@ -56,10 +61,10 @@ def assemble(path, query, order, trust, files):
   ∃ plan inv router groups ready,
     IR.Auto.Batch.Timed.Certified {boot} {code} plan {ns}.init slots inv router events
       {ns}.methods groups ready ∧
-    IR.Auto.Batch.Timed.ExactProperty {boot} {code} plan {ns}.init slots inv router
+    IR.Auto.Batch.Timed.{prop} {boot} {code} plan {ns}.init slots inv router
       {ns}.methods groups ready condition measure {ordterm}"""
-        witness = """⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified,
-    FixedRequest.certified.property FixedRequest.total FixedModel.checked (fun _ h => h.2)⟩"""
+        witness = f"""⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified,
+    FixedRequest.certified.{lift} FixedRequest.total FixedModel.checked (fun _ h => h.2)⟩"""
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
     expected = imports + source + f"""
 namespace FormalEVM.Request
@@ -115,6 +120,8 @@ def prove(source, query, out=None, package=None, *, trust=None, order="nondecrea
         if package is not None:
             from fixed_views import run
             files = run("verify", path, package, trust)
+            if "assumptions.json" in files:
+                fixed._lake("build", "FormalEVM.IR.Auto.Batch.PeerProperty")
             inputs["abi.json"] = files["abi.json"]
             scopes.append("FixedRequest")
         expected, proof, binding = assemble(path, query, order, trust, files)
@@ -125,4 +132,5 @@ def prove(source, query, out=None, package=None, *, trust=None, order="nondecrea
     print(f"Proved {source.stem} {ORDERS[order]} {query} on every DSL transition "
           "from states satisfying the declared invariant.")
     if package is not None:
-        print(f"Verified on every step of all direct histories from successful creation in {package}.")
+        qualifier = "supported " if "assumptions.json" in files else ""
+        print(f"Verified on every step of all {qualifier}direct histories from successful creation in {package}.")

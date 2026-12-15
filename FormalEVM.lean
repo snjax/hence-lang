@@ -1,3 +1,7 @@
+import FormalEVM.IR.Auto.Batch.Catalog
+import FormalEVM.IR.Auto.Batch.Mixed
+import FormalEVM.IR.Auto.Batch.PeerProperty
+import FormalEVM.IR.Auto.InferRemote
 import FormalEVM.DSL.FactoryProperty
 import FormalEVM.IR.Auto.WorldProperty
 import FormalEVM.IR.Auto.World

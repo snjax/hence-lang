@@ -1,0 +1,73 @@
+"""Compile mixed Fixed code, then change the producer's untrusted answers."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import fixed_property
+import fixed_views as compiler
+
+ROOT = compiler.fixed.ROOT
+BASE = ROOT / "examples/fixed"
+
+
+def reject_candidate(source, folder, **change):
+    # Regenerate the bytes AND the certificate with a wrong optimization.
+    compile_runtime = compiler.fixed_update_image.compile_runtime
+
+    def wrong(*args, **kwargs):
+        first, last = kwargs["remotes"]
+        kwargs["remotes"] = [first, last | change]
+        return compile_runtime(*args, **kwargs)
+
+    with patch.object(compiler.fixed_update_image, "compile_runtime", wrong):
+        try:
+            compiler.run("build", source, folder, "native")
+        except SystemExit as exc:
+            if "Certificate.lean" not in str(exc):
+                raise
+            assert not folder.exists()
+            print("Lean rejected generated code with changed", list(change))
+            return
+    raise AssertionError(f"accepted a different request or destination: {change}")
+
+
+def main():
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        src, package = BASE / "OracleCache.lean", folder / "OracleCache"
+        files = compiler.run("build", src, package)
+        note = json.loads(files["assumptions.json"])
+        assert note["profile"] == "abi-only" and note["requires"] == "Coverage.SupportedSeries"
+        live, sync = note["staticcalls"]
+        assert live["method"] == "balanceOf" and live["tag"] == 0x70a08231
+        assert live["args"] == ["self"] and live["output"] is None
+        assert sync == live | {"name": "sync", "output": 1}
+        assert "Timed.TotalWithPeers " in files["Expected.lean"]
+        if os.environ.get("FIXED_ANVIL") == "1":
+            subprocess.run([sys.executable, "-B", "scripts/test_oracle_cache.py", package],
+                           check=True, cwd=ROOT)
+        proof = folder / "Constant.lean"
+        fixed_property.prove(src, "token", proof, package, order="constant")
+        assert "Timed.ExactPeerProperty " in proof.read_text()
+        (package / "assumptions.json").write_text("{}")
+        try:
+            compiler.run("verify", src, package)
+        except ValueError as exc:
+            assert "assumptions.json differs" in str(exc)
+        else:
+            raise AssertionError("silent removal of support assumptions")
+        reject_candidate(src, folder / "badTag", tag=live["tag"] ^ 1)
+        reject_candidate(src, folder / "badWrite", output=0)
+        second = BASE / "CountCache.lean"
+        files = compiler.run("build", second, folder / second.stem, "native")
+        plan, = json.loads(files["assumptions.json"])["staticcalls"]
+        assert plan == dict(name="refresh", method="count", args=[], tag=0x06661abd,
+                            target=1, output=0)
+
+
+if __name__ == "__main__":
+    main()

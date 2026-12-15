@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ProjectionWidths
-import FormalEVM.DSL.Fixed.Bounds
+import FormalEVM.DSL.Fixed.Read
 import FormalEVM.IR.Auto.Inference
 import Lean.Elab.Tactic.ElabTerm
 
@@ -29,7 +29,7 @@ elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
   normalizeAPI
   evalTactic (← `(tactic| verify_bounds endpointList with
     [FrameProof.Words, $slots:ident, List.forall_mem_cons, List.not_mem_nil, false_implies,
-      modulus, Field.Denote, Atom.Denote] using [] finish (
+      modulus, Field.Denote, Atom.Denote] using [readWord.bound] finish (
     repeat' apply And.intro
     all_goals first | assumption | exact True.intro | omega)))
 
@@ -37,7 +37,7 @@ elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
 -- conservation invariant. Exact add/sub also avoid requiring word bounds
 -- on private fields in a proof about just the public ABI.
 private def arithmetic : TacticM (TSyntax `tactic) :=
-  `(tactic| derive_with [Optional.exactAdd, Optional.exactSub, Optional.mul, Optional.div ?_])
+  `(tactic| derive_with [readWord.bound, Optional.exactAdd, Optional.exactSub, Optional.mul, Optional.div ?_])
 
 /-- Check narrower ABI fields for every successful state transition. The
 optional definitions unfold the invariant wrapper and record accessors. -/
