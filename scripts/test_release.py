@@ -14,6 +14,9 @@ import trust_suite
 import verify_release as verifier
 
 
+MARKET_GAS = {"sellX(uint256,uint256)": 94551, "sellY(uint256,uint256)": 94562}
+
+
 class Bundle(unittest.TestCase):
     revision = "a" * 40
 
@@ -463,6 +466,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
                 "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
                 "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
+                "Compiler certificates including both funded measured swaps, ERC20 histories and product bounds",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -498,6 +502,8 @@ class Bundle(unittest.TestCase):
                 market["distinct"] = [dict(property="Timed.DeployedApart", left="coinX", right="coinY")]
             if version >= 19:
                 market.update(senderOnSuccess="f.sender ≠ f.owner", assumptions=release.Market(version).assumptions)
+            if version >= 20:
+                market.update(frameGas=MARKET_GAS, funding=release.FRAME_FUNDING)
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -513,6 +519,8 @@ class Bundle(unittest.TestCase):
                         required.append(("distinct", "DeployedApart"))
                     if version >= 19:
                         required.extend([("senderOnSuccess", "sender guarantee"), ("assumptions", "sender guarantee")])
+                    if version >= 20:
+                        required.extend([("frameGas", "frame schedule"), ("funding", "frame schedule")])
                     for field, message in required:
                         with self.subTest(version=version, field=field), patch.dict(market):
                             if field == "products":
@@ -1099,6 +1107,9 @@ theorem delivered : {delivery} := TokenLink.verified
     def test_v19_proves_sender_separation_on_success(self):
         self.check_market(19, "DistinctMarket", (("coinX", "coinY"),))
 
+    def test_v20_requires_frame_gas_for_both_measured_swaps(self):
+        self.check_market(20, "DistinctMarket", (("coinX", "coinY"),))
+
     def check_market(self, current, contract, distinct):
         import fixed_roles
         profile = self.fixed_v15()
@@ -1146,21 +1157,28 @@ theorem delivered : {delivery} := TokenLink.verified
         proof = root / contract / (contract + ".lean")
         proof.parent.mkdir()
         report = proof.with_suffix(".lean.trust.json")
-        roles = ["catalog", "effects0", "effects1", "serves0", "serves1"]
+        table = [([], []), (list(MARKET_GAS), list(MARKET_GAS.values()))] if current >= 20 else None
+        roles = ["catalog", "effects0", "effects1", *(["schedule"] * 4 if table else []), "serves0", "serves1"]
         audit = self.role_report(["Client." + t for t in tags] + ["RoleLink." + t for t in roles])
-        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
+        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run, \
+                patch("fixed_funding.proposal", return_value=table) as proposal:
             files = {p.name: p.read_text() for p in package.iterdir()}
             _, expected, body, binding, _ = fixed_roles.assemble(
                 [(contract, contract, files)], ["coinX", "coinY"], ([96, 1], [2]), "native",
-                products=rules, distinct=distinct)
+                products=rules, distinct=distinct, table=table)
             proof.write_text(expected + body + binding)
             release.dump(report, dict(audit, sourceProofSHA256=verifier.digest(proof)))
             market = cases[contract] = trust_suite.measured_market(root, current)
             run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-roles",
                 client["source"], package, "--token", "coinX", "--token", "coinY",
                 "--product", *rules[0], "--product", *rules[1],
-                *(["--distinct", "coinX", "coinY"] if distinct else []), "--trust", "native", "--out", proof],
+                *(["--distinct", "coinX", "coinY"] if distinct else []),
+                *(["--funded"] if table else []), "--trust", "native", "--out", proof],
                 cwd=self.root, check=True)
+            if table:
+                proposal.assert_called_once_with(contract, contract, files)
+            else:
+                proposal.assert_not_called()
         self.assertIn(f"v{current}", verify())
         self.assertEqual(market["history"], "Timed.TokenHistory")
         self.assertEqual(market["dialogue"], "Timed.DialogueHistory")
@@ -1173,6 +1191,8 @@ theorem delivered : {delivery} := TokenLink.verified
                              "Product bounds apply to successful swaps with a sender different from the pool.")
             self.assertEqual(market, dict(old, senderOnSuccess="f.sender ≠ f.owner",
                                           assumptions=old["assumptions"][:-1]))
+            with patch.dict(profile, format=20), self.assertRaisesRegex(ValueError, "catalog or ERC20 facts"):
+                verify(20)
             with patch.dict(cases, DistinctMarket=old):
                 with patch.dict(profile, format=18):
                     self.assertIn("v18", verify(18))
@@ -1182,8 +1202,22 @@ theorem delivered : {delivery} := TokenLink.verified
                            dict(senderOnSuccess="f.sender = f.owner")):
                 with patch.dict(market, change), self.assertRaisesRegex(ValueError, "Mismatched DistinctMarket"):
                     verify()
-        else:
+        if current < 19:
             self.assertNotIn("senderOnSuccess", market)
+        else:
+            self.assertEqual(market["senderOnSuccess"], "f.sender ≠ f.owner")
+        if table:
+            self.assertIn("client frame gas bounds", verify())
+            self.assertEqual(market["frameGas"], MARKET_GAS)
+            self.assertEqual(market["funding"], cases["Product"]["boundTokenEffects"]["funding"])
+            for change in (dict(frameGas={}), dict(frameGas=dict.fromkeys(MARKET_GAS, 1)),
+                           dict(funding="unconditional"), dict(facts={"native_decide": 11})):
+                with self.subTest(change=change), patch.dict(market, change), self.assertRaisesRegex(
+                        ValueError, "Mismatched DistinctMarket"):
+                    verify()
+        else:
+            self.assertNotIn("frameGas", market)
+            self.assertNotIn("funding", market)
         self.assertEqual(market["products"], [
             dict(property="Timed.ProductHistory", method=method, input=src, output=dst, fee=997, scale=1000)
             for method, src, dst, _, _ in rules])
@@ -1192,7 +1226,7 @@ theorem delivered : {delivery} := TokenLink.verified
             with self.subTest(products=rows), patch.dict(market, products=rows), self.assertRaisesRegex(
                     ValueError, f"Mismatched {contract}"):
                 verify()
-        self.assertEqual(market["facts"], {"native_decide": 11})
+        self.assertEqual(market["facts"], {"native_decide": 15 if table else 11})
         with patch.dict(market, dialogue="Timed.TokenHistory"), self.assertRaisesRegex(ValueError, "Mismatched"):
             verify()
         self.assertEqual(set(market["roles"]), {"coinX", "coinY"})
@@ -1206,7 +1240,57 @@ theorem delivered : {delivery} := TokenLink.verified
             release.dump(report, dict(data, sourceProofSHA256=verifier.digest(proof)))
             market["files"] = {p.relative_to(root).as_posix(): verifier.digest(p) for p in (proof, report)}
 
+        def rejects_link():
+            with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run"), \
+                    patch("fixed_funding.proposal", return_value=table):
+                with self.assertRaisesRegex(ValueError, "role delivery differs"):
+                    trust_suite.measured_market(root, current)
+
         original = proof.read_text()
+        if table:
+            funded = "    funded [0] rc ic ∧\n"
+            self.assertEqual(original.count(funded), 1)
+            for change in ("", funded * 2, funded.replace("[0]", "[1]"), funded.replace("∧", "∨"),
+                           funded.replace("rc", "Client.router"), funded.replace("ic", "Client.Safe")):
+                with self.subTest(funded=change):
+                    reseal(original.replace(funded, change) + (funded if not change else ""), audit)
+                    with self.assertRaisesRegex(ValueError, "funded in DistinctMarket delivery"):
+                        verify()
+            methods, costs = table[1]
+            for old, new in ((json.dumps(methods), json.dumps(methods[::-1])),
+                             ("Timed.Calls.moveRows", "Timed.Calls.readRows"),
+                             ("Timed.Calls.moveCosts", "Timed.Calls.readCosts"),
+                             ("= some [] ∧", "= some [1] ∧"),
+                             (str(costs), str(costs[:1])), (str(costs), str([0, costs[1]]))):
+                with self.subTest(schedule=new):
+                    self.assertEqual(original.count(old), 1)
+                    reseal(original.replace(old, new), audit)
+                    with self.assertRaisesRegex(ValueError, "frame schedule"):
+                        verify()
+            # A different positive cost must disagree with the manifest. Even
+            # after updating it, replay checks both numbers against the input.
+            for i, method in enumerate(methods):
+                with self.subTest(method=method):
+                    changed = costs.copy()
+                    changed[i] -= 1
+                    reseal(original.replace(str(costs), str(changed)), audit)
+                    with self.assertRaisesRegex(ValueError, "Mismatched DistinctMarket"):
+                        verify()
+                    with patch.dict(market["frameGas"], {method: changed[i]}):
+                        self.seal_trusted(profile)
+                        rejects_link()
+            # Missing facts are tested below for every role. Also reject
+            # duplication and substitution when the count is unchanged.
+            index = len(tags) + roles.index("schedule")
+            rows = audit["additional"]
+            for wrong in (rows[index + 1], dict(rows[index], name=rows[index]["name"].replace("schedule", "other"))):
+                bad = rows.copy()
+                bad[index] = wrong
+                reseal(original, dict(audit, additional=bad))
+                with self.assertRaisesRegex(ValueError, "catalog or ERC20 facts"):
+                    verify()
+            reseal(original, audit)
+
         ns = f"_root_.ClientDSL.{contract}"
         dialogue = f"    Timed.DialogueHistory [0] [0] pc {ns}.init targets images {ns}.methods ∧\n"
         self.assertEqual(original.count(dialogue), 1)
@@ -1225,9 +1309,7 @@ theorem delivered : {delivery} := TokenLink.verified
                     ValueError, "Invalid DistinctMarket inventory"):
                 verify()
             reseal(original.replace(apart, ""), audit)
-            with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run"):
-                with self.assertRaisesRegex(ValueError, "role delivery differs"):
-                    trust_suite.measured_market(root)
+            rejects_link()
             for change in ("", apart * 2, apart.replace("coinY", "coinX"), apart.replace("∧", "∨"),
                            apart.replace(".init", ".other"), apart.replace("[0] [0]", "[0] [1]")):
                 with self.subTest(change=change):
