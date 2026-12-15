@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -28,6 +28,11 @@ def getters():
 @lru_cache(maxsize=1)
 def updates():
     return fixed_updates.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.updates")
+
+
+@lru_cache(maxsize=1)
+def series():
+    return fixed_series.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.seriesPlans")
 
 
 def __getattr__(name):
@@ -125,7 +130,7 @@ def generate_body(image, methods, events):
     # External calls use bytes [0,128). For a read, accept exactly one word.
     # Coin writes can return no data. LP writes must explicitly return true.
     emit("supply: DEST 0x18160ddd 0 STORE 32 0 4 28 9 SLOAD @read JUMP")
-    emit("funds: DEST 0x70a08231 0 STORE ADDRESS 32 STORE SLOAD 32 SWAP1 0 SWAP1 36 SWAP1 28 SWAP1")
+    series().emit_reader(emit, reader="funds")
     emit(f"read: DEST GAS STATICCALL ISZERO {BAD} RETURNDATASIZE 32 XOR {BAD} 0 MLOAD SWAP1 JUMP")
     # [index,receiver-amount,ret] or [amount,ret] for LP.
     emit("pay: DEST SLOAD SWAP1 64 STORE 0xa9059cbb 0 STORE CALLER 32 STORE")
@@ -141,13 +146,8 @@ def generate_body(image, methods, events):
     emit("taken: DEST SWAP1 JUMP measure: DEST POP")
     emit(f"{call('funds','before','2')} SWAP1 @pulled SWAP1 2 @pull JUMP pulled: DEST")
     emit(f"{call('funds','after','2')} SUB! SWAP1 JUMP")
-    arm("admin_balances")
-    emit(f"3 {I} LT ISZERO {BAD} {I} 3 ADD SLOAD {call('funds','surplus',I)} SUB! {EXIT}")
-    arm("donate_admin_fees")
-    emit(OWNER)
-    for i in range(3):
-        emit(f"{call('funds',f'donation{i}',str(i))} {3+i} SSTORE")
-    emit(END)
+    series().emit(arm, emit, reader="funds", sites=("surplus", "donation"),
+                  arg=I, reject=BAD, reply=EXIT, done=END)
     arm("withdraw_admin_fees")
     emit(OWNER)
     for i in range(3):

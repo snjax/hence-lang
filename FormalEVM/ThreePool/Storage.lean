@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferSeries
 import FormalEVM.IR.Auto.InferReads
 import FormalEVM.IR.Auto.InferUpdates
 import FormalEVM.DSL.ThreePool.Contract
@@ -34,6 +35,9 @@ def admin : List Nat := [15,18,22,23]
 def applying : List Nat := [14,17]
 def scheduled : List Nat := [13,16]
 def updates := infer_updates methods selecting (admin ++ applying ++ scheduled) using storage
+
+def remoteRows : List Nat := [19,21]
+def seriesPlans := infer_series methods selecting remoteRows using storage
 
 theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 

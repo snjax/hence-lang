@@ -778,6 +778,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_getters.py")
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
+    run(sys.executable, "-B", "scripts/test_fixed_series.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (

@@ -1,9 +1,8 @@
-"""Infer shared external word reads and check linked bytes without editing the image generator."""
+"""Infer shared external word reads and check linked bytes against the pinned ThreePool image."""
 import argparse
 import json
 from pathlib import Path
 import sys
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -126,42 +125,15 @@ def wrongOperation := infer_series addition selecting [1] using layout
 def integrated():
     plans = fixed_series.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
                               [19, 21], "FormalEVM.ThreePool.storage")
-    generate_body = three_pool.generate_body
-
-    def inferred(image, methods, events):
-        # Preserve every unrelated instruction and the host's ABI and lock
-        # prefixes. Reassemble the complete image after replacing the bodies.
-        generate_body(image, methods, events)
-        src = image.source
-        reader = generate.Image()
-        plans.emit_reader(reader.emit, reader="funds")
-        src[src.index("funds:"):src.index("read:")] = reader.source
-        fragment = generate.Image()
-
-        def arm(name):
-            end = src.index(name + ".body:") + 1
-            if not methods[name][2]:
-                assert src[end:end+3] == ["1", "0", "TSTORE"]
-                end += 3
-            fragment.source.extend(src[src.index(name + ":"):end])
-
-        plans.emit(arm, lambda text: fragment.emit(three_math.checked(text, "reject")),
-                   reader="funds", sites=("surplus", "donation"), arg=three_pool.I,
-                   reject=three_pool.BAD, reply=three_pool.EXIT, done=three_pool.END)
-        src[src.index("admin_balances:"):src.index("withdraw_admin_fees:")] = fragment.source
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    assert plans == three_pool.series()
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     lifted = lift_remote.module("FormalEVM.ThreePool", code, {
         "surplusBody": (labels["admin_balances.body"], False),
         "donationBody": (labels["donate_admin_fees.body"], True)})
     assert lifted == (ROOT / "FormalEVM/ThreePool/RemoteHints.lean").read_text()
-    print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and both remote traces")
+    print(f"Matched {len(code)} linked bytes and both remote traces")
 
 
 if __name__ == "__main__":

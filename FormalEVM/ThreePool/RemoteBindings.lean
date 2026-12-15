@@ -9,7 +9,6 @@ set_option maxRecDepth 64000
 def remoteWords (s : Pool) :=
   s.coins.x < 2^160 ∧ s.coins.y < 2^160 ∧ s.coins.z < 2^160 ∧ s.balances.Fits
 
-def remoteRows := [19,21]
 theorem remoteNames : (pick methods remoteRows).map (·.header.name) =
     ["admin_balances","donate_admin_fees"] := by decide +kernel
 
