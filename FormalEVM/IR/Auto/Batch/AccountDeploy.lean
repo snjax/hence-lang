@@ -9,7 +9,8 @@ open EVM DSL.Fixed World.Execution
 variable {σ : Type} {ctor : Constructor σ} {cols : Columns σ}
     {init rt : Bytes} {ds : List (Endpoint σ)} {r : Creation.Request}
 
-def fresh : Timed.Plan := ⟨[], [], 0, 0, [], false⟩
+def fresh : Timed.Plan :=
+  { types := [], nonzero := [], delay := 0, slot := 0, writes := [], timed := false }
 
 def EmptyBook (cols : Columns σ) (a : σ) :=
   cols.total a = 0 ∧ (cols.balance a, cols.limits a) = ((fun _ => 0), (fun _ _ => 0))

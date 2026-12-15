@@ -1,9 +1,8 @@
 import FormalEVM.IR.Auto.Batch.Meaning
 
 /-! Speculative lowering for fixed, nonpayable constructors. Compare two
-    successful symbolic-marker runs, then set each argument to zero alone.
-    This only proposes a plan. No sample enters the statement or premises
-    of a Verified certificate. Unsupported combinations fail closed. -/
+    successful marker runs, then set one argument to zero or make one
+    pair equal at a time. No sample enters a Verified certificate. -/
 namespace FormalEVM.IR.Auto.Batch.Timed
 open DSL.Fixed
 
@@ -34,6 +33,11 @@ def infer {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Optio
   let y ← sample ctor encode 900 b
   guard (x.length == y.length)
   let nonzero := ids.filter fun i => (sample ctor encode 100 (a.set i 0)).isNone
+  let mut distinct := #[]
+  for i in ids do
+    for j in [i+1:types.length] do
+      if (sample ctor encode 100 (a.set i a[j]!)).isNone then
+        distinct := distinct.push (i,j)
   let mut deadline : Option (Nat × Nat) := none
   let mut writes : Array Binding := #[]
   for slot in List.range x.length, left in x, right in y do
@@ -49,7 +53,10 @@ def infer {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Optio
       deadline := some (slot,left-1000)
     else return ← none
   let (slot,delay) := deadline.getD (0,0)
-  return (⟨types,nonzero,delay,slot,writes.toList.mergeSort order,deadline.isSome⟩,x.length)
+  let plan : Plan :=
+    { types, nonzero, delay, slot, writes := writes.toList.mergeSort order,
+      timed := deadline.isSome, distinct := distinct.toList }
+  return (plan,x.length)
 
 def propose {σ : Type} (ctor : Constructor σ) (encode : σ → List Nat) : Option Plan :=
   (infer ctor encode).map Prod.fst

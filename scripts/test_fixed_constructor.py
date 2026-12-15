@@ -20,6 +20,16 @@ def guarded : Constructor (List Nat) :=
   creation (_msg) (n: uint256, who: address) => do
     require (n ≠ 0 ∧ who ≠ 0)
     return [0,who,n]
+def pair : Constructor (List Nat) :=
+  creation (_msg) (x: address, y: address) => do
+    require (x ≠ y)
+    return [x,y]
+def several : Constructor (List Nat) :=
+  creation (msg) (x: address, assets: address[2]) => do
+    require (assets[1] ≠ assets[0])
+    require (x ≠ 0 ∧ assets[0] ≠ x)
+    let untilTime ← DSL.Checked.add msg.time 3600
+    return [assets[1],x,untilTime,assets[0]]
 def deployer : Constructor (List Nat) :=
   creation (msg) () => do return [msg.sender,0]
 def blank : Constructor (List Nat) :=
@@ -34,7 +44,7 @@ def conditional : Constructor (List Nat) :=
   creation (msg) (asset: address, n: uint256) => do
     return [asset,n,msg.sender,n,if n = 17 then 100 else 99,0]
 """
-CASES = ("base", "guarded", "deployer", "blank", "timeout", "conditional")
+CASES = ("base", "guarded", "pair", "several", "deployer", "blank", "timeout", "conditional")
 RUNTIME = bytes.fromhex("602a5f5260205ff3") + bytes(8)
 
 
@@ -61,7 +71,10 @@ def main():
         code = constructor.creation(RUNTIME, **plan)
         if name == "blank" and (len(code) != len(RUNTIME)+29 or width != 0):
             raise AssertionError("empty constructor acquired extra code or storage")
-        if (name == "timeout") != (plan["deadline"] is not None):
+        pairs = {"pair": [[0, 1]], "several": [[0, 1], [1, 2]]}
+        if plan.get("distinct") != pairs.get(name) or ("distinct" in plan) != (name in pairs):
+            raise AssertionError(f"{name}: wrong pair checks {plan}")
+        if (name in ("timeout", "several")) != (plan["deadline"] is not None):
             raise AssertionError("wrong deadline")
         ns = "Probe_" + name
         request.append(f"namespace {ns}\n" + constructor.plan_decl(**plan))
@@ -86,6 +99,10 @@ example : Timed.checked {list(code[:1]+bytes([code[1]^1])+code[2:])} body creati
             wrong["bindings"] = plan["bindings"][:-1]
         elif name == "guarded":
             wrong["nonzero"] = [0]
+        elif name == "pair":
+            del wrong["distinct"]
+        elif name == "several":
+            wrong["distinct"] = [[0, 1], [0, 2]]
         elif name == "timeout":
             wrong["deadline"] = None
         else:

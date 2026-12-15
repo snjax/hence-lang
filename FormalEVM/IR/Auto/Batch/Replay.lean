@@ -103,7 +103,7 @@ macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
       List.getElem?_cons_succ, Option.getD_some, Field.decode, Atom.decode,
       DSL.Checked.add, $[$rules:ident],*] at e
     simp only [admits, modulus, Bool.and_eq_true, decide_eq_true_eq]
-    simp only [clean_cons, empty_clean, DSL.Ty.fits, Nonzero.clean,
+    simp only [clean_cons, empty_clean, DSL.Ty.fits, Nonzero.clean, Distinct.clean,
       Bool.and_eq_true, decide_eq_true_eq, List.all_cons, List.all_nil, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some, bne_iff_ne, and_true]
     try simp only [Bind.bind, Pure.pure, guardBind, bindIf, liftIf, Normalize.liftSome, Normalize.liftNone,
@@ -116,7 +116,12 @@ macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
     try split
     all_goals try
       rename_i test
-      first | rw [ite_eq_left test] at e | (rw [ite_eq_right test] at e; exact e.symm)
+      first
+      | rw [ite_eq_left test] at e
+      | rw [ite_eq_right test] at e; exact e.symm
+      -- Pair probes canonicalize operands and order. The DSL can reverse
+      -- either, including by interleaving comparisons with nonzero checks.
+      | split at e <;> try solve | exact e.symm | (exfalso; grind only)
     · rw [← e]
       apply succeedEncoded
       · rfl
