@@ -80,7 +80,7 @@ def shifted():
         parts = ["import FormalEVM.Proof.Blocks\nimport FormalEVM.Proof.MemOps", header]
         # Render all certificates. Keep the linked regression small by replaying
         # both modified guards, their successors and one later route in Lean.
-        replay = {"addLimit", "addFits", "removeLimit", "removeOwner", "maxima"}
+        replay = {"addLimit", "addFits", "removeLimit", "removeOwner", "maxima", "queryInput"}
         for spec, _ in specs():
             data = json.loads(spec.read_text())
             rows = data["fragments"]

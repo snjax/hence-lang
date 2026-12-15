@@ -9,7 +9,7 @@
     ["preO","routeOutput",{"run":0},"peer recipient",["*"]],
     ["preDeadlineO","routeOutput",{"run":1},"owner peer bad peer recipient",["*"]],
     ["guardInput","routeInput",{"run":2},"clock deadline bad peer recipient",["*"]],
-    ["queryInput","routeInput",{"run":3},"peer recipient",["*"]],
+    ["queryInput","routeInputPricing",{"run":0},"peer recipient",["*"]],
     ["preBalanceI","riReserve",{"run":0},"peer recipient",["*"]],
     ["priceInput","riReserve",{"run":1},"cash amount ret peer recipient",["*"]],
     ["minEther","riPrice",{"run":0},"payment peer recipient",["*"]],
