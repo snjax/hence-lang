@@ -42,7 +42,7 @@ theorem outcome_success {post : Process → Nat → Nat → Prop}
     (eq : outcome j p token query reject exit s resume dir e head xs k = some o)
     (ok : o.exit.success = true)
     (more : ∀ b n x, Ready code p token query reject exit s resume dir e head xs b x →
-      quote (snapshot p) dir e n = .success x → k b x = some o → post b n x) :
+      Read p token b.observations n → quote (snapshot p) dir e n = .success x → k b x = some o → post b n x) :
     Priced code p token query reject exit s resume dir e head xs k o post := by
   have localCode : p.journal.ledger.code p.env.owner = code := by rw [←owner]; exact img
   obtain ⟨b,n,h,cont⟩ := readReserve_success img slot eq ok
@@ -55,7 +55,7 @@ theorem outcome_success {post : Process → Nat → Nat → Prop}
   prune_failures cont with ok
   rename_i paid
   have next := h.advance (resume:=resume) value (Nat.le_of_not_lt paid)
-  exact ⟨_,n,x,next,h.history,h.reads checked localCode,h.word,value,cont,more _ _ _ next value cont⟩
+  exact ⟨_,n,x,next,h.history,h.reads checked localCode,h.word,value,cont,more _ _ _ next h.history value cont⟩
 
 end ServiceQuoteResult
 end FormalEVM.IR.Auto

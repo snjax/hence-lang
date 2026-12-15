@@ -17,8 +17,8 @@ set_option maxHeartbeats 240000
 
 abbrev Model := List Answer → Liquidity.Trace → Liquidity.Verdict
 
-def Delivered (raw : List Nat) (deps : DSL.Service.Imports) (p : Process) (o : Outcome)
-    (s : DSL.State) (model : Model) : Prop :=
+def Receipt (raw : List Nat) (deps : DSL.Service.Imports) (p : Process) (o : Outcome)
+    (post : List Answer → (Liquidity.Trace → Liquidity.Trace) → List Nat → Prop) : Prop :=
   (project o.pending p.env.owner).current = (project p.journal p.env.owner).current ∧
   o.pending.ledger.state.transient p.env.owner 0 = 0 ∧
   ∃ answers calls logs words name sold bought,
@@ -27,7 +27,18 @@ def Delivered (raw : List Nat) (deps : DSL.Service.Imports) (p : Process) (o : O
     declaration (ServiceCompletion.event raw deps name) name = true ∧
     o.exit = .returned (words.flatMap (write 32)) ∧
     o.pending.ledger.state.logs = logs ++ [encodeLog p.env.owner ⟨ServiceCompletion.event raw deps name,args⟩] ∧
-    ∀ prior, model answers prior = some (⟨.success words,prior ++ calls ++ [.log name args]⟩,s)
+    post answers (fun prior => prior ++ calls ++ [.log name args]) words
+
+theorem Receipt.map {raw deps p o} {source dest} (h : Receipt raw deps p o source)
+    (applyPost : ∀ answers trace words, source answers trace words → dest answers trace words) :
+    Receipt raw deps p o dest := by
+  obtain ⟨state,free,rs,cs,ls,ws,name,sold,bought,pay,decl,exit,logs,post⟩ := h
+  exact ⟨state,free,rs,cs,ls,ws,name,sold,bought,pay,decl,exit,logs,applyPost _ _ _ post⟩
+
+def Delivered (raw : List Nat) (deps : DSL.Service.Imports) (p : Process) (o : Outcome)
+    (s : DSL.State) (model : Model) : Prop :=
+  Receipt raw deps p o fun answers trace words =>
+    ∀ prior, model answers prior = some (⟨.success words,trace prior⟩,s)
 
 variable {raw : List Nat} {deps : DSL.Service.Imports} {code : Bytes}
   {reject perform gas sendEth collect ethPaid tokenPaid done reply : Nat} {out : Targets}

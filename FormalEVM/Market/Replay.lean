@@ -3,7 +3,7 @@ import FormalEVM.IR.Auto.ServiceDispatch
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
-import FormalEVM.IR.Auto.ServiceTradeResult
+import FormalEVM.IR.Auto.ServiceTradeHistory
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceLiquidityHistory
 import FormalEVM.IR.Auto.ServiceRouteReserve
@@ -145,7 +145,7 @@ def Witness.swap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : Stat
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit)
 
-def Witness.priced (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
+def Witness.priced (w : Witness) (actions : List Nat) (prog : DSL.Service.Program) (body : EVM.Bytes) (j : State)
     (token : World.Address) (call : ServiceTradeEntry.Call) (b : Process) (o : Outcome) : Prop :=
   let d := snapshot b
   let t := trade call d
@@ -156,7 +156,7 @@ def Witness.priced (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : St
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit) o
     (fun q n _ => ∀ st, DSL.Exchange.token st = token.val →
-      ServiceSettlement.Delivered actions imports q o st (ServiceSettlement.pricedModel call d n st))
+      ServiceTradeHistory.Executed actions imports prog call b token q n o st)
 
 def Witness.routedSwap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
     (token : World.Address) (r : ServiceRoutes.Hop) (fee : ServiceRouteSettlement.Fee) :
@@ -242,7 +242,8 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
         w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)) ∧
       ∀ {o}, run j f = some o → o.exit.success = true →
         Arguments p call d ∧ Agrees call d ∧ ¬ Gate.locked j f.owner ∧
-        ∃ g, 115 + g ≤ f.gas ∧ w.priced actions body j token call (ServiceTradeEntry.entry j f w.locks call g) o
+        f.readOnly = false ∧
+        ∃ g, 115 + g ≤ f.gas ∧ w.priced actions p body j token call (ServiceTradeEntry.entry j f w.locks call g) o
   routedSwap : toStages.RoutedSwap
   routedSource : ServiceRouteSource.Witness actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
@@ -291,14 +292,34 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
         ready.free ready.toArguments.pricePositive j
     refine ⟨model,reached,?_⟩
     intro o ran ok
-    obtain ⟨valid,free,g,paid,finish⟩ := reached.success ran ok
-    refine ⟨(model valid).1,(model valid).2,free,g,paid,?_⟩
+    obtain ⟨valid,free,g,gas,finish⟩ := reached.success ran ok
+    refine ⟨(model valid).1,(model valid).2,free,?_⟩
+    suffices proof : w.priced actions p body j token call (ServiceTradeEntry.entry j f w.locks call g) o by
+      obtain ⟨q,n,x,ready,rest⟩ := proof
+      have rw := ready.rw
+      rw [ready.frame] at rw
+      exact ⟨rw,g,gas,⟨q,n,x,ready,rest⟩⟩
     refine ServiceQuoteResult.outcome_success (h.direct.reserves.site _ _) img owner asset finish ok ?_
-    intro b n x ready price result st coin
+    intro b n x ready read price result st coin
     let t := trade call d
     let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
     have addr : to.val = t.recipient := Nat.mod_eq_of_lt (model valid).1.recipient
-    exact h.settlement.deliver (call:=call) owner (model valid).2 addr ready price result ok coin
+    have verified : p.valid = true := by
+      obtain ⟨_,parsed,verified,_⟩ := h.entry.source
+      rw [src.unique parsed]
+      exact verified
+    have shape : p.base.contract = DSL.Exchange.contract := by
+      have parsed := h.views.parsed
+      unfold GetterReplay.source at parsed
+      rw [ServiceReplay.translated src] at parsed
+      have base : p.base = DSL.Exchange.program := of_decide_eq_true (Bool.and_eq_true_iff.mp parsed).1
+      rw [base]
+      rfl
+    have env : (ambient d).Valid := ⟨f.owner.isLt,bound,j.ledger.state.timestamp.isLt,paid⟩
+    have action := ServiceTradeHistory.reduce (certify h.direct) src sel valid
+    let initial := ServiceTradeEntry.entry j f w.locks call g
+    exact action.execute (b := initial) verified shape (model valid).1 env f.sender.isLt coin read
+      (h.settlement.deliver (p := initial) (call := call) owner (model valid).2 addr ready price result ok coin)
   · intro b token factory img cpu coin reg j
     exact ServiceFirstIssue.eval h.seed h.settlement.ether.charge h.lpPay.logs img cpu coin reg j
 
