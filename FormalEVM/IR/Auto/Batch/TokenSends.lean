@@ -169,6 +169,107 @@ theorem Path.tokens {calls : List Request} {hs : List Header}
           (before.after pay) (fun q mem => covered q (List.mem_cons_of_mem _ mem)) rest
         exact ⟨final,.paid site fits peer child pay trace,ready⟩
 
+section Deltas
+attribute [local irreducible] Token.balanceSlot
+open DSL.Examples.Token (bal sendNext sendPlan fromNext fromPlan spend limit)
+
+variable {scope : Token.Scope} {s t : DSL.State} {src dst n : Nat}
+
+/-- Equality in physical storage, including self-transfers and untouched cells.
+Both affected slots are necessarily in the tracked scope. -/
+def Delta (scope : Token.Scope) (j : State) (f : World.Frame) (a : Outcome)
+    (src dst n : Nat) : Prop :=
+  let old := (project j f.owner).current
+  let new := (project a.pending f.owner).current
+  scope (.balance src) ∧ scope (.balance dst) ∧ n ≤ old (Token.balanceSlot src) ∧
+    ∀ who, scope (.balance who) →
+      new (Token.balanceSlot who) + (if src = who then n else 0) =
+      old (Token.balanceSlot who) + (if dst = who then n else 0)
+
+private theorem Payment.delta (pay : Payment scope req j f a s t m)
+    (layout : Token.Move.Layout scope src dst)
+    (funds : n ≤ s (bal src)) {u : DSL.State}
+    (same : ∀ who, u (bal who) = s (bal who))
+    (post : t = DSL.move u (bal src) (bal dst) n) : Delta scope j f a src dst n := by
+  have old : ∀ who, scope (.balance who) →
+      (project j f.owner).current (Token.balanceSlot who) = s (bal who) :=
+    fun who h => pay.before (.balance who) h
+  refine ⟨layout.source,layout.dest,by rw [old _ layout.source]; exact funds,?_⟩
+  intro who h
+  have new : (project a.pending f.owner).current (Token.balanceSlot who) = t (bal who) :=
+    pay.rep (.balance who) h
+  rw [new,old who h,post]
+  have eq : ∀ x y, (bal x = bal y) = (x = y) := by simp [bal]
+  simp only [DSL.move,DSL.credit,DSL.replace,same,eq]
+  by_cases hd : dst = who
+  · subst dst
+    by_cases hs : src = who
+    · subst src; simp; omega
+    · simp [hs]
+  · by_cases hs : src = who
+    · subst src; simp [hd]; omega
+    · simp [hs,hd]
+
+theorem Payment.transfer (pay : Payment scope req j f a s t m)
+    (method : req.method = TokenPeer.interface .transfer)
+    (args : req.args = [dst,n]) : Delta scope j f a f.sender.val dst n := by
+  have tag : m = .transfer := by
+    have h := pay.abi.symm.trans method
+    cases m <;> first | rfl | contradiction
+  subst m
+  have wire := pay.decoded.2
+  rw [DSL.Signature.accepts,Token.typed,pay.args,args] at wire
+  simp [Token.inputTypes,DSL.Ty.fits] at wire
+  obtain ⟨_,post,_⟩ := pay.applied
+  have step := (post _ _).mpr ⟨rfl,rfl⟩
+  unfold Token.Admits at step
+  rw [pay.args,args] at step
+  obtain ⟨ok,change⟩ := (DSL.Examples.Token.transfer_iff (isStatic := f.readOnly)
+    pay.initial.valid.1 f.sender.isLt wire.1 wire.2).mp step
+  have cover := pay.cover
+  have ids := pay.args.trans args
+  simp only [Token.arguments,List.cons.injEq] at ids
+  rw [Token.Covers,ids.1] at cover
+  unfold sendNext at change
+  split at change
+  · next paid => exact pay.delta cover paid.2.2.1 (fun _ => rfl) change
+  · unfold sendPlan at ok
+    repeat' first | split at ok | contradiction
+    all_goals grind only
+
+theorem Payment.transferFrom (pay : Payment scope req j f a s t m)
+    (method : req.method = TokenPeer.interface .transferFrom)
+    (args : req.args = [src,dst,n]) : Delta scope j f a src dst n := by
+  have tag : m = .transferFrom := by
+    have h := pay.abi.symm.trans method
+    cases m <;> first | rfl | contradiction
+  subst m
+  have wire := pay.decoded.2
+  rw [DSL.Signature.accepts,Token.typed,pay.args,args] at wire
+  simp [Token.inputTypes,DSL.Ty.fits] at wire
+  obtain ⟨_,post,_⟩ := pay.applied
+  have step := (post _ _).mpr ⟨rfl,rfl⟩
+  unfold Token.Admits at step
+  rw [pay.args,args] at step
+  obtain ⟨ok,change⟩ := (DSL.Examples.Token.transferFrom_iff (isStatic := f.readOnly)
+    pay.initial.valid.1 f.sender.isLt wire.1 wire.2.1 wire.2.2).mp step
+  have cover := pay.cover
+  have ids := pay.args.trans args
+  simp only [Token.arguments,List.cons.injEq] at ids
+  rw [Token.Covers,ids.1,ids.2.1] at cover
+  unfold fromNext at change
+  split at change
+  · next paid =>
+    refine pay.delta cover.1 paid.2.2.2.2.1 ?_ change
+    intro who
+    unfold spend
+    split <;> simp [DSL.replace,limit,bal]
+  · unfold fromPlan sendPlan at ok
+    repeat' first | split at ok | contradiction
+    all_goals grind only
+
+end Deltas
+
 end Calls
 
 variable {σ : Type} {rt : Bytes} {router : Bucket.Plan} {ds : List (Endpoint σ)}
