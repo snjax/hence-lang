@@ -151,7 +151,7 @@ def build(*, linked=False):
     lake_build.build(*modules)
 
 
-def emit(source):
+def emit(source, *, rebuild=False):
     # The candidate generator is never imported when checking a shipment.
     sys.path.insert(0, str(ROOT))
     try:
@@ -159,23 +159,34 @@ def emit(source):
     finally:
         sys.path.pop(0)
     files = approved(source)
-    body, _, _ = three_pool.runtime()
-    for key, raw in zip(IMAGES, (three_pool.creation(body), body)):
+    init, body, _ = three_pool.candidate(write=rebuild)
+    for key, raw in zip(IMAGES, (init, body)):
         files[key] = b"0x" + raw.hex().encode() + b"\n"
     return files
 
 
-def run(source, folder, *, export=False, link=None, lp=None, coin=None):
+def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None):
+    if rebuild and source.resolve() != APPROVED.resolve():
+        raise ValueError("--rebuild only accepts the local ThreePool DSL directory")
+    export = export or rebuild
+    if export and (folder.exists() or folder.is_symlink()):
+        raise FileExistsError(folder)
     if link is None and (lp is not None or coin is not None):
         raise ValueError("--lp and --coin require --link-peers")
     peers = None
     if link is not None:
+        import auto_trust
+        auto_trust.check_output(link, "native")
         if link.resolve().is_relative_to(folder.resolve()):
             raise ValueError("Save the joint theorem outside the standalone package")
         peers = (peer_image(lp or ROOT / "backend/curve_lp.runtime.hex"),
                  peer_image(coin or ROOT / "backend/token.runtime.hex"))
+    # Only explicit local rebuilds may overwrite generated modules. When
+    # checking a delivery we only read bytes, before starting the Lean build.
+    files = emit(source, rebuild=rebuild) if export else load(source, folder)
     build(linked=peers is not None)
-    files = emit(source) if export else load(source, folder)
+    if any(files[k] != data for k, data in approved(source).items()):
+        raise ValueError("Selected DSL changed while building the certificate")
     files["abi.json"] = certify(files, peers=peers, out=link)
     if export:
         folder.mkdir(parents=True)
@@ -192,14 +203,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="independent directory of approved Lean DSL files")
     parser.add_argument("package", type=Path)
-    parser.add_argument("--export", action="store_true", help="create a fresh checked package")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--export", action="store_true", help="create a fresh checked package")
+    mode.add_argument("--rebuild", action="store_true",
+                      help="regenerate local ThreePool Lean modules, verify and export a fresh package")
     parser.add_argument("--link-peers", type=Path, metavar="PROOF",
                         help="link all four roles to actual runtime images (uses native_decide)")
     parser.add_argument("--lp", type=Path, help="LP runtime in hex, default backend/curve_lp.runtime.hex")
     parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
     args = parser.parse_args()
     try:
-        run(args.source, args.package, export=args.export, link=args.link_peers, lp=args.lp, coin=args.coin)
+        run(args.source, args.package, export=args.export, rebuild=args.rebuild,
+            link=args.link_peers, lp=args.lp, coin=args.coin)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Verification failed: {exc}\n")
 

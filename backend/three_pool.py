@@ -512,18 +512,34 @@ def main():
     _run(opts)
 
 
+def sync(generated, *, write):
+    folder = bucket.ROOT / "FormalEVM/ThreePool"
+    for name, text in generated.items():
+        path = folder / f"{name}.lean"
+        if path.is_symlink():
+            raise ValueError(f"symlink in generated modules: {path}")
+        if path.is_file() and path.read_bytes() == text.encode():
+            continue
+        if not write:
+            raise ValueError(f"stale artifact {path}")
+        path.write_bytes(text.encode())
+
+
 @_plans.compile
+def candidate(*, write=False, check=False):
+    code, _, mode = runtime()
+    init = creation(code)
+    if write or check:
+        sync(artifacts(), write=write)
+    return init, code, mode
+
+
 def _run(opts):
-    code, labels, mode = runtime()
-    print(f"runtime {len(code)}, creation {len(creation(code))}, mode {mode}")
-    if opts.write or opts.check:
-        for name, text in artifacts().items():
-            p = bucket.ROOT / f"FormalEVM/ThreePool/{name}.lean"
-            if opts.write:
-                if not p.exists() or p.read_text() != text:
-                    p.write_text(text)
-            elif p.read_text() != text:
-                raise SystemExit(f"stale artifact {p}")
+    try:
+        init, code, mode = candidate(write=opts.write, check=opts.check)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(f"runtime {len(code)}, creation {len(init)}, mode {mode}")
 
 
 if __name__ == "__main__":

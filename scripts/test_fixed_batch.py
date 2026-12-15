@@ -19,9 +19,11 @@ def pool():
             assert actual == list(expected), actual
             lake.reset_mock()
 
-        code = three_pool.runtime()[0]
+        init, code, _ = three_pool.candidate(check=True)
         phases("build", "env")
-        three_pool.creation(code)
+        assert code == three_pool.runtime()[0]
+        phases("build")
+        assert init == three_pool.creation(code)
         phases("build")
         files = three_pool.artifacts()
         phases("build")

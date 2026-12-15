@@ -140,12 +140,14 @@ def main():
         def run(*command):
             subprocess.run([sys.executable, "-Bu", *command], env=env, cwd=root, check=True)
 
-        run("backend/three_pool.py", "--write")
+        if args.write_only:
+            run("backend/three_pool.py", "--write")
+        else:
+            package, proof = root / "Pool", root / "Linked.lean"
+            run("scripts/verify_three_pool.py", SOURCE, package, "--rebuild", "--link-peers", proof)
         after = images(root)
         check_change(before, after, args.rename)
         if not args.write_only:
-            package, proof = root / "Pool", root / "Linked.lean"
-            run("scripts/verify_three_pool.py", SOURCE, package, "--export", "--link-peers", proof)
             check_export(root, package, proof, after, args.rename)
 
 

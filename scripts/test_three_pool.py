@@ -1,12 +1,38 @@
 """Exercise the independent ThreePool package verifier and its rejection paths."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import argparse
 import hashlib
 import json
 
 import verify_three_pool as pool
 from test_market import rejected
+
+
+def rebuild_controls():
+    """Reject bad destinations and foreign sources before generating code."""
+    with (TemporaryDirectory(dir=pool.verify.WORK) as tmp,
+          patch.object(pool, "emit", side_effect=AssertionError("unexpected generation")),
+          patch.object(pool, "build", side_effect=AssertionError("unexpected build"))):
+        root = Path(tmp)
+        folder = root / "Pool"
+        proof = root / "Linked.lean"
+        for name, data in pool.read(pool.APPROVED, pool.SOURCES).items():
+            (root / name).write_bytes(data)
+        rejected(lambda: pool.run(root, folder, rebuild=True), "local ThreePool DSL")
+        rejected(lambda: pool.run(pool.APPROVED, folder, rebuild=True, link=folder / "X"), "outside")
+        for conflict in (folder, proof, proof.with_suffix(".lean.trust.json")):
+            conflict.write_bytes(b"unchanged")
+            try:
+                pool.run(pool.APPROVED, folder, rebuild=True, link=proof)
+            except FileExistsError as exc:
+                assert exc.args[0] == conflict
+            else:
+                raise AssertionError(f"Accepted existing output {conflict}")
+            assert conflict.read_bytes() == b"unchanged"
+            conflict.unlink()
+    print("Rejected non-local rebuilds and occupied output paths before code generation", flush=True)
 
 
 def controls(package):
@@ -68,6 +94,7 @@ def main():
     parser.add_argument("--peers", action="store_true", help="also check the linked LP and token images")
     args = parser.parse_args()
     pool.verify.WORK.mkdir(exist_ok=True)
+    rebuild_controls()
     with TemporaryDirectory(dir=pool.verify.WORK) as tmp:
         package = args.package or Path(tmp) / pool.LABEL
         proof = Path(tmp) / "Linked.lean" if args.peers else None
