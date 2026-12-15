@@ -7,6 +7,18 @@ import fixed_views as views
 MODULES = ("IR.Auto.Batch.Funded",)
 
 
+def named_package(client, package, trust, program, files):
+    """Restore named proofs for funding only. The original is replayed separately."""
+    if "assumptions.json" not in files:
+        raise ValueError("--funded requires token methods")
+    if "theorem readSemantics :" in files["Certificate.lean"]:
+        return files
+    renewed = views.generate_package("renew", client, package, trust, program, mixed_built=True)
+    if (renewed | {"Certificate.lean": views.inline_semantics(renewed["Certificate.lean"])}) != files:
+        raise ValueError("legacy certificate differs from regenerated proof")
+    return renewed
+
+
 def proposal(program, ns, files):
     # Only local compiler output is elaborated. This step is a cost proposal,
     # never a premise or axiom of the exported theorem.

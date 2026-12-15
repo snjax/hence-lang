@@ -431,6 +431,9 @@ def main():
                        metavar=("METHOD", "INPUT", "OUTPUT", "FEE", "SCALE"),
                        help="prove the product rule for a swap between two --token fields "
                             "(e.g. sellX coinX coinY 997 1000). Repeat for each method")
+    roles.add_argument("--funded", action="store_true",
+                       help="also certify sufficient frame gas for token methods, including "
+                            "interleaved reads and payments (only --token roles)")
     roles.add_argument("--out", type=Path, help="write the joint Lean proof on success")
     token_link = actions.add_parser("link-token", help="prove a Fixed client against the certified ERC20 image")
     token_link.add_argument("client", type=Path, help="trusted local Fixed client source")
@@ -472,7 +475,7 @@ def main():
             from fixed_roles import link
             return link(args.client, args.package, args.peer, args.token, args.out,
                         trust=args.trust, accounts=args.account, products=args.product,
-                        distinct=args.distinct)
+                        distinct=args.distinct, funded=args.funded)
         if args.command == "link":
             if args.peer_engine == "accounts":
                 from fixed_accounts_link import link

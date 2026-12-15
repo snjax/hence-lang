@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import account_package
 import auto_trust
+import fixed_funding as fuel
 import fixed_product
 import fixed_views as views
 from fixed_link import join
@@ -17,9 +18,14 @@ BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
-def modules(accounts, products, distinct=()):
+def modules(accounts, products, distinct=(), *, funded=False):
     return (MODULES + (BOOK_MODULES if accounts else ()) + (fixed_product.MODULES if products else ())
-            + (("IR.Auto.Batch.Apart",) if distinct else ()))
+            + (("IR.Auto.Batch.Apart",) if distinct else ()) + (fuel.MODULES if funded else ()))
+
+
+def require_tokens(token, peers, accounts):
+    if not token or peers or accounts:
+        raise ValueError("--funded requires --token roles only, without --peer or --account")
 
 
 def validate(fields, distinct=()):
@@ -151,7 +157,9 @@ theorem results : Timed.BoundAnswers Client.code Client.router {client}.methods 
     return declarations, claims, witnesses, glue
 
 
-def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=()):
+def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None):
+    if table is not None:
+        require_tokens(token, items[1:], accounts)
     distinct = tuple(distinct)
     validate(fields, distinct)
     versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
@@ -159,7 +167,8 @@ def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=
         fixed_product.validate(products, fields, token and len(items) == 1 and not accounts)
         if not interleaved(items[0][2]):
             raise ValueError("--product requires interleaved token reads and payments")
-    imports, parts, proofs, specs, names, abi = scope(items, versions, modules(accounts, products, distinct))
+    dependencies = modules(accounts, products, distinct, funded=table is not None)
+    imports, parts, proofs, specs, names, abi = scope(items, versions, dependencies)
     if specs[0][-1] != "TotalWithPeers" or any(s[-1] != "Total" for s in specs[1:]):
         raise ValueError("expected a remote Fixed client and local getter providers")
     first_book = len(items) - 1
@@ -339,6 +348,14 @@ theorem distinctBook : {book}.code ≠ Token.code := by {closed}
         claims.append(f"Timed.DeployedApart {boot} {code} pc {client}.init {client}.State.{left} "
                       f"{client}.State.{right}")
         witnesses.append(f"Client.certified.deployedApart (by verify_apart {client}.init)")
+    if table is not None:
+        definitions, _, _, proof = fuel.statements(client, "Client", table, closed)
+        decls.append(definitions)
+        claims.append(f"funded {code} rc ic")
+        witnesses.append("schedule")
+        glue.append(f"""
+theorem schedule : funded Client.code Client.router Client.Safe := by{proof}
+""")
     declared, results, derived, evidence = observations(client, code, fields, names, books)
     decls.append(declared)
     claims.extend(results)
@@ -377,9 +394,9 @@ end FormalEVM.Request
             "\n".join([*proofs, *glue]), binding, (*versions, "RoleLink"))
 
 
-def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=()):
+def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None):
     abi, expected, proof, binding, namespaces = assemble(
-        items, fields, token, trust, accounts=accounts, products=products, distinct=distinct)
+        items, fields, token, trust, accounts=accounts, products=products, distinct=distinct, table=table)
     with TemporaryDirectory() as folder:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         report = auto_trust.check(files, Path(folder), expected,
@@ -388,7 +405,10 @@ def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=()
     return expected + proof + binding, report
 
 
-def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=(), distinct=()):
+def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=(), distinct=(),
+         funded=False):
+    if funded:
+        require_tokens(tokens, peers, accounts)
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     distinct = tuple(distinct)
     validate(fields, distinct)
@@ -412,11 +432,24 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
         for (_, _, directory), (_, files) in zip(accounts, books, strict=True):
             account_package.compare(Path(directory), files)
 
-    join(inputs, trust, out, modules(books, products, distinct),
-         lambda items, policy: replay(items, fields, token, policy, accounts=books, products=products,
-                                      distinct=distinct),
-         before_publish=recheck)
+    table = None
+
+    def verify_roles(items, policy):
+        nonlocal table
+        if funded:
+            # Use the pinned source and regenerated files from join. Never change
+            # the package undergoing standalone verification in the other task.
+            (program, name, files), = items
+            files = fuel.named_package(client, package, policy, program, files)
+            table = fuel.proposal(program, name, files)
+            items = [(program, name, files)]
+        return replay(items, fields, token, policy, accounts=books, products=products,
+                      distinct=distinct, table=table)
+
+    join(inputs, trust, out, modules(books, products, distinct, funded=funded),
+         verify_roles, before_publish=recheck)
     print("Verified external roles:", ", ".join(fields))
+    fuel.announce(table)
     if distinct:
         pairs = ", ".join(f"{left} and {right}" for left, right in distinct)
         print("Verified distinct addresses on deployment for", pairs)

@@ -1,4 +1,4 @@
-"""Check the CLI and the exact product and deployment obligations without invoking Lean."""
+"""Check the CLI and the exact product, deployment and funding obligations without invoking Lean."""
 import contextlib
 import io
 import json
@@ -99,6 +99,79 @@ class ProductRoles(unittest.TestCase):
                                            ([CLIENT], FIELDS * 2, TOKEN, [])):
             with self.subTest(fields=fields, books=books), self.assertRaises(ValueError):
                 roles.assemble(items, fields, token, None, accounts=books, products=[RULE])
+
+
+class FundedRoles(unittest.TestCase):
+    args = ["fem", "link-roles", "contract", "package"]
+    output = ('FEM_READ [["rate()"],[8192]]\n'
+              'FEM_MOVE [["right(uint256,uint256)","left(uint256,uint256)"],[100001,100002]]\n')
+    data = {"staticcalls": [{"name": "rate"}], "calls": [
+        {"name": name, "reads": [0, 1, 3]} for name in ("right", "left")]}
+
+    def test_cli(self):
+        def join(inputs, trust, out, modules, replay, **kwargs):
+            self.assertIn("IR.Auto.Batch.Funded", modules)
+            source, name, files = CLIENT
+            files = files | {"Certificate.lean": "import Expected\ntheorem readSemantics : True := True.intro\n",
+                             "assumptions.json": json.dumps(self.data)}
+            replay([(source, name, files)], trust)
+
+        args = self.args + ["--token", "alpha", "--token", "beta", "--product", *RULE,
+                            "--distinct", *FIELDS, "--funded"]
+        with (patch.object(sys, "argv", args), patch.object(roles, "join", join),
+              patch.object(roles.views.fixed, "_lake", return_value=self.output) as proposal,
+              patch.object(roles.auto_trust, "check") as checker, contextlib.redirect_stdout(io.StringIO()) as out):
+            fem.main()
+        self.assertIn("infer_call_groups _root_.Routing.methods using slots", proposal.call_args.kwargs["source"])
+        (files, _, expected, *_), _ = checker.call_args
+        self.assertIn("import FormalEVM.IR.Auto.Batch.Funded", expected)
+        self.assertIn("infer_call_groups _root_.ClientDSL.Routing.methods using Client.slots", expected)
+        self.assertIn("= some [100001, 100002]", expected)
+        self.assertIn("= some [8192]", expected)
+        delivery = expected.split("def Delivery : Prop :=")[-1]
+        for claim in ("funded [96, 1] rc ic", "Timed.DeployedApart", "Timed.DialogueHistory", "Timed.ProductHistory"):
+            self.assertIn(claim, delivery)
+        proof, witness = files["Certificate.lean"].split("theorem verified : Delivery :=")
+        self.assertIn("theorem schedule : funded Client.code Client.router Client.Safe", proof)
+        for step in ("read", "move"):
+            self.assertIn(f"Timed.Calls.{step}Schedule", proof)
+            self.assertIn(f"Client.{step}Semantics", proof)
+        self.assertIn("verify_sequence_paths", proof)
+        self.assertIn(", schedule,", witness)
+        self.assertIn("rate() 8192", out.getvalue())
+        self.assertIn("left(uint256,uint256) 100002", out.getvalue())
+
+    def test_optional(self):
+        _, expected, proof, *_ = roles.assemble([CLIENT], FIELDS, TOKEN, None)
+        self.assertNotIn("Batch.Funded", expected)
+        self.assertNotIn("funded", expected + proof)
+
+    def test_reject_non_token_roles(self):
+        for extra in ([], ["--token", "alpha", "--peer", "oracle", "Oracle.lean", "p"],
+                      ["--token", "alpha", "--account", "book", "Book.lean", "b"]):
+            with (self.subTest(extra=extra), patch.object(sys, "argv", self.args + ["--funded", *extra]),
+                  patch.object(roles, "join") as join, contextlib.redirect_stderr(io.StringIO()) as error,
+                  self.assertRaises(SystemExit) as raised):
+                fem.main()
+            self.assertNotEqual(raised.exception.code, 0)
+            self.assertIn("--funded", error.getvalue())
+            join.assert_not_called()
+
+    def test_incomplete_schedule(self):
+        for costs in ("null", "[100001]", "[0,100002]"):
+            with self.subTest(costs=costs), self.assertRaisesRegex(ValueError, "complete frame gas"):
+                roles.fuel.parse(self.output.replace("[100001,100002]", costs), self.data)
+        with self.assertRaisesRegex(ValueError, "inferred client methods"):
+            roles.fuel.parse(self.output, self.data | {"calls": self.data["calls"][::-1]})
+
+    def test_legacy(self):
+        named = "theorem readSemantics : True := True.intro\ntheorem remotes : True := True.intro\n"
+        renewed = CLIENT[2] | {"Certificate.lean": named}
+        old = renewed | {"Certificate.lean": roles.views.inline_semantics(named)}
+        with patch.object(roles.views, "generate_package", return_value=renewed):
+            self.assertEqual(roles.fuel.named_package(None, None, None, "", old), renewed)
+            with self.assertRaisesRegex(ValueError, "legacy"):
+                roles.fuel.named_package(None, None, None, "", old | {"runtime.hex": "6002"})
 
 
 class DistinctRoles(unittest.TestCase):
