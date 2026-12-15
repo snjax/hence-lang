@@ -15,7 +15,7 @@ def claim(labels):
             f"{labels['receive']} gates readers")
 
 
-def _prefix(name, key, code, start, finish):
+def prefix(name, key, code, start, finish):
     proof = "  exact ⟨0,by decide,Storage.Path.refl _ _⟩"
     if start != finish:
         yield segments.segment(name + "Decode", start, finish, "", code=code)
@@ -30,7 +30,7 @@ def _prefix(name, key, code, start, finish):
 
 
 def _getter(name, key, code, start, finish):
-    yield from _prefix(name, key, code, start, finish)
+    yield from prefix(name, key, code, start, finish)
     indexed = name in ("balanceOf", "allowance")
     pair = name == "allowance"
     # Split only at the storage access. The produced Plain theorems force the

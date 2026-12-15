@@ -74,6 +74,13 @@ def binding(namespace, labels, *, shared=False):
     lines = ["import FormalEVM.LP.Fragment", f"import {namespace}.Segments", "",
              f"namespace {namespace}", "open FormalEVM", "set_option maxRecDepth 48000",
              "set_option maxHeartbeats 4000000", "", f"def fragment : LP.{schema} code where"]
+    lines.extend(binding_fields(labels, shared=shared))
+    return "\n".join(lines + ["", f"end {namespace}", ""])
+
+
+def binding_fields(labels, *, shared=False, decision="decide +kernel"):
+    """Generate the PC map and its checked local obligations for a linked image."""
+    lines = []
     rename = {"totalSupply.body": "supply", "move": "movePC", "limit": "limitPC"}
     for key in ("reject reply totalSupply.body total owner balance pair limit spender approveWrite "
                 "fromPair receiver move funds debit debitWrite current creditWrite sent log spend "
@@ -84,13 +91,13 @@ def binding(namespace, labels, *, shared=False):
     for field in ("rejectValid emitValid replyDest replyValid approvalTopic transferTopic "
                   "totalOp balanceOp limitOp fundsOp currentOp ceilingOp approveWriteOp "
                   "debitWriteOp creditWriteOp spendWriteOp").split():
-        lines.append(f"  {field} := by decide +kernel")
+        lines.append(f"  {field} := by {decision}")
     for field in ("getTotal sendTotal getBalance sendBalance getLimit sendLimit setLimit approved "
                   "fromArgs sendArgs getFunds enough subtract getCurrent increase delegated paid "
                   "paidFrom getCeiling permitted decrease deducted").split():
         if not shared or field not in ("setLimit", "getCeiling", "permitted", "decrease", "deducted"):
             lines.append(f"  {field} := Paths.{field}")
-    return "\n".join(lines + ["", f"end {namespace}", ""])
+    return lines
 
 
 def artifacts():

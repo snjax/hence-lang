@@ -1,4 +1,6 @@
 import FormalEVM.Market.GetterReplay
+import FormalEVM.Market.UpdateReplay
+import FormalEVM.Market.SetupReplay
 import FormalEVM.IR.Auto.ServiceQuotes
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceDecoder

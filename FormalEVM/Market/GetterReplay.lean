@@ -14,7 +14,7 @@ open EVM IR IR.Auto.ServiceReplay
 def methods : List Exchange.Method :=
   [.totalSupply, .balanceOf, .allowance, .factoryAddress, .tokenAddress, .name, .symbol, .decimals]
 
-def source (raw : List Nat) : Bool :=
+def source (methods : List Exchange.Method) (raw : List Nat) : Bool :=
   match DSL.Service.parse raw DSL.Exchange.Full.imports with
   | .error _ => false
   | .ok p => decide (p.base = DSL.Exchange.program) &&
@@ -46,12 +46,37 @@ def Body (m : Exchange.Method) (r : Decoder) (c : Bytes) :=
 structure Certificate (raw : List Nat) (c : Bytes) (q : Bucket.Plan) (ts : Targets)
     (receiver : Nat) (hs : List Header) (rs : List Decoder) : Prop where
   decoding : Decoding raw DSL.Exchange.Full.imports c q ts receiver hs rs
-  parsed : source raw = true
+  parsed : source methods raw = true
   paths : ∀ m ∈ methods, ∃ r ∈ rs, entry c q ts m r = true ∧ Prefix m r c ∧ Body m r c
 
 theorem mask (x t : Nat) (fits : x < modulus) :
     x * flag (flag (t = 0) = 0) % modulus = if t = 0 then 0 else x := by
   by_cases z : t = 0 <;> simp [flag,z,Nat.mod_eq_of_lt fits]
+
+/-- Common route for any inherited method with this decoder shape. -/
+theorem arrive {raw c q ts receiver hs rs ms m r i}
+    (decoding : Decoding raw DSL.Exchange.Full.imports c q ts receiver hs rs)
+    (parsed : source ms raw = true) (member : m ∈ ms) (h : entry c q ts m r = true)
+    (pre : Prefix m r c) (e : Storage.Env) (st : Storage.State) (ok : Exchange.Decodes m i) :
+    ReachedFrom ⟨5,[],[]⟩ c i e st
+      (GatedBucket.cost q i + Bucket.gateCost (StaticABI.size (Exchange.method m))+60)
+      ⟨r.finish,Exchange.stack m i,[]⟩ st := by
+  unfold source at parsed
+  split at parsed
+  · contradiction
+  rename_i p hp
+  have tr : DSL.Service.Translation raw DSL.Exchange.Full.imports p := ⟨by rw [hp]; rfl⟩
+  have inherited : Exchange.method m ∈ p.base.contract.methods :=
+    of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp parsed).2 _ member)
+  have router := (decoding.admission.router.endpoint tr (ServiceRoute.inherited inherited) _ ok.1).2
+  simp only [entry,Bool.and_eq_true,decide_eq_true_eq] at h
+  have head := Bucket.guarded (tag := ServiceRoute.tag (ServiceRoute.endpoint (Exchange.method m)))
+    h.2 (GatedBucket.deny decoding.admission.router.checked) (Nat.le_trans (Nat.le_add_right 4 _) ok.2.1.2)
+  rw [ite_eq_left ok.2.1,←h.1.2.2.1] at head
+  have reach := ReachedFrom.start (e := e) (s := st)
+    (Storage.Path.ofPure (router.trans head)) (Nat.le_refl _)
+  obtain ⟨_,le,path⟩ := pre _ e st ok
+  exact reach.trans path le
 
 open World.Execution in
 theorem Certificate.run {raw c q ts receiver hs rs}
@@ -67,23 +92,8 @@ theorem Certificate.run {raw c q ts receiver hs rs}
         Bucket.gateCost (StaticABI.size (Exchange.method m))+60+2400))
         false (write 32 x) (Exchange.commit (project j f.owner) (context j f) (World.Pure.input f) m) := by
   obtain ⟨r,_,h,pre,body⟩ := a.paths m member
-  have parsed := a.parsed
-  unfold source at parsed
-  split at parsed
-  · contradiction
-  rename_i p hp
-  have tr : DSL.Service.Translation raw DSL.Exchange.Full.imports p := ⟨by rw [hp]; rfl⟩
-  have inherited : Exchange.method m ∈ p.base.contract.methods :=
-    of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp parsed).2 _ member)
-  have router := (a.decoding.admission.router.endpoint tr (ServiceRoute.inherited inherited) _ ok.1).2
-  simp only [entry,Bool.and_eq_true,decide_eq_true_eq] at h
-  have head := Bucket.guarded (tag := ServiceRoute.tag (ServiceRoute.endpoint (Exchange.method m)))
-    h.2 (GatedBucket.deny a.decoding.admission.router.checked) (Nat.le_trans (Nat.le_add_right 4 _) ok.2.1.2)
-  rw [ite_eq_left ok.2.1,←h.1.2.2.1] at head
-  have reach := ReachedFrom.start (e := context j f) (s := project j f.owner)
-    (Storage.Path.ofPure (router.trans head)) (Nat.le_refl _)
-  obtain ⟨_,le,path⟩ := pre _ _ _ ok
-  obtain ⟨x,spec,finished⟩ := body _ _ _ _ _ ok f.sender.isLt uses rep valid (reach.trans path le)
+  have reached := arrive a.decoding a.parsed member h pre (context j f) (project j f.owner) ok
+  obtain ⟨x,spec,finished⟩ := body _ _ _ _ _ ok f.sender.isLt uses rep valid reached
   exact ⟨x,spec,(GatedBucket.installed a.decoding.admission.router.checked).tariff img native free finished⟩
 
 end FormalEVM.Market.GetterReplay

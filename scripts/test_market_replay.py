@@ -3,7 +3,7 @@ import re
 import subprocess
 
 from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit, certificate,
-                           check, decoding, lake_build, market, market_quotes, market_views, prelude)
+                           check, decoding, lake_build, market, market_quotes, market_views, market_updates, prelude)
 
 
 def verify(text):
@@ -12,7 +12,7 @@ def verify(text):
         assert report["policy"] == "native"
         native = {r["name"].split(".")[2] for r in report["additional"]}
         assert {"image", "destinations", "dispatch", "decoding", "parsed", "decode1_block0",
-                "views", "getterReturn", "prices", "quoteRoute0", "quoteRoute3"} <= native
+                "views", "updates", "ledger", "setupLayout", "getterReturn", "prices", "quoteRoute0", "quoteRoute3"} <= native
     except subprocess.CalledProcessError as err:
         raise AssertionError(err.stdout + err.stderr) from err
 
@@ -30,7 +30,7 @@ def main():
     changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
     changed = changed.replace("addLiquidity", "supplyAssets").replace("removeLiquidity", "redeemAssets")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
-    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE, market_views.MODULE)
+    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE, market_views.MODULE, market_updates.MODULE)
     base, variant, bare = market.trade_plans([source, changed, empty])
     code, at, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()

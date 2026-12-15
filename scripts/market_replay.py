@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, getters, quote paths and LP settlement."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote paths and LP settlement."""
 import argparse
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ import inventory_profile
 import lake_build
 import market_quotes
 import market_views
+import market_updates
 import segments
 import verify
 
@@ -347,15 +348,17 @@ theorem delivered :
     {install_type} ∧
     IR.Auto.ServiceReplay.Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers ∧
     {market_views.claim(labels)} ∧
+    {market_updates.claim(labels)} ∧
     {market_quotes.claim(labels)} ∧
     {settlement} :=
-  ⟨creation, decoding, views, prices, settlement⟩
+  ⟨creation, decoding, views, updates, prices, settlement⟩
 end FormalEVM.Request
 """
-    extra = f"import {market_views.MODULE}\nimport {market_quotes.MODULE}"
+    extra = f"import {market_updates.MODULE}\nimport {market_views.MODULE}\nimport {market_quotes.MODULE}"
     proof = "\n".join([extra, prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
                        admission(plan, labels), decoding(plan, code, labels),
-                       market_views.views(plan, code, labels), market_quotes.generate(plan, code, labels), spec,
+                       market_views.views(plan, code, labels), market_updates.generate(plan, code, labels),
+                       market_quotes.generate(plan, code, labels), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, "end FormalEVM.Candidate\n"])
     if not standalone:
@@ -387,7 +390,7 @@ def main():
     source = args.source.read_bytes().decode("utf-8")
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE, market_views.MODULE)
+    lake_build.build(MODULE, ROUTER, BOOT, market_quotes.MODULE, market_views.MODULE, market_updates.MODULE)
     text = certificate(source, plan, code, labels)
     try:
         report = audit(check(text))
