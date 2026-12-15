@@ -9,7 +9,19 @@ import fixed_views as compiler
 from test_fixed_sends import BASE, reject
 
 
-def exercise(rpc, package):
+def fee_variant(folder):
+    text = (BASE / "Product.lean").read_text().replace("contract Product ", "contract FeeProduct ")
+    for a, b in [("x", "y"), ("y", "x")]:
+        src = f"let d{b} ← checkedMax (d{b} * next{a.upper()} ≤ d{a} * s.{b})"
+        assert text.count(src) == 1
+        text = text.replace(src, f"let net ← checked (d{a} * 997)\n"
+                            f"    let d{b} ← checkedMax (d{b} * (s.{a} * 1000 + net) ≤ net * s.{b})")
+    src = folder / "FeeProduct.lean"
+    src.write_text(text)
+    return src
+
+
+def exercise(rpc, package, fee=False):
     from allowance_fixture import encode, ROOT
     from fixed_token_fixture import TRUE, TokenChain, check_call
     from run import hexfile, MAX
@@ -79,29 +91,40 @@ def exercise(rpc, package):
         assert not check_call(first, "CALL", pool, src, pull(n), TRUE)
         assert not check_call(second, "CALL", pool, dst, data("transfer(address,uint256)", owner, amount), TRUE)
 
-    trade("X", x, y, 100, 181)
-    check(1100, 1819, 900, 1000)
+    def quote(n, rx, ry):
+        net = n * (997 if fee else 1000)
+        return net * ry // (1000 * rx + net)
+
+    # The fee changes both outputs at these inputs.
+    n = 200 if fee else 100
+    out = quote(n, 1000, 2000)
+    back = quote(out, 2000-out, 1000+n)
+    assert not f.send(owner, pool, swap("X", n, out+1), ok=False)
+    trade("X", x, y, n, out)
+    check(1000+n, 2000-out, 1000-n, 1000)
     assert not f.send(owner, pool, swap("Y", 1, 0), ok=False)
-    trade("Y", y, x, 181, 99)
-    check(1001, 2000, 900, 819)
+    assert not f.send(owner, pool, swap("Y", out, back+1), ok=False)
+    trade("Y", y, x, out, back)
+    check(1000+n-back, 2000, 1000-n, 1000-out)
     print("Product: checked token calls, reserves, transfers, allowances and rollback")
 
 
-def main(linked):
+def main(linked, fee=False):
     with TemporaryDirectory() as directory:
         folder = Path(directory)
-        src, pkg = BASE / "Product.lean", folder / "Product"
+        src = fee_variant(folder) if fee else BASE / "Product.lean"
+        pkg = folder / src.stem
         trust = "z3" if linked else "native"
         compiler.run("build", src, pkg, trust)
         if os.environ.get("FIXED_ANVIL") == "1":
             from allowance_fixture import chain
             with chain.anvil() as rpc:
-                exercise(rpc, pkg)
+                exercise(rpc, pkg, fee)
         sends = json.loads((pkg / "assumptions.json").read_text())["calls"]
         sell = next(r for r in sends if r["name"] == "sellX")
         second, = sell["following"]
         second.pop("signature")
-        assert second["args"] == ["sender", "temp2"]
+        assert second["args"] == ["sender", "temp5" if fee else "temp2"]
         # Regenerate all hints from a bytecode candidate paying the input amount.
         reject(src, folder / "overpay", "sellX", following=[second | {"args": ["sender", "arg0"]}])
         # Retain a shared path, but give the reverse direction the wrong
@@ -117,4 +140,6 @@ def main(linked):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="include Z3 product and ERC-20 proofs")
-    main(parser.parse_args().linked)
+    parser.add_argument("--fee", action="store_true", help="use fee arithmetic and its deeper shared stack")
+    args = parser.parse_args()
+    main(args.linked, args.fee)

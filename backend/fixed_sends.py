@@ -1,4 +1,5 @@
 """Untrusted lowering of strict ABI calls under the Fixed transient gate."""
+from collections import Counter
 from dataclasses import dataclass
 
 from . import fixed_updates
@@ -140,17 +141,22 @@ def _shape(call):
     return (call.types, before, steps, after, writes), tuple(slots)
 
 
+def _headroom(call, keys):
+    # Key operands stay below cached words and all arithmetic results.
+    # Allow for a comparison, or a full snapshot for simultaneous assignment.
+    return (16 - keys - max(2, len(call.effect["writes"]))
+            - fixed_updates.results([*call.before, *call.effect["tests"]]))
+
+
 def _groups(calls):
     """Share long arithmetic paths up to a bijective renaming of storage keys."""
     groups = {}
     for i, call in enumerate(calls):
         # Only checked tails with distinct scalar destinations are reordered.
-        # Keep dynamic stack indices well inside DUP16 for the shared paths.
         if (call.caller is None and call.before and call.effect and not call.effect["logs"]
-                and len(call.effect["writes"]) <= 3 and len(call.before) + len(call.effect["tests"]) <= 8
                 and fixed_updates.results(call.before) >= 2):
             shape, keys = _shape(call)
-            if len(keys) <= 5:
+            if _headroom(call, len(keys)) >= 0:
                 groups.setdefault(shape, []).append((call, keys))
                 continue
         groups[i] = [(call, ())]
@@ -189,11 +195,13 @@ def emit(calls, arm, emit, *, done):
         saved = {}
         pending = set()
         if call.before and call.effect and not call.effect["logs"]:
-            reads = {v[1] for _, a, b in call.before for v in (a, b) if v[0] == "slot"}
-            after = {v[1] for _, a, b in call.effect["tests"] for v in (a, b) if v[0] == "slot"}
-            budget = (16 - len(keys) - max(2, len(call.effect["writes"]))
-                      - fixed_updates.results([*call.before, *call.effect["tests"]]))
-            pending.update(sorted(reads & after)[:max(0, budget)])
+            reads = Counter(v[1] for _, a, b in call.before for v in (a, b) if v[0] == "slot")
+            # Count later uses too. Cache on first use in the quote, before
+            # any CALL, and prefer the most frequently loaded words.
+            reads.update(v[1] for _, a, b in call.effect["tests"] for v in (a, b)
+                         if v[0] == "slot" and v[1] in reads)
+            budget = max(0, _headroom(call, len(keys)))
+            pending.update(k for k, count in reads.most_common(budget) if count > 1)
 
         def key(k, depth):
             if k not in keys:
