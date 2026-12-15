@@ -38,9 +38,25 @@ def checks : List (List Header) → List Bytes → Bool
   | hs :: rs, c :: cs => Local.checkMethods hs c && checks rs cs
   | _, _ => false
 
+def Supplies : List (List Header) → List Bytes → Prop
+  | [], [] => True
+  | hs :: rs, c :: cs => Local.Serves hs c ∧ Supplies rs cs
+  | _, _ => False
+
+theorem suppliesOfChecks {roles : List (List Header)} {codes : List Bytes}
+    (ok : checks roles codes = true) : Supplies roles codes := by
+  induction codes generalizing roles with
+  | nil => cases roles <;> simp_all [checks, Supplies]
+  | cons c cs ih =>
+    cases roles with
+    | nil => contradiction
+    | cons hs rs =>
+      obtain ⟨head,tail⟩ := (Bool.and_eq_true _ _).mp ok
+      exact ⟨Local.serves head, ih tail⟩
+
 theorem servesRouted {roles : List (List Header)} {images : Images} {ns : List Nat}
     {codes : List Bytes} {caller : World.Address} {req : Request}
-    (ok : checks roles codes = true) (loaded : pins images ns codes = true)
+    (ok : Supplies roles codes) (loaded : pins images ns codes = true)
     (used : Routed roles ns req) : Supported images caller req := by
   induction codes generalizing roles ns with
   | nil =>
@@ -52,11 +68,11 @@ theorem servesRouted {roles : List (List Header)} {images : Images} {ns : List N
       cases ns with
       | nil => contradiction
       | cons a ns =>
-        obtain ⟨head,tail⟩ := (Bool.and_eq_true _ _).mp ok
+        have ⟨head,tail⟩ := (show Local.Serves hs c ∧ Supplies rs cs from ok)
         obtain ⟨here,rest⟩ := (Bool.and_eq_true _ _).mp loaded
         rcases used with ⟨addr,h⟩ | later
         · exact Local.registeredMethods (methods := hs)
-            (fun _ m => by cases List.mem_singleton.mp m; exact Local.serves head)
+            (fun _ m => by cases List.mem_singleton.mp m; exact head)
             here (List.mem_singleton.mpr addr) h
         · exact ih tail rest later
 
@@ -74,7 +90,7 @@ theorem Certified.totalWithRoles {σ : Type} {init rt : Bytes} {plan : Plan}
     {roles : List (List Header)} {codes : List Bytes}
     (v : Certified init rt plan ctor encode inv router events ds groups ready)
     (fixed : FixedPeers targets ds) (routes : Routes roles targets ds)
-    (ok : Remote.checks roles codes = true) :
+    (ok : Remote.Supplies roles codes) :
     TotalWithChecks (fun images ns => Remote.pins images ns codes = true)
       init rt plan ctor encode inv router ds groups ready targets := by
   apply v.totalWithChecks fixed
