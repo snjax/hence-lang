@@ -3,10 +3,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
 import json
+import subprocess
+import sys
 
 import fixed_views as views
+from backend import lift
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples/fixed/Schedule.lean"
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples/fixed/Schedule.lean"
 
 
 def mixed(program):
@@ -25,14 +29,28 @@ def mixed(program):
 
 
 def check_mixed(tmp):
-    path, out = tmp / EXAMPLE.name, tmp / "combined"
+    path = tmp / EXAMPLE.name
     path.write_text(mixed(EXAMPLE.read_text()))
-    built = views.run("build", path, out, expected_calls=200, call_weights={"manager": 120})
-    assert views.run("verify", path, out) == built
-    assert [r["name"] for r in json.loads(built["abi.json"]) if r["type"] == "function"] == [
+    cli = [sys.executable, "-B", "scripts/fem.py"]
+
+    def package(name, exits, *forecast):
+        out = tmp / name
+        args = [path, out, "--engine", "fixed"]
+        subprocess.run([*cli, "build", *args, *forecast], cwd=ROOT, check=True)
+        # Verification has only the approved source and package. In particular
+        # it must recover both the dispatcher order and the word-return layout.
+        subprocess.run([*cli, "verify", *args], cwd=ROOT, check=True)
+        code = bytes.fromhex((out / "runtime.hex").read_text())
+        assert code.count(lift.SIZED_RETURN) == exits, name
+        assert "theorem total : Timed.Total" in (out / "Certificate.lean").read_text()
+        return json.loads((out / "abi.json").read_text())
+
+    shared = package("combined", 1, "--expected-calls", "200", "--call-weight", "manager=120")
+    inline = package("inline", 2, "--call-weight", "endTime=10000")
+    assert shared == inline
+    assert [r["name"] for r in shared if r["type"] == "function"] == [
         "manager", "postpone", "freeze", "current", "endTime", "schedule"]
-    assert "theorem total : Timed.Total" in built["Certificate.lean"]
-    print("Shared arithmetic and local methods certified together", len(bytes.fromhex(built["runtime.hex"])))
+    print("Mixed Schedule certified and replayed with shared and private getter exits")
 
 
 def main(linked):
@@ -89,5 +107,12 @@ def main(linked):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linked", action="store_true")
-    main(parser.parse_args().linked)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--linked", action="store_true", help="also test mixed and renamed deployments")
+    modes.add_argument("--mixed", action="store_true", help="only test the two mixed Schedule profiles")
+    args = parser.parse_args()
+    if args.mixed:
+        with TemporaryDirectory() as tmp:
+            check_mixed(Path(tmp))
+    else:
+        main(args.linked)
