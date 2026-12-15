@@ -9,9 +9,8 @@ interface Asset {
 }
 
 contract Product (s, msg) {
-  state coinX, coinY, x, y : Nat
-  invariant s.coinX < 2^160
-  invariant s.coinY < 2^160
+  state coinX, coinY : address
+  state x, y : Nat
   constructor(first : address, second : address) => return {coinX := first, coinY := second}
   view reserveX() : uint256 => s.x
   view reserveY() : uint256 => s.y

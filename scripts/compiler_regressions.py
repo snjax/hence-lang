@@ -115,7 +115,7 @@ def main():
     if args.linked:
         modules.extend(["DSL.Fixed.CheckedMath", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer"])
-        probes.extend(["FixedChecked", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
+        probes.extend(["FixedChecked", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     for probe in probes:

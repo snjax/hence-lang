@@ -104,6 +104,9 @@ def main(linked):
         assert second["args"] == ["sender", "temp2"]
         # Regenerate all hints from a bytecode candidate paying the input amount.
         reject(src, folder / "overpay", "sellX", following=[second | {"args": ["sender", "arg0"]}])
+        # Retain a shared path, but give the reverse direction the wrong
+        # permutation of the token keys. Both dispatch edges must be checked.
+        reject(src, folder / "same-assets", "sellY", target=sell["target"], following=[second])
         if linked:
             import fixed_property
             import fixed_token_link
