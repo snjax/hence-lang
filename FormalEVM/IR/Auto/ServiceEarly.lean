@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceEarlyBody
 import FormalEVM.IR.Auto.ServiceGuardPrefix
-import FormalEVM.IR.Auto.ServiceRefusal
+import FormalEVM.IR.Auto.ServiceRefusalAt
 
 /-! Bind early branch failures to the original demands. The same check works
     for reordered conditions, shared prefixes and the empty entry. -/
@@ -121,15 +121,8 @@ theorem certify (c : Certificate raw deps code q ts receiver)
       | none => simp [find] at ok
       | some m =>
         simp only [find] at ok
-        unfold Program.method at find
-        have matchesName := List.find?_some find
-        have same : m.name = e.name := eq_of_beq matchesName
-        have base := (selectEntry (e:=m) valid (List.mem_of_find?_eq_some find)).1
-        rw [same] at base
-        simp only [Program.execute,base,Program.method,find,DSL.Service.Entry.execute]
-        split
-        · exact stops (d:=d) words ok bad st f.readOnly m.outputs answers
-        · rfl
+        exact Program.reject_of_entry valid find
+          (DSL.Service.Entry.reject_of_body (stops (d:=d) words ok bad st f.readOnly m.outputs answers))
 
 end Early
 
