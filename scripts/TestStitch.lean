@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.Stitch
 import FormalEVM.CurveLP.IssueBlocks
 import FormalEVM.CurveLP.Dispatch
+import FormalEVM.LP.Segments
 
 open FormalEVM FormalEVM.EVM FormalEVM.IR
 open FormalEVM.CurveLP (enter Accepts price)
@@ -39,4 +40,15 @@ example (h : Reached [0] i e st 0 ⟨205,[],[]⟩ st) :
 example (h : Reached [0x55] i e st 0 ⟨0,[0],[]⟩ st) :
     Reached [0x55] i e st 0 ⟨0,[0],[]⟩ st := by
   fail_if_success stitch_storage h using [] to [1]
+  exact h
+
+-- Reuse from another macro on the independent LP image. No theorem names
+-- or intermediate frames are supplied, and SLOAD is charged at its upper bound.
+local macro "test_lp_route " path:ident : tactic =>
+  `(tactic| stitch_storage $path using [FormalEVM.LP.Segments] to [52])
+
+example :
+    ReachedFrom ⟨146,[],[]⟩ LP.code i e st 2114 ⟨52,[st.current 1],[]⟩ (st.touch 1) := by
+  have h : ReachedFrom ⟨146,[],[]⟩ LP.code i e st 0 ⟨146,[],[]⟩ st := .start (.refl _ _) .refl
+  test_lp_route h
   exact h

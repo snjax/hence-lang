@@ -12,7 +12,7 @@ private def index (mods : Array Ident) : MetaM Index := do
   let env ← getEnv
   let mut paths : Index := {}
   for m in mods do
-    let some id := env.getModuleIdx? m.getId
+    let some id := env.getModuleIdx? m.getId.eraseMacroScopes
       | throwErrorAt m "import the block module before stitching"
     for c in env.header.moduleData[id.toNat]!.constants do
       let tp := c.type.getForallBody
