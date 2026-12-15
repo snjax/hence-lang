@@ -1,12 +1,12 @@
 import FormalEVM.DSL.Exchange.Actions
 import FormalEVM.DSL.Exchange.Route.Model
-import FormalEVM.EVM.Keccak
+import FormalEVM.IR.Auto.Journal
 import Lean.Data.Json
 
 /- The same elaborator and continuation terms as the certificate. Only the
    factory lookup, guard predicates and price limits are lowered here. -/
 open FormalEVM DSL Exchange Exchange.Full
-open Lean (Json toJson)
+open Lean (Json toJson fromJson?)
 
 private def splitTrade (e : Service.Entry) :
     Except String (List Service.Action × Service.Body) := do
@@ -133,12 +133,20 @@ private def plan (raw : List Nat) : Except String Json := do
     ("transfer", selector Liquidity.transfer), ("transferFrom", selector Liquidity.transferFrom),
     ("factory", selector Liquidity.registry), ("quote", selector Route.peerPrice),
     ("Input", selector (Route.swap .input)), ("Output", selector (Route.swap .output))]
-  return Json.mkObj [("abi", toJson p.canonical), ("direct", toJson paths),
+  let events ← ["TokenPurchase", "EthPurchase", "AddLiquidity", "RemoveLiquidity"].mapM fun name => do
+    let some e := p.events.find? (·.name == name) | throw s!"missing event {name}"
+    unless e.inputs == [.address, .uint, .uint] do throw s!"unsupported event shape {name}"
+    return (name, Json.mkObj [("tag", toJson (IR.Auto.eventTag e)), ("indexed", toJson e.indexed)])
+  return Json.mkObj [("abi", toJson p.canonical), ("direct", toJson paths), ("events", Json.mkObj events),
     ("routes", toJson routes), ("selectors", selectors),
     ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))]
 
+-- Load Lean once for a batch. Every source is parsed and checked independently.
 def main : IO Unit := do
-  let source ← (← IO.getStdin).readToEnd
-  match plan (source.toUTF8.data.toList.map UInt8.toNat) with
-  | .ok data => IO.println data.compress
-  | .error reason => throw (IO.userError reason)
+  let input ← (← IO.getStdin).readToEnd
+  let .ok sources := (Json.parse input >>= fromJson? : Except String (List String))
+    | throw (IO.userError "expected an array of sources")
+  for source in sources do
+    match plan (source.toUTF8.data.toList.map UInt8.toNat) with
+    | .ok data => IO.println data.compress
+    | .error reason => IO.println (Json.str reason).compress

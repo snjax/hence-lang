@@ -10,13 +10,9 @@ import lp
 import lake_build
 import price
 import proportion
-from generate import Image, TRANSFER, lean_module
+from generate import Image, OPS, TRANSFER, lean_module
 
 ROOT = lp.ROOT
-TOKEN_PURCHASE = "0xcd60aa75dea3072fbc07ae6d7d856b5dc5f4eee88854f5b4abf7b680ef8bc50f"
-ETH_PURCHASE = "0x7f4091b46c33e918a0f3aa42307641d17bb67029427a5369e54b353984238705"
-ADD = "0x06239653922ac7bea6aa2b19dc486b9361821d37712eb796adfd38d81de278ca"
-REMOVE = "0x0fbf06c058b90cb038a618f8c2acbf6145f8b3570fd1fa56abb8f0f3f05b36e8"
 FACTORY = "3 159 SHL SLOAD"
 FAIL = "@reject JUMPI"
 ACQUIRE = "1 0 TSTORE"
@@ -25,20 +21,19 @@ WORD = "ISZERO 32 RETURNDATASIZE LT OR " + FAIL
 CLEAN = "DUP1 160 SHR " + FAIL
 
 
-def trade_plan(source):
+def trade_plans(sources):
     """Ask Lean for the elaborated guards, preserving the checked settlement blocks."""
     lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.DSL.Exchange.Route.Model",
-                     "FormalEVM.EVM.Keccak",
+                     "FormalEVM.IR.Auto.Journal",
                      stdout=subprocess.DEVNULL)
     p = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketTrade.lean",
-                       text=True, input=source, capture_output=True)
+                       text=True, input=json.dumps(sources), capture_output=True)
     if p.returncode:
         raise ValueError((p.stdout + p.stderr).strip())
-    plan = json.loads(p.stdout)
-    signatures, _, _ = bucket.example("Exchange")
-    if sorted(plan["abi"]) != sorted(signatures.values()):
-        raise ValueError("Exchange ABI differs from upstream")
-    return plan
+    results = [json.loads(line) for line in p.stdout.splitlines()]
+    if len(results) != len(sources):
+        raise ValueError("incomplete market plan batch")
+    return results
 
 
 def entries():
@@ -85,7 +80,24 @@ def eth_before(emit):
     emit(f"VALUE SELFBALANCE DUP2 DUP2 LT {FAIL} SUB")
 
 
-def liquidity(emit, method):
+def event(layout):
+    """Consume event arguments in ABI order, keeping only topics on the stack."""
+    OPS.setdefault("LOG1", 0xa1)
+    ops = []
+    topics, size = 0, 0
+    for indexed in layout["indexed"]:
+        if indexed:
+            topics += 1
+        else:
+            # Rotate this word above earlier topics without changing their order.
+            ops.extend(f"SWAP{i}" for i in range(1, topics + 1))
+            ops.append(f"{size} STORE")
+            size += 32
+    ops.append(f"{layout['tag']} {size} 0 LOG{1 + topics}")
+    return " ".join(ops)
+
+
+def liquidity(emit, method, logs):
     method("addLiquidity")
     emit("1 SLOAD DUP1 @more JUMPI")
     emit(f"POP 1000000000 VALUE LT 36 LOAD ISZERO OR {FAIL}")
@@ -102,7 +114,7 @@ def liquidity(emit, method):
     emit(f"DUP3 DUP3 ADD DUP1 DUP5 GT {FAIL} 1 SSTORE")
     emit("CALLER 2 ADD DUP1 SLOAD DUP4 ADD SWAP1 SSTORE")
     emit("mint: DEST @issued DUP2 @collect JUMP")
-    emit(f"issued: DEST VALUE CALLER {ADD} 0 0 LOG4")
+    emit(f"issued: DEST VALUE CALLER {logs['AddLiquidity']}")
     emit(f"DUP1 0 STORE CALLER 0 {TRANSFER} 32 0 LOG3 @done JUMP")
 
     method("removeLiquidity")
@@ -116,7 +128,7 @@ def liquidity(emit, method):
     emit("4 LOAD DUP4 SUB 1 SSTORE")
     send(emit, "refundShares", "DUP5 CALLER")
     emit("@removed CALLER DUP4 @payout JUMP")
-    emit(f"removed: DEST DUP2 DUP2 CALLER {REMOVE} 0 0 LOG4")
+    emit(f"removed: DEST DUP2 DUP2 CALLER {logs['RemoveLiquidity']}")
     emit(f"4 LOAD 0 STORE 0 CALLER {TRANSFER} 32 0 LOG3")
     emit(f"{RELEASE} 0 STORE 32 STORE 64 0 RETURN")
 
@@ -193,7 +205,7 @@ def entry_guards(emit, row):
     return predicates(guards)
 
 
-def direct(emit, method, rows):
+def direct(emit, method, rows, logs):
     guards = {}
     for row in rows:
         method(row["name"])
@@ -221,7 +233,7 @@ def direct(emit, method, rows):
     send(emit, "refundExcess", "DUP5 VALUE SUB CALLER")
     emit("noRefund: DEST DUP1 4 LOAD")
     emit("payToken: DEST @tokenPaid DUP5 DUP3 @payout JUMP")
-    emit(f"tokenPaid: DEST SWAP1 CALLER {TOKEN_PURCHASE} 0 0 LOG4 SIZE @done JUMPI {RELEASE} STOP")
+    emit(f"tokenPaid: DEST SWAP1 CALLER {logs['TokenPurchase']} SIZE @done JUMPI {RELEASE} STOP")
 
     emit(f"tokenInput: DEST {guards['tokenInput']} acquireTI: {ACQUIRE}")
     reserve(emit, "tiReserve")
@@ -235,7 +247,7 @@ def direct(emit, method, rows):
     emit("payEth: DEST")
     send(emit, "sendEth", "DUP6 DUP9")
     emit("@ethPaid DUP2 @collect JUMP")
-    emit(f"ethPaid: DEST CALLER {ETH_PURCHASE} 0 0 LOG4 @done JUMP")
+    emit(f"ethPaid: DEST CALLER {logs['EthPurchase']} @done JUMP")
 
 
 def routes(emit, method, rows, selectors):
@@ -284,7 +296,16 @@ def routes(emit, method, rows, selectors):
 def runtime(source=None):
     if source is None:
         source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
-    plan = trade_plan(source)
+    return link_runtime(trade_plans([source])[0])
+
+
+def link_runtime(plan):
+    if isinstance(plan, str):
+        raise ValueError(plan)
+    signatures, _, _ = bucket.example("Exchange")
+    if sorted(plan["abi"]) != sorted(signatures.values()):
+        raise ValueError("Exchange ABI differs from upstream")
+    logs = {name: event(layout) for name, layout in plan["events"].items()}
     rows = entries()
     tags = [tag for tag, _ in rows.values()]
     mode = bucket.choose(tags, True)
@@ -298,8 +319,8 @@ def runtime(source=None):
     proportion.emit(image)
     helpers(emit, plan["selectors"])
     method = arms(emit, rows, plan["payable"])
-    liquidity(emit, method)
-    direct(emit, method, plan["direct"])
+    liquidity(emit, method, logs)
+    direct(emit, method, plan["direct"], logs)
     routes(emit, method, plan["routes"], plan["selectors"])
     data = image.link()
     labels = image.labels

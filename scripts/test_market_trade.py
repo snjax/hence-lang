@@ -9,9 +9,6 @@ import market
 
 def main():
     source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
-    code, labels, _ = market.runtime(source)
-    assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
-
     changed = source.replace("require recipient != self && recipient != zero",
                              "require recipient != self")
     changed = changed.replace("deadline >= block.timestamp && sold > 0 && minEth > 0",
@@ -30,7 +27,49 @@ def main():
                               "require eth > minEth\n    require call token.transferFrom")
     changed = changed.replace("require sold <= maxTokens && eth <= maxEth",
                               "require eth < maxEth && sold <= maxTokens && sold < maxTokens")
-    variant, at, _ = market.runtime(changed)
+    changed = changed.replace("event EthPurchase(indexed address, indexed Nat, indexed Nat)",
+                              "event EthPurchase(indexed address, Nat, indexed Nat)")
+    changed = changed.replace("event TokenPurchase(indexed address, indexed Nat, indexed Nat)",
+                              "event TokenPurchase(address, Nat, Nat)")
+
+    changed = changed.replace("event AddLiquidity(indexed address, indexed Nat, indexed Nat)",
+                              "event AddLiquidity(indexed address, indexed Nat, Nat)")
+
+    # Refuse to silently keep a shared block when the DSL no longer matches it.
+    invalid = [
+        ("require call token.transfer(recipient, tokens)",
+         "require call token.transfer(msg.sender, tokens)", "unsupported settlement"),
+        ("return tokenInput(sold, minEth, deadline, recipient)",
+         "require sold > 0\n    return tokenInput(sold, minEth, deadline, recipient)",
+         "inconsistent guards"),
+        ("deadline >= block.timestamp && eth > 0",
+         "deadline >= block.timestamp && eth > 1", "unsupported trade condition"),
+        ("require sold <= maxTokens && eth <= maxEth",
+         "require sold + 1 <= maxTokens && eth <= maxEth", "unsupported price expression"),
+        ("let target = findExchange(asset)",
+         "let target = findExchange(msg.sender)", "unexpected lookup"),
+        ("let bought: Nat = call peer.ethToTokenTransferInput(minTokens, deadline, recipient)",
+         "let bought: Nat = call peer.ethToTokenTransferInput(minTokens, deadline, msg.sender)",
+         "unsupported settlement"),
+        ("let target = findExchange(asset)",
+         "let target = findExchange(asset)\n    require asset != zero", "inconsistent guards"),
+        ("ethInput(1, block.timestamp, msg.sender)",
+         "ethInput(2, block.timestamp, msg.sender)", "unsupported receive path"),
+    ]
+
+    base, other, *rejected = market.trade_plans(
+        [source, changed] + [source.replace(old, new, 1) for old, new, _ in invalid])
+    code, labels, _ = market.link_runtime(base)
+    assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
+    variant, at, _ = market.link_runtime(other)
+    # Indexing changes topic and data placement, but not the signature.
+    for name in ("EthPurchase", "TokenPurchase", "AddLiquidity"):
+        assert other["events"][name]["tag"] == base["events"][name]["tag"]
+    assert variant.startswith(bytes.fromhex("5b343390915f527f"), at["issued"])
+    assert variant.startswith(bytes.fromhex("5b33905f527f"), at["ethPaid"])
+    assert variant.startswith(bytes.fromhex("5b90335f526020526040527f"), at["tokenPaid"])
+    assert variant.startswith(bytes.fromhex("60205fa3"), at["ethPaid"] + 38)
+    assert variant.startswith(bytes.fromhex("60605fa1"), at["tokenPaid"] + 44)
 
     for direction, arg in (("ethToToken", 68), ("tokenToEth", 100)):
         for side in ("Input", "Output"):
@@ -65,34 +104,14 @@ def main():
     assert variant.startswith(bytes.fromhex("5b81604435111581602435101781602435111517603f57"),
                               at["roPrice"])
 
-    # Refuse to silently keep a shared block when the DSL no longer matches it.
-    for old, new, reason in [
-        ("require call token.transfer(recipient, tokens)",
-         "require call token.transfer(msg.sender, tokens)", "unsupported settlement"),
-        ("return tokenInput(sold, minEth, deadline, recipient)",
-         "require sold > 0\n    return tokenInput(sold, minEth, deadline, recipient)",
-         "inconsistent guards"),
-        ("deadline >= block.timestamp && eth > 0",
-         "deadline >= block.timestamp && eth > 1", "unsupported trade condition"),
-        ("require sold <= maxTokens && eth <= maxEth",
-         "require sold + 1 <= maxTokens && eth <= maxEth", "unsupported price expression"),
-        ("let target = findExchange(asset)",
-         "let target = findExchange(msg.sender)", "unexpected lookup"),
-        ("let bought: Nat = call peer.ethToTokenTransferInput(minTokens, deadline, recipient)",
-         "let bought: Nat = call peer.ethToTokenTransferInput(minTokens, deadline, msg.sender)",
-         "unsupported settlement"),
-        ("let target = findExchange(asset)",
-         "let target = findExchange(asset)\n    require asset != zero", "inconsistent guards"),
-        ("ethInput(1, block.timestamp, msg.sender)",
-         "ethInput(2, block.timestamp, msg.sender)", "unsupported receive path"),
-    ]:
+    for plan, (_, _, reason) in zip(rejected, invalid, strict=True):
         try:
-            market.runtime(source.replace(old, new, 1))
+            market.link_runtime(plan)
         except ValueError as error:
             assert reason in str(error), str(error)
         else:
             raise AssertionError(f"expected rejection: {reason}")
-    print("V1 trade guard lowering, changed DSL and incompatible settlement checks passed")
+    print("V1 guards, routed price limits, event layouts and incompatible settlement checks passed")
 
 
 if __name__ == "__main__":
