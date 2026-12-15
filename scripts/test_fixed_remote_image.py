@@ -1,0 +1,174 @@
+"""Standalone checks of Fixed routing, external request encoding and lifted hints."""
+from hashlib import sha256
+import os
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from backend import fixed, fixed_updates, lift, lift_remote
+from backend.fixed_update_image import compile_runtime
+
+
+LOCAL = fixed_updates.Updates([dict(name="configure", selector=0x33445566, types=["uint256"],
+                                   tests=[], writes=[[3, ["arg", 0]]], logs=[])])
+GETTERS = fixed.Getters.parse([["cached", 0, "uint256", None]])
+LOCAL_METHODS = {"configure": (0x33445566, 1, False), "cached": (0x21222324, 0, True)}
+FUNDS = dict(name="funds", target=3, tag=0x70a08231, args=["self"], output=None)
+SYNC = dict(name="sync", target=5, tag=0x18160ddd, args=[], output=0)
+METHODS = {"funds": (0x12345678, 0, True), "sync": (0x22345679, 0, False)}
+HELPER = bytes.fromhex("5b5afa156038573d6020186038575f519056")
+
+
+def remote_only(reads, methods=METHODS):
+    return compile_runtime(fixed_updates.Updates([]), methods=methods, remotes=reads)
+
+
+class RemoteImage(unittest.TestCase):
+    def test_local_compatibility(self):
+        kw = dict(getters=GETTERS, methods=LOCAL_METHODS, order=["configure", "cached"])
+        out = compile_runtime(LOCAL, **kw)
+        self.assertEqual(out, compile_runtime(LOCAL, **kw, remotes=[]))
+        self.assertEqual(out.remote_indices, ())
+        # The same local image generated before introducing remote plans.
+        self.assertEqual(sha256(out.code).hexdigest(),
+                         "ce07d5a8ae717ac2f74bb159231ca8d15e160ddf2d7a223c2ddb934ccc993efe")
+
+    def test_mixed_order(self):
+        methods = LOCAL_METHODS | METHODS
+        order = ["sync", "configure", "funds", "cached"]
+        out = compile_runtime(LOCAL, getters=GETTERS, methods=methods, order=order,
+                              remotes=[FUNDS, SYNC])
+        self.assertEqual(out.remote_indices, (0, 2))
+        self.assertEqual(out.action_indices, (1,))
+        self.assertEqual([a[0] for a in out.arms], [methods[k][0] for k in order])
+        self.assertEqual([a[3] for a in out.arms], [4, 36, 4, 4])
+        code = out.code
+        self.assertTrue(code.startswith(bytes.fromhex("5f5c603857")))  # guard before dispatch
+        self.assertTrue(code.startswith(lift.REJECT, 56))
+        self.assertEqual(code.count(HELPER), 1)
+        action, local, view, getter = out.body_pc
+        self.assertIn(".done", lift.guarded(code, local, arithmetic=True))
+        self.assertIn(".word", lift.trace(code, getter))
+        self.assertTrue(code.startswith(lift.ACQUIRE + bytes.fromhex("6318160ddd5f52"), action))
+        self.assertTrue(code.startswith(bytes.fromhex("6370a082315f5230602052"), view))
+        self.assertIn(bytes.fromhex("60205f6004601c600554"), code[action:])
+        self.assertIn(bytes.fromhex("60205f6024601c600354"), code[view:action])
+        read = lift_remote.trace(code, view)
+        write = lift_remote.trace(code, action, effects=True)
+        for hint in (read, write):
+            self.assertEqual(hint.count(".invoke 56 "), 1)
+        self.assertIn(".self ", read)
+        self.assertIn(".reply", read)
+        self.assertNotIn(".store", read)
+        self.assertIn(".store", write)
+        self.assertIn(".done", write)
+        self.assertNotIn(".self ", write)
+        self.assertRaises(ValueError, lift_remote.trace, code, action)
+        self.assertRaises(ValueError, lift_remote.trace, code, view, effects=True)
+
+    def test_limits_and_relocation(self):
+        top = 2**256 - 1
+        read = FUNDS | dict(target=0, tag=0, args=["sender", "self"])
+        write = SYNC | dict(tag=2**32-1, target=top-1, output=top)
+        for row in (read, write):
+            out = remote_only([row], {row["name"]: METHODS[row["name"]]})
+            self.assertEqual(out.action_indices, ())
+            self.assertEqual(out.remote_indices, (0,))
+            hint = lift_remote.trace(out.code, out.body_pc[0], effects=row["output"] is not None)
+            if row is read:
+                self.assertIn(".reply", hint)
+                self.assertLess(hint.index(".caller"), hint.index(".self"))
+                self.assertIn(bytes.fromhex("5f5f523360205230604052"), out.code)
+                self.assertIn(bytes.fromhex("60205f6044601c5f54"), out.code)
+            else:
+                self.assertIn(f".push 32 {top-1}", hint)
+                self.assertIn(f".push 32 {top}", hint)
+                self.assertIn(".done", hint)
+
+        # Force PUSH2 references to the common helper and each continuation.
+        rows = [write | dict(name=f"r{i}") for i in range(15)]
+        out = remote_only(rows, {r["name"]: (0x10000001+i, 0, False) for i, r in enumerate(rows)})
+        self.assertGreater(out.code.index(HELPER), 255)
+        self.assertEqual(out.code.count(HELPER), 1)
+        for pc in out.body_pc:
+            hint = lift_remote.trace(out.code, pc, effects=True)
+            self.assertIn(f".go {out.code.index(HELPER)}", hint)
+            self.assertIn(".done", hint)
+
+    def test_mutations(self):
+        out = remote_only([FUNDS, SYNC])
+        code = out.code
+        view, action = out.body_pc
+        helper = code.index(HELPER)
+        for offset in (1, 2, 3, 5, 7, 9, 10, 12, 15, 16, 17):
+            changed = bytearray(code)
+            changed[helper + offset] ^= 1
+            self.assertRaises(ValueError, lift_remote.trace, changed, view)
+            self.assertRaises(ValueError, lift_remote.trace, changed, action, effects=True)
+        for pos, start, effects in ((code.index(bytes.fromhex("601c600354"), view)+1, view, False),
+                                    (action+1, action, True),
+                                    (code.index(lift.RELEASE)+2, action, True)):
+            changed = bytearray(code)
+            changed[pos] ^= 1
+            self.assertRaises(ValueError, lift_remote.trace, changed, start, effects=effects)
+        # These are well-formed paths. The regenerated hints must change so
+        # independent replay can compare the changed request with its DSL.
+        for pos in (view+1, code.index(b"\x30", view), code.index(b"\x60\x03\x54", view)+1):
+            changed = bytearray(code)
+            changed[pos] ^= 3
+            self.assertNotEqual(lift_remote.trace(changed, view), lift_remote.trace(code, view))
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 to exercise real CREATE")
+    def test_anvil(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        from scenario import word
+        from backend.constructor import creation
+
+        reads = [FUNDS | dict(tag=0xdd62ed3e, args=["self", "sender"]), SYNC]
+        out = remote_only(reads)
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(1_000_000)}
+
+            def deploy(rt, slots=()):
+                tx = dict(base, data="0x" + creation(rt, [], slots).hex())
+                receipt = rpc.send(tx)
+                self.assertEqual(receipt["status"], "0x1")
+                return receipt["contractAddress"]
+
+            for size, terminal in ((32, "f3"), (0, "f3"), (31, "f3"), (33, "f3"), (64, "f3"), (32, "fd")):
+                ok = size == 32 and terminal == "f3"
+                peer = deploy(bytes.fromhex(f"602a5f5260{size:02x}5f{terminal}"))
+                target = int(peer, 16)
+                addr = deploy(out.code, [(0, "lit", 7), (3, "addr", target), (5, "addr", target)])
+                for tag, _, view in METHODS.values():
+                    tx = dict(base, to=addr, data=f"0x{tag:08x}")
+                    self.assertEqual(rpc.query(tx), (ok, "0x" + (word(42) if view and ok else "")))
+                    receipt = rpc.send(tx)
+                    self.assertEqual(receipt["status"], hex(int(ok)))
+                    trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                    call, = trace["calls"]
+                    expected = "0xdd62ed3e" + word(addr) + word(base["from"]) if view else "0x18160ddd"
+                    self.assertEqual((call["type"], call["to"], call["input"]), ("STATICCALL", peer, expected))
+                    cached = rpc.call("eth_getStorageAt", addr, "0x0", "latest")
+                    self.assertEqual(int(cached, 16), 42 if ok and not view else 7)
+
+    def test_invalid_plans(self):
+        for key, values in (("target", [-1, 2**256, True, None]), ("output", [-1, 2**256, False]),
+                            ("tag", [-1, 2**32, True]), ("args", ["self", ["origin"], [1]])):
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    self.assertRaises(ValueError, remote_only, [FUNDS, SYNC | {key: value}])
+        for rows in ([FUNDS, FUNDS, SYNC], [FUNDS, SYNC | {"output": None}],
+                     [FUNDS | {"name": "unknown"}, SYNC], [FUNDS, {}]):
+            self.assertRaises(ValueError, remote_only, rows)
+        for head in ((1, 1, True), (1, 0, False), METHODS["sync"]):
+            self.assertRaises(ValueError, remote_only, [FUNDS, SYNC], METHODS | {"funds": head})
+        self.assertRaises(ValueError, compile_runtime, LOCAL, methods=LOCAL_METHODS,
+                          getters=GETTERS, remotes=[FUNDS | {"name": "cached"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
