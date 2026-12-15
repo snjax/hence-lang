@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.TokenMoveBudget
+import FormalEVM.IR.Auto.Batch.TokenPlan
 
 namespace TestTokenMoveBudget
 open FormalEVM IR.Auto DSL.Fixed World World.Execution
@@ -21,7 +21,8 @@ def simulate (method : Token.Method) (sender allowance : Nat) (args : List Nat) 
   let p : Process :=
     {env := frame, journal := writeTransient j frame.owner 0 1, cpu :=
       ⟨0,FrameProof.Remote.Token.stack req .strict 24 [],FrameProof.payload (encoded req)⟩}
-  (payment j p (moveBudget .strict 1)).map fun o =>
+  let funding := estimate [.move req.method .strict, .localPath 1 1]
+  (funding.bind (payment j p)).map fun o =>
     let st := o.pending.ledger.state
     (o.exit.success, o.observed.length, st.current 400 (Token.balanceSlot sender), st.current 400 (Token.balanceSlot 33),
       st.current 400 (Token.allowanceSlot sender 200),st.logs.length)
@@ -30,6 +31,23 @@ example : FrameProof.Remote.Token.check .strict code (EVM.jumpdests code) 0 26 2
 example : [AbiCall.Ack.direct,.strict,.optional 1,.shared 1 2].map
     (fun m => (moveBudget m 1, moveBudget m 1000)) =
     [(37649,38143),(37649,38173),(37649,38205),(37649,38216)] := by decide
+-- Backwards pricing picks the larger of the grant and the cost plus
+-- continuation at each call, even for a mixed list of different sites.
+def plan : List FuelStep := [
+  .localPath 100 2301,
+  .read (TokenPeer.interface .balanceOf) (.direct 11 false),
+  .move (TokenPeer.interface .transferFrom) .strict,
+  .localPath 104 104]
+example : estimate plan = some 42651 := by decide
+example : estimate [] 47 = some 47 := by decide
+example : estimate (plan ++ [.move (TokenPeer.interface .approve) .strict]) = none := by decide
+example : estimate [.read (TokenPeer.interface .transfer) (.jump 19)] = none := by decide
+example : estimate [.read { TokenPeer.interface .balanceOf with outputs := [.scalar .bool] }
+    (.direct 11 false)] = none := by decide
+example : estimate [.read { TokenPeer.interface .balanceOf with inputs := [.scalar .uint] }
+    (.direct 11 false)] = none := by decide
+example : estimate [.move { TokenPeer.interface .transfer with «view» := true } .strict] = none := by decide
+
 -- Tight grant threshold for the conservative child cap. A particular
 -- transfer may of course use less than this universal upper bound.
 example : let available := moveBudget .strict 1 - 2602 - 1
