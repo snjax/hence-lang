@@ -31,6 +31,45 @@ def check(base, name, raw, linked):
     return image, init
 
 
+ADJUST = b"""contract Adjust {
+  state total: uint256
+  external adjust(n: Nat, up: bool, down: bool) {
+    if up == true { total += n }
+    if down == true { total -= n }
+  }
+}
+"""
+
+
+def flip_credit_guard(image):
+    # Target the single credit-only overflow test, leaving the two condition
+    # flags and the other three paths intact. trial rebuilds creation bytes.
+    code = image.runtime
+    pc, = [i for i, op in ops(code, image.starts[0]) if op == 0x10 and code[i-1] == 0x19]
+    image.runtime = code[:pc] + b"\x11" + code[pc+1:]
+
+
+def conditional(base, linked):
+    # Neither flag means no write. With both flags, the debit must be
+    # covered by the entry balance, regardless of the order of the clauses.
+    for name, raw, bounds in [("Adjust", ADJUST, 1), ("Settle", sample("Settle"), 2)]:
+        image, _ = check(base, name, raw, linked)
+        body = [op for _, op in ops(image.runtime, image.starts[0])]
+        assert body.count(0x55) == 3  # SSTORE preserves the static barrier even for net zero.
+        # Only the independent credit can overflow on the two-write path.
+        assert body.count(0x19) == bounds
+    # Complementary guards on assignment vs debit, plus nested conditions,
+    # typed errors and a branch-local event in the other methods.
+    raw = sample("branches/Reservoir").replace(b"stored: Nat", b"stored: uint256")
+    assert b"stored: uint256" in raw
+    image, _ = check(base, "Reservoir", raw, linked)
+    body = [op for _, op in ops(image.runtime, min(image.starts))]
+    assert body.count(0x54) == body.count(0x55) == 4  # drain reads once, writes on either arm.
+    if linked:
+        trial(base / "wrong-credit", "Reversed conditional credit guard", ADJUST,
+              fault=flip_credit_guard, reject=True)
+
+
 def main(linked):
     WORK.mkdir(exist_ok=True)
     # The absence of a known lowering cannot authorize dropping a guard.
@@ -45,6 +84,7 @@ def main(linked):
         b"total += n", b"total += n let room = 2^256 - 1 - (total + n)")
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
+        conditional(base, linked)
         image, init = check(base, "Count", raw, linked)
         code = image.runtime
         body = [op for _, op in ops(code, image.starts[1])]
