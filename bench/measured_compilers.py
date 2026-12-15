@@ -13,6 +13,7 @@ from backend.generate import Image
 from fixed_token_fixture import TokenChain, check_call
 
 NAME = "MeasuredMarket"
+DISTINCT = "DistinctMarket"
 OUT = RESULTS / "measured_compilers"
 METHODS = ("sellX", "sellY")
 SIG = "(uint256,uint256)"
@@ -29,11 +30,23 @@ def surface(abi):
         ("function", m, (("uint256", None),)*2, (), "nonpayable", None) for m in METHODS]
 
 
-def reference_sources(ext):
+def reference_sources(ext, distinct=False):
     # Repeat the same optimizer matrix with the output address loaded after
     # the first read. An early refusal can then avoid a cold SLOAD.
     eager = (SOURCES / f"{NAME}.{ext}").read_text()
     sol = ext == "sol"
+    if distinct:
+        # Apply one constructor change before deriving the same eager/lazy/slots matrix.
+        if sol:
+            head = "constructor(address first, address second) {"
+            guarded = head + "\n        require(first != second);"
+            eager = eager.replace(f"contract {NAME} {{", f"contract {DISTINCT} {{")
+        else:
+            head = "deploy(const first : address; const second : address) is {"
+            guarded = head.replace(" is {", " raises forwarded is {") + (
+                "\n  if first = second then { const err : bytes := 0x; forward err; }")
+        assert eager.count(head) == 1
+        eager = eager.replace(head, guarded)
     before = "address input, address output" if sol else "const input : address; const output : address"
     after = "bool fromX" if sol else "const fromX : bool"
     changes = [(before, after)]
@@ -66,8 +79,9 @@ def reference_sources(ext):
     return variants
 
 
-def candidates(path, verify):
-    source, native, abi, init, rt = package(NAME, path, verify, "fixed")
+def candidates(path, verify, distinct=False):
+    name = DISTINCT if distinct else NAME
+    source, native, abi, init, rt = package(name, path, verify, "fixed")
     surface(abi)
     assumptions = json.loads((path / "assumptions.json").read_bytes())
     assert assumptions["profile"] == "abi-only" and assumptions["acknowledgement"] == "true-only"
@@ -89,16 +103,16 @@ def candidates(path, verify):
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         tags = {m+SIG: rpc.keccak((m+SIG).encode())[2:10] for m in METHODS}
-    refs = {ext: reference_sources(ext) for ext in ("sol", "lithe")}
+    refs = {ext: reference_sources(ext, distinct) for ext in ("sol", "lithe")}
     with TemporaryDirectory() as tmp:
         for order in ("eager", "lazy", "slots"):
             for ext, variants in refs.items():
                 if order not in variants:
                     continue
                 text = variants[order]
-                (Path(tmp)/f"{NAME}.{ext}").write_text(text)
+                (Path(tmp)/f"{name}.{ext}").write_text(text)
                 info["sources"][order+"."+ext] = digest(text.encode())
-            builds = toolchain.builds(NAME, Path(tmp), check_abi=surface)
+            builds = toolchain.builds(name, Path(tmp), check_abi=surface)
             # The final setting is Lithe. Explicit .slot operands are Solidity-specific.
             for setting, (init, rt, ids) in islice(builds, 16 if order == "slots" else 17):
                 assert ids == tags
@@ -171,7 +185,7 @@ def peer(selector):
     return code.link()
 
 
-def controls(rpc, init, rt):
+def controls(rpc, init, rt, distinct=False):
     env = TokenChain(rpc)
     owner, helper = rpc.call("eth_accounts")[:2]
     tag = lambda sig: rpc.keccak(sig.encode())[:10]
@@ -191,6 +205,21 @@ def controls(rpc, init, rt):
         assert reply == ("0x"+rt.hex() if ok else "0x"), (name, ok, reply)
         assert name == "suffix" or not ok, name
         abi[name] = ok
+    checks = {"constructor_accepts": abi}
+    if distinct:
+        # Keep rejected CREATEs outside the ten-call history. A single zero
+        # or addresses differing in only the high bit still satisfy inequality.
+        top = (1 << 160) - 1
+        checks["rejected_creation_gas"] = {}
+        for name, same in [("equal", assets[0]), ("both_zero", 0), ("both_max", top)]:
+            tx = dict(env.base, data="0x"+init.hex()+encode([same, same]))
+            receipt = execute(rpc, tx, (False, "0x"))
+            checks["rejected_creation_gas"][name] = int(receipt["gasUsed"], 16)
+            abi[name] = bool(int(receipt["status"], 16))
+        for name, pair in [("first_zero", [0, assets[1]]), ("second_zero", [assets[0], 0]),
+                           ("high_bit", [top, top ^ (1 << 159)])]:
+            abi[name], reply = rpc.query(dict(env.base, data="0x"+init.hex()+encode(pair)))
+            assert abi[name] and reply == "0x"+rt.hex()
     read = tag("balanceOf(address)")+word(pool)
     pull = tag("transferFrom(address,address,uint256)")+encode([owner, pool, 100])
     pay = tag("transfer(address,uint256)")+word(owner)
@@ -242,7 +271,7 @@ def controls(rpc, init, rt):
         if KINDS[i] == "CALL":
             for v in (0, 2):
                 run(fault=i, value=v)
-    return dict(constructor_accepts=abi, checked_swaps=count)
+    return dict(checks, checked_swaps=count)
 
 
 def tally(record):
@@ -270,9 +299,9 @@ def tsv(rows):
     return "".join("\t".join(map(str, r))+"\n" for r in rows)
 
 
-def measure(path, verify):
+def measure(path, verify, distinct=False):
     versions = toolchain.activate()
-    images, report = candidates(path, verify)
+    images, report = candidates(path, verify, distinct)
     report.update(tools=versions, hardfork="Cancun", images={})
     settings = [["image", "setting", "init_B", "runtime_B", "deploy", "success", "revert", "calls", "total"]]
     phase_rows = [["image", "method", *PHASES, "marketExecution"]]
@@ -297,7 +326,7 @@ def measure(path, verify):
                 for i, pair in enumerate(zip(expected, value, strict=True)):
                     assert pair[0] == pair[1], (name, key, i, pair)
             # Additional probes use new deployments, after the last measured receipt.
-            tested = controls(rpc, init, rt)
+            tested = controls(rpc, init, rt, distinct)
         report["images"][name] = dict(creation_sha256=digest(init), runtime_sha256=digest(rt), **tested)
         rows, costs = tally(record)
         if k == 0:
@@ -324,21 +353,26 @@ def measure(path, verify):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="verify this Fixed package instead of building one")
+    parser.add_argument("--distinct", action="store_true",
+                        help="benchmark DistinctMarket and require unequal constructor addresses in every build")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
+    out = RESULTS / "distinct_compilers" if args.distinct else OUT
     with TemporaryDirectory() as tmp:
-        outputs = measure(args.package.resolve() if args.package else Path(tmp)/NAME, bool(args.package))
+        contract = DISTINCT if args.distinct else NAME
+        path = args.package.resolve() if args.package else Path(tmp)/contract
+        outputs = measure(path, bool(args.package), args.distinct)
     print(outputs["minima.tsv"], end="")
     for name, text in outputs.items():
         if args.write:
-            OUT.mkdir(exist_ok=True, parents=True)
-            (OUT / name).write_text(text)
+            out.mkdir(exist_ok=True, parents=True)
+            (out / name).write_text(text)
         else:
-            assert (OUT / name).read_text() == text, name
+            assert (out / name).read_text() == text, name
 
 
 if __name__ == "__main__":
