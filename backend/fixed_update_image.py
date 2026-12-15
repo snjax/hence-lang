@@ -168,8 +168,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     image = generate.Image()
     # Only reads through the shared helper need a return label.
     actions = sum(not spec[2] for spec in methods.values())
-    shared_reply = len(getters.names) > 1 or (len(reads) > 1 and any(r.output is None for r in reads))
-    release, reply = "0 0 TSTORE STOP", "0 STORE 32 0 RETURN"
+    remote_reply = len(reads) > 1 and any(r.output is None for r in reads)
+    shared_reply = len(getters.names) > 1 or remote_reply
+    # Local getter paths reach the exit with empty memory. The helper for
+    # remote views can also arrive with argument words after the first.
+    release = "0 0 TSTORE STOP"
+    reply = "0 STORE 32 0 RETURN" if remote_reply else "0 STORE MSIZE 0 RETURN"
     if actions > 1:
         image.emit(f"done: DEST {release}")
         release = "@done JUMP"

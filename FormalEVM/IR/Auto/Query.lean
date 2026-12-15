@@ -24,7 +24,7 @@ def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
-  | .word, pc => wordReturn c pc
+  | .word, pc => wordReturn c pc || Query.shortReply c pc
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
 
 def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
@@ -114,7 +114,9 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
       exact (ih (ok := last) model).pure path
   | word =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-    exact answer ok proof
+    rcases Bool.or_eq_true_iff.mp ok with fixed | sized
+    · exact answer fixed proof
+    · exact Query.answerSized sized proof
   | revert =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof

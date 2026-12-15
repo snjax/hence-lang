@@ -67,29 +67,51 @@ theorem deny (h : Gate.Deny (j.ledger.code f.codeAt) pc)
   exact halt (halt_pure (p := proc f ⟨pc+3,0::0::xs,[]⟩ (patch j f.owner t) gas)
     op (Nat.zero_le _)) j
 
-theorem answer {x : Nat} (ok : wordReturn (j.ledger.code f.codeAt) pc = true)
+private theorem answerWith {x endPC fee : Nat}
+    (a : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 95)
+    (b : ((j.ledger.code f.codeAt)[pc+1]?.getD 0).toNat = 82)
+    (g : ((j.ledger.code f.codeAt)[endPC]?.getD 0).toNat = 243)
+    (last : Path (j.ledger.code f.codeAt) (World.Pure.input f)
+      ⟨pc+2,[],write 32 x⟩ fee ⟨endPC,[0,32],write 32 x⟩)
     (accept : Q false (write 32 x) t) : From j f ⟨pc,[x],[]⟩ t Q := by
-  simp only [wordReturn,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨a,b,⟨d,v⟩,f0,g,_⟩ := ok
   apply From.pure (b := ⟨pc+1,[0,x],[]⟩) (g := 2) _
     (Path.cons (g := 2) (by simp only [EVM.step,a]) (by simp) (.refl _))
   have shape : put [] 0 (write 32 x) = write 32 x := by simp [put,slice]
   apply From.localOp (b := ⟨pc+2,[],write 32 x⟩) (g := 6) (u := t) _
     (Storage.mstore b (n := 0) rfl rfl shape) (by decide) (by simp)
-  have last : Path (j.ledger.code f.codeAt) (World.Pure.input f)
-      ⟨pc+2,[],write 32 x⟩ 5 ⟨pc+5,[0,32],write 32 x⟩ := by
-    refine Path.first (Proof.Steps.push1 d v) (by simp) ?_
-    refine .cons (g := 2) ?_ (by simp) (.refl _)
-    simp only [EVM.step,f0]
   apply From.pure _ last
   refine ⟨0,false,write 32 x,t,accept,?_⟩
   intro gas
   have op : EVM.step (j.ledger.code f.codeAt) (World.Pure.input f)
-      ⟨pc+5,[0,32],write 32 x⟩ = .halt 0 false (write 32 x) := by
+      ⟨endPC,[0,32],write 32 x⟩ = .halt 0 false (write 32 x) := by
     simp only [EVM.step,g]
     change EVM.Action.halt (expand (write 32 x) 0 32) false (write 32 x) = _
     simp [expand,memCost,words]
-  exact halt (halt_pure (p := proc f ⟨pc+5,[0,32],write 32 x⟩ (patch j f.owner t) gas)
+  exact halt (halt_pure (p := proc f ⟨endPC,[0,32],write 32 x⟩ (patch j f.owner t) gas)
     op (Nat.zero_le _)) j
+
+theorem answer {x : Nat} (ok : wordReturn (j.ledger.code f.codeAt) pc = true)
+    (accept : Q false (write 32 x) t) : From j f ⟨pc,[x],[]⟩ t Q := by
+  simp only [wordReturn,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨a,b,⟨d,v⟩,f0,g,_⟩ := ok
+  refine answerWith (endPC := pc+5) (fee := 5) a b g ?_ accept
+  refine Path.first (Proof.Steps.push1 d v) (by simp) ?_
+  refine .cons (g := 2) ?_ (by simp) (.refl _)
+  simp only [EVM.step,f0]
+
+def shortReply (c : Bytes) (pc : Nat) :=
+  Region.sees c pc [.op 95,.op 82,.op 89,.op 95,.op 243]
+
+/-- At a local getter exit the only memory word is the returned value. -/
+theorem answerSized {x : Nat} (ok : Query.shortReply (j.ledger.code f.codeAt) pc = true)
+    (accept : Q false (write 32 x) t) : From j f ⟨pc,[x],[]⟩ t Q := by
+  simp only [Query.shortReply,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨a,b,d,f0,g,_⟩ := ok
+  refine answerWith (endPC := pc+4) (fee := 4) a b g ?_ accept
+  refine Path.first (g := 2) (b := ⟨pc+3,[32],write 32 x⟩) ?_ (by simp) ?_
+  · simp only [EVM.step,d]
+    simp [words]
+  refine .cons (g := 2) ?_ (by simp) (.refl _)
+  simp only [EVM.step,f0]
 
 end FormalEVM.IR.Auto.FrameProof.Query

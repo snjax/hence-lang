@@ -33,7 +33,7 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual(out.remote_indices, ())
         # Two local methods use the same linear dispatcher with or without remote plans.
         self.assertEqual(sha256(out.code).hexdigest(),
-                         "7cb784ac6c4f0892c71208137f88eee9ff0fde41c68cf1bbb463a00404f22aec")
+                         "55b3118c60c5f1f24b8bd527274cc08675b68df824169c64756128ba5531004d")
 
     def test_single_reader(self):
         methods = {k: (METHODS | LOCAL_METHODS)[k] for k in ("sync", "cached")}
@@ -44,7 +44,7 @@ class RemoteImage(unittest.TestCase):
         self.assertTrue(out.code.endswith(bytes.fromhex("5f515f555f5f5d")))  # load, store, release, implicit STOP
         self.assertNotIn(bytes.fromhex("90565b"), out.code)  # no SWAP1 JUMP JUMPDEST
         self.assertIn(".direct", lift_remote.trace(out.code, action, effects=True))
-        self.assertTrue(out.code.startswith(bytes.fromhex("5f545f5260205ff3"), getter))
+        self.assertTrue(out.code.startswith(bytes.fromhex("5f545f52595ff3"), getter))
         self.assertIn(".store", lift_remote.trace(out.code, action, effects=True))
 
     def test_mixed_order(self):

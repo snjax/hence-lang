@@ -11,6 +11,7 @@ else:
     import checked, generate, lift_emit
 
 RETURN_WORD = bytes.fromhex("5f5260205ff3")
+SIZED_RETURN = bytes.fromhex("5f52595ff3")
 REJECT = bytes.fromhex("5b5f5ffd")
 # operation, number of inputs, number of outputs
 OPS = {
@@ -82,7 +83,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             return f"(.invoke {name} {ret} {walk(ret, out, seen)})"
         if effects and code.startswith(RELEASE, pc):
             return ".done"
-        if not effects and code.startswith(RETURN_WORD, pc):
+        if not effects and code.startswith((RETURN_WORD, SIZED_RETURN), pc):
             return ".word"
         if code.startswith(REJECT, pc):
             return ".revert"

@@ -14,13 +14,14 @@ def queryPath (c : Bytes) (labels : List Nat) : Query.Trace → Nat → Bool
   | .shr tail, pc => test c pc [.op 28] && queryPath c labels tail (pc+1)
   | .clock tail, pc => test c pc [.op 66] && queryPath c labels tail (pc+1)
   | .invoke k ret tail, pc => k.check c labels pc ret && queryPath c labels tail ret
-  | .word, pc => test c pc [.op 95,.op 82,.lit 1 32,.op 95,.op 243]
+  | .word, pc => test c pc [.op 95,.op 82,.lit 1 32,.op 95,.op 243] ||
+      test c pc [.op 95,.op 82,.op 89,.op 95,.op 243]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
 
 theorem queryPath_eq (c : Bytes) (labels : List Nat) (t : Query.Trace) (pc : Nat) :
     t.check c labels pc = queryPath c labels t pc := by
   induction t generalizing pc <;>
-    simp only [Query.Trace.check, queryPath, wordReturn, test_eq, *]
+    simp only [Query.Trace.check, queryPath, wordReturn, Query.shortReply, test_eq, *]
 
 def query (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Query.Trace) :=
   p.methods.any fun m =>
