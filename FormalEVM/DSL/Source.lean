@@ -67,10 +67,15 @@ private def unit (raw : List Nat) (imports : Imports)
     transient,
     events := start.spec.events ++ (api.map Interface.events).getD [],
     errors := start.spec.errors ++ (api.map Interface.errors).getD []}
-  let (d,ts) ← declarationsP imports 256 {start with spec} ts
+  if imports.ambient && !(start.checked.getD []).isEmpty then
+    throw "uint256 state is unsupported in service extensions"
+  let checked := if imports.ambient then none else some (start.checked.getD [])
+  let (d,ts) ← declarationsP imports 256 {start with spec,checked} ts
   unless imports.links.isEmpty || d.linked do throw "unexpected link addresses"
   let d := if imports.ambient then withAmbient d else d
   let (methods,defs) ← methodTableP d.types transient d.env 256 [] ts
+  -- Inherited methods already carry their checks, only process new entries.
+  let methods ← Storage.methods (d.checked.getD []) methods
   let c := {d.spec with methods := d.spec.methods ++ methods.map Prod.fst}
   let words := retained ++ (methods.filter Prod.snd).map (·.1.name)
   match api with

@@ -19,7 +19,7 @@ def parse (raw : List Nat) : Except String Factory := runParser do
   unless raw.length ≤ 16384 do throw "contract exceeds 16384 bytes"
   let "contract" :: name :: "{" :: ts ← tokenize raw | throw "expected a contract"
   fresh {} [] name
-  let (d,"constructor" :: more) ← declarationsP {} 256 {spec := {name,methods := []}} ts
+  let (d,"constructor" :: more) ← declarationsP {} 256 {spec := {name,methods := []}, checked := some []} ts
     | throw "expected a constructor with arguments"
   if d.constructorSeen then throw "duplicate constructor"
   let (ps,"{" :: rest) ← arguments (parameter d.types) more | throw "expected constructor body"
@@ -27,10 +27,12 @@ def parse (raw : List Nat) : Except String Factory := runParser do
   let env ← parameters d.types d.env ps false
   let b ← blockP d.types d.env ps.length 64 env [] 0 rest
   if b.result.isSome then throw "constructor cannot return a value"
+  let body ← Storage.checked (d.checked.getD []) b.rules (creation := true)
   let entry : Method :=
     {name := "constructor", inputs := ps.map (·.kind.wire),
-     output := .unit, mutability := .nonpayable, body := b.rules}
+     output := .unit, mutability := .nonpayable, body}
   let (methods,_) ← methodTableP d.types false d.env 256 [] b.rest
+  let methods ← Storage.methods (d.checked.getD []) methods
   let spec := {d.spec with methods := methods.map Prod.fst}
   let words := (methods.filter Prod.snd).map (·.1.name)
   unless spec.valid && entry.valid spec do throw "invalid contract, constructor or ABI"

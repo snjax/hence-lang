@@ -42,33 +42,44 @@ def invariants (types : Catalog) (env : Bindings) : Nat → Tokens → Except St
   | _, ts => .ok ([],ts)
 
 private def names (types : Catalog) : Nat → Bindings → Tokens →
-    Except String (List String × Kind × Tokens)
+    Except String (List String × Kind × Bool × Tokens)
   | 0, _, _ => .error "too many state variables"
   | n+1, env, name :: sep :: more => do
     fresh types env name
     match sep,more with
     | ",",_ =>
-      let (xs,k,rest) ← names types n ((name,⟨.nat,.scalar name,true⟩) :: env) more
-      return (name :: xs,k,rest)
-    | ":", "Nat" :: rest => return ([name],.nat,rest)
-    | ":", "address" :: rest => return ([name],.address,rest)
-    | ":", "bytes32" :: rest => return ([name],.bytes32,rest)
+      let (xs,k,checked,rest) ← names types n ((name,⟨.nat,.scalar name,true⟩) :: env) more
+      return (name :: xs,k,checked,rest)
+    | ":", "Nat" :: rest => return ([name],.nat,false,rest)
+    | ":", "uint256" :: rest =>
+      if (types.entities.lookup "uint256").isSome then throw "ambiguous uint256 state type"
+      return ([name],.nat,true,rest)
+    | ":", "address" :: rest => return ([name],.address,false,rest)
+    | ":", "bytes32" :: rest => return ([name],.bytes32,false,rest)
     | ":", t :: rest =>
       unless (types.endpoints.lookup t).isSome do throw ("unknown state type " ++ t)
-      return ([name],.entity t,rest)
+      return ([name],.entity t,false,rest)
     | _,_ => throw "expected state type"
   | _,_,_ => .error "expected a state declaration"
 
-def state (types : Catalog) : Nat → Bindings → Tokens →
-    Except String (List String × List String × Bindings × Tokens)
+def stateFields (types : Catalog) : Nat → Bindings → Tokens →
+    Except String (List String × List String × List String × Bindings × Tokens)
   | 0, _, _ => .error "too many state declarations"
   | n+1, env, "state" :: ts => do
-    let (vars,k,ts) ← names types (ts.length+1) env ts
+    let (vars,k,checked,ts) ← names types (ts.length+1) env ts
     let new : Bindings := vars.map fun name => (name,⟨k,.scalar name,true⟩)
-    let (xs,addrs,env,rest) ← state types n (new ++ env) ts
-    if k.wire == .address then return (xs,vars ++ addrs,env,rest)
-    return (vars ++ xs,addrs,env,rest)
-  | _, env, ts => .ok ([],[],env,ts)
+    let (xs,addrs,words,env,rest) ← stateFields types n (new ++ env) ts
+    if k.wire == .address then return (xs,vars ++ addrs,words,env,rest)
+    return (vars ++ xs,addrs,if checked then vars ++ words else words,env,rest)
+  | _, env, ts => .ok ([],[],[],env,ts)
+
+/-- Other profiles must opt in to the checked write pass before accepting
+a declaration. Dropping the list here would silently remove its checks. -/
+def state (types : Catalog) (n : Nat) (env : Bindings) (ts : Tokens) :
+    Except String (List String × List String × Bindings × Tokens) := do
+  let (xs,addrs,[],env,rest) ← stateFields types n env ts
+    | throw "uint256 state requires the scalar contract profile"
+  return (xs,addrs,env,rest)
 
 private def body (types : Catalog) (arity : Nat) (base env : Bindings) (defs : List Transition) (view : Bool)
     (ts : Tokens) : Parsing Block := do

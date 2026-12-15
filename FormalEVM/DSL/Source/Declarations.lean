@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Source.Methods
+import FormalEVM.DSL.Source.Storage
 
 /- Link values are supplied separately from declarations. The contract chooses
    which imported ABI and which level of evidence each endpoint requires.
@@ -25,6 +26,9 @@ structure Declarations where
   env : Bindings := []
   linked : Bool := false
   constructorSeen : Bool := false
+  /-- Only scalar units and their factories lower checked writes.
+      Other clients of the declaration parser reject this syntax. -/
+  checked : Option (List String) := none
 
 private def endpoint (i : Imports) (types : Catalog) (name api : String)
     (ts : Tokens) : Except String (Catalog × Tokens) := do
@@ -123,9 +127,12 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
     let types := d.types
     match ts with
     | "state" :: _ =>
-      let (xs,as,env,ts) ← state types (n+1) d.env ts
+      let (xs,as,words,env,ts) ← stateFields types (n+1) d.env ts
+      if d.checked.isNone && !words.isEmpty then
+        throw "uint256 state requires the scalar contract profile"
+      let checked := d.checked.map (· ++ words)
       let spec := {c with scalars := c.scalars ++ xs,addresses := c.addresses ++ as}
-      declarationsP i n {d with spec,env} ts
+      declarationsP i n {d with spec,env,checked} ts
     | "formula" :: name :: ts =>
       let (types,rest) ← formula d name ts
       declarationsP i n {d with types} rest
@@ -177,7 +184,8 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
       if d.constructorSeen then throw "duplicate constructor"
       let b ← blockP types d.env 0 64 d.env [] 0 ts
       if b.result.isSome then throw "constructor cannot return a value"
-      let creation := if c.transient then guardCalls b.rules else b.rules
+      let body ← Storage.checked (d.checked.getD []) b.rules (creation := true)
+      let creation := if c.transient then guardCalls body else body
       declarationsP i n {d with constructorSeen := true,spec := {c with creation}} b.rest
     | _ => return (d,ts)
 
