@@ -40,7 +40,7 @@ and last commands there. The baseline retains the full JSON and summary.
 | Contract | Runtime bytes | Deployment gas | Successful calls, sum | Reverted calls, sum |
 |---|---:|---:|---:|---:|
 | FractionalMeter | 110 → 73 | 76,839 → 69,031 | 166,484 → 166,382 | 198,803 → 198,731 |
-| ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,068 | 170,990 → 171,100 |
+| ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,060 | 170,990 → 171,100 |
 | SpotValue | 83 → 52 | 70,855 → 64,489 | 108,053 → 107,998 | 150,998 → 150,980 |
 
 A quotient by a binary constant can use a short shift even when no
@@ -87,13 +87,14 @@ programs and all reference images and receipts are unchanged.
 
 ### Deploy versus repeated calls
 
-The following table isolates two routing changes using ParcelIndex.
+The following table isolates routing changes using ParcelIndex.
 
 | Version | Runtime bytes | Deploy | 12 successful calls | 8 reverts | One deployment + one run |
 |---|---:|---:|---:|---:|---:|
 | Binary quotients, 3832bda | 95 | 73,785 | 257,100 | 170,990 | 501,875 |
 | Common gate, cada311 | 81 | 70,759 | 257,020 | 171,028 | 498,807 |
-| Common gate with preload | 77 | 69,895 | 257,068 | 171,100 | 498,063 |
+| Common gate with preload, e5719e1 | 77 | 69,895 | 257,068 | 171,100 | 498,063 |
+| Drop selector, dc31732 | 77 | 69,895 | 257,060 | 171,100 | 498,055 |
 | Solar gas, runs 1 | 79 | 70,391 | 257,252 | 170,561 | 498,204 |
 
 The shared length and nonpayable check maps bad calls to the absent
@@ -102,18 +103,20 @@ selectors. The new pass can lift one common unsigned argument, optionally
 with a one-byte literal, before this gate. It accepts straight-line method
 bodies with matching loads. Lean checks the final instruction prefix, the
 selector comparisons, the stack delivered to each arm and each result.
-The code size drops by two bytes per distinct nonterminal arm.
+Each distinct nonterminal arm replaces a three-byte argument load with
+a single POP. After the comparison, discarding the selector exposes the
+argument below it and costs one gas less than DUP2.
 
-Compared with 3832bda each district or batch invocation saves four gas
+Compared with 3832bda each district or batch invocation saves five gas
 and page is unchanged. Rejections increase by 9, 17 or 39 gas. Compared
 with the common gate alone, preload saves 864 gas at deployment and
-costs 120 extra per complete run. Keeping the 81-byte version becomes
+costs 112 extra per complete run. Keeping the 81-byte version becomes
 cheaper on the eighth run of this stateless workload. Select it with
 `--router grouped` or have `fem.py build --engine auto --workload FILE`
 score the candidates on weighted receipts. On the 20 recorded transactions,
 the search found eight distinct images and selected the 77-byte image at
 weight 1. At weight 8 it selected the 81-byte image for 3,495,143 gas
-versus 3,495,239 for the 77-byte image. To reproduce the second choice,
+versus 3,495,175 for the 77-byte image. To reproduce the second choice,
 run the following after the toolchain setup. Change `weight` to 1 for
 the single-run profile.
 
@@ -155,7 +158,7 @@ recorded separately.
   transaction, potentially combining different settings. Positive
   `auto_minus_best` means auto costs more. Auto beat the best of the 17
   on 19 of 23 successful calls and 10 of 24 rejected calls. The four
-  successful exceptions were `ParcelIndex.batch`, where Solar used 21
+  successful exceptions were `ParcelIndex.batch`, where Solar used 20
   less gas per call. Among single reference images, the cheapest sums
   for successful calls alone were 166,478, 257,144 and 108,103 gas in the
   contract order above. Auto reduced deployment gas by 928, 496 and
