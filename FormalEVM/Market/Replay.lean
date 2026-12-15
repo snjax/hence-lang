@@ -6,7 +6,7 @@ import FormalEVM.IR.Auto.ServiceRouteEntry
 import FormalEVM.IR.Auto.ServiceRoutedPrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
-import FormalEVM.IR.Auto.ServicePeerPayment
+import FormalEVM.IR.Auto.ServicePeerCompletion
 import FormalEVM.IR.Auto.ServiceCompletion
 import FormalEVM.IR.Auto.ServiceLiquidityEntry
 import FormalEVM.IR.Auto.ServiceLiquidityPay

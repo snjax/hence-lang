@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServicePayEth
 import FormalEVM.IR.Auto.ServicePerform
 import FormalEVM.Market.Token.Memory
 
@@ -141,75 +142,51 @@ theorem Certificate.refunded (img : image p = code) (owner : p.env.codeAt = p.en
     rw [(safe a ran).root.after.transient]
     exact held
 
-/-- No token CALL on a failed or unmodeled ETH call, and no assumptions
-    about the reply of either child. Remaining gas first pays for the
-    refund result test, then for the continuation and ABI encoder. -/
-def executeRefund (j : State) (p : Process) (token to : Address)
-    (payToken perform gas ret x : Nat) :=
-  let caller := p.env.sender
-  let n := p.env.value - x
-  let rest := [x,to.val]
-  if Send.invalid p caller n then some (⟨j,.exception,0,p.observations⟩ : Outcome)
-  else if Send.denied p n then Send.settle j (Send.declined p caller n rest) rest false
-  else (run (Send.entry p caller n) (Send.child p caller n)).bind fun a =>
-    let u := Send.finish p caller n rest a
-    if a.exit.success then
-      let q := Send.proceed u rest
-      let amount := read 32 (p.env.data.drop 4)
-      let tail := [amount,x,x,to.val]
-      let r := next q 10 ⟨payToken,tail,p.cpu.memory⟩ q.journal
-      if u.env.gas < 16 then some ⟨j,.exception,0,u.observations⟩
-      else if q.env.gas < 80 then some ⟨j,.exception,0,q.observations⟩
-      else invoke j (packed r perform ret amount x x to) gas token (.transfer to amount) ret tail
-    else Send.settle j u rest false
+/-- Compose a refund with any checked payout. The ABI target, original
+    calldata and current slot survive a successful callback. -/
+abbrev Payment := Process → Nat → Option Outcome
 
-omit h in
-private theorem runPaid {u v : Process} {g : Nat} (path : Gate.Linear u g v)
-    (j : State) {receipt : Option Outcome} (result : eval j v = receipt) :
-    eval j u = if u.env.gas < g then some ⟨j,.exception,0,u.observations⟩ else receipt := by
+def refundThen (j : State) (p : Process) (to : Address) (payToken x : Nat) (k : Payment) :=
+  ServicePayEth.sendThen j p p.env.sender (p.env.value-x) [x,to.val] fun q =>
+    let amount := read 32 (p.env.data.drop 4)
+    if q.env.gas < 10 then some ⟨j,.exception,0,q.observations⟩
+    else k (next q 10 ⟨payToken,[amount,x,x,to.val],p.cpu.memory⟩ q.journal) amount
+
+theorem Certificate.refundThenChecked (img : image p = code) (owner : p.env.codeAt = p.env.owner)
+    (busy : Gate.locked p.journal p.env.owner)
+    (cpu : p.cpu = ⟨out.refund,[0,p.env.sender.val,p.env.value-x,0,0,0,0,x,to.val],m⟩)
+    (len : m.length = 64) (excess : x < p.env.value)
+    (slot : (project p.journal p.env.owner).current 0 = token.val) (j : State) (k : Payment)
+    (pay : ∀ r amount, image r = code → r.cpu = ⟨out.payToken,[amount,x,x,to.val],m⟩ →
+      amount < 2^256 → (project r.journal r.env.owner).current 0 = token.val →
+      r.env.readOnly = p.env.readOnly → Gate.locked r.journal r.env.owner → eval j r = k r amount) :
+    eval j p = refundThen j p to out.payToken x k := by
+  obtain ⟨site,_,_,_⟩ := h.refundChecked img cpu len excess j
+  have guard : Send.Guard (image p) p.cpu.pc reject := by rw [img,cpu]; exact h.refund
+  refine ServicePayEth.sendThenChecked site guard j _ ?_
+  intro a ran ok q
+  obtain ⟨path,imageR,held,same⟩ := h.refunded img owner busy cpu ran ok
+  dsimp only
+  rw [show p.cpu.memory = m by rw [cpu]]
   split
   · exact path.low (by assumption) j
-  next enough => exact (path.paid (Nat.le_of_not_lt enough) j).trans result
+  next enough =>
+    exact (path.paid (Nat.le_of_not_lt enough) j).trans
+      (pay _ _ imageR rfl (read_lt 32 _) ((congrFun same 0).trans slot) rfl held)
 
-private theorem Certificate.afterResume {q r : Process}
-    (path : Gate.Linear q 10 r) (img : image r = code)
-    (cpu : r.cpu = ⟨out.payToken,[x,y,y,to.val],m⟩) (len : m.length = 64)
-    (fit : x < 2^256) (slot : (project r.journal r.env.owner).current 0 = token.val) (j : State) :
-    eval j q = if q.env.gas < 80 then some ⟨j,.exception,0,q.observations⟩
-      else invoke j (packed r perform tokenPaid x y y to) gas token (.transfer to x)
-        tokenPaid [x,y,y,to.val] := by
-  have pack := path.trans (h.prepare img cpu len)
-  exact runPaid pack j (h.shared.checked (p := packed r perform tokenPaid x y y to)
-    (r := .transfer to x) (tail := [x,y,y,to.val]) img rfl fit slot (by simp) h.valid j)
+def executeRefund (j : State) (p : Process) (token to : Address)
+    (payToken perform gas ret x : Nat) :=
+  refundThen j p to payToken x fun r n =>
+    if r.env.gas < 70 then some ⟨j,.exception,0,r.observations⟩
+    else invoke j (packed r perform ret n x x to) gas token (.transfer to n) ret [n,x,x,to.val]
 
 theorem Certificate.refundRun (img : image p = code) (owner : p.env.codeAt = p.env.owner)
     (busy : Gate.locked p.journal p.env.owner)
     (cpu : p.cpu = ⟨out.refund,[0,p.env.sender.val,p.env.value-x,0,0,0,0,x,to.val],m⟩)
     (len : m.length = 64) (excess : x < p.env.value)
     (slot : (project p.journal p.env.owner).current 0 = token.val) (j : State) :
-    eval j p = executeRefund j p token to out.payToken perform gas tokenPaid x := by
-  obtain ⟨_,_,_,eq⟩ := h.refundChecked img cpu len excess j
-  refine eq.trans ?_
-  unfold executeRefund
-  dsimp only
-  split
-  · rfl
-  split
-  · rfl
-  cases ran : run (Send.entry p p.env.sender (p.env.value-x))
-      (Send.child p p.env.sender (p.env.value-x)) with
-  | none => rfl
-  | some a =>
-    cases ok : a.exit.success with
-    | false => simp only [Option.bind_some,ok,Bool.false_eq_true,ite_false]
-    | true =>
-      let q := Send.proceed (Send.finish p p.env.sender (p.env.value-x) [x,to.val] a) [x,to.val]
-      let amount := read 32 (p.env.data.drop 4)
-      let r := next q 10 ⟨out.payToken,[amount,x,x,to.val],m⟩ q.journal
-      obtain ⟨path,imageR,_,same⟩ := h.refunded img owner busy cpu ran ok
-      have ready := h.afterResume (r:=r) (x:=amount) (y:=x) (to:=to) (token:=token)
-        path imageR rfl len (read_lt 32 (p.env.data.drop 4)) ((congrFun same 0).trans slot) j
-      simp only [Option.bind_some,ok,Send.settle,↓reduceIte,show p.cpu.memory = m by rw [cpu]]
-      exact ite_congr rfl (fun _ => rfl) (fun _ => ready)
+    eval j p = executeRefund j p token to out.payToken perform gas tokenPaid x :=
+  h.refundThenChecked img owner busy cpu len excess slot j _
+    (fun _ _ imageR stack fit asset _ _ => h.checked imageR stack len fit asset j)
 
 end FormalEVM.IR.Auto.ServicePayout
