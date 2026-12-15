@@ -22,7 +22,8 @@ python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
 |---|---|---|
 | `market` | [Три эталонных файла](../examples/historical/Exchange.md) | [Market.Delivery](../FormalEVM/Market/Delivery.lean) связывает создание, 34 метода и приём ETH с моделью. Для последовательности вызовов нужны запись поддержанных исполнений и разделение ключей хранилища. |
 | `market-slices` | Два эталонных файла и изменённый `ExchangeActions.fem` | **Частичная проверка**. Генератор пересобирает код, Lean проверяет [перечисленные связи](../FormalEVM/Market/Replay.lean). Общая теорема для всей истории изменённого контракта пока отсутствует. Для сборки и проверки требуется `--trust native`. |
-| `three-pool` | [Пять эталонных модулей](../FormalEVM/DSL/ThreePool/Contract.lean) и локальные формулы `Invariant.fem`, `Reserve.fem` | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). Код LP и монет можно дополнительно связать через `verify_three_pool.py --link-peers`. |
+| `three-pool` | [Пять эталонных модулей](../FormalEVM/DSL/ThreePool/Contract.lean) и локальные формулы `Invariant.fem`, `Reserve.fem` | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). |
+| `three-pool-linked` | Те же исходники и два образа внешних контрактов | [ThreePool.Linked](../FormalEVM/ThreePool/Linked.lean) связывает пул с LP и тремя экземплярами одной реализации ERC‑20. Для проверки требуется `--trust native`. |
 
 ```sh
 python3 scripts/fem.py explain examples/historical --engine market
@@ -31,7 +32,14 @@ python3 scripts/fem.py verify examples/historical .work/V1 --engine market
 
 python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
 python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
+
+python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
+python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
+
+В режиме `three-pool-linked` сборка добавляет в пакет файлы `curve_lp.runtime.hex` и `token.runtime.hex`. При проверке Lean получает байты обоих файлов из пакета. Поле `runtimeSHA256` содержит хеши байткода в порядке ролей, поле `sha256` содержит хеши файлов. В `trust.additional` перечислены четыре сравнения байткода и проверка соответствия ролей, выполненные через `native_decide`. Чтобы проверить пакет всего пула, нельзя менять режим и опускать часть файлов.
+
+Теорема требует совпадения установленного кода с этими образами, корректного представления состояний и разделения ключей. Три адреса монет используют независимые состояния. [Ограничения проверки](../examples/historical/ThreePool.md) включают поддерживаемые вложенные исполнения и отсутствие общего порога газа для внешних вызовов.
 
 Для эксперимента с изменённым действием скопируй файлы в отдельный каталог. При ошибке в `market` команда завершится с отказом. Для частичной проверки нужно выбрать `market-slices` явно.
 

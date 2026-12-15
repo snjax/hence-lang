@@ -9,13 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 PROTOCOLS = {
     "market": "Market.Delivery for the reference sources, recorded calls and separated storage",
     "market-slices": "PARTIAL Market.Replay.Required for edited actions, no lifetime theorem",
+    "three-pool-linked": "ThreePool.Linked with one LP and three identical coin runtimes, represented states and separated keys",
     "three-pool": "ThreePool reference lifetime, external interfaces assumed, no linked token images",
 }
 
 
 def selected(engine, source):
     import verify_market as market
-    if engine == "three-pool":
+    if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         return pool.approved(source)
     files = market.read(source, market.SOURCES)
@@ -29,7 +30,7 @@ def selected(engine, source):
 def explain(engine, files):
     import lake_build
     import verify_market as market
-    if engine == "three-pool":
+    if engine in ("three-pool", "three-pool-linked"):
         modules = ("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.Fixed.Json")
         program = '#eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)'
     else:
@@ -53,7 +54,28 @@ def explain(engine, files):
     print("Methods  " + ", ".join(methods))
 
 
+def linked_pool(source, folder, create):
+    import verify_three_pool as pool
+    names = ("curve_lp.runtime.hex", "token.runtime.hex")
+    files = pool.prepare(source, folder, export=create, linked=True, extra=names)
+    if create:
+        files.update(pool.read(ROOT / "backend", names))
+    # The same closed bytes supply both the theorem and the reported code hashes.
+    peers = tuple(pool.decode_peer(files[name], name) for name in names)
+    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True)
+    if create:
+        folder.mkdir()
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+    lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
+    return dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
+                runtimeSHA256={"lp": lp, "coins": [coin] * 3},
+                sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+
+
 def replay(engine, source, folder, create):
+    if engine == "three-pool-linked":
+        return linked_pool(source, folder, create)
     if engine == "market-slices":
         from verify_market_entry import run
         return run(source, folder, export=create)
@@ -74,7 +96,7 @@ def perform(args):
     for name, value in vars(args).items():
         if name not in {"source", "command", "engine", "package", "trust"} and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
-    policy = "native" if engine == "market-slices" else None
+    policy = "native" if engine in ("market-slices", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
         if policy:
             raise ValueError(f"{engine} requires --trust native")

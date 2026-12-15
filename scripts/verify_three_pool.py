@@ -112,10 +112,10 @@ def approved(source):
     return files | read(FORMULAS, RECURRENCES)
 
 
-def load(source, folder):
-    if folder.is_symlink() or {p.name for p in folder.iterdir()} != FILES:
+def load(source, folder, *, extra=()):
+    if folder.is_symlink() or {p.name for p in folder.iterdir()} != FILES.union(extra):
         raise ValueError("Unexpected package contents")
-    files = read(folder, FILES)
+    files = read(folder, FILES.union(extra))
     if any(files[k] != data for k, data in approved(source).items()):
         raise ValueError("Packaged DSL differs from the selected source")
     return files
@@ -123,13 +123,22 @@ def load(source, folder):
 
 def peer_image(path):
     from verify_market import bounded
-    data = bounded(path, 2 * 24576 + 3).removeprefix(b"0x").removesuffix(b"\n")
+    return decode_peer(bounded(path, 2 * 24576 + 3), path)
+
+
+def decode_peer(data, path):
+    data = data.removeprefix(b"0x").removesuffix(b"\n")
     if not data or len(data) > 2 * 24576 or len(data) % 2 or any(x not in b"0123456789abcdef" for x in data):
         raise ValueError(f"Malformed peer image {path}")
     return bytes.fromhex(data.decode("ascii"))
 
 
 def certify(files, *, peers=None, out=None, native_images=False):
+    abi, _ = replay(files, peers=peers, out=out, native_images=native_images, publish=True)
+    return abi
+
+
+def replay(files, *, peers=None, out=None, native_images=False, publish=False):
     if {k: files[k] for k in SOURCES} != read(APPROVED, SOURCES):
         raise ValueError("Packaged DSL differs from the local certified modules")
     package = {"Certificate.lean": "import Expected\n"}
@@ -145,12 +154,12 @@ def certify(files, *, peers=None, out=None, native_images=False):
         abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit).encode()
     if "abi.json" in files and files["abi.json"] != abi:
         raise ValueError("ABI differs from the canonical DSL interface")
-    if audit:
+    if audit and publish:
         proof = expected + binding.removeprefix("import Expected\n")
         auto_trust.publish(out, proof, audit.report)
         print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
               "coin effects require valid represented token states and key premises.")
-    return abi
+    return abi, audit.report if audit else None
 
 
 def build(*, linked=False):
@@ -175,6 +184,14 @@ def emit(source, *, rebuild=False):
     return files
 
 
+def prepare(source, folder, *, export, linked, rebuild=False, extra=()):
+    files = emit(source, rebuild=rebuild) if export else load(source, folder, extra=extra)
+    build(linked=linked)
+    if any(files[k] != data for k, data in approved(source).items()):
+        raise ValueError("Selected DSL changed while building the certificate")
+    return files
+
+
 def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None, native_images=False):
     if native_images and link is None:
         raise ValueError("--native-images requires --link-peers")
@@ -195,10 +212,7 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
                  peer_image(coin or ROOT / "backend/token.runtime.hex"))
     # Only explicit local rebuilds may overwrite generated modules. When
     # checking a delivery we only read bytes, before starting the Lean build.
-    files = emit(source, rebuild=rebuild) if export else load(source, folder)
-    build(linked=peers is not None)
-    if any(files[k] != data for k, data in approved(source).items()):
-        raise ValueError("Selected DSL changed while building the certificate")
+    files = prepare(source, folder, export=export, rebuild=rebuild, linked=peers is not None)
     files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images)
     if export:
         folder.mkdir(parents=True)

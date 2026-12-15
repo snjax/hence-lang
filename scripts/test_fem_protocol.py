@@ -1,5 +1,6 @@
 """CLI coverage and optional end-to-end package replay from outside the checkout."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -33,6 +34,7 @@ def main():
         for name, data in market.read(original, market.SOURCES).items():
             (edited / name).write_bytes(data.replace(b"addLiquidity", b"issueUnits"))
         cases = {"market": (original, 34, "Market.Delivery"),
+                 "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),
                  "three-pool": (pool, 38, "ThreePool.Lifetime+TotalWithChecks"),
                  "market-slices": (edited, 34, "market-linked-slices")}
         fem("build", edited, "bad", "--engine", "market", reject="reference ExchangeActions.fem")
@@ -41,8 +43,9 @@ def main():
         fem("build", pool, "bad", "--engine", "three-pool", "--trust", "native", reject="kernel replay only")
         fem("build", original, "bad", "--engine", "market", "--expected-calls", "0", reject="unsupported")
         fem("build", original, edited, "--engine", "market", reject="new package directory")
+        fem("build", pool, "bad", "--engine", "three-pool-linked", reject="requires --trust native")
         assert not (cwd / "bad").exists()
-        print("Rejected six profile, source, flag and output mismatches", flush=True)
+        print("Rejected seven profile, source, flag and output mismatches", flush=True)
         for engine, (source, count, scope) in cases.items():
             flags = ["--engine", engine]
             explanation = fem("explain", source, *flags)
@@ -50,6 +53,8 @@ def main():
             assert len(methods) == count + (source != pool)
             if source == edited:
                 assert "PARTIAL" in explanation and "issueUnits" in methods and "addLiquidity" not in methods
+            linked = engine == "three-pool-linked"
+            if source == edited or linked:
                 flags.extend(["--trust", "native"])
             if engine not in opts.round_trip:
                 continue
@@ -59,13 +64,29 @@ def main():
                 out = fem(command, source, folder, *flags)
                 report = json.loads(out.splitlines()[-1])
                 assert report["scope"] == scope
-                assert report["trust"]["policy"] == ("native" if source == edited else "kernel")
+                assert report["trust"]["policy"] == ("native" if source == edited or linked else "kernel")
+                assert report["sha256"] == {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                            for p in folder.iterdir()}
+                if linked:
+                    assert [x["provider"] for x in report["trust"]["additional"]] == ["native_decide"] * 5
+                    lp, token = [hashlib.sha256(bytes.fromhex((ROOT / "backend" / f"{name}.runtime.hex")
+                                 .read_text().strip().removeprefix("0x"))).hexdigest() for name in ("curve_lp", "token")]
+                    assert report["runtimeSHA256"] == {"lp": lp, "coins": [token] * 3}
                 assert checked is None or checked == report
                 checked = report
                 abi = json.loads((folder / "abi.json").read_bytes())
                 assert [e["name"] for e in abi if e["type"] == "function"] == [m for m in methods if m != "receive()"]
                 assert any(e["type"] == "receive" for e in abi) == ("receive()" in methods)
                 print(command, engine, len(methods), scope, flush=True)
+            if linked:
+                fem("verify", source, folder, "--engine", "three-pool", reject="Unexpected package contents")
+                for name in ("curve_lp.runtime.hex", "token.runtime.hex"):
+                    peer = folder / name
+                    data = peer.read_bytes()
+                    peer.write_bytes(b"0x00\n")
+                    fem("verify", source, folder, *flags, reject="native_decide")
+                    peer.write_bytes(data)
+                print("Rejected two different token runtimes and a weaker profile", flush=True)
             (folder / "Certificate.lean").write_text("unused")
             fem("verify", source, folder, *flags, reject="Unexpected package contents")
         print("Protocol selection and ABI checks passed")
