@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import account_package
 import fixed_accounts as accounts
@@ -23,7 +24,9 @@ def run(folder, prebuilt, live):
     path.write_text(source)
     model = account_package.model(path)
     args = accounts.infer(model)
-    files = accounts.emit(*args, deploy=True, conserve=True)
+    with patch.object(accounts.fixed_updates, "staged_event",
+                      side_effect=AssertionError("account keys require the dedicated event layout")):
+        files = accounts.emit(*args, deploy=True, conserve=True)
     size = accounts.check(model, files, deploy=True, conserve=True, condition=True)
     abi = json.loads(files["abi.json"])
     assert abi[-1]["type"] == "event" and abi[-1]["name"] == "Transfer"

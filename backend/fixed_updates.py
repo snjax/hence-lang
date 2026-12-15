@@ -283,6 +283,9 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
 
 
 class Updates:
+    # Streaming writes requires literal slot indices and the ordinary LOG layout.
+    supports_staging = True
+
     def __init__(self, rows):
         self.rows = {r["name"]: r for r in rows}
         if len(self.rows) != len(rows):

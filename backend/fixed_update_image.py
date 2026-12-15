@@ -261,10 +261,11 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     local_done = release if lock_local else "STOP"
     # A preceding LOG may have expanded memory past a single ABI word.
     ack_done = ("0 0 TSTORE " if lock_local else "") + "1 0 STORE 32 0 RETURN"
+    schedule = {"stage": True} if stage else {}
     for name in updates.names:
         done = ack_done if updates.rows[name].get("ack") else local_done
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
-                     stage=stage)
+                     **schedule)
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
@@ -351,7 +352,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     if match_code is not None and calls:
         count = len(features) if any(c.reads for c in calls) else 2
         variants.extend(dict.fromkeys(features[:n], True) for n in reversed(range(count)))
-    if any(fixed_updates.staged_event(row, "@reject JUMPI") for row in updates.rows.values()):
+    if updates.supports_staging and any(
+            fixed_updates.staged_event(row, "@reject JUMPI") for row in updates.rows.values()):
         # Archive replay can also select pre-staging layouts.
         variants = [variants[0] | dict(stage=True)] + (variants if match_code is not None else [])
     for options, (layout, gains) in product(variants, layouts):

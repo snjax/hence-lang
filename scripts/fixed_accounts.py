@@ -205,6 +205,8 @@ end FormalEVM.Request
 class Updates(fixed_updates.Updates):
     """Plan columns 0 and 1 are total and balance. Column 2 is a pair."""
 
+    # The account emitter derives keys from addresses and preserves hash scratch.
+    supports_staging = False
     keys = ("1", "CALLER 2 ADD")
     recipient = "4 LOAD 2 ADD"
 
