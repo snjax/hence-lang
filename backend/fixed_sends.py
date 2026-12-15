@@ -74,10 +74,15 @@ def emit(calls, arm, emit, *, done):
             emit(fixed_updates.address_checks(call.types, "@reject JUMPI"))
         if call.caller is not None:
             emit(f"{call.caller} SLOAD CALLER XOR @reject JUMPI")
+        # Replies overwrite only word zero. The trace checker ensures that
+        # retained words still encode exactly the next request's arguments.
+        previous = ()
         for j, step in enumerate((call, *call.following)):
             emit(f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
-                emit(f"{SOURCES[src]} {32*k} STORE")
+                if k > len(previous) or src != previous[k - 1]:
+                    emit(f"{SOURCES[src]} {32*k} STORE")
+            previous = step.args
             window = f"32 0 {4+32*len(step.args)} 28 0 {step.target} SLOAD"
             if shared:
                 emit(f"@accepted{i}_{j} {window} @acknowledge JUMP")

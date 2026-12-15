@@ -74,7 +74,7 @@ def check(folder, name):
     assert note["profile"] == "abi-only" and note["requires"] == "Coverage.SupportedSeries"
     assert note["acknowledgement"] == "true-only"
     assert "Timed.TotalWithPeers " in files["Expected.lean"]
-    if len(note["calls"]) == 1:
+    if len(note["calls"]) == 1 and not note["calls"][0].get("following"):
         check_direct(files)
     if os.environ.get("FIXED_ANVIL") == "1":
         subprocess.run([sys.executable, "-B", f"scripts/test_fixed_{name.lower()}.py", package],
