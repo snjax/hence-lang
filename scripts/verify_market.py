@@ -37,11 +37,22 @@ def images(files):
         yield bytes.fromhex(data[2:].decode("ascii"))
 
 
+def literal(name, kind, data):
+    # Reify a closed list of numerals once. The string contains only decimal
+    # digits and spaces, so arbitrary source bytes never become Lean syntax.
+    if not data:
+        return f"def {name} : {kind} := []\n"
+    values = " ".join(map(str, data))
+    convert = "String.toNat!" if kind == "List Nat" else "fun s => s.toNat!.toUInt8"
+    return (f"def {name} : {kind} := by_elab\n"
+            f'  return Lean.toExpr (("{values}".splitOn " ").map {convert})\n')
+
+
 def literals(files):
     data = [files[key] for key in SOURCES] + list(images(files))
     names = ("shares", "base", "actions", "boot", "body")
     kinds = ["List Nat"] * 3 + ["EVM.Bytes"] * 2
-    return "".join(f"def {k} : {ty} := {list(bs)}\n" for k, ty, bs in zip(names, kinds, data))
+    return "".join(literal(k, ty, bs) for k, ty, bs in zip(names, kinds, data))
 
 
 def request(files):
