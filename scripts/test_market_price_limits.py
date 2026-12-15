@@ -34,11 +34,12 @@ def check(source, plan, code, labels, *, malformed=False):
         out = err.stdout + err.stderr
         if not malformed:
             raise AssertionError(out) from err
+        assert "timeout" not in out.lower() and "maximum recursion depth" not in out.lower(), out
         locations = re.findall(r"Settlement\.lean:(\d+):\d+: error:", out)
         lines = text.splitlines()
         failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
                   for n in locations}
-        assert failed == {"priceLimits"}, out
+        assert failed == {"priceLimits"} and "error:" in out, out
         return
     assert not malformed, "accepted a changed trade limit or payout stack"
     report = replay.audit(result)

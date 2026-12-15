@@ -53,7 +53,10 @@ def generate(plan, code, labels):
     parts = ["section\nopen IR.Auto.ServicePriceLimits"]
     parts.extend(segments.segment(*row, code=code, native_region=True) for row in fragments(code, labels))
     proof = "\n".join(map(branch, ("eiPrice", "eoPrice", "tiPrice", "toPrice")))
-    parts.append(f"""theorem priceLimits : {claim(labels)} where
+    # Compare symbolic words at the join. A different comparison in a
+    # candidate must fail without evaluating 32 unknown calldata bytes.
+    parts.append(f"""attribute [local irreducible] EVM.read
+theorem priceLimits : {claim(labels)} where
   inputs := priceInputs
   payouts := by rw [destinations]; decide
   call := by native_decide
