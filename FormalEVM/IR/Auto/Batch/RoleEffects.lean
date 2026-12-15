@@ -68,6 +68,37 @@ inductive Delivered (P : EffectLaw) (images : Images) (caller : World.Address) :
       (tail : Delivered P images caller (obs ++ segment req f o) last) :
       Delivered P images caller obs last
 
+theorem Delivered.extendsBy {front last : List Observation}
+    (h : Delivered P images caller front last) : ∃ xs, front ++ xs = last := by
+  induction h with
+  | done => exact ⟨[],List.append_nil _⟩
+  | answered _ _ _ _ _ ih =>
+    obtain ⟨xs,eq⟩ := ih
+    rw [List.append_assoc] at eq
+    exact ⟨_,eq⟩
+
+/-- Iterate a delivery in execution order. The next direct call begins after
+    all observations produced by its predecessor, including nested calls. -/
+theorem Delivered.firstChild {front xs : List Observation} {x : Observation}
+    (h : Delivered P images caller front (front ++ x :: xs)) :
+    ∃ req j o ys, Child images caller req j x.frame ∧ req.method.accepts req.args = true ∧
+      World.Execution.run j x.frame = some o ∧ P caller req j x.frame o ∧
+      x.kind = (if req.method.view then .staticCall else .call 0) ∧
+      x.exit = o.exit ∧ x.gasLeft = o.gasLeft ∧ xs = o.observed ++ ys ∧
+      Delivered P images caller (front ++ x :: o.observed) (front ++ x :: xs) := by
+  generalize eq : front ++ x :: xs = last at h
+  cases h with
+  | done =>
+    have len := congrArg List.length eq
+    simp at len
+  | answered child valid ran response tail =>
+    obtain ⟨ys,app⟩ := tail.extendsBy
+    rw [List.append_assoc,← eq] at app
+    have both := List.append_cancel_left app
+    simp only [segment,List.cons_append,List.cons.injEq] at both
+    obtain ⟨rfl,rfl⟩ := both
+    exact ⟨_,_,_,ys,child,valid,ran,response,rfl,rfl,rfl,rfl,eq.symm ▸ tail⟩
+
 variable {σ : Type} {post : Postcondition σ} {held : Bool}
     {obs : List Observation} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
 
