@@ -3,7 +3,7 @@ import FormalEVM.IR.Auto.ServiceDispatch
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
-import FormalEVM.IR.Auto.ServiceTradeEntry
+import FormalEVM.IR.Auto.ServiceSuccess
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceLiquidityExecution
@@ -146,6 +146,17 @@ def Witness.swap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : Stat
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit)
 
+def Witness.priced (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
+    (token : World.Address) (call : ServiceTradeEntry.Call) (b : Process) (o : Outcome) : Prop :=
+  let d := snapshot b
+  let t := trade call d
+  let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+  let args := stack call d
+  ServiceQuoteResult.Priced body b token w.query w.reject w.priceExit (site w.locks call d)
+    (w.priceSites t.direction t.exact).resume t.direction t.exact args.head! args.tail
+    (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
+      w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit) o
+
 def Witness.routedSwap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
     (token : World.Address) (r : ServiceRoutes.Hop) (fee : ServiceRouteSettlement.Fee) :
     ServiceRoutes.Continue := fun p peer to =>
@@ -226,8 +237,11 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     j.ledger.balance f.owner < EVM.modulus → f.value ≤ j.ledger.balance f.owner →
     let d := snapshot (start j f)
     (accepted call d → Arguments p call d ∧ Agrees call d) ∧
-      ServiceReplay.Entered j f (accepted call d) fun g =>
-        w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)
+      (ServiceReplay.Entered j f (accepted call d) fun g =>
+        w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)) ∧
+      ∀ {o}, run j f = some o → o.exit.success = true →
+        Arguments p call d ∧ Agrees call d ∧ ¬ Gate.locked j f.owner ∧
+        ∃ g, 115 + g ≤ f.gas ∧ w.priced actions body j token call (ServiceTradeEntry.entry j f w.locks call g) o
   routedSwap : toStages.RoutedSwap
   routedSource : ServiceRouteSource.Witness actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
@@ -258,18 +272,25 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
       intro eq
       subst call
       exact sel
-    refine ⟨fun ok => ⟨decoded ok,(decoded ok).agree empty⟩,
-      (certify h.direct).enter src sel img native asset _ ?_⟩
-    intro b ready
-    let t := trade call (snapshot b)
-    let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
-    have addr : to.val = t.recipient := Nat.mod_eq_of_lt ready.recipient
-    have cpu := ready.cpu
-    rw [← stack_restore call (snapshot b)] at cpu
-    exact h.settlement.trade (to:=to) t.direction t.exact t.limit ready.img
-      (by rw [ready.frame]; exact owner) cpu (by rw [addr]; exact stack_restore call _)
-      ready.asset (by rw [ready.view]; exact bound) (by rw [ready.view]; exact paid)
-      ready.free ready.toArguments.pricePositive j
+    have model := fun ok => And.intro (decoded ok) ((decoded ok).agree empty)
+    have reached : ServiceReplay.Entered j f (accepted call d) fun g =>
+        w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g) := by
+      apply (certify h.direct).enter src sel img native asset (w.swap actions body j token call)
+      intro b ready
+      let t := trade call (snapshot b)
+      let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+      have addr : to.val = t.recipient := Nat.mod_eq_of_lt ready.recipient
+      have cpu := ready.cpu
+      rw [← stack_restore call (snapshot b)] at cpu
+      exact h.settlement.trade (to:=to) t.direction t.exact t.limit ready.img
+        (by rw [ready.frame]; exact owner) cpu (by rw [addr]; exact stack_restore call _)
+        ready.asset (by rw [ready.view]; exact bound) (by rw [ready.view]; exact paid)
+        ready.free ready.toArguments.pricePositive j
+    refine ⟨model,reached,?_⟩
+    intro o ran ok
+    obtain ⟨valid,free,g,paid,finish⟩ := reached.success ran ok
+    refine ⟨(model valid).1,(model valid).2,free,g,paid,?_⟩
+    exact ServiceQuoteResult.outcome_success (h.direct.reserves.site _ _) img owner asset finish ok
   · intro b token factory img cpu coin reg j
     exact ServiceFirstIssue.eval h.seed h.settlement.ether.charge h.lpPay.logs img cpu coin reg j
 

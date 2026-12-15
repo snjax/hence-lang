@@ -227,6 +227,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServicePaymentResult.sent", "IR.Auto.ServicePaymentResult.transferred",
     "IR.Auto.ServiceLPResult.certify", "IR.Auto.ServiceLPResult.Settlements.more",
     "IR.Auto.ServiceLPResult.Settlements.burn",
+    "IR.Auto.ServiceReplay.Entered.success", "IR.Auto.ServiceQuoteResult.outcome_success",
     "IR.Auto.ServiceTradeEntry.certify", "Market.Replay.Stages.verify",
     "IR.Auto.ServiceFirstIssue.eval", "IR.Auto.ServiceFirstIssue.continued",
     "IR.Auto.ServiceSeed.response", "IR.Auto.ServiceSeed.Certificate.charge",
