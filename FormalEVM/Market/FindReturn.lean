@@ -20,7 +20,10 @@ def settle (j : State) (q : Process) (ret : Nat) (xs : List Nat) (ex : Exit) :
 
 variable {p q : Process} {asset target : Address} {ret : Nat} {xs : List Nat}
 
-private theorem resume (img : image q = code) (pc : q.cpu.pc = 1473)
+private theorem resume {code : EVM.Bytes} {pos : Nat}
+    (img : image q = code) (pc : q.cpu.pc = pos)
+    (swap : (code[pos+18]?.getD 0).toNat = 0x90)
+    (jump : (code[pos+19]?.getD 0).toNat = 0x56)
     (room : xs.length ≤ 1017) (valid : ret ∈ EVM.jumpdests code) (j : State) (ex : Exit) :
     StaticRead.settle j q (ret::xs) ex = settle j q ret xs ex := by
   unfold StaticRead.settle settle
@@ -41,7 +44,7 @@ private theorem resume (img : image q = code) (pc : q.cpu.pc = 1473)
         ⟨ret,x::xs,q.cpu.memory⟩ := by
       change EVM.Path (image q) _ ⟨q.cpu.pc+18,x::ret::xs,q.cpu.memory⟩ _ _
       rw [img,pc]
-      exact Gate.swapJump rfl rfl valid (by omega)
+      exact Gate.swapJump swap jump valid (by omega)
     have path := Gate.Linear.pure (p:=t) tail
     unfold Gate.settle
     simp only [↓reduceIte]
@@ -62,21 +65,23 @@ def invoke (j : State) (q : Process) (target asset : Address) (ret : Nat) (xs : 
     (fun a => settle j (StaticRead.finish q target (Factory.query asset) (ret::xs) a)
       ret xs a.exit)
 
-theorem checked (img : image p = code) (pc : p.cpu.pc = 1445)
-    (stack : p.cpu.stack = asset.val::ret::xs)
-    (factory : (project p.journal p.env.owner).current slot = target.val)
+theorem checkedAt {code : EVM.Bytes} {gas reject : Nat}
+    (img : image p = code)
+    (path : Gate.Linear p (fee p) (readyAt gas p asset ret xs))
+    (h : Factory.Site (readyAt gas p asset ret xs) target asset (ret::xs))
+    (address : StaticRead.Guard code (gas+2) reject)
+    (swap : (code[gas+20]?.getD 0).toNat = 0x90)
+    (jump : (code[gas+21]?.getD 0).toNat = 0x56)
     (width : xs.length ≤ 1017) (valid : ret ∈ EVM.jumpdests code) (j : State) :
     eval j p = if p.env.gas < fee p then some ⟨j,.exception,0,p.observations⟩
-      else invoke j (ready p asset ret xs) target asset ret xs := by
-  have path := prepare img pc stack width
+      else invoke j (readyAt gas p asset ret xs) target asset ret xs := by
   split
   · exact path.low (by assumption) j
   next paid =>
-    let q := ready p asset ret xs
+    let q := readyAt gas p asset ret xs
     have same : image q = code := img
-    have guard : StaticRead.Guard (image q) (q.cpu.pc+2) 63 := by
-      rw [same]; exact addressGuard
-    have h : Factory.Site q target asset (ret::xs) := site img factory width
+    have guard : StaticRead.Guard (image q) (q.cpu.pc+2) reject := by
+      rw [same]; exact address
     rw [path.paid (Nat.le_of_not_lt paid) j,Factory.checked h guard j,invoke]
     split
     · rfl
@@ -86,6 +91,15 @@ theorem checked (img : image p = code) (pc : p.cpu.pc = 1445)
     | none => rfl
     | some a =>
       have installed := (StaticRead.image_eq ran (ret::xs)).trans same
-      exact resume installed rfl width valid j a.exit
+      exact resume (pos := gas+2) installed rfl swap jump width valid j a.exit
+
+theorem checked (img : image p = code) (pc : p.cpu.pc = 1445)
+    (stack : p.cpu.stack = asset.val::ret::xs)
+    (factory : (project p.journal p.env.owner).current slot = target.val)
+    (width : xs.length ≤ 1017) (valid : ret ∈ EVM.jumpdests code) (j : State) :
+    eval j p = if p.env.gas < fee p then some ⟨j,.exception,0,p.observations⟩
+      else invoke j (ready p asset ret xs) target asset ret xs := by
+  exact checkedAt (gas := 1471) img (prepare img pc stack width) (site img factory width)
+    addressGuard rfl rfl width valid j
 
 end FormalEVM.Market.Find
