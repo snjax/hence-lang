@@ -112,8 +112,9 @@ def main():
     modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if args.linked:
-        modules.extend(["IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote", "IR.Auto.Interfaces"])
-        probes.extend(["TimedProperty", "Assumed", "InferRemote"])
+        modules.extend(["IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
+                        "IR.Auto.InferSends", "IR.Auto.Interfaces"])
+        probes.extend(["TimedProperty", "Assumed", "InferRemote", "InferSends"])
     run("lake", "build", *("FormalEVM." + mod for mod in modules))
     run("lake", "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean")
     for probe in probes:
@@ -130,6 +131,9 @@ def main():
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote_image.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote.py")
+        run(sys.executable, "-B", "scripts/test_fixed_sends.py")
+        if os.environ.get("FIXED_ANVIL") == "1":
+            run(sys.executable, "-B", "scripts/test_fixed_allowances.py", "--anvil", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_fixed_assumed.py")

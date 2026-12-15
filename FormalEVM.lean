@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferSends
 import FormalEVM.DSL.Fixed.AssumeBounds
 import FormalEVM.IR.Auto.Batch.Assumed
 import FormalEVM.IR.Auto.Batch.GetterValues

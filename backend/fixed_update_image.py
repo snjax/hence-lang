@@ -7,7 +7,7 @@ leaves getters and external queries for separate proofs.
 """
 from dataclasses import dataclass
 import json
-from . import bucket, fixed, fixed_remote, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_remote, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,7 @@ class Runtime:
     bounded: bool = False
     remote_indices: tuple[int, ...] = ()
     encoding: str = "indexed"
+    send_indices: tuple[int, ...] = ()
 
     @property
     def routing(self):
@@ -82,7 +83,7 @@ end {namespace}
 """
 
 
-def _catalogue(updates, getters, methods, order, reads):
+def _catalogue(updates, getters, methods, order, reads, calls):
     rows = {r["name"]: (r["selector"], len(r["types"]), False)
             for r in updates.rows.values()}
     for r in getters.rows:
@@ -93,9 +94,13 @@ def _catalogue(updates, getters, methods, order, reads):
         if methods is None or r.name not in methods or r.name in rows:
             raise ValueError(f"expected a unique remote selector for {r.name}")
         rows[r.name] = (methods[r.name][0], r.inputs, r.output is None)
+    for r in calls:
+        if methods is None or r.name not in methods or r.name in rows:
+            raise ValueError(f"expected a unique call selector for {r.name}")
+        rows[r.name] = (methods[r.name][0], len(r.types), False)
     if methods is not None and methods != rows:
         raise ValueError("endpoint plans disagree with the Fixed catalogue")
-    names = tuple(order) if order is not None else getters.names + updates.names + tuple(r.name for r in reads)
+    names = tuple(order) if order is not None else getters.names + updates.names + tuple(r.name for r in (*reads, *calls))
     if len(names) != len(rows) or set(names) != set(rows):
         raise ValueError("order must list each endpoint exactly once")
     return {name: rows[name] for name in names}
@@ -147,7 +152,7 @@ def _link(body, methods, names):
         return prefix + data[len(stub):], mode, arms, encoding
 
 
-def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None):
+def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None):
     """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -157,7 +162,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     """
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
-    methods = _catalogue(updates, getters, methods, order, reads)
+    calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
+    methods = _catalogue(updates, getters, methods, order, reads, calls)
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # A single caller can fall through to its epilogue. Remote views still
@@ -188,6 +194,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     for name in updates.names:
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release)
     fixed_remote.emit(reads, arm, image.emit, done=release)
+    fixed_sends.emit(calls, arm, image.emit, done=release)
     code, mode, arms, encoding = _link(image, methods, names)
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
@@ -197,7 +204,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     bounded = any(any(t[0] in ("add", "sub") for t in r["tests"]) or
                   any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])
                   for r in updates.rows.values())
-    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding)
+    send_names = {r.name for r in calls}
+    send_indices = tuple(i for i, name in enumerate(methods) if name in send_names)
+    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices)
 
 
 def infer(module, methods, storage, *, indices=None):

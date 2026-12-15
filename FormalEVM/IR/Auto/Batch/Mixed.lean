@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.Batch.Local
 import FormalEVM.IR.Auto.ExternalLifetime
 
 /-! A single deployment, router and storage relation for getters, guarded
-updates and methods with external reads. The partition covers every source
+updates and methods with external reads or writes. The partition covers every source
 index exactly once. `Certified.totalWithPeers` also requires support for
 the actual nested executions in the installed world. -/
 namespace FormalEVM.IR.Auto.Batch.Mixed
@@ -11,18 +11,19 @@ open EVM DSL.Fixed Coverage Timed Surface FrameProof
 variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {encode : σ → List Nat} {inv : σ → Prop} {router : Bucket.Plan}
     {ds : List (Endpoint σ)} {layout : List (FieldRead σ)} {events : List Event}
-    {rows : List FixedEntry.Row} {reads writes remoteIds : List Nat}
+    {rows : List FixedEntry.Row} {reads writes remoteIds sends : List Nat}
 
 def groups (encode : σ → List Nat) (inv : σ → Prop)
-    (layout : List (FieldRead σ)) (reads writes remoteIds : List Nat) : List (Group σ) :=
+    (layout : List (FieldRead σ)) (reads writes remoteIds sends : List Nat) : List (Group σ) :=
   [⟨reads,.getter layout⟩,
    ⟨writes,.guarded (fun a => Words encode a ∧ inv a)⟩,
-   ⟨remoteIds,.remote (fun a => Words encode a ∧ inv a)⟩]
+   ⟨remoteIds,.remote (fun a => Words encode a ∧ inv a)⟩,
+   ⟨sends,.sequence (fun a => Words encode a ∧ inv a)⟩]
 
 theorem certify
     (install : Verified init rt plan ctor encode inv)
     (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
-    (partition : (reads ++ writes ++ remoteIds).Perm (List.range ds.length))
+    (partition : (reads ++ writes ++ remoteIds ++ sends).Perm (List.range ds.length))
     (queries : Surface.Views rt router layout (pick ds reads))
     (updates : (pick ds writes).length = writes.length ∧
        ∀ d ∈ pick ds writes, WidthGuard.Linked rt router
@@ -31,6 +32,9 @@ theorem certify
     (remotes : (pick ds remoteIds).length = remoteIds.length ∧
        ∀ d ∈ pick ds remoteIds, Remote.Linked rt router
          (Eventful.Ready (fun a => Words encode a ∧ inv a) encode) encode d)
+    (calls : (pick ds sends).length = sends.length ∧
+       ∀ d ∈ pick ds sends, Remote.Sequence.Linked rt router
+         (Eventful.Ready (fun a => Words encode a ∧ inv a) encode) encode d)
     (project : Projection layout encode)
     (narrow : ∀ a, inv a → Narrow layout a)
     (size : ∀ a, (encode a).length ≤ modulus)
@@ -38,15 +42,15 @@ theorem certify
     (preserve : DSL.Fixed.Stable inv ds)
     (bounded : DSL.Fixed.Stable (Words encode) ds) :
     Certified init rt plan ctor encode inv router events ds
-      (groups encode inv layout reads writes remoteIds) (Views.ready encode inv) := by
-  have all : Complete rt router encode events ds (groups encode inv layout reads writes remoteIds) :=
-    verify entries (by simpa [groups] using partition) ⟨queries,updates.2,remotes.2,trivial⟩
+      (groups encode inv layout reads writes remoteIds sends) (Views.ready encode inv) := by
+  have all : Complete rt router encode events ds (groups encode inv layout reads writes remoteIds sends) :=
+    verify entries (by simpa [groups] using partition) ⟨queries,updates.2,remotes.2,calls.2,trivial⟩
   have supply : ∀ a s, Views.ready encode inv a s →
       Eventful.Ready (fun a => Words encode a ∧ inv a) encode a s :=
     fun a _ h => ⟨h.1,h.1.words h.2.1 (size a),h.2.2⟩
   exact ⟨install,all,
     .cons (fun a _ h => (project.represents_iff h.1 h.2.1 (size a)).mpr (narrow a h.2.2))
-      (.cons supply (.cons supply .nil)),
+      (.cons supply (.cons supply (.cons supply .nil))),
     .ofStable Iff.rfl size preserve bounded,
     fun h eq ok => ⟨eq,ok,h⟩,width⟩
 

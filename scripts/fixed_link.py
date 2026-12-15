@@ -17,6 +17,8 @@ def assemble(items, trust):
     (_, _, boot, code, mode), (_, _, pboot, pcode, pmode) = specs
     if mode != "TotalWithPeers" or pmode != "Total":
         raise ValueError("link requires a client with readWord and a local Fixed provider")
+    if json.loads(items[0][2]["assumptions.json"]).get("calls"):
+        raise ValueError("getter linking does not discharge mutable external calls")
     client, peer = ("_root_." + n for n in names)
     inputs = f"""
 namespace FormalEVM.Request

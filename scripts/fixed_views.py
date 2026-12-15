@@ -17,7 +17,7 @@ MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant"
            "DSL.Fixed.Contract", "IR.Auto.Batch.Infer")
 
 
-MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay")
+MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay", "IR.Auto.Remote.Sequence.Replay")
 
 
 def prelude(path):
@@ -54,15 +54,18 @@ def propose(source, ns):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
-    request = "import FormalEVM.IR.Auto.InferRemote\n" + source + helpers + f"""
+    request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace FormalEVM.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using slots
 def headers := infer_interfaces _root_.{ns}.methods using slots
-def locals := _root_.{ns}.methods.filter fun d => !(remotes.any fun r => r.name == d.header.name)
+def sends := infer_sends _root_.{ns}.methods using slots
+def locals := _root_.{ns}.methods.filter fun d =>
+  !(remotes.any fun r => r.name == d.header.name) && !(sends.any fun r => r.name == d.header.name)
 def fields := infer_reads (locals.filter fun d => d.header.view) using slots
 def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
+#eval IR.Auto.SendPlan.exportPlans sends
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
 #eval IR.Auto.Surface.getters fields
 #eval IR.Auto.Update.exportPlans plans
@@ -72,7 +75,7 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 end FormalEVM.FixedRequest
 """
     out = fixed._lake("env", "lean", "--stdin", source=request)
-    headers, remotes, plan, reads, actions, rows, abi, names = map(json.loads, out.splitlines()[-8:])
+    headers, remotes, sends, plan, reads, actions, rows, abi, names = map(json.loads, out.splitlines()[-9:])
     for r, header in zip(remotes, headers, strict=True):
         fixed.validate_names(header)
         r["method"] = header
@@ -80,7 +83,7 @@ end FormalEVM.FixedRequest
     if not methods:
         raise ValueError("expected a nonempty Fixed API")
     return (plan, fixed.Getters.parse(reads), fixed_updates.Updates(actions),
-            {name: methods[name] for name in names}, abi, remotes)
+            {name: methods[name] for name in names}, abi, remotes, sends)
 
 
 def remote_methods(dsl, out, methods, remotes):
@@ -101,6 +104,14 @@ def remote_methods(dsl, out, methods, remotes):
         view = list(methods.values())[index][2]
         path = lift_remote.trace(out.code, out.body_pc[index], effects=not view)
         hints.append(f"({str(view).lower()}, {path})")
+    if not hints:
+        return f"""
+def remoteIds : List Nat := []
+theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
+    ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
+      (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
+  simp [remoteIds, pick]
+"""
     return f"""
 {lemmas}
 def remoteIds : List Nat := {list(out.remote_indices)}
@@ -114,12 +125,30 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=()):
+def call_methods(dsl, out, sends):
+    hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True)
+             for i in out.send_indices]
+    tactic = "replay_sequence_inputs" if any("address" in r["types"] for r in sends) else "replay_sequence"
+    replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
+              "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
+    return f"""
+def sendIds : List Nat := {list(out.send_indices)}
+def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
+theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
+    ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
+      (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
+  apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
+    rfl (by verify_sequence_paths)
+  {replay}
+"""
+
+
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=()):
     code = out.code
     targets = {tag: pc for tag, pc, _, _ in out.arms}
     sizes = [arm[3] for arm in out.arms]
     writes = list(out.action_indices)
-    reads = [i for i in range(len(sizes)) if i not in writes and i not in out.remote_indices]
+    reads = [i for i in range(len(sizes)) if i not in writes and i not in out.remote_indices and i not in out.send_indices]
     traces = ",\n".join(lift.trace(code, out.body_pc[i]) for i in reads)
     steps = ",\n".join(lift.guarded(code, out.body_pc[i], arithmetic=True) for i in writes)
     plan = plan.copy()
@@ -128,12 +157,12 @@ def certificate(ns, plan, out, trust, methods=None, remotes=()):
     nodes = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc in targets.items())
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
-    remote = bool(out.remote_indices)
-    remote_proof = remote_methods(dsl, out, methods, remotes) if remote else ""
+    remote = bool(out.remote_indices or out.send_indices)
+    remote_proof = remote_methods(dsl, out, methods, remotes) + call_methods(dsl, out, sends) if remote else ""
     profile = "Mixed" if remote else "Local"
-    ids = " remoteIds" if remote else ""
-    param = " (remoteIds := remoteIds)" if remote else ""
-    extra = " remotes" if remote else ""
+    ids = " remoteIds sendIds" if remote else ""
+    param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
+    extra = " remotes calls" if remote else ""
     goal = "TotalWithPeers" if remote else "Total"
     result = "certified.totalWithPeers" if remote else "certified.total (by decide +kernel)"
     proof = f"""import Expected
@@ -253,7 +282,7 @@ def workers():
 
 def build_modules(*extra):
     # One Lake invocation per batch. Never reuse readiness between commands.
-    modules = dict.fromkeys(("IR.Auto.InferRemote", *MODULES, *extra))
+    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 
 
@@ -271,7 +300,7 @@ def validate(action, path, directory, trust):
 def generate_package(action, path, directory, trust, program, *, mixed_built=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     source = _prelude(path.stem, program)
-    plan, getters, updates, methods, abi, remotes = propose(source, path.stem)
+    plan, getters, updates, methods, abi, remotes, sends = propose(source, path.stem)
     if action == "explain":
         print(f"Fixed {path.stem}, {plan['width']} storage words")
         for row in getters.rows:
@@ -284,21 +313,27 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             dest = "return" if r["output"] is None else f"slot {r['output']}"
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
+        for call in sends:
+            print(f"  {call['name']} 0x{methods[call['name']][0]:08x} CALL slot {call['target']} "
+                  f"0x{call['tag']:08x}({', '.join(call['args'])}) → strict true")
         return
-    if remotes and not mixed_built:
+    if (remotes or sends) and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
     reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
-                                             order=list(methods), remotes=reads)
-    boot, proof = certificate(path.stem, plan, out, trust, methods, remotes)
+                                             order=list(methods), remotes=reads, sends=sends)
+    boot, proof = certificate(path.stem, plan, out, trust, methods, remotes, sends)
     code = out.code
-    expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes))
+    expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends))
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding}
-    if remotes:
+    if remotes or sends:
         assumptions = {"profile": "abi-only", "staticcalls": remotes,
                        "totality": "Timed.TotalWithPeers", "requires": "Coverage.SupportedSeries"}
+        if sends:
+            assumptions["calls"] = sends
+            assumptions["acknowledgement"] = "true-only"
         files["assumptions.json"] = json.dumps(assumptions, indent=2, sort_keys=True)+"\n"
         print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
     if action == "verify":

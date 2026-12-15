@@ -104,7 +104,7 @@ macro "sequence_payload" : tactic => `(tactic|
 macro "finish_sequence" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
    all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | (exact tokenTransferTag) |
-     (exact tokenSupplyTag) | sequence_payload | (apply acceptedTransfer <;> omega) | decide +kernel | rfl | (simp; done) | ack_cases))
+     (exact tokenSupplyTag) | sequence_payload | (apply acceptedTransfer <;> omega) | decide +kernel | rfl | (simp; done) | omega | ack_cases))
 
 theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
     {d : Endpoint σ} {Q : Postcondition σ} {t : Trace} {s : Storage.State}
@@ -117,6 +117,15 @@ theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : 
   unfold program DSL.Fixed.Endpoint.admit
   simp only [valid, ite_true]
   exact proof (WP.words (World.Pure.input f)) (fun _ => wordBound _)
+
+theorem viaAdmitted {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
+    {d : Endpoint σ} {Q : Postcondition σ} {t : Trace} {s : Storage.State}
+    (proof : ∀ data : Nat → Nat, (∀ n, data n < 2^256) →
+      t.eval data (World.Pure.input f) (World.Execution.context j f)
+        j.ledger.state.timestamp.val j.ledger.state.logs Q [] s []
+        (admitted d a j f data)) :
+    Models j f Q t [] s [] (program d a j f) :=
+  proof (WP.words (World.Pure.input f)) (fun _ => wordBound _)
 
 /-- Retain the public ABI acceptance test for arbitrary input words. The
 bound variable may be a noncanonical boolean, a negative signed index, or
@@ -198,6 +207,21 @@ macro "one_sequence" "[" rules:ident,* "]" : tactic =>
 macro "replay_sequence" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat' apply addWrite
    all_goals first | exact True.intro | one_sequence [$[$rules:ident],*] model []))
+
+macro "one_sequence_input" "[" rules:ident,* "]" : tactic => `(tactic|
+  (refine ⟨rfl,?_⟩
+   intro j f a s history ready
+   obtain ⟨fits,bounds⟩ := ready
+   rw [expand fits]
+   try simp only [$[$rules:ident],*] at bounds
+   apply viaAdmitted
+   intro data bound
+   sequence_simp [admitted,fromWords,List.range_succ,cleanWord,ne_eq,bound,bounds,history,$[$rules:ident],*]
+   all_goals finish_sequence))
+
+macro "replay_sequence_inputs" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro | one_sequence_input [$[$rules:ident],*]))
 
 macro "replay_sequence_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : tactic => `(tactic|
   (repeat' apply addWrite
