@@ -1,0 +1,804 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "contracts": {
+    "Count": {
+      "source_sha256": {
+        "auto": "43a6fc0f62d1261259f9708ffc60a39a0e9aefb8287cfcaafa134b2ae16a169f",
+        "local": {
+          "sol": "9a6f11da8e3131dc78453f4572bad24223b5dd67d5f2dd2a685bdad407107717",
+          "lithe": "562b4a3a746b5903a8d361de456f722587945360dd641a69db8f828afcd2e36d"
+        },
+        "guarded": {
+          "sol": "7cd00e1bd7554c0d3a916867dd4ce0e013f6c7d38ad2019f57e6d0fbf68fa6cd",
+          "lithe": "e669d443f82414fcbf76634ded395d62c4e0b6fc8b15b9f7f491d540c9e93b21"
+        }
+      },
+      "native_decide_facts": 23,
+      "selectors": {
+        "count()": "06661abd",
+        "increase(uint256)": "30f3f0db"
+      },
+      "users": [
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+        "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+      ],
+      "initial": {
+        "total": 0
+      },
+      "cases": {
+        "initial": {
+          "input": "0x06661abd",
+          "sender": 0,
+          "value": 0,
+          "status": true,
+          "mode": "view",
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "logs": [],
+          "state": {
+            "total": 0
+          }
+        },
+        "increase.first": {
+          "input": "0x30f3f0db0000000000000000000000000000000000000000000000000000000000000001",
+          "sender": 0,
+          "value": 0,
+          "status": true,
+          "mode": "update",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 1
+          }
+        },
+        "increase.overflow": {
+          "input": "0x30f3f0dbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "sender": 1,
+          "value": 0,
+          "status": false,
+          "mode": "update",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 1
+          }
+        },
+        "increase.repeat": {
+          "input": "0x30f3f0db000000000000000000000000000000000000000000000000000000000000000cff00",
+          "sender": 1,
+          "value": 0,
+          "status": true,
+          "mode": "update",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 13
+          }
+        },
+        "increase.noop": {
+          "input": "0x30f3f0db0000000000000000000000000000000000000000000000000000000000000000",
+          "sender": 0,
+          "value": 0,
+          "status": true,
+          "mode": "update",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 13
+          }
+        },
+        "increase.boundary": {
+          "input": "0x30f3f0dbfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff2",
+          "sender": 0,
+          "value": 0,
+          "status": true,
+          "mode": "update",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "increase.overflowAtMax": {
+          "input": "0x30f3f0db0000000000000000000000000000000000000000000000000000000000000001",
+          "sender": 0,
+          "value": 0,
+          "status": false,
+          "mode": "update",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "final": {
+          "input": "0x06661abd01",
+          "sender": 1,
+          "value": 0,
+          "status": true,
+          "mode": "view",
+          "output": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "count.short": {
+          "input": "0x06661a",
+          "sender": 0,
+          "value": 0,
+          "status": false,
+          "mode": "invalid",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "count.value": {
+          "input": "0x06661abd",
+          "sender": 0,
+          "value": 1,
+          "status": false,
+          "mode": "invalid",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "increase.short": {
+          "input": "0x30f3f0db00000000000000000000000000000000000000000000000000000000000000",
+          "sender": 0,
+          "value": 0,
+          "status": false,
+          "mode": "invalid",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "increase.value": {
+          "input": "0x30f3f0db0000000000000000000000000000000000000000000000000000000000000000",
+          "sender": 0,
+          "value": 1,
+          "status": false,
+          "mode": "invalid",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "unknown": {
+          "input": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "sender": 0,
+          "value": 0,
+          "status": false,
+          "mode": "invalid",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        },
+        "empty": {
+          "input": "0x",
+          "sender": 0,
+          "value": 0,
+          "status": false,
+          "mode": "invalid",
+          "output": "0x",
+          "logs": [],
+          "state": {
+            "total": 115792089237316195423570985008687907853269984665640564039457584007913129639935
+          }
+        }
+      },
+      "measurements": [
+        {
+          "kind": "auto",
+          "labels": [
+            "auto"
+          ],
+          "init_bytes": 75,
+          "runtime_bytes": 62,
+          "init_sha256": "6a6f168e0a56a617984de4d6dcb4532c97d59b4cd7779763c421c703d683cba3",
+          "runtime_sha256": "5d60c5d2115cfeb6dd12e7368e571202b4de157a2a5ec606281eb45fe2ad738a",
+          "deploy_value": 54214,
+          "deploy": 66637,
+          "gas": {
+            "initial": 23217,
+            "increase.first": 43410,
+            "increase.overflow": 23885,
+            "increase.repeat": 26330,
+            "increase.noop": 23498,
+            "increase.boundary": 26682,
+            "increase.overflowAtMax": 23513,
+            "final": 23233,
+            "count.short": 21121,
+            "count.value": 21137,
+            "increase.short": 21261,
+            "increase.value": 21265,
+            "unknown": 21649,
+            "empty": 21073
+          },
+          "transient": {
+            "initial": 0,
+            "increase.first": 0,
+            "increase.overflow": 0,
+            "increase.repeat": 0,
+            "increase.noop": 0,
+            "increase.boundary": 0,
+            "increase.overflowAtMax": 0,
+            "final": 0,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.overflow",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary",
+            "increase.overflowAtMax"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "init_bytes": 129,
+          "runtime_bytes": 105,
+          "init_sha256": "9e1bfd4b312d312403b638d19e0d510cadba1e575fbd0a54d2376a5b7acf0080",
+          "runtime_sha256": "d70d39a45052da42823b25ab2eb050c61628b903423b4e35a9ad4dc566ed9e30",
+          "deploy_value": 55104,
+          "deploy": 76143,
+          "gas": {
+            "initial": 23308,
+            "increase.first": 43488,
+            "increase.overflow": 23864,
+            "increase.repeat": 26408,
+            "increase.noop": 23576,
+            "increase.boundary": 26760,
+            "increase.overflowAtMax": 23492,
+            "final": 23324,
+            "count.short": 21095,
+            "count.value": 21165,
+            "increase.short": 21340,
+            "increase.value": 21314,
+            "unknown": 21681,
+            "empty": 21047
+          },
+          "transient": {
+            "initial": 0,
+            "increase.first": 0,
+            "increase.overflow": 0,
+            "increase.repeat": 0,
+            "increase.noop": 0,
+            "increase.boundary": 0,
+            "increase.overflowAtMax": 0,
+            "final": 0,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200",
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "init_bytes": 159,
+          "runtime_bytes": 133,
+          "init_sha256": "33d8d796164fb01840632883e02f3f6ca7853e2099378b4d2d779b470eb14621",
+          "runtime_sha256": "cada55dbb6631e54455a7aeb9ca068b9d99e98629f42deb45eb7f3f34520ba96",
+          "deploy_value": 55585,
+          "deploy": 82221,
+          "gas": {
+            "initial": 23308,
+            "increase.first": 43566,
+            "increase.overflow": 23926,
+            "increase.repeat": 26486,
+            "increase.noop": 23654,
+            "increase.boundary": 26838,
+            "increase.overflowAtMax": 23554,
+            "final": 23324,
+            "count.short": 21116,
+            "count.value": 21107,
+            "increase.short": 21367,
+            "increase.value": 21235,
+            "unknown": 21699,
+            "empty": 21068
+          },
+          "transient": {
+            "initial": 0,
+            "increase.first": 0,
+            "increase.overflow": 0,
+            "increase.repeat": 0,
+            "increase.noop": 0,
+            "increase.boundary": 0,
+            "increase.overflowAtMax": 0,
+            "final": 0,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/gas/200",
+            "solar/size/200",
+            "solar/gas/10000",
+            "solar/size/10000",
+            "solar/gas/1000000",
+            "solar/size/1000000"
+          ],
+          "init_bytes": 82,
+          "runtime_bytes": 65,
+          "init_sha256": "5d6f27a06ad896b0825dc424348e29bb42bb917298c96cd3d3a0699728e3475c",
+          "runtime_sha256": "33b8e161d1ed42564cfc9d4753df4d7dc7eb5702ad0f3edddc36b44231888fb5",
+          "deploy_value": 54338,
+          "deploy": 67367,
+          "gas": {
+            "initial": 23228,
+            "increase.first": 43434,
+            "increase.overflow": 23809,
+            "increase.repeat": 26354,
+            "increase.noop": 23522,
+            "increase.boundary": 26706,
+            "increase.overflowAtMax": 23437,
+            "final": 23244,
+            "count.short": 21123,
+            "count.value": 21084,
+            "increase.short": 21285,
+            "increase.value": 21212,
+            "unknown": 21651,
+            "empty": 21075
+          },
+          "transient": {
+            "initial": 0,
+            "increase.first": 0,
+            "increase.overflow": 0,
+            "increase.repeat": 0,
+            "increase.noop": 0,
+            "increase.boundary": 0,
+            "increase.overflowAtMax": 0,
+            "final": 0,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "init_bytes": 189,
+          "runtime_bytes": 165,
+          "init_sha256": "5e5a3562aa50be6e55331972302b06488c077c0f0b3053911ddd371e072125e0",
+          "runtime_sha256": "033a2d7e3b6f1ad43924c28ddf5a546ed58574ad38a96e9597832b0777c06a1c",
+          "deploy_value": 56066,
+          "deploy": 89117,
+          "gas": {
+            "initial": 23305,
+            "increase.first": 43485,
+            "increase.overflow": 23861,
+            "increase.repeat": 26405,
+            "increase.noop": 23573,
+            "increase.boundary": 26757,
+            "increase.overflowAtMax": 23489,
+            "final": 23321,
+            "count.short": 21095,
+            "count.value": 21165,
+            "increase.short": 21337,
+            "increase.value": 21314,
+            "unknown": 21681,
+            "empty": 21047
+          },
+          "transient": {
+            "initial": 0,
+            "increase.first": 0,
+            "increase.overflow": 0,
+            "increase.repeat": 0,
+            "increase.noop": 0,
+            "increase.boundary": 0,
+            "increase.overflowAtMax": 0,
+            "final": 0,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "lithe/prague"
+          ],
+          "init_bytes": 94,
+          "runtime_bytes": 72,
+          "init_sha256": "0e8b8576eca8c74a949675b2380be399fcbf66896feee9de737ce0323bbe3299",
+          "runtime_sha256": "0c9c3476bf222c52dc1d76365b689768ecf8c40c3ff9e6f0fd50bbce1c2ecf1e",
+          "deploy_value": 54506,
+          "deploy": 68988,
+          "gas": {
+            "initial": 23250,
+            "increase.first": 43412,
+            "increase.overflow": 23788,
+            "increase.repeat": 26332,
+            "increase.noop": 23500,
+            "increase.boundary": 26684,
+            "increase.overflowAtMax": 23416,
+            "final": 23266,
+            "count.short": 21123,
+            "count.value": 21095,
+            "increase.short": 21263,
+            "increase.value": 21223,
+            "unknown": 21651,
+            "empty": 21075
+          },
+          "transient": {
+            "initial": 0,
+            "increase.first": 0,
+            "increase.overflow": 0,
+            "increase.repeat": 0,
+            "increase.noop": 0,
+            "increase.boundary": 0,
+            "increase.overflowAtMax": 0,
+            "final": 0,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "init_bytes": 146,
+          "runtime_bytes": 122,
+          "init_sha256": "73c3208ed1147360c04159a6dfb62c5fc33af63dca72c405d15bc4282da3aa36",
+          "runtime_sha256": "43d4646272bf2cf2d68681b60c87aed2d30af0d5eb701369e6d47ab46db29a15",
+          "deploy_value": 55376,
+          "deploy": 79815,
+          "gas": {
+            "initial": 23423,
+            "increase.first": 43813,
+            "increase.overflow": 24084,
+            "increase.repeat": 26733,
+            "increase.noop": 23901,
+            "increase.boundary": 27085,
+            "increase.overflowAtMax": 23712,
+            "final": 23439,
+            "count.short": 21095,
+            "count.value": 21165,
+            "increase.short": 21340,
+            "increase.value": 21314,
+            "unknown": 21681,
+            "empty": 21047
+          },
+          "transient": {
+            "initial": 100,
+            "increase.first": 300,
+            "increase.overflow": 200,
+            "increase.repeat": 300,
+            "increase.noop": 300,
+            "increase.boundary": 300,
+            "increase.overflowAtMax": 200,
+            "final": 100,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.overflow",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary",
+            "increase.overflowAtMax"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200",
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "init_bytes": 203,
+          "runtime_bytes": 177,
+          "init_sha256": "1d83ee3014b70b4b58e1f0f3576b7dafd12aa73bb556e69936096d14dbbc8144",
+          "runtime_sha256": "3d2a8bb4ecd7926f7d40b8f70bdc5667bb8f8c9c5b0fe52a84f36d70be637b18",
+          "deploy_value": 56293,
+          "deploy": 91735,
+          "gas": {
+            "initial": 23459,
+            "increase.first": 43912,
+            "increase.overflow": 24155,
+            "increase.repeat": 26832,
+            "increase.noop": 24000,
+            "increase.boundary": 27184,
+            "increase.overflowAtMax": 23783,
+            "final": 23475,
+            "count.short": 21116,
+            "count.value": 21107,
+            "increase.short": 21367,
+            "increase.value": 21235,
+            "unknown": 21699,
+            "empty": 21068
+          },
+          "transient": {
+            "initial": 100,
+            "increase.first": 300,
+            "increase.overflow": 200,
+            "increase.repeat": 300,
+            "increase.noop": 300,
+            "increase.boundary": 300,
+            "increase.overflowAtMax": 200,
+            "final": 100,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.overflow",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary",
+            "increase.overflowAtMax"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/gas/200",
+            "solar/size/200",
+            "solar/gas/10000",
+            "solar/size/10000",
+            "solar/gas/1000000",
+            "solar/size/1000000"
+          ],
+          "init_bytes": 95,
+          "runtime_bytes": 78,
+          "init_sha256": "9df899a0ce9b376d6122ecc7b957006db177c5391dda9387bf3f49eb70181281",
+          "runtime_sha256": "030933001f2693e22bdb397fb86aae58685c0b8778ca4daf807d99e9f3932ce6",
+          "deploy_value": 54546,
+          "deploy": 70175,
+          "gas": {
+            "initial": 23343,
+            "increase.first": 43653,
+            "increase.overflow": 23924,
+            "increase.repeat": 26573,
+            "increase.noop": 23741,
+            "increase.boundary": 26925,
+            "increase.overflowAtMax": 23552,
+            "final": 23359,
+            "count.short": 21123,
+            "count.value": 21084,
+            "increase.short": 21285,
+            "increase.value": 21212,
+            "unknown": 21651,
+            "empty": 21075
+          },
+          "transient": {
+            "initial": 100,
+            "increase.first": 200,
+            "increase.overflow": 100,
+            "increase.repeat": 200,
+            "increase.noop": 200,
+            "increase.boundary": 200,
+            "increase.overflowAtMax": 100,
+            "final": 100,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "init_bytes": 206,
+          "runtime_bytes": 182,
+          "init_sha256": "f956be07f869becbff7a691af63f2cf7887482af187bd14ebf97297a67984bb9",
+          "runtime_sha256": "309964b2eb21496ba3f40fc1f87e1b729cbb277b46d42999d98bb6049efcf161",
+          "deploy_value": 56340,
+          "deploy": 92791,
+          "gas": {
+            "initial": 23420,
+            "increase.first": 43810,
+            "increase.overflow": 24081,
+            "increase.repeat": 26730,
+            "increase.noop": 23898,
+            "increase.boundary": 27082,
+            "increase.overflowAtMax": 23709,
+            "final": 23436,
+            "count.short": 21095,
+            "count.value": 21165,
+            "increase.short": 21337,
+            "increase.value": 21314,
+            "unknown": 21681,
+            "empty": 21047
+          },
+          "transient": {
+            "initial": 100,
+            "increase.first": 300,
+            "increase.overflow": 200,
+            "increase.repeat": 300,
+            "increase.noop": 300,
+            "increase.boundary": 300,
+            "increase.overflowAtMax": 200,
+            "final": 100,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.overflow",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary",
+            "increase.overflowAtMax"
+          ],
+          "accepts_extra_init_byte": true
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "lithe/prague"
+          ],
+          "init_bytes": 115,
+          "runtime_bytes": 93,
+          "init_sha256": "36cd8aa6ac60b2afa2ab2e967920d5569be361f6f60d45b758ff02d2fa488e0a",
+          "runtime_sha256": "bbe8fa52853628cee2d2ff01071bab1c875a96c68175d35c40f4e60849a8695c",
+          "deploy_value": 54844,
+          "deploy": 73526,
+          "gas": {
+            "initial": 23366,
+            "increase.first": 43739,
+            "increase.overflow": 24010,
+            "increase.repeat": 26659,
+            "increase.noop": 23827,
+            "increase.boundary": 27011,
+            "increase.overflowAtMax": 23638,
+            "final": 23382,
+            "count.short": 21123,
+            "count.value": 21095,
+            "increase.short": 21263,
+            "increase.value": 21223,
+            "unknown": 21651,
+            "empty": 21075
+          },
+          "transient": {
+            "initial": 100,
+            "increase.first": 300,
+            "increase.overflow": 200,
+            "increase.repeat": 300,
+            "increase.noop": 300,
+            "increase.boundary": 300,
+            "increase.overflowAtMax": 200,
+            "final": 100,
+            "count.short": 0,
+            "count.value": 0,
+            "increase.short": 0,
+            "increase.value": 0,
+            "unknown": 0,
+            "empty": 0
+          },
+          "static_exceptions": [
+            "increase.first",
+            "increase.overflow",
+            "increase.repeat",
+            "increase.noop",
+            "increase.boundary",
+            "increase.overflowAtMax"
+          ],
+          "accepts_extra_init_byte": true
+        }
+      ]
+    }
+  }
+}

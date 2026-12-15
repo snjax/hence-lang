@@ -1,0 +1,17 @@
+contract	transaction	outcome	auto	auto_transient	local_solc	local_solar	local_lithe	guarded_solc	guarded_solar	guarded_lithe	auto_minus_local_best	auto_minus_guarded_best
+Count	deploy	success	66637	0	76143	67367	68988	79815	70175	73526	-730	-3538
+Count	deploy_value	revert	54214	0	55104	54338	54506	55376	54546	54844	-124	-332
+Count	initial	success	23217	0	23305	23228	23250	23420	23343	23366	-11	-126
+Count	increase.first	success	43410	0	43485	43434	43412	43810	43653	43739	-2	-243
+Count	increase.overflow	revert	23885	0	23861	23809	23788	24081	23924	24010	97	-39
+Count	increase.repeat	success	26330	0	26405	26354	26332	26730	26573	26659	-2	-243
+Count	increase.noop	success	23498	0	23573	23522	23500	23898	23741	23827	-2	-243
+Count	increase.boundary	success	26682	0	26757	26706	26684	27082	26925	27011	-2	-243
+Count	increase.overflowAtMax	revert	23513	0	23489	23437	23416	23709	23552	23638	97	-39
+Count	final	success	23233	0	23321	23244	23266	23436	23359	23382	-11	-126
+Count	count.short	revert	21121	0	21095	21123	21123	21095	21123	21123	26	26
+Count	count.value	revert	21137	0	21107	21084	21095	21107	21084	21095	53	53
+Count	increase.short	revert	21261	0	21337	21285	21263	21337	21285	21263	-2	-2
+Count	increase.value	revert	21265	0	21235	21212	21223	21235	21212	21223	53	53
+Count	unknown	revert	21649	0	21681	21651	21651	21681	21651	21651	-2	-2
+Count	empty	revert	21073	0	21047	21075	21075	21047	21075	21075	26	26

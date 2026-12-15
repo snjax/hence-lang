@@ -1,4 +1,4 @@
-"""Measure checked Fixed packages and ABI-equivalent reference histories on Cancun Anvil."""
+"""Measure checked Fixed or auto packages and ABI-equivalent reference histories on Cancun Anvil."""
 import argparse
 import json
 from pathlib import Path
@@ -11,16 +11,21 @@ from inventory import raw
 from run import MAX, chain, check_gas_schedule, execute, hexfile, isolated, toolchain, word
 
 SOURCES = toolchain.HERE / "fixed_profile"
-OUT = toolchain.HERE / "results/fixed_profile"
+RESULTS = toolchain.HERE / "results"
 CONTRACTS = ("Count", "Buckets")
 VIEWS = {"count": "total", "manager": "manager", "available": "left", "pending": "right"}
 TOTAL = 1_000_000
 
 
-def package(name, path, verify):
-    src = ROOT / f"examples/fixed/{name}.lean"
+def package(name, path, verify, engine):
+    extension = "lean" if engine == "fixed" else "fem"
+    src = ROOT / f"examples/{engine}/{name}.{extension}"
     subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",
-                    src, path, "--engine", "fixed", "--trust", "native"], check=True, cwd=ROOT)
+                    src, path, "--engine", engine, "--trust", "native"], check=True, cwd=ROOT)
+    if engine == "auto":
+        assert (path / "source.fem").read_bytes() == src.read_bytes()
+        plan = json.loads((path / "plan.json").read_bytes())
+        assert plan["slots"] == {"total": 0} and not plan["derived"]
     trust = json.loads((path / "trust.json").read_bytes())
     assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
     assert all(item["provider"] == "native_decide" for item in trust["additional"])
@@ -198,7 +203,7 @@ def submit(rpc, tx, case):
     return receipt
 
 
-def static_observation(rpc, tx, helper, case, lock):
+def static_observation(rpc, tx, helper, case, kind):
     # Wrap STATICCALL only for the trace, keeping the target's msg.sender.
     code = "0x365f5f375f5f365f73" + tx["to"][2:] + "620f4240fa5000"
     wrapper = dict(tx, to=tx["from"])
@@ -212,7 +217,10 @@ def static_observation(rpc, tx, helper, case, lock):
     error = child.get("error")
     if case["status"]:
         assert error == (None if case["mode"] == "view" else "StateChangeDuringStaticCall"), child
-    elif lock and case["mode"] == "update":
+    elif kind == "auto" and case["mode"] == "update":
+        # Both overflows have a static-violation outcome in the scalar model.
+        assert error == "StateChangeDuringStaticCall", child
+    elif kind in ("fixed", "guarded") and case["mode"] == "update":
         # A reverted guard write can be eliminated by the optimizer.
         assert error in ("StateChangeDuringStaticCall", "execution reverted"), child
     else:
@@ -220,7 +228,7 @@ def static_observation(rpc, tx, helper, case, lock):
     return error
 
 
-def measure(rpc, users, tags, initial, cases, init, rt, lock):
+def measure(rpc, users, tags, initial, cases, init, rt, kind):
     deploy = dict(data="0x"+init.hex(), gas=hex(2_000_000))
     deploy["from"] = users[0]
     extra = rpc.query(dict(deploy, data=deploy["data"]+"ff"))
@@ -245,7 +253,7 @@ def measure(rpc, users, tags, initial, cases, init, rt, lock):
         tx = dict(to=address, data=case["input"], value=hex(case["value"]), gas=deploy["gas"])
         tx["from"] = users[case["sender"]]
         if not case["value"]:
-            error = static_observation(rpc, tx, users[2], case, lock)
+            error = static_observation(rpc, tx, users[2], case, kind)
             if error == "StateChangeDuringStaticCall":
                 exceptions.append(key)
         trace = rpc.call("debug_traceCall", tx, "latest",
@@ -255,7 +263,7 @@ def measure(rpc, users, tags, initial, cases, init, rt, lock):
         check(case["state"])
         gas[key] = int(receipt["gasUsed"], 16)
         transient[key] = sum(x["gasCost"] for x in trace["structLogs"] if x["op"] in ("TLOAD", "TSTORE"))
-        if not lock:
+        if kind == "local":
             assert not transient[key]
     return dict(init_bytes=len(init), runtime_bytes=len(rt), init_sha256=digest(init),
                 runtime_sha256=digest(rt), deploy_value=int(bad["gasUsed"], 16),
@@ -263,7 +271,7 @@ def measure(rpc, users, tags, initial, cases, init, rt, lock):
                 static_exceptions=exceptions, accepts_extra_init_byte=extra[0])
 
 
-def compare(rpc, name, package):
+def compare(rpc, name, package, engine):
     source, native, abi, init, rt = package
     users = rpc.call("eth_accounts")[:3]
     ids = {}
@@ -273,18 +281,18 @@ def compare(rpc, name, package):
             ids[sig] = rpc.keccak(sig.encode())[2:10]
     tags = {sig.split("(")[0]: bytes.fromhex(v) for sig, v in ids.items()}
     initial, cases = history(name, tags, users, rpc.keccak(b"Updated(address,uint256)"))
-    rows, hashes = [], {"fixed": source}
+    rows, hashes = [], {engine: source}
 
     def run(kind, images):
         for (start, code), labels in images.items():
             with isolated(rpc):
                 try:
-                    result = measure(rpc, users, tags, initial, cases, start, code, kind != "local")
+                    result = measure(rpc, users, tags, initial, cases, start, code, kind)
                 except Exception:
                     print(name, kind, labels, file=sys.stderr)
                     raise
             rows.append(dict(kind=kind, labels=labels, **result))
-    run("fixed", {(init, rt): ["fixed"]})
+    run(engine, {(init, rt): [engine]})
     for kind in ("local", "guarded"):
         hashes[kind], images = references(name, kind == "guarded", abi, ids)
         run(kind, images)
@@ -292,9 +300,9 @@ def compare(rpc, name, package):
                 initial=initial, cases=cases, measurements=rows)
 
 
-def summary(contracts):
+def summary(contracts, engine):
     """One compiler setting for the complete history (excluded failed deployment)."""
-    lines = ["contract\tpolicy\tsetting\truntime_B\tdeploy\tviews\tupdates\treverts\tall_gas\tfixed_minus_setting"]
+    lines = [f"contract\tpolicy\tsetting\truntime_B\tdeploy\tviews\tupdates\treverts\tall_gas\t{engine}_minus_setting"]
     for name, test in contracts.items():
         best = {}
         for row in test["measurements"]:
@@ -309,17 +317,17 @@ def summary(contracts):
                 if key not in best or rank < best[key][0]:
                     fields = [name, key[0], label, row["runtime_bytes"], row["deploy"], *gas.values(), total]
                     best[key] = rank, fields
-        fixed = best["fixed", "fixed"][0][0]
+        candidate = best[engine, engine][0][0]
         for rank, fields in best.values():
-            lines.append("\t".join(map(str, fields + [fixed - rank[0]])))
+            lines.append("\t".join(map(str, fields + [candidate - rank[0]])))
     return "\n".join(lines)+"\n"
 
 
-def calls(contracts):
+def calls(contracts, engine):
     """Independent minima per transaction, reported separately for each lock policy."""
     columns = [(policy, kind) for policy in ("local", "guarded") for kind in ("solc", "solar", "lithe")]
-    rows = ["\t".join(["contract", "transaction", "outcome", "fixed", "fixed_transient",
-                       *(p+"_"+k for p, k in columns), "fixed_minus_local_best", "fixed_minus_guarded_best"])]
+    rows = ["\t".join(["contract", "transaction", "outcome", engine, engine+"_transient",
+                       *(p+"_"+k for p, k in columns), engine+"_minus_local_best", engine+"_minus_guarded_best"])]
     for name, test in contracts.items():
         cases = test["cases"]
         for key in ("deploy", "deploy_value", *cases):
@@ -329,13 +337,13 @@ def calls(contracts):
                 for label in row["labels"]:
                     which = row["kind"], label.split("/")[0]
                     best[which] = min(gas, best.get(which, gas))
-                if row["kind"] == "fixed":
+                if row["kind"] == engine:
                     lock = row["transient"].get(key, 0)
             ok = key == "deploy" or key in cases and cases[key]["status"]
             ref = [best[col] for col in columns]
-            fixed = best["fixed", "fixed"]
-            rows.append("\t".join(map(str, [name, key, "success" if ok else "revert", fixed, lock, *ref,
-                                            fixed - min(ref[:3]), fixed - min(ref[3:])])))
+            candidate = best[engine, engine]
+            rows.append("\t".join(map(str, [name, key, "success" if ok else "revert", candidate, lock, *ref,
+                                            candidate - min(ref[:3]), candidate - min(ref[3:])])))
     return "\n".join(rows)+"\n"
 
 
@@ -345,24 +353,41 @@ def main():
     flags.add_argument("--write", action="store_true")
     flags.add_argument("--check", action="store_true")
     parser.add_argument("--packages", type=Path, help="verify existing packages here instead of rebuilding")
+    parser.add_argument("--engine", choices=("fixed", "auto"), default="fixed",
+                        help="fixed runs Count and Buckets. auto runs scalar Count.")
     args = parser.parse_args()
+    names = CONTRACTS if args.engine == "fixed" else ("Count",)
+    out = RESULTS / ("fixed_profile" if args.engine == "fixed" else "auto_count")
     if not __debug__:
         parser.error("assertions must be enabled")
     versions = toolchain.activate()
     with TemporaryDirectory() as tmp:
         folder = args.packages.resolve() if args.packages else Path(tmp)
-        packages = {n: package(n, folder/n, args.packages is not None) for n in CONTRACTS}
+        packages = {n: package(n, folder/n, args.packages is not None, args.engine) for n in names}
         with chain.anvil() as rpc:
             check_gas_schedule(rpc)
-            contracts = {n: compare(rpc, n, p) for n, p in packages.items()}
+            contracts = {n: compare(rpc, n, p, args.engine) for n, p in packages.items()}
     report = dict(tools=versions, hardfork="Cancun", contracts=contracts)
-    table = summary(contracts)
+    if args.engine == "auto":
+        # Auto and Fixed histories must stay comparable, including the actual
+        # reference images, their exceptional static outcomes and gas.
+        baseline = json.loads((RESULTS / "fixed_profile/measurements.json").read_bytes())
+        assert versions == baseline["tools"] and report["hardfork"] == baseline["hardfork"]
+        for name, test in contracts.items():
+            other = baseline["contracts"][name]
+            for key in ("selectors", "users", "initial", "cases"):
+                assert test[key] == other[key], (name, key)
+            assert list(test["cases"]) == list(other["cases"])
+            for policy in ("local", "guarded"):
+                assert test["source_sha256"][policy] == other["source_sha256"][policy]
+            assert test["measurements"][1:] == other["measurements"][1:], name
+    table = summary(contracts, args.engine)
     print(table, end="")
     for file, text in [("measurements.json", json.dumps(report, indent=2)+"\n"), ("summary.tsv", table),
-                       ("calls.tsv", calls(contracts))]:
-        path = OUT / file
+                       ("calls.tsv", calls(contracts, args.engine))]:
+        path = out / file
         if args.write:
-            OUT.mkdir(parents=True, exist_ok=True)
+            out.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         elif path.read_text() != text:
             raise SystemExit(f"measurement differs from {path}")

@@ -1,0 +1,8 @@
+contract	policy	setting	runtime_B	deploy	views	updates	reverts	all_gas	auto_minus_setting
+Count	auto	auto	62	66637	46450	119920	174904	407911	0
+Count	local	solc/viaIR/1	105	76143	46632	120232	174998	418005	-10094
+Count	local	solar/gas/1	65	67367	46472	120016	174676	408531	-620
+Count	local	lithe/prague	72	68988	46516	119928	174634	410066	-2155
+Count	guarded	solc/viaIR/1	122	79815	46862	121532	175438	423647	-15736
+Count	guarded	solar/gas/1	78	70175	46702	120892	174906	412675	-4764
+Count	guarded	lithe/prague	93	73526	46748	121236	175078	416588	-8677
