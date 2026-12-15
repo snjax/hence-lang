@@ -49,13 +49,14 @@ theorem reserve_success (eq : reserve j p token head ret xs k = some o) (ok : o.
     (busy : Gate.locked p.journal p.env.owner) :
     ∃ b r, Read p token b.observations r ∧
       Prefix p.env.owner [.abi (.returned r)] [effect p.env.owner token r] p.observations b.observations ∧
-      snapshot b = snapshot p ∧ EVM.read 32 b.cpu.memory = r ∧ k b r = some o := by
+      snapshot b = snapshot p ∧ b.journal.ledger = p.journal.ledger ∧
+      EVM.read 32 b.cpu.memory = r ∧ k b r = some o := by
   unfold reserve at eq
   obtain ⟨a,r,ran,word,finish⟩ := query_success (paid eq ok) ok
   have kept := Query.preserved ran word head ret xs
   rw [kept.mload] at finish
   obtain ⟨logs,seen,extend⟩ := lockedQuery ran word kept gate busy
-  refine ⟨_,r,ofQuery ran word kept rfl rfl,⟨logs,seen,?_⟩,?_,kept.mload,finish⟩
+  refine ⟨_,r,ofQuery ran word kept rfl rfl,⟨logs,seen,?_⟩,?_,kept.ledger,kept.mload,finish⟩
   · intro _ _ _ tail
     exact extend tail
   · unfold snapshot; rw [kept.ledger,kept.frame]; rfl
@@ -63,14 +64,14 @@ theorem reserve_success (eq : reserve j p token head ret xs k = some o) (ok : o.
 private theorem priced_success (eq : priced j fee reject exit pc xs e n k p r = some o)
     (ok : o.exit.success = true) :
     ∃ b x, price e r (snapshot p).balance n = .success x ∧ b.observations = p.observations ∧
-      snapshot b = snapshot p ∧ k b x = some o := by
+      snapshot b = snapshot p ∧ b.journal.ledger = p.journal.ledger ∧ k b x = some o := by
   unfold priced at eq
   dsimp only at eq
   split at eq
   · exact (denied ok eq).elim
   next x result =>
     have finish := paid eq ok
-    refine ⟨_,x,result,?_,?_,finish⟩ <;> rfl
+    refine ⟨_,x,result,?_,?_,?_,finish⟩ <;> rfl
 
 def peerEffect (p : Process) (peer : Address) (n : Nat) : DSL.Service.Effect :=
   .call (Peer.quoteRequest p peer) (.abi (.returned n))
@@ -122,7 +123,8 @@ def Observed (p : Process) (token peer : Address) (e : Exact) (k : Continue) (o 
   ∃ b r n x, n < EVM.modulus ∧ r < EVM.modulus ∧
     (e = .input → n = ServiceReplay.arg (snapshot p) 0) ∧
     Prefix p.env.owner (answers e n r) (effects p token peer e n r) p.observations b.observations ∧
-    price e r (snapshot p).balance n = .success x ∧ snapshot b = snapshot p ∧ k b x n = some o
+    price e r (snapshot p).balance n = .success x ∧ snapshot b = snapshot p ∧
+    b.journal.ledger = p.journal.ledger ∧ k b x n = some o
 
 attribute [local irreducible] price reserve priced Peer.quoteData EVM.read
 
@@ -133,11 +135,11 @@ theorem input_success {k : Continue} (gate : Gate.Installed (p.journal.ledger.co
   unfold input at eq
   dsimp only at eq
   have call := paid eq ok
-  obtain ⟨b,r,read,seen,snap,_,step⟩ := reserve_success call ok gate busy
-  obtain ⟨a,x,result,obs,after,finish⟩ := priced_success step ok
+  obtain ⟨b,r,read,seen,snap,book,_,step⟩ := reserve_success call ok gate busy
+  obtain ⟨a,x,result,obs,after,kept,finish⟩ := priced_success step ok
   change snapshot b = snapshot p at snap
   refine ⟨a,r,ServiceReplay.arg (snapshot p) 0,x,EVM.read_lt 32 _,read.fit,fun _ => rfl,
-    ?_,?_,after.trans snap,finish⟩
+    ?_,?_,after.trans snap,kept.trans book,finish⟩
   · rw [obs]; exact seen
   · rw [snap] at result; exact result
 
@@ -155,14 +157,14 @@ theorem output_success {k : Continue} (gate : Gate.Installed (p.journal.ledger.c
   unfold fromPeer at go
   dsimp only at go
   have call := paid go ok
-  obtain ⟨b,r,read,seen,snap,_,step⟩ := reserve_success call ok gateQ busyQ
+  obtain ⟨b,r,read,seen,snap,book,_,step⟩ := reserve_success call ok gateQ busyQ
   split at step
   · exact (denied ok step).elim
-  obtain ⟨a,x,result,obs,after,finish⟩ := priced_success step ok
+  obtain ⟨a,x,result,obs,after,kept,finish⟩ := priced_success step ok
   change snapshot b = snapshot q at snap
   change Prefix q.env.owner _ [effect q.env.owner token r] q.observations b.observations at seen
   rw [owner] at seen
-  refine ⟨a,r,n,x,fit,read.fit,by simp,?_,?_,after.trans (snap.trans same),finish⟩
+  refine ⟨a,r,n,x,fit,read.fit,by simp,?_,?_,after.trans (snap.trans same),kept.trans (book.trans ledger),finish⟩
   · rw [obs]; exact first.append seen
   · rw [snap,same] at result; exact result
 
@@ -175,7 +177,7 @@ def Priced (j : State) (f : World.Frame) (p : Process) (hop : ServiceRoutes.Hop)
   ∃ b r n x, n < EVM.modulus ∧ r < EVM.modulus ∧
     (hop.exact = .input → n = ServiceReplay.arg (snapshot p) 0) ∧
     price hop.exact r (snapshot p).balance n = .success x ∧ snapshot b = snapshot p ∧
-    k b x n = some o ∧
+    b.journal.ledger = p.journal.ledger ∧ k b x n = some o ∧
     ∀ s, ServiceRouteSource.sameFactory j f hop s →
       Reads f.owner (ServiceRouteSource.answers hop peer.val (answers hop.exact n r))
         (ServiceRouteSource.history hop (snapshot p) s peer.val ++ effects p token peer hop.exact n r)
@@ -185,8 +187,8 @@ theorem Observed.priced {k : Continue}
     (h : Observed p token peer hop.exact k o)
     (ready : ServiceRoutes.Ready code sites j f hop token peer to p) :
     Priced j f p hop token peer k o := by
-  obtain ⟨b,r,n,x,fit,width,amount,⟨logs,seen,add⟩,result,same,finish⟩ := h
-  refine ⟨b,r,n,x,fit,width,amount,result,same,finish,?_⟩
+  obtain ⟨b,r,n,x,fit,width,amount,⟨logs,seen,add⟩,result,same,book,finish⟩ := h
+  refine ⟨b,r,n,x,fit,width,amount,result,same,book,finish,?_⟩
   intro s slot
   have tail := add Reads.nil
   rw [List.append_nil,List.append_nil,List.append_nil] at tail

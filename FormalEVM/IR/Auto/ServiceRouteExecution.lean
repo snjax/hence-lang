@@ -29,7 +29,7 @@ def Finished (j : State) (f : World.Frame) (p : Process) (hop : Hop)
   ∃ b r n x, n < EVM.modulus ∧ r < EVM.modulus ∧
     (hop.exact = .input → n = arg (snapshot p) 0) ∧
     DSL.Exchange.price hop.exact r (snapshot p).balance n = .success x ∧ snapshot b = snapshot p ∧
-    World.Execution.eval j b = some o ∧ post b r x n ∧
+    b.journal.ledger = p.journal.ledger ∧ World.Execution.eval j b = some o ∧ post b r x n ∧
     ∀ s, ServiceRouteSource.sameFactory j f hop s →
       ServiceRouteSource.Reads f.owner (ServiceRouteSource.answers hop peer.val (answers hop.exact n r))
         (ServiceRouteSource.history hop (snapshot p) s peer.val ++ effects p token peer hop.exact n r)
@@ -59,9 +59,9 @@ theorem History.follow (h : History code sites ends query reject exit gas)
       intro b x n a
       exact (protect_true (valid := AtSettlement code token ends hop peer to b x n)
         ⟨⟨a.img,a.direct,a.busy,a.rw⟩,a.fit,by rw [side]; exact a.cpu,a.sizeEq,a.slot⟩).symm
-  obtain ⟨b,r,n,x,nw,rw,input,price,same,endRun,seen⟩ := priced
+  obtain ⟨b,r,n,x,nw,rw,input,price,same,book,endRun,seen⟩ := priced
   obtain ⟨atSite,step⟩ := protect_success endRun
-  exact ⟨b,r,n,x,nw,rw,input,price,same,step,finish b r x n atSite nw rw input price same step,seen⟩
+  exact ⟨b,r,n,x,nw,rw,input,price,same,book,step,finish b r x n atSite nw rw input price same step,seen⟩
 
 end ServiceRoutePrice
 end FormalEVM.IR.Auto

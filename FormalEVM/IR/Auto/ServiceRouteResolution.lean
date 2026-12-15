@@ -49,6 +49,7 @@ structure Ready (code : Bytes) (sites : Sites) (j : State) (f : World.Frame)
   direct : r.lookup = false → peer.val = r.target (snapshot b)
   valid : r.valid (snapshot b)
   observed : Observed j f r peer b.observations
+  ledger : b.journal.ledger = (writeTransient j f.owner 0 1).ledger
 
 end ServiceRoutes
 
@@ -257,7 +258,7 @@ private theorem EntryPath.shared (path : EntryPath r code reject find)
   have asset : (project b.journal b.env.owner).current 0 = token.val := by
     rw [project,ledger,frame]; exact slot
   refine resume _ _ _ ⟨same,?_,asset,bal,fun h => path.positive _ _ h ok.2 tests,?_,size,busy,
-    ?_,snap,tests,to,?_,direct,ok,observed⟩
+    ?_,snap,tests,to,?_,direct,ok,observed,ledger⟩
   · rw [←aligned]; rfl
   · change b.env.readOnly = false
     rw [frame]; exact rw
