@@ -19,7 +19,7 @@ packages with `fem.py verify`, add `--packages .work` for `.work/CountFixed` and
 [summary.tsv](summary.tsv) chooses one configuration per compiler for the
 cache deployment and all 15 transactions against Count, including six reverts.
 A positive difference means Fixed spent more gas. The common Count deployment
-(71,404 gas), counter increments, rejected deployments and mock transactions
+(70,324 gas), counter increments, rejected deployments and mock transactions
 are excluded from this total. [measurements.json](measurements.json) records
 the versions, hashes, assumptions, inputs, expected states and gas for all
 17 reference settings. Identical bytecode pairs share one measurement.
