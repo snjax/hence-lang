@@ -1,13 +1,13 @@
 contract	setting	runtime_B	deploy	ok_calls	reverted_calls	all_gas
-FractionalMeter	auto	110	76839	166484	198803	442126
+FractionalMeter	auto	89	72489	166412	198758	437659
 FractionalMeter	solc/viaIR/1	130	81561	166930	199056	447547
 FractionalMeter	solar/gas/1	77	69959	166528	198645	435132
 FractionalMeter	lithe/prague	86	72026	166520	198661	437207
-ParcelIndex	auto	116	78077	257116	170990	506183
+ParcelIndex	auto	95	73785	257100	170990	501875
 ParcelIndex	solc/viaIR/1	148	85451	257976	171232	514659
 ParcelIndex	solar/gas/1	79	70391	257252	170561	498204
 ParcelIndex	lithe/prague	103	75716	257228	170806	503750
-SpotValue	auto	83	70855	108053	150998	329906
+SpotValue	auto	52	64489	107998	150980	323467
 SpotValue	solc/viaIR/1	99	74857	108608	151414	334879
 SpotValue	solar/gas/1	58	65849	108103	151036	324988
 SpotValue	lithe/prague	77	70082	108228	151090	329400

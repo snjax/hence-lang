@@ -142,6 +142,25 @@ def summary(contracts):
     return "\n".join(lines)+"\n"
 
 
+def calls(contracts):
+    """Show independent minima to expose regressions hidden in the totals."""
+    rows = ["contract\ttransaction\toutcome\tauto\tsolc_min\tsolar_min\tlithe_min\tauto_minus_best"]
+    for name, table in contracts.items():
+        cases = table["cases"]
+        for key in ("deploy", "deploy_value", *cases):
+            best = {}
+            for row in table["measurements"]:
+                gas = row["gas"][key] if key in cases else row[key]
+                for label in row["labels"]:
+                    family = label.split("/")[0]
+                    best[family] = min(gas, best.get(family, gas))
+            ok = key == "deploy" or key in cases and cases[key]["status"]
+            ref = [best[k] for k in ("solc", "solar", "lithe")]
+            fields = [name, key, "success" if ok else "revert", best["auto"], *ref, best["auto"] - min(ref)]
+            rows.append("\t".join(map(str, fields)))
+    return "\n".join(rows)+"\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     flags = parser.add_mutually_exclusive_group(required=True)
@@ -161,7 +180,8 @@ def main():
     report = dict(tools=versions, hardfork="Cancun", contracts=contracts)
     table = summary(contracts)
     print(table, end="")
-    for file, text in [("measurements.json", json.dumps(report, indent=2)+"\n"), ("summary.tsv", table)]:
+    for file, text in [("measurements.json", json.dumps(report, indent=2)+"\n"), ("summary.tsv", table),
+                       ("calls.tsv", calls(contracts))]:
         path = REPORT / file
         if args.write:
             REPORT.mkdir(parents=True, exist_ok=True)
