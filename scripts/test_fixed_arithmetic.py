@@ -21,9 +21,7 @@ MORE = """
   external rotateRight() => do
     pure {state := {s with left := s.deadline, right := s.left, deadline := s.right}}
   external distribute(x : uint256) => do
-    let n ← DSL.Checked.sub s.left x
-    let m ← DSL.Checked.add s.right x
-    pure {state := {s with left := n, right := m}, logs := [⟨changed,[msg.sender,m]⟩]}
+    update s { left -= x, right += x } emit changed(msg.sender, x)
 """
 SOURCE = SAMPLE.replace("  external adjust", MORE + "  external adjust")
 
