@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceDispatch
 import FormalEVM.IR.Auto.ServiceReserveResult
+import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
 import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
@@ -217,6 +218,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   quotes : ServiceQuotes.History actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.quotes w.query w.reply w.priceExit
   reserve : ServiceReserve.History body w.query w.reject w.locks
+  lpResult : ServiceLPResult.Settlements actions imports body w.perform w.transferGas w.issued w.removed
   swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
     DSL.Service.Translation actions imports p → Selected w.trades call f →
     j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
@@ -244,7 +246,8 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
 theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
     Checked actions boot body base total w := by
   refine ⟨h,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
-    h.direct.reserves.history,?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
+    h.direct.reserves.history,ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs,
+    ?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
     h.lpEntry.resolution,h.lpEntry.resolution.execute h.liquidity.parsed h.seed
       h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
