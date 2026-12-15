@@ -36,6 +36,7 @@ def flow (c : Bytes) (labels : List Nat) (held ack : Bool) : FrameProof.Flow →
   | .invoke kernel ret tail, pc => routine kernel c labels pc ret && flow c labels held ack tail ret
   | .calc op reject tail, pc => calculation c labels pc reject op &&
       flow c labels held ack tail (Arithmetic.nextPC pc reject op)
+  | .memory ops, pc => MemoryPath.check c labels held ack ops pc
   | .emit ops, pc => emit c labels held ack ops pc
   | .done, pc => test c pc (finishOps held ack)
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]

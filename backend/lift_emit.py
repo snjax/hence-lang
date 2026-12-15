@@ -23,11 +23,12 @@ def shuffle(stack, op, pc):
     return f".swap {n}"
 
 
-def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False):
+def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False, reject=None):
     """Lift a word-returning query or a Flow.emit suffix, including its exit."""
     stack = list(stack)
     visited = set(visited)
     hints = []
+    guarded = False
     size = 0
     while True:
         if len(hints) >= fuel or pc in visited or not 0 <= pc < len(code):
@@ -37,6 +38,9 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False)
             # Match the stack limit in Emit.eval for both terminals.
             if len(stack) > 1022:
                 raise ValueError(f"event exit exceeds stack limit at pc {pc}")
+            if guarded:
+                steps = [h if h.startswith(".deny ") else f".step ({h})" for h in hints]
+                return "(.memory [" + ", ".join(steps) + "])", len(hints) + 1
             trace = "[" + ", ".join(hints) + "]"
             return (trace if query else f"(.emit {trace})"), len(hints) + 1
 
@@ -51,6 +55,12 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False)
             hint = f".next (.push {width} {v})"
         elif 0x80 <= op <= 0x9f:
             hint = shuffle(stack, op, pc)
+        elif op == 0x57 and reject and not query:
+            if len(stack) < 2 or stack[-1] is None or not code.startswith(reject, stack[-1]):
+                raise ValueError(f"expected a direct revert branch at pc {pc}")
+            guarded = True
+            hint = f".deny {stack[-1]}"
+            del stack[-2:]
         elif op == 0x56:
             if not stack or stack[-1] is None:
                 raise ValueError(f"nonconstant jump or underflow at pc {pc}")

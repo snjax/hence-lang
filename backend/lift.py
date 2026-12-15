@@ -115,7 +115,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             return f"(.pre ({hint}) {walk(pc + 1, tuple(out), seen)})"
         if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
             hint, used = lift_emit.scan(code, pc, stack, visited=() if kernels else visited, fuel=left + 1,
-                                        terminal=terminal, ops=OPS, effects=EFFECTS)
+                                        terminal=terminal, ops=OPS, effects=EFFECTS, reject=REJECT)
             left -= used - 1
             return hint
         if 0x60 <= op <= 0x7f:

@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Arithmetic
-import FormalEVM.IR.Auto.Emit
+import FormalEVM.IR.Auto.GuardedMemory
 import FormalEVM.IR.Auto.Kernel
 namespace FormalEVM.IR.Auto.FrameProof
 open EVM World.Execution WP
@@ -19,6 +19,7 @@ inductive Flow where
   | invoke (kernel : Kernel) (ret : Nat) (tail : Flow)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Flow)
   | emit (ops : Emit)
+  | memory (ops : MemoryPath)
   | done | revert
   deriving Repr
 
@@ -34,6 +35,7 @@ def Flow.check (c : Bytes) (labels : List Nat) (held ack : Bool) : Flow → Nat 
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels held ack ret
   | .calc op reject tail, pc => Arithmetic.check c labels pc reject op &&
       tail.check c labels held ack (Arithmetic.nextPC pc reject op)
+  | .memory ops, pc => ops.check c labels held ack pc
   | .emit ops, pc => ops.check c labels held ack pc
   | .done, pc => Region.sees c pc (finishOps held ack)
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -62,6 +64,7 @@ def Flow.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     kernel.eval ret xs (Q true s) (fun ys => tail.eval data i e time s Q ys t)
   | .calc op _ tail, x::y::xs, t =>
     Arithmetic.eval op x y xs (Q true s) (fun ys => tail.eval data i e time s Q ys t)
+  | .memory ops, xs, t => ops.eval data i e time s Q xs t []
   | .emit ops, xs, t => ops.eval data i e time Q xs t
   | .done, xs, t => if xs.length ≤ 1022 then Q false t else False
   | .revert, xs, _ => if xs.length ≤ 1022 then Q true s else False
@@ -155,6 +158,7 @@ theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labe
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
     exact Arithmetic.resume first proof (fun ys h => ih (ok := last) h)
+  | memory ops => exact MemoryPath.sound (ops := ops) (ws := []) free rw ok proof
   | emit ops => exact Emit.sound (ops := ops) free rw ok proof
   | done =>
     rw [check] at ok
