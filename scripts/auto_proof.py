@@ -402,11 +402,21 @@ def starts_pair(code, pc, *, modulo=False):
     return False
 
 
+def capacity_jump(code, pc):
+    """Recognize an ADD feeding a shifted-OR guard and a direct branch."""
+    if (pc < 1 or pc+7 >= len(code) or code[pc-1:pc+5] != b"\x81\x01\x80\x82\x17\x60"
+            or code[pc+6] != 0x1c):
+        return False
+    width = code[pc+7] - 0x5f
+    return 1 <= width <= 2 and code[pc+8+width:pc+9+width] == b"\x57"
+
+
 def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *,
          failure=None, via=None, pending=None, split=None):
     """Replay one forward segment. Only a taken guard enters a payload block."""
     closed = hints.tactics.closed
     math, static, joined = None, False, None
+    capacity = None
     code = image.runtime
     while True:
         op = 0 if pc == len(code) else code[pc]
@@ -527,6 +537,19 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             hints.terms[stack[0]] = "mod", hints.lookup(x), hints.lookup(y)
             yield f"  have {hyp} := tickMod {path} (by rfl) {proof} (by simp)"
             cost = None
+        elif op == 1 and pending is None and not static and capacity_jump(code, pc):
+            # Defer the modulus proof until the shifted OR is consumed.
+            # The bytecode gives the width. Only prior facts may justify
+            # the pre-existing balance bound, never this branch's result.
+            n, x = stack[:2]
+            k = code[pc+5]
+            math = Arithmetic(j, pc, m, image, facts)
+            bound = f"cap{pc}"
+            math.goals[bound] = f"{x} < {1<<k}"
+            math.facts.append((None, f"have {bound} : {x} < {1<<k} := by omega"))
+            yield math
+            capacity = (x, n, k, bound)
+            stack[:2] = [f"(({n}+{x})%modulus)"]
         elif op == 2 and stack[0].startswith("(flag "):
             # Keep the actual modular boolean product until the branch.
             # productFits recovers a sharp bound from either exit.
@@ -599,6 +622,22 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 yield f"  rw [{joined}, Nat.or_zero] at {hyp}"
                 stack[0] = newer
                 cost, joined = None, None
+        elif op == 0x57 and capacity:
+            x, n, k, bound = capacity
+            if stack[0] != str(image.reject):
+                raise ValueError("capacity check must use the empty rejection edge")
+            yield (f"  rcases capacityBranch (x := {x}) (n := {n}) (k := {k}) {path} "
+                   f"{bound} (by decide) (by rfl) jump (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩")
+            yield "  case inr =>"
+            yield "    have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
+            small = f"{x}+{n} < {1<<k}"
+            yield from finish(j, m, image, proofs, facts + [(f"g{pc}", "¬ " + small)],
+                              hints, "empty", "s", None, "    ")
+            facts.append((f"g{pc}", small))
+            stack[:3] = [f"({x}+{n})"]
+            for hint in hints.add(pc, 1, x, n, stack[0]):
+                facts.append((None, hint))
+            capacity = math = cost = None
         elif op == 0x57:
             dest, condition = stack[:2]
             del stack[:2]

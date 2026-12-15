@@ -49,4 +49,34 @@ theorem tickMaskRight (k : Nat) (p : Reached c i e s cap ⟨pc,x::(2^k-1)::xs,[]
     simp [Nat.and_two_pow_sub_one_eq_mod]
   · simp; omega
 
+/-- A shifted union checks the unbounded argument as well as the wrapped sum.
+    Only the old value must be bounded in advance. At 256 bits the OR check
+    could never reject, even if the mathematical sum overflows. -/
+theorem capacityBranch {n dst : Nat}
+    (p : Reached c i e s cap ⟨pc,dst::((n ||| ((n+x)%modulus)) / 2^k)::
+      ((n+x)%modulus)::n::xs,[]⟩ t)
+    (bound : x < 2^k) (bits : k < 256)
+    (op : (c[pc]?.getD 0).toNat = 0x57) (ok : dst ∈ jumpdests c) (room : xs.length ≤ 1020) :
+    (x+n < 2^k ∧ Reached c i e s (cap+10) ⟨pc+1,(x+n)::n::xs,[]⟩ t) ∨
+    (¬ x+n < 2^k ∧ Reached c i e s (cap+10) ⟨dst,((n+x)%modulus)::n::xs,[]⟩ t) := by
+  have wide : 2^k + 2^k ≤ modulus := by
+    rw [← Nat.mul_two, ← Nat.pow_succ]
+    exact Nat.pow_le_pow_right (by decide) bits
+  have iff : (n ||| ((n+x)%modulus)) / 2^k = 0 ↔ x+n < 2^k := by
+    rw [← Nat.shiftRight_eq_div_pow, Nat.shiftRight_or_distrib, Nat.or_eq_zero_iff,
+      Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.div_eq_zero_iff_lt (Nat.two_pow_pos _),
+      Nat.div_eq_zero_iff_lt (Nat.two_pow_pos _)]
+    constructor
+    · rintro ⟨hn,hs⟩
+      rw [Nat.mod_eq_of_lt (by omega)] at hs
+      omega
+    · intro hs
+      rw [Nat.mod_eq_of_lt (by omega)]
+      omega
+  rcases branch p op ok (by simp; omega) with ⟨yes,h⟩ | ⟨no,h⟩
+  · have small := iff.mp yes
+    rw [Nat.mod_eq_of_lt (show n+x < modulus by omega), Nat.add_comm n x] at h
+    exact .inl ⟨small,h⟩
+  · exact .inr ⟨fun hx => no (iff.mpr hx),h⟩
+
 end FormalEVM.IR.Auto

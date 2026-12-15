@@ -74,6 +74,8 @@ def proven(check, guards):
         return True
     op, x, base = check
     if op == "le" and base[0] == "lit":
+        if ("lt", x, base) in guards:
+            return True
         if x[0] == "lit" and x[1] <= base[1]:
             return True
         if x[0] in ("arg", "scalar") and base[1] >= auto_word.MAX:
@@ -544,6 +546,15 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             if early_exits or planned is None or (
                     trial is not None and auto_guards.path_charge(trial) <= auto_guards.path_charge(planned)):
                 planned, heads, edges, checks = trial, warmed, exits, early
+    # A short bounded addition can avoid an entire mask literal. Keep the
+    # direct path available to workloads which prioritize early rejections.
+    if (not early_exits and len(checks) == 1 and not reasons[checks[0]]
+            and not (implicit or entry or emissions or derived or packing)):
+        fused = auto_stack.capacity_plan(slots, checks[0], writes, answers, reject,
+                                         auto_word.ranges(prior), wide)
+        if fused is not None and (planned is None or (
+                len(fused) < len(planned) and auto_guards.path_charge(fused) <= auto_guards.path_charge(planned))):
+            planned = fused
     if debit_heads is not None:
         debit_heads.update(heads)
 

@@ -128,9 +128,9 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
                    for group in parts for x in group)):
         return None
     # Every path stores the same words once. Their fixed charge can be
-    # ignored by the search. Permit an early store only after all tests and
-    # if no remaining expression, including the return, needs the old word.
-    # The proof replays each later SLOAD on the actual intermediate state.
+    # ignored by the search. Entry may already hold the new value. Let the
+    # suffix reuse it after SSTORE, but forbid all new reads of overwritten
+    # slots. Values on the stack retain their original meanings.
     endings, stores = {}, {}
     def store(key):
         return push(slots[key]) + b"\x55"
@@ -144,18 +144,20 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
             if (mask >> n) & 1:
                 continue
             j = i + (1 << n)
-            if ("scalar", key) not in parts[j]:
+            if x in entry or ("scalar", key) not in parts[j]:
                 stores[i].setdefault(x, []).append((j, store(key)))
     costs, loads = {}, []
     todo = [stages[i:done+1] if i < done else [stages[i]] for i in range(len(stages))]
     remaining = [sum(parts[i:done+1], Counter()) for i in range(done)] + parts[done:]
-    for group in parts:
+    for i, group in enumerate(parts):
         choices = []
+        written = {key for n, (key, _) in enumerate(writes) if i >= done and ((i-done) >> n) & 1}
         for x in group:
             if len(x) == 2:
                 op, gas = leaf(x, slots)
                 costs[x] = score(op, gas)
-                choices.append((x, op))
+                if x[0] != "scalar" or x[1] not in written:
+                    choices.append((x, op))
             else:
                 costs[x] = ARITH[x[0]][1] + 2
         loads.append(choices)
@@ -270,8 +272,7 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     """Leave the entire suffix in consumption order, with logs above the return.
 
     A field expression depends on entry storage even when its event is
-    declared after a write. Its leaves stay in parts[j] until the suffix,
-    preventing both a late reread of a changed slot and an early store to it.
+    declared after a write. A changed slot cannot be reloaded in the suffix.
     """
     packed = any(t[0] == "mod" and t[1][0] == "word" for t in (derived or {}).values())
 
@@ -360,3 +361,31 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
                 code.extend(push(denied if debit else reject))
             code.append(0x57)
     return bytes(code)
+
+
+def capacity_plan(slots, check, writes, answers, reject, bounds, wide):
+    """Fuse n < radix - x (or n <= radix - 1 - x) with x += n.
+
+    Both the argument and wrapped sum must have zero high bits. If the old
+    scalar also fits, two narrow inputs cannot overflow the 256-bit word.
+    Keep the computed sum and argument live for the ordinary suffix search.
+    """
+    op, n, rhs = check
+    if op not in ("le", "lt") or n[0] != "arg" or rhs[0] != "sub" or rhs[1][0] != "lit":
+        return None
+    _, limit, base = rhs
+    radix = limit[1] + (op == "le")
+    if not (2**48 <= radix < 2**256 and radix.bit_count() == 1):
+        return None
+    if base[0] != "scalar" or bounds.get(base, 2**256) >= radix:
+        return None
+    value = writes.get(base[1])
+    if value not in (("add", base, n), ("add", n, base)):
+        return None
+    suffix = plan(slots, [], [], writes, answers, reject, reject, None,
+                  entry=(value, n), wide=wide)
+    if suffix is None:
+        return None
+    return (leaf(n, slots)[0] + leaf(base, slots)[0]
+            + bytes([0x81, 1, 0x80, 0x82, 0x17]) + push(radix.bit_length() - 1)
+            + b"\x1c" + push(reject) + b"\x57" + suffix)
