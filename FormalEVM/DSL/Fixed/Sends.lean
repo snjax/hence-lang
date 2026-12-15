@@ -36,11 +36,22 @@ theorem All.failed : All Q .fail := by
   intro tr r ok
   cases tr <;> simp [Flow.replay] at ok
 
+theorem All.reason {message : String} : All Q (.reason message) := by
+  intro tr r ok
+  cases tr <;> simp [Flow.replay] at ok
+
+/-- An early exit in a do-block can have a syntactic continuation. -/
+private theorem failBind {β : Type} (k : β → Flow α) : ((.fail : Flow β) >>= k) = .fail := rfl
+private theorem reasonBind {β : Type} (msg : String) (k : β → Flow α) :
+    ((.reason msg : Flow β) >>= k) = .reason msg := rfl
+
 theorem All.ret {x : α} (h : Q [] x) : All Q (pure x) := by
   intro tr r ok
   cases tr with
   | nil => cases ok; exact ⟨[],rfl,h⟩
   | cons => contradiction
+
+theorem All.done {x : α} (h : Q [] x) : All Q (.done x) := All.ret h
 
 theorem All.sendBind {req : Request} {k : Unit → Flow α}
     (rest : All (fun xs => Q (req :: xs)) (k ())) : All Q (send req >>= k) := by
@@ -67,6 +78,13 @@ theorem All.required {p : Prop} [Decidable p] {k : Unit → Flow α}
   · exact rest ‹_›
   · exact .failed
 
+theorem All.insisted {p : Prop} [Decidable p] {message : String} {k : Unit → Flow α}
+    (rest : p → All Q (k ())) : All Q (insist p message >>= k) := by
+  unfold insist
+  split
+  · exact rest ‹_›
+  · exact .reason
+
 theorem All.branch {p : Prop} [Decidable p] {yes no : Flow α}
     (a : p → All Q yes) (b : ¬p → All Q no) : All Q (if p then yes else no) := by
   split
@@ -92,7 +110,8 @@ macro "verify_fixed_sends " "with " "[" defs:ident,* "]" " finish " close:tactic
     simp only [Post.Words, List.flatMap_cons, List.flatMap_nil, Field.layout, List.cons_append,
       List.nil_append, List.replicate_succ, List.replicate_zero, Atom.accepts, decide_eq_true_eq,
       applyArgs, Field.decode, Atom.decode, List.headD_cons, List.drop_succ_cons, List.drop_zero,
-      List.length_cons, List.length_nil, Field.Denote, Atom.Denote]
+      List.length_cons, List.length_nil, Field.Denote, Atom.Denote, transfer, transferFrom,
+      failBind, reasonBind]
     intros
     repeat' first
       | (with_reducible refine All.checked Optional.exactAdd ?_; intro x hx)
@@ -100,9 +119,14 @@ macro "verify_fixed_sends " "with " "[" defs:ident,* "]" " finish " close:tactic
       | (with_reducible refine All.checked Property.exactMul ?_; intro x hx)
       | (with_reducible refine All.checked Property.exactDiv ?_; intro x hx)
       | (with_reducible refine All.required ?_; intro)
+      | (with_reducible refine All.insisted ?_; intro)
       | (with_reducible refine All.sendBind ?_)
-      | (with_reducible refine All.branch ?_ ?_ <;> intro)
+      | (with_reducible exact All.failed)
+      | (with_reducible exact All.reason)
       | (with_reducible refine All.ret ?_)
+      | (with_reducible refine All.done ?_)
+      -- The Decidable instance may still refer to a decoded ABI field type.
+      | (refine All.branch ?_ ?_ <;> intro)
     all_goals try simp only [InWord, Context.Canonical, PostExpr.word, PostExpr.payment, PostExpr.collect, $[$defs:ident],*] at *
     all_goals try simp only [List.cons.injEq, Request.mk.injEq]
     repeat' first | rfl | apply And.intro
