@@ -9,6 +9,8 @@ structure State where
   low : Nat := 0
   high : Nat
 
+invariant (s) := s.low ≤ s.high
+
 def changed : Event := ⟨"Updated", [(.scalar .address, true), (.scalar .uint, false)]⟩
 def events := [changed]
 

@@ -13,6 +13,16 @@ scoped syntax "external" ident "(" (ident ":" wireTy),* ")" "=>" term : wireEntr
 scoped syntax "api" "(" ident "," ident ")" "{" wireEntry* "}" : term
 scoped syntax "creation" "(" ident ")" "(" (ident ":" wireTy),* ")" "=>" term : term
 
+/-- An optional state condition. Like the rest of this syntax it only
+elaborates to a definition. The compiler proves its preservation. -/
+scoped syntax "invariant" "(" ident ")" ":=" term : command
+
+macro_rules
+  | `(invariant ($s:ident) := $body:term) => do
+    let name := mkIdent `invariant
+    let state := mkIdent `State
+    `(def $name ($s : $state) : Prop := $body)
+
 private def atom (t : Ident) : MacroM Term :=
   match t.getId.toString with
   | "address" => `(Atom.address)

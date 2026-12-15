@@ -178,7 +178,7 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only an explicit --trust native")
+            raise ValueError("fixed accepts only the optional --trust policy")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None))
     candidate = None

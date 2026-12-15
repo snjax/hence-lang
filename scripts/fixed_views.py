@@ -10,7 +10,8 @@ import auto_trust
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
-MODULES = ("IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant", "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
+MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant",
+           "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
            "DSL.Fixed.Syntax", "IR.Auto.Batch.Infer")
 
 
@@ -26,6 +27,7 @@ set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
 def slots := flat_slots _root_.{ns}.State
+def condition : _root_.{ns}.State → Prop := declared_invariant {ns}
 def events : List Event := declared_events {ns}
 def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpoint.header, events⟩
 end FormalEVM.FixedRequest
@@ -71,6 +73,7 @@ def certificate(ns, plan, out, trust):
     nodes = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc in targets.items())
     route = ".divisor " + str(mode) if isinstance(mode, int) else "." + mode
     dsl = "_root_." + ns
+    tactics = auto_trust.Tactics(trust)
     proof = f"""import Expected
 namespace FormalEVM.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
@@ -94,9 +97,9 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
   refine ⟨by verify_gated_router destinations, rfl, by decide +kernel, ?_, by decide +kernel⟩
   exact Batch.Views.wireSizes wired (by decide +kernel)
 
-def Safe (s : {dsl}.State) := Surface.Narrow fields s
+def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
-  verify_constructor with [Surface.Narrow, fields, Surface.scalar, Surface.array]
+  verify_constructor with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array]
 def groups := Batch.Local.groups fields readIds writeIds
 def ready := Batch.Views.ready slots Safe
 theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
@@ -107,22 +110,24 @@ theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
       (Fits slots) (Eventful.Agrees events slots) d :=
   IR.Auto.Update.certifySelected writeIds changes entries destinations wired
     rfl (by verify_guard_paths) (by replay_updates slots with events)
-theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods := by
-  verify_field_bounds fields with [Safe]
+theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
+  Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
+    (by verify_field_bounds fields with [])
+    (by verify_state_invariant condition finish {tactics.arithmetic})
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
   verify_slot_bounds slots
 theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
     {dsl}.methods groups ready :=
   Batch.Local.certify (layout := fields) (reads := readIds) (writes := writeIds)
     deployed entries (by decide +kernel) queries updates (by verify_projection fields)
-    (fun _ h => h) (by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)
+    (fun _ h => h.1) (by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)
     preserved bounded
 theorem total : Timed.Total boot code creationPlan {dsl}.init slots Safe router
     {dsl}.methods groups ready :=
   certified.total (by decide +kernel)
 end FormalEVM.FixedRequest
 """
-    return boot, proof.replace("decide +kernel", auto_trust.Tactics(trust).closed)
+    return boot, proof.replace("decide +kernel", tactics.closed)
 
 
 def obligations(source, ns, boot, code):
@@ -136,7 +141,9 @@ def Delivery : Prop :=
     Timed.Certified {list(boot)} {list(code)} p {dsl}.init slots inv router events
       {dsl}.methods gs ready ∧
     Timed.Total {list(boot)} {list(code)} p {dsl}.init slots inv router
-      {dsl}.methods gs ready
+      {dsl}.methods gs ready ∧
+    (∀ s, inv s → condition s) ∧
+    (∀ a s, ready a s → condition a)
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
@@ -146,7 +153,7 @@ namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : Delivery :=
-  ⟨_, _, _, _, _, FixedRequest.certified, FixedRequest.total⟩
+  ⟨_, _, _, _, _, FixedRequest.certified, FixedRequest.total, fun _ h => h.2, fun _ _ h => h.2.2.2⟩
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -162,8 +169,8 @@ def replay(files, trust):
 def run(action, path, directory, trust=None):
     if path.suffix != ".lean" or "." in path.stem:
         raise ValueError("fixed requires trusted Namespace.lean source")
-    if trust not in (None, "native"):
-        raise ValueError("fixed supports kernel checks or --trust native")
+    if trust is not None and trust not in auto_trust.POLICIES:
+        raise ValueError("unsupported proof policy")
     if action not in ("explain", "verify", "build"):
         raise ValueError("unknown action")
     if action == "build" and directory.exists() and any(directory.iterdir()):
@@ -217,6 +224,6 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["build", "verify"])
     parser.add_argument("source", type=Path, help="local trusted Lean source")
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--trust", choices=["native"])
+    parser.add_argument("--trust", choices=auto_trust.POLICIES)
     args = parser.parse_args()
     run(args.action, args.source, args.directory, args.trust)

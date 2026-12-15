@@ -67,6 +67,17 @@ def main():
         assert {d["name"] for d in abi if d["type"] == "event"} == {"Updated"}
         assert {d["name"] for d in abi if d["type"] == "function"} == {
             "configure", "floor", "setFloor", "ceiling", "manager"}
+        broken = work / "OutOfRange.lean"
+        broken.write_text(src.read_text().replace("Settings", "OutOfRange")
+                          .replace(" ∧ n ≤ s.high", ""))
+        try:
+            compiler.run("build", broken, work / "broken", "native")
+        except SystemExit as exc:
+            if "Certificate.lean" not in str(exc) or "omega" not in str(exc):
+                raise
+            assert not (work / "broken").exists()
+        else:
+            raise AssertionError("accepted an update that violates the declared invariant")
         actions = work / "Actions.lean"
         actions.write_text("\n".join(line.replace("Settings", "Actions")
             for line in src.read_text().splitlines() if not line.startswith("  view ")))

@@ -47,4 +47,14 @@ elab "verify_field_bounds " fields:ident " with " "[" rules:ident,* "]" : tactic
     repeat' apply And.intro
     all_goals first | assumption | exact True.intro | omega)))
 
+/-- The residual arithmetic tactic is supplied by the verification policy.
+It runs after exposing the source precondition, guard and resulting record. -/
+elab "verify_state_invariant " rule:ident " finish " close:tacticSeq : tactic =>
+    withMainContext do
+  normalizeAPI
+  evalTactic (← `(tactic| verify_bounds endpointList with
+    [$rule:ident, Field.Denote, Atom.Denote] using [] finish (
+    repeat' apply And.intro
+    all_goals first | assumption | exact True.intro | ($close:tacticSeq))))
+
 end FormalEVM.IR.Auto.Batch

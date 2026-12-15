@@ -30,6 +30,11 @@ theorem readSet
   · change layout.map ((fun d => FixedEntry.tag d.header) ∘ FieldRead.endpoint) = _
     rw [← List.map_map,bind,← wire,pick_map]
 
+theorem stableAnd {P Q : σ → Prop} (left : DSL.Fixed.Stable P ds)
+    (right : DSL.Fixed.Stable Q ds) : DSL.Fixed.Stable (fun a => P a ∧ Q a) ds :=
+  fun d mem a c xs ok canon => DSL.Fixed.Flow.All.combine
+    (left d mem a c xs ok.1 canon) (right d mem a c xs ok.2 canon) (fun _ l r => ⟨l,r⟩)
+
 theorem certify
     (install : Verified init rt plan ctor encode inv)
     (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
