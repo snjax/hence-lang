@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceLimits
+import FormalEVM.IR.Auto.ServiceLimitArgs
 import FormalEVM.Market.Liquidity.Layout
 import FormalEVM.IR.Region
 import FormalEVM.IR.Region.Steps
@@ -42,18 +42,24 @@ def removeEntry (gs : List Bound) (name : String := redemption.name) : DSL.Servi
 
 def Source (raw : List Nat) (adds removes : List Bound)
     (issueName : String := issuance.name) (burnName : String := redemption.name) : Bool :=
+  inScope issuance.inputs.length adds && inScope redemption.inputs.length removes &&
   match DSL.Service.parse raw DSL.Exchange.Full.imports with
   | .error _ => false
   | .ok p => decide (p.base = DSL.Exchange.program ∧
     p.method issueName = some (addEntry adds issueName) ∧
     p.method burnName = some (removeEntry removes burnName))
 
+theorem Source.bounded {raw : List Nat} {adds removes : List Bound}
+    {issueName burnName : String} (verified : Source raw adds removes issueName burnName = true) :
+    inScope issuance.inputs.length adds = true ∧ inScope redemption.inputs.length removes = true :=
+  Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp verified).1
+
 theorem elaborated {raw : List Nat} {adds removes : List Bound}
     {issueName burnName : String} (verified : Source raw adds removes issueName burnName = true) :
     ∃ p, DSL.Service.Translation raw DSL.Exchange.Full.imports p ∧
       p.base = DSL.Exchange.program ∧ p.method issueName = some (addEntry adds issueName) ∧
       p.method burnName = some (removeEntry removes burnName) := by
-  unfold Source at verified
+  replace verified := (Bool.and_eq_true_iff.mp verified).2
   split at verified
   · contradiction
   · rename_i p h

@@ -30,6 +30,17 @@ inductive Reads (pool : Address) : List Answer → Trace → List Observation �
       (tail : Reads pool rs tr os) :
       Reads pool (ans :: rs) (.call req ans :: tr) ((⟨.staticCall,f,a.exit,a.gasLeft⟩ :: a.observed) ++ os)
 
+/-- The actual first answer has the width required by the called signature.
+    A missing, malformed or reverted reply cannot supply a price input. -/
+theorem Reads.firstFits {pool n addr value sig args mode policy rs tr os}
+    (reads : Reads pool (.abi (.returned n) :: rs)
+      (.call (.abi addr value sig args mode policy) (.abi (.returned n)) :: tr) os) :
+    sig.output.fits n = true := by
+  cases reads with
+  | cons _ _ matched _ =>
+    have reply := (of_decide_eq_true matched).2.2.2.2.2.2.2
+    exact Wire.reply_fits (Answer.abi.inj reply).symm
+
 /-- Includes nested calls even though the DSL only records the direct reads. -/
 theorem Reads.blocked {pool rs tr os} (reads : Reads pool rs tr os) :
     ∀ o ∈ os, Gate.Blocked pool o := by
