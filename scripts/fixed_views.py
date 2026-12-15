@@ -99,7 +99,7 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
 
 def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
-  verify_constructor with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array]
+  verify_constructor_core with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array] finish {tactics.arithmetic}
 def groups := Batch.Local.groups slots Safe fields readIds writeIds
 def ready := Batch.Views.ready slots Safe
 theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=

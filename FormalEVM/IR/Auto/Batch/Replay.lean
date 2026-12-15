@@ -85,8 +85,8 @@ theorem succeedEncoded {σ : Type} {p : Plan} {r : World.Execution.Creation.Requ
   let h := exactOf bound slots
   ⟨a,rfl,h,h.valid lim,good⟩
 
-macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
-    " with " "[" rules:ident,* "]" : tactic =>
+macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
+    " with " "[" rules:ident,* "]" " finish " close:tacticSeq : tactic =>
   `(tactic| (
     unfold $ctor:ident
     try abstract_duration
@@ -129,12 +129,18 @@ macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
           List.range_succ, List.range_zero, List.cons_append, List.nil_append,
           Atom.accepts, and_true, true_and, not_true, implies_true, Option.getD,
           decide_eq_true_eq, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte, ne_eq]
-        repeat' first | apply And.intro | assumption | exact True.intro | intro h | omega))
+        repeat' first | apply And.intro | assumption | exact True.intro | intro h
+        all_goals ($close:tacticSeq)))
+
+macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
+    " with " "[" rules:ident,* "]" : tactic =>
+  `(tactic| replay_constructor_core $plan, $ctor, $slots with [$rules,*] finish omega)
 
 /- Read the proposed plan and the source declarations from the goal.
     The invariant is included among the simplification rules automatically. -/
 open Lean Elab Tactic in
-elab "verify_constructor" cached:(" using " ident)? " with " "[" rules:ident,* "]" : tactic =>
+elab "verify_constructor_core" cached:(" using " ident)? " with " "[" rules:ident,* "]"
+    " finish " close:tacticSeq : tactic =>
   withMainContext do
     let goal ← instantiateMVars (← getMainTarget)
     unless goal.isAppOfArity ``Verified 7 do throwError "expected Timed.Verified"
@@ -152,6 +158,12 @@ elab "verify_constructor" cached:(" using " ident)? " with " "[" rules:ident,* "
     else
       evalTactic (← `(tactic| refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩))
     let simpRules := #[inv] ++ rules.getElems
-    evalTactic (← `(tactic| replay_constructor $plan:ident, $ctor:ident, $slots:ident with [$simpRules:ident,*]))
+    evalTactic (← `(tactic| replay_constructor_core $plan:ident, $ctor:ident, $slots:ident with [$simpRules:ident,*] finish $close:tacticSeq))
+
+macro "verify_constructor" " using " proof:ident " with " "[" rules:ident,* "]" : tactic =>
+  `(tactic| verify_constructor_core using $proof with [$rules,*] finish omega)
+
+macro "verify_constructor" " with " "[" rules:ident,* "]" : tactic =>
+  `(tactic| verify_constructor_core with [$rules,*] finish omega)
 
 end FormalEVM.IR.Auto.Batch.Timed

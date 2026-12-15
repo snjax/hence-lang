@@ -11,7 +11,9 @@ structure State where
 invariant (s) := s.low * s.low ≤ s.high * s.high
 
 def init : Constructor State :=
-  creation (_msg) () => pure {}
+  creation (_msg) (ceiling : uint256) => do
+    require (ceiling ≠ 0)
+    return { low := 1, high := ceiling }
 
 def methods : List (Endpoint State) := api (s, _msg) {
   view floor() : uint256 => pure s.low
