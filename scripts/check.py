@@ -232,6 +232,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceLiquidityLogs.Certificate.issue", "IR.Auto.ServiceLiquidityLogs.Certificate.remove",
     "IR.Auto.ServiceCompletion.Certificate.eth", "IR.Auto.ServiceCompletion.Certificate.token",
     "IR.Auto.ServiceMoreIssue.certify", "IR.Auto.ServiceRouteSettlement.eval",
+    "IR.Auto.ServiceRoutes.Execution.resolve", "Market.Replay.Stages.route",
     "IR.Auto.ServiceRoutePrice.Certificate.input", "IR.Auto.ServiceRoutePrice.Certificate.output",
     "IR.Auto.ServiceRoutedPrice.certify", "IR.Auto.ServicePeerQuote.Certificate.eval",
     "IR.Auto.ServicePeerQuote.Certificate.blocked", "IR.Auto.ServiceFind.Certificate.checked",
@@ -803,7 +804,7 @@ MARKET_TESTS = (
     "peer_quote", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "liquidity_entry", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue",
-    "trade_entry", "routes", "views",
+    "trade_entry", "routes", "route_resolution", "views",
 )
 
 

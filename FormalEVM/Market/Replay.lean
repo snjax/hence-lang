@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
-import FormalEVM.IR.Auto.ServiceRouteEntry
+import FormalEVM.IR.Auto.ServiceRouteResolution
 import FormalEVM.IR.Auto.ServiceRoutePrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
@@ -126,6 +126,67 @@ def Witness.swap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : Stat
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit)
 
+def Witness.routedSwap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
+    (token : World.Address) (r : ServiceRoutes.Hop) (fee : ServiceRouteSettlement.Fee) :
+    ServiceRoutes.Continue := fun p peer to =>
+  let settle : ServiceRoutePrice.Continue := fun b x n =>
+    ServiceRouteSettlement.outcome actions imports body w.settlements w.collect w.perform
+      w.transferGas w.ethPaid w.peerInput w.peerOutput j b r x n token peer to
+      (fee (snapshot b) x n peer to b.cpu.memory)
+  match r.exact with
+  | .input => ServiceRoutePrice.input j p w.query w.reject w.priceExit
+      w.settlements token peer to settle
+  | .output => ServiceRoutePrice.output j p w.query w.reject w.priceExit w.peerQuote
+      w.settlements token peer to settle
+
+/-- One meter per route, shared over all callers, gas budgets and peer replies.
+    The goal uses the statements of the two extractions, never their generators. -/
+def Stages.RoutedSwap {actions boot body base total w}
+    (h : Stages actions boot body base total w) : Prop :=
+  ∀ r, ∀ mem : r ∈ w.hops,
+  ∃ fee, ServiceRouteSettlement.Paths body w.reject w.collect w.settlements r fee ∧
+    ∀ {p}, DSL.Service.Translation actions imports p →
+    ∀ (j : State) (f : World.Frame) (token factory : World.Address),
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    Region.sig (World.Pure.input f) = ServiceRoute.tag r.endpoint →
+    f.codeAt = f.owner → j.ledger.balance f.owner < EVM.modulus →
+    (project j f.owner).current 0 = token.val →
+    (r.lookup = true → (project j f.owner).current Market.Find.slot = factory.val) →
+    ∃ g ∈ w.gates, g.matchesSource p w.targets r.endpoint = true ∧ g.before = none ∧
+      let d := snapshot (start j f)
+      ServiceReplay.Entered j f (g.accepts d = true ∧ r.valid d) (fun cost =>
+        (h.routed.paths r mem).outcome j
+          (ServiceReplay.atEntry j f cost r.reader.finish (r.stack d)) w.factoryGas factory
+          (w.routedSwap actions body j token r fee))
+
+set_option maxRecDepth 14000 in
+set_option maxHeartbeats 450000 in
+theorem Stages.route {actions boot body base total w} (h : Stages actions boot body base total w) :
+    h.RoutedSwap := by
+  intro r mem
+  obtain ⟨fee,path,settle⟩ := ServiceRouteSettlement.eval (sites := w.settlements)
+    (h.routed.priced r mem) h.settlement.ether.charge h.payment h.settlement.ether.logs
+  refine ⟨fee,path,?_⟩
+  intro prog src j f token factory img native hit owner cash slot reg
+  apply (h.routed.resolve h.factory).methods src r mem j f token factory img native hit owner cash slot reg
+  intro b peer to ready
+  have ctx : ServiceRoutePrice.Site body token b :=
+    ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy⟩
+  have prices : ServiceRoutePrice.Certificate body w.peerSites w.settlements w.query w.reject
+      w.priceExit w.peerQuote := ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩
+  have cpu := ready.cpu
+  unfold Witness.routedSwap
+  dsimp only
+  cases side : r.exact <;> rw [side] at cpu
+  · apply prices.input ctx cpu (ready.positive side)
+    intro a x ok
+    exact settle a x _ token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
+      ok.sizeEq ok.fit ok.slot ok.rw j
+  · apply prices.output ctx cpu
+    intro a x n ok
+    exact settle a x n token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
+      ok.sizeEq ok.fit ok.slot ok.rw j
+
 def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
   ⟨w.acquireFirst,w.find,w.factoryGas,w.registry,w.collect,w.issued⟩
 
@@ -142,6 +203,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     (accepted call d → Arguments p call d ∧ Agrees call d) ∧
       ServiceReplay.Entered j f (accepted call d) fun g =>
         w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)
+  routedSwap : toStages.RoutedSwap
   firstIssue : ∀ {b : Process} {token factory : World.Address},
     image b = body → b.cpu = ⟨w.acquireFirst,[],[]⟩ →
     (ServiceSeed.book b).current 0 = token.val →
@@ -151,7 +213,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
 
 theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
     Checked actions boot body base total w := by
-  refine ⟨h,?_,?_⟩
+  refine ⟨h,?_,h.route,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
     have decoded := (reach h.direct src sel img native asset).2
     have empty : call = none → d.input.data = [] := by
