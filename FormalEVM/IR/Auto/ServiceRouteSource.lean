@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRouteResolution
+import FormalEVM.IR.Auto.ServiceGuardPrefix
 
 /-! Recover the actual routed entry and its call arguments from the checked
     service. In particular the method name comes from the source, not from
@@ -47,34 +48,6 @@ structure Shape (p : Program) (r : Hop) (e : Entry) (front : List Action) : Prop
     rest.filter (fun a => !(r.lookup && a == Liquidity.Term.check (.response 0))) =
       r.shared.map (Test.demand (peer r))
 
-private theorem cut {α} (xs : List α) (f : α → Bool) :
-    xs.takeWhile f ++ xs.drop (xs.takeWhile f).length = xs := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => by_cases h : f x <;> simp [h,ih]
-
-private theorem selectEntry (ok : p.valid = true) (mem : e ∈ p.methods) :
-    p.base.contract.method e.name = none ∧ p.method e.name = some e := by
-  simp only [Program.valid,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨_,uniq,apart⟩ := List.nodup_append.mp ok.1.1.2
-  constructor
-  · apply List.find?_eq_none.mpr
-    intro x member eq
-    exact apart x.name (List.mem_map_of_mem member) _ (List.mem_map_of_mem mem) (eq_of_beq eq)
-  · unfold Program.method
-    cases eq : p.methods.find? (·.name == e.name) with
-    | none => exact False.elim (List.find?_eq_none.mp eq e mem (by simp))
-    | some y =>
-      have test := List.find?_some eq
-      have same := eq_of_beq test
-      obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp (List.mem_of_find?_eq_some eq)
-      obtain ⟨k,hk,rfl⟩ := List.mem_iff_getElem.mp mem
-      have ii : i < (p.methods.map Entry.name).length := by simpa
-      have kk : k < (p.methods.map Entry.name).length := by simpa
-      have : i = k := (uniq.getElem_inj (hi := ii) (hj := kk)).mp (by simpa)
-      subst k
-      rfl
-
 theorem shape (ok : p.valid = true) (mem : e ∈ p.methods)
     (linked : r.matchesEntry e = true) : ∃ front, Shape p r e front := by
   unfold Hop.matchesEntry at linked
@@ -83,14 +56,14 @@ theorem shape (ok : p.valid = true) (mem : e ∈ p.methods)
   rename_i xs vals body
   obtain ⟨name,types,abi,out,pay,ret,early,late,tail⟩ :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp linked).1
-  obtain ⟨base,selected⟩ := selectEntry ok mem
+  obtain ⟨base,selected⟩ := ServiceGuardPrefix.selectEntry ok mem
   rw [name] at base selected
   let f := fun a : Action => match a with
     | .rule ⟨_, .call _⟩ _ => a == request r
     | _ => true
   refine ⟨xs.takeWhile f,mem,base,selected,name,types,abi,out,pay,?_,_,?_,late⟩
   · change xs.drop (xs.takeWhile f).length = r.suffix (peer r) at tail
-    rw [body,ret,← tail,cut]
+    rw [body,ret,← tail,ServiceGuardPrefix.cut]
     rfl
   · exact (List.take_append_drop _ _).symm.trans (congrArg (· ++ _) early)
 

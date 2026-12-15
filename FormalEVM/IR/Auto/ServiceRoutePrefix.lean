@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRouteSource
-import FormalEVM.DSL.Exchange.Liquidity.Run
+import FormalEVM.IR.Auto.ServiceGuardPrefix
 
 /-! Reduce an arbitrary, source-linked pre-pricing schedule to its effects.
     Each phase can contain interleaved total checks. The first registry
@@ -7,6 +7,7 @@ import FormalEVM.DSL.Exchange.Liquidity.Run
 namespace FormalEVM.IR.Auto.ServiceRouteSource
 open DSL.Service DSL.Exchange.Full.Liquidity
 open ServiceReplay
+open ServiceGuardPrefix (Skip skipDemand skipCheck skipTotal skipAll skipFilter erase)
 open ServiceRoutes (Hop Test passesAt)
 open World.Execution (Snapshot)
 open DSL.Exchange.Full
@@ -14,87 +15,16 @@ open DSL.Exchange.Full
 variable {r : Hop} {d : Snapshot} {p : Program} {e : Entry} {front : List Action}
   {s : DSL.State} {static : Bool} {x : Nat}
 
-/-- Keep the bounds check in the certificate: the EVM reads zero for an
-    absent calldata word, while an absent DSL argument is undefined. -/
-def within (n : Nat) : Guard → Bool
-  | .value => true
-  | .positive i | .nonzero i | .notSelf i | .until i | .after i => decide (i < n)
+abbrev within := ServiceGuardPrefix.within
 
 def bounded (r : Hop) : Bool :=
   let has := within r.endpoint.types.length
   r.reader.guards.all has && r.shared.all fun | .input g => has g | _ => true
 
-private def Skip (c : DSL.Context) (vs : List Nat) (a : Action) : Prop :=
-  ∀ (rs : List Answer) (tr : Trace) (xs : List Action) (ts : List DSL.Ty) (ys : List DSL.Expr),
-    run c (live rs tr vs) (a :: xs) ts ys = run c (live rs tr vs) xs ts ys
-
-variable {c : DSL.Context} {vs : List Nat} {a : Action} {expr : DSL.Expr}
-
-private theorem skipCheck (ok : (expr.eval {c with responses := vs}).isSome = true) :
-    Skip c vs (Term.check expr) := by
-  intro rs tr xs ts ys
-  rw [run_check,ite_eq_left ok]
-
-private theorem skipDemand (ok : expr.eval {c with responses := vs} = some 1) :
-    Skip c vs (Term.demand expr) := by
-  intro rs tr xs ts ys
-  rw [run_demand,ite_eq_left ok]
-
-private theorem skipTotal {n : Nat} (len : c.args.length = n) (yes : totalCheck n a = true) :
-    Skip c vs a := by
-  unfold totalCheck at yes
-  split at yes <;> try contradiction
-  · exact skipCheck (expr := .sender) rfl
-  · rename_i i
-    apply skipCheck (expr := .arg i)
-    rw [DSL.Expr.eval,List.getElem?_eq_getElem (len ▸ of_decide_eq_true yes)]
-    rfl
-
-private theorem skipAll {xs : List Action} (skip : ∀ a ∈ xs, Skip c vs a)
-    (rs : List Answer) (tr : Trace) (tail : List Action) (ts : List DSL.Ty) (ys : List DSL.Expr) :
-    run c (live rs tr vs) (xs ++ tail) ts ys = run c (live rs tr vs) tail ts ys := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.cons_append,skip a (List.mem_cons_self ..)]
-    exact ih (fun b m => skip b (List.mem_cons_of_mem _ m))
-
-private theorem skipFilter {xs : List Action} {f : Action → Bool}
-    (removed : ∀ a, f a ≠ true → Skip c vs a)
-    (kept : ∀ a ∈ xs.filter f, Skip c vs a) : ∀ a ∈ xs, Skip c vs a := by
-  intro a mem
-  by_cases ok : f a
-  · exact kept a (List.mem_filter.mpr ⟨mem,ok⟩)
-  · exact removed a ok
-
 def entry (r : Hop) (d : Snapshot) (s : DSL.State) (static : Bool) :=
   context r d ((ambient d).inject s) static
 
-private theorem get {i : Nat} (lt : i < r.endpoint.types.length) :
-    (entry r d s static).args[i]? = some (arg d i) := by
-  change (order r d).args[i]? = _
-  rw [words,List.getElem?_eq_getElem (by simpa)]
-  simp [ServiceRoute.values,arg]
-
-private theorem guardSkip {g : Guard} (bound : within r.endpoint.types.length g = true)
-    (ok : g.holds d) : Skip (entry r d s static) vs g.demand := by
-  apply skipDemand (expr := g.clause)
-  cases g <;> simp only [within,decide_eq_true_eq,Guard.holds] at bound ok
-  all_goals
-    simp only [Guard.clause,DSL.Expr.eval]
-    try rw [get bound]
-    simp [ok,entry,context,ambient,DSL.Ambient.inject]
-
-private theorem earlySkip {gs : List Guard} (bounds : gs.all (within r.endpoint.types.length) = true)
-    (ok : passes d gs) : ∀ a ∈ gs.map Guard.demand, Skip (entry r d s static) vs a := by
-  induction gs with
-  | nil => simp
-  | cons g gs ih =>
-    rw [List.all_cons,Bool.and_eq_true] at bounds
-    intro a mem
-    rcases List.mem_cons.mp mem with rfl | later
-    · exact guardSkip bounds.1 ok.1
-    · exact ih bounds.2 ok.2 a later
+variable {c : DSL.Context} {vs : List Nat}
 
 private theorem lateSkip {gs : List Test}
     (bounds : gs.all (fun | .input g => within r.endpoint.types.length g | _ => true) = true)
@@ -108,7 +38,7 @@ private theorem lateSkip {gs : List Test}
     intro a mem
     rcases List.mem_cons.mp mem with rfl | later
     · cases g with
-      | input test => exact guardSkip bounds.1 ok.1
+      | input test => exact ServiceGuardPrefix.guardSkip (words r d) bounds.1 ok.1
       | nonzero =>
         apply skipDemand (expr := (peer r).ne (.addr 0))
         rw [DSL.Expr.eval,selected]
@@ -148,11 +78,6 @@ private theorem addressArg {t : DSL.Expr} {n : Nat} (value : t.eval c = some n)
     (width : n < 2^160) : t.output .address c = some n := by
   simp [DSL.Expr.output,value,DSL.Ty.fits,width,-Nat.reducePow]
 
-private theorem erase {n : Nat} {xs : List Action} (len : c.args.length = n)
-    (skip : ∀ a ∈ xs.filter (fun a => !totalCheck n a), Skip c vs a) :
-    ∀ a ∈ xs, Skip c vs a :=
-  skipFilter (fun a h => skipTotal len (by simpa using h)) skip
-
 /-- Execute all checks and consume exactly the registry response (if present).
     All subsequent answers and the original state are left for the suffix. -/
 theorem Arguments.pricing (a : Arguments p r d) (binding : Shape p r e front)
@@ -177,7 +102,7 @@ theorem Arguments.pricing (a : Arguments p r d) (binding : Shape p r e front)
   have first : ∀ b ∈ pre, Skip c [] b := by
     apply erase len
     rw [before]
-    exact earlySkip early a.guards
+    exact ServiceGuardPrefix.earlySkip (words r d) early a.guards
   have next : ∀ b ∈ rest, Skip c (replies r x) b := by
     apply skipFilter (f := fun b => !(r.lookup && b == Term.check (.response 0)))
     · intro b discard

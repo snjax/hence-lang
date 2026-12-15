@@ -95,32 +95,9 @@ variable {raw : List Nat} {deps : Imports} {code : Bytes} {q : Bucket.Plan}
   {locks : ServiceReserve.Sites} {r : Route} {p : Program} {call : Call} {d : Snapshot}
   {j : State} {f : World.Frame} {token : Address} {h : Header}
 
-private theorem byKey {α : Type} {xs : List α} {x y : α} (key : α → String)
-    (uniq : (xs.map key).Nodup) (left : x ∈ xs) (right : y ∈ xs)
-    (same : key x = key y) : x = y := by
-  obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp left
-  obtain ⟨k,hk,rfl⟩ := List.mem_iff_getElem.mp right
-  have ii : i < (xs.map key).length := by simpa
-  have kk : k < (xs.map key).length := by simpa
-  have : i = k := (uniq.getElem_inj (hi := ii) (hj := kk)).mp (by simpa)
-  subst k
-  rfl
-
 private theorem payment {e : Entry} (ok : p.valid = true) (mem : e ∈ p.methods) :
     p.payable e.name = e.payable := by
-  simp only [Program.valid,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨_,uniq,apart⟩ := List.nodup_append.mp ok.1.1.2
-  have base : p.base.contract.method e.name = none := by
-    apply List.find?_eq_none.mpr
-    intro x member eq
-    exact apart x.name (List.mem_map_of_mem member) _ (List.mem_map_of_mem mem) (eq_of_beq eq)
-  have selected : p.method e.name = some e := by
-    unfold Program.method
-    cases eq : p.methods.find? (·.name == e.name) with
-    | none => exact False.elim (List.find?_eq_none.mp eq e mem (by simp))
-    | some y =>
-      have name := List.find?_some eq
-      exact congrArg some (byKey Entry.name uniq (List.mem_of_find?_eq_some eq) mem (eq_of_beq name))
+  obtain ⟨base,selected⟩ := ServiceGuardPrefix.selectEntry ok mem
   simp [Program.payable,base,selected]
 
 private theorem linked (c : ServiceTrades.Execution raw deps code q ts receiver hs rs query locks)
@@ -141,7 +118,7 @@ private theorem linked (c : ServiceTrades.Execution raw deps code q ts receiver 
   obtain ⟨g,mg,good⟩ := List.any_eq_true.mp recorded
   obtain ⟨key,_,width,pay⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp bound).1
   simp only [Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at good
-  have eq := byKey Header.name (of_decide_eq_true (Bool.and_eq_true_iff.mp names).1).2
+  have eq := ServiceGuardPrefix.byKey Header.name (of_decide_eq_true (Bool.and_eq_true_iff.mp names).1).2
     member mg (key.trans good.1.1.symm)
   unfold Route.matchesEntry at checks
   simp only [Id.run,pure] at checks
@@ -163,16 +140,18 @@ private theorem passesEach {gs : List Guard} (ok : passes d gs) : ∀ g ∈ gs, 
     · exact ok.1
     · exact ih ok.2 g later
 
-private theorem decode (ok : accepted (some r) d) :
+theorem words (r : Route) (d : Snapshot) : (order (some r) d).args =
+    ServiceRoute.values d.input.data 4 r.endpoint.types.length := by
+  cases dir : r.ether <;> cases recipient : r.transfer <;>
+    simp [Route.endpoint,Trade.Build.entry,Trade.Build.types,Route.order,order,
+      Route.index,Trade.Order.args,dir,recipient] <;> rfl
+
+theorem decode (ok : accepted (some r) d) :
     DSL.Service.decode r.endpoint.types ((d.input.data.drop 4).map UInt8.toNat) =
       some (order (some r) d).args ∧ (order (some r) d).Valid := by
   obtain ⟨size,_,clean,_⟩ := ok
   rw [ServiceRoute.decode_iff (Nat.le_trans (Nat.le_add_right _ _) size)]
-  have args : (order (some r) d).args =
-      ServiceRoute.values d.input.data 4 r.endpoint.types.length := by
-    cases dir : r.ether <;> cases recipient : r.transfer <;>
-      simp [Route.endpoint,Trade.Build.entry,Trade.Build.types,Route.order,order,
-        Route.index,Trade.Order.args,dir,recipient] <;> rfl
+  have args := words r d
   refine ⟨⟨size,?_,args⟩,?_⟩
   · rw [←args]
     cases dir : r.ether <;> cases recipient : r.transfer <;>

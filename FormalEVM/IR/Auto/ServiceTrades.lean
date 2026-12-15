@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServiceAdmissionPath
 import FormalEVM.IR.Auto.ServiceConjunction
+import FormalEVM.IR.Auto.ServiceGuardPrefix
 import FormalEVM.DSL.Exchange.Trade.Model
 import FormalEVM.IR.Auto.ServicePriceInputs
 
@@ -42,7 +43,7 @@ def Route.matchesEntry (r : Route) (e : Entry) : Bool := Id.run do
   let checks := front.filter fun a => !(totalCheck e.inputs.length a)
   return decide (r.name = e.name ∧ e.inputs = spec.inputs ∧ e.outputs = spec.outputs ∧
     e.payable = spec.payable ∧ out = result ∧ suffix ≠ [] ∧ actions.drop front.length = suffix ∧
-    checks = r.guards.map Guard.demand)
+    checks = r.guards.map Guard.demand ∧ r.guards.all (ServiceGuardPrefix.within e.inputs.length) = true)
 
 def linked (raw : List Nat) (deps : Imports) (hs : List Header) (routes : List Route) : Bool :=
   match parse raw deps with
