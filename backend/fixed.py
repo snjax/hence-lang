@@ -110,7 +110,11 @@ class Getters:
                 continue
             arm(r.name)
             offset = f"{r.slot} ADD " if r.slot else ""
-            emit(f"{r.count} {arg} LT ISZERO {reject} {arg} {offset}SLOAD {reply}")
+            if r.count >= 256 and r.count & (r.count - 1) == 0:
+                guard = f"{arg} {r.count.bit_length() - 1} SHR"
+            else:
+                guard = f"{r.count} {arg} LT ISZERO"
+            emit(f"{guard} {reject} {arg} {offset}SLOAD {reply}")
 
 
 def load_getters(module, fields):

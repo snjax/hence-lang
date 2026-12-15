@@ -18,6 +18,7 @@ OPS = {
     0x01: ("(.binary .add)", 2, 1), 0x03: ("(.binary .sub)", 2, 1),
     0x04: ("(.binary .div)", 2, 1), 0x10: ("(.binary .lt)", 2, 1),
     0x11: ("(.binary .gt)", 2, 1), 0x14: ("(.binary .eq)", 2, 1),
+    0x1c: (".shr", 2, 1),
     0x15: (".iszero", 1, 1), 0x33: (".caller", 0, 1), 0x34: (".value", 0, 1),
     0x35: (".input", 1, 1), 0x36: (".size", 0, 1), 0x50: (".pop", 1, 0),
     0x54: (".load", 1, 1), 0x5b: (".label", 0, 0), 0x5f: (".zero", 0, 1),

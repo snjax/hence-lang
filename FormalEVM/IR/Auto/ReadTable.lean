@@ -104,6 +104,22 @@ theorem normalize {x : Nat} {r : FieldRead σ} {Q : Post} (h : wanted r s x Q)
       rw [ite_eq_right zero]
       exact shifted (n:=n) (base:=slot) (x:=x) (s:=s) (Q:=Q) fit h
 
+/-- For a power-of-two range, discarding the low bits tests the whole
+bound. In particular address indexing needs no 21-byte limit literal. -/
+theorem normalizeShift {x : Nat} {r : FieldRead σ} {Q : Post}
+    (h : wanted r s x Q) (fit : r.slot+r.count.getD 0 ≤ modulus)
+    (power : r.count = some (2 ^ (r.count.getD 0).log2)) :
+    let k := if r.slot = 0 then x else (r.slot+x)%modulus
+    (x >>> (r.count.getD 0).log2 = 0 → fetch s Q k) ∧
+    (x >>> (r.count.getD 0).log2 ≠ 0 → Q true [] s) := by
+  have norm := normalize h fit
+  unfold ReadTree at norm
+  generalize (r.count.getD 0).log2 = bits at power ⊢
+  rw [power] at norm
+  have bound : x >>> bits = 0 ↔ x < 2^bits := by
+    simp [Nat.shiftRight_eq_div_pow, Nat.div_eq_zero_iff]
+  by_cases ok : x < 2^bits <;> simpa [flag, ne_eq, bound, ok] using norm
+
 theorem addRead {r : FieldRead σ} {t : Trace} (head : Implements r t)
     (tail : semantics rs ts) : semantics (r::rs) (t::ts) := ⟨head,tail⟩
 
@@ -111,7 +127,9 @@ macro "replay_reads" : tactic => `(tactic|
   (repeat
     apply addRead
     · intro data i e s Q h
-      exact normalize h (by decide +kernel)
+      first
+      | exact normalize h (by decide +kernel)
+      | exact normalizeShift h (by decide +kernel) (by decide +kernel)
    exact True.intro))
 
 end FormalEVM.IR.Auto.Surface
