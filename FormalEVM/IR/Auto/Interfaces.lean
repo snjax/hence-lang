@@ -14,6 +14,25 @@ theorem Flow.Requests.both {α : Type} {m : Flow α} {p q : Request → Prop}
 def Interfaces {σ : Type} (methods : List Header) (ds : List (Endpoint σ)) :=
   Dependencies (fun _ req => req.method ∈ methods) ds
 
+/-- Check addresses and methods during a single traversal of all possible
+request continuations. Retain the separate projections for existing users. -/
+theorem interfacesOf {σ : Type} {targets : σ → List Nat}
+    {methods : List Header} {ds : List (Endpoint σ)}
+    (covers : Dependencies (fun a req => req.target ∈ targets a ∧ req.method ∈ methods) ds)
+    (stable : ∀ initial, Invariant (fun z => targets z = targets initial) ds) :
+    FixedPeers targets ds ∧ Interfaces methods ds :=
+  ⟨⟨fun d h a c xs => (covers d h a c xs).weaken (fun _ used => used.1),stable⟩,
+   fun d h a c xs => (covers d h a c xs).weaken (fun _ used => used.2)⟩
+
+macro "verify_interfaces " table:ident " with " fields:ident " and " methods:ident
+    " [" calls:ident,* "]" " [" writes:ident,* "]" : tactic =>
+  `(tactic| (
+    apply interfacesOf
+    · verify_requests $table:ident with
+        [$fields:ident, $methods:ident, and_true, true_and, $[$calls:ident],*]
+    · intro initial
+      verify_preservation $table:ident with [$fields:ident, List.cons.injEq, $[$writes:ident],*]))
+
 theorem FixedPeers.interfaces {σ : Type} {targets : σ → List Nat}
     {methods : List Header} {ds : List (Endpoint σ)}
     (check : FixedPeers targets ds) (uses : Interfaces methods ds) :

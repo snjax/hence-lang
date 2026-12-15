@@ -12,4 +12,12 @@ theorem totalWithPeers :
       plan methods groups Ready peerAddresses :=
   certified.totalWithRegistry fixedPeers
 
+/-- It suffices to check the entry points used by all requests in the DSL.
+For example, this leaves out metadata updates on the LP contract. -/
+theorem totalWithInterfaces :
+    TotalWithChecks (IR.Auto.FrameProof.Remote.InterfacesOn peerMethods)
+      ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
+      plan methods groups Ready peerAddresses :=
+  certified.totalWithInterfaces fixedPeers peerRequirements.2
+
 end FormalEVM.ThreePool
