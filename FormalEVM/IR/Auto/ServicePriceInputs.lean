@@ -243,4 +243,48 @@ theorem Checked.quoted (h : Checked code pc reject exit dir e s)
       ReadPath.swap swap (by simp; omega)
     exact ReadPath.jump jump h.resume.2 (by simp; omega)
 
+open Market
+open World hiding Bytes
+
+private theorem preservedSnapshot {p b : Process} {token : Address} {x : Nat} {a : Outcome}
+    (h : Query.Preserved p b token x pc xs a r) : snapshot b = snapshot p := by
+  unfold snapshot
+  rw [h.ledger,h.frame]
+  rfl
+
+/-- Specialize the symbolic path at the actual continuation of a supported
+    reserve call. Gas is charged from the post-call frame. The caller, ETH
+    reserve and input used by the price formula are those at acquisition. -/
+theorem Certificate.fromAnswer {queryAt locks sites}
+    (h : Certificate code queryAt reject exit locks sites)
+    (dir : Direction) (e : Exact) {p : Process} {token : Address} {x : Nat} {a : Outcome}
+    (img : image p = code) (width : xs.length ≤ 1016)
+    (bound : (snapshot p).balance < modulus)
+    (paid : (snapshot p).input.value ≤ (snapshot p).balance)
+    (free : dir = .tokenToEth → (snapshot p).input.value = 0)
+    (pos : 0 < amount (snapshot p) dir e)
+    (ran : run (Query.entry (ServiceReserve.atQuery p queryAt (locks dir e) x xs) token)
+      (Query.child (ServiceReserve.atQuery p queryAt (locks dir e) x xs) token) = some a)
+    (ok : PeerCall.result a.exit = some r) :
+    let q := ServiceReserve.atQuery p queryAt (locks dir e) x xs
+    let b := Query.back q token x (locks dir e).reserve xs a
+    let d := snapshot p
+    let pair := reserves dir (d.balance-d.input.value) r
+    let result := ordered dir e (d.balance-d.input.value) r (amount d dir e)
+    let gas := charge reject exit dir e result
+    let cpu := landing reject (sites dir e).resume b.cpu.memory (x::xs)
+      (Exchange.Price.evaluate e pair.1 pair.2 (amount d dir e)) result
+    Gate.locked b.journal p.env.owner ∧ Gate.Linear b gas (next b gas cpu b.journal) := by
+  let q := ServiceReserve.atQuery p queryAt (locks dir e) x xs
+  let b := Query.back q token x (locks dir e).reserve xs a
+  obtain ⟨back,size,locked⟩ := ServiceReserve.response ran ok
+  have snap : snapshot b = snapshot p := preservedSnapshot (p := q) back
+  have fits : 0+32 ≤ b.cpu.memory.length := by
+    calc
+      _ ≤ 64 := by decide
+      _ = _ := size.symm
+  have path := (h.site dir e).quoted (xs := x::xs) (m := b.cpu.memory) (by simp; omega)
+    fits back.mload bound paid free pos
+  exact ⟨locked,path b (back.image.trans img) snap rfl⟩
+
 end FormalEVM.IR.Auto.ServicePriceInputs
