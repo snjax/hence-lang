@@ -62,4 +62,7 @@ For successful state changes both guarded Solar and Fixed spend 200 gas on
 transient accesses. The Fixed compiler checks the lock and probes writability
 once. These methods make no external calls. The
 [forecast](../schedule-forecast/README.md) measures the same history with
-code selection tuned for frequent reads of `current`.
+code selection tuned for frequent reads of `current`. On that build the
+compiler combines the rate bounds and checks the deadline first. With
+[the same check order](../schedule-inputs-first/README.md), deployment saves
+4,293 gas and the 18 calls cost 392 more than guarded Solar.

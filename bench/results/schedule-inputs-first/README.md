@@ -25,7 +25,7 @@ controls and the rejected deployment with ETH are excluded from the totals.
 | Build | Deploy | 18 calls | Total |
 | --- | ---: | ---: | ---: |
 | Fixed default | 206,722 | 587,753 | 794,475 |
-| Fixed forecast | 204,130 | 574,979 | 779,109 |
+| Fixed forecast | 203,260 | 574,832 | 778,092 |
 | Solar guarded | 207,553 | 574,440 | 781,993 |
 | Lithe guarded | 212,077 | 575,459 | 787,536 |
 | solc guarded | 244,042 | 577,803 | 821,845 |
@@ -33,9 +33,9 @@ controls and the rejected deployment with ETH are excluded from the totals.
 | Lithe local | 204,292 | 572,018 | 776,310 |
 | solc local | 237,133 | 574,388 | 811,521 |
 
-The forecast saves 2,884 gas against guarded Solar including deployment.
-The calls alone cost 539 more. Successful reads save 340 and updates save 15,
-while reverts cost 894 more. Without the transient guard Solar saves 4,032
+The forecast saves 3,901 gas against guarded Solar including deployment.
+The calls alone cost 392 more. Successful reads save 340 and updates save 63,
+while reverts cost 795 more. Without the transient guard Solar saves 3,015
 overall against the forecast. [Per-call minima](calls.tsv) can use different
 settings. TSV differences use Fixed default. [Raw data](measurements.json)
 includes source and bytecode hashes, gas, storage reads and controls.
