@@ -461,6 +461,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   direct := direct.execution
   settlement := ⟨payout, directEth⟩
   routed := routed.execution
+  routedBounds := by decide +kernel
   factory := factoryLookup
   seed := seed
   peerQuote := peerQuote

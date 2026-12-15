@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
-import FormalEVM.IR.Auto.ServiceRouteSource
+import FormalEVM.IR.Auto.ServiceRoutePrefix
 import FormalEVM.IR.Auto.ServiceLiquidityResolution
 import FormalEVM.IR.Auto.ServiceRoutePrice
 import FormalEVM.IR.Auto.ServiceFind
@@ -92,6 +92,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.locks w.priceSites w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid w.tokenPaid w.done w.reply
   routed : ServiceRoutes.Execution actions imports body w.plan w.targets w.receiver w.gates w.readers
     w.hops w.find w.peerSites w.query w.collect w.settlements
+  routedBounds : w.hops.all ServiceRouteSource.bounded = true
   factory : ServiceFind.Certificate body w.reject w.find w.factoryGas (w.peerSites .input).1 (w.peerSites .output).1
   peerQuote : ServicePeerQuote.Certificate body w.query w.reject (w.peerSites .output).2
     w.peerQuote (w.settlements .output).reserve
@@ -208,7 +209,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
       ServiceReplay.Entered j f (accepted call d) fun g =>
         w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)
   routedSwap : toStages.RoutedSwap
-  routedSource : ServiceRouteSource.Certificate actions imports body w.plan w.targets w.receiver
+  routedSource : ServiceRouteSource.Pricing actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
@@ -221,7 +222,8 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
 
 theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
     Checked actions boot body base total w := by
-  refine ⟨h,?_,h.route,(h.routed.resolve h.factory).source,h.lpEntry.resolution,?_⟩
+  refine ⟨h,?_,h.route,(h.routed.resolve h.factory).source.pricing h.routedBounds,
+    h.lpEntry.resolution,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
     have decoded := (reach h.direct src sel img native asset).2
     have empty : call = none → d.input.data = [] := by
