@@ -22,15 +22,19 @@ theorem Sent.child (site : Sent j f held obs req p target) (fits : j.depth+1 ≤
   · change (target == target || p.journal.warm target) = true
     simp
 
-theorem Handles.total (h : Handles j f held Q obs prog o)
-    (world : prog.Requests (Supported j.ledger.code f.owner)) : ∃ a, o = some a := by
+theorem Handles.totalAtDepth (h : Handles j f held Q obs prog o)
+    (world : j.depth+1 ≤ 1024 → prog.Requests (Supported j.ledger.code f.owner)) : ∃ a, o = some a := by
   induction h with
   | exhausted | denied | returned => exact ⟨_,rfl⟩
-  | deep _ _ _ ih => exact ih (world.2 .reverted)
+  | deep _ full _ ih => exact ih (fun depth => False.elim (Nat.not_lt.mpr depth full))
   | unsupported site fits missing =>
-    obtain ⟨_,ran⟩ := world.1 (site.child fits)
+    obtain ⟨_,ran⟩ := (world fits).1 (site.child fits)
     rw [missing] at ran; contradiction
-  | answered _ _ _ _ _ ih => exact ih (world.2 _)
+  | answered _ fits _ _ _ ih => exact ih (fun _ => (world fits).2 _)
+
+theorem Handles.total (h : Handles j f held Q obs prog o)
+    (world : prog.Requests (Supported j.ledger.code f.owner)) : ∃ a, o = some a :=
+  h.totalAtDepth (fun _ => world)
 
 theorem Receipt.total (h : Receipt j f held Q prog)
     (world : prog.Requests (Supported j.ledger.code f.owner)) (gas : Nat) :
@@ -70,18 +74,23 @@ theorem Sent.images_after {a : Outcome} (site : Sent j f obs req p target kind)
   | read => rfl
   | move => exact same
 
-theorem Handles.total (h : Handles entry f Q j obs prog o)
-    (world : prog.Requests (Supported j.ledger.code f.owner)) : ∃ a, o = some a := by
+theorem Handles.totalAtDepth (h : Handles entry f Q j obs prog o)
+    (world : j.depth+1 ≤ 1024 → prog.Requests (Supported j.ledger.code f.owner)) : ∃ a, o = some a := by
   induction h with
   | exhausted | denied | explained | returned => exact ⟨_,rfl⟩
-  | deep _ _ _ ih => exact ih (world.2 .reverted)
+  | deep _ full _ ih => exact ih (fun depth => False.elim (Nat.not_lt.mpr depth full))
   | unsupported site fits missing =>
-    obtain ⟨_,ran⟩ := world.1 (site.child fits)
+    obtain ⟨_,ran⟩ := (world fits).1 (site.child fits)
     rw [missing] at ran; contradiction
   | answered site fits actual _ _ ih =>
     apply ih
+    intro _
     rw [site.images_after fits actual]
-    exact world.2 _
+    exact (world fits).2 _
+
+theorem Handles.total (h : Handles entry f Q j obs prog o)
+    (world : prog.Requests (Supported j.ledger.code f.owner)) : ∃ a, o = some a :=
+  h.totalAtDepth (fun _ => world)
 
 theorem Receipt.total (h : Receipt j f Q prog)
     (world : prog.Requests (Supported j.ledger.code f.owner)) (gas : Nat) :
