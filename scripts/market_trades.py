@@ -1,5 +1,6 @@
 """Recover guard blocks from linked bytes and check each branch against the DSL."""
 import json
+from textwrap import indent
 
 from market_reserve import PATHS
 
@@ -67,6 +68,18 @@ def guarded_steps(key, blocks, entry_steps):
     return "\n".join(checks), "\n".join(body)
 
 
+def positive_amount(route, reader=None):
+    """Solve the price kernel's domain from the declared guards alone."""
+    if reader is None:
+        intro = "intro d valid"
+        facts = "Route.valid, IR.Auto.ServicePriceInputs.amount, IR.Auto.ServicePriceInputs.fromValue"
+    else:
+        intro = "intro d peer side early late"
+        facts = f"{reader}, Decoder.extra, passesAt"
+    return f"""{intro}
+simp [{route}, {facts}, passes, Guard.holds, IR.Auto.ServiceReplay.arg] at * <;> omega"""
+
+
 def checked_path(key, start, shared, acquire, code, ops, entry_steps):
     checks, body = guarded_steps(key, [(start, block(code, start, ops)),
                                        (shared, block(code, shared, ops, acquire))], entry_steps)
@@ -101,6 +114,7 @@ set_option linter.unusedSimpArgs false"""]
                               labels["acquireEI"], code, ops, entry_steps))
     cases = " | ".join(["rfl"] * len(names))
     paths = "\n".join(f"    · exact {key}_checked" for key in names)
+    domains = "\n".join(indent("· " + positive_amount(key).replace("\n", "\n  "), "    ") for key in names)
     proof.append(f"""def trades := [{', '.join(names)}]
 theorem direct : {claim(labels)} where
   admitted := admission
@@ -108,6 +122,11 @@ theorem direct : {claim(labels)} where
   reserves := reserves
   connected := by native_decide
   receive := receiveGuard_checked
+  positive := by
+    intro r h
+    simp only [trades, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with {cases}
+{domains}
   paths := by
     intro r h
     simp only [trades, List.mem_cons, List.not_mem_nil, or_false] at h

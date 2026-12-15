@@ -84,6 +84,8 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
     have facts := {key}_jump
 {indent(steps, '  ')}
     exact ReadPath.refl _
+  positive := by
+{indent(market_trades.positive_amount(key, f"decode{index}"), "    ")}
   resume := by rw [destinations]; decide
   guard := {shared[path]}
 """)

@@ -109,6 +109,8 @@ structure EntryPath (h : Hop) (code : Bytes) (bad find : Nat) : Prop where
   check : h.checked code bad
   acquire : Gate.Acquire code h.reader.finish
   jump : h.jump code find
+  positive : ∀ d peer, h.exact = .input → h.reader.extra d → passesAt d peer h.shared →
+    0 < arg d 0
   resume : h.resume ∈ jumpdests code
   guard : sharedPath code h.resume h.pricing bad h.shared
 

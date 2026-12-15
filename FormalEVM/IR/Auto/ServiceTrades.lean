@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceDecoder
 import FormalEVM.DSL.Exchange.Trade.Model
-import FormalEVM.IR.Auto.ServiceReserve
+import FormalEVM.IR.Auto.ServicePriceInputs
 
 /-! A proof obligation for variable pure guards before the first interaction.
     The source determines the order, recipient, and complete settlement suffix.
@@ -69,6 +69,8 @@ structure Certificate (raw : List Nat) (deps : Imports) (code : Bytes)
   parsed : linked raw deps hs routes = true
   reserves : ServiceReserve.Certificate code query (GatedBucket.rejectPC q) locks
   connected : routes.all (fun r => r.acquire == (r.site locks).acquire) = true
+  positive : ∀ r ∈ routes, ∀ d : Snapshot, r.valid d →
+    0 < ServicePriceInputs.amount d (if r.ether then .ethToToken else .tokenToEth) r.exact
   paths : ∀ r ∈ routes, Checked r code (GatedBucket.rejectPC q)
   receive : Receiving code receiver (locks .ethToToken .input).acquire (GatedBucket.rejectPC q)
 
