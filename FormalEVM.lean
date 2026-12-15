@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Remote.Local.Selectors
 import FormalEVM.DSL.Fixed.Contract
 import FormalEVM.ThreePool.External
 import FormalEVM.IR.Auto.Remote.Local.Deployment
