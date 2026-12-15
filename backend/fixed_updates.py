@@ -51,7 +51,19 @@ def results(tests):
     return sum(t[0] in ARITHMETIC for t in tests)
 
 
-def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True):
+def _scale(a, b, depth, resolve):
+    # A nonzero literal can serve as the overflow witness. On [x,k,...]
+    # keep the low product p and reject exactly when p/k differs from x.
+    for (kind, k), x in ((a, b), (b, a)):
+        if kind == "lit" and 0 < k < 2**256:
+            src = resolve(x, depth)
+            # Do not push a live DUP16 operand out of its window.
+            args = (f"{src} {k} SWAP1" if src.partition(" ")[0] == "DUP16"
+                    else f"{k} {resolve(x, depth + 1)}")
+            return args + " DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR"
+
+
+def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True):
     i = 0
     while i < len(tests):
         op, a, b = tests[i]
@@ -59,6 +71,11 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True):
         if op in ARITHMETIC:
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.
+            # The short block is supported by Sequence replay only.
+            if op == "mul" and flip_mul and scale and (block := _scale(a, b, depth, resolve)):
+                yield f"{block} {reject}"
+                depth += 1
+                continue
             guard = checked.GUARDS[op.upper() + "!"]
             # Sequence replay matches products in push order. Local replay
             # matches the same Checked.mul in EVM pop order.
@@ -141,9 +158,9 @@ def event_tail(log, offset=0):
     return f"{log['tag']} {size} {offset} LOG{1 + topics}"
 
 
-def effects(row, reject, depth=0, *, flip_mul=True, reuse=False):
+def effects(row, reject, depth=0, *, flip_mul=True, reuse=False, scale=True):
     """Checked transition with any pre-call values still on the stack."""
-    yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul)
+    yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul, scale=scale)
     depth += results(row["tests"])
     yield from _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0), reuse=reuse)
 

@@ -297,7 +297,7 @@ def _cache(call, budget, reuse):
     return keep
 
 
-def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True):
+def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True, scale=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -344,7 +344,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                                           if v[0] == "slot" or op in fixed_updates.ARITHMETIC)
             if needed:
                 block = call.before[start:index]
-                for part in fixed_updates.requirements(block, reject, depth, resolve=resolve):
+                for part in fixed_updates.requirements(block, reject, depth, resolve=resolve, scale=scale):
                     emit(part)
                 depth += fixed_updates.results(block)
                 for k in sorted(needed):
@@ -353,7 +353,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                     saved_at.append(depth)
                 pending -= needed
                 start = index
-        for part in fixed_updates.requirements(call.before[start:], reject, depth, resolve=resolve):
+        for part in fixed_updates.requirements(call.before[start:], reject, depth, resolve=resolve, scale=scale):
             emit(part)
         depth = fixed_updates.results(call.before)
 
@@ -371,7 +371,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         if compact and not call.reads and not any(s.before for s in (call, *call.following)):
             tail = [f"{source(src)} {slot} SSTORE" for slot, src in call.writes]
             if call.effect:
-                tail.extend(fixed_updates.effects(call.effect, reject, depth, reuse=reuse))
+                tail.extend(fixed_updates.effects(call.effect, reject, depth, reuse=reuse, scale=scale))
         carried = False
         # Replies overwrite only word zero. The trace checker ensures that
         # retained words still encode exactly the next request's arguments.
@@ -381,7 +381,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         previous = ()
         for j, step in enumerate((call, *call.following)):
             if j and step.before:
-                for part in fixed_updates.requirements(step.before, reject, depth, resolve=resolve):
+                for part in fixed_updates.requirements(step.before, reject, depth, resolve=resolve, scale=scale):
                     emit(part)
                 depth += fixed_updates.results(step.before)
             # Load only at the first actual request, never across its
@@ -433,7 +433,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             emit(f"{source(src)} {slot} SSTORE")
         if call.effect and (keys or saved):
             tests = call.effect["tests"]
-            for part in fixed_updates.requirements(tests, reject, depth, resolve=resolve):
+            for part in fixed_updates.requirements(tests, reject, depth, resolve=resolve, scale=scale):
                 emit(part)
             depth += fixed_updates.results(tests)
             writes = call.effect["writes"]
@@ -449,6 +449,6 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 emit(f"{key(k, depth)} SSTORE")
                 depth -= 1
         elif call.effect:
-            for part in fixed_updates.effects(call.effect, reject, depth, reuse=reuse):
+            for part in fixed_updates.effects(call.effect, reject, depth, reuse=reuse, scale=scale):
                 emit(part)
         emit(done)

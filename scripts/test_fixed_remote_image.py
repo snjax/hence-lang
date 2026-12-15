@@ -42,6 +42,13 @@ def send_image(count, slots, sizes, *, separate=False, **kwargs):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kwargs)
 
 
+def scale_image(a, b, match=None):
+    row = dict(name="scale", types=["uint256"], target=0, tag=0x12345678,
+               before=[["mul", a, b]], args=["sender", "temp0"], writes=[])
+    return compile_runtime(fixed_updates.Updates([]), methods={"scale": (0x11335577, 1, False)},
+                           sends=[row], match_code=match)
+
+
 def variable_width():
     # Keep the first and third words across STATICCALL. A later extension
     # from two to four arguments must reuse the third word before MSIZE.
@@ -128,6 +135,31 @@ class RemoteImage(unittest.TestCase):
         pair[1] = twin("south", 1, 0)
         pair[0] = twin("north", 0, 1) | dict(reads=[0, 2, 3])
         self.assertEqual(compile_rows(pair).code.count(bytes.fromhex("f01bae99")), 2)
+
+    def test_checked_scale(self):
+        arg = ["arg", 0]
+        short = bytes.fromhex("81810291820418")
+
+        with patch.object(fixed_updates, "_scale", return_value=None):
+            archived = scale_image(arg, ["lit", 997])
+        self.assertEqual(scale_image(arg, ["lit", 997], archived.code), archived)
+        self.assertEqual(len(archived.code) - len(scale_image(arg, ["lit", 997]).code), 5)
+        for n in (1, 17, 997, 2**256 - 1):
+            lit = ["lit", n]
+            out = scale_image(arg, lit)
+            self.assertEqual(out, scale_image(lit, arg))
+            self.assertIn(short, out.code)
+            self.assertIn("(.mul ", lift_remote.trace(out.code, out.body_pc[0], effects=True,
+                                                      mixed=True, arithmetic=True))
+            with self.assertRaisesRegex(ValueError, "runtime.hex"):
+                scale_image(arg, lit, out.code.replace(short, short[:-1] + b"\x14"))
+        for other in (["lit", 0], arg, ["slot", 0]):
+            out = scale_image(arg, other)
+            self.assertNotIn(short, out.code)
+            self.assertIn(".calc .mul ", lift_remote.trace(out.code, out.body_pc[0], effects=True,
+                                                           mixed=True, arithmetic=True))
+        code, = fixed_updates.requirements([["mul", ["temp", 0], ["lit", 17]]], "fail", 16)
+        self.assertTrue(code.startswith("DUP16 17 SWAP1 "))
 
     def test_checked_cache_across_calls(self):
         row = checked_request()
@@ -471,6 +503,19 @@ class RemoteImage(unittest.TestCase):
 
             # Check the four possible CALL windows using two actual callees.
             peers = [deploy(bytes.fromhex("60015f5260205ff3")) for _ in range(2)]
+            # Exactly the largest passing argument and its successor.
+            # A wrapped product must be rejected before calling the peer.
+            for k in (17, 2**256 - 1):
+                out = scale_image(["lit", k], ["arg", 0])
+                addr = deploy(out.code, [(0, "addr", int(peers[0], 16))])
+                limit = (2**256 - 1) // k
+                for n in (0, limit, limit + 1):
+                    receipt = rpc.send(dict(base, to=addr, data="0x11335577" + word(n)))
+                    self.assertEqual(receipt["status"], "0x1" if n <= limit else "0x0")
+                    frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                    self.assertEqual([c["input"] for c in frame.get("calls", [])],
+                                     ["0x12345678" + word(base["from"]) + word(k*n)] if n <= limit else [])
+
             for slots, sizes in ((1, 1), (2, 1), (1, 2), (2, 2)):
                 out = send_image(3, slots, sizes)
                 addr = deploy(out.code, [(i, "addr", int(p, 16)) for i, p in enumerate(peers)])

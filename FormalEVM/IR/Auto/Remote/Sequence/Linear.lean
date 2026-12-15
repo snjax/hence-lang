@@ -69,6 +69,18 @@ theorem reducedDifference {x y : Nat} (hx : x < 2^256) (hy : y < 2^256) :
     (max x y + 2^256 - min x y) % 2^256 = max x y - min x y :=
   subValue (by omega) (Nat.le_trans (Nat.min_le_left x y) (Nat.le_max_left x y))
 
+theorem scaleEdge {x k d w : Nat} (width : 1 ≤ w ∧ w ≤ 32) (pos : 0 < k) :
+    Trace.eval data i e clock logs Q
+      (.op (.dup 2) (.op (.dup 2) (.mul (.op (.swap 2) (.op (.dup 3)
+      (.op (.next (.binary .div)) (.op .xor (.op (.next (.push w d)) (.branch d tail .revert)))))))))
+      (x::k::xs) t ws prog =
+    edge (xs.length + 4 ≤ 1024) (DSL.Checked.Bin.mul.eval k x)
+      (fun z v => tail.eval data i e clock logs Q (z::xs) t ws v) prog := by
+  rw [scaleBlock width pos]
+  by_cases fits : k*x < modulus <;>
+    simp [edge,DSL.Checked.Bin.eval,DSL.Checked.mul,Nat.mul_comm x k,fits,
+      ← show modulus = 2^256 from rfl]
+
 theorem binEdge {op : DSL.Checked.Bin} {d x y : Nat} :
     Trace.eval data i e clock logs Q (.calc op d tail) (x::y::xs) t ws prog =
     edge (x < modulus ∧ y < modulus ∧ xs.length + 24 ≤ 1024) (op.eval x y)
@@ -115,7 +127,7 @@ theorem shortIndex {k : Nat} (small : k < 65536) : k % 2^256 = k :=
 branches opaque. Check the ABI, operands and memory when a call is paired. -/
 macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 320000})
-      [↓Sequence.atFlag, ↓Sequence.atIndex, ↓Sequence.branchStep, ↓Sequence.absBlock, replaceWord,
+      [↓Sequence.atFlag, ↓Sequence.atIndex, ↓Sequence.branchStep, ↓Sequence.absBlock, ↓Sequence.scaleEdge, replaceWord,
        ↓Sequence.binEdge, ↓Sequence.kernelEdge, flagF, flagT,
        ↓Sequence.nextStep, Sequence.continueStep, ↓Sequence.askStep, ↓Sequence.sendStep,
        ↓Sequence.Trace.eval, safeOp, World.Execution.AbiCall.Ack.compat,

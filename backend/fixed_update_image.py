@@ -6,6 +6,7 @@ Lean definitions. A mixed runtime exposes the action subset to the caller and
 leaves getters and external queries for separate proofs.
 """
 from dataclasses import dataclass
+from itertools import product
 import json
 from . import bucket, fixed, fixed_dispatch, fixed_remote, fixed_sends, fixed_updates, generate, lift
 
@@ -198,7 +199,7 @@ def _assemble(body, methods, names, tags, mode, width):
 
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
-          inline_calls=False, share_mixed=True):
+          inline_calls=False, share_mixed=True, scale=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -270,7 +271,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
-                     inline=inline_calls, share_mixed=share_mixed)
+                     inline=inline_calls, share_mixed=share_mixed, scale=scale)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -299,10 +300,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False, share_mixed=True):
+    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False, share_mixed=True, scale=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
-                             share_mixed=share_mixed and compact)
+                             share_mixed=share_mixed and compact, scale=scale)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -328,9 +329,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.
     linked, best = None, {}
-    for direct, flat, gains in layouts:
+    # Archived packages used the generic checked MUL even for a nonzero
+    # literal. Try that encoding only when matching an existing image.
+    variants = (True, False) if match_code is not None and calls else (True,)
+    for scale, (direct, flat, gains) in product(variants, layouts):
         try:
-            choice = candidate(False, inline=direct, inline_calls=flat)
+            choice = candidate(False, inline=direct, inline_calls=flat, scale=scale)
         except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):
             continue
         if choice is None:
