@@ -3,7 +3,7 @@ import json
 
 import auto_trust
 import fixed_views as views
-from backend import constructor, fixed, fixed_kernel, fixed_kernel_image as image, three_math
+from backend import constructor, fixed, fixed_kernel, fixed_kernel_image as image, fixed_updates, three_math
 
 # A local source import selects the library. No input from the package controls
 # imports or executes code. Each library supplies both a replay and a width rule.
@@ -16,22 +16,40 @@ MODULES = (*image.IMPORTS, RAMP, "FormalEVM.ThreePool.Math.Ramp",
 def propose(source, ns):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in text.splitlines() if not line.startswith("import ")) + "\nend\n"
-        for text in (fixed.CONSTRUCTOR.read_text(), fixed.DRIVER.read_text(), fixed_kernel.driver()))
+        for text in (fixed.CONSTRUCTOR.read_text(), fixed.DRIVER.read_text(),
+                     fixed.GETTERS.read_text(), fixed_kernel.driver()))
     request = source + helpers + f"""
 namespace FormalEVM.FixedRequest
-def shared := infer_kernel _root_.{ns}.methods using slots with_fn DSL.ThreePool.Math.ramp
-#eval IR.Auto.Shared.exportGroup shared
+def shared := infer_kernel_rows _root_.{ns}.methods using slots with_fn DSL.ThreePool.Math.ramp
+def used := shared.queries ++ shared.actions.map Prod.fst
+def locals := _root_.{ns}.methods.zipIdx.filterMap fun (d, i) =>
+  if used.contains i then none else some d
+def fields := infer_reads (locals.filter fun d => d.header.view) using slots
+def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
+#eval IR.Auto.Shared.exportGroup shared.plan
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
+#eval IR.Auto.Surface.getters fields
+#eval IR.Auto.Update.exportPlans plans
 #eval abi.catalogue
 #eval IO.println abi.json.compress
+#eval IO.println (Lean.toJson (abi.methods.map DSL.Fixed.Header.name)).compress
 end FormalEVM.FixedRequest
 """
     result = fixed._lake("env", "lean", "--stdin", source=request)
-    group, plan, catalogue, abi = map(json.loads, result.splitlines()[-4:])
+    group, plan, reads, actions, catalogue, abi, order = map(json.loads, result.splitlines()[-7:])
     methods, _ = fixed.catalogue(catalogue)
-    if len(methods) != len(group["uses"]) + 1:
-        raise ValueError("shared function does not cover the API")
-    return group, plan, abi
+    coverage = fixed.EntryCoverage(methods)
+    coverage.take(group["name"])
+    for row, _ in group["uses"]:
+        coverage.take(row["name"])
+    for row in reads:
+        coverage.take(row[0])
+    for row in actions:
+        coverage.take(row["name"])
+    coverage.finish()
+    getters = fixed.Getters.parse(reads) if reads else None
+    updates = fixed_updates.Updates(actions) if actions else None
+    return group, plan, abi, order, getters, updates, methods
 
 
 def history(ns, plan, boot, out, trust):
