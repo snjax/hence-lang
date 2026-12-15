@@ -178,7 +178,7 @@ def Resolved (code : Bytes) (j : State) (f : World.Frame) (first add remove : Na
         (h.accepts (snapshot (start j f)) = true ∧
           b.admits l (snapshot (start j f)) (project j f.owner)) k
 
-private theorem resolve {z : Cut} (gate : Gate.Installed code bad)
+private theorem resolveCut {z : Cut} (gate : Gate.Installed code bad)
     (lock : Gate.Acquire code (b.pc first add remove))
     (img : j.ledger.code f.codeAt = code) (native : World.Calls.precompile f.codeAt = false)
     (path : WarmPath code (snapshot (start j f)) ⟨5,[],[]⟩ (project j f.owner) z)
@@ -230,32 +230,28 @@ private theorem resolve {z : Cut} (gate : Gate.Installed code bad)
       exact Gate.Deny.linear (q:=applyStorage (Gate.opened (start j f)) g z.cpu z.ledger)
         gate.deny trace (show z.cpu = ⟨bad,z.cpu.stack,z.cpu.memory⟩ by rw [←route.1]) route.2 j
 
-/-- Dispatch, ABI gates, storage-dependent LP branches and acquisition fee,
-    for both methods as named in the parsed program. -/
-structure Resolution (raw : List Nat) (deps : Imports) (code : Bytes)
-    (q : Bucket.Plan) (ts : Targets) (receiver : Nat) (hs : List Header) (rs : List Decoder)
-    (first add remove : Nat) (issueName burnName : String) : Prop where
-  entry : Certificate raw deps code q ts receiver hs rs first add remove issueName burnName
-  methods : ∃ l, linked raw deps l issueName burnName = true ∧
-    Paths code hs rs first add remove (GatedBucket.rejectPC q) issueName burnName l ∧
-    ∀ {prog}, Translation raw deps prog → ∀ m : Method,
-      m.endpoint issueName burnName ∈ prog.endpoints ∧
-      ∀ (j : State) (f : World.Frame), j.ledger.code f.codeAt = code →
-      World.Calls.precompile f.codeAt = false →
-      Region.sig (Pure.input f) = ServiceRoute.tag (m.endpoint issueName burnName) →
-      ∃ h ∈ hs, h.matchesSource prog ts (m.endpoint issueName burnName) = true ∧
-        h.before = m.before l ∧
-        let d := snapshot (start j f)
-        let s := project j f.owner
-        let bad := GatedBucket.rejectPC q
-        Resolved code j f first add remove l h (m.branch s)
-          (if h.accepts d then m.cut l first add remove bad d s else here bad [] s)
+/-- Resolve both selectors with the same layout used to generate the guard paths. -/
+abbrev Resolves (raw : List Nat) (deps : Imports) (code : Bytes)
+    (q : Bucket.Plan) (ts : Targets) (hs : List Header) (first add remove : Nat)
+    (issueName burnName : String) (l : Layout) : Prop :=
+  ∀ {prog}, Translation raw deps prog → ∀ m : Method,
+    m.endpoint issueName burnName ∈ prog.endpoints ∧
+    ∀ (j : State) (f : World.Frame), j.ledger.code f.codeAt = code →
+    World.Calls.precompile f.codeAt = false →
+    Region.sig (Pure.input f) = ServiceRoute.tag (m.endpoint issueName burnName) →
+    ∃ h ∈ hs, h.matchesSource prog ts (m.endpoint issueName burnName) = true ∧
+      h.before = m.before l ∧
+      let d := snapshot (start j f)
+      let s := project j f.owner
+      let bad := GatedBucket.rejectPC q
+      Resolved code j f first add remove l h (m.branch s)
+        (if h.accepts d then m.cut l first add remove bad d s else here bad [] s)
 
-theorem Certificate.resolution
-    (c : Certificate raw deps code q ts receiver hs rs first add remove issueName burnName) :
-    Resolution raw deps code q ts receiver hs rs first add remove issueName burnName := by
-  obtain ⟨l,matched,paths⟩ := c.verified
-  refine ⟨c,l,matched,paths,?_⟩
+theorem Paths.resolve
+    (paths : Paths code hs rs first add remove (GatedBucket.rejectPC q) issueName burnName l)
+    (a : Decoding raw deps code q ts receiver hs rs)
+    (matched : linked raw deps l issueName burnName = true) :
+    Resolves raw deps code q ts hs first add remove issueName burnName l := by
   intro prog src m
   have member := endpoints matched src m
   refine ⟨member,?_⟩
@@ -267,15 +263,31 @@ theorem Certificate.resolution
       h.before = m.before l ∧ WarmPath code d ⟨5,[],[]⟩ s
         (if h.accepts d then m.cut l first add remove bad d s else here bad [] s) := by
     cases m
-    · exact enter c.decoded src member d hit paths.issueBound (paths.issue d s)
-    · exact enter c.decoded src member d hit paths.burnBound (paths.burn d s)
+    · exact enter a src member d hit paths.issueBound (paths.issue d s)
+    · exact enter a src member d hit paths.burnBound (paths.burn d s)
   obtain ⟨h,mem,ok,time,steps⟩ := path
   have lock : Gate.Acquire code ((m.branch s).pc first add remove) := by
     cases m.branch s
     · exact paths.seedLock
     · exact paths.addLock
     · exact paths.removeLock
-  exact ⟨h,mem,ok,time,resolve (GatedBucket.installed c.decoded.admission.router.checked) lock
+  exact ⟨h,mem,ok,time,resolveCut (GatedBucket.installed a.admission.router.checked) lock
     img native steps (classify m h s d l first add remove bad)⟩
+
+/-- Dispatch, ABI gates, storage-dependent LP branches and acquisition fee,
+    for both methods as named in the parsed program. -/
+structure Resolution (raw : List Nat) (deps : Imports) (code : Bytes)
+    (q : Bucket.Plan) (ts : Targets) (receiver : Nat) (hs : List Header) (rs : List Decoder)
+    (first add remove : Nat) (issueName burnName : String) : Prop where
+  entry : Certificate raw deps code q ts receiver hs rs first add remove issueName burnName
+  methods : ∃ l, linked raw deps l issueName burnName = true ∧
+    Paths code hs rs first add remove (GatedBucket.rejectPC q) issueName burnName l ∧
+    Resolves raw deps code q ts hs first add remove issueName burnName l
+
+theorem Certificate.resolution
+    (c : Certificate raw deps code q ts receiver hs rs first add remove issueName burnName) :
+    Resolution raw deps code q ts receiver hs rs first add remove issueName burnName := by
+  obtain ⟨l,matched,paths⟩ := c.verified
+  exact ⟨c,l,matched,paths,paths.resolve c.decoded matched⟩
 
 end FormalEVM.IR.Auto.ServiceLiquidityEntry
