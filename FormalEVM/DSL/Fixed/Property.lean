@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Fixed.Bounds
-import FormalEVM.DSL.Property
+import FormalEVM.DSL.Property.Order
 import Lean.Elab.Tactic.ElabTerm
 
 /-! Properties of a Fixed API, independent of deployment, layout and bytecode.

@@ -1,5 +1,5 @@
 import FormalEVM.IR.Region.Suffix
-import FormalEVM.DSL.Source.Factory
+import FormalEVM.DSL.Core
 
 namespace FormalEVM.IR.Auto.Batch
 open EVM Region

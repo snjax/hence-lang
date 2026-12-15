@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Property.Order
 import FormalEVM.DSL.Source
 import FormalEVM.DSL.Semantics
 
@@ -13,18 +14,6 @@ def observable (d : Source.Declarations) (query : List Nat) : Except String Expr
 def parse (raw query : List Nat) : Except String Expr := do
   let (d,_,_) ← Source.elaborate raw
   observable d query
-
-/-- The requested order is part of the statement, independently of the proof
-generator. Reversal works for unbounded Nat observables without subtraction. -/
-inductive Order where
-  | nondecreasing
-  | nonincreasing
-  | constant
-
-def Order.holds : Order → Nat → Nat → Prop
-  | .nondecreasing, x, y => x ≤ y
-  | .nonincreasing, x, y => y ≤ x
-  | .constant, x, y => x = y
 
 variable {ord : Order}
 

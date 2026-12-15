@@ -1,5 +1,6 @@
 import FormalEVM.IR.Region.Suffix
-import FormalEVM.IR.Auto.Genesis.Deploy
+import FormalEVM.IR.Auto.Genesis.Install
+import FormalEVM.Proof.Inventory.BootReturn
 import FormalEVM.Proof.Arithmetic
 
 namespace FormalEVM.IR.Auto.Parameter
