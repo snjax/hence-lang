@@ -197,7 +197,8 @@ def _assemble(body, methods, names, tags, mode, width):
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
-def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True):
+def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
+          inline_calls=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -268,7 +269,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         done = ack_done if updates.rows[name].get("ack") else local_done
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
-    fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact)
+    fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact, inline=inline_calls)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -289,46 +290,60 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     selectors to nonnegative counts. They set the call mix and, unless
     expected_calls is explicit, the forecast volume. Without a forecast,
     inline a group of external reads only if both runtime bytes and deploy
-    gas are no worse. Package replay only requires match_code.
+    gas are no worse. A forecast can amortize unsharing the strict CALL
+    helper as well. Package replay only requires match_code.
     """
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local, *, reuse=True, inline=False, compact=True):
+    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
-                             reuse=reuse, inline_reads=inline, compact=compact)
+                             reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
     # with SSTORE and lock release, whose costs differ from a word return.
     compare = (fixed_dispatch.supported(len(methods)) and len(reads) > 1
                and all(r.output is None for r in reads))
-    try:
-        linked = candidate(False)
-    except fixed_dispatch.RuntimeTooLarge:
-        if not compare:
-            raise
-        linked = None
-    if compare and (match_code is None or linked is None):
+    layouts = [(False, False, {})]
+    if compare:
+        # No return label or call to the helper (15 gas), one strict
+        # guard and return in place (32 gas). With no argument words
+        # MSIZE also replaces three PUSH1 instructions.
+        savings = {r.name: 47 if r.args else 50 for r in reads}
+        # Local getters also lose the shared 32-byte reply. A private
+        # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
+        savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
+        layouts.append((True, False, savings))
+    if (calls and fixed_dispatch.supported(len(methods)) and
+            (expected_calls is not None or call_weights is not None or match_code is not None)):
+        savings = fixed_sends.inline_savings(calls)
+        if savings:
+            layouts += [(direct, True, gains | savings) for direct, _, gains in layouts]
+
+    # Compare whole linked candidates, including PUSH widths and router
+    # changes. Savings are relative to the same pair of shared helpers.
+    linked, best = None, {}
+    for direct, flat, gains in layouts:
         try:
-            direct = candidate(False, inline=True)
-        except fixed_dispatch.RuntimeTooLarge:
-            if linked is None:
-                raise
-            direct = None
-        if direct is not None:
-            # No return label or call to the helper (15 gas), one strict
-            # guard and return in place (32 gas). With no argument words
-            # MSIZE also replaces three PUSH1 instructions.
-            savings = {r.name: 47 if r.args else 50 for r in reads}
-            # Local getters also lose the shared 32-byte reply. A private
-            # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
-            savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
-            if linked is None or fixed_dispatch.prefer_direct(
-                    linked, direct, methods, creation_plan, expected_calls, call_weights, savings):
-                linked = direct
+            choice = candidate(False, inline=direct, inline_calls=flat)
+        except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):
+            continue
+        if choice is None:
+            continue
+        if match_code is not None:
+            if choice[0] == match_code:
+                linked = choice
+                break
+            continue
+        difference = {name: gains.get(name, 0) - best.get(name, 0) for name in gains.keys() | best.keys()}
+        if linked is None or fixed_dispatch.prefer_direct(
+                linked, choice, methods, creation_plan, expected_calls, call_weights, difference):
+            linked, best = choice, gains
+    if linked is None and match_code is None:
+        raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     if match_code is not None and (calls or reads) and (linked is None or linked[0] != match_code):
         # Older packages used explicit byte offsets even for fresh words.
         linked = candidate(False, compact=False)

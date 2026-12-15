@@ -29,7 +29,7 @@ def remote_only(reads, methods=METHODS):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, remotes=reads)
 
 
-def send_image(count, slots, sizes, *, separate=False):
+def send_image(count, slots, sizes, *, separate=False, **kwargs):
     # Both changing and constant operands. The first argument can stay in
     # memory throughout a sequence even though CALL overwrites word zero.
     steps = [dict(target=i % slots, tag=0xAABBCC00+i,
@@ -39,7 +39,7 @@ def send_image(count, slots, sizes, *, separate=False):
     if not separate:
         rows[0]["following"] = steps[1:]
     methods = {r["name"]: (0x11223344+i, 0, False) for i, r in enumerate(rows)}
-    return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows)
+    return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kwargs)
 
 
 def variable_width():
@@ -122,6 +122,27 @@ class RemoteImage(unittest.TestCase):
                             self.assertEqual(hint.count(".move .direct "), 1 if separate else count)
                             self.assertEqual(hint.count("(.word 1 "), 1)
                             self.assertIn(".done", hint)
+
+    def test_profiled_call_layouts(self):
+        for separate in (False, True):
+            for slots, sizes in ((1, 1), (2, 1), (1, 2), (2, 2)):
+                def build(**kwargs):
+                    return send_image(2, slots, sizes, separate=separate, **kwargs)
+
+                shared = build()
+                self.assertEqual(shared, build(expected_calls=0))
+                self.assertEqual(shared, build(call_weights={"0xffffffff": 9000}))
+                flat = build(call_weights={"call0": 9000})
+                self.assertEqual(flat.code.count(bytes.fromhex("5af15f51600114")), 2)
+                self.assertGreater(len(flat.code), len(shared.code))
+                for out in (shared, flat):
+                    self.assertEqual(build(match_code=out.code), out)
+                    for pc in out.body_pc:
+                        hint = lift_remote.trace(out.code, pc, effects=True, mixed=True)
+                        self.assertEqual(hint.count(".move .direct "), 1 if separate else 2)
+                mutation = flat.code.replace(bytes.fromhex("5af15f51"), bytes.fromhex("5af15f50"), 1)
+                with self.assertRaisesRegex(ValueError, "runtime.hex"):
+                    build(match_code=mutation)
 
     def test_release_cutoff(self):
         # One early shared helper costs 5 + 3*n. Inline releases cost
@@ -393,6 +414,16 @@ class RemoteImage(unittest.TestCase):
                 self.assertEqual([(c["type"], c["to"], c["input"]) for c in frame["calls"]],
                                  [("CALL", peers[i % slots], f"0xaabbcc0{i}" + word(base["from"]) + word(addr) * (i % sizes))
                                   for i in range(3)])
+
+                flat = send_image(3, slots, sizes, expected_calls=10_000)
+                target = deploy(flat.code, [(i, "addr", int(p, 16)) for i, p in enumerate(peers)])
+                fast = rpc.send(dict(base, to=target, data="0x11223344"))
+                self.assertEqual(fast["status"], "0x1")
+                saved = int(receipt["gasUsed"], 16) - int(fast["gasUsed"], 16)
+                self.assertEqual(saved, 3 * (24 + 3 * (slots + sizes - 2)) - 11)
+                trace = rpc.call("debug_traceTransaction", fast["transactionHash"], {"tracer": "callTracer"})
+                self.assertEqual([(c["to"], c["input"]) for c in trace["calls"]],
+                                 [(c["to"], c["input"].replace(addr[2:], target[2:])) for c in frame["calls"]])
 
             out = variable_width()
             addr = deploy(out.code, [(0, "addr", int(peers[0], 16))])

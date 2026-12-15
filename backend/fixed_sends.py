@@ -128,6 +128,25 @@ def _windows(calls):
     return True, len({s.target for s in steps}) > 1, len({len(s.args) for s in steps}) > 1
 
 
+def inline_savings(calls):
+    """Dispatch-independent gas saved on a complete path of strict calls."""
+    shared, slot, size = _windows(calls)
+    if not shared:
+        return {}
+    # PUSH ret, DEST, JUMP ret, DEST = 13. Entering the helper by
+    # jump adds 11. Each varying input adds one SWAP to the window.
+    per_site = 24 + 3 * (slot + size)
+    costs = {}
+    for i, group in enumerate(_groups(calls)):
+        for call, _ in group:
+            costs[call.name] = per_site * (1 + len(call.following)) - (11 if i == 0 else 0)
+    return costs
+
+
+class InlineTooDeep(ValueError):
+    """The shared path can address a deeper slot than the inline window."""
+
+
 def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target):
     size = 4 + 32 * len(step.args)
     if not shared:
@@ -242,10 +261,10 @@ def _cache(call, budget, reuse):
     return keep
 
 
-def emit(calls, arm, emit, *, done, reuse=True, compact=True):
+def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False):
     if not calls:
         return
-    windows = _windows(calls)
+    windows = (False, False, False) if inline else _windows(calls)
     read_window = None
     reject = "@reject JUMPI"
     for i, group in enumerate(_groups(calls)):
@@ -352,7 +371,12 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True):
                 emit(f"{ret}: DEST")
                 depth += 1
             else:
-                _call(emit, step, i, j, *windows, target=key(step.target, depth + 1))
+                # A shared helper takes the target just after its return
+                # address, while an inline CALL pushes five operands first.
+                at = depth + (1 if windows[0] else 5)
+                if step.target in keys and len(keys) + len(saved) + at - keys[step.target] > 16:
+                    raise InlineTooDeep("target outside inline CALL DUP window")
+                _call(emit, step, i, j, *windows, target=key(step.target, at))
         if tail:
             for part in tail:
                 emit(part)

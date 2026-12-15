@@ -208,7 +208,7 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
 def prefer_direct(shared, direct, methods, plan, calls, weights, savings):
     """Compare linked images, including the forecast's hit and miss paths.
 
-    The savings are per completed read. A known selector that fails its
+    The savings are per completed method. A known selector that fails its
     argument/ETH checks earlier still counts as a hit for this estimate.
     """
     delta = deployment(direct[0], plan) - deployment(shared[0], plan)
