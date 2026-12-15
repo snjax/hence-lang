@@ -121,7 +121,7 @@ macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
       · simp only [$slots:ident, $[$rules:ident],*, List.forall_mem_cons, List.not_mem_nil,
             false_implies, forall_const, and_true, Bool.false_eq_true, ↓reduceIte, modulus]
         repeat' first | apply And.intro | assumption | omega
-      · try simp only [$[$rules:ident],*]
+      · try simp [$[$rules:ident],*, -List.mem_range, List.range_succ, Atom.accepts, and_assoc]
         repeat' first | apply And.intro | assumption | exact True.intro | omega))
 
 /- Read the proposed plan and the source declarations from the goal.
