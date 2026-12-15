@@ -29,11 +29,27 @@ def hints(rt):
 
 
 def run():
+    # A probe is local all the way to the terminal opcode. A real acquire
+    # must release the slot on success, even for an empty body.
+    for code in (lift.ACQUIRE + lift.STOP, lift.LOCAL + lift.RELEASE,
+                 lift.LOCAL + b"\xf1" + lift.STOP, lift.LOCAL + b"\xfa" + lift.STOP):
+        try:
+            lift.trace(code, 0, effects=True)
+        except ValueError as err:
+            assert "unsupported opcode" in str(err), err
+        else:
+            raise AssertionError(f"lift accepted invalid action {code.hex()}")
     opts = dict(call_weights={"factor": 1200})
     with patch.object(link, "_layouts", return_value=[("ramp-fallthrough", {})]):
         old = linked(CHANGE, **opts)
     assert sha256(old.code).hexdigest() == "1e99795f7c6fa74679a4a17ac1fc8a96143a068f7c0a06a2d6c16e924818cc29"
+    with patch.object(link, "_layouts", return_value=[("ramp-packed-fallthrough", {})]):
+        locked = linked(CHANGE, **opts)
+    assert sha256(locked.code).hexdigest() == "1d44493d762d3bf79e4e601aabd576a6305fd853e4bc2e3e8d4f8dc45b397994"
     new = linked(CHANGE, **opts)
+    assert len(new.code) + 8 == len(locked.code)
+    assert all(new.code.startswith(lift.LOCAL, pc) for pc in new.body_pc[1:])
+    assert all(locked.code.startswith(lift.ACQUIRE, pc) for pc in locked.body_pc[1:])
     # The final use falls through. Two distinct event fields survive
     # across the first invocation, including a repeated field reloaded once.
     former, jump = hints(old)
@@ -43,7 +59,7 @@ def run():
     assert ".invoke sharedFn" in packed and packed.count(".mstore") == 4
     assert len(new.code) < len(old.code)
     assert fixed_dispatch.deployment(new.code, PLAN) < fixed_dispatch.deployment(old.code, PLAN)
-    for rt in (old, new):
+    for rt in (old, locked, new):
         assert linked(CHANGE, match_code=rt.code) == rt
     # Tests needing the result run after the kernel. A snapshot of
     # overwritten storage also prevents streaming event arguments.
@@ -54,7 +70,35 @@ def run():
         assert linked(row, match_code=rt.code) == rt
         assert ".input" in hints(rt)[0].split(".invoke sharedFn")[1]
     print(f"Shared action layout and archive replay passed ({len(old.code)} -> {len(new.code)} bytes)")
-    return old, new
+    return old, locked, new
+
+
+def check_gate(rpc, tx):
+    from allowance_fixture import encode
+    # A delegatecall sees its caller's live lock. A staticcall to the
+    # deployed contract sees a free slot and must fault on the probe even
+    # if the following business checks would reject this specific input.
+    helper = rpc.call("eth_accounts")[1]
+    for args in (None, (9, 4), (9, 0)):
+        call = GROUP if args is None else CHANGE
+        data = f"0x{call['selector']:08x}" + encode(args or [])
+        for busy in (True, False):
+            setup, opcode = ("60255f5d", "f4") if busy else ("", "fa")
+            # Copy calldata, set a foreign lock if requested, and return
+            # [child success, own transient slot 0] to the trace checker.
+            code = "0x365f5f37" + setup + "5f5f365f73" + tx["to"][2:] + "5a" + opcode + "5f525f5c60205260405ff3"
+            frame = rpc.call("debug_traceCall", dict(tx, to=helper, data=data), "latest",
+                             {"tracer": "callTracer", "stateOverrides": {helper: {"code": code}}})
+            child, = frame["calls"]
+            assert child["to"] == tx["to"] and child["input"] == data and not child.get("calls")
+            view = args is None
+            assert frame["output"] == "0x" + encode([int(view and not busy), 37 if busy else 0])
+            if busy:
+                assert child["type"] == "DELEGATECALL" and child["error"] == "execution reverted"
+            else:
+                assert child["type"] == "STATICCALL"
+                assert child.get("error") == (None if view else "StateChangeDuringStaticCall")
+            assert child.get("output", "0x") == "0x" + encode([77] if view and not busy else [])
 
 
 def exercise(rpc, rt):
@@ -65,7 +109,8 @@ def exercise(rpc, rt):
     assert receipt["status"] == "0x1"
     tx["to"] = receipt["contractAddress"]
     assert rpc.call("eth_getCode", tx["to"], "latest") == "0x" + rt.code.hex()
-    gas = [int(receipt["gasUsed"], 16)]
+    check_gate(rpc, tx)
+    gas, denied = [int(receipt["gasUsed"], 16)], []
     state = [0, 0, 0, 77, 0]
     for a, b in ((9, 0), (9, 9), (9, 4), (1, 7), (15, 7)):
         receipt = rpc.send(dict(tx, data=f"0x{CHANGE['selector']:08x}" + encode([a, b])))
@@ -78,13 +123,14 @@ def exercise(rpc, rt):
             gas.append(int(receipt["gasUsed"], 16))
         else:
             assert receipt["status"] == "0x0" and not receipt["logs"]
+            denied.append(int(receipt["gasUsed"], 16))
         rpc.check([("eth_getStorageAt", [tx["to"], hex(i), "latest"], "0x" + word(x))
                    for i, x in enumerate(state)], "streamed arguments")
     receipt = rpc.send(dict(tx, data=f"0x{GROUP['uses'][0][0]['selector']:08x}"))
     assert receipt["status"] == "0x1"
     assert rpc.call("eth_getStorageAt", tx["to"], "0x1", "latest") == "0x" + word(state[3])
     gas.append(int(receipt["gasUsed"], 16))
-    return gas
+    return gas, denied
 
 
 if __name__ == "__main__":
@@ -97,6 +143,11 @@ if __name__ == "__main__":
     if args.anvil:
         from allowance_fixture import chain
         with chain.anvil() as rpc:
-            old, new = (exercise(rpc, x) for x in images)
+            (old, _), (locked, failures), (new, denied) = (exercise(rpc, x) for x in images)
+            # The transaction calldata floor can hide the one-gas
+            # difference when a guard rejects before the first SLOAD.
+            assert len(denied) == 3 and all(a - b in (0, 1) for a, b in zip(failures, denied, strict=True))
+            assert locked[0] > new[0] and all(a - b == 105 for a, b in zip(locked[1:], new[1:], strict=True))
+            print(f"Anvil locked and static calls passed. Packed layout {locked} -> {new}")
             assert all(a > b for a, b in zip(old, new, strict=True)), (old, new)
             print(f"Anvil deployment and successful writes {old} -> {new}")

@@ -50,12 +50,13 @@ def action (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t
   p.methods.any fun m =>
     let atPC := Bucket.body m.pc size
     decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p) &&
-    test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true false tr (atPC+4)
+    ((test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true false tr (atPC+4)) ||
+     (test c atPC [.op 95,.op 95,.op 93] && flow c labels false false tr (atPC+3)))
 
 theorem action_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
     (tr : FrameProof.Flow) :
     FrameProof.check c p labels tag size tr = action c p labels tag size tr := by
-  simp only [action, FrameProof.check, FrameProof.guards, gate_eq, test_eq, flow_eq]
+  simp only [action, FrameProof.check, FrameProof.Flow.guarded, FrameProof.guards, gate_eq, test_eq, flow_eq]
 
 theorem writes_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
     (ds : List (Endpoint σ)) (tags : List Nat) (ts : List FrameProof.Flow) :

@@ -139,11 +139,39 @@ def LinkedPost (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
       else World.Execution.run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
+/-- A fully local Flow can probe a free slot instead of acquiring it.
+The prefix selects the matching exit on every branch. The probe still faults
+in static frames, including before an otherwise reverting body. -/
+def Flow.guarded (tr : FrameProof.Flow) (c : Bytes) (labels : List Nat) (ack : Bool) (pc : Nat) :=
+  (guards c pc && tr.check c labels true ack (pc+4)) ||
+  (Region.sees c pc [.op 95,.op 95,.op 93] && tr.check c labels false ack (pc+3))
+
+theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra)
+    (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
+    (free : j.ledger.state.transient f.owner 0 = 0) (scan : jumpdests c = labels)
+    (mode : tr.guarded c labels ack pc = true)
+    (model : Models j f Q tr [] (project j f.owner)) :
+    if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩ else Receipt j f Q ack := by
+  simp only [Flow.guarded,Bool.or_eq_true,Bool.and_eq_true] at mode
+  rcases mode with ⟨lock,valid⟩ | ⟨probe,valid⟩
+  · have acq := acquireOf lock
+    rw [← img] at acq
+    cases ro : f.readOnly
+    · exact path.acquire acq native ro (Flow.sound img scan free ro valid model)
+    · exact path.violation acq native ro
+  · have zero : Gate.Release c pc := by
+      simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at probe
+      exact ⟨probe.1,probe.2.1,probe.2.2⟩
+    rw [← img] at zero
+    cases ro : f.readOnly
+    · exact path.probe zero native ro free (Flow.sound img scan free ro valid model)
+    · exact path.staticProbe zero native ro
+
 def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr : FrameProof.Flow) :=
   p.methods.any fun m =>
     let atPC := Bucket.body m.pc size
     decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
-    guards c atPC && tr.check c labels true false (atPC+4)
+    tr.guarded c labels false atPC
 
 theorem linkPost {pre : σ → Storage.State → Prop} {post : PostFor σ}
     {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
@@ -151,7 +179,7 @@ theorem linkPost {pre : σ → Storage.State → Prop} {post : PostFor σ}
     (code : check c p labels tag d.header.size tr = true)
     (model : ImplementsPost pre post d tr) : LinkedPost c p pre post d := by
   simp only [check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
-  obtain ⟨m,member,⟨⟨eq,gate⟩,lock⟩,valid⟩ := code
+  obtain ⟨m,member,⟨eq,gate⟩,mode⟩ := code
   intro j f a img native hit rep
   have installed := GatedBucket.installed ok.router
   constructor
@@ -162,11 +190,7 @@ theorem linkPost {pre : σ → Storage.State → Prop} {post : PostFor σ}
   split
   next allow =>
     have route := dispatch ok img free member gate (hit.trans (sig.trans eq.symm)) allow
-    have acq := acquireOf lock
-    rw [← img] at acq
-    cases ro : f.readOnly
-    · exact route.acquire acq native ro (Flow.sound img scan free ro valid (model j f a _ rep))
-    · exact route.violation acq native ro
+    exact route.guarded img native free scan mode (model j f a _ rep)
   next bad => exact ok.malformed img native free mem hit bad
 
 def Implements (encode : σ → List Nat) (d : Endpoint σ) (tr : FrameProof.Flow) :=

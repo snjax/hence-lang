@@ -144,16 +144,29 @@ def replay(rpc, users, init, runtime, initial, cases, policy):
             "disableMemory": True, "disableStack": True, "disableStorage": True})
         assert trace["structLogs"] and trace["failed"] != case["status"]
         reads[label] = sum(x["op"] == "SLOAD" for x in trace["structLogs"])
-        transient[label] = sum(x["gasCost"] for x in trace["structLogs"] if x["op"] in ("TLOAD", "TSTORE"))
+        lock = [x for x in trace["structLogs"] if x["op"] in ("TLOAD", "TSTORE")]
+        transient[label] = sum(x["gasCost"] for x in lock)
         if policy == "local":
             assert transient[label] == 0
+        elif policy == "fixed":
+            # Archived images acquire/release the lock. Local writers only
+            # probe it once. Distinguish the two by the executed entry bytes.
+            ops = ["TLOAD"]
+            width = 68 if label.startswith("schedule.") else 4
+            if case["mode"] == "update" and not case["value"] and len(case["input"]) >= 2 + 2 * width:
+                assert len(lock) >= 2, label
+                end = lock[1]["pc"] + 1
+                ops.append("TSTORE")
+                if runtime[end-3:end] != bytes.fromhex("5f5f5d"):
+                    assert runtime[end-4:end] == bytes.fromhex("60015f5d"), label
+                    if case["status"]:
+                        ops.append("TSTORE")
+            assert [x["op"] for x in lock] == ops and transient[label] == 100 * len(ops), label
         elif case["status"]:
             # The reference compiler can eliminate redundant writes to the lock
             # because these methods have no external calls.
             if case["mode"] == "view":
                 assert transient[label] == 100
-            elif policy == "fixed":
-                assert transient[label] == 300
             else:
                 assert 100 <= transient[label] <= 300
     return dict(deploy=int(good["gasUsed"], 16), deploy_value=int(bad["gasUsed"], 16),

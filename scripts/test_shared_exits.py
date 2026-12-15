@@ -104,7 +104,7 @@ def measure():
             delta = {k: before[k] - after[k] for k in before}
             deploy = fixed_dispatch.deployment(old.code, plan) - fixed_dispatch.deployment(new.code, plan)
             assert deploy > 0 and delta == dict(deploy=deploy, current=1, beginTime=12, endTime=saved,
-                                                 schedule=0, freeze=0, transferOwnership=0), delta
+                                                 schedule=105, freeze=105, transferOwnership=105), delta
             print(f"Schedule {weights=} {len(old.code)} -> {len(new.code)} bytes: {before} -> {after}")
 
 

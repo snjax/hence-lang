@@ -1,5 +1,6 @@
 """Exercise mixed shared-function layouts using only linked EVM bytes and plan hints."""
 from pathlib import Path
+from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -68,11 +69,17 @@ def run():
     named = link.compile_runtime(GROUP, three_math.emit_ramp, order=["factor", "freeze"])
     assert named.code == legacy.code and named.action_indices == ()
     # An updates-only extension needs no separate catalogue. Six plain
-    # actions are enough to share one release across the two emitters.
+    # actions used to share one release across the two emitters.
     more = fixed_updates.Updates([write(f"set{i}", 0x77110010 + i, ["uint256"], i, ["arg", 0])
                                   for i in range(5)])
     many = link.compile_runtime(GROUP, three_math.emit_ramp, updates=more)
-    assert many.action_indices == tuple(range(2, 7)) and many.code.count(lift.RELEASE) == 1
+    with patch.object(link, "_layouts", return_value=[("legacy", {})]):
+        archive = link.compile_runtime(GROUP, three_math.emit_ramp, updates=more)
+    assert archive.code.count(lift.RELEASE) == 1
+    assert many.action_indices == tuple(range(2, 7))
+    for rt, entry in ((archive, lift.ACQUIRE), (many, lift.LOCAL)):
+        assert all(rt.code.startswith(entry, pc) for pc in rt.body_pc[1:])
+        assert link.compile_runtime(GROUP, three_math.emit_ramp, updates=more, match_code=rt.code) == rt
     assert all(".done" in lift.guarded(many.code, many.body_pc[i]) for i in many.action_indices)
     kernel, _ = link.ramp(many.code)
     assert ".done" in lift.trace(many.code, many.body_pc[1], effects=True,

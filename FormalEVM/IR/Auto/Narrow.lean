@@ -13,8 +13,7 @@ def checkAs (ack : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag 
     let atPC := endPC first tr.tests
     decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
     scan c (GatedBucket.rejectPC p) tr.tests first &&
-    ((guards c atPC && tr.flow.check c labels true ack (atPC+4)) ||
-     (Region.sees c atPC [.op 95,.op 95,.op 93] && tr.flow.check c labels false ack (atPC+3)))
+    tr.flow.guarded c labels ack atPC
 
 abbrev check := checkAs false
 
@@ -66,7 +65,7 @@ theorem linkFor {requirement : InputPre σ} {ack : Bool} {tag : Nat} (ok : Fixed
     (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : checkAs ack c p labels tag d.header.size tr = true)
     (model : ImplementsFor requirement post d tr) : LinkedFor c p requirement post d ack := by
-  simp only [checkAs,List.any_eq_true,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at code
+  simp only [checkAs,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
   obtain ⟨m,member,⟨⟨eq,gate⟩,widths⟩,mode⟩ := code
   refine ⟨tr.tests,model.1,?_⟩
   intro j f a img native hit rep
@@ -83,19 +82,7 @@ theorem linkFor {requirement : InputPre σ} {ack : Bool} {tag : Nat} (ok : Fixed
     split
     next clean =>
       rw [ite_eq_left clean] at path
-      rcases mode with ⟨lock,valid⟩ | ⟨probe,valid⟩
-      · have acq := acquireOf lock
-        rw [← img] at acq
-        cases ro : f.readOnly
-        · exact path.acquire acq native ro (Flow.sound img dests free ro valid (model.2 j f a _ rep clean))
-        · exact path.violation acq native ro
-      · have zero : Gate.Release c (endPC (Bucket.body m.pc d.header.size) tr.tests) := by
-          simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at probe
-          exact ⟨probe.1,probe.2.1,probe.2.2⟩
-        rw [← img] at zero
-        cases ro : f.readOnly
-        · exact path.probe zero native ro free (Flow.sound img dests free ro valid (model.2 j f a _ rep clean))
-        · exact path.staticProbe zero native ro
+      exact path.guarded img native free dests mode (model.2 j f a _ rep clean)
     next dirty => rw [ite_eq_right dirty] at path; exact path
   next bad => exact ok.malformed img native free mem hit bad
 

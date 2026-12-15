@@ -58,8 +58,9 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
     users = [group["name"], *(row["name"] for row, _ in group["uses"])]
     linked, best = None, {}
     forecast = expected_calls is not None or call_weights is not None
-    for layout, gains in _layouts(group, getters, forecast or match_code is not None):
-        if layout.startswith("ramp-"):
+    archive = match_code is not None
+    for layout, gains in _layouts(group, getters, forecast or archive, archive=archive):
+        if layout.removeprefix("local-").startswith("ramp-"):
             if emit_library is not three_math.emit_ramp:
                 continue
             # A profile targeting only unrelated getters/updates should
@@ -92,7 +93,16 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
     return image.Runtime(code, mode, arms, indices, bounded=True, encoding=encoding, dispatch_tags=tags)
 
 
-def _layouts(group, getters, compare_inline):
+def _layouts(group, getters, compare_inline, *, archive=False):
+    # Shared kernels and local effects have no external calls (checked by
+    # FrameProof). Keep the original acquire/release images for replay.
+    for layout, gains in _exits(group, getters, compare_inline):
+        yield "local-" + layout, gains
+        if archive:
+            yield layout, gains
+
+
+def _exits(group, getters, compare_inline):
     yield "legacy", {}
     exits = []
     if getters.rows:
@@ -124,8 +134,11 @@ def _body(group, emit_library, methods, getters, updates, layout):
     body = generate.Image()
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
+    local = layout.startswith("local-")
+    layout = layout.removeprefix("local-")
+
     def arm(name, checks=""):
-        image.arm_gate(body, names, methods, name, checks)
+        image.arm_gate(body, names, methods, name, checks, local=local)
 
     def emit(text):
         body.emit(checked.checked(text, "reject"))
@@ -142,8 +155,9 @@ def _body(group, emit_library, methods, getters, updates, layout):
         fixed.Getters(getters.rows[:1]).emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply="")
         getters = fixed.Getters(getters.rows[1:])
         emit("reply: DEST 0 STORE MSIZE 0 RETURN")
-    done = "0 0 TSTORE STOP"
-    if len(group["uses"]) + sum(not r.get("ack") for r in updates.rows.values()) > 5:
+    release = "" if local else "0 0 TSTORE "
+    done = release + "STOP"
+    if not local and len(group["uses"]) + sum(not r.get("ack") for r in updates.rows.values()) > 5:
         emit(f"done: DEST {done}")
         done = "@done JUMP"
     before_kernel = fixed_kernel.emit_group(
@@ -163,7 +177,7 @@ def _body(group, emit_library, methods, getters, updates, layout):
     reply = "0 STORE MSIZE 0 RETURN" if layout == "inline" else "@reply JUMP"
     getters.emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
-        exit_code = "0 0 TSTORE 1 0 STORE 32 0 RETURN" if updates.rows[name].get("ack") else done
+        exit_code = release + "1 0 STORE 32 0 RETURN" if updates.rows[name].get("ack") else done
         updates.emit(name, arm, body.emit, reject="@reject JUMPI", done=exit_code)
     if continuations is None:
         kernel()

@@ -25,7 +25,7 @@ def guardedAs (ack : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
 
 theorem guardedAs_eq (ack : Bool) : WidthGuard.checkAs ack = guardedAs ack := by
   funext c p labels tag size tr
-  simp only [guardedAs, WidthGuard.checkAs, FrameProof.guards, gate_eq, test_eq, widths_eq, flow_eq]
+  simp only [guardedAs, WidthGuard.checkAs, FrameProof.Flow.guarded, FrameProof.guards, gate_eq, test_eq, widths_eq, flow_eq]
 
 abbrev guarded := guardedAs false
 theorem guarded_eq : WidthGuard.check = guarded := guardedAs_eq false
