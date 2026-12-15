@@ -313,7 +313,7 @@ def routes(emit, method, rows, selectors):
             shared = blocks
 
         # [peer, recipient]. The ABI-only lookup precedes every shared guard.
-        emit(f"route{side}: DEST {shared[0]}")
+        emit(f"route{side}: DEST {shared[0]} route{side}Pricing:")
         if side == "Input":
             reserve(emit, "riReserve")
             emit("@riPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")

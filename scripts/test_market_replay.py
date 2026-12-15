@@ -3,7 +3,7 @@ import re
 import subprocess
 
 from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit, certificate,
-                           check, decoding, lake_build, market, market_price_limits, market_trades, market_views, market_updates, prelude)
+                           check, decoding, lake_build, market, REPLAY_MODULES, prelude)
 
 
 def verify(text):
@@ -11,6 +11,7 @@ def verify(text):
         report = audit(check(text))
         assert report["policy"] == "native"
         native = {r["name"].split(".")[2] for r in report["additional"]}
+        assert {"routed", "hop0_jump", "hop7_gate", "peerTests0_block0", "payout", "payEth"} <= native
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block1"} <= native
         assert {"image", "destinations", "dispatch", "decoding", "parsed", "decode1_block0",
                 "views", "updates", "ledger", "setupLayout", "getterReturn", "prices", "quoteRoute0", "quoteRoute3"} <= native
@@ -34,7 +35,7 @@ def main():
     changed = changed.replace("require recipient != self\n    return routeOutput",
                               "require recipient != zero\n    return routeOutput")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
-    lake_build.build(MODULE, ROUTER, BOOT, market_trades.MODULE, market_price_limits.MODULE, market_views.MODULE, market_updates.MODULE)
+    lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     base, variant, bare = market.trade_plans([source, changed, empty])
     code, at, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()

@@ -12,6 +12,9 @@ import lake_build
 import market_quotes
 import market_price_inputs
 import market_price_limits
+import market_payout
+import market_pay_eth
+import market_routes
 import market_reserve
 import market_trades
 import market_views
@@ -28,6 +31,11 @@ MODULE = "FormalEVM.Market.Liquidity.Replay"
 ROUTER = "FormalEVM.IR.Auto.ServiceDecoder"
 BOOT = "FormalEVM.IR.Auto.ServiceInstall"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
+
+
+REPLAY_MODULES = (market_updates.MODULE, market_views.MODULE, market_trades.MODULE,
+                  market_price_limits.MODULE, market_payout.MODULE, market_pay_eth.MODULE,
+                  market_routes.MODULE)
 
 
 def bounds(row):
@@ -131,7 +139,7 @@ def raw : List Nat := {raw}
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
-OPS = {"dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
+OPS = {"swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
        "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
        "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
        "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
@@ -172,8 +180,8 @@ def entry_steps(pc, ops, *, reach=False, guard=None):
             proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
             continue
         proof.append(f"  refine ReadPath.first (ReadPath.{apply} (by simp)) (by decide) ?_")
-    if guard is None and ops[-1] != "branch":
-        raise ValueError("entry does not end at a conditional branch")
+    if guard is None and ops[-1] not in ("branch", "jump"):
+        raise ValueError("entry does not end at a branch or jump")
     predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
     return gas, predicate, "\n".join([
         "  simp only [IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq] at facts",
@@ -392,18 +400,24 @@ theorem delivered :
     {market_quotes.claim(labels, execution=True)} ∧
     {market_trades.claim(labels, execution=True)} ∧
     {market_price_limits.claim(labels)} ∧
+    {market_payout.claim(labels)} ∧
+    {market_pay_eth.claim(labels)} ∧
+    {market_routes.claim(labels)} ∧
     {settlement} :=
-  ⟨creation, decoding, views, updates, prices.execution, direct.execution, priceLimits, settlement⟩
+  ⟨creation, decoding, views, updates, prices.execution, direct.execution, priceLimits,
+    payout, payEth, routed, settlement⟩
 end FormalEVM.Request
 """
-    extra = f"import {market_updates.MODULE}\nimport {market_views.MODULE}\nimport {market_trades.MODULE}\nimport {market_price_limits.MODULE}"
+    extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
     proof = "\n".join([extra, prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
                        admission(plan, labels), decoding(plan, code, labels),
                        market_views.views(plan, code, labels), market_updates.generate(plan, code, labels),
                        market_quotes.generate(plan, code, labels), market_reserve.generate(plan, code, labels),
                        market_price_inputs.generate(plan, code, labels),
                        market_price_limits.generate(plan, code, labels),
-                       market_trades.generate(plan, code, labels, OPS, entry_steps), spec,
+                       market_payout.generate(plan, code, labels), market_pay_eth.generate(plan, code, labels),
+                       market_trades.generate(plan, code, labels, OPS, entry_steps),
+                       market_routes.generate(plan, code, labels, OPS, entry_steps), spec,
                        *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
                        theorem, "end FormalEVM.Candidate\n"])
     if not standalone:
@@ -435,7 +449,7 @@ def main():
     source = args.source.read_bytes().decode("utf-8")
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE, ROUTER, BOOT, market_trades.MODULE, market_price_limits.MODULE, market_views.MODULE, market_updates.MODULE)
+    lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     text = certificate(source, plan, code, labels)
     try:
         report = audit(check(text))

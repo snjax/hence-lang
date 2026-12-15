@@ -68,15 +68,15 @@ def Decoder.extra (r : Decoder) (d : Snapshot) : Prop := passes d r.guards
 def fits (ts : List DSL.Ty) (i : Input) :=
   ((ts.zip (values i.data 4 ts.length)).all fun (t,n) => t.fits n) = true
 
-def Reach (c : Bytes) (d : Snapshot) (a : EVM.Frame) (pc : Nat) :=
-  ∃ (g : Nat) (xs : List Nat), xs.length ≤ 1022 ∧ ReadPath c d a g ⟨pc,xs,[]⟩
+def Reach (c : Bytes) (d : Snapshot) (a : EVM.Frame) (pc : Nat) (mem : Bytes := []) :=
+  ∃ (g : Nat) (xs : List Nat), xs.length ≤ 1022 ∧ ReadPath c d a g ⟨pc,xs,mem⟩
 
-theorem Reach.step {c d a g b pc} (h : ReadPath c d a g b) (k : Reach c d b pc) :
-    Reach c d a pc := by
+theorem Reach.step {c d a g b pc mem} (h : ReadPath c d a g b) (k : Reach c d b pc mem) :
+    Reach c d a pc mem := by
   obtain ⟨t,xs,room,post⟩ := k
   exact ⟨g+t,xs,room,h.trans post⟩
 
-theorem Reach.done {c d pc} {stack : List Nat} (room : stack.length ≤ 1022) : Reach c d ⟨pc,stack,[]⟩ pc :=
+theorem Reach.done {c d pc mem} {stack : List Nat} (room : stack.length ≤ 1022) : Reach c d ⟨pc,stack,mem⟩ pc mem :=
   ⟨0,stack,room,ReadPath.refl _⟩
 
 theorem narrow (x : Nat) : x >>> 160 = 0 ↔ x < 2^160 := by
@@ -100,16 +100,16 @@ instance (r : Decoder) (d : Snapshot) : Decidable (r.extra d) :=
 
 open scoped Classical in
 noncomputable def CheckedPath (code : Bytes) (d : Snapshot) (a : EVM.Frame) (ok : Prop)
-    (finish reject : Nat) (stack : List Nat) :=
-  if ok then ∃ gas, ReadPath code d a gas ⟨finish,stack,[]⟩
-  else Reach code d a reject
+    (finish reject : Nat) (stack : List Nat) (mem : Bytes := []) :=
+  if ok then ∃ gas, ReadPath code d a gas ⟨finish,stack,mem⟩
+  else Reach code d a reject mem
 
 namespace CheckedPath
 variable {c : Bytes} {d : Snapshot} {a b : EVM.Frame} {ok : Prop}
-  {g pc reject y : Nat} {xs ys : List Nat}
+  {g pc reject y : Nat} {xs ys : List Nat} {mem : Bytes}
 
 theorem step (p : ReadPath c d a g b)
-    (q : CheckedPath c d b ok pc reject xs) : CheckedPath c d a ok pc reject xs := by
+    (q : CheckedPath c d b ok pc reject xs mem) : CheckedPath c d a ok pc reject xs mem := by
   unfold CheckedPath at *
   split at q <;> rename_i h
   · obtain ⟨_,rest⟩ := q
@@ -118,8 +118,8 @@ theorem step (p : ReadPath c d a g b)
 
 theorem fork {test : Prop} [Decidable test]
     (short : ys.length ≤ 1022) (must : ok → test)
-    (cont : test → CheckedPath c d ⟨y,ys,[]⟩ ok pc reject xs) :
-    CheckedPath c d ⟨if test then y else reject,ys,[]⟩ ok pc reject xs := by
+    (cont : test → CheckedPath c d ⟨y,ys,mem⟩ ok pc reject xs mem) :
+    CheckedPath c d ⟨if test then y else reject,ys,mem⟩ ok pc reject xs mem := by
   split
   · exact cont ‹_›
   · rename_i h
@@ -127,16 +127,16 @@ theorem fork {test : Prop} [Decidable test]
     rw [ite_eq_right (mt must h)]
     exact Reach.done short
 
-theorem done (pass : ok) : CheckedPath c d ⟨pc,xs,[]⟩ ok pc reject xs := by
+theorem done (pass : ok) : CheckedPath c d ⟨pc,xs,mem⟩ ok pc reject xs mem := by
   unfold CheckedPath
   rw [ite_eq_left pass]
   exact ⟨0,ReadPath.refl _⟩
 
 end CheckedPath
 
-theorem CheckedPath.reach {c d a pc bad xs} {ok : Prop} [Decidable ok]
-    (p : CheckedPath c d a ok pc bad xs) (width : xs.length ≤ 1022) :
-    Reach c d a (if ok then pc else bad) := by
+theorem CheckedPath.reach {c d a pc bad xs mem} {ok : Prop} [Decidable ok]
+    (p : CheckedPath c d a ok pc bad xs mem) (width : xs.length ≤ 1022) :
+    Reach c d a (if ok then pc else bad) mem := by
   unfold CheckedPath at p
   split
   next success =>

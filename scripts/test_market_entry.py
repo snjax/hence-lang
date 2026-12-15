@@ -30,12 +30,13 @@ def main():
                     b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity")
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
-        assert report["scope"] == "entry-local-quote-direct-query-price-limits-and-lp-slices"
+        assert report["scope"] == "entry-local-quote-direct-payout-routed-guards-and-lp-slices"
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
         names = {item["name"].split(".")[2] for item in trust["additional"]}
         assert {"prices", "quoteRoute0", "quoteRoute1", "quoteRoute2", "quoteRoute3"} <= names
+        assert {"payout", "payEth", "routed", "peerTests1_block0", "hop7_jump"} <= names
         assert {"priceInputs", "priceLimits", "direct", "reserves", "trade0_block0", "trade7_block1", "receiveGuard_block0"} <= names
         assert set(report["sha256"]) == package.FILES
         files = package.load(source, folder)
@@ -45,6 +46,9 @@ def main():
         assert "IR.Auto.ServiceQuotes.Execution actions" in expected
         assert "IR.Auto.ServiceTrades.Execution actions" in expected
         assert "IR.Auto.ServicePriceLimits.Certificate body" in expected
+        assert "IR.Auto.ServicePayout.Certificate body" in expected
+        assert "IR.Auto.ServicePayEth.Certificate body" in expected
+        assert "IR.Auto.ServiceRoutes.Certificate actions" in expected
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
         assert entry.run(source, folder) == report
