@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.Requests
 import FormalEVM.IR.Auto.Remote.Memory
 import FormalEVM.World.ExecutionStorage
 
@@ -6,31 +7,6 @@ Completeness of the world exposed to an external call. A supported peer
 can fail, exhaust its gas, or return arbitrary bytes. The only excluded
 result is absence of a model for its actual execution.
 -/
-namespace FormalEVM.DSL.Fixed
-
-variable {α β : Type} {P Q : Request → Prop} {m : Flow α}
-
-/-- A request policy must cover every continuation, including a continuation
-selected by an unexpected or malformed reply. -/
-def Flow.Requests (P : Request → Prop) : Flow α → Prop
-  | .call req resume => P req ∧ ∀ reply, Flow.Requests P (resume reply)
-  | .done _ | .fail | .reason _ => True
-
-theorem Flow.Requests.bind {k : α → Flow β} (h : m.Requests P)
-    (rest : ∀ x, (k x).Requests P) : (m >>= k).Requests P := by
-  induction m with
-  | done x => exact rest x
-  | call _ _ ih => exact ⟨h.1, fun reply => ih reply (h.2 reply)⟩
-  | _ => trivial
-
-theorem Flow.Requests.weaken (h : m.Requests P)
-    (each : ∀ r, P r → Q r) : m.Requests Q := by
-  induction m with
-  | call req _ ih => exact ⟨each req h.1, fun reply => ih reply (h.2 reply)⟩
-  | _ => trivial
-
-end FormalEVM.DSL.Fixed
-
 namespace FormalEVM.IR.Auto.FrameProof.Remote
 open EVM World World.Execution DSL.Fixed
 

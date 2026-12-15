@@ -79,6 +79,26 @@ theorem SupportedSeries.ofRegistry {peers : List World.Address}
   exact registry.supported
     (targets i mem online same free depth d here hit valid allow g group member active)
 
+/-- Discharge the source-side obligations once per table, then resolve the
+policy against the installed world for every possible online state. -/
+theorem SupportedSeries.ofDependencies {policy : σ → Request → Prop}
+    (uses : Dependencies policy ds)
+    (covered : ∀ i ∈ calls, ∀ ⦃j a⦄, Online addr c ready j a → j.ledger.code = images →
+      ∀ req, policy a req → Remote.Supported images i.frame.owner req) :
+    SupportedSeries addr c ready ds gs images calls := by
+  intro i mem j a online same free depth d here hit valid allow g group member active
+  rw [same]
+  exact (uses d here a (Surface.message j i.frame)
+    (Surface.params d.header (World.Pure.input i.frame))).weaken (covered i mem online same)
+
+theorem SupportedSeries.ofFixedPeers {peers : List World.Address}
+    (registry : Remote.Registry images peers)
+    (uses : Dependencies (fun _ r => r.target ∈ peers.map Fin.val) ds) :
+    SupportedSeries addr c ready ds gs images calls := by
+  apply SupportedSeries.ofRegistry registry
+  intro i mem j a online same free depth d here hit valid allow g group member active
+  exact uses d here a (Surface.message j i.frame) (Surface.params d.header (World.Pure.input i.frame))
+
 theorem Complete.totalHistory (ok : Complete c p encode events ds gs)
     (supply : Supplied ready encode gs) (closed : Closed ready encode ds)
     (initial : Online addr c ready j a) (native : World.Calls.precompile addr = false)
