@@ -12,6 +12,8 @@ from v1_lp import EXCHANGE, METADATA, STATES, WRITES, Ledger, address, calldata,
 from run import MAX, chain, check_gas_schedule, hexfile, isolated, toolchain, word
 
 sys.path.insert(0, str(toolchain.ROOT / "backend"))
+# Load the linker before lp prepends scripts/ and shadows backend/fixed.py.
+import market
 from exchange_price import quote
 from generate import push
 from registry import factory
@@ -71,7 +73,6 @@ def images(rpc):
 
 
 def proposal():
-    import market
     code, _, _ = market.runtime()
     pair = init(code), code
     for stage, actual in zip(("creation", "runtime"), pair, strict=True):
