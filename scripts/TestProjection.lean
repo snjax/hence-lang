@@ -75,6 +75,9 @@ def rows : List (FieldRead Other) := [
   array "empty" 5 0 .address arrayMember]
 def mixed (o : Other) := o.who < 2^160 ∧ o.enabled < 2 ∧
   (o.z < 2^127 ∨ (2^256 - 2^127 ≤ o.z ∧ o.z < 2^256))
+def permuted (o : Other) := (o.z < 2^127 ∨ (2^256 - 2^127 ≤ o.z ∧ o.z < 2^256)) ∧
+  o.who < 2^160 ∧ o.enabled < 2
+example (o : Other) : Narrow rows o ↔ permuted o := by verify_narrow rows with [permuted, arrayMember]
 theorem correct : Projection rows storage := by verify_projection rows
 example (o : Other) : Narrow rows o ↔ mixed o := by verify_narrow rows with [mixed, arrayMember]
 example (o : Other) (s : Storage.State) (fit : Fits storage o s) (valid : s.Valid) :

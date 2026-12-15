@@ -57,10 +57,11 @@ theorem Projection.represents_iff (binding : Projection layout encode)
 end Surface
 
 /-- Normalize only the non-uint ABI conditions of a concrete scalar/array
-layout. The rules unfold the source record's accessors and width predicate. -/
+layout. Sort conjunctions because source order is independent of the predicate.
+The rules unfold the source record's accessors and width predicate. -/
 macro "verify_narrow " rows:ident " with " "[" rules:ident,* "]" : tactic =>
   `(tactic| simp [Surface.Narrow, $rows:ident, Surface.scalar, Surface.array,
-    Atom.accepts, -List.mem_range, List.range_succ, and_assoc, $[$rules:ident],*])
+    Atom.accepts, -List.mem_range, List.range_succ, and_assoc, and_left_comm, and_comm, $[$rules:ident],*])
 
 /-- Solve a conjunction of word and narrower bounds from a verified
 encoding and the extra source invariants. No fact about a private field
