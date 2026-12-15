@@ -14,6 +14,7 @@ structure Plan where
   arg : String
   owner : Option Nat
   pairs : List (Nat × Nat)
+  payer : Option Nat := none
   deriving Repr, Lean.ToJson
 
 private def unique (xs : Array Expr) (x : Expr) : MetaM Nat := do
@@ -31,7 +32,8 @@ private def expose (term : Expr) : MetaM Expr := do
   let mut e := term
   for _ in [:32] do
     e := (← zetaReduce e.headBeta).headBeta.consumeMData
-    if e.isAppOf ``Bind.bind || e.isAppOf ``Flow.call || e.isAppOf ``Flow.done then return e
+    if e.isAppOf ``Bind.bind || e.isAppOf ``Flow.call || e.isAppOf ``Flow.done ||
+       e.isAppOf ``liftM || e.isAppOf ``ite then return e
     let some body ← unfoldDefinition? e | return e
     e := body
   throwError "series helper nesting too deep"
@@ -58,8 +60,8 @@ private def inspect (slots : Array Expr) (ctx term : Expr) : MetaM Read := do
   unless ← isDefEq flow strict do throwError "expected a strict one-word view call"
   return ⟨header,arg,← unique slots target⟩
 
-private def plan (d : Expr) (owner : Option Nat) (reads : Array Read) (outputs : Array Nat) :
-    MetaM Expr := do
+private def plan (d : Expr) (owner : Option Nat) (reads : Array Read) (outputs : Array Nat)
+    (payers : Array Expr := #[]) : MetaM Expr := do
   let some r := reads[0]? | throwError "expected nonempty series"
   unless reads.size == outputs.size do throwError "missing series destination"
   for other in reads do
@@ -68,7 +70,13 @@ private def plan (d : Expr) (owner : Option Nat) (reads : Array Read) (outputs :
   let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
   let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[r.header]]
   let pairs := (reads.map (·.target)).zip outputs
-  mkAppM ``Plan.mk #[name,tag,toExpr r.arg,toExpr owner,toExpr pairs.toList]
+  let payer ← if let some first := payers[0]? then do
+    unless payers.size == reads.size do throwError "expected one payment per read"
+    for h in payers do
+      unless ← isDefEq h first do throwError "expected a common payment interface"
+    mkAppM ``Option.some #[← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[first]]]
+  else pure (toExpr (none : Option Nat))
+  mkAppM ``Plan.mk #[name,tag,toExpr r.arg,toExpr owner,toExpr pairs.toList,payer]
 
 private def difference (x y : Nat) : Flow Nat := do return ← DSL.Checked.sub x y
 
@@ -95,21 +103,72 @@ private def inspectView (state ctx d : Expr) (slots : Array Expr) : MetaM Expr :
         operands := operands.push index
       plan d none reads operands
 
-/-- Flatten nested monadic helpers in the order they execute. A reply must
-flow to exactly one physical slot, without events or other state changes. -/
+private def payHeader (name : String) : Header :=
+  ⟨name,[.scalar .address,.scalar .uint],[.scalar .bool],false⟩
+
+/-- This writer continues on an empty return or one true word. Its target
+is the same as the preceding read, and only a positive difference is sent. -/
+private def payment (target sender : Nat) (header : Header) (amount : Nat) : Flow Unit :=
+  .call ⟨target,header,[sender,amount]⟩ fun
+    | .returned [1] => .done ()
+    | .returned [] => .done ()
+    | _ => .fail
+
+private def positive {α : Type} (amount : Nat) (yes no : Flow α) : Flow α :=
+  if amount > 0 then yes else no
+
+/-- Lean can duplicate the continuation into both arms of an inline do-if.
+Check the two continuations agree before visiting the common suffix once. -/
+private def inspectPay (target ctx amount term : Expr) : MetaM (Expr × Expr) := do
+  let branch ← expose term
+  unless branch.isAppOf ``ite do throwError "expected a conditional payment"
+  let yes := branch.appFn!.appArg!
+  let no := branch.appArg!
+  let body ← expose yes
+  let step := if body.isAppOf ``Bind.bind then body.appFn!.appArg! else body
+  let call ← whnf step
+  unless call.isAppOf ``Flow.call do throwError "expected a positive payment call"
+  let method ← mkAppM ``Request.method #[call.appFn!.appArg!]
+  let name ← whnf (← mkAppM ``Header.name #[method])
+  if name.hasFVar then throwError "expected a static payment method name"
+  let header ← mkAppM ``payHeader #[name]
+  let expected ← mkAppM ``payment #[target,mkApp (mkConst ``Context.sender) ctx,header,amount]
+  unless (← isDefEq branch (← mkAppM ``positive #[amount,yes,no])) && (← isDefEq step expected) do
+    throwError "unsupported payment condition, arguments or response"
+  let after ← if body.isAppOf ``Bind.bind then pure (mkApp body.appArg! (mkConst ``Unit.unit))
+              else mkAppM ``Flow.done #[mkConst ``Unit.unit]
+  unless ← isDefEq after no do throwError "different payment continuations"
+  return (header,no)
+
+/-- Flatten nested monadic helpers in the order they execute. Either every
+reply is stored once, or every reply is immediately used by a checked
+difference and conditional send. Neither case permits unrelated effects. -/
 private partial def collect (ctx encode d : Expr) (slots : Array Expr) (owner : Nat)
     (term : Expr) (ks : List Expr := []) (reads : Array Read := #[])
-    (replies : Array Expr := #[]) : MetaM Expr := do
+    (replies : Array Expr := #[]) (payments : Array (Nat × Expr) := #[]) : MetaM Expr := do
   let e ← expose term
   if e.isAppOf ``Bind.bind then
-    return ← collect ctx encode d slots owner e.appFn!.appArg! (e.appArg! :: ks) reads replies
+    return ← collect ctx encode d slots owner e.appFn!.appArg! (e.appArg! :: ks) reads replies payments
   let flow ← whnf e
   if let k :: rest := ks then
     if flow.isAppOf ``Flow.done then
-      return ← collect ctx encode d slots owner (mkApp k flow.appArg!) rest reads replies
+      return ← collect ctx encode d slots owner (mkApp k flow.appArg!) rest reads replies payments
+    if e.isAppOf ``liftM then
+      unless reads.size == payments.size + 1 do throwError "expected an immediately preceding read"
+      let some read := reads.back? | throwError "missing series read"
+      let some reply := replies.back? | throwError "missing series reply"
+      let some target := slots[read.target]? | throwError "missing payment target"
+      let operand ← unique (slots.map (mkApp2 (mkConst ``difference) reply)) e
+      return ← withLocalDeclD `amount (mkConst ``Nat) fun x => do
+        let body ← expose (mkApp k x)
+        let (branch, tail) := if body.isAppOf ``Bind.bind then
+                                (body.appFn!.appArg!, body.appArg! :: rest)
+                              else (body, rest)
+        let (payer,next) ← inspectPay target ctx x branch
+        collect ctx encode d slots owner next tail reads replies (payments.push (operand,payer))
     let next ← inspect slots ctx flow
     return ← withLocalDeclD `reply (mkConst ``Nat) fun x =>
-      collect ctx encode d slots owner (mkApp k x) rest (reads.push next) (replies.push x)
+      collect ctx encode d slots owner (mkApp k x) rest (reads.push next) (replies.push x) payments
   unless flow.isAppOf ``Flow.done do throwError "expected a final series update"
   let result := flow.appArg!
   unless (← elements (← mkAppM ``Result.logs #[result])).isEmpty &&
@@ -117,11 +176,12 @@ private partial def collect (ctx encode d : Expr) (slots : Array Expr) (owner : 
     throwError "expected no events or return values in series update"
   let post ← elements (mkApp encode (← mkAppM ``Result.state #[result]))
   unless post.size == slots.size do throwError "state-dependent storage width"
-  let outputs ← replies.mapM (unique post)
+  let outputs ← if payments.isEmpty then replies.mapM (unique post) else pure #[]
   for old in slots, new in post, i in [:slots.size] do
     unless outputs.contains i || (← isDefEq old new) do
       throwError "unrelated storage change at slot {i}"
-  plan d (some owner) reads outputs
+  if payments.isEmpty then plan d (some owner) reads outputs
+  else plan d (some owner) reads (payments.map Prod.fst) (payments.map Prod.snd)
 
 private def infer (state ctx encode d : Expr) (slots : Array Expr) : MetaM Expr := do
   let d := d.consumeMData
