@@ -327,9 +327,10 @@ def main():
                             help="Nat expression over contract fields, e.g. 'x * y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
                         help="Fixed Nat upper bound, including initialization")
-    prop.add_argument("--assume", metavar="GETTER<=N", action="append", default=[],
-                      help="with --bound, assume a successful uint256 view reply bound "
-                           "at any target and argument, e.g. 'balanceOf(address)<=100'")
+    prop.add_argument("--assume", metavar="GETTER<=LIMIT", action="append", default=[],
+                      help="with --bound, constrain successful uint256 view replies at any target. "
+                           "Use a decimal limit or a zero-based uint256 argument in the outgoing ABI, "
+                           "e.g. 'count()<=100' or 'quote(address,uint256)<=arg[1]'")
     prop.add_argument("--out", type=Path, help="write the Lean proof on success")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")

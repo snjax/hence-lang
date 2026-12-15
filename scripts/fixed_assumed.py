@@ -3,6 +3,7 @@
 Only CLI arguments may introduce assumptions. None are read from a package.
 Each law is about an exact single-word view ABI at every target and argument.
 """
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
@@ -17,12 +18,35 @@ MODEL = (*prop.MODEL, "DSL.Fixed.AssumeBounds")
 LINK = "IR.Auto.Batch.Assumed"
 
 
-def upper(text):
+@dataclass(frozen=True)
+class Argument:
+    """Zero-based position in the outgoing ABI, independent of local input order."""
+    index: int
+
+    def __str__(self):
+        return f"arg[{self.index}]"
+
+
+def upper(text, *, allow_argument=False):
     lhs, op, rhs = text.replace("≤", "<=").partition("<=")
     lhs, rhs = lhs.strip(), rhs.strip()
-    if not lhs or not op or not re.fullmatch(r"[0-9]{1,78}", rhs) or int(rhs) >= 2**256:
-        raise ValueError("expected EXPR <= N with a decimal uint256 bound")
-    return lhs, int(rhs)
+    if lhs and op:
+        if re.fullmatch(r"[0-9]{1,78}", rhs) and int(rhs) < 2**256:
+            return lhs, int(rhs)
+        if allow_argument and (ref := re.fullmatch(r"arg\[(0|[1-9][0-9]{0,9})\]", rhs)):
+            return lhs, Argument(int(ref[1]))
+    if allow_argument:
+        raise ValueError("expected GETTER <= N or GETTER <= arg[I] with a zero-based index")
+    raise ValueError("expected EXPR <= N with a decimal uint256 bound")
+
+
+def read_abi(signature):
+    match = re.fullmatch(r"([A-Za-z_][a-zA-Z0-9_]{0,254})\(([^()]*)\)", signature)
+    if match:
+        types = match[2].split(",") if match[2] else []
+        if all(t in ("address", "uint256") for t in types):
+            return match[1], types
+    raise ValueError("expected a readWord signature, e.g. count() or quote(address,uint256)")
 
 
 def parse(query, assumptions):
@@ -30,9 +54,13 @@ def parse(query, assumptions):
     prop.observable(expr)
     laws = {}
     for raw in assumptions:
-        signature, limit = upper(raw)
-        if not re.fullmatch(r"[A-Za-z_][a-zA-Z0-9_]{0,254}\((?:(?:address|uint256)(?:,(?:address|uint256))*)?\)", signature):
-            raise ValueError("expected a readWord signature, e.g. count() or balanceOf(address)")
+        signature, limit = upper(raw, allow_argument=True)
+        _, types = read_abi(signature)
+        if isinstance(limit, Argument):
+            if limit.index >= len(types):
+                raise ValueError(f"{signature} has no {limit} (indices start at zero)")
+            if types[limit.index] != "uint256":
+                raise ValueError(f"{limit} of {signature} must have type uint256")
         if signature in laws:
             raise ValueError(f"duplicate assumption for {signature}")
         laws[signature] = limit
@@ -42,10 +70,18 @@ def parse(query, assumptions):
 def predicate(laws):
     clauses = []
     for sig, limit in laws.items():
-        name, args = sig.split("(")
-        fields = fixed_remote.fields(args[:-1].split(",") if args != ")" else [])
+        name, types = read_abi(sig)
+        fields = fixed_remote.fields(types)
         header = f'⟨"{name}",[{fields}],[.scalar .uint],true⟩'
-        clauses.append(f"(req.method = {header} → value ≤ {limit})")
+        if isinstance(limit, Argument):
+            # Match the actual request. A missing argument must never silently
+            # become a zero or introduce a fact about a malformed call.
+            pattern = ["_"] * len(types)
+            pattern[limit.index] = "amount"
+            post = f"(match req.args with | [{', '.join(pattern)}] => value ≤ amount | _ => True)"
+        else:
+            post = f"value ≤ {limit}"
+        clauses.append(f"(req.method = {header} → {post})")
     return " ∧\n  ".join(clauses) or "True"
 
 
@@ -130,7 +166,7 @@ def prove(source, query, assumptions=(), out=None, package=None, *, trust=None):
     auto_trust.check_output(out, trust)
     sidecar = out.with_name(out.name + ".assumptions.json") if out is not None else None
     auto_trust.check_output(sidecar, None)
-    modules = [*MODEL]
+    modules = [*MODEL, "DSL.Fixed.Peer"]
     if auto_trust.Tactics(trust).solver:
         modules.append("Automation.Solver")
     if package is not None:
@@ -156,7 +192,10 @@ def prove(source, query, assumptions=(), out=None, package=None, *, trust=None):
                 sourceProofSHA256=hashlib.sha256(full.encode()).hexdigest(),
                 scope="supported-direct-histories" if files else "dsl",
                 assumptions=[dict(signature=s, target="any", arguments="any",
-                                  reply="successful uint256", maximum=n) for s, n in laws.items()])
+                                  reply="successful uint256",
+                                  maximum=(dict(argument=n.index, indexBase=0, type="uint256")
+                                           if isinstance(n, Argument) else n))
+                             for s, n in laws.items()])
     auto_trust.publish(out, full, report)
     if sidecar is not None:
         with sidecar.open("x") as f:
