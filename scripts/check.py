@@ -23,7 +23,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Property.Claim.histories", "IR.Auto.Verified.histories", "IR.Checked.Prepared.certify",
     "IR.Auto.productFits", "IR.Auto.Compatible.migrate", "IR.Auto.Verified.fresh",
     "IR.Auto.Runtime.world", "IR.Auto.Runtime.receipt", "IR.Auto.WorldReady.reframe",
-    "IR.Auto.Runtime.explains", "IR.Auto.Runtime.success",
+    "IR.Auto.Runtime.explains", "IR.Auto.Runtime.success", "IR.Auto.Verified.worldHistories",
     "IR.Auto.Grouped.runtime", "IR.Auto.Grouped.route",
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
     "IR.Auto.Parameterized.installed", "IR.Auto.Parameterized.progress", "IR.Auto.Parameter.run",

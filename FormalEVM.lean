@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.WorldProperty
 import FormalEVM.IR.Auto.World
 import FormalEVM.IR.Auto.Batch.Property
 import FormalEVM.DSL.Fixed.Measure

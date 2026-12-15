@@ -271,18 +271,23 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
         import verify_auto
         scopes.append("Generated")
         init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, verify_auto.parse(raw), trust)
-        run(ROOT, "build", "FormalEVM.IR.Auto.Property")
-        imports = "import FormalEVM.IR.Auto.Property"
+        run(ROOT, "build", "FormalEVM.IR.Auto.WorldProperty")
+        imports = "import FormalEVM.IR.Auto.WorldProperty"
         statement = f"""DSL.Property.Claim raw {list(query)} {direction(order)} ∧
   ∃ d l xs e, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)} ∧
     (DSL.Property.parse raw {list(query)}).toOption = some e ∧
+    IR.Auto.Durable l ∧
+    IR.Auto.WorldProperty d l {list(runtime)} e {direction(order)} ∧
     ∀ s t, IR.Auto.Good d l s → IR.Auto.Runs {list(runtime)} l s t →
       IR.Auto.Good d l t ∧ DSL.Property.Ordered e (IR.Auto.state l s) (IR.Auto.state l t) {direction(order)}"""
         witness = """by
   have parsed : (DSL.Property.parse raw ModelCertificate.query).toOption =
       some ModelCertificate.measure := by decide +kernel
+  have stable : IR.Auto.Durable Generated.layout := by
+    simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
   exact ⟨ModelCertificate.certified, Generated.spec, Generated.layout, Generated.assignments,
-    ModelCertificate.measure, Generated.verified, parsed, fun _ _ =>
+    ModelCertificate.measure, Generated.verified, parsed, stable,
+    Generated.verified.worldHistories ModelCertificate.certified parsed, fun _ _ =>
       Generated.verified.histories ModelCertificate.certified parsed⟩"""
         preamble, body = proof.split("namespace FormalEVM.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
@@ -319,7 +324,7 @@ def prove(raw, query, out=None, package=None, *, trust=None, order="nondecreasin
     report = certify(raw, query, parsed["abi"], proof, package, trust=trust, order=order)
     auto_trust.publish(out, proof, report)
     if package is not None:
-        print(f"Proved for every finite run of the verified code in {package}")
+        print(f"Proved for every finite run of the verified code in {package} including each World receipt with fixed storage and code addresses")
     d = parsed["ast"]["contract"]
     print(f"Proved  {d['name']} {ORDERS[order]} {query.decode()} "
           f"on every admitted transition, including reverts. Methods checked: {len(d['methods'])}.")
