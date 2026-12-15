@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.InferQueries
+import FormalEVM.IR.Auto.InferCalls
 import FormalEVM.IR.Auto.InferKernel
 import FormalEVM.IR.Auto.InferSeries
 import FormalEVM.IR.Auto.InferReads
@@ -51,6 +52,16 @@ def quotePlan := infer_queries methods selecting quoteRows using storage
 def remoteRows : List Nat := [19,21]
 def sequenceRows := [20]
 def seriesPlans := infer_series methods selecting (remoteRows ++ sequenceRows) using storage
+
+/-- The compiler infers each external helper on the same symbolic layout,
+including every supported coin index. -/
+def externalCalls := [
+  infer_call (fun s _ _ => s.supply) using storage,
+  infer_call Pool.issue using storage,
+  infer_call Pool.redeem using storage,
+  infer_call (fun s c i _ => s.funds c i) using storage for_indices 3,
+  infer_call Pool.pay using storage for_indices 3,
+  infer_call Pool.collect using storage for_indices 3]
 
 theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 
