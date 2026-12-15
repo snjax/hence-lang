@@ -172,15 +172,18 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
 
 
 def perform(args, source):
+    calls = getattr(args, "expected_calls", None)
+    if calls is not None and args.engine != "fixed":
+        raise ValueError("--expected-calls requires --engine fixed")
     if args.engine == "fixed":
         import fixed_views
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only the optional --trust policy")
+            raise ValueError("fixed accepts only the optional --trust and --expected-calls flags")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
-                               getattr(args, "trust", None))
+                               getattr(args, "trust", None), expected_calls=calls)
     candidate = None
     views = None
     if args.engine == "bundle":
@@ -289,6 +292,13 @@ def main():
   python3 scripts/fem.py build plan.json .work/Release --engine bundle
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
+
+    def expected_calls(cmd):
+        cmd.add_argument("--expected-calls", type=int, metavar="N",
+                         help="Fixed with 4–10 methods: optimize deploy + N uniformly distributed "
+                              "valid calls. Compare default, linear and tables with at most two "
+                              "selectors per bucket (0 for deploy only, omit for default dispatch)")
+
     for name, help_text in (("explain", "show the selected profile without building a package"),
                             ("build", "create a fresh package after kernel replay"),
                             ("verify", "check an existing package against the approved source")):
@@ -309,6 +319,7 @@ def main():
             cmd.add_argument("--peer-package", type=Path,
                              help="pin the exact peer package, required for scalar peers")
         if name == "build":
+            expected_calls(cmd)
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
@@ -322,6 +333,7 @@ def main():
     prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
                       help="fixed executes a trusted local Lean source")
     certify = actions.add_parser("certify", help="build a Fixed package and certify additional claims in one run")
+    expected_calls(certify)
     certify.add_argument("source", type=Path, help="trusted local Fixed source")
     certify.add_argument("directory", type=Path, help="new output directory")
     certify.add_argument("--engine", choices=("fixed",), required=True)
@@ -369,6 +381,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
+        parser.error("--expected-calls must be nonnegative")
     try:
         if args.command == "certify":
             import fixed_certify
@@ -377,7 +391,8 @@ def main():
             query = getattr(args, order) if order else None
             return fixed_certify.certify(args.source, args.directory, query, order=order, posts=args.post,
                                          trust=args.trust, link_token=args.link_token,
-                                         creation=args.creation, runtime=args.runtime)
+                                         creation=args.creation, runtime=args.runtime,
+                                         expected_calls=args.expected_calls)
         if args.command == "link-token":
             from fixed_token_link import link
             return link(args.client, args.package, args.out, trust=args.trust,

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import auto_trust
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import constructor, fixed, fixed_update_image, fixed_updates, generate, lift, lift_remote
+from backend import constructor, fixed, fixed_dispatch, fixed_update_image, fixed_updates, generate, lift, lift_remote
 
 MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant",
            "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
@@ -364,7 +364,7 @@ def explain_checks(tests):
             print(f"    require {expr}")
 
 
-def generate_package(action, path, directory, trust, program, *, mixed_built=False):
+def generate_package(action, path, directory, trust, program, *, mixed_built=False, expected_calls=None):
     """Generate from the pinned local source. Never elaborate code from the package."""
     source = _prelude(path.stem, program)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
@@ -393,8 +393,22 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
     reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
+    match_code = None
+    if action == "verify" and fixed_dispatch.supported(len(methods)):
+        try:
+            match_code = _image(directory, "runtime")
+        except ValueError:
+            raise ValueError("runtime.hex differs from local compilation") from None
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
-                                             order=list(methods), remotes=reads, sends=sends)
+                                             order=list(methods), remotes=reads, sends=sends,
+                                             expected_calls=expected_calls, match_code=match_code,
+                                             creation_plan=plan)
+    if expected_calls is not None:
+        if fixed_dispatch.supported(len(methods)):
+            print(f"Fixed dispatch {out.encoding} ({out.mode}), {expected_calls} expected calls "
+                  f"uniformly distributed over {len(methods)} methods")
+        else:
+            print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 4–10)")
     boot, proof = certificate(path.stem, plan, out, trust, methods, remotes, sends)
     code = out.code
     expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends))
@@ -439,22 +453,23 @@ def finish(action, path, directory, trust, files, report):
     return files
 
 
+def _image(directory, key):
+    with (directory / f"{key}.hex").open("rb") as src:
+        # Limit speculative work even for invalid or oversized packages.
+        data = src.read(2 * 49152 + 2)
+    if len(data) > 2 * 49152 + 1:
+        raise ValueError("oversized bytecode")
+    return bytes.fromhex(data.decode("ascii"))
+
+
 def _verify(path, directory, trust, program):
     """Overlap reconstructing the image and elaborating its independent goal.
 
     Only literal bytes and the choice of Total/TotalWithPeers are speculative.
     The locally generated obligation must match before any proof is consumed.
     """
-    def image(key):
-        with (directory / f"{key}.hex").open("rb") as src:
-            # Limit speculative work even for invalid or oversized packages.
-            data = src.read(2 * 49152 + 2)
-        if len(data) > 2 * 49152 + 1:
-            raise ValueError("oversized bytecode")
-        return bytes.fromhex(data.decode("ascii"))
-
     try:
-        boot, code = image("creation"), image("runtime")
+        boot, code = _image(directory, "creation"), _image(directory, "runtime")
     except (OSError, ValueError):
         return None  # use the normal mismatch diagnostics
     remote = (directory / "assumptions.json").is_file()
@@ -474,7 +489,7 @@ def _verify(path, directory, trust, program):
         return finish("verify", path, directory, trust, pending.result(), report)
 
 
-def run(action, path, directory, trust=None):
+def run(action, path, directory, trust=None, *, expected_calls=None):
     validate(action, path, directory, trust)
     program = path.read_text()
     if action == "verify" and workers() >= 2:
@@ -482,7 +497,7 @@ def run(action, path, directory, trust=None):
         if verified is not None:
             return verified
     build_modules()
-    files = generate_package(action, path, directory, trust, program)
+    files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls)
     if action != "explain":
         return finish(action, path, directory, trust, files, replay(files, trust))
 

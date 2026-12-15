@@ -7,7 +7,7 @@ leaves getters and external queries for separate proofs.
 """
 from dataclasses import dataclass
 import json
-from . import bucket, fixed, fixed_remote, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_dispatch, fixed_remote, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ def _prefix(targets, mode, width, absolute):
     return bytes(code) + bucket.refusal(None)
 
 
-def _link(body, methods, names):
+def _link(body, methods, names, expected_calls, match_code, creation_plan):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -137,6 +137,22 @@ def _link(body, methods, names):
             mode = "low"
         else:
             mode = bucket.choose(tags, False, sized_arms=True)
+    if expected_calls is not None and (type(expected_calls) is not int or expected_calls < 0):
+        raise ValueError("expected calls must be a nonnegative integer")
+
+    def assemble(mode, width):
+        return _assemble(body, methods, names, tags, mode, width)
+
+    default = assemble(mode, width)
+    mismatch = match_code is not None and default[0] != match_code
+    if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
+        return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code)
+    if len(default[0]) > 24576:
+        raise ValueError("invalid runtime size")
+    return default
+
+
+def _assemble(body, methods, names, tags, mode, width):
     # Absolute jump destinations save a shift and need no padding. Only
     # the start of the last collision chain has to fit in one byte.
     absolute = not width
@@ -162,13 +178,14 @@ def _link(body, methods, names):
             width = 2
             continue
         prefix = _prefix(targets, mode, width, absolute)
-        if len(prefix) != len(stub) or len(data) > 24576:
+        if len(prefix) != len(stub):
             raise ValueError("invalid runtime size")
         encoding = "absolute" if absolute else ("indexed", "linear8", "linear16")[width]
         return prefix + data[len(stub):], mode, arms, encoding
 
 
-def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None):
+def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
+                    expected_calls=None, match_code=None, creation_plan=None):
     """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -243,7 +260,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
         image.source.pop()
-    code, mode, arms, encoding = _link(image, methods, names)
+    code, mode, arms, encoding = _link(image, methods, names, expected_calls, match_code, creation_plan)
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)

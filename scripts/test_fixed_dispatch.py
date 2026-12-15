@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import fixed_views
-from backend import bucket, constructor, fixed, fixed_updates, generate
+from backend import bucket, constructor, fixed, fixed_dispatch, fixed_updates, generate
 from backend.fixed_update_image import compile_runtime
 
 TAGS = (0x01020304, 0x005b0001, 0x1122335b, 0x01020102)
@@ -19,11 +19,11 @@ TAGS = (0x01020304, 0x005b0001, 0x1122335b, 0x01020102)
 SHORT = (0x01000001, 0x18000002, 0x44000003, 0x75000004)
 
 
-def getters(tags):
+def getters(tags, **kwargs):
     rows = fixed.Getters.parse([[f"g{i}", i, "uint256", None] for i in range(len(tags))])
     methods = {f"g{i}": (tag, 0, True) for i, tag in enumerate(tags)}
     return compile_runtime(fixed_updates.Updates([]), getters=rows, methods=methods,
-                           order=reversed(methods))
+                           order=reversed(methods), **kwargs)
 
 
 def scaled(tags):
@@ -145,6 +145,13 @@ class Dispatch(unittest.TestCase):
             "example : GatedBucket.check bigCode bigPlan true = true := by decide +kernel",
             "example : GatedBucket.check bigCode { bigPlan with encoding := .absolute } true = false := by decide +kernel",
         ])
+        for n in (0, 275, 10000):
+            out = getters(range(1, 11), expected_calls=n)
+            rows = ", ".join(f"⟨{t}, {pc}⟩" for t, pc, *_ in out.arms)
+            source.extend([
+                f"def forecast{n} : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
+                f"example : GatedBucket.check {list(out.code)} forecast{n} true = true := by decide +kernel",
+            ])
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "CheckSelector.lean"
             path.write_text("\n".join(source) + "\n")
@@ -217,6 +224,70 @@ class Dispatch(unittest.TestCase):
         # Preserve the ordinary choice if low bits collide or occupy index zero.
         for late in (0x75000021, 0x75000020):
             self.assertEqual(getters([*SHORT[:3], late]).mode, "high")
+
+    def test_forecast(self):
+        # Consecutive tags exercise the divisor-5 table with five pairs.
+        for n in range(3, 12):
+            tags = range(1, n+1)
+            original = getters(tags)
+            with patch.object(fixed_dispatch, "choose", side_effect=AssertionError):
+                self.assertEqual(getters(tags, match_code=original.code), original)
+            compact = getters(tags, expected_calls=0)
+            if 4 <= n <= 10:
+                self.assertLess(len(compact.code), len(original.code))
+                self.assertEqual(compact.encoding, "linear8")
+                self.assertEqual(getters(tags, match_code=compact.code), compact)
+                self.assertEqual(getters(tags, expected_calls=10000), original)
+            else:
+                self.assertEqual(compact, original)
+        tags = range(1, 11)
+        middle = getters(tags, expected_calls=275)
+        self.assertEqual((middle.encoding, middle.mode), ("absolute", 5))
+        self.assertEqual(getters(tags, match_code=middle.code), middle)
+        with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+            getters(tags, match_code=middle.code[:-1])
+        # A valid table with equal hit and deployment cost still cannot
+        # replace the deterministic tie winner in a replayed package.
+        ordinary = getters(SHORT)
+        targets = {tag: pc for tag, pc, *_ in ordinary.arms}
+        high = bucket.prefix(targets, None, "high", gate=True, absolute=True)
+        other = high + ordinary.code[len(high):]
+        with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+            getters(SHORT, match_code=other)
+        for calls in (-1, True, 1.5):
+            with self.assertRaises(ValueError):
+                getters(tags, expected_calls=calls)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
+    def test_forecast_cost(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        tags = range(1, 11)
+        plan = dict(types=["address"], bindings=[(0, "arg", 0)])
+        deltas = set()
+        scores = []
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            for n in (0, 275, 10000):
+                out = getters(tags, expected_calls=n, creation_plan=plan)
+                data = constructor.creation(out.code, **plan).hex() + f"{11:064x}"
+                receipt = rpc.send(dict(base, data="0x" + data))
+                self.assertEqual(receipt["status"], "0x1")
+                deploy = int(receipt["gasUsed"], 16)
+                hits = 0
+                for tag in tags:
+                    tx = dict(base, to=receipt["contractAddress"], data=f"0x{tag:08x}")
+                    self.assertEqual(rpc.query(tx), (True, f"0x{11 if tag == 1 else 0:064x}"))
+                    sent = rpc.send(tx)
+                    self.assertEqual(sent["status"], "0x1")
+                    hits += int(sent["gasUsed"], 16)
+                scores.append((deploy, hits))
+                deltas.add((deploy - fixed_dispatch.deployment(out.code, plan),
+                            hits - fixed_dispatch.hits(tags, out.mode, out.encoding)))
+        self.assertEqual(len(deltas), 1)  # only constant components were omitted
+        for i, n in enumerate((0, 275, 10000)):
+            costs = [d * len(tags) + h * n for d, h in scores]
+            self.assertEqual(costs.index(min(costs)), i)
 
     def test_bad_selectors(self):
         for tags in ((), (1, 1), (0, 0), (-1,), (True,), (2**32+1,)):
