@@ -64,6 +64,7 @@ def main():
     # JUMPIs and the final JUMP, is still checked in one native fact.
     path = proof.split("theorem trade3_checked", 1)[1].split("have facts := trade3_block1", 1)[0]
     assert path.count("ReadPath.splitBlock") == 2 and path.count("ReadPath.block") == 3
+    assert path.count("validReject") == 2 and path.count("rw [destinations]") == 1
     accepted(proof)
 
     # Rebuild traces *from* the changed bytes. A stale trace mismatch would
@@ -78,6 +79,11 @@ def main():
     pc = at["ethToTokenTransferOutput.body"] + 19
     assert bad[pc:pc+4] == b"\x61" + at["ethOutput"].to_bytes(2, "big") + b"\x56"
     bad[pc+1:pc+3] = at["ethInput"].to_bytes(2, "big")
+    # Reuse of the gate's validReject cannot justify a guard that jumps to
+    # another instruction boundary, even if it too is a valid JUMPDEST.
+    pc = at["acquireTI"] - 3
+    assert bad[pc:pc+3] == bytes([0x60, at["reject"], 0x57])
+    bad[pc+1] = next(dest for dest in replay.jumpdests(code) if dest < at["reject"])
     text = certificate(source, plan, bytes(bad), at)
     try:
         replay.check(text)
@@ -89,13 +95,13 @@ def main():
         failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
                   for n, _ in errors}
         expect = {"direct", "trade0_checked", "trade1_checked", "trade6_checked",
-                  "trade3_checked", "trade7_checked", "receiveGuard_checked"}
+                  "trade3_checked", "trade4_checked", "trade5_checked", "trade7_checked", "receiveGuard_checked"}
         assert failed == expect, (expect, failed, out)
         assert any(lines[int(n)-1].strip() == "parsed := by native_decide" and
                    "native_decide" in msg for n, msg in errors), out
     else:
         raise AssertionError("accepted stale guards, changed calldata offsets or receiver amount")
-    print("All direct guards and receive passed on changed DSL, seven independent obligations rejected")
+    print("All direct guards and receive passed on changed DSL, nine independent obligations rejected")
 
 
 if __name__ == "__main__":
