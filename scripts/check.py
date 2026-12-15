@@ -792,6 +792,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_pool_names.py")
     run(sys.executable, "-B", "scripts/test_shared_layout.py")
     run(sys.executable, "-B", "scripts/test_shared_exits.py")
+    run(sys.executable, "-B", "scripts/test_shared_actions.py")
     run(sys.executable, "-B", "scripts/test_fixed_batch.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_getters.py")
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")
