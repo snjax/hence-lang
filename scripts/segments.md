@@ -97,3 +97,11 @@ against `Storage.step` at arbitrary program counters, with arbitrary memory,
 state and stack tail. A generated certificate supplies the opcode and PUSH data
 from the actual image, and checks gas, stack bounds and branch targets at each
 use. Memory operations and jumps retain their specific proof obligations.
+
+For repeated ABI paths the generator first looks up the opcode sequence
+(including PUSH widths) in `scripts/read_blocks.py`. A hit reuses a Lean
+theorem parameterized by the PC, immediates, snapshot and stack tail. Each
+use must still establish the bytes, jump destination and remaining stack
+space. A miss emits individual `ReadPath` steps. To refresh the shared
+theorems run `python3 -B scripts/read_blocks.py`. The replay test checks the
+generated module byte for byte and uses both modes on the same image.

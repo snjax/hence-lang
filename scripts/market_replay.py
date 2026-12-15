@@ -32,6 +32,7 @@ from market_trades import bounds
 import market_views
 import market_updates
 import segments
+import read_blocks
 import verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,13 +143,12 @@ def raw : List Nat := {raw}
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
-OPS = {"dup5": (0x84, 3), "dup6": (0x85, 3), "sub": (0x03, 3), "load": (0x51, 3),
-       "selfbalance": (0x47, 5), "dup3": (0x82, 3), "swap": (0x90, 3), "dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
-       "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
-       "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
-       "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
-       "shr": (0x1c, 3), "caller": (0x33, 2), "address": (0x30, 2),
-       "eq": (0x14, 3), "zero": (0x5f, 2), "jump": (0x56, 8), "value": (0x34, 2)}
+OPS = read_blocks.OPS
+
+
+def _fork(guard, pc, index):
+    return ["  refine CheckedPath.fork (by simp) ?_ ?_",
+            "  · intro needed", f"    {guard}", f"  intro ok{pc}_{index}"]
 
 
 def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None, arguments=None):
@@ -189,8 +189,7 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
         if guard is not None:
             proof.append(f"  refine CheckedPath.step (ReadPath.{apply} (by simp)) ?_")
             if op == "branch":
-                proof.extend(["  refine CheckedPath.fork (by simp) ?_ ?_",
-                              "  · intro needed", f"    {guard}", f"  intro ok{pc}_{index}"])
+                proof.extend(_fork(guard, pc, index))
             continue
         if reach:
             proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
@@ -201,6 +200,18 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
     if guard is None and ops[-1] not in ("branch", "jump"):
         raise ValueError("entry does not end at a branch or jump")
     predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
+    shape = bytes(0x60 if type(op) is int else 0x5f + op[0] if isinstance(op, tuple)
+                  else OPS[op][0] for op in ops)
+    if shape in read_blocks.HOT and fallthrough is None:
+        rule = f"(ReadPath.{read_blocks.name(shape)} facts (by rw [destinations]; decide) (by simp))"
+        if guard is not None:
+            tail = _fork(guard, pc, len(ops)-1) if ops[-1] == "branch" else []
+            proof = [f"  refine CheckedPath.step {rule} ?_", *tail]
+        elif reach:
+            proof = [f"  refine Reach.step {rule} ?_"]
+        else:
+            proof = [f"  refine ReadPath.first {rule} (by decide) ?_"]
+        return gas, predicate, "\n".join(proof)
     return gas, predicate, "\n".join([
         "  simp only [IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq] at facts",
         *([f"  obtain ⟨{', '.join(facts)},_⟩ := facts"] if guard is None else []), *proof])

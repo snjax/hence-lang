@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceReplay
 import FormalEVM.DSL.Service.Payment
-import FormalEVM.World.ReadPath.Ops
+import FormalEVM.World.ReadPath.Blocks
 import FormalEVM.IR.BucketGate
 
 /-! Replay each service entry through the first conditional branch. A leading
