@@ -7,8 +7,6 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool
 set_option maxHeartbeats 3600000
 set_option maxRecDepth 64000
 
-def scheduled : List Nat := [13,16]
-
 theorem scheduledNames : (pick methods scheduled).map (·.header.name) =
     ["commit_new_fee","commit_transfer_ownership"] := by decide +kernel
 

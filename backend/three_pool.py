@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -27,10 +27,6 @@ def getters():
 
 @lru_cache(maxsize=1)
 def updates():
-    if __package__:
-        from . import fixed_updates
-    else:
-        import fixed_updates
     return fixed_updates.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.updates")
 
 
@@ -119,23 +115,12 @@ def generate_body(image, methods, events):
     emit("TIMESTAMP DUP1 12 SSTORE DUP1 13 SSTORE 32 STORE")
     event("StopRampA", 2)
 
-    def update(name):
-        updates().emit(name, arm, emit, reject=BAD, done=END)
-
-    for fee, slot, target in ((True, 14, "new_fee"), (False, 15, "transfer_ownership")):
-        arm("commit_" + target, "" if fee else f"{I} 160 SHR {BAD}")
-        emit(f"{OWNER} {slot} SLOAD {BAD} {3*DAY} TIMESTAMP ADD! DUP1 {slot} SSTORE")
-        if fee:
-            emit(f"{DEN//2} {I} GT {BAD} {DEN} {J} GT {BAD}")
-            emit(f"{I} DUP1 16 SSTORE 0 STORE {J} DUP1 17 SSTORE 32 STORE")
-            event("CommitNewFee", 2, "")
-        else:
-            emit(f"{I} DUP1 18 SSTORE SWAP1")
-            event("CommitNewAdmin", 0, "", "")
-        update("apply_" + target)
-        update("revert_" + ("new_parameters" if fee else target))
-    update("kill_me")
-    update("unkill_me")
+    # Select a schedule from the inferred transition. The order of arms
+    # preserves the existing router and all certified entry points.
+    for name in ("commit_new_fee", "apply_new_fee", "revert_new_parameters",
+                 "commit_transfer_ownership", "apply_transfer_ownership",
+                 "revert_transfer_ownership", "kill_me", "unkill_me"):
+        updates().emit(name, arm, emit, reject=BAD, done=END, stage=True, defer_inputs=True)
 
     # External calls use bytes [0,128). For a read, accept exactly one word.
     # Coin writes can return no data. LP writes must explicitly return true.
@@ -427,9 +412,10 @@ end FormalEVM.ThreePool
     hints = lift.module(ns, runtime_code, [labels[n+".body"] for n in getters().names])
     local = [name for name, row in updates().rows.items() if not row["logs"]]
     writes = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in local])
-    changes = [name for name, row in updates().rows.items() if row["logs"]]
+    scheduled = [name for name, row in updates().rows.items()
+                 if fixed_updates.results(row["tests"])]
+    changes = [name for name, row in updates().rows.items() if row["logs"] and name not in scheduled]
     events = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in changes], name="changes")
-    scheduled = ("commit_new_fee", "commit_transfer_ownership")
     proposals = lift.guarded_module(ns, runtime_code, [labels[n+".body"] for n in scheduled],
                                     name="proposals")
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,

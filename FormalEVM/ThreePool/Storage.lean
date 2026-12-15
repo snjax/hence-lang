@@ -32,7 +32,8 @@ def fields : List (Surface.FieldRead Pool) := infer_reads (methods.drop 24) usin
 /-- Static actions, including the snapshot fields that feed an event. -/
 def admin : List Nat := [15,18,22,23]
 def applying : List Nat := [14,17]
-def updates := infer_updates methods selecting (admin ++ applying) using storage
+def scheduled : List Nat := [13,16]
+def updates := infer_updates methods selecting (admin ++ applying ++ scheduled) using storage
 
 theorem slotCount (a : Pool) : (storage a).length = slotNames.length := rfl
 
