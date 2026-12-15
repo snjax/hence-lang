@@ -40,7 +40,20 @@ def scope(items, versions, modules):
     return imports, parts, proofs, specs, names, abi
 
 
-def assemble(items, trust):
+# Pin the extra claim in the independent verifier input. Both interfaces are
+# reconstructed from scoped DSL declarations, never proposed by the packages.
+ABI_CLAIM = "Timed.KeepsABI Earlier.abi Later.abi ∧\n    "
+ABI_PROOF = """
+theorem abiPreserved : Timed.KeepsABI Earlier.abi Later.abi := by
+  refine Timed.KeepsABI.checked ?_ ?_ ?_ ?_
+  · first | decide +kernel | fail "invalid earlier ABI or duplicate signature"
+  · first | decide +kernel | fail "invalid later ABI or duplicate signature"
+  · first | decide +kernel | fail "published method removed or changed (signature, outputs or view)"
+  · first | decide +kernel | fail "published event removed or changed (signature or indexed fields)"
+"""
+
+
+def assemble(items, trust, *, keep_abi=False):
     imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, MODULES)
     specifications = []
     for version, ns, boot, code, total in specs:
@@ -65,7 +78,7 @@ def previous := field_names _root_.{old}.State
 def current := field_names _root_.{new}.State
 def Delivery : Prop :=
   ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
-    Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
+    {ABI_CLAIM if keep_abi else ""}Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
     Timed.{continuation} Earlier.slots Later.slots invE invL migrate {code}
       routerL _root_.{new}.methods gsL
 #eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
@@ -90,9 +103,9 @@ theorem compatible : Timed.Extension previous current Earlier.slots Later.slots
   repeat' apply And.intro
   all_goals first | assumption | exact True.intro | {arithmetic}
 
-theorem verified : Delivery :=
+{ABI_PROOF if keep_abi else ""}theorem verified : Delivery :=
   ⟨_, _, _, _, _, _, _, _, Earlier.certified, Earlier.total, fun _ h => h.2,
-    Later.certified, Later.total, fun _ h => h.2, compatible,
+    Later.certified, Later.total, fun _ h => h.2, {"abiPreserved, " if keep_abi else ""}compatible,
     compatible.{resume}⟩
 end FormalEVM.FixedUpgrade
 """
@@ -108,8 +121,8 @@ end FormalEVM.Request
     return json.dumps(abi), expected, proof, binding
 
 
-def certify(items, trust, out):
-    abi, expected, proof, binding = assemble(items, trust)
+def certify(items, trust, out, *, keep_abi=False):
+    abi, expected, proof, binding = assemble(items, trust, keep_abi=keep_abi)
     files = {"Certificate.lean": "import Expected\n"+proof, "abi.json": abi}
     with TemporaryDirectory() as folder:
         audit = auto_trust.check(files, Path(folder), expected,
@@ -118,13 +131,15 @@ def certify(items, trust, out):
     auto_trust.publish(out, expected+proof+binding, audit)
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None):
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False):
     auto_trust.check_output(out, trust)
     views.fixed._lake("build", *("FormalEVM."+m for m in MODULES))
     items = checked_sources(VERSIONS, (old, new), (first, second), trust)
-    certify(items, trust, out)
+    certify(items, trust, out, keep_abi=keep_abi)
     qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
     print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")
+    if keep_abi:
+        print("Preserved all published methods, return types, view flags and indexed event fields.")
 
 
 def checked_sources(labels, sources, packages, trust):
