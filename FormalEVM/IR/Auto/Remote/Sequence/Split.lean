@@ -10,12 +10,12 @@ set_option maxHeartbeats 500000
 variable {σ : Type}
 private abbrev Prog (σ : Type) := DSL.Fixed.Flow (Result σ)
 
-def asks (ret : Nat) (xs ws : List Nat)
+def asks (ret : StaticRead.Resume) (xs ws : List Nat)
     (tail : Nat → (Nat → Bool) → Prog σ → Prop) : Prog σ → Prop
   | .call req resume =>
-    let rest := xs.drop 6
+    let rest := xs.drop (5 + (ret.rest []).length)
     let scratch := ws.drop (req.args.length+1)
-    readOK req ∧ xs = operands req ret rest ∧ ws = Token.words req scratch ∧ rest.length ≤ 1017 ∧
+    readOK req ∧ xs = argsFor req ret rest ∧ ws = Token.words req scratch ∧ rest.length ≤ 1017 ∧
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm, tail n warm (resume (.returned [n]))
   | _ => False
@@ -37,9 +37,23 @@ variable {ret d : Nat} {xs ws : List Nat} {tail : Trace} {e : Storage.Env} {i : 
 
 theorem askStep :
     Trace.eval data i e clock logs Q (.invoke d ret tail) xs t ws prog =
-      (t.logs = logs ∧ asks ret xs ws (fun n warm k =>
+      (t.logs = logs ∧ asks (.jump ret) xs ws (fun n warm k =>
         tail.eval data i e clock logs Q (n::xs.drop 6) {t with warm} (n::ws.tail) k) prog) := by
-  cases prog <;> simp only [Trace.eval,asks,and_false]
+  cases prog <;> simp only [Trace.eval,asks,StaticRead.Resume.rest,List.length_cons,List.length_nil,Nat.reduceAdd,and_false]
+  next req resume =>
+    apply congrArg (And _)
+    apply congrArg (And _)
+    apply congrArg (And _)
+    apply propext
+    refine and_congr_right fun mem => ?_
+    have eq : ws.tail = req.args ++ ws.drop (req.args.length+1) := congrArg List.tail mem
+    rw [eq]
+
+theorem directStep :
+    Trace.eval data i e clock logs Q (.direct d tail) xs t ws prog =
+      (t.logs = logs ∧ asks (.direct 0 false) xs ws (fun n warm k =>
+        tail.eval data i e clock logs Q (xs.drop 5) {t with warm} (n::ws.tail) k) prog) := by
+  cases prog <;> simp only [Trace.eval,asks,StaticRead.Resume.rest,List.length_nil,Nat.reduceAdd,and_false]
   next req resume =>
     apply congrArg (And _)
     apply congrArg (And _)

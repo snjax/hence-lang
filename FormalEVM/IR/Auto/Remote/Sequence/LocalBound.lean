@@ -148,7 +148,7 @@ private theorem Trace.within
         exact ⟨lim,bad⟩
     · intro ys pass
       exact ih last pass rest (fun e mem => finish e (List.mem_cons_of_mem _ mem))
-  | kernel | mstore | mload | log | reason | invoke => contradiction
+  | kernel | mstore | mload | log | reason | invoke | direct => contradiction
   | move | done | revert =>
     simp only [localLimit,Option.some.injEq] at bound
     subst limit

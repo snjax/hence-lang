@@ -20,6 +20,7 @@ inductive Trace where
   | mstore (tail : Trace)
   | mload (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
+  | direct (d : Nat) (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
   | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
   -- Raw EVM arithmetic for offsets. Unlike .calc, neither operation can branch.
@@ -41,6 +42,9 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
+  | .direct d tail, pc =>
+      let ret := World.Execution.StaticRead.Resume.after pc false
+      checkedRead c labels pc d (.direct ret false) && tail.check c labels ret
   | .invoke d ret tail, pc => readCheck c labels pc d ret && tail.check c labels ret
   | .kernel k ret tail, pc => k.check c labels pc ret && tail.check c labels ret
   | .calc binOp reject tail, pc => Arithmetic.check c labels pc reject binOp &&
@@ -110,6 +114,13 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     resume .reverted = .fail ∧ resume .malformed = .fail ∧
     ∀ n, n < 2^256 → ∀ warm,
       tail.eval data i e time logs Q (n::rest) {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
+  | .direct _ tail, xs, t, ws, .call req resume =>
+    let rest := xs.drop 5
+    let scratch := ws.drop (req.args.length+1)
+    t.logs = logs ∧ readOK req ∧ xs = argsFor req (.direct 0 false) rest ∧ ws = Token.words req scratch ∧ rest.length ≤ 1017 ∧
+    resume .reverted = .fail ∧ resume .malformed = .fail ∧
+    ∀ n, n < 2^256 → ∀ warm,
+      tail.eval data i e time logs Q rest {t with warm} (n::(req.args++scratch)) (resume (.returned [n]))
   | .move mode _ ret tail, xs, t, ws, .call req resume =>
     let rest := xs.drop mode.consumed
     let scratch := ws.drop (req.args.length+1)
@@ -271,7 +282,15 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
     rw [eval] at proof
     obtain ⟨journal,abi,stk,mem,room,denied,bad,cont⟩ := proof
     rw [stk,mem]
-    exact Sequence.pricedInvoke (d:=d) ready journal abi (by rw [img]; exact call) room denied bad
+    exact Sequence.pricedInvoke (ret:=.jump ret) (d:=d) ready journal abi (by rw [img]; exact call) True.intro room denied bad
+      (fun n hn w => ih img ready (cont n hn w) last)
+  | direct d tail ih =>
+    cases prog <;> try contradiction
+    obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    obtain ⟨journal,abi,stk,mem,room,denied,bad,cont⟩ := proof
+    rw [stk,mem]
+    exact Sequence.pricedInvoke (ret:=.direct (StaticRead.Resume.after pc false) false) (d:=d) ready journal abi (by rw [img]; exact call) (by simp [StaticRead.Resume.fits]) room denied bad
       (fun n hn w => ih img ready (cont n hn w) last)
   | move mode d ret tail ih =>
     cases prog <;> try contradiction
