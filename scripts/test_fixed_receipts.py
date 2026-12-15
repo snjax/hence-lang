@@ -107,7 +107,7 @@ def main():
         out = Path(tmp) / "Linked.lean"
         roles.link(SOURCE, package, [], ["asset"], out, trust="native")
         statement = out.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
-        for goal in ("Timed.TokenThread", "Timed.ThreadedRoles", "Timed.TokenRoutes", "TokenPeer.Effects"):
+        for goal in ("Timed.TokenThread", "Timed.TokenHistory", "Timed.ThreadedRoles", "Timed.TokenRoutes", "TokenPeer.Effects"):
             assert goal in statement, goal
         if args.anvil:
             from allowance_fixture import chain

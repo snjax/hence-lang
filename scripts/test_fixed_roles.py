@@ -22,7 +22,7 @@ def controls(package, provider, proof):
     for goal in ("Timed.Calls.GetterAnswers s.counter role0", "Timed.Calls.TokenAnswers s.token role1",
                  "Batch.Local.getterLaw image0", "TokenPeer.law tokenBody"):
         assert goal in definitions, goal
-    for goal in ("Timed.BoundRoles", "Timed.ThreadedRoles", "Timed.TokenThread", "Remote.Services providerLaw roles images",
+    for goal in ("Timed.BoundRoles", "Timed.ThreadedRoles", "Timed.TokenThread", "Timed.TokenHistory", "Remote.Services providerLaw roles images",
                  "Timed.BoundAnswers", "Timed.TokenRoutes tokenABI tokenTargets", "Timed.BoundTokenEffects",
                  "Batch.Local.GetterValues role0", "Remote.Supplies roles images"):
         assert goal in statement, goal

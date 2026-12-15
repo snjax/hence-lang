@@ -9,7 +9,7 @@ from fixed_link import join
 from fixed_token_link import DEFAULT, interleaved, literal
 from fixed_upgrade import scope
 
-MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleTokens", "IR.Auto.InferRoles")
+MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.InferRoles")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
@@ -201,10 +201,12 @@ theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.me
     decls.append(f"def images := [{', '.join(codes)}]")
     if token:
         claims.append(f"Timed.TokenThread rc {client}.methods gc Client.slots targets images")
-        witnesses.append("ledger")
+        claims.append(f"Timed.TokenHistory {boot} {code} pc {client}.init targets images")
+        witnesses.extend(["ledger", "Client.certified.tokenHistory fixed routed providers catalog"])
         glue.append(f"""
+theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
 theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups Client.slots targets images :=
-  Client.certified.tokenThread routed (by {closed})
+  Client.certified.tokenThread routed catalog
 """)
     declared, results, derived, evidence = observations(client, code, fields, names)
     decls.append(declared)
