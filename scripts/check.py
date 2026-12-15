@@ -49,7 +49,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Catalog.checked", "IR.Auto.FrameProof.Remote.Local.totalImage",
     "IR.Auto.FrameProof.Remote.Local.validate", "IR.Auto.FrameProof.Remote.Local.fromCatalog",
     "IR.Auto.FrameProof.Remote.Local.fromBytes",
-    "IR.Auto.Coverage.SupportedSeries.ofDependencies", "ThreePool.fixedPeers",
+    "IR.Auto.Coverage.SupportedSeries.ofDependencies", "ThreePool.fixedPeers", "ThreePool.totalWithPeers",
     "IR.Auto.Batch.Timed.Certified.totalWithPeers", "IR.Auto.Coverage.Complete.totalHistory",
     "IR.Auto.Coverage.SupportedSeries.ofRegistry", "IR.Auto.Coverage.Classification.existsReceipt",
     "IR.Auto.FrameProof.Remote.Registry.supported", "IR.Auto.FrameProof.Remote.Receipt.total",
@@ -720,6 +720,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_getters.py")
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
+    run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
