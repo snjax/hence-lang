@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 
 
 def reject(src, dest, good_code, field):
@@ -149,7 +150,12 @@ def main():
     if args.anvil and not args.funded:
         parser.error("--anvil requires --funded")
     base = compiler.fixed.ROOT / "examples/fixed/Deposits.lean"
-    with TemporaryDirectory() as tmp:
+    modules = ()
+    if args.funded:
+        import fixed_funding
+        import fixed_token_link
+        modules = fixed_token_link.MODULES + fixed_funding.MODULES
+    with fixed_builds(*modules), TemporaryDirectory() as tmp:
         folder = Path(tmp)
         src = folder / base.name
         src.write_text(base.read_text().replace(

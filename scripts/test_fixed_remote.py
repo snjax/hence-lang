@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import fixed_property
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 
 ROOT = compiler.fixed.ROOT
 BASE = ROOT / "examples/fixed"
@@ -81,7 +82,8 @@ def check_inline_width(source, folder):
 
 
 def main():
-    with TemporaryDirectory() as tmp:
+    modules = (*fixed_property.MODEL, fixed_property.LINK, "DSL.Fixed.Peer", "IR.Auto.Batch.PeerProperty")
+    with fixed_builds(*modules) as plans, TemporaryDirectory() as tmp:
         folder = Path(tmp)
         src, package = BASE / "OracleCache.lean", folder / "OracleCache"
         files = compiler.run("build", src, package)
@@ -115,6 +117,8 @@ def main():
                             target=1, output=0)
         assert "5afa3d591416" in files["runtime.hex"]
         check_inline_width(second, folder)
+        # The two CountCache definitions share a name but require separate plans.
+        assert plans().misses == 4 and plans().hits >= 5, plans()
 
 
 if __name__ == "__main__":

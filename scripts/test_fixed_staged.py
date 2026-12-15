@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 
 SOURCE = """import FormalEVM.DSL.Fixed.Contract
 open FormalEVM DSL.Fixed DSL.Fixed.Concise
@@ -82,7 +83,7 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
-    with TemporaryDirectory() as tmp:
+    with fixed_builds(mixed=False), TemporaryDirectory() as tmp:
         root = Path(tmp)
         src = root / "Timelock.lean"
         src.write_text(SOURCE)

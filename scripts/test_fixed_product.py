@@ -1,11 +1,13 @@
 """Verify a checked quotation, both token legs and the resulting reserves."""
 import argparse
+from contextlib import nullcontext
 import json
 import os
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 from test_fixed_sends import BASE, reject
 
 
@@ -171,7 +173,7 @@ def exercise(rpc, package, fee=False, *, budgets=None, probe=None):
 
 
 def main(linked, fee=False):
-    with TemporaryDirectory() as directory:
+    with (nullcontext() if linked else fixed_builds()), TemporaryDirectory() as directory:
         folder = Path(directory)
         src = fee_variant(folder) if fee else BASE / "Product.lean"
         pkg = folder / src.stem

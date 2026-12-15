@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 from test_fixed_sends import check_direct, reject
 
 # One direct call, a gap in the storage layout, and two copies of one input.
@@ -97,7 +98,7 @@ def exercise(rpc, package, batch):
 
 
 def main():
-    with TemporaryDirectory() as tmp:
+    with fixed_builds(), TemporaryDirectory() as tmp:
         folder = Path(tmp)
         direct, record = build(folder, "RecordPayment", RECORD,
                                [[0, "arg1"], [2, "arg0"], [3, "arg0"]])

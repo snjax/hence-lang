@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 
 ROOT = compiler.fixed.ROOT
 BASE = ROOT / "examples/fixed"
@@ -97,7 +98,7 @@ def sequence_checks(folder):
 
 
 def main():
-    with TemporaryDirectory() as tmp:
+    with fixed_builds() as plans, TemporaryDirectory() as tmp:
         folder = Path(tmp)
         src, calls = check(folder, "Collection")
         collect = calls["collect"]
@@ -114,6 +115,8 @@ def main():
         reject(src, folder / "wrongManager", "withdraw", caller=0)
         reject(src, folder / "dirty", "pay", types=["uint256", "uint256"])
         sequence_checks(folder)
+        stats = plans()
+        assert (stats.misses, stats.hits) == (4, 8), stats
 
 
 if __name__ == "__main__":

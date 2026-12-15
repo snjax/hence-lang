@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import fixed_assumed
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 from test_fixed_remote import reject_candidate
 
 
@@ -90,7 +91,8 @@ def exercise(rpc, package, direct):
 
 
 def main():
-    with TemporaryDirectory() as tmp:
+    modules = (*fixed_assumed.MODEL, fixed_assumed.LINK, "DSL.Fixed.Peer")
+    with fixed_builds(*modules), TemporaryDirectory() as tmp:
         folder = Path(tmp)
         src, mixed, (live, save) = build(folder, "MixedQuote", MIXED)
         assert live["types"] == ["address", "uint256"] and live["args"] == ["arg1", "arg0", "arg1"]

@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import fixed_views as compiler
+from fixed_fixture import fixed_builds
 from test_fixed_sends import BASE, reject
 
 
@@ -88,7 +89,7 @@ def exercise(rpc, package):
 
 
 def main():
-    with TemporaryDirectory() as tmp:
+    with fixed_builds(), TemporaryDirectory() as tmp:
         folder = Path(tmp)
         src = BASE / "Settlement.lean"
         package = folder / src.stem
