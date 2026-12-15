@@ -8,6 +8,21 @@ namespace FormalEVM.IR.Auto.FrameProof
 open EVM DSL.Fixed
 set_option maxHeartbeats 1500000
 
+-- Reduce only the closed signature to a numeral. A leading 1 records
+-- the exact UTF-8 length even if the first byte is zero.
+private def signatureBytes (event : Event) : Nat :=
+  event.canonical.toUTF8.toList.foldl (fun x b => x * 256 + b.toNat) 1
+
+open Lean Meta in
+/-- Compute a topic hint in the tactic, avoiding a second kernel reduction
+of Keccak. Callers still prove the equality to Eventful.tag by decide +kernel. -/
+def Eventful.proposeTag (event : Expr) : MetaM Nat := do
+  let packed := mkApp (mkConst ``signatureBytes) event
+  let .ok value := Kernel.whnf (← getEnv) (← getLCtx) packed
+    | throwError "expected a closed event signature"
+  let some n ← getNatValue? value | throwError "expected a constant event signature"
+  return EVM.keccak (EVM.write (n.log2 / 8) n)
+
 def Eventful.succeeded {σ : Type} (events : List Event) (encode : σ → List Nat)
     (self : Nat) (s t : Storage.State) : DSL.Fixed.Flow (DSL.Fixed.Result σ) → Prop
   | .done r => r.values = [] ∧ r.logs.all (Eventful.legal events) = true ∧
@@ -52,8 +67,8 @@ macro "finish_events" : tactic => `(tactic|
    all_goals first | check_payload | decide +kernel | rfl |
     (repeat' first | rfl | apply And.intro | apply Bool.and_eq_true_iff.mpr | apply decide_eq_true | omega)))
 
-macro "normalize_events" "[" rules:ident,* "]" : tactic => `(tactic|
-  simp (config := { contextual := true, maxSteps := 600000 }) [FrameProof.Flow.eval, WP.Op.exec,
+macro "normalize_event_terms " "(" ctx:term ")" "[" rules:ident,* "]" : tactic => `(tactic|
+  simp (config := { contextual := $ctx, maxSteps := 600000 }) [FrameProof.Flow.eval, WP.Op.exec,
         Emit.eval, Emit.evalFrom, EmitOp.eval, recordLog, Eventful.accepted, Eventful.reverted,
         Eventful.succeeded, Eventful.encodeLog, Eventful.legal, Eventful.select,
         World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
@@ -61,6 +76,9 @@ macro "normalize_events" "[" rules:ident,* "]" : tactic => `(tactic|
         Endpoint.admit, action, Header.accepts, Header.layout, DSL.Fixed.accepts,
         applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
         Surface.params, Surface.message, overlay, *, $[$rules:ident],*])
+
+macro "normalize_events" "[" rules:ident,* "]" : tactic =>
+  `(tactic| normalize_event_terms (true) [$[$rules:ident],*])
 
 macro "replay_events" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat

@@ -297,6 +297,12 @@ elab "generalize_accounts " h:ident " with " l:ident : tactic => withMainContext
   goal.assign (mkApp k sol)
   replaceMainGoal [sol.mvarId!]
 
+-- Expand shared symbolic account expressions once with the simp cache
+-- enabled before specializing the smaller residual branches to their guards.
+macro "normalize_account_events" "[" rules:ident,* "]" : tactic =>
+  `(tactic| (normalize_event_terms (false) [$[$rules:ident],*]
+             try normalize_events [$[$rules:ident],*]))
+
 macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat
     apply addWrite
@@ -345,7 +351,7 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
         have capacity := Sum.credit issued fits dest
         simp only [$columns:ident] at capacity
       clear req pair atPair
-      normalize_events [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode, List.range_succ,
+      normalize_account_events [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode, List.range_succ,
         Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
         arguments, applied, recipient, route, spends, Mutation, expandChange, Transfer, Movement,
         Grant, Delegated, sameKey, limitKey, wrapHash, MemoryPath.eval,

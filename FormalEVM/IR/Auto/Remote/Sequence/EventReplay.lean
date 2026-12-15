@@ -1,4 +1,5 @@
 import Lean.Elab.Tactic.ElabTerm
+import FormalEVM.IR.Auto.EventReplay
 import FormalEVM.IR.Auto.Inference
 import FormalEVM.IR.Auto.Remote.Sequence.Replay
 
@@ -13,10 +14,7 @@ elab "replay_sequence_events " events:ident narrow:(&"narrow")? "[" extra:ident,
   let es ← elabTerm events none
   let mut rules := extra.getElems
   for event in (← Inference.elements es) do
-    let signature := mkApp (mkConst ``Eventful.tag) event
-    let .ok value := Kernel.whnf (← getEnv) (← getLCtx) signature
-      | throwError "expected a closed event signature"
-    let some n ← getNatValue? value | throwError "expected a constant event topic"
+    let n ← Eventful.proposeTag event
     let topic := mkIdent (← mkFreshUserName `eventTopic)
     let layout := mkIdent (← mkFreshUserName `eventLayout)
     let subject ← Term.exprToSyntax event

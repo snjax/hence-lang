@@ -97,9 +97,7 @@ open Lean Elab Meta Tactic in
 def eventRules (es : Expr) : TacticM (Array Ident) := do
   let mut rules := #[]
   for event in (← Inference.elements es) do
-    let app := mkApp (mkConst ``Eventful.tag) event
-    let .ok value := Kernel.whnf (← getEnv) (← getLCtx) app | throwError "expected a closed event signature"
-    let some n ← getNatValue? value | throwError "expected a constant signature topic, got {value}"
+    let n ← Eventful.proposeTag event
     let key := mkIdent (← mkFreshUserName `eventTag)
     let subject ← Term.exprToSyntax event
     let lit := Syntax.mkNumLit (toString n)
