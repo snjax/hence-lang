@@ -1,0 +1,387 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "sellX",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "sellY",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "assumptions_sha256": "b2fd6154af8f2f2b3c501d6089ced1d285b2ef4616664a5209bf322a0786da06",
+  "fixture_gas": [
+    231713,
+    231713,
+    50854,
+    45752,
+    50854,
+    45752
+  ],
+  "hardfork": "Cancun",
+  "history_sha256": "4950c24ae26edfb3a31eff19563e45a2fa4e66ec32ccd0c4a2079fc481dfa39b",
+  "images": {
+    "v00": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": false
+      },
+      "creation_sha256": "f40cda0ed5630e611a2b8b623a48019fe89d464b2061b283e0f7b0957a5fd7a4",
+      "runtime_sha256": "dedcc12c24340c7a4bf4d098cc0f0c51ccd0bc9c5610c83c06db82e473b7de51"
+    },
+    "v01": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "6c942242313444ec2bb6ec841a792f43282a89b35198612386a868f5059dde2d",
+      "runtime_sha256": "510772f897336cdf2255fc226c2c9c12eee1ab3fe04cefe590345cba7f5bc4f0"
+    },
+    "v02": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "e4a5a1a8394432f5fc0faf298c689cfe58fd2080ed84eae314f8c85f70b3f341",
+      "runtime_sha256": "6ba1732d67a0c0e67c440f41077dc12c12b1018ed9e928dd6487e47fcb7e3db2"
+    },
+    "v03": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "c9ef29704a18cf7a594501925e643f98be29f2b579cd1535a6d79d8b1b675794",
+      "runtime_sha256": "f2f67a3ec5a2300b7d3dac9e0e32304c241faf2b4135e7e1c8a04895ebe0ad18"
+    },
+    "v04": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "e1fb2bace3101bc763848efada1d0c54be6691e944bb6a588444f4c24d985d0a",
+      "runtime_sha256": "f255c3a3bc31d862f6973d47b13cd82aa414687ac173504fa85a2a8db1e21e30"
+    },
+    "v05": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "ed0f6e85f97745aab58e02a7ff34499a16f680220e74815e1f16a503aef3a9c5",
+      "runtime_sha256": "ec456d846316feca77d02b19f308f84b821d75ab2deb3cc92233b3cfd420fd80"
+    },
+    "v06": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "cb6b4c5eef1dd49a20bb14397f362d57cc7c0aa2914000a189234924e19dcadb",
+      "runtime_sha256": "649befa3981eb47f94d9f29c811d9dc62c86f8dae04f12bb73d8e040ba7fdbec"
+    },
+    "v07": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "f66d91ff393a0741f9971e8c4317b10fb1b0b6ac908023179fb3fe1015749c6c",
+      "runtime_sha256": "15902fdc3aec99167a80b4cccb08bf0d003dcea5fd9b9b103b9665556d27bfac"
+    },
+    "v08": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "f4071b8df525a27e6ebd1a9f2b4cab17a424dca22aecf53cceaf3a9747cffd29",
+      "runtime_sha256": "c607e5cbd181cf5a1c71895156e9965bac648b8bb4d18dd5bab1745b037ea5dd"
+    },
+    "v09": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "badc0a321c44c00b20886e0a0a10da6bdc455be082bd68959306c96f3b9e9e0f",
+      "runtime_sha256": "cb887c7d193646a4ff435b013afc035b5585471589347406e427427e3b122c06"
+    },
+    "v10": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "caed01888a49ea5b3cddc7a447cbccfdb7569eab2f947a6bde02471bc042fe74",
+      "runtime_sha256": "0197dc9e03dbf56d3976c62b28c4fe42707522ee9addbb083918aa5803b10f56"
+    },
+    "v11": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "04b0c9e54e110be68fd51e3ebdbd0e2145416cc6fe659486778084b4a70e14d0",
+      "runtime_sha256": "3e8dc8b4b79ba1ea739311f8425abe0b3f18e90a6a49e2e894c147acaa522609"
+    },
+    "v12": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "8bc194ffcb78196a4af298bee3c5debf1bd5f441b8586b5fe1d35dda6bcf326c",
+      "runtime_sha256": "107c5cd4b9955977e428db4153e3ae645169268d48eff6fa838482ae15f57848"
+    },
+    "v13": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "c530fb14a30bf4e8bb0efba3bbe362605645639e4672732076bf2a3162a48ab1",
+      "runtime_sha256": "f81754c3dd85d24fb4c832e5d40cb8b5e7eda87b492f91bc1180529335ec608e"
+    },
+    "v14": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "58079cefd0b4e47fa1b36d08008abd7887b326ca1173cb78ae931edcc5f86eea",
+      "runtime_sha256": "4c8c5305a557485c6e13b9a2bf1cce1a8bc02b211186b9fe1f6c2bbd2e4d440a"
+    },
+    "v15": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "c7922874145b5765e8372bc79bee84388d1d0fbc7a1a9da4f1c488c31099dbe6",
+      "runtime_sha256": "ca952e1f009520f57bb4935933f112c54f932032c08cf6f6d1fd3adc19b99b1e"
+    },
+    "v16": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "062ef2a82f9ec29d82ec062397dcb8571da2ca7dbf219b1045b254d6ff919e6d",
+      "runtime_sha256": "0fa0efeb5a1a374c197297eb25a7609fc8f69575dfb8fb6d81401f10f8d24af0"
+    },
+    "v17": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "0c39d9d8315151ede4594d60a433e84b9515f3a0427a4a0737124d573ed8f06d",
+      "runtime_sha256": "1aaf72be80fa2cf214b2f01fc5a2a60c8f786db420244cab92ee840eb83fbea2"
+    },
+    "v18": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "e75ec162ca9c71f7624ba6acf7bd0c53b4821140b4282e6c43668883bf2902e6",
+      "runtime_sha256": "f385855c0a1c82953ce55ff5379021d625bd6ca08a83c2e33a1f698e168e564c"
+    },
+    "v19": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "4a3a3a0e69a55c0deaec7015248838a992bdcf58bc46d1ecf335e42f2e791718",
+      "runtime_sha256": "4baf71a10616bb9d4ff8b738cb043f76fa74a92e762411fa9dc73bd045381c2d"
+    },
+    "v20": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "b2cdadc332a02094a5922ef74593e5a5d8444e2f197f10d5729fff789e314488",
+      "runtime_sha256": "9e4413101f381caee5073031562d7d91f999203523dcab2bc308f2cfbe9e9dc9"
+    },
+    "v21": {
+      "checked_swaps": 40,
+      "constructor_accepts": {
+        "dirty": false,
+        "payable": false,
+        "short": false,
+        "suffix": true
+      },
+      "creation_sha256": "30b3799da6916cb1791171f159edc7b04cb00b98f01af6f70ca0e9393c410b98",
+      "runtime_sha256": "5cde21efac0a554a3681127c66348d9bc8164d080bf29c7a89e597d722dd285d"
+    }
+  },
+  "native_obligations": 6,
+  "refunds": [
+    0,
+    0,
+    4800,
+    4800
+  ],
+  "source_sha256": "68549444bf6d5317ff582dbef154c0dceb9b1205f13cdfc2806c6af300b7b6d2",
+  "sources": {
+    "eager.lithe": "e2905af15cc57e51ad0563621894af216a23f017fad0444f094729d0260c53e2",
+    "eager.sol": "563faef0fd898d3b88ea8b4382eedece47f4f87c4632089bfd338a49104a71fe",
+    "lazy.lithe": "5ebc8cc23d72ddfe81d365137f66c0f2ffadd41ea3d431d48626880ca310c1c9",
+    "lazy.sol": "d0e71d49e94992e124f554d77aa3998154f2c3f4736bc65ea412030ced8276c0",
+    "slots.sol": "860a6d49f8e1f4ba0376b851f07a573b4be5592b5787469d9a67a4a29a44c93b"
+  },
+  "token": {
+    "creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "token_call_gas": [
+    [
+      2273
+    ],
+    [
+      2273,
+      2273,
+      15364,
+      273
+    ],
+    [
+      2273,
+      2273,
+      15364,
+      273,
+      10170
+    ],
+    [
+      2273,
+      2273,
+      15364,
+      273
+    ],
+    [
+      2273,
+      2273,
+      15364,
+      273,
+      10170
+    ],
+    [
+      2273,
+      2273,
+      2016,
+      273
+    ],
+    [
+      2273,
+      2273,
+      2473
+    ],
+    [
+      2273,
+      2273,
+      15364,
+      273,
+      10170
+    ],
+    [
+      2273,
+      2273,
+      15364,
+      273,
+      10170
+    ]
+  ],
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "trust_sha256": "f948c798657c862f96566fb9d241540de8b5b78b10ac07f79544d457acb39961"
+}
