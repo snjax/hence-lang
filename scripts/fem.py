@@ -6,8 +6,11 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from protocol_package import PROTOCOLS
+
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = {
+    **PROTOCOLS,
     "checked": "checked arithmetic expression",
     "update": "checked view or update on named state fields",
     "pipeline": "checked expressions with multiple bounded iterations",
@@ -321,6 +324,8 @@ def main():
   python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
   python3 scripts/fem.py build examples/checked/update/Pair.fem .work/Pair --engine update
   python3 scripts/fem.py build examples/fixed/Registry.lean .work/Registry --engine fixed --trust native
+  python3 scripts/fem.py build examples/historical .work/Exchange --engine market
+  python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
   python3 scripts/fem.py build plan.json .work/Release --engine bundle
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
@@ -339,7 +344,7 @@ def main():
                             ("build", "create a fresh package after kernel replay"),
                             ("verify", "check an existing package against the approved source")):
         cmd = actions.add_parser(name, help=help_text)
-        cmd.add_argument("source", type=Path, help=".fem source or explicit bundle manifest")
+        cmd.add_argument("source", type=Path, help=".fem file, bundle manifest or explicit protocol directory")
         if name != "explain":
             cmd.add_argument("package", type=Path, help="package directory")
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
@@ -532,6 +537,9 @@ def main():
                     parser.exit(1, "fem: search did not establish the property. No counterexample was verified.\n"
                                 + str(exc))
                 raise
+        if args.engine in PROTOCOLS:
+            from protocol_package import perform as protocol
+            return protocol(args)
         if args.engine == "bundle":
             # Manifest-relative runtime and creation paths belong to the input.
             perform(args, args.source.absolute())

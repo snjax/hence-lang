@@ -846,6 +846,7 @@ def checks(args):
     market_suite()
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
+    run(sys.executable, "-B", "scripts/test_fem_protocol.py")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")

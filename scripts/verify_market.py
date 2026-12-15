@@ -108,19 +108,26 @@ def export(source, output):
     return files
 
 
+def run(source, folder, *, create=False):
+    if folder.is_symlink() or (create and folder.exists()):
+        raise ValueError(f"Expected {'a new' if create else 'a regular'} package directory")
+    verify.WORK.mkdir(exist_ok=True)
+    lake_build.build("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json")
+    if create:
+        files = export(source, folder)
+    else:
+        files = load(source, folder)
+        certify(files)
+    return files
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="independent source directory")
     parser.add_argument("package", type=Path)
     parser.add_argument("--export", action="store_true", help="create a fresh checked package")
     args = parser.parse_args()
-    (ROOT / ".work").mkdir(exist_ok=True)
-    lake_build.build("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json")
-    if args.export:
-        files = export(args.source, args.package)
-    else:
-        files = load(args.source, args.package)
-        certify(files)
+    files = run(args.source, args.package, create=args.export)
     abi = json.loads(files["abi.json"])
     methods = sum(row["type"] == "function" for row in abi)
     print(f"Replayed Market.Delivery for {methods} selectors and "

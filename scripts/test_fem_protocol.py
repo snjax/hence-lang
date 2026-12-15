@@ -1,0 +1,75 @@
+"""CLI coverage and optional end-to-end package replay from outside the checkout."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from protocol_package import PROTOCOLS, ROOT
+import verify_market as market
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--round-trip", choices=PROTOCOLS, action="append", default=[])
+    opts = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+
+        def fem(*args, reject=None):
+            result = subprocess.run([sys.executable, "-B", ROOT / "scripts/fem.py", *args],
+                                    cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if reject:
+                assert result.returncode and reject in result.stdout, result.stdout
+            elif result.returncode:
+                raise AssertionError(result.stdout)
+            return result.stdout
+
+        original = ROOT / "examples/historical"
+        pool = ROOT / "FormalEVM/DSL/ThreePool"
+        edited = cwd / "edited"
+        edited.mkdir()
+        for name, data in market.read(original, market.SOURCES).items():
+            (edited / name).write_bytes(data.replace(b"addLiquidity", b"issueUnits"))
+        cases = {"market": (original, 34, "Market.Delivery"),
+                 "three-pool": (pool, 38, "ThreePool.Lifetime+TotalWithChecks"),
+                 "market-slices": (edited, 34, "market-linked-slices")}
+        fem("build", edited, "bad", "--engine", "market", reject="reference ExchangeActions.fem")
+        fem("build", edited, "bad", "--engine", "market-slices", reject="requires --trust native")
+        fem("verify", edited, "bad", "--engine", "market-slices", "--trust", "z3", reject="requires --trust native")
+        fem("build", pool, "bad", "--engine", "three-pool", "--trust", "native", reject="kernel replay only")
+        fem("build", original, "bad", "--engine", "market", "--expected-calls", "0", reject="unsupported")
+        fem("build", original, edited, "--engine", "market", reject="new package directory")
+        assert not (cwd / "bad").exists()
+        print("Rejected six profile, source, flag and output mismatches", flush=True)
+        for engine, (source, count, scope) in cases.items():
+            flags = ["--engine", engine]
+            explanation = fem("explain", source, *flags)
+            methods = explanation.split("Methods  ")[1].strip().split(", ")
+            assert len(methods) == count + (source != pool)
+            if source == edited:
+                assert "PARTIAL" in explanation and "issueUnits" in methods and "addLiquidity" not in methods
+                flags.extend(["--trust", "native"])
+            if engine not in opts.round_trip:
+                continue
+            folder = cwd / engine
+            checked = None
+            for command in ("build", "verify"):
+                out = fem(command, source, folder, *flags)
+                report = json.loads(out.splitlines()[-1])
+                assert report["scope"] == scope
+                assert report["trust"]["policy"] == ("native" if source == edited else "kernel")
+                assert checked is None or checked == report
+                checked = report
+                abi = json.loads((folder / "abi.json").read_bytes())
+                assert [e["name"] for e in abi if e["type"] == "function"] == [m for m in methods if m != "receive()"]
+                assert any(e["type"] == "receive" for e in abi) == ("receive()" in methods)
+                print(command, engine, len(methods), scope, flush=True)
+            (folder / "Certificate.lean").write_text("unused")
+            fem("verify", source, folder, *flags, reject="Unexpected package contents")
+        print("Protocol selection and ABI checks passed")
+
+
+if __name__ == "__main__":
+    main()

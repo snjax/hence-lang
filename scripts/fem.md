@@ -14,6 +14,36 @@ python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
 
 `verify` требует исходный файл из доверенного источника и существующий каталог. Передай утверждённый исходник отдельно, даже если в пакете есть копия. Разбор и повторная проверка привязаны к одним байтам. Изменение пробелов в `.fem` также требует нового сертификата.
 
+## Протоколы из нескольких файлов
+
+Для протокола передай каталог исходников и явно выбери профиль. `explain` выводит имена методов из ABI, построенного Lean. В конце успешной команды `build` или `verify` выводится JSON с областью сертификата, политикой доверия и SHA-256 файлов. Пакет содержит только данные. Проверяющий использует локальные модули Lean.
+
+| Профиль | Исходник | Гарантии и ограничения |
+|---|---|---|
+| `market` | [Три эталонных файла](../examples/historical/Exchange.md) | [Market.Delivery](../FormalEVM/Market/Delivery.lean) связывает создание, 34 метода и приём ETH с моделью. Для последовательности вызовов нужны запись поддержанных исполнений и разделение ключей хранилища. |
+| `market-slices` | Два эталонных файла и изменённый `ExchangeActions.fem` | **Частичная проверка**. Генератор пересобирает код, Lean проверяет [перечисленные связи](../FormalEVM/Market/Replay.lean). Общая теорема для всей истории изменённого контракта пока отсутствует. Для сборки и проверки требуется `--trust native`. |
+| `three-pool` | [Пять эталонных модулей](../FormalEVM/DSL/ThreePool/Contract.lean) и локальные формулы `Invariant.fem`, `Reserve.fem` | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). Код LP и монет можно дополнительно связать через `verify_three_pool.py --link-peers`. |
+
+```sh
+python3 scripts/fem.py explain examples/historical --engine market
+python3 scripts/fem.py build examples/historical .work/V1 --engine market
+python3 scripts/fem.py verify examples/historical .work/V1 --engine market
+
+python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
+python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
+```
+
+Для эксперимента с изменённым действием скопируй файлы в отдельный каталог. При ошибке в `market` команда завершится с отказом. Для частичной проверки нужно выбрать `market-slices` явно.
+
+```sh
+mkdir -p .work/Edited
+cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.fem .work/Edited/
+sed -i 's/addLiquidity/issueUnits/g' .work/Edited/ExchangeActions.fem
+python3 scripts/fem.py explain .work/Edited --engine market-slices
+python3 scripts/fem.py build .work/Edited .work/Issued --engine market-slices --trust native
+python3 scripts/fem.py verify .work/Edited .work/Issued --engine market-slices --trust native
+```
+
 ## Контракт на Lean
 
 Выбери `--engine fixed` явно. Входной файл должен быть локальным доверенным исходником Lean. Его команды выполняются даже при разборе. [Примеры](../examples/fixed/README.md) показывают одновременные присваивания, события и автоматическую проверку сохранения инварианта.
