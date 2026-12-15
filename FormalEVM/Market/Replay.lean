@@ -6,7 +6,7 @@ import FormalEVM.IR.Auto.ServicePaymentResult
 import FormalEVM.IR.Auto.ServiceSuccess
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteHistory
-import FormalEVM.IR.Auto.ServiceLiquidityExecution
+import FormalEVM.IR.Auto.ServiceLiquidityHistory
 import FormalEVM.IR.Auto.ServiceRouteReserve
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
@@ -248,7 +248,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   routedPricing : ServiceRoutePrice.History body w.peerSites w.settlements w.query w.reject w.priceExit w.peerQuote
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
-  liquidityRun : ServiceLiquidityEntry.Execution actions body w.plan w.targets w.receiver
+  liquidityRun : ServiceLiquidityEntry.History actions body w.plan w.targets w.receiver
     w.gates w.readers w.seedSite w.query w.addReserve w.removeReserve w.addPriced w.removePriced
     w.refundShares w.perform w.transferGas w.removed w.adds w.removes w.issueName w.burnName
   firstIssue : ∀ {b : Process} {token factory : World.Address},
@@ -260,12 +260,14 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
 
 theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
     Checked actions boot body base total w := by
+  have payments := ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs
+  have liquidity := h.lpEntry.resolution.execute h.liquidity.parsed h.seed
+    h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
   refine ⟨h,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
-    h.direct.reserves.history,ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs,
+    h.direct.reserves.history,payments,
     ?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,
-    h.lpEntry.resolution,h.lpEntry.resolution.execute h.liquidity.parsed h.seed
-      h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption,?_⟩
+    h.lpEntry.resolution,liquidity.history payments h.lpPrice,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
     have decoded := (reach h.direct src sel img native asset).2
     have empty : call = none → d.input.data = [] := by
