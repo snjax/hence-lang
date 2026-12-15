@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 19  # successful swaps imply that the sender differs from the pool
+TRUSTED_FORMAT = 20  # require funded schedules for both measured swaps
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -38,6 +38,7 @@ class Market:
         self.proof = f"{self.name}/{self.name}.lean"
         self.distinct = (("coinX", "coinY"),) if version >= 18 else ()
         self.sender_on_success = "f.sender ≠ f.owner" if version >= 19 else None
+        self.funded = version >= 20
         self.assumptions = [
             "Successful creation, a non-precompile client and direct client calls.",
             "Both constructor-selected token addresses must satisfy Remote.pins.",
@@ -79,6 +80,7 @@ COMPILER_SCOPES = {
     16: "Compiler certificates including interleaved ERC20 reads, transfers and token history",
     17: "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
     18: "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
+    20: "Compiler certificates including both funded measured swaps, ERC20 histories and product bounds",
     19: "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
 }
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
@@ -721,11 +723,21 @@ def fixed_assumed_record(root):
                 availability="Successful replies are bounded by assumption. Success is not guaranteed.")
 
 
-def frame_schedule(body, client, scope):
+FRAME_FUNDING = ("Sufficient gas at client frame entry for valid inputs, "
+                 "free lock, permitted writes, available call depth and successful token predictions "
+                 "under Calls.Ready and the stated key conditions. Excludes transaction overhead.")
+SWAPS = ("sellX(uint256,uint256)", "sellY(uint256,uint256)")
+
+
+def frame_schedule(body, client, scope, *, measured=False):
     """Read only decimal literals and demand their exact statement at the binding.
     The independently pinned compiler must prove the same values on replay."""
-    reads, moves = ((["balance()"], ["collect(uint256)"]) if scope == "Client" else
-                    ([], ["supply(uint256,uint256)", "sellX(uint256,uint256)", "sellY(uint256,uint256)"]))
+    if measured:
+        reads, moves = [], list(SWAPS)
+    elif scope == "Client":
+        reads, moves = ["balance()"], ["collect(uint256)"]
+    else:
+        reads, moves = [], ["supply(uint256,uint256)", *SWAPS]
     values = re.findall(r"^      = some (\[[0-9, ]*\])(?: ∧)?$", body, re.M)
     if len(values) != 2 or body.count("def funded (") != 1:
         raise ValueError("Missing or ambiguous ERC20 frame schedule")
@@ -806,9 +818,7 @@ def peer : Bytes := {peer}
                             "keys. This also binds the client result to replay of those answers. "
                             "No Calls.Separated assumption is required for reads.")
     if limits:
-        record.update(frameGas=limits, funding="Sufficient gas at client frame entry for valid inputs, "
-                      "free lock, permitted writes, available call depth and successful token predictions "
-                      "under Calls.Ready and the stated key conditions. Excludes transaction overhead.")
+        record.update(frameGas=limits, funding=FRAME_FUNDING)
     return record
 
 
@@ -847,7 +857,10 @@ def measured_market_record(root, source, version=TRUSTED_FORMAT):
     # Both roles need an ABI check and a service bound. The catalog check is
     # what permits token accounting across successive transactions.
     facts = ["certified", "destinations", "entries", "entries", "entries", "wired"]
-    roles = ["catalog", "effects0", "effects1", "serves0", "serves1"]
+    roles = ["catalog", "effects0", "effects1"]
+    if cfg.funded:
+        roles.extend(["schedule"] * 4)
+    roles.extend(["serves0", "serves1"])
 
     def matches(names, namespace, tags):
         return len(names) == len(tags) == len(set(names)) and all(
@@ -925,6 +938,12 @@ def Delivery : Prop :=
             for left, right in cfg.distinct:
                 expected += (f"    Timed.DeployedApart {constructor} "
                              f"{ns}.State.{left} {ns}.State.{right} ∧\n")
+        if cfg.funded:
+            definition, limits = frame_schedule(body, ns, "Client", measured=True)
+            if body.count("def images := [tokenBody, tokenBody]\n" + definition) != 1:
+                raise ValueError(f"Missing or mismatched {cfg.name} frame schedule")
+            claim += " and funded"
+            expected += f"    funded {list(code)} rc ic ∧\n"
         expected += f"""    Interfaces requests {ns}.methods ∧
     Remote.Services providerLaw roles images ∧
     Timed.BoundRoles rc {ns}.methods gc Client.slots targets images providerLaw ∧
@@ -955,6 +974,8 @@ def Delivery : Prop :=
             record["distinct"] = cfg.separations()
         if cfg.sender_on_success:
             record["senderOnSuccess"] = cfg.sender_on_success
+        if cfg.funded:
+            record.update(frameGas=limits, funding=FRAME_FUNDING)
     return record
 
 
@@ -1204,6 +1225,11 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 if cfg.sender_on_success and (market.get("senderOnSuccess") != cfg.sender_on_success
                                               or market.get("assumptions") != cfg.assumptions):
                     raise ValueError(f"missing or mismatched {cfg.name} sender guarantee or assumptions")
+                if cfg.funded:
+                    costs = market.get("frameGas")
+                    if (market.get("funding") != FRAME_FUNDING or not isinstance(costs, dict)
+                            or set(costs) != set(SWAPS) or any(type(n) is not int or n <= 0 for n in costs.values())):
+                        raise ValueError(f"missing or mismatched {cfg.name} frame schedule")
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)

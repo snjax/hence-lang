@@ -117,7 +117,7 @@ def fixed_link(root):
     return fixed_link_record(root)
 
 
-def link_roles(root, source, client, proof, peers, tokens, *, products=(), distinct=()):
+def link_roles(root, source, client, proof, peers, tokens, *, products=(), distinct=(), funded=False):
     cmd = [sys.executable, "-B", "scripts/fem.py", "link-roles", source, root / client]
     for field, label in peers.items():
         cmd.extend(["--peer", field, "examples/fixed/" + label.split("-")[0] + ".lean", root / label])
@@ -127,6 +127,8 @@ def link_roles(root, source, client, proof, peers, tokens, *, products=(), disti
         cmd.extend(["--product", *rule])
     for pair in distinct:
         cmd.extend(["--distinct", *pair])
+    if funded:
+        cmd.append("--funded")
     subprocess.run([*cmd, "--trust", "native", "--out", root / proof], cwd=ROOT, check=True)
     # Check the exact joined statement against the independently emitted packages.
     # This runs in the selected source tree, never by importing the supplied bundle.
@@ -137,8 +139,13 @@ def link_roles(root, source, client, proof, peers, tokens, *, products=(), disti
         items.append(((ROOT / "examples/fixed" / (name + ".lean")).read_text(), name,
                       {p.name: p.read_text() for p in (root / label).iterdir()}))
     images = tuple(literal(ROOT / p) for p in TOKEN_IMAGES)
+    table = None
+    if funded:
+        from fixed_funding import proposal
+        (item,) = items
+        table = proposal(*item)
     _, statement, evidence, binding, _ = assemble(
-        items, [*peers, *tokens], images, "native", products=products, distinct=distinct)
+        items, [*peers, *tokens], images, "native", products=products, distinct=distinct, table=table)
     if (root / proof).read_bytes() != (statement + evidence + binding).encode():
         raise ValueError(f"{client} role delivery differs from its input packages")
 
@@ -151,7 +158,7 @@ def mixed_roles(root):
 def measured_market(root, version=TRUSTED_FORMAT):
     cfg = Market(version)
     link_roles(root, cfg.source, cfg.client, cfg.proof, {}, ["coinX", "coinY"],
-               products=MARKET_PRODUCTS, distinct=cfg.distinct)
+               products=MARKET_PRODUCTS, distinct=cfg.distinct, funded=cfg.funded)
     return measured_market_record(root, ROOT, version)
 
 

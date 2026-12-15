@@ -203,6 +203,8 @@ def trusted_profile(bundle, files, pinned):
                     raise ValueError(f"Mismatched {cfg.name} history, dependencies or images")
                 if cfg.distinct:
                     extra = ", sender separation on success" if cfg.sender_on_success else ""
+                    if cfg.funded:
+                        extra += ", client frame gas bounds"
                     return (f"trusted v{version} including {cfg.name} token history, dialogue, "
                             f"product bounds{extra} and DeployedApart")
                 if version == 17:
@@ -314,6 +316,8 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                     print(name, rule["property"], rule["left"], rule["right"])
                 if checks["format"] >= 19:
                     print(name, "successful swaps imply", market["senderOnSuccess"])
+                if checks["format"] >= 20:
+                    print(name, market["frameGas"], market["funding"])
                 print("Assumptions", *market["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):
