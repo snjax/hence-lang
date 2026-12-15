@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferDeposit
 import FormalEVM.IR.Auto.InferProduct
 import FormalEVM.IR.Auto.InferIndexedPayout
 import FormalEVM.IR.Auto.InferExchange

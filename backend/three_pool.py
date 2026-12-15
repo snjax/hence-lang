@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -87,6 +87,21 @@ def single():
 
 
 @lru_cache(maxsize=1)
+def deposit():
+    ns = "FormalEVM.DSL.ThreePool.Math."
+    return fixed_deposit.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
+                              3, "FormalEVM.ThreePool.storage", external(), amplification(),
+                              kernels=(ns+"ramp", ns+"getD_mem", ns+"mint"))
+
+
+@lru_cache(maxsize=1)
+def liquidity():
+    ns = "FormalEVM.DSL.ThreePool.Math."
+    return fixed_liquidity.load("FormalEVM.DSL.ThreePool.Liquidity", normalize=ns+"getD_mem",
+                                price=ns+"getD", settle=ns+"settle", mint=ns+"mint", burn=ns+"burn")
+
+
+@lru_cache(maxsize=1)
 def settlement():
     name = "FormalEVM.DSL.ThreePool.Math."
     return fixed_product.load("FormalEVM.DSL.ThreePool.Liquidity", name + "settle",
@@ -109,15 +124,11 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-PREC = 10**18
-SCALE = 10**12
 BAD = "@reject JUMPI"
 EXIT = "@reply JUMP"
 END = "@done JUMP"
 LIVE = f"19 SLOAD {BAD}"
 I = "4 LOAD"
-J = "36 LOAD"
-DX = "68 LOAD"
 LAST = "100 LOAD"
 
 
@@ -184,27 +195,8 @@ def generate_body(image, methods, events):
     def mem(p):
         return f"{p} MLOAD"
 
-    def load3(base):
-        return [mem(base+32*i) for i in range(3)]
-
-    def load_storage(base):
-        return [f"{i+base} SLOAD" for i in range(3)]
-
-    def save3(base, vals):
-        for i, val in enumerate(vals):
-            emit(f"{val} {base+32*i} STORE")
-
-    def norm(vals):
-        return [f"{PREC} {v} {PREC if not i else SCALE*PREC} MUL! DIV" for i, v in enumerate(vals)]
-
-    def calc_d(site, vals, amp=mem(AMP)):
-        return call("getD", site, *vals, amp)
-
     def supply(site):
         return f"{call('supply',site)} {SUPPLY} STORE"
-
-    def rate():
-        return f"8 6 SLOAD 3 MUL! DIV {RATE} STORE"
 
     def amp(site):
         return f"{call('amp',site)} {AMP} STORE"
@@ -234,47 +226,32 @@ def generate_body(image, methods, events):
                     reject=BAD, done=END, sites=("swapAmp", "received", "traded", "paid", "swapSlip"))
     removal().emit(arm, emit, call=call, pay="pay", supply=SUPPLY, offset=TX, done=END, site="pro")
 
-    arm("add_liquidity")
-    emit(f"{LIVE} {rate()} {amp('mintA')} {supply('mintSupply')}")
-    save3(X, load_storage(3))
-    emit(f"{mem(SUPPLY)} ISZERO @bootstrap JUMPI {calc_d('mintD',norm(load3(X)))} {D0} STORE")
-    emit("bootstrap: DEST")
-    for i, x in enumerate(load3(X)):
-        amount = f"{4+32*i} LOAD"
-        emit(f"{amount} @collect{i} JUMPI {mem(SUPPLY)} ISZERO {BAD} 0 @increase{i} JUMP")
-        emit(f"collect{i}: DEST {call('collect',f'collected{i}',str(i),amount)}")
-        emit(f"increase{i}: DEST {x} ADD! {U+32*i} STORE")
-    emit(f"{calc_d('mintUpdated',norm(load3(U)))} DUP1 {D1} STORE {mem(D0)} LT ISZERO {BAD}")
-    emit(f"{mem(SUPPLY)} @existing JUMPI")
-    for i, x in enumerate(load3(U)):
-        emit(f"{x} {i+3} SSTORE")
-    emit(f"{mem(D1)} @mint JUMP existing: DEST {call('settle','netMint')}")
-    emit(f"{mem(D0)} SWAP1 SUB! {mem(SUPPLY)} MUL! {mem(D0)} SWAP1 DIV!")
-    emit(f"mint: DEST DUP1 {SHARES} STORE {LAST} SWAP1 LT @slip JUMPI")
-    emit(f"{call('issue','minted',mem(SHARES))} {mem(SUPPLY)} {mem(SHARES)} ADD! {TX+224} STORE")
-    emit(f"{events['AddLiquidity']} @changed JUMP")
+    scratch = fixed_deposit.Scratch(AMP, SUPPLY, RATE, D0, D1, SHARES, X, U, FEES, TX)
+    change = deposit()
+    n = len(change.amounts)
+    slots = range(change.base, change.base+n)
+    layout = (change.base, change.admin)
 
+    def mint():
+        emit(liquidity().mint(scratch=scratch, reserves=slots, admin=change.admin))
+
+    change.emit(arm, emit, call=call, scratch=scratch, settlement=layout, reject=BAD,
+                invariant=lambda site, xs: liquidity().invariant(site, xs, mem(AMP)), mint=mint)
     arm("remove_liquidity_imbalance")
-    emit(f"{LIVE} {supply('burnSupply')} {amp('burnA')} {mem(SUPPLY)} ISZERO {BAD} {rate()}")
-    save3(X,load_storage(3))
-    save3(U,[f"{4+32*i} LOAD {x} SUB!" for i,x in enumerate(load3(X))])
-    emit(f"{calc_d('burnD',norm(load3(X)))} {D0} STORE {calc_d('burnUpdated',norm(load3(U)))} {D1} STORE")
-    emit(f"{call('settle','netBurn')} {mem(D0)} SUB! {mem(SUPPLY)} MUL! {mem(D0)} SWAP1 DIV!")
-    emit(f"DUP1 ISZERO {BAD} 1 ADD! DUP1 {SHARES} STORE {LAST} SWAP1 GT @slip JUMPI")
+    emit(f"{LIVE} {supply('burnSupply')} {amp('burnA')}")
+    emit(liquidity().burn(scratch=scratch, reserves=slots, amounts=range(n), fee=6, admin=change.admin))
+    emit(f"DUP1 {SHARES} STORE {LAST} SWAP1 GT @slip JUMPI")
     emit(call('redeem','burned',mem(SHARES)))
     for i in range(3):
         amount = f"{4+32*i} LOAD"
         emit(f"{amount} ISZERO @burnPay{i} JUMPI {call('pay',f'burnPay{i}',str(i),amount)}")
     emit(f"{mem(SHARES)} {mem(SUPPLY)} SUB! {TX+224} STORE {events['RemoveLiquidityImbalance']}")
-    emit("changed: DEST")
-    save3(TX,[I,J,DX])
-    save3(TX+96,load3(FEES))
-    emit(f"{mem(D1)} {TX+192} STORE CALLER SWAP1 256 {TX} LOG2 {END}")
+    change.emit_log(emit, scratch=scratch, done=END)
 
     emit("settle: DEST")
-    fixed_product.settle(settlement(), emit, before=X, updated=U, output=range(3, 6), fees=FEES,
-                         amp=mem(AMP), rate=mem(RATE), admin="7 SLOAD", initial=mem(D0), final=mem(D1))
-    error("slip","Slippage screwed you")
+    fixed_product.settle(settlement(), emit, before=X, updated=U, output=slots, fees=FEES,
+                         amp=mem(AMP), rate=mem(RATE), admin=f"{change.admin} SLOAD", initial=mem(D0), final=mem(D1))
+    error("slip", change.reason)
     error("swapSlip", exchange().reason)
     error("few", single().reason)
     error("proSlip", removal().reason)
