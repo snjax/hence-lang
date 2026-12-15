@@ -29,40 +29,38 @@ share one measurement.
 
 | Transaction | Fixed | Best local | Best guarded |
 |---|---:|---:|---:|
-| Count deployment | 71,188 | 67,367 | 70,175 |
+| Count deployment | 70,324 | 67,367 | 70,175 |
 | Initial count read | 23,344 | 23,228 | 23,343 |
-| First increment | 43,753 | 43,412 | 43,653 |
-| Buckets deployment | 191,426 | 164,845 | 176,603 |
-| First move | 52,340 | 52,021 | 52,240 |
+| First increment | 43,648 | 43,412 | 43,653 |
+| Buckets deployment | 189,266 | 164,845 | 176,603 |
+| First move | 52,235 | 52,021 | 52,240 |
 
-* The linear dispatcher and inlined exits shrink Count from 148 to 82
-  runtime bytes. Its dispatch prefix including the transient read and
-  rejection now takes 34 bytes. Compared with the indexed build at `99b32bc8`,
-  deployment saves 14,188 gas, each successful read saves 43 and each
-  successful increment saves 20. The unknown selector costs 15 more.
-* Count's full history costs 415,026 gas. This beats guarded solc and
-  Lithe by 8,621 and 1,562 respectively but trails guarded Solar by
-  2,351. The [auto compiler](../auto_count/README.md) also runs the same
-  Count history, with its own policy for static calls.
-* Buckets keeps its 158-byte indexed prefix. The three emitters share
-  one `Updated` topic and LOG instruction. Inlining short exits after
-  sharing the emitters shrinks the runtime from 436 bytes at `3678c312`
-  to 433, saves 660 gas on deployment and 12 on each of 15 successful
-  calls. Compared with `c17a3ed9` before both optimizations, deployment
-  saves 16,014 gas and 40 calls save 118. The full history now costs
-  1,220,212 gas. It beats guarded solc by 45,775 and trails guarded
-  Solar by 16,556 and guarded Lithe by 11,640. Of the 32,196 gap to
-  local Lithe, deployment accounts for 26,581.
-* Both examples have no external calls. The Fixed transient instructions
-  alone cost 100 gas on a successful read and 300 on a successful update.
-  This column uses opcode traces on the same pre-state. Removing those
-  checks would require a proof that the contract cannot expose a locked
-  state and that static failures retain the intended semantics.
+* Compared with the snapshots at `458876e5`, Count shrinks from 82 to 78
+  runtime bytes. Deployment saves 864 gas and the 14 calls save 422.
+  The full history costs 413,740 gas. Fixed beats guarded solc and Lithe by
+  9,907 and 2,848 respectively, and trails guarded Solar by 1,065. Relative
+  to the best local build, Solar, it costs 5,209 more.
+  The [auto compiler](../auto_count/README.md) runs the same Count history
+  with its own policy for static calls.
+* Buckets shrinks from 433 to 423 bytes. Deployment saves 2,160 gas and
+  the 40 calls save 848. The full history costs 1,217,204 gas. Fixed
+  beats guarded solc by 48,783 and trails guarded Solar and Lithe by
+  13,548 and 8,632. Deployment accounts for 24,421 of the 29,188 gap to
+  local Lithe.
+* Neither contract calls out. Fixed checks the transient lock on entry.
+  After ABI checks each update stores zero in the transient slot. This
+  preserves the static exception and avoids the final release store.
+  Opcode traces show 100 gas in transient instructions on reads and
+  200 on successful updates. Compared with the previous snapshots, each
+  successful update saves 105 gas and each rejected update reaching
+  the transient write saves one. Reads and malformed inputs are unchanged.
 
 ## Scope of comparison
 
-Each [reference](../../fixed_profile) has a local build and a guarded build
-with the same source-level transient checks around reads and updates.
+Each [reference](../../fixed_profile) has a local build without transient
+checks and a guarded build that reads a lock on entry and sets and clears
+it on updates. Optimizers may remove writes. These variants let us measure
+the cost of the Fixed policy for contracts without external calls.
 Per policy the toolchain runs solc legacy and viaIR, Solar gas and size
 with four optimizer budgets each, and Lithe once. Lithe targets Prague.
 All transactions run on the same Cancun Anvil, with isolated snapshots
