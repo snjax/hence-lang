@@ -48,6 +48,22 @@ theorem certify {raw : List Nat} {deps : Imports} {rules : List BranchGuard} {r 
 
 abbrev Checks := List (List (DSL.Expr × Bool) × DSL.Expr)
 
+/-- Extract all mandatory untyped demands before an effect. In particular,
+    children are reachable through the initial frame only if every preceding
+    action is pure. The table can come from a normalized body, since linked
+    independently checks each path against the raw source. -/
+def collect (path : List (DSL.Expr × Bool)) : Body → Checks
+  | .finish xs _ => demands xs
+  | .branch xs test yes no =>
+    demands xs ++ (if (xs.dropWhile Conjunction.plain).isEmpty then
+      collect (path ++ [(test,true)]) yes ++ collect (path ++ [(test,false)]) no
+    else [])
+where
+  demands (xs : List DSL.Service.Action) : Checks :=
+    (xs.takeWhile Conjunction.plain).filterMap fun
+      | .rule ⟨[],.require e none⟩ none => some (path,e)
+      | _ => none
+
 def rules (name : String) (xs : Checks) : List BranchGuard :=
   xs.map fun x => ⟨name,x.1,x.2⟩
 

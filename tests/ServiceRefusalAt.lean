@@ -67,3 +67,22 @@ example : rule.blocked (ctx 8) := by
   simp [BranchGuard.blocked,Conjunction.follows,rule,ctx,DSL.Expr.eval,DSL.replace]
 example : ¬rule.blocked (ctx 7) := by
   simp [BranchGuard.blocked,Conjunction.follows,rule,ctx,DSL.Expr.eval,DSL.replace]
+
+#print axioms BranchGuard.reject
+
+-- Extraction traverses both children. It never moves a condition before a
+-- payment, a typed failure, or the branch that selects it.
+private def prefixTest : DSL.Expr := .lt (.lit 0) (.arg 0)
+private def demand : DSL.Service.Action := .rule ⟨[],.require prefixTest none⟩ none
+private def paid : DSL.Service.Action := .send (.lit 3) (.lit 0)
+private def typed : DSL.Service.Action := .rule ⟨[],.require prefixTest (some ⟨"no",[],[]⟩)⟩ none
+private def fork : Body := .branch [demand] prefixTest checkEntry.body (.finish [demand] [])
+
+#guard BranchGuard.collect [] checkEntry.body == [(rule.tests,rule.demand)]
+#guard BranchGuard.collect [] fork == [([],prefixTest),
+  ([(prefixTest,true)] ++ rule.tests,rule.demand), ([(prefixTest,false)],prefixTest)]
+#guard BranchGuard.collect [] (.branch [demand,paid] prefixTest fork fork) == [([],prefixTest)]
+#guard BranchGuard.collect [] (.finish [typed,demand] []) == []
+#guard BranchGuard.collect [] (.branch [typed] prefixTest fork fork) == []
+#guard BranchGuard.collect [] (.finish [demand,demand,paid,demand] []) ==
+  [([],prefixTest),([],prefixTest)]
