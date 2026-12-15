@@ -831,7 +831,7 @@ class Bundle(unittest.TestCase):
                                      "--runtime", "backend/token.runtime.hex", "--trust", "native", "--out", proof],
                                     cwd=self.root, check=True)
         self.assertIn("v6", verify())
-        for version in (7, 8):
+        for version in (7, 8, 9):
             with patch.dict(profile, format=version), self.assertRaisesRegex(ValueError, "Product certificate inventory"):
                 verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": version})
         self.assertIn("v6", verify())

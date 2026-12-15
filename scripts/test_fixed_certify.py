@@ -45,6 +45,18 @@ def check_product_bundle(out):
             else:
                 raise AssertionError(f"accepted an invalid Product bundle: {expected}")
 
+        assert record["sends"] == dict(release.PRODUCT_SENDS)
+        assert record["facts"]["Sends1"] == record["facts"]["Sends2"]
+        path = copy / "Sends1.lean"
+        audit = copy / "Sends1.lean.trust.json"
+        trace, trusted = path.read_bytes(), audit.read_bytes()
+        changed = trace.replace(b"coinY.transfer(msg.sender,", b"coinY.transfer(msg.self,", 1)
+        assert changed != trace
+        path.write_bytes(changed)
+        audit.write_text(json.dumps(dict(json.loads(trusted), sourceProofSHA256=sha256(changed).hexdigest())))
+        reject("Wrong Product outgoing calls")
+        path.write_bytes(trace)
+        audit.write_bytes(trusted)
         # A well-formed v7 reserve bound omits the link to the current call.
         # Updating the file digest must not silently weaken a v8 check.
         full = proof.read_bytes()
@@ -69,7 +81,7 @@ def check_product_bundle(out):
 
 
 def exercise(folder, product):
-    contract, expr, trust = ("Product", "x * y", "z3") if product else ("Deposits", "total", "native")
+    contract, expr, trust = ("Product", "x*y", "z3") if product else ("Deposits", "total", "native")
     client = folder / f"{contract}.lean"
     client.write_bytes((ROOT / "examples/fixed" / client.name).read_bytes())
     out = folder / "checked"
@@ -77,6 +89,9 @@ def exercise(folder, product):
     if product:
         for name, bound in release.PRODUCT_BOUNDS:
             args.extend(["--post", name, bound])
+        args.extend(["--expected-calls", "100"])
+        for name, expr in release.PRODUCT_SENDS:
+            args.extend(["--sends", name, expr])
     else:
         args.extend(["--post", "deposit", "result.total == total + args.amount && token == result.token"])
         args.extend(["--sends", "deposit", "token.transferFrom(msg.sender, msg.self, args.amount)"])
