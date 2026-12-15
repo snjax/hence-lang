@@ -17,7 +17,7 @@ private def constant : EmitOp → Option Nat
   | _ => none
 
 def localOpLimit : EmitOp → Option Nat
-  | .log _ | .mstore => none
+  | .log _ | .logFrom .. | .hashPair | .mstore => none
   | op => some (emitLimit 0 op)
 
 /-- `top` tracks only the immediately preceding literal. The upper bound for
