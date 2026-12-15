@@ -781,6 +781,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
     run(sys.executable, "-B", "scripts/test_fixed_series.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_payouts.py", "--linked")
+    run(sys.executable, "-B", "scripts/test_fixed_calls.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_kernel.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_queries.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
