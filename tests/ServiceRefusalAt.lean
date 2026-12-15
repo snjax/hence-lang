@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.ServiceRefusalAt
-import FormalEVM.IR.Auto.ServiceEarlyBody
+import FormalEVM.IR.Auto.ServiceBranchGuard
 
 open FormalEVM DSL.Service IR.Auto.ServiceReplay
 open DSL.Exchange.Full.Liquidity (frame)
@@ -49,3 +48,22 @@ private def runAt (minimum : Nat) (rs : List Answer := []) :=
 #guard (runAt 7).map (·.result) == some (.success [])
 #guard (runAt 0).map (·.result) == some (.success [])
 #guard !{sample with methods := [checkEntry,checkEntry]}.valid
+
+#print axioms BranchGuard.certify
+
+private def rule : BranchGuard := ⟨"check",[(.lt (.lit 0) (.scalar "minimum"),true)],
+  .le (.scalar "minimum") (.arg 0)⟩
+
+private def ctx (n : Nat) : DSL.Context :=
+  {args := [7], read := DSL.replace DSL.empty (.scalar "minimum") n}
+
+#guard rule.check sample
+#guard !{rule with tests := []}.check sample
+#guard !{rule with tests := [(.lt (.lit 0) (.scalar "minimum"),false)]}.check sample
+#guard !{rule with demand := .lt (.scalar "minimum") (.arg 0)}.check sample
+#guard !{rule with name := "absent"}.check sample
+
+example : rule.blocked (ctx 8) := by
+  simp [BranchGuard.blocked,Conjunction.follows,rule,ctx,DSL.Expr.eval,DSL.replace]
+example : ¬rule.blocked (ctx 7) := by
+  simp [BranchGuard.blocked,Conjunction.follows,rule,ctx,DSL.Expr.eval,DSL.replace]
