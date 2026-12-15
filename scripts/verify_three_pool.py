@@ -33,12 +33,24 @@ def literal(name, bs):
     return chunks + f"def {name} : EVM.Bytes := " + " ++ ".join(parts) + "\n"
 
 
-def request(files):
+def request(files, *, peers=None):
     init, runtime = images(files)
+    imports = defs = claim = proof = ""
+    if peers is not None:
+        lp, coin = peers
+        imports = "import FormalEVM.ThreePool.Linked\n"
+        defs = literal("lpImage", lp) + literal("coinImage", coin)
+        claim = "  ThreePool.Linked boot body lpImage coinImage ∧\n"
+        proof = """  have lpBytes : lpImage = CurveLP.code := by decide +kernel
+  have coinBytes : coinImage = Token.code := by decide +kernel
+  rw [lpBytes,coinBytes]
+  refine ⟨ThreePool.link (by native_decide), ?_⟩
+"""
+
     expected = f"""import {MODULE}
 import FormalEVM.ThreePool.Solvers
 import FormalEVM.DSL.Fixed.Json
-namespace FormalEVM.Request
+{imports}namespace FormalEVM.Request
 open ThreePool IR.Auto.Batch.Timed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
@@ -47,8 +59,8 @@ set_option maxHeartbeats 80000000
 {literal("body", runtime)}
 def invSource : List Nat := {list(files["Invariant.fem"])}
 def reserveSource : List Nat := {list(files["Reserve.fem"])}
-def Required : Prop :=
-  Certified boot body creationPlan DSL.ThreePool.init storage Bounds
+{defs}def Required : Prop :=
+{claim}  Certified boot body creationPlan DSL.ThreePool.init storage Bounds
     plan DSL.ThreePool.Events.all DSL.ThreePool.methods groups Ready ∧
   Lifetime boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods groups Ready ∧
   TotalWithRegistry boot body creationPlan DSL.ThreePool.init storage Bounds
@@ -64,7 +76,7 @@ def Required : Prop :=
 #eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
 end FormalEVM.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
@@ -73,7 +85,7 @@ theorem delivered : Required := by
   have bodyBytes : body = ThreePool.code := by decide +kernel
   unfold Required
   rw [bootBytes,bodyBytes]
-  refine ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
+{proof}  refine ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
     ThreePool.totalWithInterfaces, DSL.ThreePool.valid, _, _, _, _,
     ThreePool.invUpdate, ThreePool.outUpdate, ?_, ?_, ThreePool.compiled⟩ <;> decide +kernel
 #print axioms delivered
@@ -98,20 +110,44 @@ def load(source, folder):
     return files
 
 
-def certify(files):
+def peer_image(path):
+    from verify_market import bounded
+    data = bounded(path, 2 * 24576 + 3).removeprefix(b"0x").removesuffix(b"\n")
+    if not data or len(data) > 2 * 24576 or len(data) % 2 or any(x not in b"0123456789abcdef" for x in data):
+        raise ValueError(f"Malformed peer image {path}")
+    return bytes.fromhex(data.decode("ascii"))
+
+
+def certify(files, *, peers=None, out=None):
     if {k: files[k] for k in SOURCES} != read(APPROVED, SOURCES):
         raise ValueError("Packaged DSL differs from the local certified modules")
     package = {"Certificate.lean": "import Expected\n"}
+    expected, binding = request(files, peers=peers)
+    audit = None
+    if peers is not None:
+        import auto_trust
+        auto_trust.check_output(out, "native")
+        checked, audit = auto_trust.instrument(binding, "native", ("Request",))
+    else:
+        checked = binding
     with TemporaryDirectory(dir=verify.WORK) as tmp:
-        abi = verify.replay(package, Path(tmp), *request(files)).encode()
+        abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit).encode()
     if "abi.json" in files and files["abi.json"] != abi:
         raise ValueError("ABI differs from the canonical DSL interface")
+    if audit:
+        proof = expected + binding.removeprefix("import Expected\n")
+        auto_trust.publish(out, proof, audit.report)
+        print("LP and coin ABI, route and exact runtime coverage verified. Coin effects require "
+              "token state and key premises. LP mint and burn ledger effects remain open.")
     return abi
 
 
-def build():
+def build(*, linked=False):
     verify.WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", MODULE, "FormalEVM.DSL.Fixed.Json"], cwd=ROOT, check=True)
+    modules = [MODULE, "FormalEVM.DSL.Fixed.Json", "FormalEVM.ThreePool.Solvers"]
+    if linked:
+        modules.append("FormalEVM.ThreePool.Linked")
+    subprocess.run(["lake", "build", *modules], cwd=ROOT, check=True)
 
 
 def emit(source):
@@ -128,10 +164,18 @@ def emit(source):
     return files
 
 
-def run(source, folder, *, export=False):
-    build()
+def run(source, folder, *, export=False, link=None, lp=None, coin=None):
+    if link is None and (lp is not None or coin is not None):
+        raise ValueError("--lp and --coin require --link-peers")
+    peers = None
+    if link is not None:
+        if link.resolve().is_relative_to(folder.resolve()):
+            raise ValueError("Save the joint theorem outside the standalone package")
+        peers = (peer_image(lp or ROOT / "backend/curve_lp.runtime.hex"),
+                 peer_image(coin or ROOT / "backend/token.runtime.hex"))
+    build(linked=peers is not None)
     files = emit(source) if export else load(source, folder)
-    files["abi.json"] = certify(files)
+    files["abi.json"] = certify(files, peers=peers, out=link)
     if export:
         folder.mkdir(parents=True)
         for name, data in files.items():
@@ -148,9 +192,13 @@ def main():
     parser.add_argument("source", type=Path, help="independent directory of approved Lean DSL files")
     parser.add_argument("package", type=Path)
     parser.add_argument("--export", action="store_true", help="create a fresh checked package")
+    parser.add_argument("--link-peers", type=Path, metavar="PROOF",
+                        help="link all four roles to actual runtime images (uses native_decide)")
+    parser.add_argument("--lp", type=Path, help="LP runtime in hex, default backend/curve_lp.runtime.hex")
+    parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
     args = parser.parse_args()
     try:
-        run(args.source, args.package, export=args.export)
+        run(args.source, args.package, export=args.export, link=args.link_peers, lp=args.lp, coin=args.coin)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Verification failed: {exc}\n")
 
