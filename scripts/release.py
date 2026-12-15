@@ -612,7 +612,7 @@ def fixed_token_record(root, source):
                       totality="Timed.TotalWithPeers", acknowledgement="true-only",
                       staticcalls=[dict(name="balance", method="balanceOf", target=0,
                                         tag=0x70a08231, args=["self"], output=None)],
-                      calls=[dict(name="collect", target=0, tag=0x23b872dd, types=["uint256"],
+                      calls=[dict(name="collect", signature="transferFrom(address,address,uint256)", target=0, tag=0x23b872dd, types=["uint256"],
                                   args=["sender", "self", "arg0"], writes=[[1, "arg0"]])])
     if inputs["assumptions.json"] != sha((json.dumps(conditions, sort_keys=True, indent=2) + "\n").encode()):
         raise ValueError("Unexpected Collection requests or assumptions")

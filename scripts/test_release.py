@@ -801,7 +801,7 @@ class Bundle(unittest.TestCase):
                      totality="Timed.TotalWithPeers", acknowledgement="true-only",
                      staticcalls=[dict(name="balance", method="balanceOf", target=0, tag=1889567281,
                                        args=["self"], output=None)],
-                     calls=[dict(name="collect", target=0, tag=599290589, types=["uint256"],
+                     calls=[dict(name="collect", signature="transferFrom(address,address,uint256)", target=0, tag=599290589, types=["uint256"],
                                  args=["sender", "self", "arg0"], writes=[[1, "arg0"]])])
 
         def fact(name):

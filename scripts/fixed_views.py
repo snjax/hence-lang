@@ -1,8 +1,10 @@
 """Compile a trusted local Fixed contract. Treat exported files solely as data."""
 import argparse
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -59,6 +61,7 @@ namespace FormalEVM.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using slots
 def headers := infer_interfaces _root_.{ns}.methods using slots
 def sends := infer_sends _root_.{ns}.methods using slots
+def signatures := infer_call_interfaces _root_.{ns}.methods using slots
 def locals := _root_.{ns}.methods.filter fun d =>
   !(remotes.any fun r => r.name == d.header.name) && !(sends.any fun r => r.name == d.header.name)
 def fields := infer_reads (locals.filter fun d => d.header.view) using slots
@@ -66,6 +69,7 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
 #eval IR.Auto.SendPlan.exportPlans sends
+#eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
 #eval IR.Auto.Surface.getters fields
 #eval IR.Auto.Update.exportPlans plans
@@ -75,7 +79,15 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 end FormalEVM.FixedRequest
 """
     out = fixed._lake("env", "lean", "--stdin", source=request)
-    headers, remotes, sends, plan, reads, actions, rows, abi, names = map(json.loads, out.splitlines()[-9:])
+    headers, remotes, sends, signatures, plan, reads, actions, rows, abi, names = map(
+        json.loads, out.splitlines()[-10:])
+    # Preserve the exact declared ABI for review, independently of the wire plan.
+    calls = deepcopy(sends)
+    steps = (step for row in calls for step in (row, *row.get("following", [])))
+    for step, signature in zip(steps, signatures, strict=True):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*\((?:(?:address|uint256)(?:,(?:address|uint256))*)?\)", signature):
+            raise ValueError(f"unsupported external signature {signature!r}")
+        step["signature"] = signature
     for r, header in zip(remotes, headers, strict=True):
         fixed.validate_names(header)
         r["method"] = header
@@ -83,7 +95,7 @@ end FormalEVM.FixedRequest
     if not methods:
         raise ValueError("expected a nonempty Fixed API")
     return (plan, fixed.Getters.parse(reads), fixed_updates.Updates(actions),
-            {name: methods[name] for name in names}, abi, remotes, sends)
+            {name: methods[name] for name in names}, abi, remotes, sends, calls)
 
 
 def remote_methods(dsl, out, methods, remotes):
@@ -300,7 +312,7 @@ def validate(action, path, directory, trust):
 def generate_package(action, path, directory, trust, program, *, mixed_built=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     source = _prelude(path.stem, program)
-    plan, getters, updates, methods, abi, remotes, sends = propose(source, path.stem)
+    plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
     if action == "explain":
         print(f"Fixed {path.stem}, {plan['width']} storage words")
         for row in getters.rows:
@@ -313,10 +325,10 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             dest = "return" if r["output"] is None else f"slot {r['output']}"
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
-        for call in sends:
+        for call in calls:
             for step in (call, *call.get("following", [])):
                 print(f"  {call['name']} 0x{methods[call['name']][0]:08x} CALL slot {step['target']} "
-                      f"0x{step['tag']:08x}({', '.join(step['args'])}) → strict true")
+                      f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → strict true")
         return
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
@@ -333,7 +345,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         assumptions = {"profile": "abi-only", "staticcalls": remotes,
                        "totality": "Timed.TotalWithPeers", "requires": "Coverage.SupportedSeries"}
         if sends:
-            assumptions["calls"] = sends
+            assumptions["calls"] = calls
             assumptions["acknowledgement"] = "true-only"
         files["assumptions.json"] = json.dumps(assumptions, indent=2, sort_keys=True)+"\n"
         print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")

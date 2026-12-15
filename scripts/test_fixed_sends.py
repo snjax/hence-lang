@@ -87,7 +87,8 @@ def sequence_checks(folder):
     split = calls["split"]
     assert split["args"] == ["sender", "arg0", "arg2"]
     second = {"tag": 0x23b872dd, "target": 0, "args": ["sender", "arg1", "arg3"]}
-    assert split["following"] == [second]
+    sig = "transferFrom(address,address,uint256)"
+    assert split["signature"] == sig and split["following"] == [second | {"signature": sig}]
     assert split["writes"] == [[1, "arg3"]]
     reject(src, folder / "missingSecond", "split", following=[])
     first = second | {"args": split["args"]}
