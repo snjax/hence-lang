@@ -116,19 +116,45 @@ theorem Certificate.charged (h : Certificate code queryAt reject exit locks site
       (p:=atTransfer p perform ethPaid sold (saved sold eth result to))
       (tail:=saved sold eth result to) img rfl fit slot (by simp [saved]) ok.1.2.2 j
 
-def execute (j : State) (p : Process) (token to : Address)
-    (perform gas sendEth ethPaid sold eth result : Nat) :=
-  let q := atCall p sendEth sold eth result to
-  let rest := saved sold eth result to
-  if p.env.gas < 17 then some (⟨j,.exception,0,p.observations⟩ : Outcome)
-  else if Send.invalid q to eth then some ⟨j,.exception,0,q.observations⟩
+/-- Continue a guarded ETH send only on a funded success. The continuation
+    uses the actual child result, journal, observations and remaining gas. -/
+def sendThen (j : State) (q : Process) (to : Address) (eth : Nat) (rest : List Nat)
+    (k : Process → Option Outcome) :=
+  if Send.invalid q to eth then some ⟨j,.exception,0,q.observations⟩
   else if Send.denied q eth then Send.settle j (Send.declined q to eth rest) rest false
   else (run (Send.entry q to eth) (Send.child q to eth)).bind fun a =>
     let u := Send.finish q to eth rest a
     if a.exit.success then
       if u.env.gas < 16 then some ⟨j,.exception,0,u.observations⟩
-      else charge j (Send.proceed u rest) token perform gas ethPaid sold rest
+      else k (Send.proceed u rest)
     else Send.settle j u rest false
+
+theorem sendThenChecked {rest : List Nat}
+    (site : Send.Site p to eth rest) (guard : Send.Guard (image p) p.cpu.pc reject)
+    (j : State) (k : Process → Option Outcome)
+    (cont : ∀ a, World.Execution.run (Send.entry p to eth) (Send.child p to eth) = some a →
+      a.exit.success = true → let q := Send.proceed (Send.finish p to eth rest a) rest
+      eval j q = k q) : eval j p = sendThen j p to eth rest k := by
+  rw [site.checked guard j, sendThen]
+  split
+  · rfl
+  split
+  · rfl
+  cases ran : World.Execution.run (Send.entry p to eth) (Send.child p to eth) with
+  | none => rfl
+  | some a =>
+    cases ok : a.exit.success with
+    | false => simp only [Option.bind_some,ok,Bool.false_eq_true,ite_false]
+    | true =>
+      simp only [Option.bind_some,ok,Send.settle,↓reduceIte]
+      rw [cont a ran ok]
+
+def execute (j : State) (p : Process) (token to : Address)
+    (perform gas sendEth ethPaid sold eth result : Nat) :=
+  let q := atCall p sendEth sold eth result to
+  let rest := saved sold eth result to
+  if p.env.gas < 17 then some (⟨j,.exception,0,p.observations⟩ : Outcome)
+  else sendThen j q to eth rest (fun b => charge j b token perform gas ethPaid sold rest)
 
 /-- Exact across all budgets, refusals and child results. Collection can
     happen only after an accepted ETH call, on the actual post-call journal. -/
@@ -145,26 +171,15 @@ theorem Certificate.run (h : Certificate code queryAt reject exit locks sites ou
   split
   · exact path.low (by assumption) j
   next enough =>
-    rw [path.paid (Nat.le_of_not_lt enough) j, site.checked guard j]
-    split
-    · rfl
-    split
-    · rfl
-    cases ran : World.Execution.run (Send.entry q to eth) (Send.child q to eth) with
-    | none => rfl
-    | some a =>
-      cases success : a.exit.success with
-      | false => simp only [Option.bind_some,success,Bool.false_eq_true,ite_false]
-      | true =>
-        let b := Send.proceed (Send.finish q to eth rest a) rest
-        have same : image b = code := (Send.image_eq ran rest).trans img
-        have keep : (project b.journal b.env.owner).current 0 = token.val :=
-          (congrFun (congrFun (Send.storage ran rest) p.env.owner) 0).trans slot
-        have size : p.cpu.memory.length = 64 := by rw [cpu]; exact mem
-        have done := h.charged (p:=b) (to:=to) (sold:=sold) (eth:=eth) (result:=result)
-          same rfl size fit keep j
-        simp only [Option.bind_some,success,Send.settle,↓reduceIte]
-        rw [done]
+    rw [path.paid (Nat.le_of_not_lt enough) j]
+    refine sendThenChecked site guard j _ ?_
+    intro a ran _ b
+    have same : image b = code := (Send.image_eq ran rest).trans img
+    have keep : (project b.journal b.env.owner).current 0 = token.val :=
+      (congrFun (congrFun (Send.storage ran rest) p.env.owner) 0).trans slot
+    have size : p.cpu.memory.length = 64 := by rw [cpu]; exact mem
+    exact h.charged (p:=b) (to:=to) (sold:=sold) (eth:=eth) (result:=result)
+      same rfl size fit keep j
 
 /-- Both requests and the two callback intervals are tied to the same stack.
     The ETH callee may differ from the account that supplied the tokens. -/

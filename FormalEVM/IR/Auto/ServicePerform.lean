@@ -67,15 +67,23 @@ def ready (p : Process) (gas : Nat) (token : Address) (r : Transfer.Request) (xs
 
 /-- Unfunded steps, depth refusal and a child missing from the executable
     model are separate outcomes. The success jump checks a complete true word. -/
-def invoke (j : State) (p : Process) (gas : Nat) (token : Address) (r : Transfer.Request)
-    (ret : Nat) (tail : List Nat) :=
+def invokeThen (j : State) (p : Process) (gas : Nat) (token : Address) (r : Transfer.Request)
+    (ret : Nat) (tail : List Nat) (k : Process → Option Outcome) :=
   let q := ready p gas token r (ret::tail)
   if p.env.gas < cost p then some ⟨j,.exception,0,p.observations⟩
   else if q.env.gas < Transfer.fee q token then some ⟨j,.exception,0,q.observations⟩
   else if q.journal.depth+1 > 1024 then Gate.rejected j (Transfer.declined q token r (ret::tail)) 46
   else (run (Transfer.entry q token) (Transfer.child q token r)).bind
-    (fun a => Gate.settle j (Transfer.finish q token r (ret::tail) a) ret tail
-      (decide (Wire.decode .bool a.exit = .value 1)) 41 8)
+    fun a =>
+      let f := Transfer.finish q token r (ret::tail) a
+      if decide (Wire.decode .bool a.exit = .value 1) then
+        if f.env.gas < 49 then some ⟨j,.exception,0,f.observations⟩
+        else k (Gate.back f ret tail 49)
+      else Gate.rejected j f 46
+
+def invoke (j : State) (p : Process) (gas : Nat) (token : Address) (r : Transfer.Request)
+    (ret : Nat) (tail : List Nat) :=
+  invokeThen j p gas token r ret tail (eval j)
 
 variable {p : Process} {token : Address} {r : Transfer.Request} {ret : Nat} {tail xs : List Nat}
 
@@ -101,7 +109,7 @@ theorem Shared.checked (h : Shared code reject perform gas) (img : image p = cod
     (width : (ret::tail).length ≤ 1017) (valid : ret ∈ jumpdests code) (j : State) :
     eval j p = invoke j p gas token r ret tail := by
   obtain ⟨path,site⟩ := h.prepared img cpu fit slot width
-  unfold invoke
+  unfold invoke invokeThen
   dsimp only
   split
   · exact path.low (by assumption) j
@@ -111,6 +119,33 @@ theorem Shared.checked (h : Shared code reject perform gas) (img : image p = cod
     apply site.checked (reject := reject)
     · rw [same]; exact h.guard
     · rw [same]; exact valid
+
+/-- Replace the continuation only on actual, accepted token receipts.
+    Retain the child outcome in the premise so that the next segment can
+    prove its image, memory and journal facts on exactly this execution. -/
+theorem continued {j : State} {k : Process → Option Outcome}
+    (cont : let q := ready p gas token r (ret::tail)
+      ∀ a, run (Transfer.entry q token) (Transfer.child q token r) = some a →
+        Wire.decode .bool a.exit = .value 1 →
+        let b := Gate.back (Transfer.finish q token r (ret::tail) a) ret tail 49
+        eval j b = k b) :
+    invoke j p gas token r ret tail = invokeThen j p gas token r ret tail k := by
+  let q := ready p gas token r (ret::tail)
+  unfold invoke invokeThen
+  dsimp only
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rfl
+  cases ran : run (Transfer.entry q token) (Transfer.child q token r) with
+  | none => rfl
+  | some a =>
+    simp only [Option.bind_some,decide_eq_true_eq]
+    split
+    next ok => rw [cont a ran ok]
+    · rfl
 
 theorem Shared.sendLocked (h : Shared code reject perform gas) (img : image p = code) (owner : p.env.codeAt = p.env.owner)
     (busy : Gate.locked p.journal p.env.owner) (to : Address) (n : Nat) :
