@@ -44,7 +44,7 @@ private def applyArgs (entry : Expr) (inputs : Array Input)
       pos := pos + n
   return term
 
-private def infer (state ctx : Expr) (slots : Array Expr) (heads : Array Name) (d : Expr) :
+private def infer (discover : Bool) (state ctx : Expr) (slots : Array Expr) (heads : Array Name) (d : Expr) :
     MetaM Expr := do
   let d := d.consumeMData
   unless d.isAppOfArity ``query 5 do throwError "expected a Fixed query"
@@ -78,7 +78,7 @@ private def infer (state ctx : Expr) (slots : Array Expr) (heads : Array Name) (
     let entry := mkApp2 d.appArg! state ctx
     let path := fun b => do
       let term ← applyArgs entry inputs params b
-      let (steps, result) ← MixedQuery.collect scope term [] #[]
+      let (steps, result) ← MixedQuery.path discover scope term
       mkAppM ``Path.mk #[← mkListLit (mkConst ``MixedQuery.Step) steps.toList, toExpr result]
     mkAppM ``Plan.mk #[d.appFn!.appFn!.appFn!.appArg!,toExpr width,toExpr index,← path false,← path true]
 
@@ -86,7 +86,11 @@ elab "infer_choice_queries " ds:term " selecting " indices:term " using " enc:te
     " kernels " "[" names:ident,* "]" : term => do
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
   Update.withSelection ds enc (some indices) fun state ctx _ slots methods => do
-    let rows ← methods.mapM (infer state ctx slots heads)
+    let rows ← methods.mapM (infer false state ctx slots heads)
     mkListLit (mkConst ``Plan) rows.toList
+
+elab "infer_choice_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term => do
+  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  PureQuery.discover ds enc heads fun s state d => infer true state s.ctx s.slots heads d
 
 end FormalEVM.IR.Auto.ChoiceQuery

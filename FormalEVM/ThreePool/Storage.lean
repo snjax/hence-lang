@@ -1,4 +1,3 @@
-import FormalEVM.IR.Auto.InferRows
 import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.IR.Auto.InferImbalance
 import FormalEVM.IR.Auto.InferDeposit
@@ -57,10 +56,11 @@ def changeA := ampRows.branching
 def freezeA := ampRows.straight
 def ampPlan := ampRows.plan
 
--- Hints for the remaining families use computations or events referenced
--- directly by the method bodies.
-def virtualRows := infer_rows methods using storage views_with [Math.getD_mem] without_refs []
-def estimateRows := infer_rows methods using storage views_with [Math.estimate] without_refs []
+def virtualRows := infer_mixed_query_rows methods using storage
+  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
+def estimateRows := infer_choice_query_rows methods using storage
+  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
+
 
 def depositMatch := infer_deposit methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD_mem, DSL.ThreePool.Math.mint
@@ -91,7 +91,8 @@ def unbalancedMatch := infer_imbalance methods using storage
 def imbalanceRows := unbalancedMatch.rows
 def unbalancedPlan := unbalancedMatch.plan
 
-def quoteRows := infer_rows methods using storage views_with [Pool.quote] without_refs []
+def quoteRows := infer_query_rows methods using storage
+  kernels [DSL.ThreePool.Math.getDy] preparing [DSL.ThreePool.Math.ramp]
 def quotePlan := infer_queries methods selecting quoteRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getDy]
 

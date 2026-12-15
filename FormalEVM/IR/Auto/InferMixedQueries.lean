@@ -84,15 +84,32 @@ def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
     let .temp i ← scope.word v | throwError "expected a computed result"
     return (trace,i)) s term ks steps
 
-private def infer (s : PureQuery.Scope) (name : Expr) (inputs : List String) (term : Expr) :
+/-- A strict plan may also describe a pure kernel or a standalone read.
+Discovery follows the mixed scheduler: a kernel, consecutive reads, and
+a checked arithmetic reply returning its last temporary. -/
+def path (discover : Bool) (s : PureQuery.Scope) (term : Expr) : MetaM (Array Expr × Nat) := do
+  let (steps,result) ← collect s term [] #[]
+  if discover then
+    let (before, tail) := steps.toList.span fun e => !e.isAppOf ``Step.read
+    let after := tail.dropWhile fun e => e.isAppOf ``Step.read
+    unless before.any (·.isAppOf ``Step.kernel) && after.length < tail.length &&
+        !after.isEmpty && after.all (·.isAppOf ``Step.calc) && result + 1 == steps.size do
+      throwError "expected kernel, consecutive reads and checked reply"
+  return (steps,result)
+
+private def infer (discover : Bool) (s : PureQuery.Scope) (name : Expr) (inputs : List String) (term : Expr) :
     MetaM Expr := do
   unless inputs.all (· == "uint256") do throwError "expected unsigned mixed query inputs"
-  let (steps,result) ← collect s term [] #[]
+  let (steps,result) ← path discover s term
   mkAppM ``Plan.mk #[name,toExpr inputs,← mkListLit (mkConst ``Step) steps.toList,toExpr result]
 
 elab "infer_mixed_queries " ds:term " selecting " indices:term " using " enc:term
     " kernels " "[" names:ident,* "]" : term => do
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
-  PureQuery.select ds enc indices heads ``Plan infer
+  PureQuery.select ds enc indices heads ``Plan (infer false)
+
+elab "infer_mixed_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term => do
+  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  PureQuery.discover ds enc heads fun s state d => PureQuery.withView s state d (infer true)
 
 end FormalEVM.IR.Auto.MixedQuery

@@ -31,6 +31,7 @@ structure Scope where
   slots : Array Expr
   ctx : Expr
   heads : Array Name
+  accepts : Bool → Name → Bool := fun _ _ => true
   params : Array Expr
   -- Fresh Nat symbols for raw unsigned parameters and converted signed indices.
   args : Array (Nat × Expr)
@@ -172,6 +173,7 @@ private partial def Scope.infer (s : Scope) (name : Expr) (inputs : List String)
     return ← withLocalDeclD `index (mkConst ``Nat) fun x =>
       Scope.infer {s with args := s.args.push (pos,x), bounds := s.bounds ++ [(pos,limit)]}
         name inputs (mkApp e.appArg! x)
+  unless s.accepts more op.getAppFn.constName! do throwError "unexpected kernel role"
   let call ← s.call op
   if more then
     unless s.prepare.isNone do throwError "expected one preparatory kernel"
@@ -217,5 +219,30 @@ elab "infer_queries " ds:term " selecting " indices:term " using " enc:term
     " kernels " "[" names:ident,* "]" : term => do
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
   select ds enc indices heads ``Plan Scope.infer
+
+/-- Try the same lowering used by explicit selection on each view. MetaM
+keeps heartbeat exhaustion, recursion limits and interrupts fatal. -/
+def discover (ds enc : Term) (heads : Array Name)
+    (lower : Scope → Expr → Expr → MetaM Expr) : Term.TermElabM Expr :=
+  Update.withSelection ds enc none fun state ctx _ slots methods => do
+    let s : Scope := {ctx, heads, slots, args := #[], params := #[]}
+    let mut rows := #[]
+    for d in methods, i in [:methods.size] do
+      unless d.consumeMData.isAppOfArity ``query 5 do continue
+      if let some _ ← observing? (lower s state d) then rows := rows.push i
+    return toExpr rows.toList
+
+-- A preparatory kernel can itself have a public endpoint serviced by
+-- another plan. Test the role of the actual call after unfolding wrappers.
+elab "infer_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]"
+    " preparing " "[" helpers:ident,* "]" : term => do
+  let targets ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  let prepare ← helpers.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  let accepts := fun (more : Bool) head => (if more then prepare else targets).contains head
+  discover ds enc (targets ++ prepare) fun s state d =>
+    withView {s with accepts} state d Scope.infer
+
+macro "infer_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term =>
+  `(infer_query_rows $ds using $enc kernels [$names,*] preparing [])
 
 end FormalEVM.IR.Auto.PureQuery
