@@ -13,11 +13,12 @@ def push(n: int, width=None) -> bytes:
 
 
 def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, int]],
-             *, nonzero=(), deadline=None) -> bytes:
+             *, nonzero=(), distinct=(), deadline=None) -> bytes:
     """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
 
     Validate every address, including unused inputs, before the first SSTORE.
-    Optional nonzero checks use argument indices. A deadline (slot, delay)
+    Nonzero checks use argument indices, distinct checks use pairs of them.
+    Each pair rejects equal words. A deadline (slot, delay)
     stores the block timestamp plus delay only if that sum fits in a word.
     """
     if any(ty not in ("uint", "address") for ty in types):
@@ -34,6 +35,7 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     guards = b"".join(load(i) + bytes.fromhex("60a01c600b57")
                       for i, ty in enumerate(types) if ty == "address")
     guards += b"".join(load(i) + bytes.fromhex("15600b57") for i in nonzero)
+    guards += b"".join(load(i) + load(j) + bytes.fromhex("14600b57") for i, j in distinct)
     stores = bytearray()
     seen = set()
 
@@ -71,7 +73,7 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     return init + runtime
 
 
-def plan_decl(types, bindings, *, nonzero=(), deadline=None):
+def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None):
     """Print proposed IR, with no proof steps or certified facts."""
     def source(kind, n):
         return ".caller" if kind == "sender" else f".{'arg' if kind == 'arg' else 'lit'} {n}"
@@ -79,11 +81,13 @@ def plan_decl(types, bindings, *, nonzero=(), deadline=None):
     slot, delay = deadline or (0, 0)
     mode = "" if deadline is not None else "  timed := false\n"
     inputs = ", ".join("." + ty for ty in types)
+    pairs = ", ".join(f"({i}, {j})" for i, j in distinct)
+    guard = f"  distinct := [{pairs}]\n" if pairs else ""
     writes = ", ".join(f"⟨{key}, {source(kind, n)}⟩" for key, kind, n in bindings)
     return f"""def creationPlan : IR.Auto.Batch.Timed.Plan where
   types := [{inputs}]
   nonzero := {list(nonzero)}
-  slot := {slot}
+{guard}  slot := {slot}
   delay := {delay}
 {mode}  writes := [{writes}]"""
 

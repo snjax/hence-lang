@@ -38,6 +38,24 @@ def constructor_probe(infer):
         raise AssertionError("constructor controls did not create distinct mutations")
     ns = "FormalEVM.ConstructorProbe"
     source = lean_plan(ns, types, writes, **options)
+    # Omit default pair guards even in generated certificates for old archives.
+    assert emit(distinct=[]) == init
+    assert lean_plan(ns, types, writes, distinct=[], **options) == source
+    assert "distinct" not in source
+    pairs = [[0, 2], [2, 1]]
+    guarded = emit(distinct=pairs)
+    assert "distinct := [(0, 2), (2, 1)]" in lean_plan(ns, types, writes, distinct=pairs, **options)
+    # Entry + loader, two address checks, two nonzero checks, then both pairs.
+    offset = 24 + 2*10 + 2*8
+    assert guarded[offset:offset+24] == bytes.fromhex(
+        "61001051 61005051 14600b57 61005051 61003051 14600b57")
+    assert guarded[offset+24:] == init[offset:]
+    for i, j in [(0, 3), (-1, 0), (True, 1), (1, False)]:
+        try:
+            emit(distinct=[(i, j)])
+        except ValueError:
+            continue
+        raise AssertionError(f"invalid constructor indices {i}, {j}")
     # Keep the fixed-DSL inference pass out of the small release. It depends
     # on FrameLink and its full symbolic execution machinery.
     if infer:
@@ -53,8 +71,8 @@ def init : EVM.Bytes := {list(init)}
 
 -- Check the supplied plan independently of the Python renderer.
 example : creationPlan =
-    ⟨[.uint, .address, .address], [0,2], 86400, 5,
-      [⟨2,.arg 0⟩, ⟨3,.arg 0⟩, ⟨1,.arg 1⟩, ⟨0,.caller⟩, ⟨6,.lit 42⟩],true⟩ := rfl
+    {{ types := [.uint, .address, .address], nonzero := [0,2], delay := 86400, slot := 5,
+      writes := [⟨2,.arg 0⟩, ⟨3,.arg 0⟩, ⟨1,.arg 1⟩, ⟨0,.caller⟩, ⟨6,.lit 42⟩], timed := true }} := rfl
 """
     if infer:
         source += """

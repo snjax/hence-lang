@@ -8,7 +8,7 @@ sys.path.insert(0, str(toolchain.ROOT))
 from backend import constructor
 
 
-def expected(data, suffix, rt, types, bindings, required, deadline, now, sender, value):
+def expected(data, suffix, rt, types, bindings, required, deadline, now, sender, value, distinct=()):
     """Compute storage and gas from the input plan, independently of the emitter."""
     def push_price(n):
         return 3 if n else 2
@@ -28,6 +28,10 @@ def expected(data, suffix, rt, types, bindings, required, deadline, now, sender,
     for i in required:
         fee += 22
         if not args[i]:
+            return None, fee + 5
+    for i, j in distinct:
+        fee += 28
+        if args[i] == args[j]:
             return None, fee + 5
     slots = {}
     if deadline:
@@ -51,14 +55,14 @@ def expected(data, suffix, rt, types, bindings, required, deadline, now, sender,
 
 
 def deploy(rpc, init, rt, types, bindings, required, deadline, args,
-           *, value=0, short=False, now=None):
+           *, distinct=(), value=0, short=False, now=None):
     sender = rpc.call("eth_accounts")[1]
     if now is None:
         now = int(rpc.call("eth_getBlockByNumber", "latest", False)["timestamp"], 16) + 10
     rpc.call("evm_setNextBlockTimestamp", now)
     data = init + args
     slots, gas = expected(data, args, rt, types, bindings, required, deadline,
-                          now, int(sender, 16), value)
+                          now, int(sender, 16), value, distinct)
     tx = {"from": sender, "data": "0x"+data.hex(), "gas": hex(gas-short), "value": hex(value)}
     receipt = rpc.send(tx)
     stamp = rpc.call("eth_getBlockByNumber", receipt["blockNumber"], False)["timestamp"]
@@ -77,6 +81,16 @@ def deploy(rpc, init, rt, types, bindings, required, deadline, args,
 
 
 def invalid_plans():
+    # Two checks put this image right at the EIP-3860 limit with the ABI suffix.
+    many = ["uint"] * 1533
+    pairs = [(0, 1532), (1, 2)]
+    assert len(constructor.creation(bytes(43), many, [], distinct=pairs)) + 32*len(many) == 49152
+    try:
+        constructor.creation(bytes(44), many, [], distinct=pairs)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("oversized constructor accepted")
     for types, fields, opts in (
             (["int"], [], {}),
             ([], [(0, "arg", 0)], {}),
@@ -102,11 +116,12 @@ def check(rpc):
     good = word(0) + word(MAX) + word(2**160-1) + word(0)
     count = 0
 
-    def run(args=good, *, required=(), deadline=None, **kw):
+    def run(args=good, *, required=(), distinct=(), deadline=None, **kw):
         nonlocal count
-        init = constructor.creation(rt, types, fields, nonzero=required, deadline=deadline)
+        init = constructor.creation(rt, types, fields, nonzero=required, distinct=distinct,
+                                    deadline=deadline)
         count += 1
-        return deploy(rpc, init, rt, types, fields, required, deadline, args, **kw)
+        return deploy(rpc, init, rt, types, fields, required, deadline, args, distinct=distinct, **kw)
 
     run(bytes(len(good)))
     run(required=(1, 2))
@@ -123,6 +138,14 @@ def check(rpc):
     for delta in (0, 1):
         now = int(rpc.call("eth_getBlockByNumber", "latest", False)["timestamp"], 16) + 10
         run(deadline=(9, MAX-now+delta), now=now)
+    # Equal inputs 0 and 3 are allowed. Only the two named pairs are guarded.
+    pairs = ((0, 2), (2, 3))
+    run(distinct=pairs, **opts)
+    run(distinct=pairs, short=True, **opts)
+    run(good[64:96]+good[32:], distinct=pairs, **opts)   # first pair
+    run(good[:96]+good[64:96], distinct=pairs, **opts)  # second pair
+    run(bytes(len(good)), distinct=pairs, **opts)        # earlier nonzero failure
+    run(bytes(len(good)), distinct=pairs)                # equal zero operands
     print(f"Checked {count} constructor receipts including exact gas, deadlines and argument guards")
 
 

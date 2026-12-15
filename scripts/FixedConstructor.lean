@@ -13,8 +13,10 @@ def FormalEVM.IR.Auto.Batch.Timed.printPlan {σ : Type} (ctor : DSL.Fixed.Constr
     (encode : σ → List Nat) : IO Unit := do
   let some (p,width) := Timed.infer ctor encode
     | throw (IO.userError "Cannot infer a local constructor from DSL")
-  IO.println (Json.mkObj [
+  let pairs := if p.distinct.isEmpty then [] else [("distinct", toJson p.distinct)]
+  IO.println (Json.mkObj ([
     ("width", toJson width),
     ("types", toJson (p.types.map fun t => if t == .uint then "uint" else t.abi)),
     ("bindings", toJson (p.writes.map printBinding)),
-    ("nonzero", toJson p.nonzero), ("deadline", if p.timed then toJson [p.slot,p.delay] else Json.null)]).compress
+    ("nonzero", toJson p.nonzero), ("deadline", if p.timed then toJson [p.slot,p.delay] else Json.null)]
+    ++ pairs)).compress
