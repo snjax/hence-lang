@@ -22,7 +22,7 @@ def live_market(code):
         yield v1, rpc, v1.Market(rpc, info, token, (v1.init(code), code))
 
 
-def live_routes(code, aliases):
+def live_aliases(code, aliases):
     """Replay the two-pool history using selectors derived independently from the ABI."""
     with live_market(code) as (v1, rpc, m):
         old = {role: m.s[role] for role in aliases}
@@ -32,7 +32,7 @@ def live_routes(code, aliases):
 
         probe, checked = m.probe, set()
 
-        def probe_routes(name, tx, expected):
+        def probe_aliases(name, tx, expected):
             # Use identical balances, approvals and arguments just before a
             # successful transaction, changing only the public selector.
             if name in old:
@@ -41,7 +41,7 @@ def live_routes(code, aliases):
                 checked.add(name)
             probe(name, tx, expected)
 
-        with patch.object(m, "probe", probe_routes):
+        with patch.object(m, "probe", probe_aliases):
             m.run(False)
         assert checked == old.keys()
 
@@ -170,6 +170,14 @@ def main():
     def extend(methods):
         return source.rstrip().removesuffix("}") + methods + "}\n"
 
+    # Both LP methods must resolve uniquely. An unrelated payable trade
+    # with the same ABI as issuance (exitExactly above) is still valid.
+    issue = source[source.index("  external payable addLiquidity("):source.index("  external removeLiquidity(")]
+    burn = source[source.index("  external removeLiquidity("):source.index("  transition checkRecipient(")]
+    for method, name in [(issue, "addLiquidity"), (burn, "removeLiquidity")]:
+        invalid.append((method, method + method.replace(name, "another"), f"ambiguous liquidity role {name}"))
+    invalid.append(("external payable addLiquidity(", "external supplyAssets(", "unsupported liquidity ABI"))
+
     number = extend(extra("note", "Nat"))
     address = extend(extra("note", "address"))
     swap = ("  external tokenToEthSwapOutput(eth: Nat, maxTokens: Nat, deadline: Nat) =\n"
@@ -187,6 +195,9 @@ def main():
     renamed = extend(route).replace(route, "", 1)
     for original, alias in aliases.items():
         renamed = renamed.replace(f"external {original}(", f"external {alias}(")
+    aliases.update(addLiquidity="supplyAssets", removeLiquidity="redeemAssets")
+    renamed = renamed.replace(issue + burn, burn.replace("removeLiquidity", aliases["removeLiquidity"]) +
+                              issue.replace("addLiquidity", aliases["addLiquidity"]))
     duplicate_route = extend(route.replace("tokenToTokenSwapInput", "secondHop"))
     collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
                        extra("buyAndFree22457070633", "Nat"))
@@ -197,6 +208,9 @@ def main():
     assert conflict == "ambiguous routed role tokenToTokenSwapInput", conflict
     assert routed["routes"] == [dict(row, name=aliases[row["name"]]) for row in base["routes"]]
     assert routed["selectors"] == base["selectors"]
+    for key, name in [("issue", "addLiquidity"), ("burn", "removeLiquidity")]:
+        row = base["liquidity"][key]
+        assert row["name"] == name and routed["liquidity"][key] == dict(row, name=aliases[name])
     assert first == again and error == "duplicate selector for buyAndFree22457070633(uint256)"
     for plan, signature, tag in [(first, "note(uint256)", 0x5284a245),
                                  (second, "note(address)", 0xf70a433f)]:
@@ -295,7 +309,7 @@ def main():
             raise AssertionError(f"expected rejection: {reason}")
     if "--anvil" in sys.argv[1:]:
         live_liquidity(variant)
-        live_routes(rerouted, aliases)
+        live_aliases(rerouted, aliases)
     print("V1 ABI roles, guards, liquidity proportions, routed limits, event layouts and settlements passed")
 
 

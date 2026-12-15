@@ -125,11 +125,19 @@ namespace LPPlan
 open Liquidity.Term Expr
 open Service (Body Entry)
 
-private def bodyOf (p : Service.Program) (spec : Entry) : Except String Body := do
-  let some e := p.method spec.name | throw s!"missing method {spec.name}"
-  unless e.inputs == spec.inputs && e.outputs == spec.outputs && e.payable == spec.payable do
-    throw s!"unsupported liquidity ABI in {spec.name}"
-  return e.body
+-- A payable trade can also take three uints and return one uint. Only
+-- issuance has a supply branch. Validate both branches and the entire
+-- redemption below before returning any plan to the emitter.
+private def entryOf (p : Service.Program) (spec : Entry) : Except String Entry := do
+  let candidates := p.methods.filter fun e =>
+    e.inputs == spec.inputs && e.outputs == spec.outputs && e.payable == spec.payable &&
+      match e.body, spec.body with
+      | .branch .., .branch .. | .finish .., .finish .. => true
+      | _, _ => false
+  match candidates with
+  | [] => throw s!"unsupported liquidity ABI in {spec.name}"
+  | [e] => pure e
+  | _ => throw s!"ambiguous liquidity role {spec.name}"
 
 private def minimum (b : Body) : Except String Nat := do
   let .finish (a::t::.rule ⟨[],.require c none⟩ none::tail) result := b
@@ -153,7 +161,7 @@ private def factor (x : Expr) : Except String String :=
 
 -- Match [n*x/d + bonus, n*y/d] and the guards required by Proportion.
 -- The same result expressions must feed the legacy updates, calls and logs.
-private def proportional (issue : Bool) (b : Body) : Except String Json := do
+private def proportional (name : String) (issue : Bool) (b : Body) : Except String Json := do
   let .finish actions result := b | throw "unsupported liquidity branch"
   let some i := actions.findIdx? (· == readReserve) | throw "missing reserve query"
   let last := if issue then Liquidity.Term.check (cash.sub value) else demand ((lit 0).lt shares)
@@ -178,16 +186,19 @@ private def proportional (issue : Bool) (b : Body) : Except String Json := do
   unless tail.drop j == settlement && result == (if issue then [second] else [first, second]) do
     throw "unsupported liquidity settlement"
   let limits ← (tail.take j).mapM (limitOp first (some second))
-  return Json.mkObj [("guards", toJson guards), ("limits", toJson limits), ("bonus", toJson bonus),
+  return Json.mkObj [("name", toJson name), ("guards", toJson guards),
+    ("limits", toJson limits), ("bonus", toJson bonus),
     ("x", toJson (← factor x)), ("y", toJson (← factor y))]
 
 def extract (p : Service.Program) : Except String Json := do
-  let .branch actions test yes no ← bodyOf p issuance | throw "missing supply branch"
+  let issue ← entryOf p issuance
+  let burn ← entryOf p redemption
+  let .branch actions test yes no := issue.body | throw "missing supply branch"
   unless test == (lit 0).lt shares do throw "unsupported supply test"
   let common ← actions.filterMapM (guardOp none)
   unless common.contains ("value", 0) do throw "missing positive deposit"
   return Json.mkObj [("common", toJson common), ("minimum", toJson (← minimum no)),
-    ("issue", ← proportional true yes), ("burn", ← proportional false (← bodyOf p redemption))]
+    ("issue", ← proportional issue.name true yes), ("burn", ← proportional burn.name false burn.body)]
 
 end LPPlan
 

@@ -64,26 +64,27 @@ private def replaceLimits (body : DSL.Service.Body)
     .finish (actions.take n ++ gs.map (fun g => demand (g.test a b)) ++ actions.drop (n+2)) result
   | other => other
 
-def addEntry (gs : List Bound) : DSL.Service.Entry :=
-  { issuance with body := match issuance.body with
+def addEntry (gs : List Bound) (name : String := issuance.name) : DSL.Service.Entry :=
+  { issuance with name, body := match issuance.body with
     | .branch pre test yes no => .branch pre test (replaceLimits yes deposit minted gs) no
     | other => other }
 
-def removeEntry (gs : List Bound) : DSL.Service.Entry :=
-  { redemption with body := replaceLimits redemption.body eth tokens gs }
+def removeEntry (gs : List Bound) (name : String := redemption.name) : DSL.Service.Entry :=
+  { redemption with name, body := replaceLimits redemption.body eth tokens gs }
 
-def Source (raw : List Nat) (adds removes : List Bound) : Bool :=
+def Source (raw : List Nat) (adds removes : List Bound)
+    (issueName : String := issuance.name) (burnName : String := redemption.name) : Bool :=
   match DSL.Service.parse raw DSL.Exchange.Full.imports with
   | .error _ => false
   | .ok p => decide (p.base = DSL.Exchange.program ∧
-    p.method "addLiquidity" = some (addEntry adds) ∧
-    p.method "removeLiquidity" = some (removeEntry removes))
+    p.method issueName = some (addEntry adds issueName) ∧
+    p.method burnName = some (removeEntry removes burnName))
 
 theorem elaborated {raw : List Nat} {adds removes : List Bound}
-    (verified : Source raw adds removes = true) :
+    {issueName burnName : String} (verified : Source raw adds removes issueName burnName = true) :
     ∃ p, DSL.Service.Translation raw DSL.Exchange.Full.imports p ∧
-      p.base = DSL.Exchange.program ∧ p.method "addLiquidity" = some (addEntry adds) ∧
-      p.method "removeLiquidity" = some (removeEntry removes) := by
+      p.base = DSL.Exchange.program ∧ p.method issueName = some (addEntry adds issueName) ∧
+      p.method burnName = some (removeEntry removes burnName) := by
   unfold Source at verified
   split at verified
   · contradiction
@@ -142,8 +143,10 @@ def Removal (code : Bytes) (gs : List Bound) (pc refund reject : Nat) : Prop :=
 /-- No assertion about the caller before entry, the pricing subroutine, or
     the external interactions at collect and refund. -/
 structure Certificate (raw : List Nat) (code : Bytes) (adds removes : List Bound)
-    (addPc collect issuedPc removePc refund reject : Nat) : Prop where
-  parsed : Source raw adds removes = true
+    (addPc collect issuedPc removePc refund reject : Nat)
+    (issueName : String := DSL.Exchange.Full.Liquidity.Term.issuance.name)
+    (burnName : String := DSL.Exchange.Full.Liquidity.Term.redemption.name) : Prop where
+  parsed : Source raw adds removes issueName burnName = true
   deny : World.Execution.Gate.Deny code reject
   added : Addition code adds addPc collect issuedPc reject
   removed : Removal code removes removePc refund reject

@@ -43,7 +43,8 @@ def entries(plan):
     coverage = fixed.EntryCoverage(exchange.entries(surface))
     # Trade plans enumerate input/output and swap/transfer within each role.
     # Bucket tie-breaking depends on their placement, including within a chain.
-    order = ["setup", "addLiquidity", "removeLiquidity"]
+    pool = plan["liquidity"]
+    order = ["setup", pool["issue"]["name"], pool["burn"]["name"]]
     order.extend(r["name"] for r in plan["direct"])
     order.extend(r["name"] for r in sorted(plan["routes"], key=lambda r: not r["lookup"]))
     order.extend(r["name"] for r in sorted(surface["quotes"], key=lambda r: (r["direction"], r["exact"])))
@@ -140,7 +141,7 @@ def proportional(emit, row, label, issue):
 def liquidity(emit, method, logs, plan):
     issue, burn = plan["issue"], plan["burn"]
     # Fold deadlines into the ABI gate. The seed minimum subsumes VALUE > 0.
-    method("addLiquidity", [deadline(op, i) for op, i in plan["common"] if op in TIME])
+    method(issue["name"], [deadline(op, i) for op, i in plan["common"] if op in TIME])
     common = [(op, i) for op, i in plan["common"] if op not in TIME and op != "value"]
     emit("1 SLOAD DUP1 @more JUMPI")
     emit("POP " + predicates(common, [f"{plan['minimum']} VALUE LT"]))
@@ -157,7 +158,7 @@ def liquidity(emit, method, logs, plan):
     emit(f"issued: DEST VALUE CALLER {logs['AddLiquidity']}")
     emit(f"DUP1 0 STORE CALLER 0 {TRANSFER} 32 0 LOG3 @done JUMP")
 
-    method("removeLiquidity")
+    method(burn["name"])
     emit(predicates(sorted(burn["guards"], key=lambda guard: guard[0] not in TIME)))
     emit(f"1 SLOAD DUP1 ISZERO {FAIL} acquireRemove: {ACQUIRE}")
     reserve(emit, "removeReserved")
