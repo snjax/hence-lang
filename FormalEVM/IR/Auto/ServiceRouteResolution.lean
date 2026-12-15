@@ -362,7 +362,7 @@ theorem Execution.resolve
     have width := routes.toCertificate.addresses src mem (snapshot (start j f)) f.sender.isLt ok.2
     dsimp only
     rw [(routes.paths r mem).arrived registry img owner cash slot lookup
-      (congrArg Prod.snd aligned) ok.2 width cost k resume]
+      aligned ok.2 width cost k resume]
   next => rfl
 
 end ServiceRoutes

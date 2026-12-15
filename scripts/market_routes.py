@@ -49,11 +49,19 @@ set_option linter.unusedSimpArgs false"""]
     # Reuse the closed byte check, but replay the ordered predicates separately.
     blocks = {}
 
-    def guarded(title, start, stop=None):
-        span = start, stop
+    def guarded(title, start, stop=None, prefix=None):
+        span = prefix, start, stop
         if span not in blocks:
-            actual = market_trades.block(code, start, ops, stop)
-            checks, blocks[span] = market_trades.guarded_steps(title, [(start, actual)], entry_steps)
+            parts = []
+            if prefix is not None:
+                # Follow just this prefix, skipping any adjacent alternatives.
+                # Replay proves the JUMP (or fallthrough) reaches the common PC.
+                extra = market_trades.block(code, prefix, ops, start)
+                if "jump" in extra:
+                    extra = extra[:extra.index("jump") + 1]
+                parts.append((prefix, extra))
+            parts.append((start, market_trades.block(code, start, ops, stop)))
+            checks, blocks[span] = market_trades.guarded_steps(title, parts, entry_steps)
             proof.append(checks)
         return blocks[span]
 
@@ -66,13 +74,15 @@ set_option linter.unusedSimpArgs false"""]
         side, lookup = row["path"], boolean(row["lookup"])
         transfer = boolean(row["recipient"] is not None)
         lock = labels["acquire_" + row["name"]]
-        resume, pricing = labels["route" + side], labels["route" + side + "Pricing"]
+        common, pricing = labels["route" + side], labels["route" + side + "Pricing"]
+        prefix = labels.get(row["name"] + ".peer")
+        resume = common if prefix is None else prefix
         demands = tests(row["shared"])
-        path = (side, demands)
+        path = (side, resume, demands)
         if path not in shared:
             title = f"peerTests{len(shared)}"
             shared[path] = title
-            body = guarded(title, resume, pricing)
+            body = guarded(title, common, pricing, prefix)
             proof.append(f"""theorem {title} : sharedPath code {resume} {pricing} reject {demands} := by
   intro d peer recipient m
   simp only [passesAt, Guard.holds, arg]

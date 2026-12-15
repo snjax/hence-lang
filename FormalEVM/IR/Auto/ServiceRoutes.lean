@@ -116,8 +116,10 @@ structure EntryPath (h : Hop) (code : Bytes) (bad find : Nat) : Prop where
 
 abbrev Sites := Exact → Nat × Nat
 
+/-- Each return address has its own checked jump destination and guard
+    path in EntryPath. Only the price calculation is shared by direction. -/
 def aligned (hops : List Hop) (sites : Sites) :=
-  hops.all fun h => (h.resume,h.pricing) == sites h.exact
+  hops.all fun h => h.pricing == (sites h.exact).2
 
 structure Settlement where
   price : Nat

@@ -46,22 +46,72 @@ def reordered(source):
                         "return boundedOutput(bought, maxTokens, maxEth, deadline, recipient, target)", 1)
 
 
+def split_routes(source):
+    """Tighten the deadline for just one of the four alternatives per direction."""
+    lookup = "let target = findExchange(asset)"
+    direct = "require recipient != self\n    return routeOutput"
+    strict = "require deadline > block.timestamp"
+    assert lookup in source and direct in source
+    return source.replace(lookup, lookup + "\n    " + strict, 1).replace(
+        direct, "require recipient != self\n    " + strict + "\n    return routeOutput", 1)
+
+
+def accepted(proof):
+    try:
+        report = replay.audit(replay.check(proof))
+    except subprocess.CalledProcessError as err:
+        raise AssertionError(err.stdout + err.stderr) from err
+    return {item["name"].split(".")[2] for item in report["additional"]}
+
+
+def rejected(proof, expected, *, mismatch=False):
+    try:
+        replay.check(proof)
+    except subprocess.CalledProcessError as err:
+        output = err.stdout + err.stderr
+        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
+        assert errors and not any("timeout" in msg for _, msg in errors), output
+        lines = proof.splitlines()
+        failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
+                  for n, _ in errors}
+        assert failed == expected, (failed, expected, output)
+        if mismatch:
+            assert any(lines[int(n)-1].strip() == "parsed := by native_decide" and
+                       "native_decide" in msg for n, msg in errors), output
+    else:
+        raise AssertionError(f"expected rejection in {sorted(expected)}")
+
+
 def main():
     replay.lake_build.build(routes.MODULE, replay.MODULE, replay.BOOT)
-    base = variant(replay.DEFAULT.read_text())
+    original = replay.DEFAULT.read_text()
+    base = variant(original)
     source = reordered(base)
     # Repetition in the first emitted alternative must also be eliminated.
     repeated = base.replace("bought > 0 && maxEth > 0", "bought > 0 && bought > 0 && maxEth > 0")
     repeated = repeated.replace("require eth < maxEth", "require eth < maxEth && eth < maxEth")
-    # Change the argument, price/quote slot, comparison, or side of the registry call.
+    # Moving one condition before the registry call changes the observable
+    # order. The other three alternatives still require it after lookup.
     early = source.replace("maxEth > 0 && bought > 0", "bought > 0").replace(
         "let target = findExchange(asset)\n    return boundedOutput",
         "require maxEth > 0\n    let target = findExchange(asset)\n    return boundedOutput")
-    normal, duplicates, plan, *wrong = replay.market.trade_plans([
-        base, repeated, source,
+    # Two equal but non-contiguous prefixes (one with and one without
+    # lookup) plus a different one, exercising both jump and fallthrough.
+    strict = "require deadline > block.timestamp"
+    split = early.replace("let target = findExchange(asset)",
+                          "let target = findExchange(asset)\n    " + strict, 1)
+    split = split.replace("let target = findExchange(asset)\n    return routeInput",
+                          "let target = findExchange(asset)\n    require asset != zero\n    return routeInput", 1)
+    split = split.replace("require recipient != self\n    return routeInput",
+                          "require recipient != self\n    " + strict + "\n    return routeInput", 1)
+    # Incompatible post-price tests still cannot share the price return site.
+    historical, normal, duplicates, plan, split_plan, *wrong = replay.market.trade_plans([
+        original, base, repeated, source, split,
         source.replace("sold < maxTokens && eth", "sold < maxEth && eth"),
         source.replace("sold < maxTokens && eth", "eth < maxTokens && eth"),
-        source.replace("sold < maxTokens && eth", "sold <= maxTokens && eth"), early])
+        source.replace("sold < maxTokens && eth", "sold <= maxTokens && eth")])
+    historical_code, _, _ = replay.market.link_runtime(historical)
+    assert historical_code.hex() == (replay.ROOT / "backend/market.runtime.hex").read_text().strip()
     for other in wrong:
         try:
             replay.market.link_runtime(other)
@@ -73,11 +123,7 @@ def main():
     assert (code, at, mode) == replay.market.link_runtime(normal) == replay.market.link_runtime(duplicates)
     proof = certificate(source, plan, code, at)
     assert "theorem peerTests2 :" in proof and "theorem routedLimit2 :" in proof
-    try:
-        report = replay.audit(replay.check(proof))
-    except subprocess.CalledProcessError as err:
-        raise AssertionError(err.stdout + err.stderr) from err
-    names = {item["name"].split(".")[2] for item in report["additional"]}
+    names = accepted(proof)
     assert {"routed", "peerTests0_block0", "peerTests1_block0", "decoding"} <= names
     assert {"reserveHop_bytes", "routedLimit0_block0", "routedLimit1_block0"} <= names
     assert not {"peerTests2_block0", "routedLimit2_block0"} & names
@@ -111,25 +157,27 @@ def main():
     mismatch = source.replace("require eth < maxEth", "require eth <= maxEth")
     assert mismatch != source
     proof = certificate(mismatch, plan, bytes(bad), at)
-    try:
-        replay.check(proof)
-    except subprocess.CalledProcessError as err:
-        output = err.stdout + err.stderr
-        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
-        assert errors and not any("timeout" in msg for _, msg in errors), output
-        lines = proof.splitlines()
-        failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
-                  for n, _ in errors}
-        keys = {row["name"]: f"hop{i}" for i, row in enumerate(plan["routes"])}
-        expected = {"reserveHop", "routedLimit0", "routedLimit1", "routedLimit2", "routed",
-                    "peerTests0", "peerTests1", "peerTests2", keys["tokenToTokenSwapInput"] + "_entry",
-                    keys["payThrough"] + "_entry", keys["tokenToExchangeTransferOutput"] + "_gate"}
-        assert failed == expected, (failed, expected, output)
-        assert any(lines[int(n)-1].strip() == "parsed := by native_decide" and
-                   "native_decide" in msg for n, msg in errors), output
-    else:
-        raise AssertionError("accepted inconsistent read, gate, jump or price requirements")
-    print("Verified eight routed entries and shared checks in different orders, rejected incompatible DSL and bytecode")
+    keys = {row["name"]: f"hop{i}" for i, row in enumerate(plan["routes"])}
+    expected = {"reserveHop", "routedLimit0", "routedLimit1", "routedLimit2", "routed",
+                "peerTests0", "peerTests1", "peerTests2", keys["tokenToTokenSwapInput"] + "_entry",
+                keys["payThrough"] + "_entry", keys["tokenToExchangeTransferOutput"] + "_gate"}
+    rejected(proof, expected, mismatch=True)
+
+    code, at, _ = replay.market.link_runtime(split_plan)
+    first = "tokenToTokenSwapInput"
+    assert at[first + ".peer"] == at["tokenToExchangeTransferInput.peer"]
+    assert at[first + ".peer"] < at["tokenToTokenTransferInput.peer"] < at["routeInput"]
+    assert "tokenToTokenTransferOutput.peer" not in at
+    assert at["tokenToTokenSwapOutput.peer"] < at["routeOutput"]
+    accepted(certificate(split, split_plan, code, at))
+    # Jump to a valid common block, bypassing only the stricter expiry.
+    bad = bytearray(code)
+    pc = at["acquire_" + first] + 4
+    assert bad[pc:pc+3] == b"\x61" + at[first + ".peer"].to_bytes(2, "big")
+    bad[pc+1:pc+3] = at["routeInput"].to_bytes(2, "big")
+    index = next(i for i, hop in enumerate(split_plan["routes"]) if hop["name"] == first)
+    rejected(certificate(split, split_plan, bytes(bad), at), {f"hop{index}_entry"})
+    print("Verified eight routed entries with shared and split guards, rejected inconsistent DSL and bytecode")
 
 
 if __name__ == "__main__":

@@ -319,20 +319,19 @@ def direct(emit, method, rows, logs):
 
 
 def route_guards(side, variants, common):
-    """Compare pure conjunctions within each phase, never across a call.
+    """Factor the pure phase *after* lookup. Keep each source row intact.
 
-    Dict equality ignores order and repeated tests. Emit in first-use order,
-    leaving every row intact for replay against the original DSL.
+    Routes can differ before pricing, but still share the same price return
+    address and must agree on the tests after pricing.
     """
-    def atoms(row):
-        guards = guard_atoms(row["shared"])
-        limits = {frozenset(limit.items()): limit for limit in row["limits"]}
-        return guards, limits
+    def limits(row):
+        return {frozenset(limit.items()): limit for limit in row["limits"]}
 
-    guards, limits = atoms(variants[0])
-    if any(atoms(row) != (guards, limits) for row in variants[1:]):
+    bounds = limits(variants[0])
+    if any(limits(row) != bounds for row in variants[1:]):
         raise ValueError(f"inconsistent guards sharing route{side}")
-    return predicates(common | guards), price_guards(limits.values())
+    shared = common | common_atoms(guard_atoms(row["shared"]) for row in variants)
+    return shared, price_guards(bounds.values())
 
 
 def routes(emit, method, rows, selectors):
@@ -340,16 +339,28 @@ def routes(emit, method, rows, selectors):
     common = common_atoms(guard_atoms(row["shared"]) for row in rows)
     for side, group in groupby(rows, key=lambda row: row["path"]):
         variants = list(group)
-        checks, limits = route_guards(side, variants, common)
+        shared, limits = route_guards(side, variants, common)
+        prefixes = {}
         for row in variants:
             name = row["name"]
             method(name)
             emit(predicates(entry_guards(emit, row)))
             emit(f"{4 + 32*row['target']} LOAD {CLEAN} acquire_{name}: {ACQUIRE}")
-            emit(f"@route{side} SWAP1 @find JUMP" if row["lookup"] else f"@route{side} JUMP")
+            extra = [g for g in guard_atoms(row["shared"]) if g not in shared]
+            resume = f"route{side}"
+            if extra:
+                resume = name + ".peer"
+                prefixes.setdefault(frozenset(extra), (extra, []))[1].append(resume)
+            emit(f"@{resume} SWAP1 @find JUMP" if row["lookup"] else f"@{resume} JUMP")
 
-        # [peer, recipient]. The ABI-only lookup precedes every shared guard.
-        emit(f"route{side}: DEST {checks} route{side}Pricing:")
+        # [peer, recipient]. Give equal conjunctions one address and let the
+        # last prefix fall through to the common checks without another jump.
+        for index, (extra, labels) in enumerate(prefixes.values(), 1):
+            emit(" ".join(label + ":" for label in labels))
+            emit(f"DEST {predicates(extra)}")
+            if index < len(prefixes):
+                emit(f"@route{side} JUMP")
+        emit(f"route{side}: DEST {predicates(shared)} route{side}Pricing:")
         if side == "Input":
             reserve(emit, "riReserve")
             emit("@riPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")

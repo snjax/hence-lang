@@ -171,7 +171,7 @@ def main():
          "let bought: Nat = call peer.ethToTokenTransferInput(minTokens, deadline, msg.sender)",
          "unsupported settlement"),
         ("let target = findExchange(asset)",
-         "let target = findExchange(asset)\n    require asset != zero", "inconsistent guards"),
+         "let target = findExchange(asset)\n    require asset != msg.sender", "unsupported address test"),
         ("ethInput(1, block.timestamp, msg.sender)",
          "ethInput(2, block.timestamp, msg.sender)", "unsupported receive path"),
         ("ethInput(1, block.timestamp, msg.sender)",
