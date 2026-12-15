@@ -48,4 +48,41 @@ example : Calls.readEstimate [] (.mstore .reply) = none := by decide +kernel
 example : Calls.readEstimate [] (.branch 1 .done .reply) = none := by decide +kernel
 example : (Remote.Trace.branch 1 store .reply).localLimit = some (10 + 22110) := by decide +kernel
 
+-- Realistic address input. Both the caller's high-bit check and the
+-- callee's strict response guard lead to the same rejection at PC 46.
+private def checkedCode : EVM.Bytes :=
+  [96,4,53,96,160,28,96,46,87,
+   99,112,160,130,49,95,82,96,4,53,96,32,82,96,32,95,96,36,96,28,95,84,
+   90,250,61,96,32,20,22,21,96,46,87,96,32,95,243,91,95,95,253]
+private def ops (xs : List WP.Op) (tail : Remote.Trace) :=
+  xs.foldr (fun x => Remote.Trace.op (.next x)) tail
+private def balance : Remote.Trace :=
+  let read := Remote.Trace.direct 46 false (ops [.push 1 32,.zero] .reply)
+  let site := ops [.push 1 32,.zero,.push 1 36,.push 1 28,.zero,.load] read
+  let arg := ops [.push 1 4,.input,.push 1 32] (.word 1 site)
+  let call := ops [.push 4 0x70a08231,.zero] (.word 0 arg)
+  ops [.push 1 4,.input,.push 1 160,.shr,.push 1 46] (.branch 46 call .revert)
+
+example : balance.check checkedCode (EVM.jumpdests checkedCode) 0 = true := by decide +kernel
+example : Calls.readEstimate [TokenPeer.interface .balanceOf] balance =
+    some (2167 + Calls.queryBudget (TokenPeer.interface .balanceOf) (.direct 0 false) 5)
+    := by decide +kernel
+
+-- A return address below the inputs, a shared helper at PC 20 and a
+-- JUMPDEST at 38. The same pricing theorem validates this guard shape.
+private def sharedCode : EVM.Bytes :=
+  [96,38] ++ (request 0).take 15 ++
+  [96,20,86,91,90,250,21,96,45,87,61,96,32,24,96,45,87,95,81,144,86,
+   91,95,82,96,32,95,243,91,95,95,253]
+private def shared : Remote.Trace :=
+  let ret := ops [.label,.zero] (.word 0 (ops [.push 1 32,.zero] .reply))
+  let target := ops [.label] (.invoke 45 38 ret)
+  ops [.push 1 38] (prepare (ops [.push 1 20] (.op (.go 20) target)))
+
+example : shared.check sharedCode (EVM.jumpdests sharedCode) 0 = true := by decide +kernel
+example : Calls.readEstimate [getter] shared =
+    some (2138 + Calls.queryBudget getter (.jump 38) 14) := by decide +kernel
+example : Calls.readEstimate [] .revert = none := by decide +kernel
+
+#print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.readEstimateRuns
 end TestRemoteLocal

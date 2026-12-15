@@ -10,6 +10,15 @@ open FrameProof.Remote (Point Staged payment Trace)
 set_option maxHeartbeats 1200000
 set_option maxRecDepth 16000
 
+private def continues : Trace → Bool
+  | .revert => false
+  | _ => true
+
+/-- Exclude only terminal rejections. These still contribute to the maximum
+    local price. The checked model below proves them inconsistent with any
+    successful DSL prediction. In particular this supports address guards. -/
+private def boundaries (tr : Trace) := tr.frontier.filter continues
+
 private def terminal : List Trace → Option Nat
   | [.reply] => some 0
   | [.done] => some 104
@@ -22,17 +31,17 @@ private def nextRead : List Trace → Option (StaticRead.Resume × Trace)
   | [.direct _ short tail] => some (.direct 0 short,tail)
   | _ => none
 
-/-- For the straight-line read profile we require a unique boundary on
+/-- For the straight-line read profile we require a unique non-reverting boundary on
     every stretch. Unresolved branches and mismatched call counts fail
     closed. The terminal cost includes release of the lock for actions. -/
 def readPlan : List Header → Trace → Option (List FuelStep)
   | [], tr => do
     let n ← tr.localLimit
-    let k ← terminal tr.frontier
+    let k ← terminal (boundaries tr)
     return [.localPath (n+k) (n+k)]
   | h::hs, tr => do
     let n ← tr.localLimit
-    let (ret,tail) ← nextRead tr.frontier
+    let (ret,tail) ← nextRead (boundaries tr)
     let rest ← readPlan hs tail
     return .localPath n n :: .read h ret :: rest
 
@@ -64,10 +73,20 @@ inductive PredictedReads (hs : List Header) (peers : Peers) (keys : Keys) (book 
 def Returned (Q : Remote.Postcondition σ) (r : DSL.Fixed.Result σ) (o : Outcome) :=
   ∃ t raw, o.exit = .returned raw ∧ Q r t raw
 
+private theorem memberOfBoundary {edge : Trace} (mem : edge ∈ tr.frontier)
+    (model : Remote.Models j f held Q edge xs t ws prog) (pr : prog ≠ .fail) :
+    edge ∈ boundaries tr := by
+  refine List.mem_filter.mpr ⟨mem,?_⟩
+  cases edge <;> try rfl
+  unfold Remote.Models at model
+  rw [Trace.eval] at model
+  exact absurd model.2 pr
+
 private theorem lastRuns (ready : Remote.Ready j f held)
-    (edge : tr.AtEdge j f held Q (.done r) p) (fee : terminal tr.frontier = some budget) :
+    (edge : tr.AtEdge j f held Q (.done r) p) (fee : terminal (boundaries tr) = some budget) :
     Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
+  have mem := memberOfBoundary mem model (fun h => nomatch h)
   unfold Remote.Models at model
   unfold terminal at fee
   split at fee <;> try contradiction
@@ -173,6 +192,7 @@ private theorem runPlan {steps : List FuelStep}
       ready ok model localEq pt stage ?_).weaken (by simp [FuelStep.before,Remote.Reserve.localCost])
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
+    have mem := memberOfBoundary mem body (fun h => nomatch h)
     unfold nextRead at call
     split at call <;> try contradiction
     · next d ret suffix eq =>
