@@ -397,6 +397,8 @@ def main():
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
                     help="fixed executes the two trusted local Lean sources")
+    up.add_argument("--keep-behavior", action="store_true",
+                    help="Fixed only: include --keep-abi and compare old DSL methods on the same transcript")
     up.add_argument("--keep-abi", action="store_true",
                     help="Fixed only: retain published methods, returns, view flags and indexed event fields")
     up.add_argument("earlier", type=Path, help="original source")
@@ -454,7 +456,9 @@ def main():
             if args.engine == "fixed":
                 from fixed_upgrade import upgrade
                 return upgrade(args.earlier, args.first, args.later, args.second, args.out,
-                               trust=args.trust, keep_abi=args.keep_abi)
+                               trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior)
+            if args.keep_behavior:
+                raise ValueError("--keep-behavior requires --engine fixed")
             if args.keep_abi:
                 raise ValueError("--keep-abi requires --engine fixed")
             from auto_upgrade import upgrade

@@ -155,6 +155,7 @@ def main():
                 *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_keep_abi.py", "--linked")
+        run(sys.executable, "-B", "scripts/test_fixed_behavior.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_fixed_assumed.py")
         run(sys.executable, "-B", "scripts/test_fixed_assumed_args.py", "--linked")

@@ -371,10 +371,12 @@ cmp .work/Bounds-z3/creation.hex .work/Bounds-cvc5/creation.hex
 python3 scripts/fem.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
 python3 scripts/fem.py build examples/fixed/CountV2.lean .work/CountV2 --engine fixed --trust native
 python3 scripts/fem.py upgrade examples/fixed/Count.lean .work/Count \
-  examples/fixed/CountV2.lean .work/CountV2 --engine fixed --keep-abi --trust native --out .work/Switch.lean
+  examples/fixed/CountV2.lean .work/CountV2 --engine fixed --keep-behavior --trust native --out .work/Switch.lean
 ```
 
 Ключ `--keep-abi` добавляет доказательство [KeepsABI](../../FormalEVM/IR/Auto/Batch/Extension.lean). Каждый опубликованный метод должен сохранить сигнатуру, типы результатов и признак `view`, а каждое событие — типы и позиции `indexed`. Новые методы и события разрешены. Аргументы конструктора могут меняться. Одинаковые заголовки допускают изменения в логике методов. Без ключа проверяется миграция без требования сохранить интерфейс.
+
+Ключ `--keep-behavior` включает `--keep-abi` и проверяет [поведение старых методов](../../FormalEVM/IR/Auto/Batch/Behavior.lean) на уровне DSL. Для любого состояния новой версии отбрасываем добавленные поля и сравниваем результат каждого старого метода. Фиксируем одинаковые входы, условия вызова и последовательность внешних запросов и ответов. Должны совпасть старые поля, возвращённые значения, логи и отказы. Например, добавление `checkpoint` допустимо, а подмена `total += n` на `total += s.total` не проходит. Изменение стоимости газа и доступности других контрактов остаётся за рамками сравнения.
 
 `upgrade` повторно проверяет оба пакета и строит одну теорему о конкретных байтах. Имена и порядок существующих полей должны сохраниться. Неиспользованные слоты старого контракта равны нулю, поэтому новое поле тоже получит ноль. Конструктор второй версии при замене кода не запускается. Инвариант `checkpoint = total` подошёл бы для начального состояния, но при обновлении уже накопленного счётчика равенство может нарушиться.
 
