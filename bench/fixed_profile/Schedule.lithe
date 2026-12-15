@@ -1,0 +1,60 @@
+import "std/uint";
+import "std/evm";
+
+event Scheduled of record { initial : uint; target : uint; started : uint; deadline : uint; }
+event Frozen of record { rate : uint; time : uint; }
+
+storage is record { owner : address; initial : uint; target : uint; started : uint; deadline : uint; }
+
+deploy(const rate : uint) is {
+  storage.owner := Evm.sender();
+  storage.initial := rate;
+  storage.target := rate;
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+view function price() : uint raises forwarded is {
+  const now : uint := uint(Evm.blockTimestamp());
+  const b : uint := storage.target;
+  var x : uint := b;
+  if now < storage.deadline then {
+    const a : uint := storage.initial;
+    const rising : bool := a < b;
+    const distance : uint := if rising then Uint.wrappingSub(b, a) else Uint.wrappingSub(a, b);
+    const elapsed : uint := Uint.wrappingSub(now, storage.started);
+    const product : uint := Uint.wrappingMul(distance, elapsed);
+    if elapsed <> 0 then { check(product / elapsed = distance); }
+    const step : uint := product / Uint.wrappingSub(storage.deadline, storage.started);
+    x := if rising then Uint.wrappingAdd(a, step) else Uint.wrappingSub(a, step);
+  }
+} with x
+
+external view function current() : uint raises forwarded is price()
+
+external function schedule(const rate : uint; const untilTime : uint) raises forwarded is {
+  check(Evm.sender() = storage.owner);
+  const now : uint := uint(Evm.blockTimestamp());
+  const soonest : uint := Uint.wrappingAdd(now, 3600);
+  check(soonest >= now and untilTime >= soonest);
+  check(rate > 0 and rate < 10000);
+  const x : uint := price();
+  storage.initial := x;
+  storage.target := rate;
+  storage.started := now;
+  storage.deadline := untilTime;
+  emit Scheduled { initial = x; target = rate; started = now; deadline = untilTime; };
+}
+
+external function freeze() raises forwarded is {
+  check(Evm.sender() = storage.owner);
+  const x : uint := price();
+  const now : uint := uint(Evm.blockTimestamp());
+  storage.initial := x;
+  storage.target := x;
+  storage.started := now;
+  storage.deadline := now;
+  emit Frozen { rate = x; time = now; };
+}

@@ -1,0 +1,1828 @@
+{
+  "tools": {
+    "solc": "0.9.0+e1c1dafd",
+    "solar": "0.3.1+a849fe3d",
+    "lithe": "0.7.0+ce0b12f7",
+    "anvil": "1.4.4+05794498"
+  },
+  "hardfork": "Cancun",
+  "contracts": {
+    "Schedule": {
+      "source_sha256": {
+        "fixed": "1ff465ae1a4b3aa92f7d1f018e689a2768aa27a899949c044c24b74608ec5d77",
+        "local": {
+          "sol": "706b10b19f22da0da19f0ae1cff1f09df5257c10a1c36f8895cc6b93561b9b0a",
+          "lithe": "7e96320f475e8c3403d0eb6dd0140b5bf23b134fb06353551e448b08d27b2ca1"
+        },
+        "guarded": {
+          "sol": "93f7125f427598c7b009ba9ce07ff3d2f41c92d90de4d1560a175fe9422a7a0a",
+          "lithe": "6f854020ee4baf734c6d87e668e26d077232f9f8a914dcfe00c9b7e1bf992bed"
+        }
+      },
+      "native_decide_facts": 0,
+      "selectors": {
+        "current()": "9fa6a6e3",
+        "schedule(uint256,uint256)": "1d9b1d6f",
+        "freeze()": "62a5af3b"
+      },
+      "users": [
+        "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+      ],
+      "initial": [
+        1390849295786071768276380950238675083608645509734,
+        101,
+        101,
+        0,
+        0
+      ],
+      "cases": {
+        "current.initial": {
+          "time": 1800000001,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000065",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 0
+        },
+        "schedule.unauthorized": {
+          "time": 1800000002,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000320000000000000000000000000000000000000000000000000000000006b49ee20",
+          "mode": "update",
+          "sender": 1,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 0
+        },
+        "schedule.short": {
+          "time": 1800000003,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000320000000000000000000000000000000000000000000000000000000006b49ee",
+          "mode": "update",
+          "sender": 0,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 0
+        },
+        "schedule.tooSoon": {
+          "time": 1800000004,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000320000000000000000000000000000000000000000000000000000000006b49e013",
+          "mode": "update",
+          "sender": 0,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 0
+        },
+        "schedule.zero": {
+          "time": 1800000005,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006b49ee20",
+          "mode": "update",
+          "sender": 0,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 0
+        },
+        "schedule.limit": {
+          "time": 1800000006,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006b49ee20",
+          "mode": "update",
+          "sender": 0,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 0
+        },
+        "current.value": {
+          "time": 1800000007,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 0,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            101,
+            0,
+            0
+          ],
+          "value": 1
+        },
+        "schedule.rise": {
+          "time": 1800000010,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000320000000000000000000000000000000000000000000000000000000006b49e01a",
+          "mode": "update",
+          "sender": 0,
+          "status": true,
+          "output": "0x",
+          "logs": [
+            {
+              "topics": [
+                "0xf8d6f239a8a7c01e56351b643c93baf9708cce13486e27630af5090afb219c57"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000000650000000000000000000000000000000000000000000000000000000000000320000000000000000000000000000000000000000000000000000000006b49d20a000000000000000000000000000000000000000000000000000000006b49e01a"
+            }
+          ],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            800,
+            1800000010,
+            1800003610
+          ],
+          "value": 0
+        },
+        "current.rise": {
+          "time": 1800001810,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 1,
+          "status": true,
+          "output": "0x00000000000000000000000000000000000000000000000000000000000001c2",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            800,
+            1800000010,
+            1800003610
+          ],
+          "value": 0
+        },
+        "freeze.unauthorized": {
+          "time": 1800001811,
+          "input": "0x62a5af3b",
+          "mode": "update",
+          "sender": 1,
+          "status": false,
+          "output": "0x",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            101,
+            800,
+            1800000010,
+            1800003610
+          ],
+          "value": 0
+        },
+        "schedule.redirect": {
+          "time": 1800001820,
+          "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000006b49e72c",
+          "mode": "update",
+          "sender": 0,
+          "status": true,
+          "output": "0x",
+          "logs": [
+            {
+              "topics": [
+                "0xf8d6f239a8a7c01e56351b643c93baf9708cce13486e27630af5090afb219c57"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000001c40000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000006b49d91c000000000000000000000000000000000000000000000000000000006b49e72c"
+            }
+          ],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            452,
+            7,
+            1800001820,
+            1800005420
+          ],
+          "value": 0
+        },
+        "current.fall": {
+          "time": 1800003020,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000130",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            452,
+            7,
+            1800001820,
+            1800005420
+          ],
+          "value": 0
+        },
+        "freeze.midway": {
+          "time": 1800003021,
+          "input": "0x62a5af3b",
+          "mode": "update",
+          "sender": 0,
+          "status": true,
+          "output": "0x",
+          "logs": [
+            {
+              "topics": [
+                "0x3e488e247bd383c586f4fc0350fed312fc2af4b1012529d2252ed33efd8fe631"
+              ],
+              "data": "0x0000000000000000000000000000000000000000000000000000000000000130000000000000000000000000000000000000000000000000000000006b49ddcd"
+            }
+          ],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            304,
+            304,
+            1800003021,
+            1800003021
+          ],
+          "value": 0
+        },
+        "current.frozen": {
+          "time": 1800003022,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 0,
+          "status": true,
+          "output": "0x0000000000000000000000000000000000000000000000000000000000000130",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            304,
+            304,
+            1800003021,
+            1800003021
+          ],
+          "value": 0
+        },
+        "schedule.resume": {
+          "time": 1800003030,
+          "input": "0x1d9b1d6f000000000000000000000000000000000000000000000000000000000000270f000000000000000000000000000000000000000000000000000000006b49ebe6",
+          "mode": "update",
+          "sender": 0,
+          "status": true,
+          "output": "0x",
+          "logs": [
+            {
+              "topics": [
+                "0xf8d6f239a8a7c01e56351b643c93baf9708cce13486e27630af5090afb219c57"
+              ],
+              "data": "0x0000000000000000000000000000000000000000000000000000000000000130000000000000000000000000000000000000000000000000000000000000270f000000000000000000000000000000000000000000000000000000006b49ddd6000000000000000000000000000000000000000000000000000000006b49ebe6"
+            }
+          ],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            304,
+            9999,
+            1800003030,
+            1800006630
+          ],
+          "value": 0
+        },
+        "current.before": {
+          "time": 1800006629,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 0,
+          "status": true,
+          "output": "0x000000000000000000000000000000000000000000000000000000000000270c",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            304,
+            9999,
+            1800003030,
+            1800006630
+          ],
+          "value": 0
+        },
+        "current.deadline": {
+          "time": 1800006630,
+          "input": "0x9fa6a6e3",
+          "mode": "view",
+          "sender": 0,
+          "status": true,
+          "output": "0x000000000000000000000000000000000000000000000000000000000000270f",
+          "logs": [],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            304,
+            9999,
+            1800003030,
+            1800006630
+          ],
+          "value": 0
+        },
+        "freeze.expired": {
+          "time": 1800006631,
+          "input": "0x62a5af3b",
+          "mode": "update",
+          "sender": 0,
+          "status": true,
+          "output": "0x",
+          "logs": [
+            {
+              "topics": [
+                "0x3e488e247bd383c586f4fc0350fed312fc2af4b1012529d2252ed33efd8fe631"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000270f000000000000000000000000000000000000000000000000000000006b49ebe7"
+            }
+          ],
+          "state": [
+            1390849295786071768276380950238675083608645509734,
+            9999,
+            9999,
+            1800006631,
+            1800006631
+          ],
+          "value": 0
+        }
+      },
+      "overflow_control": {
+        "initial": [
+          1390849295786071768276380950238675083608645509734,
+          115792089237316195423570985008687907853269984665640564039457584007913129639935,
+          115792089237316195423570985008687907853269984665640564039457584007913129639935,
+          0,
+          0
+        ],
+        "cases": {
+          "schedule.max": {
+            "time": 1800000001,
+            "input": "0x1d9b1d6f0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000006b49e011",
+            "mode": "update",
+            "sender": 0,
+            "status": true,
+            "output": "0x",
+            "logs": [
+              {
+                "topics": [
+                  "0xf8d6f239a8a7c01e56351b643c93baf9708cce13486e27630af5090afb219c57"
+                ],
+                "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000006b49d201000000000000000000000000000000000000000000000000000000006b49e011"
+              }
+            ],
+            "state": [
+              1390849295786071768276380950238675083608645509734,
+              115792089237316195423570985008687907853269984665640564039457584007913129639935,
+              1,
+              1800000001,
+              1800003601
+            ],
+            "value": 0
+          },
+          "current.large": {
+            "time": 1800000002,
+            "input": "0x9fa6a6e3",
+            "mode": "view",
+            "sender": 0,
+            "status": true,
+            "output": "0xffedcba987654320fedcba987654320fedcba987654320fedcba987654320fed",
+            "logs": [],
+            "state": [
+              1390849295786071768276380950238675083608645509734,
+              115792089237316195423570985008687907853269984665640564039457584007913129639935,
+              1,
+              1800000001,
+              1800003601
+            ],
+            "value": 0
+          },
+          "current.overflow": {
+            "time": 1800000003,
+            "input": "0x9fa6a6e3",
+            "mode": "view",
+            "sender": 0,
+            "status": false,
+            "output": "0x",
+            "logs": [],
+            "state": [
+              1390849295786071768276380950238675083608645509734,
+              115792089237316195423570985008687907853269984665640564039457584007913129639935,
+              1,
+              1800000001,
+              1800003601
+            ],
+            "value": 0
+          },
+          "freeze.overflow": {
+            "time": 1800000004,
+            "input": "0x62a5af3b",
+            "mode": "update",
+            "sender": 0,
+            "status": false,
+            "output": "0x",
+            "logs": [],
+            "state": [
+              1390849295786071768276380950238675083608645509734,
+              115792089237316195423570985008687907853269984665640564039457584007913129639935,
+              1,
+              1800000001,
+              1800003601
+            ],
+            "value": 0
+          },
+          "schedule.overflow": {
+            "time": 1800000005,
+            "input": "0x1d9b1d6f000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000006b49ee20",
+            "mode": "update",
+            "sender": 0,
+            "status": false,
+            "output": "0x",
+            "logs": [],
+            "state": [
+              1390849295786071768276380950238675083608645509734,
+              115792089237316195423570985008687907853269984665640564039457584007913129639935,
+              1,
+              1800000001,
+              1800003601
+            ],
+            "value": 0
+          },
+          "current.recovered": {
+            "time": 1800003601,
+            "input": "0x9fa6a6e3",
+            "mode": "view",
+            "sender": 0,
+            "status": true,
+            "output": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "logs": [],
+            "state": [
+              1390849295786071768276380950238675083608645509734,
+              115792089237316195423570985008687907853269984665640564039457584007913129639935,
+              1,
+              1800000001,
+              1800003601
+            ],
+            "value": 0
+          }
+        }
+      },
+      "measurements": [
+        {
+          "kind": "fixed",
+          "labels": [
+            "fixed"
+          ],
+          "init_bytes": 455,
+          "runtime_bytes": 409,
+          "init_sha256": "87f53817e2a1b4959f3df8b26eca4b83e04e2686904ea49c6a5a6c319148a0d0",
+          "runtime_sha256": "ca3a86ac2bbd09e140d23dfda210317d538c609cd413b5a70cda5c16e7f39f69",
+          "deploy": 208668,
+          "deploy_value": 60450,
+          "gas": {
+            "current.initial": 29720,
+            "schedule.unauthorized": 23821,
+            "schedule.short": 21580,
+            "schedule.tooSoon": 23876,
+            "schedule.zero": 23874,
+            "schedule.limit": 23926,
+            "current.value": 21235,
+            "schedule.rise": 77369,
+            "current.rise": 29861,
+            "freeze.unauthorized": 23504,
+            "schedule.redirect": 46098,
+            "current.fall": 29857,
+            "freeze.midway": 45142,
+            "current.frozen": 29720,
+            "schedule.resume": 43169,
+            "current.before": 29861,
+            "current.deadline": 29720,
+            "freeze.expired": 42205
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 200,
+            "schedule.short": 100,
+            "schedule.tooSoon": 200,
+            "schedule.zero": 200,
+            "schedule.limit": 200,
+            "current.value": 100,
+            "schedule.rise": 300,
+            "current.rise": 100,
+            "freeze.unauthorized": 200,
+            "schedule.redirect": 300,
+            "current.fall": 100,
+            "freeze.midway": 300,
+            "current.frozen": 100,
+            "schedule.resume": 300,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 300
+          },
+          "sloads": {
+            "current.initial": 4,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 5,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 4,
+            "schedule.resume": 5,
+            "current.before": 4,
+            "current.deadline": 4,
+            "freeze.expired": 5
+          },
+          "overflow_control": {
+            "deploy": 209040,
+            "deploy_value": 60822,
+            "gas": {
+              "schedule.max": 77357,
+              "current.large": 29857,
+              "current.overflow": 29826,
+              "freeze.overflow": 32107,
+              "schedule.overflow": 32517,
+              "current.recovered": 29720
+            },
+            "transient": {
+              "schedule.max": 300,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 200,
+              "schedule.overflow": 200,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 5,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 4
+            }
+          }
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "init_bytes": 662,
+          "runtime_bytes": 537,
+          "init_sha256": "0ccf0eda98e1123b287af5400f5fb344f531dccdbcc05ebe30e46ffd1ca7c0fb",
+          "runtime_sha256": "a513668abf1a3ceb5fd6ea2ada4a0f5b04ef1bf162bdd640fe9d38c1cdf265e7",
+          "deploy": 237589,
+          "deploy_value": 63560,
+          "gas": {
+            "current.initial": 25507,
+            "schedule.unauthorized": 23673,
+            "schedule.short": 21501,
+            "schedule.tooSoon": 23759,
+            "schedule.zero": 23777,
+            "schedule.limit": 23824,
+            "current.value": 21200,
+            "schedule.rise": 77158,
+            "current.rise": 29990,
+            "freeze.unauthorized": 23348,
+            "schedule.redirect": 46029,
+            "current.fall": 30006,
+            "freeze.midway": 45029,
+            "current.frozen": 25507,
+            "schedule.resume": 42958,
+            "current.before": 29990,
+            "current.deadline": 25507,
+            "freeze.expired": 41930
+          },
+          "transient": {
+            "current.initial": 0,
+            "schedule.unauthorized": 0,
+            "schedule.short": 0,
+            "schedule.tooSoon": 0,
+            "schedule.zero": 0,
+            "schedule.limit": 0,
+            "current.value": 0,
+            "schedule.rise": 0,
+            "current.rise": 0,
+            "freeze.unauthorized": 0,
+            "schedule.redirect": 0,
+            "current.fall": 0,
+            "freeze.midway": 0,
+            "current.frozen": 0,
+            "schedule.resume": 0,
+            "current.before": 0,
+            "current.deadline": 0,
+            "freeze.expired": 0
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 237961,
+            "deploy_value": 63932,
+            "gas": {
+              "schedule.max": 77146,
+              "current.large": 30006,
+              "current.overflow": 29896,
+              "freeze.overflow": 32018,
+              "schedule.overflow": 32488,
+              "current.recovered": 25507
+            },
+            "transient": {
+              "schedule.max": 0,
+              "current.large": 0,
+              "current.overflow": 0,
+              "freeze.overflow": 0,
+              "schedule.overflow": 0,
+              "current.recovered": 0
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "init_bytes": 749,
+          "runtime_bytes": 642,
+          "init_sha256": "62e8437d74ad956ef27da126faf59863b22953ff6cf9c16543b11e14027d482d",
+          "runtime_sha256": "a194b0d6128640391c2a47aa5d175d613377fb3875b2db7dbaf37016bfbe476c",
+          "deploy": 260012,
+          "deploy_value": 65001,
+          "gas": {
+            "current.initial": 25539,
+            "schedule.unauthorized": 23744,
+            "schedule.short": 21535,
+            "schedule.tooSoon": 23815,
+            "schedule.zero": 23835,
+            "schedule.limit": 23870,
+            "current.value": 21107,
+            "schedule.rise": 77279,
+            "current.rise": 30175,
+            "freeze.unauthorized": 23340,
+            "schedule.redirect": 46303,
+            "current.fall": 30195,
+            "freeze.midway": 45253,
+            "current.frozen": 25539,
+            "schedule.resume": 43079,
+            "current.before": 30175,
+            "current.deadline": 25539,
+            "freeze.expired": 41997
+          },
+          "transient": {
+            "current.initial": 0,
+            "schedule.unauthorized": 0,
+            "schedule.short": 0,
+            "schedule.tooSoon": 0,
+            "schedule.zero": 0,
+            "schedule.limit": 0,
+            "current.value": 0,
+            "schedule.rise": 0,
+            "current.rise": 0,
+            "freeze.unauthorized": 0,
+            "schedule.redirect": 0,
+            "current.fall": 0,
+            "freeze.midway": 0,
+            "current.frozen": 0,
+            "schedule.resume": 0,
+            "current.before": 0,
+            "current.deadline": 0,
+            "freeze.expired": 0
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 6,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 7,
+            "current.fall": 6,
+            "freeze.midway": 7,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 6,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 260384,
+            "deploy_value": 65373,
+            "gas": {
+              "schedule.max": 77267,
+              "current.large": 30195,
+              "current.overflow": 29827,
+              "freeze.overflow": 31944,
+              "schedule.overflow": 32462,
+              "current.recovered": 25539
+            },
+            "transient": {
+              "schedule.max": 0,
+              "current.large": 0,
+              "current.overflow": 0,
+              "freeze.overflow": 0,
+              "schedule.overflow": 0,
+              "current.recovered": 0
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 6,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/gas/200",
+            "solar/size/200",
+            "solar/gas/10000",
+            "solar/size/10000",
+            "solar/gas/1000000",
+            "solar/size/1000000"
+          ],
+          "init_bytes": 447,
+          "runtime_bytes": 380,
+          "init_sha256": "8f85c4eb33b69cb1a7641aaea16679a32413e2d3d5728180b8d2ef0be10822a1",
+          "runtime_sha256": "ee6afeae3f7e80b3463ab9756b023d1196210272db9e8a5a9361550c616bfe1a",
+          "deploy": 202793,
+          "deploy_value": 60415,
+          "gas": {
+            "current.initial": 25415,
+            "schedule.unauthorized": 23599,
+            "schedule.short": 21451,
+            "schedule.tooSoon": 23646,
+            "schedule.zero": 23647,
+            "schedule.limit": 23693,
+            "current.value": 21084,
+            "schedule.rise": 77006,
+            "current.rise": 29819,
+            "freeze.unauthorized": 23272,
+            "schedule.redirect": 45798,
+            "current.fall": 29819,
+            "freeze.midway": 44838,
+            "current.frozen": 25415,
+            "schedule.resume": 42806,
+            "current.before": 29819,
+            "current.deadline": 25415,
+            "freeze.expired": 41834
+          },
+          "transient": {
+            "current.initial": 0,
+            "schedule.unauthorized": 0,
+            "schedule.short": 0,
+            "schedule.tooSoon": 0,
+            "schedule.zero": 0,
+            "schedule.limit": 0,
+            "current.value": 0,
+            "schedule.rise": 0,
+            "current.rise": 0,
+            "freeze.unauthorized": 0,
+            "schedule.redirect": 0,
+            "current.fall": 0,
+            "freeze.midway": 0,
+            "current.frozen": 0,
+            "schedule.resume": 0,
+            "current.before": 0,
+            "current.deadline": 0,
+            "freeze.expired": 0
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 203165,
+            "deploy_value": 60787,
+            "gas": {
+              "schedule.max": 76994,
+              "current.large": 29819,
+              "current.overflow": 29724,
+              "freeze.overflow": 31845,
+              "schedule.overflow": 32254,
+              "current.recovered": 25415
+            },
+            "transient": {
+              "schedule.max": 0,
+              "current.large": 0,
+              "current.overflow": 0,
+              "freeze.overflow": 0,
+              "schedule.overflow": 0,
+              "current.recovered": 0
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "init_bytes": 801,
+          "runtime_bytes": 676,
+          "init_sha256": "82ff844fc8252ba06f6e1e08c9fe0af47599087ca716e116d07dfd0971ed0d3c",
+          "runtime_sha256": "e0112925e4f2f1e7c08f4c1e0c2c36b0d3fbc324d19c5bad88355b7dd2bcd903",
+          "deploy": 267318,
+          "deploy_value": 65458,
+          "gas": {
+            "current.initial": 25504,
+            "schedule.unauthorized": 23652,
+            "schedule.short": 21498,
+            "schedule.tooSoon": 23738,
+            "schedule.zero": 23756,
+            "schedule.limit": 23803,
+            "current.value": 21200,
+            "schedule.rise": 77137,
+            "current.rise": 29987,
+            "freeze.unauthorized": 23333,
+            "schedule.redirect": 46008,
+            "current.fall": 30003,
+            "freeze.midway": 45014,
+            "current.frozen": 25504,
+            "schedule.resume": 42937,
+            "current.before": 29987,
+            "current.deadline": 25504,
+            "freeze.expired": 41915
+          },
+          "transient": {
+            "current.initial": 0,
+            "schedule.unauthorized": 0,
+            "schedule.short": 0,
+            "schedule.tooSoon": 0,
+            "schedule.zero": 0,
+            "schedule.limit": 0,
+            "current.value": 0,
+            "schedule.rise": 0,
+            "current.rise": 0,
+            "freeze.unauthorized": 0,
+            "schedule.redirect": 0,
+            "current.fall": 0,
+            "freeze.midway": 0,
+            "current.frozen": 0,
+            "schedule.resume": 0,
+            "current.before": 0,
+            "current.deadline": 0,
+            "freeze.expired": 0
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 267690,
+            "deploy_value": 65830,
+            "gas": {
+              "schedule.max": 77125,
+              "current.large": 30003,
+              "current.overflow": 29893,
+              "freeze.overflow": 32003,
+              "schedule.overflow": 32467,
+              "current.recovered": 25504
+            },
+            "transient": {
+              "schedule.max": 0,
+              "current.large": 0,
+              "current.overflow": 0,
+              "freeze.overflow": 0,
+              "schedule.overflow": 0,
+              "current.recovered": 0
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "init_bytes": 800,
+          "runtime_bytes": 693,
+          "init_sha256": "475882a0c9b6d35b899ba0d4c23cb7cc53acdafa5b57446c9266a94cdc6fdaee",
+          "runtime_sha256": "e734661ad3e266d113b0d1da698a1de9ea0c7a5852384ec2753b213d39fcfb7f",
+          "deploy": 270700,
+          "deploy_value": 65483,
+          "gas": {
+            "current.initial": 25539,
+            "schedule.unauthorized": 23732,
+            "schedule.short": 21535,
+            "schedule.tooSoon": 23803,
+            "schedule.zero": 23823,
+            "schedule.limit": 23858,
+            "current.value": 21107,
+            "schedule.rise": 77267,
+            "current.rise": 30175,
+            "freeze.unauthorized": 23328,
+            "schedule.redirect": 46291,
+            "current.fall": 30195,
+            "freeze.midway": 45241,
+            "current.frozen": 25539,
+            "schedule.resume": 43067,
+            "current.before": 30175,
+            "current.deadline": 25539,
+            "freeze.expired": 41985
+          },
+          "transient": {
+            "current.initial": 0,
+            "schedule.unauthorized": 0,
+            "schedule.short": 0,
+            "schedule.tooSoon": 0,
+            "schedule.zero": 0,
+            "schedule.limit": 0,
+            "current.value": 0,
+            "schedule.rise": 0,
+            "current.rise": 0,
+            "freeze.unauthorized": 0,
+            "schedule.redirect": 0,
+            "current.fall": 0,
+            "freeze.midway": 0,
+            "current.frozen": 0,
+            "schedule.resume": 0,
+            "current.before": 0,
+            "current.deadline": 0,
+            "freeze.expired": 0
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 6,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 7,
+            "current.fall": 6,
+            "freeze.midway": 7,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 6,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 271072,
+            "deploy_value": 65855,
+            "gas": {
+              "schedule.max": 77255,
+              "current.large": 30195,
+              "current.overflow": 29827,
+              "freeze.overflow": 31932,
+              "schedule.overflow": 32450,
+              "current.recovered": 25539
+            },
+            "transient": {
+              "schedule.max": 0,
+              "current.large": 0,
+              "current.overflow": 0,
+              "freeze.overflow": 0,
+              "schedule.overflow": 0,
+              "current.recovered": 0
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 6,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "local",
+          "labels": [
+            "lithe/prague"
+          ],
+          "init_bytes": 452,
+          "runtime_bytes": 387,
+          "init_sha256": "515299005c22c499223ba8115cf35c376ef631bc57d2ecc5d944da235d93b2b8",
+          "runtime_sha256": "44c18ce74eb71e55f3f350ee149d81d57c92692fa3b0b4cbabed9b65f91c2ec5",
+          "deploy": 204292,
+          "deploy_value": 60352,
+          "gas": {
+            "current.initial": 25438,
+            "schedule.unauthorized": 23588,
+            "schedule.short": 21451,
+            "schedule.tooSoon": 23632,
+            "schedule.zero": 23648,
+            "schedule.limit": 23672,
+            "current.value": 21095,
+            "schedule.rise": 76997,
+            "current.rise": 29804,
+            "freeze.unauthorized": 23261,
+            "schedule.redirect": 45751,
+            "current.fall": 29822,
+            "freeze.midway": 44821,
+            "current.frozen": 25438,
+            "schedule.resume": 42797,
+            "current.before": 29804,
+            "current.deadline": 25438,
+            "freeze.expired": 41837
+          },
+          "transient": {
+            "current.initial": 0,
+            "schedule.unauthorized": 0,
+            "schedule.short": 0,
+            "schedule.tooSoon": 0,
+            "schedule.zero": 0,
+            "schedule.limit": 0,
+            "current.value": 0,
+            "schedule.rise": 0,
+            "current.rise": 0,
+            "freeze.unauthorized": 0,
+            "schedule.redirect": 0,
+            "current.fall": 0,
+            "freeze.midway": 0,
+            "current.frozen": 0,
+            "schedule.resume": 0,
+            "current.before": 0,
+            "current.deadline": 0,
+            "freeze.expired": 0
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 204664,
+            "deploy_value": 60724,
+            "gas": {
+              "schedule.max": 76985,
+              "current.large": 29822,
+              "current.overflow": 29730,
+              "freeze.overflow": 31828,
+              "schedule.overflow": 32227,
+              "current.recovered": 25438
+            },
+            "transient": {
+              "schedule.max": 0,
+              "current.large": 0,
+              "current.overflow": 0,
+              "freeze.overflow": 0,
+              "schedule.overflow": 0,
+              "current.recovered": 0
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/viaIR/1",
+            "solc/viaIR/200"
+          ],
+          "init_bytes": 692,
+          "runtime_bytes": 567,
+          "init_sha256": "8f48d02a782730130ab982a9853a20da0d51689e9a98243237d607af566a2f27",
+          "runtime_sha256": "f52bac472f6abab6ec4ea8969e5e3747878d0586afe0c83454a44d54706210cf",
+          "deploy": 244042,
+          "deploy_value": 64006,
+          "gas": {
+            "current.initial": 25622,
+            "schedule.unauthorized": 23887,
+            "schedule.short": 21501,
+            "schedule.tooSoon": 23973,
+            "schedule.zero": 23991,
+            "schedule.limit": 24038,
+            "current.value": 21200,
+            "schedule.rise": 77477,
+            "current.rise": 30105,
+            "freeze.unauthorized": 23568,
+            "schedule.redirect": 46348,
+            "current.fall": 30121,
+            "freeze.midway": 45354,
+            "current.frozen": 25622,
+            "schedule.resume": 43277,
+            "current.before": 30105,
+            "current.deadline": 25622,
+            "freeze.expired": 42255
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 200,
+            "schedule.short": 0,
+            "schedule.tooSoon": 200,
+            "schedule.zero": 200,
+            "schedule.limit": 200,
+            "current.value": 0,
+            "schedule.rise": 300,
+            "current.rise": 100,
+            "freeze.unauthorized": 200,
+            "schedule.redirect": 300,
+            "current.fall": 100,
+            "freeze.midway": 300,
+            "current.frozen": 100,
+            "schedule.resume": 300,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 300
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 244414,
+            "deploy_value": 64378,
+            "gas": {
+              "schedule.max": 77465,
+              "current.large": 30121,
+              "current.overflow": 30011,
+              "freeze.overflow": 32238,
+              "schedule.overflow": 32702,
+              "current.recovered": 25622
+            },
+            "transient": {
+              "schedule.max": 300,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 200,
+              "schedule.overflow": 200,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/legacy/1",
+            "solc/legacy/200"
+          ],
+          "init_bytes": 804,
+          "runtime_bytes": 697,
+          "init_sha256": "c775467bd71d56730a43679fdcd066320c37eb2eedea309e355e62764399baf3",
+          "runtime_sha256": "97a78c1a57da44db46dfe9444b5ef806a8dc8305e23e267d54c796eb8150aa3f",
+          "deploy": 271890,
+          "deploy_value": 65873,
+          "gas": {
+            "current.initial": 25659,
+            "schedule.unauthorized": 23973,
+            "schedule.short": 21535,
+            "schedule.tooSoon": 24044,
+            "schedule.zero": 24064,
+            "schedule.limit": 24099,
+            "current.value": 21107,
+            "schedule.rise": 77618,
+            "current.rise": 30295,
+            "freeze.unauthorized": 23569,
+            "schedule.redirect": 46642,
+            "current.fall": 30315,
+            "freeze.midway": 45592,
+            "current.frozen": 25659,
+            "schedule.resume": 43418,
+            "current.before": 30295,
+            "current.deadline": 25659,
+            "freeze.expired": 42336
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 200,
+            "schedule.short": 0,
+            "schedule.tooSoon": 200,
+            "schedule.zero": 200,
+            "schedule.limit": 200,
+            "current.value": 0,
+            "schedule.rise": 300,
+            "current.rise": 100,
+            "freeze.unauthorized": 200,
+            "schedule.redirect": 300,
+            "current.fall": 100,
+            "freeze.midway": 300,
+            "current.frozen": 100,
+            "schedule.resume": 300,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 300
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 6,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 7,
+            "current.fall": 6,
+            "freeze.midway": 7,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 6,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 272262,
+            "deploy_value": 66245,
+            "gas": {
+              "schedule.max": 77606,
+              "current.large": 30315,
+              "current.overflow": 29947,
+              "freeze.overflow": 32173,
+              "schedule.overflow": 32691,
+              "current.recovered": 25659
+            },
+            "transient": {
+              "schedule.max": 300,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 200,
+              "schedule.overflow": 200,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 6,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solar/gas/1",
+            "solar/size/1",
+            "solar/gas/200",
+            "solar/size/200",
+            "solar/gas/10000",
+            "solar/size/10000",
+            "solar/gas/1000000",
+            "solar/size/1000000"
+          ],
+          "init_bytes": 469,
+          "runtime_bytes": 402,
+          "init_sha256": "4d9f9e34b8b0009332cf8427362fd3699ce32116612d468b4484df792af672b9",
+          "runtime_sha256": "02d43e5003da06741866f0aba5295f082582da20e8e0a80f5fec9a6127878089",
+          "deploy": 207553,
+          "deploy_value": 60769,
+          "gas": {
+            "current.initial": 25530,
+            "schedule.unauthorized": 23714,
+            "schedule.short": 21451,
+            "schedule.tooSoon": 23761,
+            "schedule.zero": 23762,
+            "schedule.limit": 23808,
+            "current.value": 21084,
+            "schedule.rise": 77227,
+            "current.rise": 29934,
+            "freeze.unauthorized": 23387,
+            "schedule.redirect": 46019,
+            "current.fall": 29934,
+            "freeze.midway": 45057,
+            "current.frozen": 25530,
+            "schedule.resume": 43027,
+            "current.before": 29934,
+            "current.deadline": 25530,
+            "freeze.expired": 42053
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 100,
+            "schedule.short": 0,
+            "schedule.tooSoon": 100,
+            "schedule.zero": 100,
+            "schedule.limit": 100,
+            "current.value": 0,
+            "schedule.rise": 200,
+            "current.rise": 100,
+            "freeze.unauthorized": 100,
+            "schedule.redirect": 200,
+            "current.fall": 100,
+            "freeze.midway": 200,
+            "current.frozen": 100,
+            "schedule.resume": 200,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 200
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 207925,
+            "deploy_value": 61141,
+            "gas": {
+              "schedule.max": 77215,
+              "current.large": 29934,
+              "current.overflow": 29839,
+              "freeze.overflow": 31960,
+              "schedule.overflow": 32369,
+              "current.recovered": 25530
+            },
+            "transient": {
+              "schedule.max": 200,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 100,
+              "schedule.overflow": 100,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/viaIR/10000",
+            "solc/viaIR/1000000"
+          ],
+          "init_bytes": 833,
+          "runtime_bytes": 708,
+          "init_sha256": "408b49a1e469a5594aaefc35abb38e84829b6b86bb2ab71f53fd287340942f7a",
+          "runtime_sha256": "4ad5fa6fba16b3fbaee03cbaebae93104a7c0c8bc71dee251149c75c3302bb35",
+          "deploy": 274214,
+          "deploy_value": 65948,
+          "gas": {
+            "current.initial": 25619,
+            "schedule.unauthorized": 23872,
+            "schedule.short": 21498,
+            "schedule.tooSoon": 23958,
+            "schedule.zero": 23976,
+            "schedule.limit": 24023,
+            "current.value": 21200,
+            "schedule.rise": 77462,
+            "current.rise": 30102,
+            "freeze.unauthorized": 23553,
+            "schedule.redirect": 46333,
+            "current.fall": 30118,
+            "freeze.midway": 45339,
+            "current.frozen": 25619,
+            "schedule.resume": 43262,
+            "current.before": 30102,
+            "current.deadline": 25619,
+            "freeze.expired": 42240
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 200,
+            "schedule.short": 0,
+            "schedule.tooSoon": 200,
+            "schedule.zero": 200,
+            "schedule.limit": 200,
+            "current.value": 0,
+            "schedule.rise": 300,
+            "current.rise": 100,
+            "freeze.unauthorized": 200,
+            "schedule.redirect": 300,
+            "current.fall": 100,
+            "freeze.midway": 300,
+            "current.frozen": 100,
+            "schedule.resume": 300,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 300
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 274586,
+            "deploy_value": 66320,
+            "gas": {
+              "schedule.max": 77450,
+              "current.large": 30118,
+              "current.overflow": 30008,
+              "freeze.overflow": 32223,
+              "schedule.overflow": 32687,
+              "current.recovered": 25619
+            },
+            "transient": {
+              "schedule.max": 300,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 200,
+              "schedule.overflow": 200,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "solc/legacy/10000",
+            "solc/legacy/1000000"
+          ],
+          "init_bytes": 855,
+          "runtime_bytes": 748,
+          "init_sha256": "d468193649e6113d99dbb744af437e6d1f36f672ae2ba015515b38a5a5a2d107",
+          "runtime_sha256": "932345089a9e2d7cbab8f995135d64ca752d50923064d6da09dbddac25d294e7",
+          "deploy": 282585,
+          "deploy_value": 66355,
+          "gas": {
+            "current.initial": 25659,
+            "schedule.unauthorized": 23961,
+            "schedule.short": 21535,
+            "schedule.tooSoon": 24032,
+            "schedule.zero": 24052,
+            "schedule.limit": 24087,
+            "current.value": 21107,
+            "schedule.rise": 77606,
+            "current.rise": 30295,
+            "freeze.unauthorized": 23557,
+            "schedule.redirect": 46630,
+            "current.fall": 30315,
+            "freeze.midway": 45580,
+            "current.frozen": 25659,
+            "schedule.resume": 43406,
+            "current.before": 30295,
+            "current.deadline": 25659,
+            "freeze.expired": 42324
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 200,
+            "schedule.short": 0,
+            "schedule.tooSoon": 200,
+            "schedule.zero": 200,
+            "schedule.limit": 200,
+            "current.value": 0,
+            "schedule.rise": 300,
+            "current.rise": 100,
+            "freeze.unauthorized": 200,
+            "schedule.redirect": 300,
+            "current.fall": 100,
+            "freeze.midway": 300,
+            "current.frozen": 100,
+            "schedule.resume": 300,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 300
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 6,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 7,
+            "current.fall": 6,
+            "freeze.midway": 7,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 6,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 282957,
+            "deploy_value": 66727,
+            "gas": {
+              "schedule.max": 77594,
+              "current.large": 30315,
+              "current.overflow": 29947,
+              "freeze.overflow": 32161,
+              "schedule.overflow": 32679,
+              "current.recovered": 25659
+            },
+            "transient": {
+              "schedule.max": 300,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 200,
+              "schedule.overflow": 200,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 6,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        },
+        {
+          "kind": "guarded",
+          "labels": [
+            "lithe/prague"
+          ],
+          "init_bytes": 488,
+          "runtime_bytes": 423,
+          "init_sha256": "e437cde31ceb7dfe83b2a07debe4b8123c8dff4893d3e56656c78299c2dfad3b",
+          "runtime_sha256": "3e7a92d727ef547ccc5c76ece2db982845d65fb4eed4f8febb9c0cd0d059af1d",
+          "deploy": 212077,
+          "deploy_value": 60930,
+          "gas": {
+            "current.initial": 25554,
+            "schedule.unauthorized": 23810,
+            "schedule.short": 21451,
+            "schedule.tooSoon": 23854,
+            "schedule.zero": 23870,
+            "schedule.limit": 23894,
+            "current.value": 21095,
+            "schedule.rise": 77324,
+            "current.rise": 29920,
+            "freeze.unauthorized": 23483,
+            "schedule.redirect": 46078,
+            "current.fall": 29938,
+            "freeze.midway": 45148,
+            "current.frozen": 25554,
+            "schedule.resume": 43124,
+            "current.before": 29920,
+            "current.deadline": 25554,
+            "freeze.expired": 42164
+          },
+          "transient": {
+            "current.initial": 100,
+            "schedule.unauthorized": 200,
+            "schedule.short": 0,
+            "schedule.tooSoon": 200,
+            "schedule.zero": 200,
+            "schedule.limit": 200,
+            "current.value": 0,
+            "schedule.rise": 300,
+            "current.rise": 100,
+            "freeze.unauthorized": 200,
+            "schedule.redirect": 300,
+            "current.fall": 100,
+            "freeze.midway": 300,
+            "current.frozen": 100,
+            "schedule.resume": 300,
+            "current.before": 100,
+            "current.deadline": 100,
+            "freeze.expired": 300
+          },
+          "sloads": {
+            "current.initial": 2,
+            "schedule.unauthorized": 1,
+            "schedule.short": 0,
+            "schedule.tooSoon": 1,
+            "schedule.zero": 1,
+            "schedule.limit": 1,
+            "current.value": 0,
+            "schedule.rise": 3,
+            "current.rise": 4,
+            "freeze.unauthorized": 1,
+            "schedule.redirect": 5,
+            "current.fall": 4,
+            "freeze.midway": 5,
+            "current.frozen": 2,
+            "schedule.resume": 3,
+            "current.before": 4,
+            "current.deadline": 2,
+            "freeze.expired": 3
+          },
+          "overflow_control": {
+            "deploy": 212449,
+            "deploy_value": 61302,
+            "gas": {
+              "schedule.max": 77312,
+              "current.large": 29938,
+              "current.overflow": 29846,
+              "freeze.overflow": 32050,
+              "schedule.overflow": 32449,
+              "current.recovered": 25554
+            },
+            "transient": {
+              "schedule.max": 300,
+              "current.large": 100,
+              "current.overflow": 100,
+              "freeze.overflow": 200,
+              "schedule.overflow": 200,
+              "current.recovered": 100
+            },
+            "sloads": {
+              "schedule.max": 3,
+              "current.large": 4,
+              "current.overflow": 4,
+              "freeze.overflow": 5,
+              "schedule.overflow": 5,
+              "current.recovered": 2
+            }
+          }
+        }
+      ]
+    }
+  }
+}

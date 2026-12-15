@@ -67,7 +67,9 @@ def with_lock(name, ext, text):
         check = "  if transient.guard.locked then { const err : bytes := 0x; forward err; }"
         if line.startswith("external view "):
             header, expr = line.split(" is ")
-            out += [header + " raises forwarded is {", check, "} with " + expr]
+            if not header.endswith(" raises forwarded"):
+                header += " raises forwarded"
+            out += [header + " is {", check, "} with " + expr]
         elif line.startswith("external function "):
             assert line.endswith(" is {")
             writing = True
@@ -81,9 +83,9 @@ def with_lock(name, ext, text):
     return "\n".join(out)+"\n"
 
 
-def references(name, lock, abi, tags, *, sources=SOURCES):
+def references(name, lock, abi, tags, *, sources=SOURCES, normalize=canonical):
     def check(other):
-        assert canonical(other) == canonical(abi), (other, abi)
+        assert normalize(other) == normalize(abi), (other, abi)
     files = {}
     with TemporaryDirectory() as tmp:
         for ext in ("sol", "lithe"):
