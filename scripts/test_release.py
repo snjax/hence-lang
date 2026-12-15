@@ -462,6 +462,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including interleaved ERC20 reads, transfers and token history",
                 "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
                 "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
+                "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -495,6 +496,8 @@ class Bundle(unittest.TestCase):
                 market.update(dialogue="Timed.DialogueHistory", products=release.market_products())
             if version >= 18:
                 market["distinct"] = [dict(property="Timed.DeployedApart", left="coinX", right="coinY")]
+            if version >= 19:
+                market.update(senderOnSuccess="f.sender ≠ f.owner", assumptions=release.Market(version).assumptions)
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -508,10 +511,14 @@ class Bundle(unittest.TestCase):
                     required = [("dialogue", "dialogue history"), ("products", "product histories")]
                     if version >= 18:
                         required.append(("distinct", "DeployedApart"))
+                    if version >= 19:
+                        required.extend([("senderOnSuccess", "sender guarantee"), ("assumptions", "sender guarantee")])
                     for field, message in required:
                         with self.subTest(version=version, field=field), patch.dict(market):
                             if field == "products":
                                 market[field] = market[field][:1]
+                            elif field == "assumptions":
+                                market[field] = release.Market(18).assumptions
                             else:
                                 del market[field]
                             with self.assertRaisesRegex(ValueError, name + " " + message):
@@ -1089,6 +1096,9 @@ theorem delivered : {delivery} := TokenLink.verified
     def test_v18_requires_distinct_deployed_addresses_and_product_histories(self):
         self.check_market(18, "DistinctMarket", (("coinX", "coinY"),))
 
+    def test_v19_proves_sender_separation_on_success(self):
+        self.check_market(19, "DistinctMarket", (("coinX", "coinY"),))
+
     def check_market(self, current, contract, distinct):
         import fixed_roles
         profile = self.fixed_v15()
@@ -1154,6 +1164,26 @@ theorem delivered : {delivery} := TokenLink.verified
         self.assertIn(f"v{current}", verify())
         self.assertEqual(market["history"], "Timed.TokenHistory")
         self.assertEqual(market["dialogue"], "Timed.DialogueHistory")
+        if current == 19:
+            # Same public theorem names and dependencies. A freshly sealed v18
+            # record must fail even if the v19 conclusion is added alongside it.
+            old = release.measured_market_record(root, self.root, 18)
+            self.assertNotIn("senderOnSuccess", old)
+            self.assertEqual(old["assumptions"][-1],
+                             "Product bounds apply to successful swaps with a sender different from the pool.")
+            self.assertEqual(market, dict(old, senderOnSuccess="f.sender ≠ f.owner",
+                                          assumptions=old["assumptions"][:-1]))
+            with patch.dict(cases, DistinctMarket=old):
+                with patch.dict(profile, format=18):
+                    self.assertIn("v18", verify(18))
+                with self.assertRaisesRegex(ValueError, "Mismatched DistinctMarket"):
+                    verify()
+            for change in (dict(assumptions=old["assumptions"]), dict(assumptions=[]),
+                           dict(senderOnSuccess="f.sender = f.owner")):
+                with patch.dict(market, change), self.assertRaisesRegex(ValueError, "Mismatched DistinctMarket"):
+                    verify()
+        else:
+            self.assertNotIn("senderOnSuccess", market)
         self.assertEqual(market["products"], [
             dict(property="Timed.ProductHistory", method=method, input=src, output=dst, fee=997, scale=1000)
             for method, src, dst, _, _ in rules])

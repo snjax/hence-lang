@@ -202,7 +202,9 @@ def trusted_profile(bundle, files, pinned):
                         or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
                     raise ValueError(f"Mismatched {cfg.name} history, dependencies or images")
                 if cfg.distinct:
-                    return f"trusted v{version} including {cfg.name} token history, dialogue, product bounds and DeployedApart"
+                    extra = ", sender separation on success" if cfg.sender_on_success else ""
+                    return (f"trusted v{version} including {cfg.name} token history, dialogue, "
+                            f"product bounds{extra} and DeployedApart")
                 if version == 17:
                     return "trusted v17 including MeasuredMarket token history, DSL dialogues and both product bounds"
                 return "trusted v16 including MeasuredMarket interleaved ERC20 reads, transfers and token history"
@@ -310,6 +312,8 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                               f'{rule["input"]} to {rule["output"]} at {rule["fee"]}/{rule["scale"]}')
                 for rule in market.get("distinct", []):
                     print(name, rule["property"], rule["left"], rule["right"])
+                if checks["format"] >= 19:
+                    print(name, "successful swaps imply", market["senderOnSuccess"])
                 print("Assumptions", *market["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):

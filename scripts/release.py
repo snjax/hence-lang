@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 18  # require distinct token addresses on successful deployment
+TRUSTED_FORMAT = 19  # successful swaps imply that the sender differs from the pool
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -37,6 +37,17 @@ class Market:
         self.source = f"examples/fixed/{self.name}.lean"
         self.proof = f"{self.name}/{self.name}.lean"
         self.distinct = (("coinX", "coinY"),) if version >= 18 else ()
+        self.sender_on_success = "f.sender ≠ f.owner" if version >= 19 else None
+        self.assumptions = [
+            "Successful creation, a non-precompile client and direct client calls.",
+            "Both constructor-selected token addresses must satisfy Remote.pins.",
+            "Token accounting requires Calls.Aligned on the initial peer ledger "
+            "and Calls.Separated for all observed keys."]
+        if version == 17:
+            self.assumptions.append("Product bounds apply to successful swaps with distinct tokens "
+                                    "and a sender different from the pool.")
+        if version == 18:
+            self.assumptions.append("Product bounds apply to successful swaps with a sender different from the pool.")
 
     def separations(self):
         return [dict(property="Timed.DeployedApart", left=left, right=right) for left, right in self.distinct]
@@ -68,6 +79,7 @@ COMPILER_SCOPES = {
     16: "Compiler certificates including interleaved ERC20 reads, transfers and token history",
     17: "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
     18: "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
+    19: "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
 }
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_RULES = "examples/fixed/Product.rules"
@@ -934,21 +946,15 @@ def Delivery : Prop :=
                   roles={"coinX": token, "coinY": token}, proof=cfg.proof, files=files, policy="native",
                   theorem="FormalEVM.Request.delivered", facts={"native_decide": len(linked)},
                   observations="Timed.TokenThread", history="Timed.TokenHistory",
-                  assumptions=["Successful creation, a non-precompile client and direct client calls.",
-                               "Both constructor-selected token addresses must satisfy Remote.pins.",
-                               "Token accounting requires Calls.Aligned on the initial peer ledger "
-                               "and Calls.Separated for all observed keys."],
+                  assumptions=cfg.assumptions,
                   availability="Observed reads and transfers include rollback. Success is not guaranteed.")
     if version >= 17:
         record["dialogue"] = "Timed.DialogueHistory"
         record["products"] = market_products()
         if cfg.distinct:
             record["distinct"] = cfg.separations()
-            record["assumptions"].append(
-                "Product bounds apply to successful swaps with a sender different from the pool.")
-        else:
-            record["assumptions"].append("Product bounds apply to successful swaps with distinct tokens "
-                                         "and a sender different from the pool.")
+        if cfg.sender_on_success:
+            record["senderOnSuccess"] = cfg.sender_on_success
     return record
 
 
@@ -1195,6 +1201,9 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                         raise ValueError(f"missing or mismatched {cfg.name} product histories")
                 if cfg.distinct and market.get("distinct") != cfg.separations():
                     raise ValueError(f"missing or mismatched {cfg.name} DeployedApart proof")
+                if cfg.sender_on_success and (market.get("senderOnSuccess") != cfg.sender_on_success
+                                              or market.get("assumptions") != cfg.assumptions):
+                    raise ValueError(f"missing or mismatched {cfg.name} sender guarantee or assumptions")
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)
