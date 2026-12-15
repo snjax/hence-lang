@@ -11,7 +11,7 @@ open EVM World World.Execution DSL.Fixed WP
 set_option maxHeartbeats 1600000
 set_option maxRecDepth 12000
 
-private def constant : EmitOp → Option Nat
+def constant : EmitOp → Option Nat
   | .next .zero => some 0
   | .next (.push _ n) => some n
   | _ => none
@@ -105,12 +105,12 @@ theorem Within.checkedBin {op : Checked.Bin} {reject x y : Nat}
     obtain ⟨words,path⟩ := path
     exact (next _ (pass z h (Checked.words_cons.mp words).1)).checkedPath path
 
-private def Known (top : Option Nat) (xs : List Nat) :=
+def Known (top : Option Nat) (xs : List Nat) :=
   ∀ n, top = some n → xs.head? = some n
 
-private theorem unknown {ys : List Nat} : Known none ys := by intro _ h; contradiction
+theorem unknown {ys : List Nat} : Known none ys := by intro _ h; contradiction
 
-private theorem marked {step : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+theorem marked {step : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     {data : Nat → Nat} {i : Input} {e : Storage.Env} {time : Nat}
     (h : step.eval data i e time tail xs t ws) :
     step.eval data i e time (fun ys u zs => Known (constant step) ys ∧ tail ys u zs) xs t ws := by

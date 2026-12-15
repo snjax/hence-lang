@@ -3,30 +3,40 @@ import FormalEVM.IR.Auto.Remote.Sequence.Trace
 
 /-! Checkpoint analysis for the locked, mutable client. The common instruction
     and segment rules retain the actual debit (including the SSTORE stipend
-    condition). Only fixed-index word writes are needed to encode calls. -/
+    condition). Literal offsets also cover inline read continuations. -/
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
 open EVM World World.Execution DSL.Fixed WP
 set_option maxHeartbeats 1600000
 set_option maxRecDepth 12000
 
-def Trace.localLimit : Trace → Option Nat
-  | .op inst tail => do
+/-- `top` tracks only the immediately preceding literal. The upper bound for
+    memory expansion charges the entire expansion from empty memory. Dynamic
+    offsets without a proof of boundedness are not assigned a price. -/
+def Trace.quoteLocal : Trace → Option Nat → Option Nat
+  | .op inst tail, _ => do
     let cost ← localOpLimit inst
-    return cost + (← tail.localLimit)
-  | .branch _ no yes => do
-    let a ← no.localLimit
-    let b ← yes.localLimit
+    return cost + (← tail.quoteLocal (constant inst))
+  | .branch _ no yes, _ => do
+    let a ← no.quoteLocal none
+    let b ← yes.quoteLocal none
     return 10 + max a b
-  | .self tail | .msize tail => tail.localLimit.map (2 + ·)
-  | .word k tail => tail.localLimit.map (3 + memCost (32*k+32) + ·)
-  | .calc binOp reject tail => tail.localLimit.map ((Checked.Op.bin binOp).fee reject + ·)
-  | .mul tail => tail.localLimit.map (5 + ·)
-  | .shl tail | .shr tail => tail.localLimit.map (3 + ·)
-  | .move .. | .done | .revert => some 0
-  | _ => none
+  | .self tail, _ | .msize tail, _ => (tail.quoteLocal none).map (2 + ·)
+  | .word k tail, _ => (tail.quoteLocal none).map (3 + memCost (32*k+32) + ·)
+  | .mload tail, some off | .mstore tail, some off =>
+    (tail.quoteLocal none).map (3 + memCost (off+32) + ·)
+  | .calc binOp reject tail, _ => (tail.quoteLocal none).map ((Checked.Op.bin binOp).fee reject + ·)
+  | .mul tail, _ => (tail.quoteLocal none).map (5 + ·)
+  | .shl tail, _ | .shr tail, _ => (tail.quoteLocal none).map (3 + ·)
+  | .invoke .., _ | .direct .., _ | .move .., _ | .done, _ | .revert, _ => some 0
+  | _, _ => none
 
+def Trace.localLimit (tr : Trace) : Option Nat := tr.quoteLocal none
+
+/-- All possible continuations of this segment. A branch costs the maximum
+    of its arms, with duplicate continuations harmless. -/
 def Trace.frontier : Trace → List Trace
-  | .op _ tail | .self tail | .msize tail | .word _ tail | .mul tail | .shl tail | .shr tail => tail.frontier
+  | .op _ tail | .self tail | .word _ tail | .mload tail | .mstore tail
+  | .msize tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
   | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
@@ -36,70 +46,61 @@ variable {σ : Type} {j entry : State} {f : World.Frame}
   {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)} {tr : Trace}
   {limit budget : Nat} {K : Process → Prop}
 
-private theorem Trace.within
+private theorem Trace.within {top : Option Nat}
     (ready : Ready j f true)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : Models j f Q tr xs t ws prog)
-    (bound : tr.localLimit = some limit)
+    (bound : tr.quoteLocal top = some limit) (known : Known top xs)
     (finish : ∀ edge ∈ tr.frontier, ∀ pc xs ws t p,
       edge.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true →
       Models j f Q edge xs t ws prog → Point j f true pc xs ws t p → Staged j true p → K p) :
     Within j f true entry K limit pc xs ws t := by
   unfold Models at proof
-  induction tr generalizing pc xs t ws limit with
+  induction tr generalizing pc xs t ws top limit with
   | op step tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
-    simp only [localLimit,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
+    simp only [quoteLocal,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
     obtain ⟨n,hn,m,rest,rfl⟩ := bound
     rw [← localOpLimit_eq hn ws.length]
-    exact Within.emitOp ready proof.1 first proof.2
-      (fun _ _ _ h => ih last h rest finish)
+    exact Within.emitOp ready proof.1 first (marked proof.2)
+      (fun _ _ _ h => ih last h.2 rest h.1 finish)
   | mul tail ih =>
-    simp only [localLimit,Option.map_eq_some_iff] at bound
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
-    refine (ih ok.2 proof rest finish).pureOp (g:=5) ?_ (by decide) (by simp; omega)
+    refine (ih ok.2 proof rest unknown finish).pureOp (g:=5) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok.1]
   | shl tail ih =>
-    simp only [localLimit,Option.map_eq_some_iff] at bound
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
-    refine (ih ok.2 proof rest finish).pureOp (g:=3) ?_ (by decide) (by simp; omega)
+    refine (ih ok.2 proof rest unknown finish).pureOp (g:=3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok.1]
   | shr tail ih =>
-    simp only [localLimit,Option.map_eq_some_iff] at bound
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
-    refine (ih ok.2 proof rest finish).pureOp (g:=3) ?_ (by decide) (by simp; omega)
+    refine (ih ok.2 proof rest unknown finish).pureOp (g:=3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok.1]
-  | msize tail ih =>
-    simp only [localLimit,Option.map_eq_some_iff] at bound
-    obtain ⟨n,rest,rfl⟩ := bound
-    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
-    rw [eval] at proof
-    split at proof <;> try contradiction
-    refine (ih ok.2 proof rest finish).pureOp (g:=2) ?_ (by decide) (by simp; omega)
-    simp only [EVM.step,ok.1,payload_size,show EVM.words (32*ws.length) = ws.length by
-      unfold EVM.words; omega]
   | self tail ih =>
-    simp only [localLimit,Option.map_eq_some_iff] at bound
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
-    exact Within.self (ih ok.2 proof rest finish) ok.1 (by assumption)
+    exact Within.self (ih ok.2 proof rest unknown finish) ok.1 (by assumption)
   | word k tail ih =>
-    simp only [localLimit,Option.map_eq_some_iff] at bound
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -107,13 +108,22 @@ private theorem Trace.within
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,room⟩ := h
-      refine ((ih ok.2 proof rest finish).pureOp
+      refine ((ih ok.2 proof rest unknown finish).pureOp
         (g:=3 + expand (payload ws) (32*k) 32) ?_ (by omega) room).weaken ?_
       · simp only [EVM.step,ok.1,Sparse.put_payload]
       · have := expand_le (payload ws) (32*k); omega
+  | msize tail ih =>
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
+    obtain ⟨n,rest,rfl⟩ := bound
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih ok.2 proof rest unknown finish).pureOp (g:=2) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1,payload_size,show EVM.words (32*ws.length) = ws.length by
+      unfold EVM.words; omega]
   | branch d no yes ih jh =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
-    simp only [localLimit,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
+    simp only [quoteLocal,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
     obtain ⟨a,ha,b,hb,rfl⟩ := bound
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
@@ -124,17 +134,57 @@ private theorem Trace.within
         (s := xs) (x := x) (mem := payload ws) ok.1.1.1 ok.1.1.2
       by_cases eq : x = 0
       · rw [ite_eq_left eq] at path
-        have arm := ih ok.1.2 (proof.1 eq) ha
+        have arm := ih ok.1.2 (proof.1 eq) ha unknown
           (fun e he => finish e (List.mem_append_left _ he))
         exact (arm.pureOp path (by decide) room).weaken (by omega)
       rw [ite_eq_right eq] at path
-      have arm := jh ok.2 (proof.2 eq) hb
+      have arm := jh ok.2 (proof.2 eq) hb unknown
         (fun e he => finish e (List.mem_append_right _ he))
       exact (arm.pureOp path (by decide) room).weaken (by omega)
+  | mload tail ih =>
+    rcases xs with _|⟨off,xs⟩ <;> try contradiction
+    cases top with
+    | none => contradiction
+    | some n =>
+      have eq := Option.some.inj (known n rfl)
+      change off = n at eq
+      subst n
+      simp only [quoteLocal,Option.map_eq_some_iff] at bound
+      obtain ⟨n,rest,rfl⟩ := bound
+      simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        refine ((ih ok.2 proof rest unknown finish).pureOp
+          (g:=3 + expand (payload ws) off 32) ?_ (by omega) h.2).weaken ?_
+        · obtain ⟨read,mem⟩ := Sparse.load_payload ws (off/32)
+          rw [show 32 * (off/32) = off by omega] at read mem
+          simp only [EVM.step,ok.1,read,mem]
+        · have := expand_le (payload ws) off; omega
+  | mstore tail ih =>
+    rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
+    cases top with
+    | none => contradiction
+    | some n =>
+      have eq := Option.some.inj (known n rfl)
+      change off = n at eq
+      subst n
+      simp only [quoteLocal,Option.map_eq_some_iff] at bound
+      obtain ⟨n,rest,rfl⟩ := bound
+      simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        refine ((ih ok.2 proof rest unknown finish).pureOp
+          (g:=3 + expand (payload ws) off 32) ?_ (by omega) h.2).weaken ?_
+        · have put := Sparse.put_payload ws (off/32) v
+          rw [show 32 * (off/32) = off by omega] at put
+          simp only [EVM.step,ok.1,put]
+        · have := expand_le (payload ws) off; omega
   | «calc» op reject tail ih =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
-    simp only [localLimit,Option.map_eq_some_iff] at bound
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound
     rw [eval] at proof
     apply Within.checkedBin first proof
@@ -147,10 +197,10 @@ private theorem Trace.within
         rw [eval]
         exact ⟨lim,bad⟩
     · intro ys pass
-      exact ih last pass rest (fun e mem => finish e (List.mem_cons_of_mem _ mem))
-  | kernel | mstore | mload | log | reason | invoke | direct => contradiction
-  | move | done | revert =>
-    simp only [localLimit,Option.some.injEq] at bound
+      exact ih last pass rest unknown (fun e mem => finish e (List.mem_cons_of_mem _ mem))
+  | kernel | log | reason => contradiction
+  | invoke | direct | move | done | revert =>
+    simp only [quoteLocal,Option.some.injEq] at bound
     subst limit
     exact Within.stop (fun p pt s => finish _ (by simp [frontier]) _ _ _ _ _ ok proof pt s)
 
@@ -167,7 +217,7 @@ theorem Trace.segment (ready : Ready j f true)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : Models j f Q tr xs t ws prog) (computed : tr.localLimit = some limit) :
     Within j f true entry (tr.AtEdge j f Q prog) limit pc xs ws t :=
-  tr.within ready ok proof computed
+  tr.within ready ok proof computed unknown
     (fun edge he pc xs ws t _ chk model pt stage => ⟨edge,he,pc,xs,ws,t,chk,model,pt,stage⟩)
 
 variable {p : Process}
