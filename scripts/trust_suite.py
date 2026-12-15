@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from release import (ROLES_SOURCE, ROLES_CLIENT, ROLES_PROOF, fixed_roles_record,
+                     MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, measured_market_record,
                      PRODUCT_SOURCE, PRODUCT_RULES, product_record,
                      FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
@@ -74,7 +75,7 @@ def fixed_packages(root):
     from fixed_views import run as fixed
     for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
                            ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",)),
-                           ("Portfolio", ("native",))):
+                           ("Portfolio", ("native",)), ("MeasuredMarket", ("native",))):
         source = ROOT / "examples/fixed" / (name + ".lean")
         first = None
         for policy in policies:
@@ -82,7 +83,7 @@ def fixed_packages(root):
             bundle = root / label
             fixed("build", source, bundle, policy)
             # link and link-token independently verify these packages from source.
-            if label not in (*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT):
+            if label not in (*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT, MARKET_CLIENT):
                 fixed("verify", source, bundle, policy)
             report = json.loads((bundle / "trust.json").read_bytes())
             facts = report["additional"]
@@ -116,24 +117,35 @@ def fixed_link(root):
     return fixed_link_record(root)
 
 
-def mixed_roles(root):
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-roles", ROLES_SOURCE, root / ROLES_CLIENT,
-                    "--peer", "counter", "examples/fixed/Count.lean", root / FIXED_LINK[1],
-                    "--token", "token", "--trust", "native", "--out", root / ROLES_PROOF],
-                   cwd=ROOT, check=True)
+def link_roles(root, source, client, proof, peers, tokens):
+    cmd = [sys.executable, "-B", "scripts/fem.py", "link-roles", source, root / client]
+    for field, label in peers.items():
+        cmd.extend(["--peer", field, "examples/fixed/" + label.split("-")[0] + ".lean", root / label])
+    for field in tokens:
+        cmd.extend(["--token", field])
+    subprocess.run([*cmd, "--trust", "native", "--out", root / proof], cwd=ROOT, check=True)
     # Check the exact joined statement against the independently emitted packages.
     # This runs in the selected source tree, never by importing the supplied bundle.
     from fixed_roles import assemble, literal
     items = []
-    for label in (ROLES_CLIENT, FIXED_LINK[1]):
+    for label in (client, *peers.values()):
         name = label.split("-")[0]
         items.append(((ROOT / "examples/fixed" / (name + ".lean")).read_text(), name,
                       {p.name: p.read_text() for p in (root / label).iterdir()}))
     images = tuple(literal(ROOT / p) for p in TOKEN_IMAGES)
-    _, statement, evidence, binding, _ = assemble(items, ["counter", "token"], images, "native")
-    if (root / ROLES_PROOF).read_bytes() != (statement + evidence + binding).encode():
-        raise ValueError("Mixed role delivery differs from its input packages")
+    _, statement, evidence, binding, _ = assemble(items, [*peers, *tokens], images, "native")
+    if (root / proof).read_bytes() != (statement + evidence + binding).encode():
+        raise ValueError(f"{client} role delivery differs from its input packages")
+
+
+def mixed_roles(root):
+    link_roles(root, ROLES_SOURCE, ROLES_CLIENT, ROLES_PROOF, {"counter": FIXED_LINK[1]}, ["token"])
     return fixed_roles_record(root, ROOT)
+
+
+def measured_market(root):
+    link_roles(root, MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, {}, ["coinX", "coinY"])
+    return measured_market_record(root, ROOT)
 
 
 def fixed_assumed(root):
@@ -184,6 +196,7 @@ def composition(root):
     cases["TokenLink"] = fixed_token(root)
     cases["Product"] = product(root)
     cases["FixedRoles"] = mixed_roles(root)
+    cases["MeasuredMarket"] = measured_market(root)
     return cases
 
 

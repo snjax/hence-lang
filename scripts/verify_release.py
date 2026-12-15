@@ -124,7 +124,7 @@ def trusted_profile(bundle, files, pinned):
             indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
             required = {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
                         "runtime.hex", "creation.hex", "trust.json"}
-            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT, release.ROLES_CLIENT):
+            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT, release.ROLES_CLIENT, release.MARKET_CLIENT):
                 required.add("assumptions.json")
             if (not isinstance(record, dict) or record.get("files") != indexed or
                     record.get("policy") != label.split("-")[1] or
@@ -187,7 +187,20 @@ def trusted_profile(bundle, files, pinned):
                 expected = release.fixed_roles_record(bundle / base, bundle)
                 if json.dumps(roles, sort_keys=True) != json.dumps(expected, sort_keys=True):
                     raise ValueError("Mismatched mixed roles, dependencies or image hashes")
-                return "trusted v15 including mixed provider roles and observed child state transitions"
+                if version == 15:
+                    return "trusted v15 including mixed provider roles and observed child state transitions"
+                market = cases.get("MeasuredMarket")
+                indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + "MeasuredMarket/")}
+                required = {release.MARKET_PROOF, release.MARKET_PROOF + ".trust.json"}
+                client = fixed[release.MARKET_CLIENT]
+                if (not isinstance(market, dict) or market.get("files") != indexed or set(indexed) != required
+                        or client.get("source") != release.MARKET_SOURCE):
+                    raise ValueError("Invalid MeasuredMarket inventory")
+                expected = release.measured_market_record(bundle / base, bundle)
+                if (json.dumps(client.get("facts"), sort_keys=True) != json.dumps(expected["clientFacts"], sort_keys=True)
+                        or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
+                    raise ValueError("Mismatched MeasuredMarket history, dependencies or images")
+                return "trusted v16 including MeasuredMarket interleaved ERC20 reads, transfers and token history"
             if version == 14:
                 return "trusted v14 including ERC20 method gas bounds at client frame entry"
             if version == 13:
@@ -281,6 +294,10 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 roles = checks["composition"]["FixedRoles"]
                 print("Portfolio", roles["observations"], roles["roles"], roles["availability"])
                 print("Assumptions", *roles["assumptions"], sep="\n  ")
+            if checks["format"] >= 16:
+                market = checks["composition"]["MeasuredMarket"]
+                print("MeasuredMarket", market["history"], market["roles"], market["availability"])
+                print("Assumptions", *market["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):
                     coverage = record["boundTokenEffects"]

@@ -459,6 +459,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including independent Product rules and ERC20 values and effects",
                 "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
                 "Compiler certificates including mixed provider roles and observed child state transitions",
+                "Compiler certificates including interleaved ERC20 reads, transfers and token history",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -484,6 +485,9 @@ class Bundle(unittest.TestCase):
             if version >= 15:
                 payload["fixed"]["Portfolio-native"] = {}
                 payload["composition"]["FixedRoles"] = {}
+            if version >= 16:
+                payload["fixed"]["MeasuredMarket-native"] = {}
+                payload["composition"]["MeasuredMarket"] = {}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -638,6 +642,7 @@ class Bundle(unittest.TestCase):
             fixed = profile["fixed"] = dict(trust_suite.fixed_packages(trusted))
         self.assertEqual({c.args[1].stem for c in run.call_args_list if c.args[0] == "verify"}, {"Bounds", "Settings"})
         self.assertEqual(set(fixed), release.FIXED_BY_VERSION[release.TRUSTED_FORMAT])
+        fixed.pop("MeasuredMarket-native")
         fixed.pop("Portfolio-native")
         fixed.pop("Collection-native")  # v4 predates the token link
         with self.assertRaisesRegex(ValueError, "Invalid Fixed inventory for CountCache"):
@@ -992,7 +997,7 @@ theorem delivered : {delivery} := TokenLink.verified
                   'IR.Auto.Batch.Timed.TokenOutgoing [0] router _root_.Product.methods '
                   f'groups slots ready "{method}" relation sendInterfaces\n')
 
-    def test_v14_schedules(self):
+    def fixed_v14(self):
         import fixed_funding
         trusted = self.root / "artifacts/Trusted"
         profile = self.fixed_v5()
@@ -1024,6 +1029,137 @@ theorem delivered : {delivery} := TokenLink.verified
             cases["Product"] = trust_suite.product(trusted)
             for call in run.call_args_list:
                 self.assertIn("--funded", call.args[0])
+
+        return profile
+
+    @staticmethod
+    def role_report(names):
+        rows = [dict(name=f"FormalEVM.{name}._native.native_decide.ax_1_{i}",
+                     provider="native_decide", claim="decide ... = true")
+                for i, name in enumerate(names, 1)]
+        return dict(theorem="FormalEVM.Request.delivered", policy="native", additional=rows,
+                    standard=["Classical.choice", "Quot.sound", "propext"])
+
+    def fixed_v15(self):
+        profile = self.fixed_v14()
+        profile["format"] = 15
+        root = self.root / "artifacts/Trusted"
+        label = "Portfolio-native"
+        client = profile["fixed"][label] = self.fixed_receipt(label)
+        client["source"] = "examples/fixed/Portfolio.lean"
+        path = root / label / "assumptions.json"
+        release.dump(path, dict(profile="abi-only", totality="Timed.TotalWithPeers",
+                                requires="Coverage.SupportedSeries", acknowledgement="true-only",
+                                calls=[dict(name="collect")], staticcalls=[dict(method="count")]))
+        client["files"][path.name] = verifier.digest(path)
+        proof = root / "FixedRoles/Portfolio.lean"
+        proof.parent.mkdir()
+        proof.write_text("Portfolio delivery")
+        audit = self.role_report(["Client.certified", "Peer0.certified", "RoleLink.serves0",
+                                  "RoleLink.serves1", "RoleLink.values0", "RoleLink.effects1"])
+        release.dump(proof.with_suffix(".lean.trust.json"), dict(audit, sourceProofSHA256=verifier.digest(proof)))
+        profile["composition"]["FixedRoles"] = release.fixed_roles_record(root, self.root)
+        return profile
+
+    def test_v16_requires_both_token_roles_and_interleaved_history(self):
+        import fixed_roles
+        profile = self.fixed_v15()
+        root = self.root / "artifacts/Trusted"
+        cases = profile["composition"]
+
+        def verify(version=16):
+            return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": version})
+
+        self.assertIn("v15", verify(15))  # no MeasuredMarket source or artifacts
+        profile["format"] = 16
+        with self.assertRaisesRegex(ValueError, "Missing Fixed coverage"):
+            verify()
+        label = "MeasuredMarket-native"
+        package = root / label
+        client = profile["fixed"][label] = self.fixed_receipt(label)
+        client["source"] = "examples/fixed/MeasuredMarket.lean"
+        self.write(client["source"], "MeasuredMarket")
+        tags = ["certified", "destinations", "entries", "entries", "entries", "wired"]
+        client["facts"] = {"native_decide": len(tags)}
+        calls = []
+        for i, name in enumerate(["sellX", "sellY"]):
+            read = dict(signature="balanceOf(address)", tag=0x70a08231, args=["self"])
+            calls.append(dict(read, name=name, target=i, reads=[0, 1, 3], following=[
+                dict(read, target=1 - i),
+                dict(signature="transferFrom(address,address,uint256)", target=i,
+                     tag=0x23b872dd, args=["sender", "self", "arg0"]),
+                dict(read, target=i),
+                dict(signature="transfer(address,uint256)", target=1 - i, tag=0xa9059cbb, args=["sender", "temp8"])]))
+        abi = dict(profile="abi-only", totality="Timed.TotalWithPeers", requires="Coverage.SupportedSeries",
+                   acknowledgement="true-only", staticcalls=[], calls=calls)
+        release.dump(package / "assumptions.json", abi)
+        release.dump(package / "trust.json", self.role_report(["FixedRequest." + t for t in tags]))
+        client["files"] = {p.name: verifier.digest(p) for p in package.iterdir()}
+        with self.assertRaisesRegex(ValueError, "Invalid MeasuredMarket inventory"):
+            verify()
+
+        # Let the real linker emit the public conjunction from tiny scoped inputs.
+        scope = ({}, [], [], [(None, None, [0], [0], "TotalWithPeers")], ["ClientDSL.MeasuredMarket"], [])
+        proof = root / "MeasuredMarket/MeasuredMarket.lean"
+        proof.parent.mkdir()
+        report = proof.with_suffix(".lean.trust.json")
+        roles = ["catalog", "effects0", "effects1", "serves0", "serves1"]
+        audit = self.role_report(["Client." + t for t in tags] + ["RoleLink." + t for t in roles])
+        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run, \
+                patch.object(fixed_roles, "scope", return_value=scope):
+            files = {p.name: p.read_text() for p in package.iterdir()}
+            _, expected, body, binding, _ = fixed_roles.assemble(
+                [("MeasuredMarket", "MeasuredMarket", files)], ["coinX", "coinY"], ([96, 1], [2]), "native")
+            proof.write_text(expected + body + binding)
+            release.dump(report, dict(audit, sourceProofSHA256=verifier.digest(proof)))
+            market = cases["MeasuredMarket"] = trust_suite.measured_market(root)
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-roles",
+                client["source"], package, "--token", "coinX", "--token", "coinY", "--trust", "native",
+                "--out", proof], cwd=self.root, check=True)
+        self.assertIn("v16", verify())
+        self.assertEqual(market["history"], "Timed.TokenHistory")
+        self.assertEqual(set(market["roles"]), {"coinX", "coinY"})
+        with patch.dict(market, history="Timed.ThreadedRoles"), self.assertRaisesRegex(ValueError, "Mismatched"):
+            verify()
+        with patch.dict(client["facts"], native_decide=5), self.assertRaisesRegex(ValueError, "Mismatched"):
+            verify()
+
+        def reseal(text, data):
+            proof.write_text(text)
+            release.dump(report, dict(data, sourceProofSHA256=verifier.digest(proof)))
+            market["files"] = {p.relative_to(root).as_posix(): verifier.digest(p) for p in (proof, report)}
+
+        original = proof.read_text()
+        for i in range(len(tags), len(audit["additional"])):
+            with self.subTest(fact=i), self.assertRaisesRegex(ValueError, "catalog or ERC20 facts"):
+                rows = audit["additional"].copy()
+                rows.pop(i)
+                reseal(original, dict(audit, additional=rows))
+                verify()
+        for old, new in [("Timed.TokenHistory", "Timed.ThreadedRoles"), ("[s.coinX, s.coinY]", "[s.coinY, s.coinX]"),
+                         ("def tokenBody : Bytes := [2]", "def tokenBody : Bytes := [3]"),
+                         ("Timed.TokenHistory [0] [0]", "Timed.TokenHistory [0] [9]")]:
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "Timed.TokenHistory"):
+                self.assertIn(old, original)
+                reseal(original.replace(old, new), audit)
+                verify()
+        reseal(original, audit)
+        self.assertIn("v16", verify())
+        market["clientAssumptions"] = abi
+        for mutation in ({"target": 1}, {"target": False}, {"args": ["sender"]}, {"tag": 0}):
+            with patch.dict(calls[0]["following"][2], mutation), self.assertRaisesRegex(ValueError, "interleaved calls"):
+                release.dump(package / "assumptions.json", abi)
+                client["files"]["assumptions.json"] = verifier.digest(package / "assumptions.json")
+                verify()
+
+    def test_v14_schedules(self):
+        profile = self.fixed_v14()
+        cases = profile["composition"]
+        trusted = self.root / "artifacts/Trusted"
+        src = trusted / "Product/TokenLink.lean"
+        report = src.with_suffix(".lean.trust.json")
+        data = json.loads(report.read_text())
+        payload = src.read_text()
 
         def verify():
             return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": 14})
