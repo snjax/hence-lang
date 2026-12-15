@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from . import fixed_updates
-from .fixed_remote import SOURCES
+from .fixed_remote import SOURCES, STRICT_WORD
 
 
 @dataclass(frozen=True)
@@ -25,13 +25,14 @@ class Send:
     following: tuple[Step, ...] = ()
     effect: dict | None = None
     before: tuple = ()
+    reads: tuple[int, ...] = ()
 
     @classmethod
     def parse(cls, row):
         def word(v):
             return type(v) is int and 0 <= v < 2**256
 
-        if not isinstance(row, dict) or set(row) - {"caller", "following", "effect", "before"} != {
+        if not isinstance(row, dict) or set(row) - {"caller", "following", "effect", "before", "reads"} != {
                 "name", "target", "tag", "args", "types", "writes"}:
             raise ValueError("invalid external call plan")
         name, target, tag = row["name"], row["target"], row["tag"]
@@ -49,10 +50,6 @@ class Send:
         sources.update(f"temp{i}" for i in range(fixed_updates.results(before)))
         if not isinstance(args, list) or any(not isinstance(a, str) or a not in sources for a in args):
             raise ValueError("invalid external call arguments")
-        if not isinstance(writes, list) or any(
-                not isinstance(w, list) or len(w) != 2 or not word(w[0]) or
-                not isinstance(w[1], str) or w[1] not in sources for w in writes):
-            raise ValueError("invalid post-call write")
         effect = row.get("effect")
         if effect is not None:
             if (writes or not isinstance(effect, dict) or set(effect) != {"tests", "writes", "logs"}
@@ -63,8 +60,19 @@ class Send:
         tail = row.get("following", [])
         if not isinstance(tail, list):
             raise ValueError("invalid call sequence")
+        reads = row.get("reads", [])
+        if (not isinstance(reads, list) or len(reads) > len(tail)
+                or any(not word(i) or i > len(tail) for i in reads)
+                or reads != sorted(set(reads))):
+            raise ValueError("invalid read positions in external action")
         following = []
-        for step in tail:
+        # ABI replies exist only after their own STATICCALL has succeeded.
+        for i in range(len(tail) + 1):
+            if i in reads:
+                sources.add(f"temp{fixed_updates.results(before) + reads.index(i)}")
+            if i == len(tail):
+                break
+            step = tail[i]
             if not isinstance(step, dict) or set(step) != {"target", "tag", "args"}:
                 raise ValueError("invalid call step")
             if (not word(step["target"]) or not word(step["tag"]) or step["tag"] >= 2**32 or
@@ -72,8 +80,12 @@ class Send:
                     any(not isinstance(a, str) or a not in sources for a in step["args"])):
                 raise ValueError("invalid nested external call")
             following.append(Step(step["target"], step["tag"], tuple(step["args"])))
+        if not isinstance(writes, list) or any(
+                not isinstance(w, list) or len(w) != 2 or not word(w[0]) or
+                not isinstance(w[1], str) or w[1] not in sources for w in writes):
+            raise ValueError("invalid post-call write")
         return cls(name, target, tag, tuple(args), tuple(types), tuple(map(tuple, writes)), row.get("caller"),
-                   tuple(following), effect, tuple(before))
+                   tuple(following), effect, tuple(before), tuple(reads))
 
 
 # The lifter checks the conjunction at the GAS site, including the exact
@@ -83,6 +95,10 @@ DIRECT = "GAS CALL 0 MLOAD 1 EQ AND RETURNDATASIZE 32 EQ AND ISZERO @reject JUMP
 
 def _windows(calls):
     """Factor the CALL window, passing only operands that differ between sites."""
+    if any(c.reads for c in calls):
+        # Repeated ordinary CALLs in a mixed batch might start after a read.
+        # Keep them inline until the size and gas search chooses shared sites.
+        return False, False, False
     steps = [step for c in calls for step in (c, *c.following)]
     if len(steps) == 1:
         return False, False, False
@@ -153,7 +169,7 @@ def _groups(calls):
     groups = {}
     for i, call in enumerate(calls):
         # Only checked tails with distinct scalar destinations are reordered.
-        if (call.caller is None and call.before and call.effect and not call.effect["logs"]
+        if (not call.reads and call.caller is None and call.before and call.effect and not call.effect["logs"]
                 and fixed_updates.results(call.before) >= 2):
             shape, keys = _shape(call)
             if _headroom(call, len(keys)) >= 0:
@@ -207,6 +223,7 @@ def emit(calls, arm, emit, *, done, reuse=True):
     if not calls:
         return
     windows = _windows(calls)
+    read_window = None
     reject = "@reject JUMPI"
     for i, group in enumerate(_groups(calls)):
         call = group[0][0]
@@ -218,7 +235,7 @@ def emit(calls, arm, emit, *, done, reuse=True):
         # storage obligation as a reload. Never hoist it over a failure edge.
         saved = {}
         pending = set()
-        if call.before and call.effect and not call.effect["logs"]:
+        if not call.reads and call.before and call.effect and not call.effect["logs"]:
             pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
 
         def key(k, depth):
@@ -275,7 +292,20 @@ def emit(calls, arm, emit, *, done, reuse=True):
                 if k > len(previous) or src != previous[k - 1]:
                     emit(f"{source(src)} {32*k} STORE")
             previous = step.args
-            _call(emit, step, i, j, *windows, target=key(step.target, depth + 1))
+            if j in call.reads:
+                ret = f"received{i}_{j}"
+                emit(f"@{ret} 32 0 {4 + 32*len(step.args)} 28 {step.target} SLOAD")
+                if read_window is None:
+                    read_window = "capture"
+                    emit(f"{read_window}: DEST {STRICT_WORD}")
+                else:
+                    emit(f"@{read_window} JUMP")
+                # Each new symbolic reply remains on the EVM stack across
+                # later requests, which overwrite the same memory window.
+                emit(f"{ret}: DEST")
+                depth += 1
+            else:
+                _call(emit, step, i, j, *windows, target=key(step.target, depth + 1))
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
         if call.effect and (keys or saved):

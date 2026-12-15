@@ -6,10 +6,10 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 from fixed_link import join
-from fixed_token_link import DEFAULT, literal
+from fixed_token_link import DEFAULT, interleaved, literal
 from fixed_upgrade import scope
 
-MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.InferRoles")
+MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleTokens", "IR.Auto.InferRoles")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
@@ -174,17 +174,23 @@ theorem serves{i} : Remote.Local.Serves role{i} tokenBody :=
 theorem effects{i} : TokenPeer.Effects role{i} tokenBody :=
   TokenPeer.effects (hs := role{i}) (by first | {closed} | fail "ERC20 ABI mismatch at {fields[i]}")
 """)
-        claims += [f"Timed.TokenRoutes tokenABI tokenTargets {client}.methods",
-                   f"""Timed.BoundTokenEffects {code} rc {client}.methods gc Client.slots
-      (Views.ready Client.slots ic) tokenABI tokenTargets"""]
-        witnesses += ["mutableRoutes", "payments"]
-        combined = f"effects{first_token}"
-        for i in range(first_token + 1, len(roles)):
-            combined = f"(TokenPeer.Effects.append {combined} effects{i})"
+        claims += [f"Timed.TokenRoutes tokenABI tokenTargets {client}.methods"]
+        witnesses += ["mutableRoutes"]
         glue.append(f"""
 theorem mutableRoutes : Timed.TokenRoutes tokenABI tokenTargets {client}.methods := by
   verify_token_routes {client}.methods with tokenTargets and tokenABI
     [{", ".join(tokens)}, {ACTIONS[1:-1]}]
+""")
+        # The predictive claim uses only strict acknowledgements. Arbitrary
+        # read replies instead use the observed TokenThread relation below.
+        if not interleaved(items[0][2]):
+            claims.append(f"""Timed.BoundTokenEffects {code} rc {client}.methods gc Client.slots
+      (Views.ready Client.slots ic) tokenABI tokenTargets""")
+            witnesses.append("payments")
+            combined = f"effects{first_token}"
+            for i in range(first_token + 1, len(roles)):
+                combined = f"(TokenPeer.Effects.append {combined} effects{i})"
+            glue.append(f"""
 theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.methods
     Client.groups Client.slots Client.ready tokenABI tokenTargets := by
   refine Timed.AllTokenEffects.boundFor ?_ mutableRoutes
@@ -193,6 +199,13 @@ theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.me
   · verify_token_actions {client}.methods
 """)
     decls.append(f"def images := [{', '.join(codes)}]")
+    if token:
+        claims.append(f"Timed.TokenThread rc {client}.methods gc Client.slots targets images")
+        witnesses.append("ledger")
+        glue.append(f"""
+theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups Client.slots targets images :=
+  Client.certified.tokenThread routed (by {closed})
+""")
     declared, results, derived, evidence = observations(client, code, fields, names)
     decls.append(declared)
     claims.extend(results)
@@ -250,5 +263,8 @@ def link(client, package, peers, tokens, out=None, *, trust=None):
     join(inputs, trust, out, MODULES,
          lambda items, policy: replay(items, fields, token, policy))
     print("Verified external roles:", ", ".join(fields))
+    if tokens:
+        print("Certified token reads and writes use the ordered observed child frames. "
+              "This requires the initial token representation and separated keys.")
     print("Deployment must match the listed runtime images. Getter and token effects require "
           "represented peer states. The result does not guarantee call success.")

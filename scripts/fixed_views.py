@@ -184,6 +184,8 @@ def call_methods(dsl, out, sends):
     replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
               "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
     local_rules = ""
+    if any(row.get("reads") for row in sends):
+        replay = replay[:-1] + ", DSL.Fixed.readWord]"
     if any("effect" in row for row in sends):
         replay = replay[:-1] + ", FrameProof.Words, List.forall_mem_cons, List.not_mem_nil, false_implies]"
         if any(row.get("effect", {}).get("logs") for row in sends):
@@ -416,9 +418,10 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             if call.get("before"):
                 print(f"  {call['name']} before CALL")
                 explain_checks(call["before"])
-            for step in (call, *call.get("following", [])):
-                print(f"  {call['name']} 0x{methods[call['name']][0]:08x} CALL slot {step['target']} "
-                      f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → strict true")
+            for i, step in enumerate((call, *call.get("following", []))):
+                kind, result = ("STATICCALL", "uint256") if i in call.get("reads", []) else ("CALL", "strict true")
+                print(f"  {call['name']} 0x{methods[call['name']][0]:08x} {kind} slot {step['target']} "
+                      f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {result}")
             if effect := call.get("effect"):
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
         return
@@ -457,6 +460,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         if sends:
             assumptions["calls"] = calls
             assumptions["acknowledgement"] = "true-only"
+            if any(c.get("reads") for c in calls):
+                assumptions["sequenceReads"] = "reads indexes STATICCALL steps from zero, each returns one uint256"
         files["assumptions.json"] = json.dumps(assumptions, indent=2, sort_keys=True)+"\n"
         print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
     if action == "verify":

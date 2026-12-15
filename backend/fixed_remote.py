@@ -63,12 +63,15 @@ class Read:
         return cls(name, target, tag, tuple(args), output, tuple(types))
 
 
+STRICT_WORD = ("GAS STATICCALL ISZERO @reject JUMPI "
+               "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
+
+
 def emit(reads, arm, emit, *, done):
     """Inline a lone strict read, otherwise reuse the shared STATICCALL helper."""
     if not reads:
         return
-    call = ("GAS STATICCALL ISZERO @reject JUMPI "
-            "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
+    call = STRICT_WORD
     if len(reads) > 1:
         emit("read: DEST " + call)
         call = "@read JUMP"

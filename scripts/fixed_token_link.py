@@ -20,6 +20,17 @@ def literal(path):
     return list(bytes.fromhex(data))
 
 
+def interleaved(files):
+    calls = json.loads(files.get("assumptions.json", "{}")).get("calls", [])
+    return any(call.get("reads") for call in calls)
+
+
+def require_acknowledgements(files):
+    if interleaved(files):
+        raise ValueError("interleaved reads and transfers require link-roles --token FIELD "
+                         "for each token address field after build")
+
+
 def assemble(item, init, runtime, trust, table=None):
     imports, parts, proofs, specs, names, abi = scope([item], ["Client"], MODULES + (fuel.MODULES if table else ()))
     (_, _, boot, code, mode), = specs
@@ -126,6 +137,7 @@ def link(client, package, out=None, *, trust=None, creation=None, runtime=None, 
     views.build_modules(*views.MIXED, *MODULES, *(fuel.MODULES if funded else ()))
     program = client.read_text()
     files = views.generate_package("verify", client, package, trust, program, mixed_built=True)
+    require_acknowledgements(files)
     joint_files = files
     if funded and "theorem readSemantics :" not in files["Certificate.lean"]:
         # Old certificates inlined both semantic proofs. Regenerate named ones

@@ -72,6 +72,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     if link_token:
         if "assumptions.json" not in files:
             raise ValueError("token link requires a Fixed client with external requests")
+        token.require_acknowledgements(files)
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
         table = fuel.proposal(program, source.stem, files) if funded else None
         parts = token.obligation("_root_." + source.stem, boot, code, init, peer, trust,

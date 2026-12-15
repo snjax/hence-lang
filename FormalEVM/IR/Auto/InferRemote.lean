@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Read
+import FormalEVM.DSL.Fixed.Peer
 import FormalEVM.EVM.Keccak
 import FormalEVM.IR.Auto.Inference
 import Lean.Elab.Tactic.ElabTerm
@@ -16,6 +16,11 @@ structure RemotePlan where
   output : Option Nat
   types : List String := []
   deriving Repr, DecidableEq
+
+/-- A mutable endpoint with embedded reads is lowered as one ordered sequence. -/
+def Inference.hasSend (d : Lean.Expr) : Bool :=
+  (d.find? fun e => e.isConstOf ``DSL.Fixed.transfer || e.isConstOf ``DSL.Fixed.transferFrom ||
+    e.isConstOf ``DSL.Fixed.send).isSome
 
 namespace RemotePlan
 open DSL.Fixed Lean Meta Elab Inference
@@ -84,7 +89,7 @@ private def argument (ctx : Expr) (inputs : Array (Expr × Atom))
 
 /-- Keep only the closed header. In legacy calls the default field list
 maps over symbolic arguments, so normalize each field separately. -/
-private def requestHeader (method : Expr) (types : Array Atom) : MetaM Expr := do
+def requestHeader (method : Expr) (types : Array Atom) : MetaM Expr := do
   let method ← whnf method
   if method.hasFVar then throwError "expected a static readWord method name"
   let fields ← types.mapM fun ty =>
@@ -103,6 +108,7 @@ private structure Inferred where
 private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
   let d := d.consumeMData
+  if hasSend d then return none
   unless (d.find? (·.isConstOf ``readWord)).isSome do return none
   let isView := d.isAppOfArity ``query 5
   unless isView || d.isAppOfArity ``action 4 do throwError "expected a Fixed endpoint"

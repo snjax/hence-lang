@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Peer
+import FormalEVM.IR.Auto.InferRemote
 import FormalEVM.EVM.Keccak
 import FormalEVM.IR.Auto.InferUpdates
 import Lean.Elab.Tactic.ElabTerm
@@ -23,6 +23,7 @@ structure SendPlan where
   writes : List (Nat × String)
   caller : Option Nat := none
   following : List SendStep := []
+  reads : List Nat := []
   deriving Repr, DecidableEq
 
 namespace SendPlan
@@ -32,6 +33,7 @@ def exportPlans (plans : List SendPlan) : IO Unit := do
   let rows := plans.map fun p => Json.mkObj <| [
     ("name", toJson p.name), ("target", toJson p.target), ("tag", toJson p.tag),
     ("args", toJson p.args), ("types", toJson p.types), ("writes", toJson p.writes)] ++
+    (if p.reads.isEmpty then [] else [("reads", toJson p.reads)]) ++
     (if p.following.isEmpty then [] else [("following", toJson p.following)]) ++
     (match p.caller with | none => [] | some i => [("caller", toJson i)])
   IO.println (toJson rows).compress
@@ -87,9 +89,9 @@ private def argument (ctx : Expr) (params : Params) (temps : Array Expr) (field 
 
 /-- State is committed only once, after a successful reply. Compare on
 symbolic entry values even if the local result was computed before the call. -/
-private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) :
+private def changes (slots : Array Expr) (params : Params) (temps : Array Expr) (encode result : Expr) :
     MetaM (List (Nat × String)) := do
-  let done ← whnf (mkApp cont (mkConst ``Unit.unit))
+  let done ← whnf result
   unless done.isAppOf ``Flow.done do
     throwError "expected a direct return or update after external calls"
   let r := done.appArg!
@@ -99,11 +101,14 @@ private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) 
   let post ← elements (mkApp encode (← mkAppM ``Result.state #[r]))
   unless post.size == slots.size do throwError "state-dependent storage width"
   -- Visit the encoded post-state in slot order. Every RHS must be a direct
-  -- ABI input, so the stores are independent even when two use the same input.
+  -- ABI input or captured read result, so the stores are independent even when two use the same input.
   let mut writes := #[]
   for before in slots, after in post, i in [:slots.size] do
     unless ← isDefEq before after do
-      writes := writes.push (i, ← parameter params after)
+      let mut src := none
+      for temp in temps, j in [:temps.size] do
+        if ← isDefEq temp after then src := some ("temp" ++ toString j)
+      writes := writes.push (i, ← src.getDM (parameter params after))
   return writes.toList
 
 private def normalize (e : Expr) : MetaM Expr := do
@@ -121,43 +126,54 @@ private structure Call where
   args : List String
   header : Expr
   address : Expr
+  read : Bool
 
 private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (temps : Array Expr) (body : Expr)
-    (acc : List Call := []) : MetaM (List Call × Expr) := do
+    (completeCalls : List Call → Array Expr → Expr → MetaM (Option Inferred))
+    (acc : List Call := []) : MetaM (Option Inferred) := do
   unless body.isAppOf ``Bind.bind do throwError "expected an external call followed by a local result"
   let call := body.appFn!.appArg!.consumeMData
-  unless call.isAppOfArity ``transfer 3 || call.isAppOfArity ``transferFrom 4 || call.isAppOfArity ``send 1 do
-    throwError "expected a strict boolean call"
+  let read := call.isAppOfArity ``readWord 4
+  unless read || call.isAppOfArity ``transfer 3 || call.isAppOfArity ``transferFrom 4 || call.isAppOfArity ``send 1 do
+    throwError "expected a strict boolean call or a uint256 read"
   let flow ← whnf call
   unless flow.isAppOf ``Flow.call do throwError "expected an external request"
   let req := flow.appFn!.appArg!
   let target ← position slots (← mkAppM ``Request.target #[req])
-  let header ← whnf (← mkAppM ``Request.method #[req])
+  -- The short readWord form computes its default ABI fields by mapping over
+  -- symbolic arguments. Rebuild the closed header from their declared types.
+  let header ← if read then do
+      let types ← (← elements call.appArg!).mapM kind
+      RemotePlan.requestHeader call.appFn!.appFn!.appArg! types
+    else whnf (← mkAppM ``Request.method #[req])
   if header.hasFVar then throwError "expected a static external call signature"
-  unless ← isDefEq (← mkAppM ``Header.view #[header]) (mkConst ``Bool.false) do
-    throwError "requireTrue expects a mutable method"
+  unless ← isDefEq (← mkAppM ``Header.view #[header]) (toExpr read) do
+    throwError "wrong mutability for external request"
   let outputs ← elements (← mkAppM ``Header.outputs #[header])
-  let boolean ← mkAppM ``Field.scalar #[mkConst ``Atom.bool]
-  unless outputs.size == 1 && (← isDefEq outputs[0]! boolean) do
-    throwError "requireTrue expects exactly one bool result"
+  let output ← mkAppM ``Field.scalar #[mkConst (if read then ``Atom.uint else ``Atom.bool)]
+  unless outputs.size == 1 && (← isDefEq outputs[0]! output) do
+    throwError "expected one uint256 for a read or one bool for a mutable call"
   let fields ← elements (← mkAppM ``Header.inputs #[header])
   let values ← elements (← mkAppM ``Request.args #[req])
   unless fields.size == values.size do throwError "external call arity mismatch"
   let args ← (fields.zip values).mapM fun (field,a) => argument ctx params temps field a
   let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
-  let cont := body.appArg!
-  let rest ← normalize (mkApp cont (mkConst ``Unit.unit))
-  let acc := {target,tag,args := args.toList,header,address := slots[target]!} :: acc
-  if rest.isAppOf ``Bind.bind && !rest.appFn!.appArg!.consumeMData.isAppOf ``liftM then
-    sequence ctx slots params temps rest acc
+  let acc := {target,tag,args := args.toList,header,address := slots[target]!,read} :: acc
+  let resume (reply : Expr) (values : Array Expr) := do
+    let rest ← normalize (mkApp body.appArg! reply)
+    if rest.isAppOf ``Bind.bind && !rest.appFn!.appArg!.consumeMData.isAppOf ``liftM then
+      sequence ctx slots params values rest completeCalls acc
+    else
+      completeCalls acc.reverse values rest
+  if read then
+    withLocalDeclD `reply (mkConst ``Nat) fun x => resume x (temps.push x)
   else
-    return (acc.reverse, cont)
+    resume (mkConst ``Unit.unit) temps
 
 private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
   let d := d.consumeMData
-  unless (d.find? fun e => e.isConstOf ``transfer || e.isConstOf ``transferFrom ||
-      e.isConstOf ``send).isSome do return none
+  unless hasSend d do return none
   unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action for an external call"
   let inputs ← elements d.appFn!.appArg!
   let types ← inputs.mapM kind
@@ -177,20 +193,20 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
       if pre.isAppOf ``Flow.done then
         body ← normalize (mkApp body.appArg! pre.appArg!)
     Update.withPrefix ctx vars slots body fun temps leading rest => do
-      let (calls, last) ← sequence ctx slots params temps rest
-      let first :: following := calls | throwError "missing external request"
-      let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
-      let tail ← mkListLit (mkConst ``SendStep) more
-      let result ← normalize (mkApp last (mkConst ``Unit.unit))
-      let effect ← if result.isAppOf ``Bind.bind || !leading.isEmpty then
-          let post ← Update.lowerContinuation ctx encode d result vars slots temps true
-          pure (some (← mkAppM ``Prod.mk #[toExpr leading.toList,post]))
-        else pure none
-      let writes ← if effect.isSome then pure [] else changes slots params encode last
-      let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-      let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
-        toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail]
-      return some ⟨plan, calls.map (·.header), calls.map (·.address),effect⟩
+      sequence ctx slots params temps rest fun calls temps result => do
+        let first :: following := calls | throwError "missing external request"
+        let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args]
+        let tail ← mkListLit (mkConst ``SendStep) more
+        let reads := (calls.zipIdx.filterMap fun (c,i) => if c.read then some i else none)
+        let effect ← if result.isAppOf ``Bind.bind || !leading.isEmpty then
+            let post ← Update.lowerContinuation ctx encode d result vars slots temps true
+            pure (some (← mkAppM ``Prod.mk #[toExpr leading.toList,post]))
+          else pure none
+        let writes ← if effect.isSome then pure [] else changes slots params temps encode result
+        let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
+        let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
+          toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail,toExpr reads]
+        return some ⟨plan, calls.map (·.header), calls.map (·.address),effect⟩
 
 private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
     Term.TermElabM Expr := do
