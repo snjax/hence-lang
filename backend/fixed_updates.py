@@ -64,7 +64,7 @@ def _scale(a, b, depth, resolve):
 
 
 def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None,
-                 consume=None):
+                 consume=None, zero_guard=False):
     def known(x):
         return 0 < x[1] < 2**256 if x[0] == "lit" else tuple(x) in positive
 
@@ -119,6 +119,8 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
                 and tests[i][:2] == ["le", b]):
             yield f"{resolve(tests[i][2], depth)} {resolve(b, depth+1)} DUP1 ISZERO {reject} GT {reject}"
             i += 1
+        elif zero_guard and op == "eq" and b == ["lit", 0]:
+            yield f"{resolve(a, depth)} {reject}"
         elif op == "lt" and a == ["lit", 0]:
             yield f"{resolve(b, depth)} ISZERO {reject}"
         else:
@@ -194,9 +196,64 @@ def effects(row, reject, depth=0, *, flip_mul=True, reuse=False, scale=True, pos
     yield from _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0), reuse=reuse)
 
 
-def emit_effects(row, emit, reject, done, event):
+def staged_event(row, reject, *, defer_inputs=False):
+    """Reuse a checked value as the first topic while streaming event fields.
+
+    Only for local transitions whose failing checks all revert to the same
+    exit. No external edge can observe the tentative first write.
+    """
+    tests, writes, logs = row["tests"], row["writes"], row["logs"]
+    if not (writes and len(logs) == 1 and results(tests) == 1
+            and tests[-1][0] in ARITHMETIC):
+        return None
+    args = logs[0]["args"]
+    if (len(args) != len(writes) or not args[0][0] or args[0][1] != ["temp", 0]
+            or any(x != y for (_, x), (_, y) in zip(writes, args))
+            or len({k for k, _ in writes}) != len(writes)
+            or sum(indexed for indexed, _ in args) > 3):
+        return None
+
+    def immutable(x):
+        return x[0] in ("arg", "caller", "lit", "time")
+
+    # Pre-state snapshots and cycles use the normal simultaneous schedule.
+    if any(not immutable(v) for _, v in writes[1:]):
+        return None
+    # A snapshot can share repeated calldata words across fields. Streaming
+    # would load them again. Keep that cheaper schedule available.
+    if len({tuple(v) for _, v in writes}) != len(writes):
+        return None
+    split = len(tests) - 1
+    while defer_inputs and split and all(map(immutable, tests[split - 1][1:])):
+        split -= 1
+    parts = list(requirements(tests[:split], reject, zero_guard=True))
+    parts.extend(requirements(tests[-1:], reject, flip_mul=False))
+    parts.append(f"DUP1 {writes[0][0]} SSTORE")
+    parts.extend(requirements(tests[split:-1], reject, 1))
+
+    offset = row.get("log_offset", 0)
+    cursor = offset
+    topics = []
+    for (slot, v), (indexed, _) in zip(writes[1:], args[1:]):
+        store = f"{source_word(v)} DUP1 {slot} SSTORE"
+        if indexed:
+            topics.append(store)
+        else:
+            parts.append(f"{store} {cursor} STORE")
+            cursor += 32
+    # EVM supports at most three indexed fields. Push them in declaration
+    # order then exchange the ends once: [a,b,c] -> [c,b,a] bottom first.
+    if topics:
+        parts.extend(topics)
+        parts.append(f"SWAP{len(topics)}")
+    parts.append(event_tail(logs[0], offset))
+    return parts
+
+
+def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=False):
     """The linker may share a LOG and its exit with another action."""
-    for part in effects(row, reject, flip_mul=False):
+    parts = staged_event(row, reject, defer_inputs=defer_inputs) if stage else None
+    for part in parts or effects(row, reject, flip_mul=False):
         if event is not None and part == event_tail(row["logs"][0], row.get("log_offset", 0)):
             label, first = event
             if not first:
@@ -217,8 +274,8 @@ class Updates:
     def names(self):
         return tuple(self.rows)
 
-    def emit(self, name, arm, emit, *, reject, done, event=None):
+    def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
-        emit_effects(row, emit, reject, done, event)
+        emit_effects(row, emit, reject, done, event, stage=stage, defer_inputs=defer_inputs)

@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.CheckedMath
 import FormalEVM.DSL.Fixed.Syntax
 
 namespace FormalEVM.DSL.Fixed.Concise
