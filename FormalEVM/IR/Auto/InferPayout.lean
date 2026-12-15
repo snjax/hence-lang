@@ -31,11 +31,14 @@ private def normalize (term : Expr) : MetaM Expr := do
        e.isAppOf ``DSL.Fixed.require || e.isAppOf ``insist ||
        e.isAppOf ``DSL.Checked.mul || e.isAppOf ``DSL.Checked.div ||
        e.isAppOf ``DSL.Checked.sub || e.isAppOf ``DSL.Checked.add then return e
+    if let .reduced rhs ← reduceMatcher? e then
+      e := rhs
+      continue
     let some rhs ← unfoldDefinition? e | return e
     e := rhs
   throwError "too many nested helper definitions in payout"
 
-private structure Env where
+structure Env where
   ctx : Expr
   encode : Expr
   method : Expr
@@ -58,7 +61,7 @@ private def send (env : Env) (term : Expr) : MetaM Expr := do
     throwError "expected an acknowledged payment"
   mkAppM ``Step.send #[← mkAppM ``Calls.Plan.call #[plan],toExpr src]
 
-private partial def walk (env : Env) (term : Expr) (stack : List Expr := []) : MetaM Expr := do
+partial def walk (env : Env) (term : Expr) (stack : List Expr := []) : MetaM Expr := do
   let e ← normalize term
   if e.isAppOf ``Bind.bind then
     return ← walk env e.appFn!.appArg! (e.appArg! :: stack)

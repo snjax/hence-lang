@@ -24,7 +24,7 @@ structure Group where
   uses : List Use
   deriving Repr
 
-private def invocation (fn : Name) (e : Expr) : MetaM (Option (Array Expr)) := do
+def invocation (fn : Name) (e : Expr) : MetaM (Option (Array Expr)) := do
   let mut e := e
   for _ in [:16] do
     e := (← zetaReduce e.headBeta).headBeta.consumeMData
@@ -35,7 +35,7 @@ private def invocation (fn : Name) (e : Expr) : MetaM (Option (Array Expr)) := d
     e := defn
   return none
 
-private def operands (ctx : Expr) (slots : Array Expr) (fn : Name) (call : Expr) :
+def operands (ctx : Expr) (slots : Array Expr) (fn : Name) (call : Expr) :
     MetaM (Array Source) := do
   let call := call.consumeMData
   unless call.isAppOf ``liftM do throwError "expected a lifted partial function, got {call}"
