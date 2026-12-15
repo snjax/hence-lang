@@ -72,6 +72,24 @@ python3 scripts/test_oracle_cache.py .work/OracleCache
 
 В пакете `assumptions.json` содержит номера слотов, селекторы, источники аргументов и условия проверки. [Timed.TotalWithPeers](../../FormalEVM/IR/Auto/ExternalLifetime.lean) требует `Coverage.SupportedSeries` для установленных после создания байтов. Оно означает, что модель EVM может выполнить дочерние вызовы, включая откаты. Достоверность ответа ERC‑20 остаётся за рамками профиля `abi-only`. Аналогичное условие входит в доказательство свойства и продолжения после миграции с внешними вызовами.
 
+## Проверенный внешний геттер
+
+[CountCache](CountCache.lean) сохраняет значение `count()` из [Count](Count.lean). Для проверки нужны оба исходника и оба пакета.
+
+```sh
+python3 scripts/fem.py build examples/fixed/CountCache.lean .work/CountCache --engine fixed --trust native
+python3 scripts/fem.py build examples/fixed/Count.lean .work/CountFixed --engine fixed --trust native
+python3 scripts/fem.py link examples/fixed/CountCache.lean .work/CountCache \
+  examples/fixed/Count.lean .work/CountFixed --trust native --out .work/FixedLink.lean
+lake env lean --trust=0 .work/FixedLink.lean
+```
+
+Команда заново проверяет сборку по доверенным исходникам и связывает запросы с геттерами по полному ABI. Например, `count() returns (address)` имеет тот же селектор, что и `count() returns (uint256)`, но Lean отклонит такую пару. В этом примере дополнительные аксиомы `native_decide` перечислены в `.work/FixedLink.lean.trust.json`. Для проверки без них убери `--trust native` во всех трёх командах и используй новые каталоги.
+
+[Timed.TotalWithCatalog](../../FormalEVM/IR/Auto/Batch/Catalog.lean) требует, чтобы после создания клиента по выбранным адресам стоял проверенный runtime поставщика и адреса не были прекомпилами. В этом случае у дочернего вызова есть исход при любом бюджете газа, включая откат и исключение. При соответствии хранилища состоянию поставщика [GetterValues.success](../../FormalEVM/IR/Auto/Batch/GetterValues.lean) дополнительно связывает аргументы и байты успешного ответа с DSL. Соответствие публичных полей проверено по раскладке слотов. Значение действительно на момент чтения. Совместная история произвольных изменений обоих контрактов остаётся за пределами этого сертификата.
+
+Сейчас `link` принимает одного поставщика с локальными методами и геттерами полей. Все прямые запросы клиента должны покрываться этим поставщиком.
+
 ## Свойство для всех вызовов
 
 В [Buckets](Buckets.lean) одна операция может перебросить часть средств в резерв. Проверим, что сумма трёх полей сохраняется. Первая команда использует только спецификацию. Следующие команды собирают контракт и проверяют то же свойство с привязкой к байтам.

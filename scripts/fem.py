@@ -335,11 +335,21 @@ def main():
     up.add_argument("later", type=Path, help="replacement source")
     up.add_argument("second", type=Path, help="replacement package")
     up.add_argument("--out", type=Path, help="write the joint Lean proof on success")
-    for command in (prop, up):
+    pair = actions.add_parser("link", help="prove a Fixed client against a verified Fixed getter package")
+    pair.add_argument("client", type=Path, help="trusted Fixed client source")
+    pair.add_argument("package", type=Path, help="compiled client")
+    pair.add_argument("peer", type=Path, help="trusted Fixed peer source")
+    pair.add_argument("peer_package", type=Path, help="compiled peer")
+    pair.add_argument("--out", type=Path, help="write the joint Lean proof on success")
+    for command in (prop, up, pair):
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
     try:
+        if args.command == "link":
+            from fixed_link import link
+            return link(args.client, args.package, args.peer, args.peer_package, args.out,
+                        trust=args.trust)
         if args.command == "upgrade":
             if args.engine == "fixed":
                 from fixed_upgrade import upgrade

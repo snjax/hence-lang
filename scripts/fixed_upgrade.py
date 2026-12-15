@@ -11,12 +11,12 @@ MODULES = ("IR.Auto.Batch.Migration", "IR.Auto.Batch.Extension")
 VERSIONS = ("Earlier", "Later")
 
 
-def assemble(items, trust):
+def scope(items, versions, modules):
     """Use the same sources as the per-image replay. Scope them independently
     so two versions can have identical contract, method and event names."""
-    imports = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *MODULES))
-    parts, proofs, specifications, names, abi = [], [], [], [], []
-    for version, (source, name, files) in zip(VERSIONS, items, strict=True):
+    imports = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *modules))
+    parts, proofs, specs, names, abi = [], [], [], [], []
+    for version, (source, name, files) in zip(versions, items, strict=True):
         remote = "assumptions.json" in files
         if remote:
             imports.update(dict.fromkeys("import FormalEVM." + m for m in views.MIXED))
@@ -36,6 +36,14 @@ def assemble(items, trust):
                       .replace("_root_."+name+".", "_root_."+ns+"."))
         abi.append(json.loads(files["abi.json"]))
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
+        specs.append((version, ns, boot, code, total))
+    return imports, parts, proofs, specs, names, abi
+
+
+def assemble(items, trust):
+    imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, MODULES)
+    specifications = []
+    for version, ns, boot, code, total in specs:
         suffix = version[0]
         specifications.append(f"""
     Timed.Certified {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
@@ -44,6 +52,7 @@ def assemble(items, trust):
       router{suffix} _root_.{ns}.methods gs{suffix} (Views.ready {version}.slots inv{suffix}) ∧
     (∀ a, inv{suffix} a → {version}.condition a) ∧""")
     old, new = names
+    remote = specs[-1][-1] == "TotalWithPeers"
     continuation, resume = (("ContinueWithPeers", "resumeWithPeers Later.certified") if remote else
                             ("Continue", "resume Later.certified (by decide +kernel)"))
     inputs = f"""
@@ -112,14 +121,20 @@ def certify(items, trust, out):
 def upgrade(old, first, new, second, out=None, *, trust=None):
     auto_trust.check_output(out, trust)
     views.fixed._lake("build", *("FormalEVM."+m for m in MODULES))
+    items = checked_sources(VERSIONS, (old, new), (first, second), trust)
+    certify(items, trust, out)
+    qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
+    print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")
+
+
+def checked_sources(labels, sources, packages, trust):
+    """Pin source bytes once, regenerate every package and use the regenerated data."""
     items = []
     with TemporaryDirectory() as folder:
-        for label, path, bundle in zip(VERSIONS, (old, new), (first, second)):
+        for label, path, bundle in zip(labels, sources, packages):
             source = Path(folder) / label / path.name
             source.parent.mkdir()
             source.write_bytes(path.read_bytes())
             files = views.run("verify", source, bundle, trust)
             items.append((source.read_text(), path.stem, files))
-    certify(items, trust, out)
-    qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
-    print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")
+    return items

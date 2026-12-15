@@ -25,7 +25,7 @@ python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine f
 
 [Проверка свойства для всех вызовов](../examples/fixed/README.md#свойство-для-всех-вызовов) доступна через `prove --engine fixed`. Для `Buckets.lean` задай `--constant 'left + right + reserve'`. С параметром `--package` файл `--out` включает и доказательство для конкретного байткода.
 
-[Внешний вызов через `readWord`](../examples/fixed/README.md#внешнее-чтение) использует `STATICCALL`. В `assumptions.json` перечислены запросы и условие выполнения вложенных вызовов.
+[Внешний вызов через `readWord`](../examples/fixed/README.md#внешнее-чтение) использует `STATICCALL`. В `assumptions.json` перечислены запросы и условие выполнения вложенных вызовов. Команда [`link`](../examples/fixed/README.md#проверенный-внешний-геттер) проверяет это условие по второму пакету Fixed и связывает успешные ответы с состоянием его DSL.
 
 При обновлении добавляй новые поля в конец записи. [Пример с двумя версиями счётчика](../examples/fixed/README.md#обновление-без-перемещения-данных) показывает, как `upgrade --engine fixed` проверяет сохранение хранилища и выполнение инварианта после замены кода.
 
@@ -85,7 +85,7 @@ python3 scripts/verify_release.py "$unpacked/$name" --revision "$revision" --tru
 | [Peak и Migration](trust_composition.py) | Сгенерированные исходники. cvc5 проверяет неубывание `high * high` в модели и при вызовах байткода. Z3 проверяет совместимость состояний при замене `Bounds`. Включены отрицательные примеры |
 | [CertifiedPeer](trust_peer.py) | Из `Matching.fem` создаётся версия с методами `current` и `room`, затем клиент `Quotes` с обратным порядком методов. Проверяются оба пакета с Z3 и отказ при удалении использованного факта из отчёта клиента |
 
-Состав сборки записан в `artifacts/Trusted/manifest.json`. Для клиента см. `composition.CertifiedPeer`, а также файлы `CertifiedPeer/linked/trust.json` и `CertifiedPeer/linked/assumptions.json` в той же папке. [Независимая проверка](verify_release.py) повторяет сборку по доверенной ревизии. Формат v2 требует свидетельство для клиента. В старом v1 такой проверки не было.
+Состав сборки записан в `artifacts/Trusted/manifest.json`. Для клиента см. `composition.CertifiedPeer`, а также файлы `CertifiedPeer/linked/trust.json` и `CertifiedPeer/linked/assumptions.json` в той же папке. [Независимая проверка](verify_release.py) повторяет сборку по доверенной ревизии. Формат v2 требует свидетельство для клиента. В старом v1 такой проверки не было. Версия v4 включает `Count-native`, `CountCache-native` и совместное доказательство `composition.FixedLink` с хешами байткода, свидетельства, условий и отчёта о доверии.
 
 Флаг `--compiler-only` требует `--trusted` и исключает `--linked` в командах выпуска и проверки архива. Для полной исследовательской сборки с пятью составными пакетами используй `--trusted --linked`. Протоколы ThreePool и Market не входят в короткую проверку.
 

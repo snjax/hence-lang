@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Batch.GetterValues
+import FormalEVM.IR.Auto.Batch.GetterPeer
 import FormalEVM.IR.Auto.Batch.Catalog
 import FormalEVM.IR.Auto.Batch.Mixed
 import FormalEVM.IR.Auto.Batch.PeerProperty
