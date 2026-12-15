@@ -12,11 +12,17 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 5  # v2 peer, v3 Fixed histories, v4 getter link, v5 conditional Fixed bound
+TRUSTED_FORMAT = 6  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
 FIXED_ASSUMED = "FixedAssumed/FixedAssumed.lean"
+TOKEN_CLIENT = "Collection-native"
+TOKEN_LINK = "TokenLink/TokenLink.lean"
+TOKEN_SOURCE = "examples/fixed/Collection.lean"
+TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
+FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
+FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6}
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -594,6 +600,78 @@ def fixed_assumed_record(root):
                 availability="Successful replies are bounded by assumption. Success is not guaranteed.")
 
 
+def fixed_token_record(root, source):
+    """Inventory the native link and both images. The token files live in the Git snapshot."""
+    package = root / TOKEN_CLIENT
+    report = TOKEN_LINK + ".trust.json"
+    files = {name: sha((root / name).read_bytes()) for name in (TOKEN_LINK, report)}
+    inputs = {name: sha((package / name).read_bytes()) for name in
+              ("creation.hex", "runtime.hex", "abi.json", "assumptions.json", "trust.json")}
+    sources = {name: sha((source / name).read_bytes()) for name in (TOKEN_SOURCE, *TOKEN_IMAGES)}
+    conditions = dict(profile="abi-only", requires="Coverage.SupportedSeries",
+                      totality="Timed.TotalWithPeers", acknowledgement="true-only",
+                      staticcalls=[dict(name="balance", method="balanceOf", target=0,
+                                        tag=0x70a08231, args=["self"], output=None)],
+                      calls=[dict(name="collect", target=0, tag=0x23b872dd, types=["uint256"],
+                                  args=["sender", "self", "arg0"], writes=[[1, "arg0"]])])
+    if inputs["assumptions.json"] != sha((json.dumps(conditions, sort_keys=True, indent=2) + "\n").encode()):
+        raise ValueError("Unexpected Collection requests or assumptions")
+
+    theorem = "FormalEVM.Request.delivered"
+
+    def dependencies(path, proof=None):
+        raw = path.read_bytes()
+        audit = json.loads(raw)
+        if (not isinstance(audit, dict) or audit.get("theorem") != theorem or audit.get("policy") != "native"
+                or audit.get("standard") != ["Classical.choice", "Quot.sound", "propext"]
+                or audit.get("sourceProofSHA256") != proof
+                or raw != (json.dumps(audit, sort_keys=True, indent=2) + "\n").encode()):
+            raise ValueError("Unexpected token trust report or proof digest")
+        rows = audit.get("additional")
+        if not isinstance(rows, list) or not rows or any(
+                not isinstance(r, dict) or r.get("provider") != "native_decide" or not r.get("claim")
+                or not isinstance(r.get("name"), str) for r in rows):
+            raise ValueError("Unexpected token link dependencies")
+        return [r["name"] for r in rows]
+
+    # Client facts are re-elaborated under Client in the joint theorem.
+    client = dependencies(package / "trust.json")
+    linked = dependencies(root / report, files[TOKEN_LINK])
+    if (len(linked) != len(client) + 2
+            or not all(n.startswith("FormalEVM.FixedRequest.") for n in client)
+            or linked[:-2] != [n.replace(".FixedRequest.", ".Client.") for n in client]
+            or not linked[-2].startswith("FormalEVM.TokenLink.effects._native.native_decide.")
+            or not linked[-1].startswith("FormalEVM.TokenLink.serves._native.native_decide.")):
+        raise ValueError("Missing or mismatched client, token effects or service facts")
+
+    # Fast consistency check only. Rebuilding the joint proof from Git is mandatory.
+    lines = (root / TOKEN_LINK).read_text().splitlines()
+
+    def image(path, name):
+        data = bytes.fromhex(path.read_text().strip().removeprefix("0x"))
+        if not data or lines.count(f"def {name} : Bytes := {list(data)}") != 1:
+            raise ValueError(f"Token link bytecode differs for {name}")
+        return sha(data)
+
+    return dict(client=TOKEN_CLIENT, peer="Token", policy="native", theorem=theorem,
+                proof=TOKEN_LINK, report=report, files=files, inputs=inputs, sources=sources,
+                facts={"native_decide": len(linked)}, clientAssumptions=conditions,
+                clientCreationSha256=image(package / "creation.hex", "boot"),
+                clientRuntimeSha256=image(package / "runtime.hex", "code"),
+                peerCreationSha256=image(source / TOKEN_IMAGES[0], "initToken"),
+                peerRuntimeSha256=image(source / TOKEN_IMAGES[1], "peer"),
+                totality="Timed.TotalWithCatalog", effects="TokenPeer.Effects",
+                assumptions=[
+                    "Client histories start with successful deployment outside precompiles and use direct calls.",
+                    "The constructor-selected token address must be outside precompiles and contain the exact "
+                    "certified runtime. The client does not check the code at runtime.",
+                    "Token deployment requires a nonzero 160-bit sender, zero value and sufficient deployment gas. "
+                    "Initial representation requires Token.Apart for the sender balance.",
+                    "Token effects require ABI-valid requests, a reachable token state, Token.Represents and "
+                    "Token.Covers for the accessed keys at each call, including separation of writes."],
+                availability="Catalog coverage includes reverts and exceptional exits. Call success is not guaranteed.")
+
+
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
     target = source / "artifacts"
     if compiler_only:
@@ -621,22 +699,25 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
         payload = json.loads(checks)
         if "format" in payload:
             version = payload["format"]
-            if (type(version) is not int or version not in (2, 3, 4, TRUSTED_FORMAT)
+            if (type(version) is not int or version not in (2, *FIXED_BY_VERSION)
                     or "CertifiedPeer" not in payload["composition"]):
                 raise ValueError("unexpected trusted compiler suite")
             manifest["trusted"]["format"] = version
-            if version >= 3 and set(payload.get("fixed", {})) != (FIXED_V3 if version == 3 else FIXED_V4):
+            if version >= 3 and set(payload.get("fixed", {})) != FIXED_BY_VERSION[version]:
                 raise ValueError("missing Fixed compiler coverage")
             if version >= 4 and "FixedLink" not in payload["composition"]:
                 raise ValueError("missing Fixed link coverage")
             if version >= 5 and "FixedAssumed" not in payload["composition"]:
                 raise ValueError("missing conditional Fixed bound")
+            if version >= 6 and "TokenLink" not in payload["composition"]:
+                raise ValueError("missing certified token link")
             if compiler_only:
                 manifest["scope"] = {
                     2: "Scalar and certified peer compiler certificate suite",
                     3: "Scalar, Fixed and certified peer compiler certificate suite",
                     4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
                     5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
+                    6: "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
                 }[version]
         dump(target / "manifest.json", manifest)
 

@@ -442,7 +442,8 @@ class Bundle(unittest.TestCase):
                 "Scalar and certified peer compiler certificate suite",
                 "Scalar, Fixed and certified peer compiler certificate suite",
                 "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
-                "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite"), start=1):
+                "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
+                "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite"), start=1):
             source = self.root / f"revision{version}"
             source.mkdir()
             (source / "lean-toolchain").write_text("toolchain")
@@ -456,6 +457,9 @@ class Bundle(unittest.TestCase):
                 payload["composition"]["FixedLink"] = {}
             if version >= 5:
                 payload["composition"]["FixedAssumed"] = {}
+            if version >= 6:
+                payload["fixed"]["Collection-native"] = {}
+                payload["composition"]["TokenLink"] = {}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -609,6 +613,8 @@ class Bundle(unittest.TestCase):
         with patch("fixed_views.run", side_effect=compile_fixed) as run:
             fixed = profile["fixed"] = dict(trust_suite.fixed_packages(trusted))
         self.assertEqual({c.args[1].stem for c in run.call_args_list if c.args[0] == "verify"}, {"Bounds", "Settings"})
+        self.assertEqual(set(fixed), release.FIXED_V6)
+        fixed.pop("Collection-native")  # v4 predates the token link
         with self.assertRaisesRegex(ValueError, "Invalid Fixed inventory for CountCache"):
             verify()
         assumptions = dict(profile="abi-only", requires="Coverage.SupportedSeries",
@@ -655,7 +661,7 @@ class Bundle(unittest.TestCase):
                 inventory["files"][key] = verifier.digest(path)
         self.assertIn("v4", verify())
 
-    def test_fixed_assumed_bound_and_rehashed_tampering(self):
+    def fixed_v5(self):
         trusted = self.root / "artifacts/Trusted"
         fixed = {k: self.fixed_receipt(k) for k in release.FIXED_V4}
         client = trusted / "CountCache-native"
@@ -673,7 +679,7 @@ class Bundle(unittest.TestCase):
 
         def verify():
             files = self.seal_trusted(profile)
-            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": release.TRUSTED_FORMAT})
+            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": 5})
 
         with self.assertRaisesRegex(ValueError, "trusted v5"):
             verify()
@@ -703,6 +709,25 @@ class Bundle(unittest.TestCase):
         self.assertEqual(bound["clientAssumptions"], abi)
         for name in ("runtime.hex", "creation.hex", "abi.json", "trust.json", "assumptions.json"):
             self.assertEqual(bound["inputs"][name], receipt["files"][name])
+
+        return profile
+
+    def test_fixed_assumed_bound_and_rehashed_tampering(self):
+        profile = self.fixed_v5()
+        trusted = self.root / "artifacts/Trusted"
+        cases = profile["composition"]
+        bound = cases["FixedAssumed"]
+        client = trusted / bound["client"]
+        receipt = profile["fixed"][client.name]
+        proof = trusted / bound["proof"]
+        report = trusted / bound["report"]
+        metadata = trusted / bound["sidecar"]
+        facts = json.loads(report.read_bytes())
+        conditions = bound["conditions"]
+        law, = conditions["assumptions"]
+
+        def verify():
+            return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": 5})
 
         # Even a new digest for every file, sidecar and manifest cannot choose the law.
         changes = [dict(scope="dsl"), dict(maximum=101), dict(maximum=100.0), dict(expression="counter"),
@@ -751,6 +776,118 @@ class Bundle(unittest.TestCase):
         del cases["FixedAssumed"]["files"][bound["sidecar"]]
         with self.assertRaisesRegex(ValueError, "Invalid conditional Fixed inventory"):
             verify()
+
+    def test_token_link_and_rehashed_tampering(self):
+        trusted = self.root / "artifacts/Trusted"
+        profile = self.fixed_v5()
+        cases = profile["composition"]
+
+        def verify():
+            files = self.seal_trusted(profile)
+            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": 6})
+
+        with self.assertRaisesRegex(ValueError, "trusted v6"):
+            verify()
+        profile["format"] = 6
+        with self.assertRaisesRegex(ValueError, "Missing Fixed"):
+            verify()
+        client = trusted / "Collection-native"
+        receipt = profile["fixed"][client.name] = self.fixed_receipt(client.name)
+        receipt["source"] = "examples/fixed/Collection.lean"
+        self.write(receipt["source"], "collection source")
+        self.write("backend/token.creation.hex", "0x6001\n")
+        self.write("backend/token.runtime.hex", "02\n")
+        calls = dict(profile="abi-only", requires="Coverage.SupportedSeries",
+                     totality="Timed.TotalWithPeers", acknowledgement="true-only",
+                     staticcalls=[dict(name="balance", method="balanceOf", target=0, tag=1889567281,
+                                       args=["self"], output=None)],
+                     calls=[dict(name="collect", target=0, tag=599290589, types=["uint256"],
+                                 args=["sender", "self", "arg0"], writes=[[1, "arg0"]])])
+
+        def fact(name):
+            return dict(name=f"FormalEVM.{name}._native.native_decide.ax_1_1",
+                        provider="native_decide", claim="decide ... = true")
+
+        receipt["facts"] = {"native_decide": 1}
+        audit = dict(theorem=receipt["theorem"], policy="native", additional=[fact("FixedRequest.certified")],
+                     standard=["Classical.choice", "Quot.sound", "propext"])
+        for name, record in (("assumptions.json", calls), ("trust.json", audit)):
+            release.dump(client / name, record)
+            receipt["files"][name] = verifier.digest(client / name)
+        with self.assertRaisesRegex(ValueError, "token link inventory"):
+            verify()
+        proof = trusted / "TokenLink/TokenLink.lean"
+        proof.parent.mkdir()
+        proof.write_text("def initToken : Bytes := [96, 1]\ndef peer : Bytes := [2]\n"
+                         "def boot : Bytes := [0]\ndef code : Bytes := [0]\n")
+        report = proof.with_suffix(".lean.trust.json")
+        facts = [fact("Client.certified"), fact("TokenLink.effects"), fact("TokenLink.serves")]
+        joint = dict(audit, sourceProofSHA256=verifier.digest(proof), additional=facts)
+        release.dump(report, joint)
+        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
+            link = cases["TokenLink"] = trust_suite.fixed_token(trusted)
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-token",
+                                     receipt["source"], client, "--creation", "backend/token.creation.hex",
+                                     "--runtime", "backend/token.runtime.hex", "--trust", "native", "--out", proof],
+                                    cwd=self.root, check=True)
+        self.assertIn("v6", verify())
+        self.assertEqual(link["facts"], {"native_decide": 3})
+        with patch.dict(receipt, facts={"native_decide": 0}), self.assertRaisesRegex(ValueError, "Mismatched certified token"):
+            verify()
+        self.assertEqual(link["peerCreationSha256"], release.sha(bytes.fromhex("6001")))
+        self.assertEqual(link["peerRuntimeSha256"], release.sha(bytes([2])))
+        self.assertEqual(link["clientAssumptions"], calls)
+        self.assertEqual(link["inputs"]["trust.json"], receipt["files"]["trust.json"])
+        with self.assertRaisesRegex(ValueError, "trusted v5"):
+            verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": 5})
+
+        # Even rehashing both inventories and both manifests must not change
+        # which requests, images and dependencies the link is about.
+        for path, replacement, error in (
+                (proof, b"changed proof", "proof digest"),
+                (client / "runtime.hex", b"03", "bytecode differs"),
+                (client / "creation.hex", b"03", "bytecode differs"),
+                (self.root / "backend/token.runtime.hex", b"03", "bytecode differs"),
+                (self.root / "backend/token.creation.hex", b"03", "bytecode differs"),
+                (client / "assumptions.json", dict(calls, acknowledgement="anything"), "Collection requests"),
+                (client / "trust.json", dict(audit, additional=[]), "dependencies"),
+                (report, dict(joint, policy="z3"), "trust report"),
+                (report, dict(joint, standard=["unknown"]), "trust report"),
+                (report, dict(joint, additional=facts[1:]), "service facts"),
+                (report, dict(joint, additional=facts[:1]+facts[2:]), "service facts"),
+                (report, dict(joint, additional=facts[:-1]), "service facts")):
+            with self.subTest(file=path.name, change=replacement):
+                before = path.read_bytes()
+                if path.parent == client:
+                    table, key = receipt["files"], path.name
+                elif path.parent == proof.parent:
+                    table, key = link["files"], path.relative_to(trusted).as_posix()
+                else:
+                    table, key = link["sources"], path.relative_to(self.root).as_posix()
+                if isinstance(replacement, bytes):
+                    path.write_bytes(replacement)
+                else:
+                    release.dump(path, replacement)
+                table[key] = verifier.digest(path)
+                with self.assertRaisesRegex(ValueError, error):
+                    verify()
+                path.write_bytes(before)
+                table[key] = verifier.digest(path)
+        for change in (dict(assumptions=[]), dict(peerRuntimeSha256="0"*64), dict(facts={"native_decide": 1})):
+            cases["TokenLink"] = dict(link, **change)
+            with self.assertRaisesRegex(ValueError, "Mismatched certified token"):
+                verify()
+        cases["TokenLink"] = link
+        self.assertIn("v6", verify())
+        # A replacement of the entire theorem and every digest must still
+        # differ from the independently regenerated pinned source and proof.
+        original = self.seal_trusted(profile)
+        proof.write_text(proof.read_text() + "-- weakened theorem\n")
+        release.dump(report, dict(joint, sourceProofSHA256=verifier.digest(proof)))
+        cases["TokenLink"] = release.fixed_token_record(trusted, self.root)
+        self.assertIn("v6", verify())
+        with self.assertRaisesRegex(ValueError, "Rebuilt release: changed"):
+            verifier.compare("Rebuilt release", self.seal_trusted(profile), original)
 
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))

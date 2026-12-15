@@ -97,7 +97,7 @@ def trusted_profile(bundle, files, pinned):
         if "format" in outer or "format" in checks or "CertifiedPeer" in cases:
             raise ValueError("Expected unversioned trusted v1")
         return "trusted v1 (legacy, no certified peer check)"
-    if version not in (2, 3, 4, 5) or any(
+    if version not in (2, *release.FIXED_BY_VERSION) or any(
             type(m.get("format")) is not int or m["format"] != version for m in (outer, checks)):
         raise ValueError(f"Expected trusted v{version}")
     case = cases.get("CertifiedPeer")
@@ -116,7 +116,7 @@ def trusted_profile(bundle, files, pinned):
         raise ValueError("Missing or changed certified peer assumptions")
     if version >= 3:
         fixed = checks.get("fixed", {})
-        expected = release.FIXED_V3 if version == 3 else release.FIXED_V4
+        expected = release.FIXED_BY_VERSION[version]
         if not isinstance(fixed, dict) or set(fixed) != expected:
             raise ValueError("Missing Fixed coverage")
         for label, record in fixed.items():
@@ -124,7 +124,7 @@ def trusted_profile(bundle, files, pinned):
             indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
             required = {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
                         "runtime.hex", "creation.hex", "trust.json"}
-            if label == release.FIXED_LINK[0]:
+            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT):
                 required.add("assumptions.json")
             if (not isinstance(record, dict) or record.get("files") != indexed or
                     record.get("policy") != label.split("-")[1] or
@@ -149,7 +149,22 @@ def trusted_profile(bundle, files, pinned):
         expected = release.fixed_assumed_record(bundle / base)
         if json.dumps(assumed, sort_keys=True) != json.dumps(expected, sort_keys=True):
             raise ValueError("Mismatched conditional Fixed bound, client or assumptions")
-        return "trusted v5 including Fixed histories, certified peer, linked getter and conditional Fixed bound"
+        if version == 5:
+            return "trusted v5 including Fixed histories, certified peer, linked getter and conditional Fixed bound"
+        token = cases.get("TokenLink")
+        indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + "TokenLink/")}
+        required = {release.TOKEN_LINK, release.TOKEN_LINK + ".trust.json"}
+        if not isinstance(token, dict) or token.get("files") != indexed or set(indexed) != required:
+            raise ValueError("Invalid certified token link inventory")
+        expected = release.fixed_token_record(bundle / base, bundle)
+        client = fixed[release.TOKEN_CLIENT]
+        # The joint report adds the two token obligations to the client's facts.
+        standalone = {"native_decide": expected["facts"]["native_decide"] - 2}
+        if (client.get("source") != release.TOKEN_SOURCE or
+                json.dumps(client.get("facts"), sort_keys=True) != json.dumps(standalone, sort_keys=True) or
+                json.dumps(token, sort_keys=True) != json.dumps(expected, sort_keys=True)):
+            raise ValueError("Mismatched certified token link, client or assumptions")
+        return "trusted v6 including Fixed histories, certified peer, getter, conditional bound and ERC20 link"
     return "trusted v2 including certified peer, trust facts and conditional guarantees"
 
 
@@ -185,7 +200,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         if not compiler_only:
             release.offline_reports(source)
         compare("Release changed during verification", snapshot(bundle), files)
-        if trusted and pinned.get("TRUSTED_FORMAT") in (2, 3, 4, 5):
+        if trusted and pinned.get("TRUSTED_FORMAT") in (2, *release.FIXED_BY_VERSION):
             # Report conditions only from the independently reconstructed artifact.
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]
@@ -210,6 +225,14 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                     print(f'  ASSUMED {law["signature"]} <= {law["maximum"]} on {law["reply"]} replies, '
                           f'target {law["target"]}, arguments {law["arguments"]}')
                 print(assumed["availability"])
+            if checks["format"] >= 6:
+                token = checks["composition"]["TokenLink"]
+                print(f'Fixed {token["client"]} with certified ERC20, additional dependencies {token["facts"]}')
+                for label in ("client", "peer"):
+                    print(f'  {label} SHA256 creation {token[label+"CreationSha256"]}, '
+                          f'runtime {token[label+"RuntimeSha256"]}')
+                print("Assumptions", *token["assumptions"], sep="\n  ")
+                print(token["availability"])
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
 

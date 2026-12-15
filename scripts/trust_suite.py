@@ -10,8 +10,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import (FIXED_ASSUMED, FIXED_LINK, ROOT, TRUSTED_FORMAT, dump,
-                     fixed_assumed_record, fixed_link_record, sha)
+from release import (FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
+                     TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
+                     fixed_assumed_record, fixed_link_record, fixed_token_record, sha)
 from verify_inventory import obj
 from property_proof import prove
 from trust_composition import histories, replacements
@@ -70,15 +71,15 @@ def fixed_packages(root):
     """Pin the deployment, ABI, history theorem and actual SMT inputs."""
     from fixed_views import run as fixed
     for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
-                           ("Count", ("native",)), ("CountCache", ("native",))):
+                           ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",))):
         source = ROOT / "examples/fixed" / (name + ".lean")
         first = None
         for policy in policies:
             label = name + "-" + policy
             bundle = root / label
             fixed("build", source, bundle, policy)
-            # The link command verifies both packages from their original sources.
-            if label not in FIXED_LINK:
+            # link and link-token independently verify these packages from source.
+            if label not in (*FIXED_LINK, TOKEN_CLIENT):
                 fixed("verify", source, bundle, policy)
             report = json.loads((bundle / "trust.json").read_bytes())
             facts = report["additional"]
@@ -121,6 +122,13 @@ def fixed_assumed(root):
     return fixed_assumed_record(root)
 
 
+def fixed_token(root):
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-token", TOKEN_SOURCE, root / TOKEN_CLIENT,
+                    "--creation", TOKEN_IMAGES[0], "--runtime", TOKEN_IMAGES[1],
+                    "--trust", "native", "--out", root / TOKEN_LINK], cwd=ROOT, check=True)
+    return fixed_token_record(root, ROOT)
+
+
 def composition(root):
     source = ROOT / "examples/auto/curves/TwoWay.fem"
     bundle = root / "TwoWay-kernel"
@@ -142,6 +150,7 @@ def composition(root):
         case["files"] = {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in files if p.is_file()}
     cases["FixedLink"] = fixed_link(root)
     cases["FixedAssumed"] = fixed_assumed(root)
+    cases["TokenLink"] = fixed_token(root)
     return cases
 
 
