@@ -144,6 +144,20 @@ def inline_savings(calls):
     return costs
 
 
+def inline_read_savings(calls):
+    """Gas saved by inlining the strict STATICCALLs within each mixed method."""
+    # Save 10 for fusing the guards, 16 for the return PC, both DESTs,
+    # SWAP and JUMP, and 11 for jumping to the helper. The first read
+    # falls through into the helper, including for aliases of that body.
+    savings = {}
+    for group in _groups(calls):
+        n = len(group[0][0].reads)
+        if n:
+            saved = 37 * n - (0 if savings else 11)
+            savings.update((call.name, saved) for call, _ in group)
+    return savings
+
+
 class InlineTooDeep(ValueError):
     """The shared path can address a deeper slot than the inline window."""
 

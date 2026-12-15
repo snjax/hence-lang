@@ -294,9 +294,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     For 1–22 methods, call_weights maps public names and exact unknown
     selectors to nonnegative counts. They set the call mix and, unless
     expected_calls is explicit, the forecast volume. Without a forecast,
-    inline a group of external reads only if both runtime bytes and deploy
-    gas are no worse. A forecast can amortize unsharing the strict CALL
-    helper as well. Package replay only requires match_code.
+    inline external reads (including reads between calls) only if both
+    runtime bytes and deploy gas are no worse. A forecast can amortize
+    unsharing the strict CALL helper as well. Replay only needs match_code.
     """
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
@@ -317,7 +317,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # with SSTORE and lock release, whose costs differ from a word return.
     compare = (fixed_dispatch.supported(len(methods)) and len(reads) > 1
                and all(r.output is None for r in reads))
-    layouts = [(False, False, {})]
+    layouts = [({}, {})]
     if compare:
         # No return label or call to the helper (15 gas), one strict
         # guard and return in place (32 gas). With no argument words
@@ -326,12 +326,16 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         # Local getters also lose the shared 32-byte reply. A private
         # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
         savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
-        layouts.append((True, False, savings))
-    if (calls and fixed_dispatch.supported(len(methods)) and
-            (expected_calls is not None or call_weights is not None or match_code is not None)):
-        savings = fixed_sends.inline_savings(calls)
-        if savings:
-            layouts += [(direct, True, gains | savings) for direct, _, gains in layouts]
+        layouts.append((dict(inline=True), savings))
+    if calls and fixed_dispatch.supported(len(methods)):
+        if any(c.reads for c in calls):
+            # Mixed paths already inline CALL. Compare sharing just the reads.
+            savings = fixed_sends.inline_read_savings(calls)
+            layouts += [(opts | dict(inline_mixed_reads=True), gains | savings) for opts, gains in layouts]
+        elif expected_calls is not None or call_weights is not None or match_code is not None:
+            savings = fixed_sends.inline_savings(calls)
+            if savings:
+                layouts += [(opts | dict(inline_calls=True), gains | savings) for opts, gains in layouts]
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.
@@ -343,9 +347,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     if match_code is not None and calls:
         count = len(features) if any(c.reads for c in calls) else 2
         variants.extend(dict.fromkeys(features[:n], True) for n in reversed(range(count)))
-    for options, (direct, flat, gains) in product(variants, layouts):
+    for options, (layout, gains) in product(variants, layouts):
         try:
-            choice = candidate(False, inline=direct, inline_calls=flat, **options)
+            choice = candidate(False, **layout, **options)
         except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):
             continue
         if choice is None:
