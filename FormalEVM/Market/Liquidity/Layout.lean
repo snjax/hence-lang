@@ -1,4 +1,4 @@
-import FormalEVM.Market.Liquidity.Admission
+import FormalEVM.Exchange.State
 import FormalEVM.DSL.Exchange.Liquidity.Ledger
 
 namespace FormalEVM.Market.Liquidity
