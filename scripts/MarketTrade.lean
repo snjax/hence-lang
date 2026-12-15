@@ -31,13 +31,13 @@ private def splitLimits (price : Option Expr) (b : Service.Body) :
     | _ => false
   return (.finish (actions.take (i+1) ++ rest.drop limits.length) result, limits)
 
-private def beforePrice (p : Service.Program) (spec : Service.Entry) (price : Option Expr) :
+private def beforePrice (e spec : Service.Entry) (price : Option Expr) :
     Except String (List Service.Action × List Service.Action) := do
-  let some e := p.method spec.name | throw s!"missing method {spec.name}"
+  unless e.inputs == spec.inputs && e.outputs == spec.outputs do
+    throw s!"unsupported settlement in {e.name}"
   let (actions, body) ← splitTrade e
   let (settlement, limits) ← splitLimits price body
-  unless e.inputs == spec.inputs && e.outputs == spec.outputs &&
-      settlement == (← splitLimits price (← splitTrade spec).2).1 do
+  unless settlement == (← splitLimits price (← splitTrade spec).2).1 do
     throw s!"unsupported settlement in {e.name}"
   return (actions, limits)
 
@@ -67,8 +67,16 @@ private def guardOp (peer : Option Expr) (a : Service.Action) : Except String (O
 private def direct (p : Service.Program) (o : Trade.Order) (path : String) :
     Except String Json := do
   let spec := Trade.Build.entry o
-  let guards ← (← beforePrice p spec none).1.filterMapM (guardOp none)
-  return Json.mkObj [("name", toJson spec.name), ("path", toJson path),
+  -- The public ABI name is independent of the pricing direction. Match the
+  -- full settlement, including the recipient, events and return expression.
+  let matchesRole := p.methods.filterMap fun e =>
+    (beforePrice e spec none).toOption.map fun parts => (e.name, parts.1)
+  let (name, actions) ← match matchesRole with
+    | [] => throw s!"unsupported settlement in {spec.name}"
+    | [one] => pure one
+    | _ => throw s!"ambiguous direct role {spec.name}"
+  let guards ← actions.filterMapM (guardOp none)
+  return Json.mkObj [("name", toJson name), ("path", toJson path),
     ("recipient", toJson (spec.inputs.findIdx? (· == .address))), ("guards", toJson guards)]
 
 private def limitOp (price : Expr) (quote : Option Expr) (a : Service.Action) :
@@ -90,7 +98,8 @@ private def routed (p : Service.Program) (o : Route.Order) : Except String Json 
   let i := Route.Build.count o
   let quote := if o.exact == .output then some (Expr.response i) else none
   let price := Route.Build.price o.exact (i + quote.toList.length) (quote.getD (.arg 0))
-  let (actions, tests) ← beforePrice p spec (some price)
+  let some e := p.method spec.name | throw s!"missing method {spec.name}"
+  let (actions, tests) ← beforePrice e spec (some price)
   let limits ← tests.mapM (limitOp price quote)
   let .arg last := Route.Build.last o | throw "missing market argument"
   let recipient := match Route.Build.destination o with | .arg i => some i | _ => none

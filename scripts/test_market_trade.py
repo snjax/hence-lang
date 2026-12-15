@@ -1,6 +1,7 @@
 """Regressions for the V1 compiler's guard lowering from Service.Program."""
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -45,6 +46,13 @@ def live_liquidity(code):
         call(pool, "removeLiquidity", [eth, cash, tokens-1, future], result(cash, tokens))
         call(asset, "balanceOf", [pool], result(total-tokens), send=False)
         assert v1.balance(rpc, pool) == 6*eth - cash
+        m.s["exitExactly"] = rpc.keccak(b"exitExactly(uint256,uint256,uint256)")[:10]
+        sold = v1.quote(True, total-tokens, 6*eth-cash, eth)
+        call(pool, "tokenToEthSwapOutput", [eth, sold, future], v1.REVERT)
+        call(pool, "exitExactly", [eth, sold-1, future], v1.REVERT)
+        call(pool, "exitExactly", [eth, sold, future], result(sold))
+        call(asset, "balanceOf", [pool], result(total-tokens+sold), send=False)
+        assert v1.balance(rpc, pool) == 5*eth - cash
 
 
 def main():
@@ -53,7 +61,7 @@ def main():
                              "require recipient != self")
     changed = changed.replace("deadline >= block.timestamp && sold > 0 && minEth > 0",
                               "deadline > block.timestamp && sold > 0 && minEth > 0")
-    changed = changed.replace("external tokenToEthSwapOutput", "external payable tokenToEthSwapOutput")
+    changed = changed.replace("external tokenToEthSwapOutput", "external payable exitExactly")
     changed = changed.replace("deadline >= block.timestamp && eth > 0",
                               "deadline >= block.timestamp && eth > 0 && maxTokens > 0")
     changed = changed.replace("let target = findExchange(asset)",
@@ -103,6 +111,8 @@ def main():
         ("collect(maxTokens, self.balance)", "collect(maxTokens, msg.value)", "unsupported seed settlement"),
         ("require call token.transfer(recipient, tokens)",
          "require call token.transfer(msg.sender, tokens)", "unsupported settlement"),
+        ("tokenOutput(eth, maxTokens, deadline, msg.sender)",
+         "tokenOutput(maxTokens, eth, deadline, msg.sender)", "unsupported settlement"),
         ("return tokenInput(sold, minEth, deadline, recipient)",
          "require sold > 0\n    return tokenInput(sold, minEth, deadline, recipient)",
          "inconsistent guards"),
@@ -131,19 +141,45 @@ def main():
 
     number = extend(extra("note", "Nat"))
     address = extend(extra("note", "address"))
+    swap = ("  external tokenToEthSwapOutput(eth: Nat, maxTokens: Nat, deadline: Nat) =\n"
+            "    tokenOutput(eth, maxTokens, deadline, msg.sender)\n")
+    # Moving a declaration must preserve its role. Two identical bodies
+    # with different names cannot both be represented by one role.
+    moved = extend(swap).replace(swap, "", 1)
+    duplicate = extend(swap.replace("tokenToEthSwapOutput", "exitExactly"))
     collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
                        extra("buyAndFree22457070633", "Nat"))
-    base, other, first, second, error, again, *rejected = market.trade_plans(
-        [source, changed, number, address, collision, number] +
+    base, other, reordered, ambiguous, first, second, error, again, *rejected = market.trade_plans(
+        [source, changed, moved, duplicate, number, address, collision, number] +
         [source.replace(old, new, 1) for old, new, _ in invalid])
+    assert ambiguous == "ambiguous direct role tokenToEthSwapOutput", ambiguous
     assert first == again and error == "duplicate selector for buyAndFree22457070633(uint256)"
     for plan, signature, tag in [(first, "note(uint256)", 0x5284a245),
                                  (second, "note(address)", 0xf70a433f)]:
         row = plan["surface"]["abi"][-1]
         assert (row["canonical"], row["tag"]) == (signature, tag)
-    code, labels, _ = market.link_runtime(base)
+    market.check_reference(base)
+    try:
+        market.check_reference(other)
+    except ValueError as error:
+        assert "ABI differs from upstream" in str(error)
+    else:
+        raise AssertionError("renamed ABI passed the historical check")
+    with patch.dict(market.bucket.EXAMPLES, clear=True):
+        code, labels, mode = market.link_runtime(base)
+        assert reordered["surface"]["abi"] != base["surface"]["abi"]
+        assert market.link_runtime(reordered) == (code, labels, mode)
+        variant, at, _ = market.link_runtime(other)
+        try:
+            market.link_runtime(first)
+        except ValueError as error:
+            assert "missing emitters for ABI methods: note" in str(error)
+        else:
+            raise AssertionError("unimplemented ABI method accepted")
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
-    variant, at, _ = market.link_runtime(other)
+    assert "tokenToEthSwapOutput" not in at
+    assert market.entries(other)["exitExactly"] == (0xcaf475e6, 100)
+    assert market.bucket.branch(0xcaf475e6, at["exitExactly"]) in variant[:at["reply"]]
     # Deadline inclusivity, the seed's strict minimum folded into one LT, and
     # a changed factor/bonus for the shared pair of checked proportions.
     assert variant.startswith(bytes.fromhex("5b5060643610604435421117603f57"), at["addLiquidity"])
@@ -176,7 +212,7 @@ def main():
             assert variant.startswith(clean + bytes.fromhex("803014603f57"), at[name])
     assert variant.startswith(bytes.fromhex("5b426044351115"), at["tokenInput"])
     assert variant.startswith(bytes.fromhex("5b604435421160043515176024351517603f57"), at["tokenOutput"])
-    assert variant.startswith(bytes.fromhex("5b5060643610603f57"), at["tokenToEthSwapOutput"])
+    assert variant.startswith(bytes.fromhex("5b5060643610603f57"), at["exitExactly"])
     assert variant.startswith(bytes.fromhex("5b50346084361017603f57"), at["tokenToEthTransferOutput"])
 
     # The asset guard precedes the factory lookup, while target validation
@@ -209,7 +245,7 @@ def main():
             raise AssertionError(f"expected rejection: {reason}")
     if "--anvil" in sys.argv[1:]:
         live_liquidity(variant)
-    print("V1 guards, liquidity proportions, routed limits, event layouts and settlements passed")
+    print("V1 ABI roles, guards, liquidity proportions, routed limits, event layouts and settlements passed")
 
 
 if __name__ == "__main__":

@@ -38,9 +38,24 @@ def trade_plans(sources):
 
 
 def entries(plan):
-    """Keep historical placement as a permutation. Tags and widths come from the DSL."""
+    """Place the supported roles independently of public names and source order."""
     surface = plan["surface"]
-    rows = exchange.entries(surface)
+    coverage = fixed.EntryCoverage(exchange.entries(surface))
+    # Trade plans enumerate input/output and swap/transfer within each role.
+    # Bucket tie-breaking depends on their placement, including within a chain.
+    order = ["setup", "addLiquidity", "removeLiquidity"]
+    order.extend(r["name"] for r in plan["direct"])
+    order.extend(r["name"] for r in sorted(plan["routes"], key=lambda r: not r["lookup"]))
+    order.extend(r["name"] for r in sorted(surface["quotes"], key=lambda r: (r["direction"], r["exact"])))
+    order.extend(["tokenAddress", "factoryAddress", "balanceOf", "transfer", "transferFrom",
+                  "approve", "allowance", "name", "symbol", "decimals", "totalSupply"])
+    rows = {name: coverage.take(name) for name in order}
+    coverage.finish()
+    return rows
+
+
+def check_reference(plan):
+    """Regression check for the published Exchange example only."""
     original = json.loads((ROOT / bucket.EXAMPLES["Exchange"][0]).read_text())
     functions = [m for m in original if m["type"] == "function"]
     fallback = [m for m in functions if m["name"] == "__default__"]
@@ -48,9 +63,10 @@ def entries(plan):
         raise ValueError("unexpected fallback")
     order = [m for m in functions if m["name"] != "__default__"]
     sigs = [m["name"] + "(" + ",".join(x["type"] for x in m["inputs"]) + ")" for m in order]
-    if sorted(r["canonical"] for r in surface["abi"]) != sorted(sigs):
+    if sorted(r["canonical"] for r in plan["surface"]["abi"]) != sorted(sigs):
         raise ValueError("Exchange ABI differs from upstream")
-    return {m["name"]: rows[m["name"]] for m in order}
+    if list(entries(plan)) != [m["name"] for m in order]:
+        raise ValueError("Exchange method placement differs from upstream")
 
 
 def arms(emit, coverage, payable):
@@ -421,9 +437,11 @@ end FormalEVM.Market
 """
 
 
-def artifacts():
+def artifacts(*, check_history=False):
     plan, = trade_plans([(ROOT / "examples/historical/ExchangeActions.fem").read_text()])
     rt, labels, mode = link_runtime(plan)
+    if check_history:
+        check_reference(plan)
     init = lp.creation({"slots": [], "initial": []}, {}, rt)
     yield "backend/market.runtime.hex", rt.hex() + "\n"
     yield "backend/market.creation.hex", init.hex() + "\n"
@@ -444,7 +462,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    for name, data in artifacts():
+    for name, data in artifacts(check_history=args.check):
         target = ROOT / name
         if args.check:
             if target.read_text() != data:
