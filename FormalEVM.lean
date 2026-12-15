@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.MovePlan
 import FormalEVM.IR.Auto.Batch.ReadPlan
 import FormalEVM.IR.Auto.Batch.TokenPlan
 import FormalEVM.IR.Auto.Batch.TokenMoveBudget
