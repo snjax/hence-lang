@@ -21,12 +21,12 @@ structure Plan where
   reserves : List Source
   cases : List Branch
 
-private def splitBind (term : Expr) : MetaM (Expr × Expr) := do
+def splitBind (term : Expr) : MetaM (Expr × Expr) := do
   let some xs ← Shared.invocation ``Bind.bind term |
     throwError "expected a sequential operation, got {term}"
   return (xs[xs.size - 2]!.consumeMData, xs.back!)
 
-private def partialArg (e : Expr) : MetaM Expr := do
+def partialArg (e : Expr) : MetaM Expr := do
   unless e.isAppOf ``liftM && (← whnf (← inferType e.appArg!)).isAppOf ``Option do
     throwError "expected a lifted Option computation"
   return e.appArg!.consumeMData
@@ -42,7 +42,7 @@ private def encoded (b : Bool) : Nat := if b then 1 else 0
 private def live (b : Bool) : Flow Unit := DSL.Fixed.require (!b)
 private def distinct (i j : Nat) : Flow Unit := DSL.Fixed.require (i ≠ j)
 
-private def flag (ctx : Expr) (slots : Array Expr) (e : Expr) : MetaM Nat := do
+def flag (ctx : Expr) (slots : Array Expr) (e : Expr) : MetaM Nat := do
   unless e.isAppOf ``DSL.Fixed.require do throwError "expected a boolean lock check"
   let condition := e.appFn!.appArg!.consumeMData
   unless condition.isAppOf ``Eq && condition.appFn!.appArg!.isAppOf ``Bool.not do
