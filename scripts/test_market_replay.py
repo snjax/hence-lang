@@ -2,12 +2,16 @@
 import re
 import subprocess
 
-from market_replay import DEFAULT, ROOT, MODULE, ROUTER, admission, certificate, decoding, prelude, check, lake_build, market
+from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit, certificate,
+                           check, decoding, lake_build, market, prelude)
 
 
 def verify(text):
     try:
-        check(text)
+        report = audit(check(text))
+        assert report["policy"] == "native"
+        native = {r["name"].split(".")[2] for r in report["additional"]}
+        assert {"image", "destinations", "dispatch", "decoding", "parsed", "decode1_block0"} <= native
     except subprocess.CalledProcessError as err:
         raise AssertionError(err.stdout + err.stderr) from err
 
@@ -25,7 +29,7 @@ def main():
     changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
     changed = changed.replace("addLiquidity", "supplyAssets").replace("removeLiquidity", "redeemAssets")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
-    lake_build.build(MODULE, ROUTER)
+    lake_build.build(MODULE, ROUTER, BOOT)
     base, variant, bare = market.trade_plans([source, changed, empty])
     code, at, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
@@ -97,12 +101,17 @@ def main():
     revert = at["reject"] + 3
     assert (bad[cmp], bad[key], bad[revert]) == (0x10, 1, 0xfd)
     bad[cmp], bad[key], bad[revert] = 0x11, 2, 0
-    text = certificate(changed, base, bytes(bad), at)
+    # Break the deployment copy offset independently of the runtime edits.
+    init = bytearray(market.lp.creation({"slots": [], "initial": []}, {}, bytes(bad)))
+    assert init[14] == len(init) - len(bad)
+    init[14] -= 1
+    text = certificate(changed, base, bytes(bad), at, init=bytes(init))
     try:
         check(text)
     except subprocess.CalledProcessError as err:
         output = err.stdout + err.stderr
         failures = {
+            "theorem image": "Tactic `native_decide` evaluated",
             "theorem parsed": "Tactic `native_decide` evaluated",
             "  verify_limits addLimit": "omega could not prove",
             "  replay_remove": "Application type mismatch",
@@ -115,7 +124,7 @@ def main():
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market router, entry gates, ABI decoding and LP replay passed for reference, shifted and unguarded layouts, plus fifteen rejected obligations")
+    print("Market deployment, router, entry gates, ABI decoding and LP replay passed for reference, shifted and unguarded layouts, plus sixteen rejected obligations")
 
 
 if __name__ == "__main__":

@@ -274,13 +274,17 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
     return _audit(package, trust_audit, expected_report, certificate, request_report)
 
 
-def _audit(package, trust_audit, expected_report, certificate, request_report):
-    emitted = re.findall(r"^ABI (.*)$", expected_report, re.M)
+def delivered_axioms(request_report):
     match = re.findall(r"^'FormalEVM.Request.delivered' depends on axioms: \[([^\]]*)\]$",
                        request_report, re.M)
     if len(match) != 1:
         raise SystemExit("Missing or ambiguous axiom report in delivery proof")
-    used = {name.strip() for name in match[0].split(",")}
+    return {name.strip() for name in match[0].split(",")}
+
+
+def _audit(package, trust_audit, expected_report, certificate, request_report):
+    emitted = re.findall(r"^ABI (.*)$", expected_report, re.M)
+    used = delivered_axioms(request_report)
     if trust_audit is not None:
         trust_audit.collect(used, certificate, request_report)
     elif used - ALLOWED:

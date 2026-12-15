@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for the Market router, ABI entry gates and two post-quote LP settlements."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding and post-quote LP settlement."""
 import argparse
 import json
 from pathlib import Path
@@ -6,8 +6,11 @@ import subprocess
 import sys
 import tempfile
 
+import auto_trust
+import inventory_profile
 import lake_build
 import segments
+import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -15,6 +18,7 @@ import market
 
 MODULE = "FormalEVM.Market.Liquidity.Replay"
 ROUTER = "FormalEVM.IR.Auto.ServiceDecoder"
+BOOT = "FormalEVM.IR.Auto.ServiceInstall"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
@@ -83,11 +87,14 @@ theorem dispatch : IR.Auto.ServiceReplay.Certificate raw DSL.Exchange.Full.impor
 """
 
 
-def prelude(source, plan, code, labels):
-    init = market.lp.creation({"slots": [], "initial": []}, {}, code)
+def prelude(source, plan, code, labels, *, init=None):
+    if init is None:
+        init = market.lp.creation({"slots": [], "initial": []}, {}, code)
+    if not code or not init.endswith(code):
+        raise ValueError("constructor must include the proposed runtime verbatim")
     header = market.lean_module("Candidate", code, init, labels["reject"])
     header = header.replace("backend/candidate.py", "scripts/market_replay.py")
-    header = header.replace("import FormalEVM.EVM.Machine", f"import {MODULE}\nimport {ROUTER}")
+    header = header.replace("import FormalEVM.EVM.Machine", f"import {MODULE}\nimport {ROUTER}\nimport {BOOT}")
     header = header.replace("by decide +kernel", "by native_decide")
     header = header.replace("end FormalEVM.Candidate", "")
     spec = f"""open EVM Market.Liquidity.Replay
@@ -290,25 +297,56 @@ end
 """
 
 
-def certificate(source, plan, code, labels):
+def certificate(source, plan, code, labels, *, init=None):
+    if init is None:
+        init = market.lp.creation({"slots": [], "initial": []}, {}, code)
+    base = 53000 + inventory_profile.calldata(init) + 2 * ((len(init) + 31) // 32)
+    total = inventory_profile.creation({"initial": []}, init, code)
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
     names = f"{json.dumps(add['name'])} {json.dumps(remove['name'])}"
     spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} {names} = true := by native_decide
 """
-    theorem = f"""theorem settlement : Certificate raw code {bounds(add)} {bounds(remove)}
+    install_type = f"IR.Auto.ServiceReplay.Installation init code {base} {total}"
+    creation = f"""theorem image : IR.Auto.ServiceReplay.installs init code {base} {total} = true := by native_decide
+theorem creation : {install_type} := IR.Auto.ServiceReplay.installation image
+"""
+    settlement = f"""Market.Liquidity.Replay.Certificate raw code {bounds(add)} {bounds(remove)}
     {labels['addPriced']} {labels['collect']} {labels['issued']} {labels['removePriced']}
-    {labels['refundShares']} reject {names} :=
+    {labels['refundShares']} reject {names}"""
+    theorem = f"""theorem settlement : {settlement} :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
-    return "\n".join([prelude(source, plan, code, labels), admission(plan, labels), decoding(plan, code, labels), spec, *fragments(code, labels, add, "add"),
-                      *fragments(code, labels, remove, "remove"), theorem, "end FormalEVM.Candidate\n"])
+    bundle = f"""end FormalEVM.Candidate
+
+namespace FormalEVM.Request
+open Candidate
+theorem delivered :
+    {install_type} ∧
+    IR.Auto.ServiceReplay.Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers ∧
+    {settlement} :=
+  ⟨creation, decoding, settlement⟩
+end FormalEVM.Request
+"""
+    proof = "\n".join([prelude(source, plan, code, labels, init=init), creation,
+                       admission(plan, labels), decoding(plan, code, labels), spec,
+                       *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
+                       theorem, bundle])
+    return auto_trust.instrument(proof, "native", ("Candidate",))[0]
+
+
+def audit(result):
+    output = result.stdout + result.stderr
+    report = auto_trust.Audit("native", ("Candidate",))
+    report.collect(verify.delivered_axioms(output), output, output)
+    return report.report
 
 
 def check(text):
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "Settlement.lean"
         path.write_text(text)
-        lake_build.run(ROOT, "env", "lean", "-j3", str(path), check=True, text=True, capture_output=True)
+        return lake_build.run(ROOT, "env", "lean", "--trust=0", "-j3", str(path),
+                              check=True, text=True, capture_output=True)
 
 
 def main():
@@ -316,18 +354,18 @@ def main():
     parser.add_argument("source", nargs="?", default=DEFAULT, type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    source = args.source.read_text()
+    auto_trust.check_output(args.output, "native")
+    source = args.source.read_bytes().decode("utf-8")
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE, ROUTER)
+    lake_build.build(MODULE, ROUTER, BOOT)
     text = certificate(source, plan, code, labels)
     try:
-        check(text)
+        report = audit(check(text))
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
-    if args.output:
-        args.output.write_text(text)
-    print("Gated service dispatch, ABI decoding and invalid-call rollback, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    auto_trust.publish(args.output, text, report)
+    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":
