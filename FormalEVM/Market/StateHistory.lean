@@ -3,7 +3,7 @@ import FormalEVM.Market.Selection
 import FormalEVM.Market.BasePost
 import FormalEVM.Market.SwapResult
 import FormalEVM.Market.InheritedReturn
-import FormalEVM.Market.LiquidityResult
+import FormalEVM.Market.LiquidityReturn
 
 /-! Compose the generated replay stages at the call boundary. The caller
     supplies neither the selected role nor its poststate. Failed frames
@@ -45,7 +45,7 @@ def Applied (actions : List Nat) (w : Witness) (p : DSL.Service.Program) (live :
     | .quote r => Preserves j f s o t ∧ QuoteReturn j f s o r ∧ Returned p j f s o t
     | .direct _ | .routed _ => Swapped actions p j f s o t
     | .update m => BaseReturn j f s o t m ∧ Returned p j f s o t
-    | .liquidity m => ∃ words, o.exit = .returned (words.flatMap (EVM.write 32)) ∧
+    | .liquidity m => Returned p j f s o t ∧ ∃ words, o.exit = .returned (words.flatMap (EVM.write 32)) ∧
         LiquidityResult actions w p live j f s o t m words
 
 def StateHistory (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) :=
@@ -59,25 +59,22 @@ theorem Swapped.returned {j f s o t} (h : Swapped actions p j f s o t) : Returne
   rw [h.1.1]
   exact h.2.2.returned
 
-/-- Separate the complete program relation from the two liquidity endpoints
-    whose settlement is checked by a dedicated model. The exception requires
-    the actual selector and a successful ABI decode of that method. -/
+/-- Every successful entry, including the empty-calldata receiver, satisfies
+    the same source-level relation for its actual decoded call. -/
 theorem Applied.result {j f s o t} (h : Applied actions w p live j f s o t) :
-    Returned p j f s o t ∨
-      ∃ m : ServiceLiquidityEntry.Method, Chosen p (Pure.input f) (m.endpoint w.issueName w.burnName) ∧
-        ∃ words, o.exit = .returned (words.flatMap (EVM.write 32)) ∧
-          LiquidityResult actions w p live j f s o t m words := by
-  rcases h with ⟨_,swap⟩ | ⟨r,_,chosen,post⟩
-  · exact .inl swap.returned
+    Returned p j f s o t := by
+  rcases h with ⟨_,swap⟩ | ⟨r,_,_,post⟩
+  · exact swap.returned
   cases r with
-  | getter _ | quote _ => exact .inl post.2.2
-  | update _ => exact .inl post.2
-  | direct _ | routed _ => exact .inl (Swapped.returned post)
-  | liquidity m => exact .inr ⟨m,chosen,post⟩
+  | getter _ | quote _ => exact post.2.2
+  | update _ => exact post.2
+  | direct _ | routed _ => exact Swapped.returned post
+  | liquidity _ => exact post.1
 
 theorem Applied.returnBytes {j f s o t} (h : Applied actions w p live j f s o t) :
     ∃ words : List Nat, o.exit = .returned (words.flatMap (EVM.write 32)) := by
-  rcases h.result with ⟨_,words,_,_,bytes⟩ | ⟨_,_,words,bytes,_⟩ <;> exact ⟨words,bytes⟩
+  obtain ⟨_,words,_,_,bytes⟩ := h.result
+  exact ⟨words,bytes⟩
 
 theorem StateAt.same {a b : EVM.Storage.State} {s} (st : StateAt p live a s)
     (slots : b.current = a.current) : StateAt p live b s :=
@@ -131,7 +128,8 @@ theorem Checked.stateStep (h : Checked actions boot body base total w)
   | liquidity m =>
     obtain ⟨t,words,bytes,effect,blank,next,v,_⟩ := h.liquidityResult src m img owner native c.hit rep valid clean
       env.balance env.payment ran ok
-    exact ⟨t,.inr ⟨_,mem,c,words,bytes,effect⟩,next,v,blank,invariant v⟩
+    have ret := h.liquidityReturned (m := m) src c rep env valid clean bytes effect
+    exact ⟨t,.inr ⟨_,mem,c,ret,words,bytes,effect⟩,next,v,blank,invariant v⟩
 
 theorem Checked.stateHistory (h : Checked actions boot body base total w) :
     StateHistory actions boot body base total w := by

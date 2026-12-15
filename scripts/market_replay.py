@@ -516,6 +516,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   redemption := IR.Auto.ServiceRedemption.certify lpPrice removed removeGuard removeOwner removeFunds
     (by native_decide) liquidityPay
   lpSource := lpSource
+  lpGuards := by native_decide
   lpPaths := liquidityEntryPaths
   lpPay := liquidityPay
   liquidity := settlement
@@ -586,7 +587,7 @@ def main():
     auto_trust.publish(args.output, text, report)
     print("Market linked slices verified (Lean + native_decide). Includes creation, dispatch, local methods, "
           "quotes, direct and routed swaps, LP settlement, storage history and successful return bytes. "
-          "Liquidity uses separate settlement rules. Full lifetime behavior, failure coverage and gas "
+          "Every successful entry satisfies Program.admits. Full lifetime behavior, failure coverage and gas "
           "sufficiency remain outside this certificate.")
 
 

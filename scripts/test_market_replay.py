@@ -113,6 +113,21 @@ example {p : DSL.Service.Program} {live : LP.Scope} {qs s t} {q : IR.Auto.Servic
     ∃ words : List Nat, q.receipt.exit = .returned (words.flatMap (EVM.write 32)) := by
   obtain ⟨_,_,_,step,_⟩ := history.successfulAt mem ok
   exact step.returnBytes
+example {p : DSL.Service.Program} {live : LP.Scope} {qs s t} {q : IR.Auto.ServiceReplay.RecordedCall}
+    (history : IR.Auto.ServiceReplay.Audit p (Market.Replay.StateAt p live)
+      (Market.Replay.Applied raw witness p live) s qs t)
+    (mem : q ∈ qs) (ok : q.receipt.exit.success = true) :
+    ∃ a b, IR.Auto.ServiceReplay.Returned p q.entry q.frame a q.receipt b := by
+  obtain ⟨a,b,_,step,_⟩ := history.successfulAt mem ok
+  exact ⟨a,b,step.result⟩
+-- An incomplete entry guard schedule cannot establish the source preconditions.
+example : Market.Replay.liquidityGuards {witness with
+    lpLayout := {witness.lpLayout with funded := []}} = false := by native_decide
+example : Market.Replay.liquidityGuards {witness with
+    lpLayout := {witness.lpLayout with redeemed := []}} = false := by native_decide
+-- Price inputs have to exist in the ABI even if absent calldata reads as zero.
+example : IR.Auto.ServiceLimits.inScope 3 (⟨false,true,false,3⟩ :: witness.adds) = false := by native_decide
+example : IR.Auto.ServiceLimits.inScope 4 (⟨true,false,true,4⟩ :: witness.removes) = false := by native_decide
 example : IR.Auto.ServiceReplay.Safety raw DSL.Exchange.Full.imports code := stages.verify.safety
 example : IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code witness.early :=
   stages.verify.earlyFailures

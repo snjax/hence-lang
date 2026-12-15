@@ -44,11 +44,9 @@ example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
   step.returnBytes
 
 example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
-    {j f s o t} (step : Market.Replay.Applied actions w p live j f s o t)
-    (other : ∀ m : IR.Auto.ServiceLiquidityEntry.Method,
-      ¬Market.Replay.Chosen p (World.Pure.input f) (m.endpoint w.issueName w.burnName)) :
+    {j f s o t} (step : Market.Replay.Applied actions w p live j f s o t) :
     IR.Auto.ServiceReplay.Returned p j f s o t :=
-  step.result.resolve_right (fun ⟨m,c,_⟩ => other m c)
+  step.result
 
 private def condition : IR.Auto.ServiceReplay.Guard → String
   | .nonzero i => s!"arg[{i}] != 0"
@@ -102,13 +100,13 @@ class MarketAudit(auto_trust.Audit):
         if sum(item["type"] == "receive" for item in abi) != 1:
             raise ValueError("Expected a single Market receive endpoint")
         groups.setdefault("swap", []).append("receive()")
-        # Successful LP calls have a separate settlement theorem. Keep an
-        # explicit list of roles proved against the whole program's admits.
-        admitted = [sig for role in ("views", "updates", "quotes.observed", "swap", "routedResult")
+        # Match all roles covered by Applied.result to the independently emitted ABI.
+        admitted = [sig for role in ("views", "updates", "quotes.observed", "swap",
+                                     "routedResult", "liquidityRun.success")
                     for sig in groups.get(role, ())]
         liquidity = groups["liquidityRun.success"]
         returns = methods + ["receive()"]
-        if "receive()" in methods or Counter(admitted + liquidity) != Counter(returns):
+        if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
         expected = groups["swap"] + groups["routedResult"] + liquidity

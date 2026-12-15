@@ -51,9 +51,9 @@ def main():
         success = history["successfulCalls"]
         assert set(success["liquiditySettlement"]) == lp
         admitted = set(success["programAdmits"])
-        assert len(success["programAdmits"]) == len(admitted) == 33
-        assert admitted.isdisjoint(lp) and "receive()" in admitted
-        assert len(success["returnBytes"]) == 35 and set(success["returnBytes"]) == admitted | lp
+        assert len(success["programAdmits"]) == len(admitted) == 35
+        assert lp <= admitted and "receive()" in admitted
+        assert len(success["returnBytes"]) == 35 and set(success["returnBytes"]) == admitted
         guards = coverage["earlyRequirements"]
         assert set(guards) == set(groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"])
         assert "arg[2] > block.timestamp" in guards["issueUnits(uint256,uint256,uint256)"]

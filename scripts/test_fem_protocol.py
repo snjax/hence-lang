@@ -79,7 +79,7 @@ def main():
                     success = history["successfulCalls"]
                     assert set(success["liquiditySettlement"]) == lp
                     assert len(success["returnBytes"]) == len(methods)
-                    assert set(success["programAdmits"]) == set(success["returnBytes"]) - lp
+                    assert set(success["programAdmits"]) == set(success["returnBytes"])
                     assert "receive()" in success["programAdmits"]
                     assert "receive()" in history["swapsPreservingStorage"]
                     assert not any(coverage[key] for key in ("lifetime", "completeFailureCoverage", "sufficientGasForCalls"))
