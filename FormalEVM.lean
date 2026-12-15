@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.IR.Auto.InferSends
 import FormalEVM.DSL.Fixed.AssumeBounds
 import FormalEVM.IR.Auto.Batch.Assumed

@@ -1,0 +1,116 @@
+"""Pin a Fixed client's requests to the certified standard token's exact bytes."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import auto_trust
+from fixed_upgrade import scope
+import fixed_views as views
+
+MODULES = ("IR.Auto.Batch.TokenPeer", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
+DEFAULT = views.fixed.ROOT / "backend"
+
+
+def literal(path):
+    data = path.read_text().strip().removeprefix("0x")
+    if not data or len(data) > 2*49152:
+        raise ValueError("empty or oversized peer code")
+    return list(bytes.fromhex(data))
+
+
+def assemble(item, init, runtime, trust):
+    imports, parts, proofs, specs, names, abi = scope([item], ["Client"], MODULES)
+    (_, _, boot, code, mode), = specs
+    if mode != "TotalWithPeers":
+        raise ValueError("token link requires a Fixed client with external requests")
+    client = "_root_." + names[0]
+    inputs = f"""
+namespace FormalEVM.Request
+open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
+set_option maxRecDepth 64000
+def targets (s : {client}.State) :=
+  (infer_targets {client}.methods using Client.slots at s) ++
+  (infer_call_targets {client}.methods using Client.slots at s)
+def requests :=
+  (infer_interfaces {client}.methods using Client.slots) ++
+  (infer_call_interfaces {client}.methods using Client.slots)
+def initToken : Bytes := {init}
+def peer : Bytes := {runtime}
+def Delivery : Prop :=
+  ∃ p inv router groups,
+    Timed.Certified {boot} {code} p {client}.init Client.slots inv router
+      Client.events {client}.methods groups (Views.ready Client.slots inv) ∧
+    (∀ a, inv a → Client.condition a) ∧
+    FixedPeers targets {client}.methods ∧ Interfaces requests {client}.methods ∧
+    TokenPeer.Installed initToken peer ∧ Token.Implements peer ∧
+    TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
+    Timed.TotalWithCatalog {boot} {code} p {client}.init Client.slots inv router
+      {client}.methods groups (Views.ready Client.slots inv) targets [peer]
+#eval IO.println ("ABI " ++ Client.abi.json.compress)
+end FormalEVM.Request
+"""
+    closed = auto_trust.Tactics(trust).closed
+    glue = f"""
+namespace FormalEVM.TokenLink
+open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+
+theorem uses : FixedPeers targets {client}.methods ∧ Interfaces requests {client}.methods := by
+  verify_interfaces {client}.methods with targets and requests
+    [List.nil_append, List.cons_append, readWord, transfer, transferFrom, send, unchanged]
+    [List.nil_append, List.cons_append, readWord, transfer, transferFrom, send, unchanged]
+
+theorem serves : Remote.Local.Serves requests peer :=
+  Remote.Local.indexed (limit := 320) (by {closed})
+
+theorem effects : TokenPeer.Effects requests peer :=
+  TokenPeer.effects (hs := requests) (by {closed})
+
+theorem verified : Delivery := by
+  refine ⟨_, _, _, _, Client.certified, fun _ h => h.2, uses.1, uses.2,
+    TokenPeer.installed, Token.certified, effects, serves, ?_⟩
+  apply Client.certified.totalWithCatalog uses.1 uses.2
+  intro code mem
+  rcases List.mem_singleton.mp mem with rfl
+  exact serves
+end FormalEVM.TokenLink
+"""
+    binding = """
+namespace FormalEVM.Request
+set_option maxRecDepth 64000
+theorem delivered : Delivery := TokenLink.verified
+#print axioms delivered
+end FormalEVM.Request
+"""
+    return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
+
+
+def replay(item, init, runtime, trust):
+    abi, expected, proof, binding = assemble(item, init, runtime, trust)
+    with TemporaryDirectory() as folder:
+        files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
+        report = auto_trust.check(files, Path(folder), expected,
+                                  "import Expected\nimport Certificate\n" + binding,
+                                  trust, ("Client", "TokenLink"))
+    return expected + proof + binding, report
+
+
+def link(client, package, out=None, *, trust=None, creation=None, runtime=None):
+    auto_trust.check_output(out, trust)
+    views.validate("verify", client, package, trust)
+    init = literal(creation or DEFAULT / "token.creation.hex")
+    code = literal(runtime or DEFAULT / "token.runtime.hex")
+    views.build_modules(*views.MIXED, *MODULES)
+    program = client.read_text()
+    files = views.generate_package("verify", client, package, trust, program, mixed_built=True)
+    with ThreadPoolExecutor(max_workers=views.workers()) as pool:
+        joint = pool.submit(replay, (program, client.stem, files), init, code, trust)
+        report = views.replay(files, trust)
+        proof, audit = joint.result()
+    views.finish("verify", client, package, trust, files, report)
+    auto_trust.publish(out, proof, audit)
+    print("Linked the client to the certified ERC20 creation and runtime bytes. "
+          "Constructor-selected targets must have these runtime bytes and be outside precompiles. "
+          "Token effects require a reachable, represented token state with separated keys at each call.")

@@ -346,11 +346,21 @@ def main():
     pair.add_argument("peer", type=Path, help="trusted Fixed peer source")
     pair.add_argument("peer_package", type=Path, help="compiled peer")
     pair.add_argument("--out", type=Path, help="write the joint Lean proof on success")
-    for command in (prop, up, pair):
+    token_link = actions.add_parser("link-token", help="prove a Fixed client against the certified ERC20 image")
+    token_link.add_argument("client", type=Path, help="trusted local Fixed client source")
+    token_link.add_argument("package", type=Path, help="compiled Fixed client")
+    token_link.add_argument("--creation", type=Path, help="token creation hex, defaults to backend/token.creation.hex")
+    token_link.add_argument("--runtime", type=Path, help="token runtime hex, defaults to backend/token.runtime.hex")
+    token_link.add_argument("--out", type=Path, help="write the joint Lean proof on success")
+    for command in (prop, up, pair, token_link):
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
     try:
+        if args.command == "link-token":
+            from fixed_token_link import link
+            return link(args.client, args.package, args.out, trust=args.trust,
+                        creation=args.creation, runtime=args.runtime)
         if args.command == "link":
             from fixed_link import link
             return link(args.client, args.package, args.peer, args.peer_package, args.out,

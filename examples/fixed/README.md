@@ -97,7 +97,21 @@ external pay(dst : address, n : uint256) => do
 python3 scripts/fem.py build examples/fixed/Collection.lean .work/Collection --engine fixed
 python3 scripts/test_fixed_collection.py .work/Collection
 python3 scripts/fem.py build examples/fixed/Treasury.lean .work/Treasury --engine fixed
+python3 scripts/test_fixed_treasury.py .work/Treasury
 ```
+
+## Связь с проверенным ERC‑20
+
+Для `Collection` и `Treasury` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
+
+```sh
+python3 scripts/fem.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native
+python3 scripts/fem.py link-token examples/fixed/Collection.lean .work/Client --trust native --out .work/LinkedToken.lean
+```
+
+`link-token` заново проверяет пакет клиента и выводит из DSL адреса назначения, имена методов, типы аргументов и результатов, режим чтения или записи. Lean связывает переданные аргументы с декодированными значениями у токена. Для успешного изменяющего вызова при указанных ниже условиях доказан переход по спецификации токена с событиями. Решение об успешности конкретного вызова зависит в том числе от газа, баланса и разрешения на перевод.
+
+Адрес, заданный при создании клиента, должен содержать именно этот код и не быть прекомпилятом. Для интерпретации состояния при каждом вызове нужны достижимое состояние токена, соответствие хранилища этому состоянию и разделение используемых ключей. Внешнюю сеть команда не опрашивает. Для режима `native` дополнительные зависимости перечислены в `.lean.trust.json`.
 
 ## Свойство при явном допущении
 
