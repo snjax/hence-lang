@@ -22,10 +22,11 @@ theorem settleBlock {qty px : Expr} {n p : Nat}
   have eth : Eval (ctx a s caller d static) vs (.arg 2) d.etherLimit := fun _ => rfl
   obtain ⟨_,e,_,_,_,_,_,_⟩ := d
   cases e
-  · exact Trade.slippage h.pre eth hp
+  · exact Trade.slippage (strict := false) h.pre eth hp
       (fun _ => forwardBlock h nf pf h.valid.limit hn hp tokens)
-  · exact Trade.slippage h.pre hp tokens (fun _ => Trade.slippage h.pre hn eth
-      (fun _ => forwardBlock h pf nf h.valid.amount hp hn qty₀))
+  · exact Trade.slippage (strict := false) h.pre hp tokens
+      (fun _ => Trade.slippage (strict := false) h.pre hn eth
+        (fun _ => forwardBlock h pf nf h.valid.amount hp hn qty₀))
 
 theorem readBlock {qty : Expr} {n : Nat}
     (h : Ready a s caller d static vs target peer)

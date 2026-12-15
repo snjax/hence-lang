@@ -202,7 +202,10 @@ end FormalEVM.TestRouteSettlement
 
 
 def main():
-    replay.lake_build.build(MODULE, PRICING, routes.MODULE, replay.MODULE, replay.BOOT)
+    # Check the original DSL's inclusive bounds alongside generated route variants.
+    # Both direct and routed settlement reuse Trade.slippage.
+    replay.lake_build.build("FormalEVM.DSL.Exchange.Route.Peer", MODULE, PRICING,
+                            routes.MODULE, replay.MODULE, replay.BOOT)
     source = replay.DEFAULT.read_text()
     sources = [source, variant(source)]
     plans = replay.market.trade_plans(sources)
