@@ -118,6 +118,7 @@ def proportional(emit, row, label, issue):
         emit("DUP3 4 LOAD")
     emit(f"{factor(row['y'], 5)} {factor(row['x'], 6)} @proportion JUMP")
     emit(f"{label}: DEST {price_guards(row['limits'])}")
+    emit(f"{label}.checked:")
 
 
 def liquidity(emit, method, logs, plan):
