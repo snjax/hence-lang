@@ -20,4 +20,12 @@ elab "flat_slots " σ:ident : term => do
       slots := slots.push value
     mkLambdaFVars #[s] (← mkListLit (mkConst ``Nat) slots.toList)
 
+/-- Omitted event catalogues are empty. Eventful replay then rejects
+    any reachable LOG without a matching declaration. -/
+elab "declared_events " ns:ident : term => do
+  let name := ns.getId ++ `events
+  if (← getEnv).contains name then
+    return mkConst name
+  mkListLit (mkConst ``DSL.Fixed.Event) []
+
 end FormalEVM.IR.Auto.Batch

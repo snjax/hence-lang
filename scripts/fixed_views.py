@@ -1,4 +1,4 @@
-"""Compile a trusted local Fixed view contract. Treat exported files solely as data."""
+"""Compile a trusted local Fixed contract. Treat exported files solely as data."""
 import argparse
 import json
 from pathlib import Path
@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 import auto_trust
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import bucket, constructor, fixed, generate, lift
+from backend import constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
-MODULES = ("IR.Auto.Batch.Views", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
+MODULES = ("IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant", "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
            "DSL.Fixed.Syntax", "IR.Auto.Batch.Infer")
 
 
@@ -21,12 +21,13 @@ def prelude(path):
     return imports + path.read_text() + f"""
 
 namespace FormalEVM.FixedRequest
-open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch
+open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
 def slots := flat_slots _root_.{ns}.State
-def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpoint.header, []⟩
+def events : List Event := declared_events {ns}
+def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpoint.header, events⟩
 end FormalEVM.FixedRequest
 """
 
@@ -34,53 +35,36 @@ end FormalEVM.FixedRequest
 def propose(source, ns):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in path.read_text().splitlines() if not line.startswith("import "))
-        + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS))
+        + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
     request = source + helpers + f"""
 namespace FormalEVM.FixedRequest
-def fields := infer_reads _root_.{ns}.methods using slots
+def fields := infer_reads (_root_.{ns}.methods.filter fun d => d.header.view) using slots
+def plans := infer_updates (_root_.{ns}.methods.filter fun d => !d.header.view) using slots
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
 #eval IR.Auto.Surface.getters fields
+#eval IR.Auto.Update.exportPlans plans
 #eval abi.catalogue
 #eval IO.println abi.json.compress
+#eval IO.println (Lean.toJson (abi.methods.map DSL.Fixed.Header.name)).compress
 end FormalEVM.FixedRequest
 """
     out = fixed._lake("env", "lean", "--stdin", source=request)
-    plan, reads, rows, abi = map(json.loads, out.splitlines()[-4:])
+    plan, reads, actions, rows, abi, names = map(json.loads, out.splitlines()[-6:])
     methods, _ = fixed.catalogue(rows)
-    getters = fixed.Getters.parse(reads)
-    if not getters.rows or set(getters.names) != set(methods) or not all(
-            view for _, _, view in methods.values()):
-        raise ValueError("expected a nonempty API of storage views")
-    return plan, getters, methods, abi
-
-
-def emit(getters, methods):
-    tags = [methods[n][0] for n in getters.names]
-    mode = bucket.choose(tags, False)
-    stub = bucket.prefix(dict.fromkeys(tags, 0), None, mode, gate=True)
-    image = generate.Image()
-    image.emit("0 " * 56 + "reject: " + "0 " * (len(stub) - 56))
-    image.emit("reply: DEST 0 STORE 32 0 RETURN")
-
-    def arm(name):
-        count = methods[name][1]
-        size = f"{4+count*32} SIZE LT OR" if count else ""
-        image.emit(f"entry.{name}: DEST POP VALUE {size} @reject JUMPI entry.{name}.body:")
-
-    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply="@reply JUMP")
-    linked = image.link()
-    targets = {methods[n][0]: image.labels["entry." + n] for n in getters.names}
-    front = bucket.prefix(targets, None, mode, gate=True)
-    if len(front) != len(stub):
-        raise ValueError("routing prefix changed width while linking")
-    code = bytes(front + linked[len(stub):])
-    traces = ",\n".join(lift.trace(code, image.labels["entry."+n+".body"]) for n in getters.names)
-    sizes = [4 + methods[n][1]*32 for n in getters.names]
-    return code, mode, targets, traces, sizes
+    if not methods:
+        raise ValueError("expected a nonempty Fixed API")
+    return (plan, fixed.Getters.parse(reads), fixed_updates.Updates(actions),
+            {name: methods[name] for name in names}, abi)
 
 
 def certificate(ns, plan, out, trust):
-    code, mode, targets, traces, sizes = out
+    code, mode = out.code, out.mode
+    targets = {tag: pc for tag, pc, _, _ in out.arms}
+    sizes = [arm[3] for arm in out.arms]
+    writes = list(out.action_indices)
+    reads = [i for i in range(len(sizes)) if i not in writes]
+    traces = ",\n".join(lift.trace(code, out.body_pc[i]) for i in reads)
+    steps = ",\n".join(lift.guarded(code, out.body_pc[i]) for i in writes)
     plan = plan.copy()
     width = plan.pop("width")
     boot = constructor.creation(code, **plan)
@@ -89,11 +73,14 @@ def certificate(ns, plan, out, trust):
     dsl = "_root_." + ns
     proof = f"""import Expected
 namespace FormalEVM.FixedRequest
-open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch
+open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
-def fields := infer_reads {dsl}.methods using slots
+def readIds : List Nat := {reads}
+def writeIds : List Nat := {writes}
+def fields := infer_reads (pick {dsl}.methods readIds) using slots
+def changes : List WidthGuard.Trace := [{steps}]
 def boot : Bytes := {list(boot)}
 def code : Bytes := {list(code)}
 {constructor.plan_decl(**plan)}
@@ -110,13 +97,26 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
 def Safe (s : {dsl}.State) := Surface.Narrow fields s
 theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
   verify_constructor with [Surface.Narrow, fields, Surface.scalar, Surface.array]
-def groups := Batch.Views.groups {dsl}.methods fields
+def groups := Batch.Local.groups fields readIds writeIds
 def ready := Batch.Views.ready slots Safe
-theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router []
+theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
+  Batch.Local.readSet (tags := tags) (ts := paths) entries destinations
+    (by verify_read_paths) (by replay_reads) wired rfl
+theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
+    ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.Linked code router
+      (Fits slots) (Eventful.Agrees events slots) d :=
+  IR.Auto.Update.certifySelected writeIds changes entries destinations wired
+    rfl (by verify_guard_paths) (by replay_updates slots with events)
+theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods := by
+  verify_field_bounds fields with [Safe]
+theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
+  verify_slot_bounds slots
+theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
     {dsl}.methods groups ready :=
-  Batch.Views.certify (layout := fields) (tags := tags) (ts := paths) deployed entries destinations
-    (by verify_read_paths) (by replay_reads) wired rfl (by verify_projection fields)
+  Batch.Local.certify (layout := fields) (reads := readIds) (writes := writeIds)
+    deployed entries (by decide +kernel) queries updates (by verify_projection fields)
     (fun _ h => h) (by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)
+    preserved bounded
 theorem total : Timed.Total boot code creationPlan {dsl}.init slots Safe router
     {dsl}.methods groups ready :=
   certified.total (by decide +kernel)
@@ -133,7 +133,7 @@ open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 def Delivery : Prop :=
   ∃ p inv router gs ready,
-    Timed.Certified {list(boot)} {list(code)} p {dsl}.init slots inv router []
+    Timed.Certified {list(boot)} {list(code)} p {dsl}.init slots inv router events
       {dsl}.methods gs ready ∧
     Timed.Total {list(boot)} {list(code)} p {dsl}.init slots inv router
       {dsl}.methods gs ready
@@ -170,16 +170,20 @@ def run(action, path, directory, trust=None):
         raise FileExistsError("output folder must be empty")
     fixed._lake("build", *("FormalEVM." + m for m in MODULES))
     source = prelude(path)
-    plan, getters, methods, abi = propose(source, path.stem)
+    plan, getters, updates, methods, abi = propose(source, path.stem)
     if action == "explain":
         print(f"Fixed {path.stem}, {plan['width']} storage words")
         for row in getters.rows:
             print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
                   f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
+        for name, row in updates.rows.items():
+            print(f"  {name} 0x{methods[name][0]:08x} {len(row['writes'])} writes, "
+                  f"{len(row['logs'])} events")
         return
-    out = emit(getters, methods)
+    out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
+                                             order=list(methods))
     boot, proof = certificate(path.stem, plan, out, trust)
-    code = out[0]
+    code = out.code
     expected, binding = obligations(source, path.stem, boot, code)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,

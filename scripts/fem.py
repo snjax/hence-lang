@@ -17,7 +17,7 @@ ENGINES = {
     "static": "views forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar compilation",
     "bundle": "explicit CREATE plan and linked calls",
-    "fixed": "trusted Lean Fixed DSL, flat Nat records and storage views",
+    "fixed": "trusted Lean Fixed DSL, flat Nat records, views, updates and events",
 }
 
 

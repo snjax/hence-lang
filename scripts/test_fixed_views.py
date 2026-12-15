@@ -60,6 +60,17 @@ def main():
             assert "Certificate.lean differs" in str(exc)
         else:
             raise AssertionError("accepted an unrelated certificate")
+        mixed = work / "mixed"
+        src = base / "Settings.lean"
+        compiler.run("build", src, mixed, "native")
+        abi = json.loads((mixed / "abi.json").read_text())
+        assert {d["name"] for d in abi if d["type"] == "event"} == {"Updated"}
+        assert {d["name"] for d in abi if d["type"] == "function"} == {
+            "configure", "floor", "setFloor", "ceiling", "manager"}
+        actions = work / "Actions.lean"
+        actions.write_text("\n".join(line.replace("Settings", "Actions")
+            for line in src.read_text().splitlines() if not line.startswith("  view ")))
+        compiler.run("build", actions, work / "actions", "native")
         alternate = work / "Reordered.lean"
         text = (base / "Limits.lean").read_text().replace("Limits", "Reordered")
         text = text.replace("  low : Nat\n  high : Nat", "  high : Nat\n  low : Nat")
@@ -69,7 +80,7 @@ def main():
         assert (limits / "abi.json").read_bytes() == (second / "abi.json").read_bytes()
         for name in ("runtime.hex", "creation.hex"):
             assert (limits / name).read_bytes() != (second / name).read_bytes()
-    print("Fixed plans, totality, changed layout, binding, proof and trust controls checked")
+    print("Fixed views, updates, interleaved methods, events, totality, changed layout, binding, proof and trust controls checked")
 
 
 if __name__ == "__main__":

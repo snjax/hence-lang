@@ -20,11 +20,11 @@ theorem canonical (j : State) (f : World.Frame) : (Surface.message j f).Canonica
 /-- Derive closure for any readiness predicate equivalent to an accurate,
 word-valid storage image plus its high-level invariant. Entries need not
 be consecutive from a constructor and unrelated storage may be nonzero. -/
-theorem Closed.ofBounds {σ : Type} {ready : σ → Storage.State → Prop}
+theorem Closed.ofStable {σ : Type} {ready : σ → Storage.State → Prop}
     {encode : σ → List Nat} {ds : List (Endpoint σ)} {P : σ → Prop}
     (fields : ∀ {a s}, ready a s ↔ Fits encode a s ∧ s.Valid ∧ P a)
     (size : ∀ a, (encode a).length ≤ modulus)
-    (safe : Invariant P ds) (bounded : DSL.Fixed.Stable (Words encode) ds) :
+    (safe : DSL.Fixed.Stable P ds) (bounded : DSL.Fixed.Stable (Words encode) ds) :
     Closed ready encode ds := by
   refine ⟨fun h => (fields.mp h).1,?_,?_⟩
   · intro a s t h eq
@@ -34,9 +34,17 @@ theorem Closed.ofBounds {σ : Type} {ready : σ → Storage.State → Prop}
   · intro j f a t d mem h
     obtain ⟨fits,valid,init⟩ := fields.mp h
     unfold Remote.program
-    refine Flow.All.combine (safe d mem a _ _ init)
+    refine Flow.All.combine (safe d mem a _ _ init (canonical j f))
       (bounded d mem a _ _ (fits.words valid (size a)) (canonical j f)) ?_
     exact fun r ok words applied =>
       fields.mpr ⟨applied.fits,applied.valid valid words,ok⟩
+
+theorem Closed.ofBounds {σ : Type} {ready : σ → Storage.State → Prop}
+    {encode : σ → List Nat} {ds : List (Endpoint σ)} {P : σ → Prop}
+    (fields : ∀ {a s}, ready a s ↔ Fits encode a s ∧ s.Valid ∧ P a)
+    (size : ∀ a, (encode a).length ≤ modulus)
+    (safe : Invariant P ds) (bounded : DSL.Fixed.Stable (Words encode) ds) :
+    Closed ready encode ds :=
+  .ofStable fields size (fun d mem s c xs h _ => safe d mem s c xs h) bounded
 
 end FormalEVM.IR.Auto.Coverage

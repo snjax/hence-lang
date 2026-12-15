@@ -109,6 +109,9 @@ macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
     try simp only [Bind.bind, Pure.pure, guardBind, bindIf, liftIf, Normalize.liftSome, Normalize.liftNone,
       Normalize.done, Normalize.failed, nested, and_assoc, true_and, and_true, ↓reduceIte] at e
     try simp only [and_assoc, true_and, and_true, Nat.add_zero, Fin.isLt, ↓reduceIte] at e ⊢
+    -- Scalar decoders may survive inside the Decidable instance after simp.
+    repeat erw [nested] at e
+    try simp only [and_assoc] at e
     have senderBound := r.sender.isLt
     try split
     all_goals try
