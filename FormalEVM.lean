@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.AccountPeer
 import FormalEVM.IR.Auto.Batch.RoleHistory
 import FormalEVM.IR.Auto.Batch.RoleTokens
 import FormalEVM.IR.Auto.Batch.RoleValues

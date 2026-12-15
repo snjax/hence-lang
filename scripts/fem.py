@@ -409,11 +409,13 @@ def main():
     up.add_argument("later", type=Path, help="replacement source")
     up.add_argument("second", type=Path, help="replacement package")
     up.add_argument("--out", type=Path, help="write the joint Lean proof on success")
-    pair = actions.add_parser("link", help="prove a Fixed client against a verified Fixed getter package")
+    pair = actions.add_parser("link", help="prove a Fixed client against a verified getter package")
     pair.add_argument("client", type=Path, help="trusted Fixed client source")
     pair.add_argument("package", type=Path, help="compiled client")
-    pair.add_argument("peer", type=Path, help="trusted Fixed peer source")
+    pair.add_argument("peer", type=Path, help="trusted Lean getter source")
     pair.add_argument("peer_package", type=Path, help="compiled peer")
+    pair.add_argument("--peer-engine", choices=("fixed", "accounts"), default="fixed",
+                      help="verification profile of the getter provider")
     pair.add_argument("--out", type=Path, help="write the joint Lean proof on success")
     roles = actions.add_parser("link-roles", help="prove per-field links to Fixed getters and ERC20 tokens")
     roles.add_argument("client", type=Path)
@@ -461,7 +463,10 @@ def main():
             from fixed_roles import link
             return link(args.client, args.package, args.peer, args.token, args.out, trust=args.trust)
         if args.command == "link":
-            from fixed_link import link
+            if args.peer_engine == "accounts":
+                from fixed_accounts_link import link
+            else:
+                from fixed_link import link
             return link(args.client, args.package, args.peer, args.peer_package, args.out,
                         trust=args.trust)
         if args.command == "upgrade":

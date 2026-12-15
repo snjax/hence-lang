@@ -393,3 +393,14 @@ python3 scripts/fem.py upgrade examples/fixed/Count.lean .work/Count \
 [Receipts](Receipts.lean) сохраняет два снимка баланса контракта при депозите. Внутри одного перехода можно использовать значение, полученное через `let … ← readFrom`, как аргумент следующего вызова или сохранить его в поле. Запись полей клиента происходит после всех внешних обращений. Индексы `reads` в `assumptions.json` отсчитываются от нуля и обозначают позиции `STATICCALL` среди запросов метода. Прочие позиции соответствуют `CALL` с обязательным ответом `true`.
 
 [Сборка и связывание с конкретным ERC‑20](../../scripts/fem.md) выполняются через `build` и `link-roles --token asset`. Полный тест `python3 -B scripts/test_fixed_receipts.py --anvil` также проверяет отклонение байткода с перепутанными снимками и сопоставляет вложенные вызовы с исполнением на Cancun. Без флага `--anvil` достаточно Lean и Python.
+
+## Чтение разрешений из проверенного контракта
+
+У [Permissions](Permissions.lean) разрешение хранится по паре адресов. [AllowanceQuery](AllowanceQuery.lean) может читать любую пару, а при `sync` второй ключ равен адресу клиента. Команда `link` проверяет ABI, адрес назначения, код обоих участников и соответствие ответа методу DSL поставщика. Для значений геттеров требуется корректное представление книги счетов поставщика, в том числе согласованность запрошенной пары при чтении.
+
+```sh
+python3 scripts/fem.py build examples/fixed/Permissions.lean .work/Permissions --engine accounts
+python3 scripts/fem.py build examples/fixed/AllowanceQuery.lean .work/AllowanceQuery --engine fixed --trust native
+python3 scripts/fem.py link examples/fixed/AllowanceQuery.lean .work/AllowanceQuery \
+  examples/fixed/Permissions.lean .work/Permissions --peer-engine accounts --trust native --out .work/Pair.lean
+```
