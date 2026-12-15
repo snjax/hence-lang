@@ -288,7 +288,7 @@ def tables(report, methods):
     return "\n".join(summary)+"\n", "\n".join(calls)+"\n"
 
 
-def suite(contract, methods, check_surface, run_cases):
+def suite(contract, methods, check_surface, run_cases, *, directory=None):
     parser = argparse.ArgumentParser(description=f"Measure Fixed {contract} and matching ERC-20 consumers on Cancun")
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--write", action="store_true")
@@ -313,7 +313,7 @@ def suite(contract, methods, check_surface, run_cases):
     print(summary+calls, end="")
     for name, text in [("measurements.json", json.dumps(report, indent=2)+"\n"),
                        ("summary.tsv", summary), ("calls.tsv", calls)]:
-        path = RESULTS / contract.lower() / name
+        path = RESULTS / (directory or contract.lower()) / name
         if args.write:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
