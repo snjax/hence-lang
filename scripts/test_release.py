@@ -472,7 +472,7 @@ class Bundle(unittest.TestCase):
         self.assertFalse((source / "artifacts").exists())
 
     def test_peer_version_and_rehashed_tampering(self):
-        pinned = {"TRUSTED_FORMAT": release.TRUSTED_FORMAT}
+        pinned = {"TRUSTED_FORMAT": 2}
         trusted = self.root / "artifacts/Trusted"
         profile = {"composition": {}}
 
@@ -525,6 +525,26 @@ class Bundle(unittest.TestCase):
         verifier.trusted_profile(self.root, forged, pinned)
         with self.assertRaisesRegex(ValueError, "Rebuilt release: changed"):
             verifier.compare("Rebuilt release", forged, fresh)
+
+        current = {"TRUSTED_FORMAT": release.TRUSTED_FORMAT}
+        with self.assertRaisesRegex(ValueError, "trusted v3"):
+            verifier.trusted_profile(self.root, forged, current)
+        profile["format"] = 3
+        with self.assertRaisesRegex(ValueError, "Missing Fixed"):
+            verifier.trusted_profile(self.root, seal(), current)
+        profile["fixed"] = {}
+        for label in ("Settings-native", "Bounds-z3", "Bounds-cvc5"):
+            data = {}
+            for name in ("Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
+                         "runtime.hex", "creation.hex", "trust.json"):
+                self.write(f"artifacts/Trusted/{label}/{name}", "00")
+                data[name] = verifier.digest(trusted / label / name)
+            profile["fixed"][label] = dict(files=data, policy=label.split("-")[1],
+                                            theorem="FormalEVM.Request.delivered")
+        self.assertIn("v3", verifier.trusted_profile(self.root, seal(), current))
+        (trusted / "Bounds-z3" / "Request.lean").unlink()
+        with self.assertRaisesRegex(ValueError, "Invalid Fixed"):
+            verifier.trusted_profile(self.root, seal(), current)
 
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))

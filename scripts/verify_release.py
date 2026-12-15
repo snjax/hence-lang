@@ -97,9 +97,9 @@ def trusted_profile(bundle, files, pinned):
         if "format" in outer or "format" in checks or "CertifiedPeer" in cases:
             raise ValueError("Expected unversioned trusted v1")
         return "trusted v1 (legacy, no certified peer check)"
-    if version != 2 or any(type(m.get("format")) is not int or m["format"] != 2
+    if version not in (2, 3) or any(type(m.get("format")) is not int or m["format"] != version
                            for m in (outer, checks)):
-        raise ValueError("Expected trusted v2")
+        raise ValueError(f"Expected trusted v{version}")
     case = cases.get("CertifiedPeer")
     base = "artifacts/Trusted/"
     peer = "CertifiedPeer/"
@@ -114,6 +114,20 @@ def trusted_profile(bundle, files, pinned):
     conditions = json.loads((bundle / base / peer / "linked/assumptions.json").read_bytes())
     if not isinstance(conditions, dict) or case.get("conditions") != conditions or not conditions.get("assumptions"):
         raise ValueError("Missing or changed certified peer assumptions")
+    if version == 3:
+        fixed = checks.get("fixed", {})
+        if not isinstance(fixed, dict) or set(fixed) != {"Settings-native", "Bounds-z3", "Bounds-cvc5"}:
+            raise ValueError("Missing Fixed coverage")
+        for label, record in fixed.items():
+            prefix = base + label + "/"
+            indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
+            if (not isinstance(record, dict) or record.get("files") != indexed or
+                    record.get("policy") != label.split("-")[1] or
+                    record.get("theorem") != "FormalEVM.Request.delivered" or
+                    set(indexed) != {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
+                                     "runtime.hex", "creation.hex", "trust.json"}):
+                raise ValueError(f"Invalid Fixed inventory for {label}")
+        return "trusted v3 including Fixed histories, certified peer and explicit dependencies"
     return "trusted v2 including certified peer, trust facts and conditional guarantees"
 
 
@@ -149,7 +163,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         if not compiler_only:
             release.offline_reports(source)
         compare("Release changed during verification", snapshot(bundle), files)
-        if trusted and pinned.get("TRUSTED_FORMAT") == 2:
+        if trusted and pinned.get("TRUSTED_FORMAT") in (2, 3):
             # Report conditions only from the independently reconstructed artifact.
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]

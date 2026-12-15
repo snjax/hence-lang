@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 2  # v1 had no explicit version or certified peer.
+TRUSTED_FORMAT = 3  # v2 added a certified peer. v3 adds Fixed deployment and history.
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -527,11 +527,15 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
         # Older --revision targets build their own unversioned trust suite.
         payload = json.loads(checks)
         if "format" in payload:
-            if payload["format"] != TRUSTED_FORMAT or "CertifiedPeer" not in payload["composition"]:
+            if payload["format"] not in (2, TRUSTED_FORMAT) or "CertifiedPeer" not in payload["composition"]:
                 raise ValueError("unexpected trusted compiler suite")
-            manifest["trusted"]["format"] = TRUSTED_FORMAT
+            manifest["trusted"]["format"] = payload["format"]
+            if payload["format"] >= 3 and set(payload.get("fixed", {})) != {
+                    "Settings-native", "Bounds-z3", "Bounds-cvc5"}:
+                raise ValueError("missing Fixed compiler coverage")
             if compiler_only:
-                manifest["scope"] = "Scalar and certified peer compiler certificate suite"
+                manifest["scope"] = ("Scalar, Fixed and certified peer compiler certificate suite"
+                                     if payload["format"] >= 3 else "Scalar and certified peer compiler certificate suite")
         dump(target / "manifest.json", manifest)
 
 

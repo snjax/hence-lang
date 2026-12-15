@@ -65,6 +65,35 @@ def packages(root):
             yield name, receipt
 
 
+def fixed_packages(root):
+    """Pin the deployment, ABI, history theorem and actual SMT inputs."""
+    from fixed_views import run as fixed
+    for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5"))):
+        source = ROOT / "examples/fixed" / (name + ".lean")
+        first = None
+        for policy in policies:
+            label = name + "-" + policy
+            bundle = root / label
+            fixed("build", source, bundle, policy)
+            fixed("verify", source, bundle, policy)
+            report = json.loads((bundle / "trust.json").read_bytes())
+            facts = report["additional"]
+            counts = Counter(fact["provider"] for fact in facts)
+            expected = {"native_decide"} if policy == "native" else {"native_decide", policy}
+            if report["policy"] != policy or set(counts) != expected:
+                raise ValueError(f"unexpected Fixed trust dependencies {counts}")
+            queries = sorted(fact["query"] for fact in facts if fact["provider"] == policy)
+            if policy != "native" and not any("(assert (not (<= (*" in q for q in queries):
+                raise ValueError("missing nonlinear Fixed invariant")
+            hashes = {p.name: sha(p.read_bytes()) for p in bundle.iterdir()}
+            program = {f: hashes[f] for f in ("abi.json", "creation.hex", "runtime.hex")}
+            if first is not None and first != (program, queries):
+                raise ValueError(f"Fixed solver inputs or code differ for {name}")
+            first = program, queries
+            yield label, dict(source=source.relative_to(ROOT).as_posix(), policy=policy,
+                              files=hashes, facts=dict(counts), theorem=report["theorem"])
+
+
 def composition(root):
     source = ROOT / "examples/auto/curves/TwoWay.fem"
     bundle = root / "TwoWay-kernel"
@@ -123,7 +152,8 @@ def suite(target):
         receipts = dict(packages(root))
         controls(root, tmp)
         dump(root / "manifest.json", dict(
-            format=TRUSTED_FORMAT, packages=receipts, composition=composition(root), versions=versions,
+            format=TRUSTED_FORMAT, packages=receipts, fixed=dict(fixed_packages(root)),
+            composition=composition(root), versions=versions,
             toolchain=(ROOT / "lean-toolchain").read_text().strip(),
             rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report",
                       "Peak-decrease-cvc5-sat", "Migration-2499-z3-sat", "CertifiedPeer-omitted-z3-fact"]))
