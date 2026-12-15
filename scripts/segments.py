@@ -99,7 +99,61 @@ def binary(op, x, y):
     return f"({expr} % modulus)" if op in (1, 2, 3) else expr
 
 
-def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False, word_store=False):
+class Region:
+    """Bind a symbolic path to a concrete image once, before replaying its steps.
+
+    The opcode and immediate facts come from IR.Region.sees. Localizing code
+    keeps unification and the kernel from traversing a long list for every
+    step. Each branch still needs its own jumpdest membership proof.
+    """
+
+    def __init__(self):
+        self.insns = []
+        self.facts = []
+        self.destination = None
+        self.jump_arg = None
+
+    def opcode(self, op):
+        fact = f"op{len(self.insns)}"
+        self.insns.append(f".op {op}")
+        self.facts.append(fact)
+        return fact
+
+    def step(self, op, proof, literal):
+        if 0x60 <= op <= 0x7f:
+            index = len(self.insns)
+            fact = f"op{index}"
+            width = op - 0x5f
+            self.insns.append(f".lit {width} {literal}")
+            value = f"v{index}" if width <= 2 else "_"
+            self.facts.append(f"⟨{fact}, {value}⟩")
+            if width <= 2:
+                lemma = "Proof.Steps.push1" if width == 1 else "IR.Region.push2"
+                return f"(Storage.step_next ({lemma} {fact} {value}))"
+        else:
+            fact = self.opcode(op)
+        if proof == "rfl":
+            return f"(by unfold Storage.step EVM.step; rw [{fact}] <;> rfl)"
+        # The first argument discharged by rfl in a specialized rule is
+        # its opcode. Memory and stack equalities remain checked separately.
+        return proof.replace("rfl", fact, 1)
+
+    def prefix(self, start):
+        out = [f"  have facts : IR.Region.sees code {start} [{', '.join(self.insns)}] = true := by native_decide"]
+        locals_ = "facts"
+        if self.jump_arg:
+            locals_ += " " + self.jump_arg
+        if self.destination is not None:
+            out.append(f"  have target : {self.destination} ∈ jumpdests code := by rw [destinations]; decide")
+            locals_ += " target"
+        return out + [
+            f"  generalize code = code at {locals_} ⊢",
+            "  simp only [IR.Region.sees, Bool.and_eq_true, decide_eq_true_eq] at facts",
+            f"  obtain ⟨{', '.join(self.facts)}, _⟩ := facts"]
+
+
+def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False, word_store=False,
+            native_region=False):
     """Emit a lemma for [start,end). Stack names are top first, memory low first."""
     if not (0 <= start < end <= len(code)) or not {start, end} <= set(boundaries(code)):
         raise ValueError(f"{name}: expected instruction boundaries, got [{start},{end})")
@@ -114,6 +168,7 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
     if any(not (x.isalpha() or x.isdecimal()) for x in stack + ([] if mem == ["*"] else mem)):
         raise ValueError(f"{name}: expected names or decimal literals")
     pc, fee, lines = start, 0, []
+    region = Region() if native_region else None
     minimum = 0
     constraints = []
     wide = bytes.fromhex("5f1982820991028082109080920303")
@@ -177,14 +232,14 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
                 push(f"(flag ({h} > {a} ∨ {h} = {a} ∧ {l} ≥ {b}))")
                 args = f"{a} {b} {h} {l}"
             fee += cost
-            ops = "⟨" + "rfl," * len(seq) + "trivial⟩"
+            ops = "⟨" + "".join((region.opcode(b) if region else "rfl") + "," for b in seq) + "trivial⟩"
             pc += len(seq)
             lines.append(f"  refine Storage.across (gas := {cost}) (b := {frame()}) (t := s)\n"
                          f"    (Wide.{fn} {ops} {args} (by simp)) (by decide) ?_")
             continue
         op = code[pc]
         pc += 1
-        cost, proof = 3, "rfl"
+        cost, proof, literal = 3, "rfl", None
         if 0x60 <= op <= 0x7f:
             width = op - 0x5f
             literal = int.from_bytes(code[pc:pc + width], "big")
@@ -291,8 +346,13 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
                     pc = f"if {flag} = 0 then {pc} else {dest}"
                     cost, kind = 10, "branchWord"
             if dest.isalpha():
+                if region:
+                    region.jump_arg = f"jump{dest}"
                 constraints.append(f"(jump{dest} : {dest} ∈ jumpdests code)")
                 proof = f"(Storage.{kind} rfl jump{dest})"
+            elif region:
+                region.destination = dest
+                proof = f"(Storage.{kind} rfl target)"
             else:
                 proof = f"(Storage.{kind} rfl (by rw [destinations]; decide))"
         elif op == 0x5b:
@@ -303,9 +363,13 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
         else:
             raise ValueError(f"{name}: unsupported opcode {op:#x} at pc {pc-1}")
         fee += cost
+        if region:
+            proof = region.step(op, proof, literal)
         lines.append(f"  refine Storage.first (g := {cost}) (b := {frame()}) (t := s)\n    {proof} (by simp) ?_")
         if isinstance(pc, str):
             break
+    if region:
+        lines[:0] = region.prefix(start)
     if minimum:
         constraints.append(f"(allocated : {minimum} ≤ m.length)")
     if constraints:

@@ -6,6 +6,7 @@ from unittest.mock import patch
 import auto_trust
 import market_replay as replay
 import market_views
+import segments
 
 
 def certificate(source, plan, code, labels):
@@ -28,6 +29,9 @@ def accepted(text):
     native = {item["name"].split(".")[2] for item in report["additional"]}
     assert {"views", "getterReturn", "dispatch", "decoding"} <= native
     assert {name + "Read" for name in market_views.GETTERS} <= native
+    regions = {row["name"].split(".")[2] for row in report["additional"]
+               if "IR.Region.sees" in row["claim"]}
+    assert {name + suffix for name in market_views.GETTERS for suffix in ("Slot", "Send")} <= regions
 
 
 def rejected(text, names):
@@ -44,8 +48,31 @@ def rejected(text, names):
         raise AssertionError("accepted different storage keys or a changed metadata value")
 
 
+def stale_regions():
+    # Replay one unchanged proof on a fresh image and two substitutions.
+    # Both failures must be in the byte binding, not the symbolic replay.
+    body = bytes.fromhex("600480")
+    proof = segments.segment("copy", 0, len(body), "", code=body, native_region=True)
+    text = "import FormalEVM.IR.Dispatch\nimport FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n"
+    failures = []
+    for key, image in [("Good", body), ("Literal", bytes.fromhex("600580")), ("Opcode", bytes.fromhex("600450"))]:
+        text += f"namespace {key}\ndef code : Bytes := {list(image)}\n{proof}end {key}\n"
+        if image != body:
+            failures.append(text[:text.rindex("have facts : IR.Region.sees")].count("\n") + 1)
+    try:
+        replay.check(text + "end FormalEVM\n")
+    except subprocess.CalledProcessError as err:
+        output = err.stdout + err.stderr
+        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
+        assert len(errors) == 2 and sorted(int(n) for n, msg in errors
+                                           if "Tactic `native_decide` evaluated" in msg) == failures, output
+    else:
+        raise AssertionError("accepted a stale opcode or PUSH argument")
+
+
 def main():
     replay.lake_build.build(market_views.MODULE, replay.BOOT)
+    stale_regions()
     source = replay.DEFAULT.read_text()
     changed = source.replace("tokenToEthSwapOutput", "exitExactly").replace("addLiquidity", "supplyAssets")
     base, variant = replay.market.trade_plans([source, changed])

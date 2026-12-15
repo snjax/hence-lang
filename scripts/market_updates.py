@@ -20,13 +20,13 @@ def bindings(code, labels):
     from market_replay import market
     fields = market.lp.binding_fields(labels, decision="native_decide")
     ledger_steps = {line.split("Paths.")[1] for line in fields if "Paths." in line}
-    yield "namespace Paths"
+    # Keep the generated native facts directly in the audited Candidate namespace.
     for name, start, stop, stack, memory in market.exchange.sections(labels):
         if name in STEPS or name in ledger_steps:
-            yield segments.segment(name, start, stop, stack, memory, code=code)
-    yield "end Paths"
+            yield segments.segment("path_" + name, start, stop, stack, memory, code=code, native_region=True)
     yield "def ledger : LP.Fragment code where"
-    yield from fields
+    for field in fields:
+        yield field.replace("Paths.", "path_")
     yield "def setupLayout : Market.UpdateReplay.Setup code where"
     for key, label in SETUP.items():
         yield f"  {key} := {labels[label]}"
@@ -34,7 +34,7 @@ def bindings(code, labels):
         yield f"  {field} := by native_decide"
     yield "  halt := by intros; rfl"
     for name in STEPS:
-        yield f"  {name} := Paths.{name}"
+        yield f"  {name} := path_{name}"
 
 
 def update(name, key):

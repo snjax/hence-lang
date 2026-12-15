@@ -17,14 +17,14 @@ def generate(plan, code, labels):
     rows = plan["surface"]["quotes"]
     query, reply, exit_pc = (labels[k] for k in ("query", "reply", "priceExit"))
     proof = ["section\nopen IR.Auto.ServiceQuotes", segments.segment(
-        "amount", labels["reserve"], query, "r t", code=code)]
+        "amount", labels["reserve"], query, "r t", code=code, native_region=True)]
     for index, row in enumerate(rows):
         name, direction, exact = row["name"], row["direction"], row["exact"]
         start, resume = labels[name + ".body"], labels[name + ".price"]
         price = labels[{"input": "priceInput", "output": "priceOutput"}[exact]]
         proof.append(f"def quote{index} : IR.Auto.QuoteReplay.Route := ⟨{json.dumps(name)}, "
                      f".{direction}, .{exact}, ⟨{row['tag']}, {labels[name]}⟩, {resume}, {price}⟩")
-        proof.append(segments.segment(f"quoteJump{index}", start, resume, "", code=code))
+        proof.append(segments.segment(f"quoteJump{index}", start, resume, "", code=code, native_region=True))
         proof.append(f"""theorem quoteRoute{index} :
     Routed code plan quote{index} {query} {reply} {exit_pc} where
   member := by decide

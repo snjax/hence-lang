@@ -18,7 +18,7 @@ def claim(labels):
 def prefix(name, key, code, start, finish):
     proof = "  exact ⟨0,by decide,Storage.Path.refl _ _⟩"
     if start != finish:
-        yield segments.segment(name + "Decode", start, finish, "", code=code)
+        yield segments.segment(name + "Decode", start, finish, "", code=code, native_region=True)
         proof = f"""  have clean := (Exchange.wellTyped .{name} i).mp ok.2.2
   simp only [Exchange.dirty,Token.arg] at clean
   have path := {name}Decode i e st
@@ -38,8 +38,8 @@ def _getter(name, key, code, start, finish):
     sites = (i for i in segments.boundaries(code) if finish <= i < len(code))
     load = next(i for i in sites if code[i] == 0x54)
     jump = next(i for i in sites if code[i] == 0x56)
-    yield segments.segment(name + "Slot", finish, load, "a" if indexed else "", code=code)
-    yield segments.segment(name + "Send", load+1, jump+1, "v", ["a", "b"] if pair else [], code=code)
+    yield segments.segment(name + "Slot", finish, load, "a" if indexed else "", code=code, native_region=True)
+    yield segments.segment(name + "Send", load+1, jump+1, "v", ["a", "b"] if pair else [], code=code, native_region=True)
     yield f"theorem {name}Read : (code[{load}]?.getD 0).toNat = 0x54 := by native_decide"
 
     args = (" (Token.arg i 4)" if indexed else "") + (" (Token.arg i 36)" if pair else "")
@@ -86,7 +86,7 @@ def views(plan, code, labels):
     from market_replay import decoder_blocks
     reply = labels["reply"]
     proofs = ["section", "open Market IR.Auto.ServiceReplay",
-              segments.segment("getterReply", reply, reply+1, "v", ["*"], code=code),
+              segments.segment("getterReply", reply, reply+1, "v", ["*"], code=code, native_region=True),
               f"theorem getterReturn : IR.wordReturn code {reply+1} = true := by native_decide"]
     rows = {r["name"]: (i, r) for i, r in enumerate(plan["surface"]["abi"])}
     paths = []

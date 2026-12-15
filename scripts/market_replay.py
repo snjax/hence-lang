@@ -59,7 +59,7 @@ def fragments(code, labels, row, side):
     plain, indexed = "x y z", "funds key x y z"
 
     def part(name, a, b, stack=plain):
-        return segments.segment(side + name, a, b, stack, ["*"], code=code)
+        return segments.segment(side + name, a, b, stack, ["*"], code=code, native_region=True)
 
     yield part("Limit", start, stop)
     yield (f"theorem {side}Guard : Guards code {bounds(row)} {start} {stop} reject {gas} := by\n"
