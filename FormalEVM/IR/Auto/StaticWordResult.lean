@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Success
 import FormalEVM.IR.Auto.StaticWord
 
 /-! Inversion of a checked one-word STATICCALL. Successful continuation
@@ -13,12 +14,9 @@ private theorem settle_success {ex : Exit} (eq : settle j q xs ex k = some o)
     (ok : o.exit.success = true) :
     ∃ n, PeerCall.result ex = some n ∧ 27 ≤ q.env.gas ∧ k (PeerCall.proceed q xs) n = some o := by
   unfold settle at eq
-  split at eq
-  · split at eq <;> cases eq <;> contradiction
-  next n word =>
-    split at eq
-    · cases eq; contradiction
-    next paid => exact ⟨n,word,Nat.le_of_not_lt paid,eq⟩
+  prune_failures eq with ok
+  rename_i n word paid
+  exact ⟨n,word,Nat.le_of_not_lt paid,eq⟩
 
 theorem invoke_success (eq : invoke j q target args xs k = some o) (ok : o.exit.success = true) :
     ∃ a n, run (StaticRead.entry q target) (StaticRead.child q target args) = some a ∧

@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Success
 import FormalEVM.IR.Auto.ServiceQuoteResult
 import FormalEVM.IR.Auto.ServiceRouteHistory
 
@@ -92,8 +93,7 @@ theorem lockedQuery {reject : Nat}
 
 theorem denied {o : Outcome} {j : State} {p : Process} {fee : Nat}
     (ok : o.exit.success = true) (eq : Gate.rejected j p fee = some o) : False := by
-  unfold Gate.rejected at eq
-  split at eq <;> cases eq <;> contradiction
+  exact impossibleRejection eq ok
 
 /-- Invert a successful query even if its caller had already made calls.
     No syntactic condition is placed on the continuation. -/
@@ -104,19 +104,14 @@ theorem query_success {j : State} {p : Process} {token : Address} {head ret : Na
       PeerCall.result a.exit = some n ∧ k (Query.back p token head ret xs a) = some o := by
   unfold Market.Exact.query at eq
   dsimp only at eq
-  split at eq
-  · cases eq; contradiction
-  split at eq
-  · exact (denied ok eq).elim
+  prune_failures eq with ok
   obtain ⟨a,ran,eq⟩ := Option.bind_eq_some_iff.mp eq
-  split at eq
-  next word =>
-    obtain ⟨n,value⟩ := Option.isSome_iff_exists.mp word
-    unfold Market.Exact.low at eq
-    split at eq
-    · cases eq; contradiction
-    exact ⟨a,n,ran,value,eq⟩
-  exact (denied ok eq).elim
+  prune_failures eq with ok
+  rename_i word
+  obtain ⟨n,value⟩ := Option.isSome_iff_exists.mp word
+  unfold Market.Exact.low at eq
+  prune_failures eq with ok
+  exact ⟨a,n,ran,value,eq⟩
 
 end ServiceReserveHistory
 
@@ -145,13 +140,8 @@ theorem readReserve_success (img : image p = code)
     ∃ b n, Answer code p token pc s head xs b n ∧ k b n = some o := by
   unfold readReserve at eq
   dsimp only at eq
-  split at eq
-  · cases eq; contradiction
-  rename_i rw
-  split at eq
-  · cases eq; contradiction
-  split at eq
-  · cases eq; contradiction
+  prune_failures eq with ok
+  rename_i rw _ _
   obtain ⟨a,n,ran,word,finish⟩ := query_success eq ok
   obtain ⟨back,size,busy⟩ := ServiceReserve.response ran word
   rw [back.mload] at finish

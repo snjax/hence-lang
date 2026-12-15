@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Success
 import FormalEVM.IR.Auto.ServiceCharge
 import FormalEVM.IR.Auto.ServicePayEth
 import FormalEVM.Market.Request
@@ -19,19 +20,11 @@ theorem ServicePayout.invokeThen_success
       k q = some o := by
   unfold invokeThen at eq
   dsimp only at eq
-  split at eq
-  · cases eq; contradiction
-  split at eq
-  · cases eq; contradiction
-  split at eq
-  · unfold Gate.rejected at eq; split at eq <;> cases eq <;> contradiction
+  prune_failures eq with ok
   obtain ⟨a,ran,eq⟩ := Option.bind_eq_some_iff.mp eq
-  split at eq
-  next ack =>
-    split at eq
-    · cases eq; contradiction
-    next paid => exact ⟨_,⟨a,ran,of_decide_eq_true ack,Nat.le_of_not_lt paid,rfl⟩,eq⟩
-  · unfold Gate.rejected at eq; split at eq <;> cases eq <;> contradiction
+  prune_failures eq with ok
+  rename_i ack paid
+  exact ⟨_,⟨a,ran,of_decide_eq_true ack,Nat.le_of_not_lt paid,rfl⟩,eq⟩
 
 theorem ServicePayEth.sendThen_success
     (eq : sendThen j p to eth tail k = some o) (ok : o.exit.success = true) :
