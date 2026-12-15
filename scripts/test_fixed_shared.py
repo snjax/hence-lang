@@ -108,6 +108,7 @@ def main(linked):
                                     "offer(untilTime : uint256, rate : uint256)"))
             variant = views.run("build", alt, tmp / "second", call_weights={"current": 1200})
             assert ".binary .sub" in variant["Certificate.lean"]
+            assert "Ramp.runActive" in variant["Certificate.lean"]
             assert variant["runtime.hex"] != built["runtime.hex"]
             assert '"Updated"' in variant["abi.json"]
             source.write_text(program.replace("s.started ≤ s.deadline", "s.started < s.deadline"))

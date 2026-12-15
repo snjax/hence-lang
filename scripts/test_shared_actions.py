@@ -37,6 +37,11 @@ def input_checks():
         with patch.object(link, "_layouts", return_value=[("local-" + layout, {})]):
             old = linked(row, **opts)
         new = linked(row, **opts)
+        if opts:
+            # Compare just the order of checks on the same kernel.
+            assert link.ramp(new.code)[0].accepts
+            with patch.object(link, "_layouts", return_value=[("local-" + layout + "-inputs", {})]):
+                new = linked(row, **opts)
         assert len(old.code) == len(new.code)
         assert linked(row, match_code=old.code) == old
         assert linked(row, match_code=new.code) == new
@@ -93,7 +98,11 @@ def run():
     with patch.object(link, "_layouts", return_value=[("ramp-packed-fallthrough", {})]):
         locked = linked(CHANGE, **opts)
     assert sha256(locked.code).hexdigest() == "1d44493d762d3bf79e4e601aabd576a6305fd853e4bc2e3e8d4f8dc45b397994"
-    new = linked(CHANGE, **opts)
+    with patch.object(link, "_layouts", return_value=[("local-ramp-packed-fallthrough", {})]):
+        new = linked(CHANGE, **opts)
+    active = linked(CHANGE, **opts)
+    assert link.ramp(active.code)[0].accepts and not link.ramp(new.code)[0].accepts
+    assert len(active.code) < len(new.code)
     assert len(new.code) + 8 == len(locked.code)
     assert all(new.code.startswith(lift.LOCAL, pc) for pc in new.body_pc[1:])
     assert all(locked.code.startswith(lift.ACQUIRE, pc) for pc in locked.body_pc[1:])
@@ -106,7 +115,7 @@ def run():
     assert ".invoke sharedFn" in packed and packed.count(".mstore") == 4
     assert len(new.code) < len(old.code)
     assert fixed_dispatch.deployment(new.code, PLAN) < fixed_dispatch.deployment(old.code, PLAN)
-    for rt in (old, locked, new):
+    for rt in (old, locked, new, active):
         assert linked(CHANGE, match_code=rt.code) == rt
     # Tests needing the result run after the kernel. A snapshot of
     # overwritten storage also prevents streaming event arguments.
@@ -117,7 +126,7 @@ def run():
         assert linked(row, match_code=rt.code) == rt
         assert ".input" in hints(rt)[0].split(".invoke sharedFn")[1]
     print(f"Shared action layout and archive replay passed ({len(old.code)} -> {len(new.code)} bytes)")
-    return old, locked, new
+    return old, locked, new, active
 
 
 def check_gate(rpc, tx):
@@ -205,7 +214,9 @@ if __name__ == "__main__":
                 # may still charge the transaction calldata floor.
                 assert all(a - b >= 1900 for a, b in zip(rejected, denied, strict=True))
                 print(f"Anvil input checks: rejects {rejected} -> {denied}, success unchanged")
-            (old, _), (locked, failures), (new, denied) = (exercise(rpc, x) for x in images)
+            (old, _), (locked, failures), (new, denied), (active, refused) = (exercise(rpc, x) for x in images)
+            assert denied == refused and all(a > b for a, b in zip(new, active, strict=True))
+            print(f"Anvil expired actions {new} -> {active}, rejects unchanged")
             # The transaction calldata floor can hide the one-gas
             # difference when a guard rejects before the first SLOAD.
             assert len(denied) == 3 and all(a - b in (0, 1) for a, b in zip(failures, denied, strict=True))

@@ -102,12 +102,20 @@ def check_split(group):
     rt = link.compile_runtime(group, three_math.emit_ramp, call_weights={"coefficient": 5000})
     source = certificate(rt, group)
     assert "then [0, 3] else [0, 4, 3, 1]" in source
-    fixed._lake("env", "lean", "--trust=0", "--stdin", source=source.split("def path1")[0])
-    read = b"\x50" + generate.push(3) + b"\x54"
+    assert "Ramp.runActive" in source
+    fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+    read = b"\x50" * 3 + generate.push(3) + b"\x54"
     assert rt.code.count(read) == 1
-    code = rt.code.replace(read, b"\x50" + generate.push(1) + b"\x54")
+    code = rt.code.replace(read, b"\x50" * 3 + generate.push(1) + b"\x54")
     bad = certificate(replace(rt, code=code), group).split("def path1")[0]
     assert bad != source.split("def path1")[0]
+    rejected(bad, "obligations")
+    # The library has no internal expiry check. Inverting the caller's
+    # branch must leave an unproved precondition on the live invocation.
+    check = bytes.fromhex("804210")
+    assert rt.code.count(check) == 2
+    code = rt.code.replace(check, bytes.fromhex("804211"), 1)
+    bad = certificate(replace(rt, code=code), group).split("def path1")[0]
     rejected(bad, "obligations")
 
 

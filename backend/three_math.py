@@ -78,9 +78,10 @@ def emit_y(image, *, reject="reject", label="solveY", update=None):
         update.iteration.emit_loop(image, label=label+".loop", reject=reject)
 
 
-def emit_ramp(image, *, reject="reject", label="ramp"):
+def emit_ramp(image, *, reject="reject", label="ramp", live_only=False):
     """[initial, future, t0, t1, time, ret, ...] -> [amp, ...] at ret."""
-    image.emit(f"{label}: DEST DUP5 DUP5 GT @{label}.live JUMPI SWAP1 {CLEAN4}")
+    if not live_only:
+        image.emit(f"{label}: DEST DUP5 DUP5 GT @{label}.live JUMPI SWAP1 {CLEAN4}")
     image.emit(f"{label}.live: DEST SWAP4 DUP3 SWAP1 {checked('SUB!', reject)}")
     image.emit(f"SWAP2 SWAP1 SWAP3 SUB SWAP2 DUP1 DUP5 LT @{label}.up JUMPI")
     image.emit(f"DUP4 SUB {checked('MUL!', reject)} DIV SWAP1 SUB SWAP1 JUMP")

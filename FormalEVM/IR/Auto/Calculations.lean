@@ -111,6 +111,9 @@ macro "replay_calculations" "[" rules:ident,* "]" : tactic => `(tactic|
        -- Resolve its pure branches after the shared failure is known.
        all_goals dsimp (config := { instances := true, failIfUnchanged := false }) only [List.head?, Option.getD]
        all_goals simp (config := { failIfUnchanged := false }) only [bindChoice, ite_self, DSL.Fixed.Flow.bind]
+       -- A shortcut can feed storage words directly to a continuation.
+       -- Unfold the modulus only after normalizing checked expressions.
+       all_goals try (simp only [EVM.modulus] at *; omega)
        done
    exact True.intro))
 

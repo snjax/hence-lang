@@ -119,7 +119,7 @@ def _stages(row, retain):
 
 
 def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, reply,
-               ramp_exit=None, continuations=None, inputs_first=False, compact=False):
+               ramp_exit=None, continuations=None, inputs_first=False, compact=False, active=False):
     """Emit the users and return a possible fallthrough prefix for the kernel."""
     args = [updates.source_word(x) for x in reversed(group["operands"])]
     arm(group["name"])
@@ -134,9 +134,11 @@ def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, re
             emit(f"POP POP POP {future} {reply}: DEST 0 STORE MSIZE 0 RETURN")
         else:
             emit(f"POP POP {future} SWAP1 JUMP")
-        # Actions still invoke the whole kernel. A live query already has
-        # [deadline, time, return] and joins after those two arguments.
-        before_kernel = (f"{entry}: DEST {now} {deadline} "
+        # A live query joins with [deadline, time, return]. A live-only
+        # kernel requires every writer to pass an equivalent deadline test
+        # before joining, with the same saved continuation on both paths.
+        test = f"DUP1 {now} LT @{entry}.active JUMPI POP POP {future} SWAP1 JUMP " if active else ""
+        before_kernel = (f"{entry}: DEST {now} {deadline} {test}"
                          f"{entry}.active: DEST {started} {future} {initial}")
     else:
         inputs = " ".join(args)

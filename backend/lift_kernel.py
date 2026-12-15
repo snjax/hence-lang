@@ -26,6 +26,7 @@ class Kernel:
     model: str
     theorem: str
     certificate: str
+    accepts: str | None = None
 
     def declaration(self):
         for token in (self.name, self.theorem, self.model, self.certificate):
@@ -36,6 +37,13 @@ class Kernel:
             raise ValueError("kernel exceeds stack")
         args = [f"x{i}" for i in range(self.arity)]
         call = " ".join([self.model, *args])
+        guard = ""
+        if self.accepts is not None:
+            condition = " ".join([_name(self.accepts), *args])
+            guard = f"""  accepts := fun
+    | [{','.join(args)}] => {condition}
+    | _ => False
+"""
         pattern = "_|⟨_,_⟩"
         for x in reversed(args):
             pattern = f"_|⟨{x},{pattern}⟩"
@@ -48,10 +56,10 @@ class Kernel:
   apply := fun
     | [{','.join(args)}] => {call}
     | _ => none
-  certified := by
-    intro i m tail ret args target room size words _
+{guard}  certified := by
+    intro i m tail ret args target room size words {"allowed" if guard else "_"}
     rcases args with {pattern} <;> try (simp at size; done)
-    exact ⟨_,{self.theorem} {self.certificate} target room words⟩"""
+    exact ⟨_,{self.theorem} {self.certificate} target room words{" allowed" if guard else ""}⟩"""
 
 
 def module(namespace, code, kernels, *, imports, queries, actions):
@@ -97,26 +105,30 @@ def _branches(code, pc, targets, *blocks):
         pc = end + 1
 
 
-def amplification(code):
+def amplification(code, *, allow_active=False):
     """Find one ramp entry, direction branches and revert target without a symbol table.
 
     This is only discovery. The caller must bind checkRamp to the real final
-    bytes before runRamp can be used by any invocation.
+    bytes before runRamp can be used by any invocation. When explicitly
+    enabled, a standalone live suffix has pc == live. Its proof requires a
+    separate time predicate at each call site.
     """
     targets = set(jumpdests(code))
-    found = []
+    found, active = [], []
     for pc in targets:
         entry = _branches(code, pc, targets, bytes.fromhex("5b848411"), bytes.fromhex("9093505050509056"))
-        if entry is None:
+        if entry is None and not allow_active:
             continue
-        (live,) = entry
+        live = pc if entry is None else entry[0]
         branch = _branches(code, live, targets, bytes.fromhex("5b93829080919003809110"),
                            bytes.fromhex("9190920391808410"), bytes.fromhex("8303"))
         if branch is None:
             continue
         reject, up = branch
         if code.startswith(lift.REJECT, reject) and code.startswith(bytes.fromhex("5b839003"), up):
-            found.append((pc, live, up, reject))
+            (active if entry is None else found).append((pc, live, up, reject))
+    if not found:
+        found = active
     if len(found) != 1:
         raise ValueError(f"expected one amplification kernel, found {len(found)}")
     return found[0]

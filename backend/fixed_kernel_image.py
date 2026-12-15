@@ -102,6 +102,16 @@ def _layouts(group, getters, compare_inline, *, archive=False):
     # Charge the deploy cost from the actual linked image, as usual.
     compact = {row["name"] for row in reorder if fixed_kernel.bounded_input(row)}
     for layout, gains in _exits(group, getters, compare_inline):
+        if layout.startswith("ramp-packed-"):
+            # On live paths omit the kernel test (23) and charge writers
+            # their new local test (21). As in _exits assume one expired
+            # query in ten. Ignore further savings on expired writes.
+            active = {row["name"]: 2 for row, _ in group["uses"]}
+            active[group["name"]] = 23 * 9 // 10
+            savings = {k: gain + active.get(k, 0) + (16 if k in compact else 0)
+                       for k, gain in gains.items()}
+            suffix = ("-inputs" if reorder else "") + ("-range" if compact else "")
+            yield "local-" + layout + suffix + "-active", savings
         if reorder:
             if compact and layout.startswith("ramp-"):
                 savings = {name: gains.get(name, 0) + 16 for name in compact}
@@ -145,6 +155,8 @@ def _body(group, emit_library, methods, getters, updates, layout):
     body = generate.Image()
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
+    active = layout.endswith("-active")
+    layout = layout.removesuffix("-active")
     compact = layout.endswith("-range")
     layout = layout.removesuffix("-range")
     inputs_first = layout.endswith("-inputs")
@@ -179,12 +191,15 @@ def _body(group, emit_library, methods, getters, updates, layout):
         group, arm, emit, target="pure", entry="callPure", ramp_exit=layout if split else None,
         sites=[f"resume{i}" for i in range(len(group["uses"]))],
         join="ratio", reject="@reject JUMPI", done=done, reply="reply", continuations=continuations,
-        inputs_first=inputs_first, compact=compact)
+        inputs_first=inputs_first, compact=compact, active=active)
 
     def kernel():
         if before_kernel:
             emit(before_kernel)
-        emit_library(body, label="pure", reject="reject")
+        if active:
+            emit_library(body, label="pure", reject="reject", live_only=True)
+        else:
+            emit_library(body, label="pure", reject="reject")
 
     if continuations is not None:
         kernel()
@@ -202,7 +217,13 @@ def _body(group, emit_library, methods, getters, updates, layout):
 
 def ramp(code):
     """Adapter for a previously proved library function, independent of user contracts."""
-    pc, live, up, bad = lift_kernel.amplification(code)
+    pc, live, up, bad = lift_kernel.amplification(code, allow_active=True)
+    if live == pc:
+        kernel = lift_kernel.Kernel("sharedFn", pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
+                                    "ThreePool.Math.Ramp.runActive", "validFn", "ThreePool.Math.Ramp.active")
+        return kernel, f"""theorem validFn :
+    ThreePool.Math.Ramp.liveCheck code {live} {up} {bad} = true ∧
+      {bad} ∈ EVM.jumpdests code := by decide +kernel"""
     kernel = lift_kernel.Kernel("sharedFn", pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
                                 "ThreePool.Math.runRamp", "validFn")
     return kernel, f"""theorem validFn :
@@ -292,6 +313,10 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
                 t[0] in fixed_updates.ARITHMETIC for t in row.get("before", ()))
             tactic = "replay_calculations" if arithmetic else "replay_events"
             extra = ["Kernel.eval"] + ([] if arithmetic else ["modulus"])
+        if kernel.accepts:
+            extra.append(kernel.accepts)
+            if not query and kernel.model == "DSL.ThreePool.Math.ramp":
+                extra.append("ThreePool.Math.expired")
         text.append(f"""
 def path{i} : {kind} := {trace}
 theorem method{i} : (pick {methods} [{i}]).length = 1 ∧

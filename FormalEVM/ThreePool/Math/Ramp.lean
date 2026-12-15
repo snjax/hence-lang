@@ -127,6 +127,18 @@ theorem runLive (ok : liveCheck c live up reject = true) (valid : reject ∈ jum
     exact ended higher valid target room (words_cons.mp word).2 (rising w.2.1 increasing lt)
   · simp only [flag,increasing,↓reduceIte] at jump ⊢
     exact (ended down valid target room (words_cons.mp word).2 (falling w.1 increasing lt)).before jump
+
+/-- A caller may branch on expiry before fetching the remaining arguments.
+Every invocation must replay that check from its own bytecode. -/
+abbrev active (_a _b _s u t : Nat) := t < u
+
+theorem runActive (ok : liveCheck c live up reject = true ∧ reject ∈ jumpdests c)
+    (target : ret ∈ jumpdests c) (room : tail.length + 25 ≤ 1024)
+    (w : Words [a,b,s,u,t]) (time : active a b s u t) :
+    Returned c i m tail reject ret live [a,b,s,u,t] (liveGas up reject a b s u t)
+      (ramp a b s u t) := by
+  rw [eq,ite_eq_right (Nat.not_le.mpr time)]
+  exact runLive ok.1 ok.2 target room w time
 end Ramp
 
 open Ramp (enter done current liveGas liveCheck)
