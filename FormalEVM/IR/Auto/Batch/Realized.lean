@@ -165,4 +165,23 @@ theorem Profile.effects {p : Profile Scope} {methods : List Header}
   rw [args,child.sender] at admit
   exact ⟨o,ans,ran,admit,summary⟩
 
+/-- Invert a successful observation without guessing the post-state, amount
+or gas cost. The sender is the caller of this exact child, not the origin. -/
+theorem Profile.Effects.success {p : Profile Scope} {methods : List Header}
+    {scope : Scope} {o : Outcome} (effects : p.Effects methods) (used : req.method ∈ methods)
+    (child : Remote.Child images caller req j f) (native : World.Calls.precompile f.codeAt = false)
+    (loaded : images f.codeAt = p.code) (valid : req.method.accepts req.args = true)
+    (pre : p.repr scope s (project j f.owner)) (ran : World.Execution.run j f = some o)
+    (ok : o.exit.success = true) :
+    ∃ x trace t, p.spec.admits req.method.name
+      {sender := caller.val, args := req.args, read := s, static := f.readOnly} [] ⟨.success x,trace⟩ t ∧
+      x < modulus ∧ o.exit = .returned (p.output x) ∧ p.repr scope t (project o.pending f.owner) ∧
+      p.events (context j f) (project j f.owner) trace (project o.pending f.owner).logs := by
+  obtain ⟨_,ans,exec,admit,h⟩ := effects used child native loaded valid scope s pre
+  cases Option.some.inj (exec.symm.trans ran)
+  obtain ⟨x,value,bound,exit,emitted⟩ := h.success ok
+  refine ⟨x,ans.1.trace,ans.2,?_,bound,exit,?_,emitted⟩
+  · rw [←value]; exact admit
+  · simpa only [ok,↓reduceIte] using h.post
+
 end FormalEVM.IR.Auto.Batch.Leaf
