@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.Measure
 import FormalEVM.IR.Auto.Batch.Extension
 import FormalEVM.IR.Auto.Batch.Migration
 import FormalEVM.IR.Auto.Remote.Local.Selectors
