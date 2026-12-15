@@ -12,7 +12,7 @@ variable {σ : Type} {ctor : Constructor σ} {cols : Columns σ}
 def fresh : Timed.Plan := ⟨[], [], 0, 0, [], false⟩
 
 def EmptyBook (cols : Columns σ) (a : σ) :=
-  cols.total a = 0 ∧ cols.balance a = fun _ => 0
+  cols.total a = 0 ∧ (cols.balance a, cols.limits a) = ((fun _ => 0), (fun _ _ => 0))
 
 def Methods (cols : Columns σ) (rt : Bytes) (ds : List (Endpoint σ))
     (pre : σ → Storage.State → Prop := Ready cols) :=
@@ -74,7 +74,9 @@ theorem Package.launch (cert : Package cols init rt ctor ds pre)
   have blank : s.current = fun _ => 0 := exactSlots
   refine ⟨nv,List.eq_nil_of_length_eq_zero len,rfl,cert.runtime,a,ok,zero,blank,im,?_⟩
   rw [blank] at slots
-  exact ⟨by rw [slots,zero.1],fun k _ => by rw [slots,zero.2],
-    by rw [zero.1]; decide, fun k _ => by rw [zero.2]; exact (by decide : 0 < 2^256)⟩
+  have balances := congrArg Prod.fst zero.2
+  dsimp only at balances
+  exact ⟨by rw [slots,zero.1],fun k _ => by rw [slots,balances],
+    by rw [zero.1]; decide, fun k _ => by rw [balances]; exact (by decide : 0 < 2^256)⟩
 
 end FormalEVM.IR.Auto.Batch.Accounts

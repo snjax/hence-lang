@@ -11,9 +11,9 @@ set_option maxRecDepth 12000
 
 inductive EmitOp where
   | next (op : Op)
-  | store | clock | xor
+  | store | clock | xor | bor | shl | hashPair
   | dup (n : Nat) | swap (n : Nat)
-  | mstore | log (topics : Nat)
+  | mstore | log (topics : Nat) | logFrom (topics start : Nat)
   | go (dest : Nat)
   deriving Repr
 
@@ -24,10 +24,13 @@ def EmitOp.check (c : Bytes) (labels : List Nat) (pc : Nat) : EmitOp → Bool
   | .store => Region.sees c pc [.op 85]
   | .clock => Region.sees c pc [.op 66]
   | .xor => Region.sees c pc [.op 24]
+  | .bor => Region.sees c pc [.op 23]
+  | .shl => Region.sees c pc [.op 27]
+  | .hashPair => Region.sees c pc [.op 32]
   | .dup n => Region.sees c pc [.op (n-1+128)] && decide (1 ≤ n ∧ n ≤ 16)
   | .swap n => Region.sees c pc [.op (n+143)] && decide (1 ≤ n ∧ n ≤ 16)
   | .mstore => Region.sees c pc [.op 82]
-  | .log k => Region.sees c pc [.op (160+k)] && decide (k ≤ 4)
+  | .log k | .logFrom k _ => Region.sees c pc [.op (160+k)] && decide (k ≤ 4)
   | .go d => Region.sees c pc [.op 86] && decide (d ∈ labels)
 
 def EmitOp.after (pc : Nat) : EmitOp → Nat
@@ -52,6 +55,14 @@ def EmitOp.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if xs.length < 1024 then tail (time::xs) t ws else False
   | .xor, x::y::xs, t, ws =>
     if xs.length < 1024 then tail ((x ^^^ y)::xs) t ws else False
+  | .bor, x::y::xs, t, ws =>
+    if xs.length < 1024 then tail ((x ||| y)::xs) t ws else False
+  | .shl, x::y::xs, t, ws =>
+    if xs.length < 1024 then tail ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws else False
+  | .hashPair, off::n::xs, t, [a,b] =>
+    if off = 0 ∧ n = 64 ∧ xs.length < 1024 then
+      tail (keccak (EVM.write 32 a ++ EVM.write 32 b)::xs) t [a,b]
+    else False
   | .dup n, xs, t, ws =>
     if n-1 < xs.length ∧ xs.length < 1024 then tail (xs[n-1]?.getD 0::xs) t ws else False
   | .swap n, x::xs, t, ws =>
@@ -63,6 +74,11 @@ def EmitOp.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .log k, off::n::xs, t, ws =>
     if off = 0 ∧ n = 32*ws.length ∧ k ≤ xs.length ∧ (xs.drop k).length ≤ 1024 then
       tail (xs.drop k) (recordLog t e (xs.take k) ws) ws
+    else False
+  | .logFrom k start, off::n::xs, t, ws =>
+    if off = 32*(ws.take start).length ∧ n = 32*(ws.drop start).length ∧
+        k ≤ xs.length ∧ (xs.drop k).length ≤ 1024 then
+      tail (xs.drop k) (recordLog t e (xs.take k) (ws.drop start)) ws
     else False
   | .go d, k::xs, t, ws =>
     if k = d ∧ xs.length ≤ 1024 then tail xs t ws else False
@@ -109,12 +125,20 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     rw [eval] at proof
     split at proof <;> try contradiction
     exact AtMem.clock ok (by simp; omega) (cont _ _ _ proof)
-  case xor =>
+  case xor | bor | shl =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     rw [eval] at proof
     split at proof <;> try contradiction
     refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok]
+  case hashPair =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    rcases ws with _|⟨a,_|⟨b,_|⟨_,_⟩⟩⟩ <;> try contradiction
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,room⟩ := h
+      exact AtMem.hashPair ok room (cont _ _ _ proof)
   case dup n =>
     rw [eval] at proof
     split at proof <;> try contradiction
@@ -147,7 +171,19 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,rfl,present,lim⟩ := h
-      exact AtMem.log ok.1 ok.2 present lim rw (cont _ _ _ proof)
+      exact AtMem.log (front := []) (ws := ws) ok.1 ok.2 present lim rw (cont _ _ _ proof)
+  case logFrom k start =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,present,lim⟩ := h
+      have tail := cont _ _ _ proof
+      have eq := List.take_append_drop start ws
+      have ret := AtMem.log (front := ws.take start) (ws := ws.drop start) ok.1 ok.2
+        present lim rw (by rw [eq]; exact tail : AtMem j f _ _ _ _ Q held ack)
+      rw [eq] at ret
+      exact ret
   case go d =>
     cases xs with
     | nil => contradiction

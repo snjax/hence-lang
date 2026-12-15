@@ -209,7 +209,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local):
     uses = {}
     for name, row in updates.rows.items():
         for log in row["logs"]:
-            uses.setdefault((fixed_updates.event_tail(log), row.get("ack", False)), []).append(name)
+            suffix = fixed_updates.event_tail(log, row.get("log_offset", 0))
+            uses.setdefault((suffix, row.get("ack", False)), []).append(name)
     tails = {}
     for i, ((_, ack), owners) in enumerate(uses.items()):
         if len(owners) > 1:

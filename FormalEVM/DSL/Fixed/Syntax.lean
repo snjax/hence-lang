@@ -83,6 +83,7 @@ scoped syntax ident "-=" term : wireWrite
 scoped syntax ident "[" term "]" "+=" term : wireWrite
 scoped syntax ident "[" term "]" "-=" term : wireWrite
 scoped syntax ident "[" term "]" "=" term : wireWrite
+scoped syntax ident "[" term "," term "]" "=" term : wireWrite
 scoped syntax ident "(" term,* ")" : wireLog
 scoped syntax "update" ident "{" wireWrite,+ "}" (&"emit" wireLog)* : term
 
@@ -98,6 +99,8 @@ private def change (s : Ident) (w : TSyntax `wireWrite) :
     | `(wireWrite| $k:ident -= $x) => pure (k, none, ← `(DSL.Checked.sub), x)
     | `(wireWrite| $k:ident [$i] += $x) => pure (k, some i, ← `(DSL.Checked.add), x)
     | `(wireWrite| $k:ident [$i] -= $x) => pure (k, some i, ← `(DSL.Checked.sub), x)
+    | `(wireWrite| $k:ident [$i, $j] = $x) =>
+      return (k, ← `(fun a b => if a = $i ∧ b = $j then $x else $s.$k a b), none)
     | `(wireWrite| $k:ident [$i] = $x) =>
       return (k, ← `(fun a => if a = $i then $x else $s.$k a), none)
     | _ => Macro.throwUnsupported

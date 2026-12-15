@@ -110,7 +110,7 @@ theorem Within.self (tail : Within j f held entry K budget (pc+1) (f.owner.val::
 
 theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
-    (safe : match op with | .store => held = true | .log _ => False | _ => True)
+    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
@@ -154,7 +154,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
       rw [h.ledger];unfold base;split <;> rfl
     rw [tm,h.cpu] at step
     exact step
-  case xor =>
+  case xor | bor | shl =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
@@ -179,7 +179,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
           (m := payload ws) (x := x) (xs := xs) (tail := []) ok.1 ok.2 h.1
         simp only [List.append_nil] at op
         exact (cont _ _ _ proof).pureOp (g:=3) op (by decide) (by rw [List.length_set]; exact h.2)
-  case log => contradiction
+  case log | logFrom | hashPair => contradiction
   case mstore =>
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
     rw [EmitOp.eval] at proof
@@ -279,7 +279,7 @@ theorem At.mstore {v k : Nat}
 
 theorem At.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
-    (safe : match op with | .store => held = true | .log _ => False | _ => True)
+    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)

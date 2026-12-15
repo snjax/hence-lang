@@ -13,6 +13,7 @@ structure Columns (σ : Type) where
   total : σ → Nat
   balance : σ → Nat → Nat
   events : List Event := []
+  limits : σ → Nat → Nat → Nat := fun _ _ _ => 0
 
 variable {σ : Type} {cols : Columns σ} {a : σ} {s : Storage.State}
     {c : Bytes} {p : Bucket.Plan} {hs : List Header} {rows : List FixedEntry.Row}

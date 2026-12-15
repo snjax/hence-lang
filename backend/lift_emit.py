@@ -57,6 +57,16 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects):
             if not 0 <= nxt < len(code) or code[nxt] != 0x5b:
                 raise ValueError(f"invalid jump at pc {pc}")
             hint = f".go {nxt}"
+        elif op == 0x20:
+            if size != 64 or stack[-2:] != [64, 0]:
+                raise ValueError(f"expected KECCAK over two words at pc {pc}")
+            stack[-2:] = [None]
+            hint = ".hashPair"
+        elif op in (0x17, 0x1b):
+            if len(stack) < 2:
+                raise ValueError(f"underflow at pc {pc}")
+            stack[-2:] = [None]
+            hint = ".bor" if op == 0x17 else ".shl"
         elif op == 0x52:
             if len(stack) < 2 or stack[-1] != size:
                 raise ValueError(f"expected MSTORE at offset {size} at pc {pc}")
@@ -65,10 +75,12 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects):
             hint = ".mstore"
         elif 0xa0 <= op <= 0xa4:
             k = op - 0xa0
-            if len(stack) < 2 + k or stack[-2:] != [size, 0]:
-                raise ValueError(f"expected LOG{k} over [0,{size}) at pc {pc}")
+            off = stack[-1] if stack else None
+            if (len(stack) < 2 + k or off is None or off % 32 or off > size
+                    or stack[-2] != size - off):
+                raise ValueError(f"expected LOG{k} over whole words ending at {size} at pc {pc}")
             del stack[-(2+k):]
-            hint = f".log {k}"
+            hint = f".logFrom {k} {off // 32}" if off else f".log {k}"
         elif op in ops or op in effects:
             name, pop, push = (ops if op in ops else effects)[op]
             if len(stack) < pop:

@@ -14,6 +14,7 @@ scoped syntax "event" ident "(" wireParam,* ")" : wireEvent
 scoped syntax "constructor" "(" (ident ":" wireTy),* ")" "=>" term : wireCtor
 scoped syntax "state" ident,+ ":" ident : wireState
 scoped syntax "state" ident,+ ":" ident "[" ident "]" : wireState
+scoped syntax "state" ident,+ ":" ident "[" ident "," ident "]" : wireState
 scoped syntax "contract" ident "(" ident "," ident ")" "{"
   wireState+
   ("invariant" term)* wireEvent* (wireCtor)? wireEntry* "}" : command
@@ -39,12 +40,17 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
   let mut types := #[]
   let mut defaults := #[]
   for row in rows do
-    let (names, ty, byAddress) ← match row with
-      | `(wireState| state $ks:ident,* : $t:ident) => pure (ks, t, false)
+    let (names, ty, arity) ← match row with
+      | `(wireState| state $ks:ident,* : $t:ident) => pure (ks, t, 0)
       | `(wireState| state $ks:ident,* : $t:ident [$key:ident]) => do
         unless t.getId.eraseMacroScopes == `Nat && key.getId.eraseMacroScopes == `address do
           Macro.throwErrorAt row "expected Nat[address] for an indexed state field"
-        pure (ks, t, true)
+        pure (ks, t, 1)
+      | `(wireState| state $ks:ident,* : $t:ident [$a:ident, $b:ident]) => do
+        unless t.getId.eraseMacroScopes == `Nat && a.getId.eraseMacroScopes == `address &&
+            b.getId.eraseMacroScopes == `address do
+          Macro.throwErrorAt row "expected Nat[address, address] for a pair table"
+        pure (ks, t, 2)
       | _ => Macro.throwUnsupported
     let kind := ty.getId.eraseMacroScopes
     unless kind == `Nat || kind == `address do
@@ -53,8 +59,10 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
       if fields.any (fun f => f.getId == k.getId) then
         Macro.throwErrorAt k "duplicate state field"
       fields := fields.push k
-      types := types.push (← if byAddress then `(Nat → Nat) else `(Nat))
-      defaults := defaults.push (← if byAddress then `(fun _ => 0) else `(0))
+      types := types.push (← match arity with
+        | 2 => `(Nat → Nat → Nat) | 1 => `(Nat → Nat) | _ => `(Nat))
+      defaults := defaults.push (← match arity with
+        | 2 => `(fun _ _ => 0) | 1 => `(fun _ => 0) | _ => `(0))
       if kind == `address then
         bounds := bounds.push (← `($s.$k < 2^160))
   return (fields, types, defaults, bounds)
