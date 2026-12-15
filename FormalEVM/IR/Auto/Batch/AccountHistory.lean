@@ -33,7 +33,7 @@ private theorem Valid.unchanged (h : Valid cols f.owner code j a) {o : Outcome}
   refine ⟨o,a,eq,Or.inl ⟨rfl,?_⟩,?_⟩ <;> rw [same]
   exact h
 
-private theorem Methods.uniform (h : Methods cols code ds) : Runtime cols code ds := by
+private theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runtime cols code ds (Funded cols) := by
   unfold Methods at h
   split at h
   next all =>
@@ -43,7 +43,7 @@ private theorem Methods.uniform (h : Methods cols code ds) : Runtime cols code d
     exact view d mem
   exact h
 
-private theorem Methods.next (cert : Methods cols code ds) (safe : Stable (Issued cols) ds)
+private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe : Stable (Issued cols) ds)
     (h : Valid cols addr code j a) (native : World.Calls.precompile addr = false)
     (direct : Coverage.Direct addr f) :
     ∃ o b, World.Execution.run j f = some o ∧ Step cols j a f o b ∧ Valid cols addr code o.pending b := by
@@ -84,7 +84,7 @@ private theorem Methods.next (cert : Methods cols code ds) (safe : Stable (Issue
     exact ⟨currents ▸ h.1.2.shares,fun k hk => by rw [currents,h.1.2.funds k hk],
       h.1.2.fits,h.1.2.widths⟩
   · obtain ⟨_,_,guarded⟩ := link
-    have answer := (guarded j f a img pre same h.1.2).2 lock
+    have answer := (guarded j f a img pre same ⟨h.1.2,h.2⟩).2 lock
     split at answer
     case isFalse => unfold FrameProof.WidthGuard.refused at answer; split at answer <;> exact h.unchanged answer rfl
     split at answer
@@ -114,9 +114,27 @@ private theorem Methods.next (cert : Methods cols code ds) (safe : Stable (Issue
         exact changeBook.ready h.1.2
     | _ => rw [out] at post; contradiction
 
+/-- Archived certificates replay every write under Ready alone. Such a
+package also works with the stricter premise. There is no reverse coercion. -/
+instance : Coe (Package cols init code ctor ds)
+    (Package cols init code ctor ds (Funded cols)) where
+  coe cert := by
+    refine ⟨cert.creation,?_⟩
+    have old := cert.runtime
+    unfold Methods at old ⊢
+    split <;> rename_i h <;> simp only [h,ite_true] at old
+    · exact old
+    obtain ⟨p,rows,checked,link⟩ := old
+    refine ⟨p,rows,checked,fun d mem => ?_⟩
+    specialize link d mem
+    split at link <;> rename_i v <;> simp only [v,ite_true]
+    · exact link
+    obtain ⟨ts,faithful,run⟩ := link
+    exact ⟨ts,faithful,fun j f a img native same book => run j f a img native same book.1⟩
+
 /-- The obligation is imposed independently of the proposed certificate. -/
 structure Conserved (cols : Columns σ) (init code : Bytes) (ctor : Constructor σ)
-    (ds : List (Endpoint σ)) : Prop extends Package cols init code ctor ds where
+    (ds : List (Endpoint σ)) : Prop extends Package cols init code ctor ds (Funded cols) where
   stable : Stable (Issued cols) ds
 
 /-- All direct invocations, including malformed inputs, lock, static or gas

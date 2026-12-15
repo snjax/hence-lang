@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import fixed_accounts as accounts
-from test_fixed_accounts import rejects
+from test_fixed_account_supply import reject
 from test_fixed_account_updates import SHARES
 
 MOVES = "import FormalEVM.DSL.Fixed.Transfer\n" + SHARES.replace("  external leavePool", """  external send(dst : address, n : uint256) => do
@@ -45,6 +45,8 @@ def anvil(files):
         call(bob, send, a, 1, ok=False)
         call(alice, enter, maximum)
         call(alice, send, a, maximum)  # crediting first would overflow
+        call(bob, enter, 1, ok=False)  # only the supply would overflow
+        call(bob, leave, 1, ok=False)  # only the balance would underflow
         check(maximum, 0, 0)
         call(alice, send, c, 2)
         call(alice, send, b, 17)
@@ -68,20 +70,23 @@ def run(folder, prebuilt, live):
     args = accounts.infer(model)
     files = accounts.emit(*args, deploy=True, conserve=True)
     print(f"Verified {accounts.check(model, files, deploy=True, conserve=True)} bytes including conservation")
+    ordinary = accounts.emit(*args, deploy=True)
+    assert len(files["runtime.hex"]) < len(ordinary["runtime.hex"])
+    assert accounts.check(model, ordinary, deploy=True)
     if live:
         anvil(files)
 
     # Both artifacts below have matching bytes and lifted traces. The
     # obligation must fail on correspondence to the full balance function.
     with patch.object(accounts.Updates, "recipient", "4 LOAD 3 ADD"):
-        wrong = accounts.emit(*args)
+        wrong = accounts.emit(*args, deploy=True, conserve=True)
     assert wrong["runtime.hex"] != files["runtime.hex"]
-    rejects(model, wrong, "obligations")
+    reject(model, wrong, "obligations")
     path.write_text(MOVES.replace("msg.sender dst n", "msg.sender msg.sender n"))
-    wrong_model = accounts.source(path)
-    same = accounts.emit(*accounts.infer(wrong_model))
+    wrong_model = accounts.source(path, deploy=True)
+    same = accounts.emit(*accounts.infer(wrong_model), deploy=True, conserve=True)
     assert same["runtime.hex"] == files["runtime.hex"]
-    rejects(wrong_model, same, "obligations")
+    reject(wrong_model, same, "obligations")
 
 
 if __name__ == "__main__":

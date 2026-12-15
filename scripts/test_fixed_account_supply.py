@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import fixed_accounts as accounts
 from test_fixed_account_updates import SHARES
@@ -26,8 +27,36 @@ def run(folder):
 
     model, args = compile_book("Shares", SHARES)
     proven = accounts.emit(*args, deploy=True, conserve=True)
+    plain = accounts.emit(*args, deploy=True)
     size = accounts.check(model, proven, deploy=True, conserve=True)
+    assert size < len(bytes.fromhex(plain["runtime.hex"]))
+    assert len(proven["creation.hex"]) < len(plain["creation.hex"])
     print(f"Verified supply on all direct histories of the {size}-byte book")
+
+    # Archives retain their older (stronger) runtime proof and source
+    # policy. Only the requested byte image may trigger this fallback.
+    archive = accounts.emit(*args, deploy=True, conserve=True, match_code=bytes.fromhex(plain["runtime.hex"]))
+    assert archive["runtime.hex"] == plain["runtime.hex"]
+    assert "Accounts.Funded" not in archive["Certificate.lean"]
+    assert accounts.check(model, archive, deploy=True, conserve=True)
+
+    # Replay the real optimized image with the extra premise missing.
+    stripped = proven["Certificate.lean"].replace(" (Accounts.Funded columns)", "")
+    reject(model, proven | {"Certificate.lean": stripped}, "obligations")
+
+    # Re-lift a well-formed image that also omitted the *necessary*
+    # total overflow check. Even a conserved book must reject this.
+    original = accounts.Updates.emit
+
+    def unchecked(self, name, arm, emit, **kwargs):
+        guard = f"{accounts.checked.GUARDS['ADD!']} {kwargs['reject']}"
+        original(self, name, arm, lambda op: emit(op.replace(guard, "ADD")), **kwargs)
+
+    with patch.object(accounts.Updates, "emit", unchecked):
+        forged = accounts.emit(*args, deploy=True, conserve=True)
+    assert len(forged["runtime.hex"]) < len(proven["runtime.hex"])
+    reject(model, forged, "obligations")
+    print("Replayed an archived image and rejected missing supply evidence and missing overflow checks")
 
     # Different ABI, fields and module. The macro works on the method list.
     renamed = (SHARES.replace("Shares", "Units").replace("balance", "held")
@@ -44,8 +73,10 @@ def run(folder):
     bad, bad_args = compile_book("Shares", SHARES.replace("total -= n", "total += n"))
     basic = accounts.emit(*bad_args, deploy=True)
     checked = accounts.emit(*bad_args, deploy=True, conserve=True)
-    assert basic["runtime.hex"] == checked["runtime.hex"]
-    assert basic["creation.hex"] == checked["creation.hex"]
+    # Only the matching join is eligible. The mismatched leave cannot
+    # borrow a bound for a different operation.
+    join, leave = bad_args[-1]
+    assert accounts.Updates.resize(join) and not accounts.Updates.resize(leave)
     assert accounts.check(bad, basic, deploy=True)
     reject(bad, checked, "omega could not prove")
     reject(bad, basic, "Delivery")

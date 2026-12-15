@@ -27,6 +27,8 @@ Add --conserve alongside --deploy to prove supply equals the sum of
 balances on every finite direct call history since deployment, including
 failures and arbitrary gas. The checker infers the delta for each action.
 The net change across the affected balances must match the supply delta.
+Only this mode can use the proven supply bound to eliminate redundant
+overflow and underflow checks in equal-delta updates and transfers.
 Use the same policy when verifying. The contract address must lie outside
 the precompiles. The property does not constrain who can issue balances.
 
@@ -93,7 +95,7 @@ end FormalEVM.Request
     return (*result, plans) if plans else result
 
 
-def certificate(image, *, deploy=False, conserve=False):
+def certificate(image, *, deploy=False, conserve=False, funded=False):
     if conserve and not deploy:
         raise ValueError("--conserve requires --deploy")
     entries = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in image.route_arms)
@@ -104,7 +106,8 @@ def certificate(image, *, deploy=False, conserve=False):
     traces = ",\n".join(lift.trace(image.code, image.body_pc[i]) for i in reads)
     actions = ",\n".join(lift.guarded(image.code, image.body_pc[i], arithmetic=True)
                           for i in writes)
-    declaration = ("theorem runtime : Accounts.Methods columns code methods :=" if deploy
+    pre = " (Accounts.Funded columns)" if funded else ""
+    declaration = (f"theorem runtime : Accounts.Methods columns code methods{pre} :=" if deploy
                    else "theorem certified : Delivery :=")
     if writes:
         proof = f"""def actions : List FrameProof.WidthGuard.Trace := [{actions}]
@@ -117,11 +120,11 @@ def certificate(image, *, deploy=False, conserve=False):
   Accounts.certify (ts := traces) (tags := tags) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl"""
     if deploy:
-        proof += """
+        proof += f"""
 theorem deploymentBytes : Timed.checked initCode code Accounts.fresh = true := by decide +kernel
 theorem startsEmpty : ∀ r, ∃ a, Timed.invoke ctor r [] = .done a ∧ Accounts.EmptyBook columns a :=
   fun _ => ⟨_, rfl, rfl, rfl⟩
-theorem deployed : Accounts.Package columns initCode code ctor methods :=
+theorem deployed : Accounts.Package columns initCode code ctor methods{pre} :=
   Accounts.deliver deploymentBytes (by decide +kernel) rfl startsEmpty runtime"""
         if conserve:
             proof += """
@@ -155,6 +158,25 @@ class Updates(fixed_updates.Updates):
     keys = ("1", "CALLER 2 ADD")
     recipient = "4 LOAD 2 ADD"
 
+    def __init__(self, plans, *, conserve=False):
+        super().__init__(plans)
+        self.conserve = conserve and any(
+            row["types"] == ["address", "uint256"] or self.resize(row) for row in plans)
+
+    @staticmethod
+    def resize(row):
+        """Recognize the two equal deltas in either bind order."""
+        tests = row["tests"]
+        if len(tests) != 2 or len(row["writes"]) != 2:
+            return
+        op, slot, delta = tests[0]
+        if op not in ("add", "sub") or delta[0] != "arg":
+            return
+        for i in (0, 1):
+            if (slot == ["slot", i] and tests[1] == [op, ["slot", 1-i], delta]
+                    and dict(row["writes"]) == {0: ["temp", i], 1: ["temp", 1-i]}):
+                return op, delta
+
     @classmethod
     def operand(cls, x, depth=0):
         if x[0] == "slot":
@@ -168,10 +190,28 @@ class Updates(fixed_updates.Updates):
         arm(name, fixed_updates.address_checks(row["types"], reject))
         if row["types"] == ["address", "uint256"]:
             # Read the recipient *after* debiting, including on aliases.
-            # No external call can observe the intermediate debit. Any
-            # failure, including an overflowing credit, rolls it back.
-            for key, op in ((self.keys[1], "SUB!"), (self.recipient, "ADD!")):
-                emit(f"36 LOAD {key} SLOAD {checked.GUARDS[op]} {reject} {key} SSTORE")
+            # After debiting n the remaining supply bounds every credit base.
+            src, dst = self.keys[1], self.recipient
+            guard = f"{checked.GUARDS['SUB!']} {reject}"
+            if self.conserve:
+                emit(f"36 LOAD DUP1 {src} SLOAD {guard} {src} SSTORE")
+                emit(f"{dst} SLOAD ADD {dst} SSTORE")
+            else:
+                emit(f"36 LOAD {src} SLOAD {guard} {src} SSTORE")
+                emit(f"36 LOAD {dst} SLOAD {checked.GUARDS['ADD!']} {reject} {dst} SSTORE")
+            emit(done)
+            return
+        if self.conserve and (resize := self.resize(row)):
+            # The larger operand (supply) controls overflow. The smaller
+            # one (balance) controls underflow. Store supply first in both.
+            op, delta = resize
+            i = 0 if op == "add" else 1
+            guard = checked.GUARDS[op.upper() + "!"]
+            emit(f"{self.operand(delta)} DUP1 {self.keys[i]} SLOAD {guard} {reject}")
+            emit(f"SWAP1 {self.keys[1-i]} SLOAD {op.upper()}")
+            if i == 0:
+                emit("SWAP1")
+            emit(f"{self.keys[0]} SSTORE {self.keys[1]} SSTORE")
             emit(done)
             return
         for op in fixed_updates.requirements(row["tests"], reject, resolve=self.operand, flip_mul=False):
@@ -189,11 +229,23 @@ class Updates(fixed_updates.Updates):
 
 def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
          expected_calls=None, call_weights=None, match_code=None):
-    image = fixed_update_image.compile_runtime(
-        Updates(plans), getters=getters, methods=methods, order=[r["name"] for r in abi],
-        expected_calls=expected_calls, call_weights=call_weights, match_code=match_code)
+    def compile_image(updates):
+        return fixed_update_image.compile_runtime(
+            updates, getters=getters, methods=methods, order=[r["name"] for r in abi],
+            expected_calls=expected_calls, call_weights=call_weights, match_code=match_code)
+
+    updates = Updates(plans, conserve=conserve)
+    try:
+        image = compile_image(updates)
+    except ValueError as error:
+        # Archived packages checked both possible overflows. Match the
+        # original bytes and proof text, then replay the same policy.
+        if match_code is None or not updates.conserve or "runtime.hex" not in str(error):
+            raise
+        updates = Updates(plans)
+        image = compile_image(updates)
     files = {"runtime.hex": image.code.hex() + "\n",
-             "Certificate.lean": certificate(image, deploy=deploy, conserve=conserve),
+             "Certificate.lean": certificate(image, deploy=deploy, conserve=conserve, funded=updates.conserve),
              "abi.json": json.dumps(abi, indent=2) + "\n"}
     if deploy:
         files["creation.hex"] = constructor.creation(image.code, [], []).hex() + "\n"

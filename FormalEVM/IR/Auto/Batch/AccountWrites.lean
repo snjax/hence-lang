@@ -83,14 +83,15 @@ theorem expandChange {k : Nat} :
   ⟨fun h => ⟨h.logs,h.current,h.others,h.fits,h.width⟩,
    fun ⟨l,c,o,f,w⟩ => ⟨l,c,o,f,w⟩⟩
 
-def Runtime (cols : Columns σ) (c : Bytes) (ds : List (Endpoint σ)) : Prop :=
+def Runtime (cols : Columns σ) (c : Bytes) (ds : List (Endpoint σ))
+    (pre : σ → Storage.State → Prop := Ready cols) : Prop :=
   ∃ p rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows ∧
     ∀ d ∈ ds, if d.header.view then Surface.View c p d (Ready cols)
-      else WidthGuard.Linked c p (Ready cols) (after cols) d
+      else WidthGuard.Linked c p pre (after cols) d
 
 /-- Keep the scalar compilation pipeline independent of indexed layouts.
 The two filters cover precisely the original, ordered ABI. -/
-theorem assemble {actions : List WidthGuard.Trace}
+theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuard.Trace}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels) (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (readers : pick ds reads = ds.filter fun d => d.header.view)
@@ -101,15 +102,15 @@ theorem assemble {actions : List WidthGuard.Trace}
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
     (code : verifyWith WidthGuard.check c p labels (pick ds writes) (pick tags writes) actions = true)
-    (replay : obligations (WidthGuard.Implements (Ready cols) (after cols)) (pick ds writes) actions) :
-    Runtime cols c ds := by
+    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions) :
+    Runtime cols c ds pre := by
   have read : ∀ d ∈ ((pick ds reads).map propose).map (endpoint cols),
       Surface.View c p d (Ready cols) := by
     apply views ok scan paths trace
     · rw [same]; exact List.map_subset _ (pick_subset ds)
     · change ((pick ds reads).map propose).map ((fun d => FixedEntry.tag d.header) ∘ endpoint cols) = _
       rw [← List.map_map,same,← wire,pick_map]
-  have write := FrameProof.certifyWith WidthGuard.check (Q := WidthGuard.Linked c p (Ready cols) (after cols))
+  have write := FrameProof.certifyWith WidthGuard.check (Q := WidthGuard.Linked c p pre (after cols))
     ok scan wire length code replay (fun e m s h b a => WidthGuard.link e m s h b a)
   rw [same,readers] at read
   rw [writers] at write
@@ -118,6 +119,22 @@ theorem assemble {actions : List WidthGuard.Trace}
   split
   next h => exact read _ (List.mem_filter.mpr ⟨mem,h⟩)
   next h => exact write.2 _ (List.mem_filter.mpr ⟨mem,by simpa using h⟩)
+
+theorem liftedFailure {α β : Type} (x : Option α) :
+    DSL.Fixed.Flow.bind (liftM x) (fun _ => (.fail : DSL.Fixed.Flow β)) = .fail := by
+  cases x <;> rfl
+
+theorem safeCredit {x n : Nat} (ok : x + n < 2^256) :
+    DSL.Checked.add x n = some (x + n) :=
+  ite_eq_left ok
+
+theorem safeDebit {x n : Nat} (ok : n ≤ x) :
+    DSL.Checked.sub x n = some (x - n) :=
+  ite_eq_left ok
+
+theorem exactDebit {x n : Nat} (fit : x < modulus) (ok : n ≤ x) :
+    (x + modulus - n) % modulus = x - n :=
+  Checked.Plain.sub_word fit ok
 
 macro "replay_accounts " columns:ident : tactic => `(tactic|
   (repeat
@@ -132,6 +149,13 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
       simp [action,Header.accepts,Header.layout,Field.layout,
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       simp only [Nat.reducePow] at bound
+      try
+        change Funded $columns:ident a s at ready
+        obtain ⟨ready, issued⟩ := ready
+        have senderBound : ($columns:ident).balance a f.sender.val ≤ ($columns:ident).total a :=
+          issued.1.bound f.sender.val
+        have creditFits := Sum.credit issued ready.fits senderWidth
+        simp only [$columns:ident] at senderBound creditFits
       obtain ⟨total, funds, fits, widths⟩ := ready
       simp only [$columns:ident] at total funds fits widths
       have senderFunds := funds _ senderWidth
@@ -144,11 +168,24 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
       normalize_events [Field.decode, Atom.decode, List.range_succ,
         Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
         arguments, applied, recipient, Mutation, expandChange, Transfer, sameKey,
-        transferUnits, Normalize.liftBind, assign, $columns:ident]
+        transferUnits, Normalize.liftBind, liftedFailure, assign, $columns:ident]
       all_goals
         intros
         first
         | rfl
+        | rename_i z ok fit
+          have enough := creditFits (w 4) _ _ ok
+          erw [safeCredit enough]
+          simp only [Nat.mod_eq_of_lt enough, Normalize.liftSome,
+            DSL.Fixed.Flow.bind, true_and]
+          exact ⟨_, _, rfl, rfl, fit, enough⟩
+        | rename_i z ok fit
+          simp only [DSL.Checked.add, DSL.Checked.sub] at ok
+          split at ok <;> simp at ok
+          simp (disch := omega) only [safeCredit, safeDebit, Nat.mod_eq_of_lt,
+            exactDebit, Normalize.liftSome, DSL.Fixed.Flow.bind, ite_true, true_and]
+          simp only [modulus] at fit ⊢
+          exact ⟨rfl, by omega, by omega⟩
         | refine ⟨by split <;> assumption, ?_, ?_⟩
           · intro no
             erw [no]

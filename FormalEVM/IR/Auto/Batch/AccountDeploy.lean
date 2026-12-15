@@ -14,20 +14,23 @@ def fresh : Timed.Plan := ⟨[], [], 0, 0, [], false⟩
 def EmptyBook (cols : Columns σ) (a : σ) :=
   cols.total a = 0 ∧ cols.balance a = fun _ => 0
 
-def Methods (cols : Columns σ) (rt : Bytes) (ds : List (Endpoint σ)) :=
-  if ds.all (·.header.view) then Certified cols rt ds else Runtime cols rt ds
+def Methods (cols : Columns σ) (rt : Bytes) (ds : List (Endpoint σ))
+    (pre : σ → Storage.State → Prop := Ready cols) :=
+  if ds.all (·.header.view) then Certified cols rt ds else Runtime cols rt ds pre
 
 structure Package (cols : Columns σ) (init rt : Bytes) (ctor : Constructor σ)
-    (ds : List (Endpoint σ)) : Prop where
+    (ds : List (Endpoint σ)) (pre : σ → Storage.State → Prop := Ready cols) : Prop where
   creation : Timed.Verified init rt fresh ctor (fun _ => []) (EmptyBook cols)
-  runtime : Methods cols rt ds
+  runtime : Methods cols rt ds pre
+
+variable {pre : σ → Storage.State → Prop}
 
 /-- Check that the actual constructor, for every sender, timestamp and
 address, accepts zero arguments and returns an entirely empty book. -/
 theorem deliver (code : Timed.checked init rt fresh = true) (size : init.length ≤ 49152)
     (args : ctor.inputs = [])
     (zero : ∀ r, ∃ a, Timed.invoke ctor r [] = .done a ∧ EmptyBook cols a)
-    (methods : Methods cols rt ds) : Package cols init rt ctor ds := by
+    (methods : Methods cols rt ds pre) : Package cols init rt ctor ds pre := by
   refine ⟨⟨code,size,by rw [args]; rfl,?_⟩,methods⟩
   intro r xs len
   have adm : Timed.admits fresh r [] = true := decide_eq_true r.now.isLt
@@ -38,12 +41,12 @@ theorem deliver (code : Timed.checked init rt fresh = true) (size : init.length 
   exact Timed.succeedEncoded rfl rfl (by simp) h
 
 /-- Exact receipts for arbitrary suffixes, access lists, endowments and budgets. -/
-theorem Package.receipt (cert : Package cols init rt ctor ds) (data : Bytes)
+theorem Package.receipt (cert : Package cols init rt ctor ds pre) (data : Bytes)
     (r : Creation.Request) :
     Creation.run (init ++ data) r = Timed.receipt init rt fresh data r :=
   Timed.run cert.creation.bytes data r
 
-theorem Package.progress (cert : Package cols init rt ctor ds) (noValue : r.value = 0)
+theorem Package.progress (cert : Package cols init rt ctor ds pre) (noValue : r.value = 0)
     (enough : Timed.required init rt fresh [] r ≤ r.gas) :
     Creation.run init r =
       .created rt (Timed.start r) (Timed.required init rt fresh [] r) := by
@@ -57,11 +60,11 @@ theorem Package.progress (cert : Package cols init rt ctor ds) (noValue : r.valu
 
 /-- A successful creation always links to these exact runtime bytes. Open
 a transaction on the actual deployment result, with arbitrary other accounts. -/
-theorem Package.launch (cert : Package cols init rt ctor ds)
+theorem Package.launch (cert : Package cols init rt ctor ds pre)
     {data code : Bytes} {s : Storage.State} {fee : Nat}
     (created : Creation.run (init ++ data) r = .created code s fee)
     (peers : World.Calls.Ledger World.Execution.Accounts) (op : Opening) :
-    r.value = 0 ∧ data = [] ∧ code = rt ∧ Methods cols code ds ∧
+    r.value = 0 ∧ data = [] ∧ code = rt ∧ Methods cols code ds pre ∧
     ∃ a, Timed.invoke ctor r [] = .done a ∧ EmptyBook cols a ∧
       s.current = (fun _ => 0) ∧ Coverage.Online r.addr code (Ready cols)
         (Creation.activate r.addr code s peers op) a := by
