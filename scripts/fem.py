@@ -327,11 +327,13 @@ def main():
     certify.add_argument("--engine", choices=("fixed",), required=True)
     certify.add_argument("--link-token", action="store_true", help="also certify the link to ERC20")
     orders = prop.add_mutually_exclusive_group(required=True)
-    claims = certify.add_mutually_exclusive_group(required=True)
+    claims = certify.add_mutually_exclusive_group()
     for order in ("nondecreasing", "nonincreasing", "constant"):
         for group in (orders, claims):
             group.add_argument("--" + order, metavar="EXPR", dest=order,
                                help="Nat expression over contract fields, e.g. 'x * y'")
+    certify.add_argument("--post", nargs=2, action="append", default=[], metavar=("METHOD", "CONDITION"),
+                         help="check a successful transition, repeat for multiple claims")
     orders.add_argument("--post", nargs=2, metavar=("METHOD", "CONDITION"),
                         help="Fixed successful transition, e.g. --post sellX 'x * y <= result.x * result.y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
@@ -371,8 +373,9 @@ def main():
         if args.command == "certify":
             import fixed_certify
             from property_proof import ORDERS
-            order = next(k for k in ORDERS if getattr(args, k) is not None)
-            return fixed_certify.certify(args.source, args.directory, getattr(args, order), order=order,
+            order = next((k for k in ORDERS if getattr(args, k) is not None), None)
+            query = getattr(args, order) if order else None
+            return fixed_certify.certify(args.source, args.directory, query, order=order, posts=args.post,
                                          trust=args.trust, link_token=args.link_token,
                                          creation=args.creation, runtime=args.runtime)
         if args.command == "link-token":

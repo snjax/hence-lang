@@ -35,7 +35,11 @@ open DSL.Fixed
 
 
 def assemble(path, query, order, trust, files):
-    imports, inputs, proof, binding = obligation(path, query, order, trust, files)
+    return standalone(path, files, obligation(path, query, order, trust, files))
+
+
+def standalone(path, files, parts):
+    imports, inputs, proof, binding = parts
     if files is None:
         source = source_model(path)
     else:
@@ -104,18 +108,16 @@ end FormalEVM.Request
     return imports, inputs, proof, binding
 
 
-def prove(source, query, out=None, package=None, *, trust=None, order="nondecreasing"):
+def check(source, out, package, trust, model, link, render):
     if source.suffix != ".lean" or "." in source.stem:
         raise ValueError("fixed requires trusted Namespace.lean source")
     fixed.validate_names(source.stem)
-    direction(order)
-    observable(query)
     auto_trust.check_output(out, trust)
-    modules = [*MODEL, "DSL.Fixed.CheckedMax", "DSL.Fixed.Peer"]
+    modules = [*model, "DSL.Fixed.CheckedMax", "DSL.Fixed.Peer"]
     if auto_trust.Tactics(trust).solver:
         modules.append("Automation.Solver")
     if package is not None:
-        modules.append(LINK)
+        modules.append(link)
     fixed._lake("build", *("FormalEVM."+m for m in modules))
     with TemporaryDirectory() as folder:
         path = Path(folder) / source.name
@@ -126,17 +128,24 @@ def prove(source, query, out=None, package=None, *, trust=None, order="nondecrea
         if package is not None:
             from fixed_views import run
             files = run("verify", path, package, trust)
-            if "assumptions.json" in files:
+            if link == LINK and "assumptions.json" in files:
                 fixed._lake("build", "FormalEVM.IR.Auto.Batch.PeerProperty")
             inputs["abi.json"] = files["abi.json"]
             scopes.append("FixedRequest")
-        expected, proof, binding = assemble(path, query, order, trust, files)
+        expected, proof, binding = render(path, files)
         inputs["Certificate.lean"] = "import Expected\n" + proof
         report = auto_trust.check(inputs, Path(folder), expected,
                                   "import Expected\nimport Certificate\n" + binding, trust, scopes)
     auto_trust.publish(out, expected + proof + binding, report)
+    return "supported " if files and "assumptions.json" in files else ""
+
+
+def prove(source, query, out=None, package=None, *, trust=None, order="nondecreasing"):
+    direction(order)
+    observable(query)
+    qualifier = check(source, out, package, trust, MODEL, LINK,
+                      lambda path, files: assemble(path, query, order, trust, files))
     print(f"Proved {source.stem} {ORDERS[order]} {query} on every DSL transition "
           "from states satisfying the declared invariant.")
     if package is not None:
-        qualifier = "supported " if "assumptions.json" in files else ""
         print(f"Verified on every step of all {qualifier}direct histories from successful creation in {package}.")

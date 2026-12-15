@@ -1,11 +1,9 @@
 """Prove a method's success relation, optionally on the supplied EVM image."""
 import json
-from pathlib import Path
 import re
-from tempfile import TemporaryDirectory
 
 import auto_trust
-from fixed_property import fixed, source_model
+import fixed_property as prop
 
 MODEL = ("DSL.Fixed.Contract", "DSL.Fixed.Declarations", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "DSL.Fixed.Json")
 LINK = "IR.Auto.Batch.Post"
@@ -22,26 +20,26 @@ def inputs(method, query):
 
 
 def assemble(path, method, query, trust, files):
+    return prop.standalone(path, files, obligation(path, method, query, trust, files))
+
+
+def obligation(path, method, query, trust, files, *, delivery="Delivery"):
     name, expr = inputs(method, query)
     ns = "_root_." + path.stem
     headers = list(MODEL)
     tactics = auto_trust.Tactics(trust)
     if tactics.solver:
         headers.append("Automation.Solver")
-    program = extra = ""
+    extra = ""
     witness = "FixedModel.checked"
-    if files is None:
-        source = source_model(path)
-    else:
-        from fixed_views import MIXED, prelude
+    if files is not None:
+        from fixed_views import MIXED
         headers.append(LINK)
         remote = "assumptions.json" in files
         if remote:
             headers.extend(MIXED)
         total = "TotalWithPeers" if remote else "Total"
-        source = prelude(path)
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
-        program = files["Certificate.lean"].removeprefix("import Expected\n")
         extra = f""" ∧
   ∃ plan inv router groups ready,
     IR.Auto.Batch.Timed.Certified {boot} {code} plan {ns}.init slots inv router events
@@ -52,13 +50,13 @@ def assemble(path, method, query, trust, files):
         witness = """⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
     FixedRequest.certified.post FixedModel.checked (fun _ _ h => h.2.2.2)⟩"""
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
-    expected = imports + source + f"""
+    spec = f"""
 namespace FormalEVM.Request
 open FixedRequest
 set_option maxRecDepth 64000
 def relation := fixed_post {ns}.State from {expr}
 def Transition : Prop := DSL.Fixed.Post.Claim condition {ns}.methods {name} relation
-def Delivery : Prop := Transition{extra}
+def {delivery} : Prop := Transition{extra}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
@@ -71,49 +69,24 @@ theorem checked : Transition := by
   unfold Transition
   verify_fixed_post with [FixedRequest.condition, Request.relation] finish {tactics.arithmetic}
 end FormalEVM.FixedModel
-""" + program
+"""
     binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
-theorem delivered : Delivery :=
+theorem delivered : {delivery} :=
   {witness}
 #print axioms delivered
 end FormalEVM.Request
 """
-    return expected, proof, binding
+    return imports, spec, proof, binding
 
 
 def prove(source, method, query, out=None, package=None, *, trust=None):
-    if source.suffix != ".lean" or "." in source.stem:
-        raise ValueError("fixed requires trusted Namespace.lean source")
-    fixed.validate_names(source.stem)
     inputs(method, query)
-    auto_trust.check_output(out, trust)
-    modules = [*MODEL, "DSL.Fixed.Peer", "DSL.Fixed.CheckedMax"]
-    if auto_trust.Tactics(trust).solver:
-        modules.append("Automation.Solver")
-    if package is not None:
-        modules.append(LINK)
-    fixed._lake("build", *("FormalEVM."+m for m in modules))
-    with TemporaryDirectory() as folder:
-        path = Path(folder) / source.name
-        path.write_bytes(source.read_bytes())
-        files = None
-        artifacts = {}
-        scopes = ["FixedModel"]
-        if package is not None:
-            from fixed_views import run
-            files = run("verify", path, package, trust)
-            artifacts["abi.json"] = files["abi.json"]
-            scopes.append("FixedRequest")
-        expected, proof, binding = assemble(path, method, query, trust, files)
-        artifacts["Certificate.lean"] = "import Expected\n" + proof
-        report = auto_trust.check(artifacts, Path(folder), expected,
-                                  "import Expected\nimport Certificate\n" + binding, trust, scopes)
-    auto_trust.publish(out, expected + proof + binding, report)
+    qualifier = prop.check(source, out, package, trust, MODEL, LINK,
+                           lambda path, files: assemble(path, method, query, trust, files))
     print(f"Proved {query} for every successful {source.stem}.{method} transition "
           "from states satisfying the declared invariant.")
     if package is not None:
-        qualifier = "supported " if "assumptions.json" in files else ""
         print(f"Verified for successful calls to {method} in {qualifier}direct histories of {package}.")
