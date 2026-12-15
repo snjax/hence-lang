@@ -51,7 +51,7 @@ def results(tests):
     return sum(t[0] in ARITHMETIC for t in tests)
 
 
-def requirements(tests, reject, depth=0):
+def requirements(tests, reject, depth=0, *, flip_mul=True):
     i = 0
     while i < len(tests):
         op, a, b = tests[i]
@@ -60,8 +60,9 @@ def requirements(tests, reject, depth=0):
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.
             guard = checked.GUARDS[op.upper() + "!"]
-            # The checked MUL relation carries the product in push order.
-            if op == "mul":
+            # Sequence replay matches products in push order. Local replay
+            # matches the same Checked.mul in EVM pop order.
+            if op == "mul" and flip_mul:
                 a, b = b, a
             yield f"{source_word(b, depth)} {source_word(a, depth+1)} {guard} {reject}"
             depth += 1
@@ -130,9 +131,9 @@ def _effects(writes, logs, depth):
         yield f"{logs[0]['tag']} {len(data)*32} 0 LOG{1+len(topics)}"
 
 
-def effects(row, reject, depth=0):
+def effects(row, reject, depth=0, *, flip_mul=True):
     """Checked transition with any pre-call values still on the stack."""
-    yield from requirements(row["tests"], reject, depth)
+    yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul)
     depth += results(row["tests"])
     yield from _effects(row["writes"], row["logs"], depth)
 
@@ -151,6 +152,6 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
-        for part in effects(row, reject):
+        for part in effects(row, reject, flip_mul=False):
             emit(part)
         emit(done)

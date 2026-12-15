@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ProjectionWidths
 import FormalEVM.DSL.Fixed.Read
+import FormalEVM.DSL.Fixed.Property
 import FormalEVM.IR.Auto.Inference
 import Lean.Elab.Tactic.ElabTerm
 
@@ -34,10 +35,11 @@ elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
     all_goals first | assumption | exact True.intro | omega)))
 
 -- The width-only rules don't retain the value relationship required for a
--- conservation invariant. Exact add/sub also avoid requiring word bounds
--- on private fields in a proof about just the public ABI.
+-- conservation invariant. Exact operations avoid requiring word bounds
+-- on private fields in a proof about just the public ABI. The separate
+-- verify_slot_bounds check still proves physical word bounds.
 private def arithmetic : TacticM (TSyntax `tactic) :=
-  `(tactic| derive_with [readWord.bound, Optional.exactAdd, Optional.exactSub, Optional.mul, Optional.div ?_])
+  `(tactic| derive_with [readWord.bound, Optional.exactAdd, Optional.exactSub, Property.exactMul, Property.exactDiv])
 
 /-- Check narrower ABI fields for every successful state transition. The
 optional definitions unfold the invariant wrapper and record accessors. -/
