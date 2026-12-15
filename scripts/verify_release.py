@@ -163,8 +163,8 @@ def trusted_profile(bundle, files, pinned):
         else:
             expected = release.fixed_token_record(bundle / base, bundle, version)
         client = fixed[release.TOKEN_CLIENT]
-        # The joint report adds the two token obligations to the client's facts.
-        standalone = {"native_decide": expected["facts"]["native_decide"] - 2}
+        # Two token obligations and, from v14, four schedule equalities.
+        standalone = {"native_decide": expected["facts"]["native_decide"] - (6 if version >= 14 else 2)}
         if (client.get("source") != release.TOKEN_SOURCE or
                 json.dumps(client.get("facts"), sort_keys=True) != json.dumps(standalone, sort_keys=True) or
                 json.dumps(token, sort_keys=True) != json.dumps(expected, sort_keys=True)):
@@ -177,6 +177,8 @@ def trusted_profile(bundle, files, pinned):
             expected = release.product_record(bundle / base, bundle, version)
             if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("Mismatched Product claims, code or assumptions")
+            if version == 14:
+                return "trusted v14 including ERC20 method gas bounds at client frame entry"
             if version == 13:
                 return "trusted v13 including independent Product rules and conditional ERC20 effects and reads"
             if version == 12:
@@ -270,6 +272,8 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                     print(label, coverage["property"], ", ".join(coverage["methods"]))
                     if checks["format"] >= 12:
                         print(label, coverage["readProperty"])
+                    if checks["format"] >= 14:
+                        print(label, coverage["frameGas"], coverage["funding"])
                     print(coverage["guarantee"], coverage["requires"], coverage["views"], sep="\n  ")
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))

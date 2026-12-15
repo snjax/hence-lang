@@ -126,14 +126,14 @@ def fixed_assumed(root):
 def fixed_token(root):
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-token", TOKEN_SOURCE, root / TOKEN_CLIENT,
                     "--creation", TOKEN_IMAGES[0], "--runtime", TOKEN_IMAGES[1],
-                    "--trust", "native", "--out", root / TOKEN_LINK], cwd=ROOT, check=True)
+                    "--trust", "native", *(["--funded"] if TRUSTED_FORMAT >= 14 else []), "--out", root / TOKEN_LINK], cwd=ROOT, check=True)
     return fixed_token_record(root, ROOT, TRUSTED_FORMAT)
 
 
 def product(root):
     cmd = [sys.executable, "-B", "scripts/fem.py", "certify", PRODUCT_SOURCE, root / "Product",
            "--engine", "fixed", "--trust", "z3", "--rules", ROOT / PRODUCT_RULES,
-           "--link-token", "--expected-calls", "100"]
+           "--link-token", *(["--funded"] if TRUSTED_FORMAT >= 14 else []), "--expected-calls", "100"]
     subprocess.run(cmd, cwd=ROOT, check=True)
     return product_record(root, ROOT, TRUSTED_FORMAT)
 

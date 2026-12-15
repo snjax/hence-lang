@@ -980,6 +980,55 @@ theorem delivered : {delivery} := TokenLink.verified
                   'IR.Auto.Batch.Timed.TokenOutgoing [0] router _root_.Product.methods '
                   f'groups slots ready "{method}" relation sendInterfaces\n')
 
+    def test_v14_schedules(self):
+        import fixed_funding
+        trusted = self.root / "artifacts/Trusted"
+        profile = self.fixed_v5()
+        profile["format"] = 14
+        cases = profile["composition"]
+        _, _, _, audit = self.collection_client(profile)
+        self.collection_proof(audit, self.token_declaration(
+            "Delivery", "_root_.ClientDSL.Collection", "Client"))
+        self.product_fixture(trusted, audit)
+        for label, ns, scope, table in [
+                ("TokenLink", "_root_.ClientDSL.Collection", "Client",
+                 [(["balance()"], [7237]), (["collect(uint256)"], [61863])]),
+                ("Product", "_root_.Product", "FixedRequest",
+                 [([], []), (["supply(uint256,uint256)", "sellX(uint256,uint256)",
+                              "sellY(uint256,uint256)"], [123, 234, 345])])]:
+            src = trusted / label / "TokenLink.lean"
+            report = src.with_suffix(".lean.trust.json")
+            defs, claim, _, _ = fixed_funding.statements(ns, scope, table, "native_decide")
+            payload = src.read_text().replace("def peer : Bytes := [2]\n", "def peer : Bytes := [2]\n" + defs)
+            payload = payload.replace("    Timed.TotalWithCatalog ",
+                                      claim.format(code=[0]) + "    Timed.TotalWithCatalog ")
+            src.write_text(payload)
+            data = json.loads(report.read_text())
+            data["additional"].extend(dict(name=f"FormalEVM.TokenLink.verified._native.native_decide.ax_1_{i}",
+                                           provider="native_decide", claim="decide ... = true") for i in range(4))
+            release.dump(report, dict(data, sourceProofSHA256=verifier.digest(src)))
+        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
+            cases["TokenLink"] = trust_suite.fixed_token(trusted)
+            cases["Product"] = trust_suite.product(trusted)
+            for call in run.call_args_list:
+                self.assertIn("--funded", call.args[0])
+
+        def verify():
+            return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": 14})
+        self.assertIn("v14", verify())
+        with patch.dict(cases["Product"]["boundTokenEffects"]["frameGas"], {"sellX(uint256,uint256)": 1}), \
+                self.assertRaisesRegex(ValueError, "Mismatched"):
+            verify()
+        for old, new in [("= some [123, 234, 345]", "= some [123, 234]"),
+                         (".moveRows", ".readRows"), ("    funded [0] router inv ∧\n", "")]:
+            with self.subTest(old=old):
+                self.assertIn(old, payload)
+                src.write_text(payload.replace(old, new))
+                release.dump(report, dict(data, sourceProofSHA256=verifier.digest(src)))
+                with self.assertRaises(ValueError):
+                    release.product_record(trusted, self.root, 14)
+
+    @patch.object(trust_suite, "TRUSTED_FORMAT", 13)
     def test_v13_requires_rules_and_bound_effects_and_values_in_both_deliveries(self):
         trusted = self.root / "artifacts/Trusted"
         profile = self.fixed_v5()

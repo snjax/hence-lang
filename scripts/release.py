@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 13  # v12 read replies, v13 also pins the independent Product rule file
+TRUSTED_FORMAT = 14  # add checked frame-entry gas bounds to both token links
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -618,6 +618,39 @@ def fixed_assumed_record(root):
                 availability="Successful replies are bounded by assumption. Success is not guaranteed.")
 
 
+def frame_schedule(body, client, scope):
+    """Read only decimal literals and demand their exact statement at the binding.
+    The independently pinned compiler must prove the same values on replay."""
+    reads, moves = ((["balance()"], ["collect(uint256)"]) if scope == "Client" else
+                    ([], ["supply(uint256,uint256)", "sellX(uint256,uint256)", "sellY(uint256,uint256)"]))
+    values = re.findall(r"^      = some (\[[0-9, ]*\])(?: ∧)?$", body, re.M)
+    if len(values) != 2 or body.count("def funded (") != 1:
+        raise ValueError("Missing or ambiguous ERC20 frame schedule")
+    costs = {}
+    for signatures, value in zip((reads, moves), values, strict=True):
+        amounts = json.loads(value)
+        if (len(amounts) != len(signatures) or any(type(k) is not int or k <= 0 for k in amounts)
+                or value != str(amounts)):
+            raise ValueError("Invalid ERC20 frame schedule")
+        costs.update(zip(signatures, amounts, strict=True))
+    definition = f"""
+def funded (c : Bytes) (router : IR.Bucket.Plan) (inv : {client}.State → Prop) : Prop :=
+  let pre := Eventful.Ready (fun a => Words {scope}.slots a ∧ inv a) {scope}.slots
+  ∃ (ri mi : List Nat) (rt : List Remote.Hint) (mt : List Remote.Sequence.Trace),
+    let reads := pick {client}.methods ri
+    let moves := pick {client}.methods mi
+    reads.map (·.header.canonical) = {json.dumps(reads)} ∧
+    moves.map (·.header.canonical) = {json.dumps(moves)} ∧
+    Timed.Calls.readRows c router pre {scope}.slots reads rt ∧
+    Timed.Calls.moveRows c router pre {scope}.slots moves mt ∧
+    Timed.Calls.readCosts router reads (infer_interfaces {client}.methods using {scope}.slots) rt
+      = some {values[0]} ∧
+    Timed.Calls.moveCosts router moves (infer_call_groups {client}.methods using {scope}.slots) mt
+      = some {values[1]}
+"""
+    return definition, costs
+
+
 def bound_token_effects(body, package, source, *, delivery, client, scope, calls, version):
     """Pin the conjunction in the delivered proposition before independent replay."""
     def literal(path):
@@ -630,10 +663,12 @@ def bound_token_effects(body, package, source, *, delivery, client, scope, calls
     reads = "" if version < 12 else f"""    Timed.BoundTokenValues {code} router {client}.methods groups {scope}.slots
       (Views.ready {scope}.slots inv) requests targets ∧
 """
+    definition, limits = frame_schedule(body, client, scope) if version >= 14 else ("", {})
+    funding = f"    funded {code} router inv ∧\n" if limits else ""
     expected = f"""
 def initToken : Bytes := {init}
 def peer : Bytes := {peer}
-def {delivery} : Prop :=
+{definition}def {delivery} : Prop :=
   ∃ p inv router groups,
     Timed.Certified {boot} {code} p {client}.init {scope}.slots inv router
       {scope}.events {client}.methods groups (Views.ready {scope}.slots inv) ∧
@@ -643,7 +678,7 @@ def {delivery} : Prop :=
     TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
     Timed.BoundTokenEffects {code} router {client}.methods groups {scope}.slots
       (Views.ready {scope}.slots inv) requests targets ∧
-{reads}    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
+{reads}{funding}    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scope}.abi.json.compress)
 """
@@ -667,6 +702,10 @@ def {delivery} : Prop :=
                             "ERC20 word agrees with the entry token state under Calls.Ready for the read "
                             "keys. This also binds the client result to replay of those answers. "
                             "No Calls.Separated assumption is required for reads.")
+    if limits:
+        record.update(frameGas=limits, funding="Sufficient gas at client frame entry for valid inputs, "
+                      "free lock, permitted writes, available call depth and successful token predictions "
+                      "under Calls.Ready and the stated key conditions. Excludes transaction overhead.")
     return record
 
 
@@ -707,6 +746,11 @@ def fixed_token_record(root, source, version=TRUSTED_FORMAT):
     # Client facts are re-elaborated under Client in the joint theorem.
     client = dependencies(package / "trust.json")
     linked = dependencies(root / report, files[TOKEN_LINK])
+    if version >= 14:
+        if len(linked) != len(client) + 6 or any(
+                not n.startswith("FormalEVM.TokenLink.verified._native.native_decide.") for n in linked[-4:]):
+            raise ValueError("Missing frame schedule facts")
+        linked = linked[:-4]
     if (len(linked) != len(client) + 2
             or not all(n.startswith("FormalEVM.FixedRequest.") for n in client)
             or linked[:-2] != [n.replace(".FixedRequest.", ".Client.") for n in client]
@@ -731,7 +775,7 @@ def fixed_token_record(root, source, version=TRUSTED_FORMAT):
             scope="Client", calls=conditions["calls"])
     return dict(client=TOKEN_CLIENT, peer="Token", policy="native", theorem=theorem, **coverage,
                 proof=TOKEN_LINK, report=report, files=files, inputs=inputs, sources=sources,
-                facts={"native_decide": len(linked)}, clientAssumptions=conditions,
+                facts={"native_decide": len(linked) + (4 if version >= 14 else 0)}, clientAssumptions=conditions,
                 clientCreationSha256=image(package / "creation.hex", "boot"),
                 clientRuntimeSha256=image(package / "runtime.hex", "code"),
                 peerCreationSha256=image(source / TOKEN_IMAGES[0], "initToken"),
@@ -808,7 +852,11 @@ def product_record(root, source, version=TRUSTED_FORMAT):
             raise ValueError("Product joint facts differ from package")
         extra = [r for r in rows if r not in base]
         if name == "TokenLink":
-            if (len(extra) != 2 or any(r["provider"] != "native_decide" or
+            if version >= 14 and (len(extra) != 6 or any(
+                    not r["name"].startswith("FormalEVM.TokenLink.verified._native.native_decide.")
+                    for r in extra[-4:])):
+                raise ValueError("Missing Product frame schedule facts")
+            if (len(extra) != (6 if version >= 14 else 2) or any(r["provider"] != "native_decide" or
                     not r["name"].startswith("FormalEVM.TokenLink.") for r in extra)
                     or "Timed.TotalWithCatalog " not in body or "TokenPeer.Effects requests peer" not in body):
                 raise ValueError("Missing Product token coverage")
