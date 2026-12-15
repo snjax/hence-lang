@@ -57,9 +57,11 @@ def answers (s : {client}.State) (j : World.Execution.State) (f : World.Frame) (
     claims = [f"Interfaces requests {client}.methods",
               "Remote.Services providerLaw roles images",
               f"Timed.BoundRoles rc {client}.methods gc Client.slots targets images providerLaw",
+              f"Timed.ThreadedRoles rc {client}.methods gc Client.slots targets images providerLaw",
               f"""Timed.BoundAnswers {code} rc {client}.methods gc Client.slots
       (Views.ready Client.slots ic) requests targets answers"""]
-    witnesses = ["uses", "laws", "Client.certified.boundRoles routed laws", "results"]
+    witnesses = ["uses", "laws", "Client.certified.boundRoles routed laws",
+                 "Client.certified.threadedRoles routed laws", "results"]
     glue = f"""
 theorem uses : Interfaces requests {client}.methods := by
   unfold Interfaces
