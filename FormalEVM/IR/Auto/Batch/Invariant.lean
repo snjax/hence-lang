@@ -26,13 +26,17 @@ private def normalizeAPI : TacticM Unit := do
   replaceMainGoal [← (← getMainGoal).change (mkApp goal.appFn! ds)]
 
 /-- Word widths cover all physical slots, including fields without getters. -/
-elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
+elab "verify_slot_bounds " slots:ident " using " "[" rules:term,* "]" : tactic => withMainContext do
+  let extra := rules.getElems
   normalizeAPI
   evalTactic (← `(tactic| verify_bounds endpointList with
     [FrameProof.Words, $slots:ident, List.forall_mem_cons, List.not_mem_nil, false_implies,
-      modulus, Field.Denote, Atom.Denote] using [readWord.bound] finish (
+      modulus, Field.Denote, Atom.Denote] using [readWord.bound, $[$extra],*] finish (
     repeat' apply And.intro
     all_goals first | assumption | exact True.intro | omega)))
+
+macro "verify_slot_bounds " slots:ident : tactic =>
+  `(tactic| verify_slot_bounds $slots:ident using [])
 
 -- The width-only rules don't retain the value relationship required for a
 -- conservation invariant. Exact operations avoid requiring word bounds

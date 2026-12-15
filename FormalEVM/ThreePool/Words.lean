@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Bounds
+import FormalEVM.ThreePool.Math.RampBounds
 import FormalEVM.ThreePool.Projection
 
 /-! Reusable value summaries for the arithmetic and vector primitives of
@@ -7,15 +7,6 @@ namespace FormalEVM.ThreePool.Words
 open DSL DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 set_option maxHeartbeats 1600000
 set_option maxRecDepth 8192
-
-theorem divide {x y z} : Optional InWord (mulDiv x y z) := by
-  unfold mulDiv
-  derive_bounds [] <;> assumption
-
-theorem amp {a b i j t} (aok : InWord a) (bok : InWord b)
-    (endok : InWord j) (nowok : InWord t) : Optional InWord (ramp a b i j t) := by
-  unfold ramp
-  derive_bounds [] <;> assumption
 
 theorem zip {a b} (ok : Triple.Fits a) : Optional Triple.Fits (zipCoins sub a b) := by
   unfold zipCoins

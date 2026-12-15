@@ -98,13 +98,19 @@ private def write (state ctx encode d : Expr) (slots : Array Expr)
               throwError "unexpected tests after branch"
             mkAppM ``Use.mk #[toExpr tests.toList, toExpr branch, effects]
 
-elab "infer_kernel " ds:term " selecting " ks:term " using " enc:term " with_fn " f:ident : term => do
+private def inferGroup (ds enc : Term) (ks : Option Term) (f : Ident) : Term.TermElabM Expr := do
   let fn ← realizeGlobalConstNoOverloadWithInfo f
-  withSelection ds enc (some ks) fun state ctx encode slots methods => do
+  withSelection ds enc ks fun state ctx encode slots methods => do
     let some d := methods[0]? | throwError "missing shared query"
     let xs ← read state ctx d slots fn
     let uses ← (methods.extract 1 methods.size).mapM fun a => write state ctx encode a slots fn xs
     mkAppM ``Group.mk #[← mkAppM ``Endpoint.header #[d], toExpr xs.toList,
       ← mkListLit (mkConst ``Use) uses.toList]
+
+elab "infer_kernel " ds:term " selecting " ks:term " using " enc:term " with_fn " f:ident : term =>
+  inferGroup ds enc (some ks) f
+
+elab "infer_kernel " ds:term " using " enc:term " with_fn " f:ident : term =>
+  inferGroup ds enc none f
 
 end FormalEVM.IR.Auto.Shared
