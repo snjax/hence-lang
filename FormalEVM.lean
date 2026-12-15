@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.Property
 import FormalEVM.DSL.Fixed.Measure
 import FormalEVM.IR.Auto.Batch.Extension
 import FormalEVM.IR.Auto.Batch.Migration
