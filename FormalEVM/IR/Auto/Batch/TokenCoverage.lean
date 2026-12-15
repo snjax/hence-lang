@@ -4,12 +4,36 @@ import FormalEVM.IR.Auto.Interfaces
 /-! Derive the token catalog and the finite storage footprint from the source
 prediction. Only the actual peer states, code and separation of their touched
 slots are supplied by the caller. No postcondition on a child is assumed. -/
+open FormalEVM in
+theorem FormalEVM.IR.Auto.Batch.TokenPeer.Effects.append {xs ys : List DSL.Fixed.Header} {rt : EVM.Bytes}
+    (l : IR.Auto.Batch.TokenPeer.Effects xs rt) (r : IR.Auto.Batch.TokenPeer.Effects ys rt) :
+    IR.Auto.Batch.TokenPeer.Effects (xs ++ ys) rt := by
+  intro h mem
+  exact (List.mem_append.mp mem).elim (l h) (r h)
+
 namespace FormalEVM.IR.Auto.Batch.Timed
 open EVM World.Execution DSL.Fixed Coverage FrameProof
 
 variable {σ : Type} {rt : Bytes} {router : Bucket.Plan} {ds : List (Endpoint σ)}
     {groups : List (Group σ)} {encode : σ → List Nat} {ready : σ → Storage.State → Prop}
     {targets : σ → List Nat} {hs : List Header} {d : Endpoint σ}
+
+/-- Read-only requests may use different certified providers. Every mutable
+request, including those in continuations, must use the token catalog. -/
+def TokenRoutes (hs : List Header) (targets : σ → List Nat) (ds : List (Endpoint σ)) :=
+  Dependencies (fun a req => req.method.view = true ∨
+    (req.target ∈ targets a ∧ req.method ∈ hs)) ds
+
+theorem TokenRoutes.ofInterfaces (fixed : FixedPeers targets ds) (interfaces : Interfaces hs ds) :
+    TokenRoutes hs targets ds :=
+  fun d mem a c xs => (fixed.interfaces interfaces d mem a c xs).weaken (fun _ used => .inr used)
+
+macro "verify_token_routes " table:ident " with " fields:ident " and " headers:ident
+    " [" defs:ident,* "]" : tactic =>
+  `(tactic| (
+    unfold TokenRoutes
+    verify_requests $table:ident with [$fields:ident, $headers:ident, and_true, true_and,
+      List.nil_append, List.cons_append, $[$defs:ident],*]))
 
 namespace Calls
 open Token (Cell)
@@ -76,15 +100,16 @@ private theorem predictedUses {α : Type} {P : Request → Prop} {flow : DSL.Fix
     · exact ih _ (used.2 _) _ h
   | _ => simp [Sends.predicted]
 
-theorem coveredPrediction (fixed : FixedPeers targets ds) (interfaces : Interfaces hs ds)
+theorem coveredPredictionFor (routes : TokenRoutes hs targets ds)
     (mem : d ∈ ds) (ordered : Sends.Ordered d) (a : σ) (c : DSL.Fixed.Context) (xs : List Nat)
     {owner : World.Address} {extra : Keys}
     (sep : Separated (targets a) owner (Sends.predicted (d.admit a c xs)) extra) :
     Covered hs (listed (targets a)) (scope owner (Sends.predicted (d.admit a c xs)) extra)
       owner (Sends.predicted (d.admit a c xs)) := by
   intro req called
-  obtain ⟨address,method⟩ := predictedUses (fixed.interfaces interfaces d mem a c xs) req called
   have write := (ordered a c xs).mutableRequests req called
+  obtain ⟨address,method⟩ := (predictedUses (routes d mem a c xs) req called).resolve_left
+    (by simp [write])
   refine ⟨method,write,?_⟩
   intro token eq
   have peer : listed (targets a) token := by unfold listed; rw [←eq]; exact address
@@ -95,6 +120,14 @@ theorem coveredPrediction (fixed : FixedPeers targets ds) (interfaces : Interfac
   have key : k ∈ footprint owner token (Sends.predicted (d.admit a c xs)) :=
     List.mem_flatMap.mpr ⟨req,called,by simpa only [eq,ite_true] using use⟩
   exact ⟨.inl key,sep token peer k key⟩
+
+theorem coveredPrediction (fixed : FixedPeers targets ds) (interfaces : Interfaces hs ds)
+    (mem : d ∈ ds) (ordered : Sends.Ordered d) (a : σ) (c : DSL.Fixed.Context) (xs : List Nat)
+    {owner : World.Address} {extra : Keys}
+    (sep : Separated (targets a) owner (Sends.predicted (d.admit a c xs)) extra) :
+    Covered hs (listed (targets a)) (scope owner (Sends.predicted (d.admit a c xs)) extra)
+      owner (Sends.predicted (d.admit a c xs)) :=
+  coveredPredictionFor (.ofInterfaces fixed interfaces) mem ordered a c xs sep
 
 end Calls
 
@@ -120,16 +153,21 @@ def BoundTokenEffects (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint �
            Calls.Ready peers keys f.owner o.pending final ∧
            Calls.Net peers keys f.owner j o.pending calls)
 
-theorem AllTokenEffects.bound (effects : AllTokenEffects rt router ds groups encode ready hs)
-    (fixed : FixedPeers targets ds) (interfaces : Interfaces hs ds) :
+theorem AllTokenEffects.boundFor (effects : AllTokenEffects rt router ds groups encode ready hs)
+    (routes : TokenRoutes hs targets ds) :
     BoundTokenEffects rt router ds groups encode ready hs targets := by
   intro d mem
   rcases effects d mem with silent | ⟨ordered,claim,paid⟩
   · exact .inl silent
   refine .inr ⟨claim,?_⟩
   intro j a f o b image direct start step hit success calls peers extra book keys initial sep
-  have covered := Calls.coveredPrediction fixed interfaces mem ordered a
+  have covered := Calls.coveredPredictionFor routes mem ordered a
     (Surface.message j f) (Surface.params d.header (World.Pure.input f)) sep
   exact ⟨covered,paid image direct start step d mem rfl hit success peers keys book initial covered⟩
+
+theorem AllTokenEffects.bound (effects : AllTokenEffects rt router ds groups encode ready hs)
+    (fixed : FixedPeers targets ds) (interfaces : Interfaces hs ds) :
+    BoundTokenEffects rt router ds groups encode ready hs targets :=
+  effects.boundFor (.ofInterfaces fixed interfaces)
 
 end FormalEVM.IR.Auto.Batch.Timed

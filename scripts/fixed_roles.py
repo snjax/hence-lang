@@ -10,7 +10,7 @@ from fixed_token_link import DEFAULT, literal
 from fixed_upgrade import scope
 
 MODULES = ("IR.Auto.Batch.GetterValues", "IR.Auto.InferRoles", "IR.Auto.Batch.Roles")
-TOKEN = ("IR.Auto.Batch.TokenPeer",)
+TOKEN = ("IR.Auto.Batch.TokenCoverage",)
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
@@ -102,7 +102,12 @@ theorem represents{i} : ∀ a s, Views.ready {peer}.slots {peer}.Safe a s →
         decls.append(f"def tokenInit : Bytes := {token[0]}\ndef tokenBody : Bytes := {token[1]}")
         claims.extend(["TokenPeer.Installed tokenInit tokenBody", "Token.Implements tokenBody"])
         witnesses.extend(["TokenPeer.installed", "Token.certified"])
-        for i in range(len(codes), len(roles)):
+        first_token = len(codes)
+        token_fields = ", ".join("s." + f for f in fields[first_token:])
+        tokens = roles[first_token:]
+        decls.append(f"""def tokenTargets (s : {client}.State) : List Nat := [{token_fields}]
+def tokenABI := {" ++ ".join(tokens)}""")
+        for i in range(first_token, len(roles)):
             codes.append("tokenBody")
             claims.append(f"TokenPeer.Effects role{i} tokenBody")
             witnesses.append(f"effects{i}")
@@ -111,6 +116,24 @@ theorem serves{i} : Remote.Local.Serves role{i} tokenBody :=
   Remote.Local.indexed (limit := 320) (by {closed})
 theorem effects{i} : TokenPeer.Effects role{i} tokenBody :=
   TokenPeer.effects (hs := role{i}) (by first | {closed} | fail "ERC20 ABI mismatch at {fields[i]}")
+""")
+        claims += [f"Timed.TokenRoutes tokenABI tokenTargets {client}.methods",
+                   f"""Timed.BoundTokenEffects {code} rc {client}.methods gc Client.slots
+      (Views.ready Client.slots ic) tokenABI tokenTargets"""]
+        witnesses += ["mutableRoutes", "payments"]
+        combined = f"effects{first_token}"
+        for i in range(first_token + 1, len(roles)):
+            combined = f"(TokenPeer.Effects.append {combined} effects{i})"
+        glue.append(f"""
+theorem mutableRoutes : Timed.TokenRoutes tokenABI tokenTargets {client}.methods := by
+  verify_token_routes {client}.methods with tokenTargets and tokenABI
+    [{", ".join(tokens)}, {ACTIONS[1:-1]}]
+theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.methods
+    Client.groups Client.slots Client.ready tokenABI tokenTargets := by
+  refine Timed.AllTokenEffects.boundFor ?_ mutableRoutes
+  apply Client.certified.allTokenEffects {combined}
+  · intro a b; cases a; cases b; simp [Client.slots]
+  · verify_token_actions {client}.methods
 """)
     decls.append(f"def images := [{', '.join(codes)}]")
     claims += ["Remote.Supplies roles images",

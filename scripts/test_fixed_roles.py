@@ -17,6 +17,11 @@ def controls(package, provider, proof):
     for name, directory in (("Portfolio", package), ("Count", provider)):
         files = {p.name: p.read_text() for p in directory.iterdir()}
         items.append(((BASE / f"{name}.lean").read_text(), name, files))
+    statement = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
+    for goal in ("Timed.TokenRoutes tokenABI tokenTargets", "Timed.BoundTokenEffects",
+                 "Batch.Local.GetterValues role0", "Remote.Supplies roles images"):
+        assert goal in statement, goal
+    assert "tokenTargets" in statement.split("Timed.BoundTokenEffects", 1)[1]
     receipt = json.loads(proof.with_name(proof.name + ".trust.json").read_text())
     assert receipt["sourceProofSHA256"] == hashlib.sha256(proof.read_bytes()).hexdigest()
     assert {a["provider"] for a in receipt["additional"]} == {"native_decide"}
