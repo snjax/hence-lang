@@ -60,7 +60,12 @@ private def construction : IO Unit := do
   let _ ← run ok.entry (.failure .empty) [top+1]
   let _ ← run (← method ok.program.contract "inc") (.failure .empty) [] top
   let _ ← run (← factory "n + 1").entry (.failure .empty) [top]
-
+  let init ← readOk (Source.Factory.parse (bytes "contract C { state total: uint256
+    constructor(n: Nat) { if n != 0 { total = n } if n == 0 { total = 2^256 } }
+    external view read() = total }"))
+  insist (init.entry.body.length == 3) "expected a check only on the wide branch"
+  let _ ← run init.entry (.success 0) [top]
+  let _ ← run init.entry (.failure .empty) [0]
 
 private def simultaneous : IO Unit := do
   let c ← parse "state total, other: uint256 state unrestricted: Nat
@@ -109,6 +114,84 @@ private def guards : IO Unit := do
   let p ← run late (.failure .empty) [1] top
   insist (p.trace == [.log "Updated" [1]] && p.toOutcome.logs.isEmpty) "rollback"
 
+private def branches : IO Unit := do
+  let c ← parse "state total: uint256 error Denied(Nat) event Done(Nat)
+    external adjust(n: Nat, up: bool, down: bool) {
+      if up == true { total += n }
+      if down == true { total -= n }
+    }
+    external refund(n: Nat) { total += n if n <= total { total -= n } }
+    external drain(n: Nat) { if total < n { total = 0 } if n <= total { total -= n } }
+    external gate(x: Nat) {
+      if x != 0 { if 5 / x < 2 { total += 1 } }
+      if x == 0 { total -= 1 }
+    }
+    external choose(x: Nat) { if x == 0 { total = 1 } if x != 0 { total = 2 } }
+    external notify(x: Nat, n: Nat) {
+      if x != 0 { total += n }
+      require n != 2 else Denied(n)
+      if x == 0 { total -= n }
+      emit Done(n)
+    }"
+  let adjust ← method c "adjust"
+  insist (adjust.body.length == 5) "expected three distinct active equations"
+  for b in [0,1,top-1,top] do
+    for n in [0,1,top-1,top] do
+      for up in [0,1] do
+        for down in [0,1] do
+          let args := [n,up,down]
+          let out := b - down*n + up*n
+          let ok := down*n ≤ b ∧ out ≤ top
+          let p ← run adjust (if ok then .success 0 else .failure .empty) args b
+          let known := (equation (.scalar "total") p.updates).known b
+          insist (known == if down*n ≤ b then some out else none) "wrong selected equation"
+          let blocked := if up + down == 0 then Result.success 0 else .failure .staticViolation
+          let _ ← run adjust blocked args b true
+  let refund ← method c "refund"
+  let _ ← run refund (.success 0) [top] top
+  let _ ← run refund (.failure .empty) [top] 1
+  let drain ← method c "drain"
+  for n in [0,1,2,top] do
+    let p ← run drain (.success 0) [n] 1
+    insist ((equation (.scalar "total") p.updates).known 1 == some (1-n)) "wrong debit"
+  let gate ← method c "gate"
+  let _ ← run gate (.success 0) [0] 1
+  let _ ← run gate (.failure .empty) [0] 0
+  let _ ← run gate (.success 0) [1] top true
+  let _ ← run gate (.failure .empty) [3] top
+  let choose ← method c "choose"
+  for x in [0,1] do
+    let p ← run choose (.success 0) [x] top
+    insist (p.updates == [.assign (.scalar "total") (x+1)]) "wrong assignment"
+
+  let notify ← method c "notify"
+  let _ ← run notify (.failure (.typed "Denied" [2])) [1,2] top
+  let _ ← run notify (.failure (.typed "Denied" [2])) [0,2] top true
+  let _ ← run notify (.failure .staticViolation) [1,2] top true
+  let failed ← run notify (.failure .empty) [1,1] top
+  insist failed.trace.isEmpty "emitted after a failed final range check"
+  let ok ← run notify (.success 0) [0,1] top
+  insist (ok.toOutcome.logs == [("Done",[1])]) "lost event after selected debit"
+
+private def branchBudget : IO Unit := do
+  let many := fun n => "contract C { state total: uint256 external f(x: Nat) { " ++
+    String.join ((List.range n).map fun k => s!"if x != {k} " ++ "{ total += 1 } ") ++ "} }"
+  let _ ← readOk (Source.parse (bytes (many 6)))
+  for (n,expected) in [(7,"checked transition exceeds 128 clauses"),
+      (8,"too many independent conditional uint256 paths")] do
+    match Source.parse (bytes (many n)) with
+    | .error msg => insist (msg == expected) msg
+    | .ok _ => throw (IO.userError "unbounded path expansion")
+  -- Seven independent flags across seven slots must not create 128
+  -- equations *per slot*. Each slot has just two active equations.
+  let writes := String.join ((List.range 7).map fun k =>
+    s!"a{k} += 1 if x != {k} " ++ "{ " ++ s!"a{k} -= 1 " ++ "} ")
+  let d ← parse ("state a0,a1,a2,a3,a4,a5,a6: uint256 external f(x: Nat) { " ++ writes ++ " }")
+  insist ((← method d "f").body.length == 28) "unrelated slots were cross multiplied"
+  let fees := String.join (List.replicate 20 "if n != 0 { total += 1 } if n == 0 { total -= 1 } ")
+  let c ← parse ("state total: uint256 external f(n: Nat) { " ++ fees ++ " }")
+  insist ((← method c "f").body.length == 42) "repeated or opposite tests split twice"
+
 private def scope : IO Unit := do
   let c ← parse "state total: uint256 state other: Nat
     transition add(slot: storage Nat, amount: Nat) { slot += amount }
@@ -129,7 +212,7 @@ private def scope : IO Unit := do
   for body in ["state total, total: uint256", "state total: uint128", "state total: uint256
         external f(n: uint256) { total = n }", "state total: uint256 external f() { total = ? }",
       "state total: uint256 external f() { total = 1 total = 2 }", "state total: uint256
-        external f(n: Nat) { total += 1 if n != 0 { total -= 1 } }"] do
+        external f(n: Nat) { total = 1 if n != 0 { total = 2 } }"] do
     insist (Source.parse (bytes ("contract C { " ++ body ++ " }"))).toOption.isNone body
 
 private def budget : IO Unit := do
@@ -148,6 +231,8 @@ def main : IO Unit := do
   construction
   simultaneous
   guards
+  branches
+  branchBudget
   scope
   budget
   IO.println "Scalar checked-storage tests passed"
