@@ -1,3 +1,5 @@
+import FormalEVM.Examples.FixedVault
+import FormalEVM.IR.Auto.ExternalLifetime
 import FormalEVM.IR.Auto.UpdateReplay
 import FormalEVM.IR.Auto.Batch.Layout
 import FormalEVM.IR.Auto.Batch.Views
