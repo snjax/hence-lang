@@ -1,0 +1,227 @@
+import FormalEVM.IR.Auto.Batch.Roles
+import FormalEVM.IR.Auto.Batch.Realized
+import FormalEVM.IR.Auto.Batch.TokenPeer
+import FormalEVM.IR.Auto.Remote.Total
+
+/-!
+Instantiating a role certificate for each direct child of a Fixed call.
+The role determines the installed image and the allowed headers. A law
+describes the outcome of a particular execution, including its pre-state.
+Calls followed by a parent rollback remain observable but do not commit.
+-/
+namespace FormalEVM.IR.Auto.FrameProof.Remote
+open EVM DSL.Fixed World.Execution
+
+abbrev EffectLaw := World.Address → Request → State → World.Frame → Outcome → Prop
+
+def Service (P : EffectLaw) (hs : List Header) (code : Bytes) : Prop :=
+  ∀ ⦃images caller req j f o⦄, req.method ∈ hs → Child images caller req j f →
+    World.Calls.precompile f.codeAt = false → images f.codeAt = code →
+    req.method.accepts req.args = true → World.Execution.run j f = some o → P caller req j f o
+
+def Services (P : EffectLaw) : List (List Header) → List Bytes → Prop
+  | [], [] => True
+  | hs :: rs, c :: cs => Service P hs c ∧ Services P rs cs
+  | _, _ => False
+
+variable {P Q : EffectLaw} {roles : List (List Header)} {codes : List Bytes}
+    {images : Images} {ns : List Nat} {caller : World.Address} {req : Request}
+    {j : State} {f : World.Frame} {o : Outcome}
+
+theorem Service.weaken {hs : List Header} {c : Bytes} (s : Service P hs c)
+    (imp : ∀ caller req j f o, P caller req j f o → Q caller req j f o) : Service Q hs c :=
+  fun _ _ _ _ _ _ mem child native loaded valid ran =>
+    imp _ _ _ _ _ (s mem child native loaded valid ran)
+
+theorem Services.routed (services : Services P roles codes)
+    (pinned : pins images ns codes = true) (used : Routed roles ns req)
+    (child : Child images caller req j f) (valid : req.method.accepts req.args = true)
+    (ran : World.Execution.run j f = some o) : P caller req j f o := by
+  induction codes generalizing roles ns with
+  | nil => cases roles <;> cases ns <;> contradiction
+  | cons c cs ih =>
+    cases roles with
+    | nil => contradiction
+    | cons hs rs =>
+      cases ns with
+      | nil => contradiction
+      | cons a ns =>
+        obtain ⟨head,tail⟩ := (show Service P hs c ∧ Services P rs cs from services)
+        obtain ⟨here,rest⟩ := (Bool.and_eq_true _ _).mp pinned
+        rcases used with ⟨addr,h⟩ | later
+        · rw [← addr,child.target] at here
+          simp [registered,f.codeAt.isLt] at here
+          exact head h child here.1 here.2 valid ran
+        · exact ih tail rest later
+
+/-- The child and its descendants occupy one contiguous segment. A deeper
+    callback is not mistaken for a new call made by this parent. -/
+def segment (req : Request) (f : World.Frame) (o : Outcome) : List Observation :=
+  ⟨if req.method.view then .staticCall else .call 0, f, o.exit, o.gasLeft⟩ :: o.observed
+
+inductive Delivered (P : EffectLaw) (images : Images) (caller : World.Address) :
+    List Observation → List Observation → Prop
+  | done {obs} : Delivered P images caller obs obs
+  | answered {obs last req j f o}
+      (child : Child images caller req j f) (valid : req.method.accepts req.args = true)
+      (ran : World.Execution.run j f = some o) (response : P caller req j f o)
+      (tail : Delivered P images caller (obs ++ segment req f o) last) :
+      Delivered P images caller obs last
+
+variable {σ : Type} {post : Postcondition σ} {held : Bool}
+    {obs : List Observation} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
+
+theorem Handles.delivered (h : Handles j f held post obs prog (some o))
+    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
+    (requests : prog.Requests (Routed roles ns)) :
+    Delivered P j.ledger.code f.owner obs o.observed := by
+  generalize he : some o = out at h
+  induction h with
+  | exhausted | denied | returned => cases he; exact .done
+  | unsupported => contradiction
+  | deep _ _ _ ih => exact ih (requests.2 _) he
+  | answered site fits actual _ _ ih =>
+    have child := site.child fits
+    refine .answered child site.inputs actual
+      (services.routed pinned requests.1 child site.inputs actual) ?_
+    rw [segment,site.view]
+    exact ih (requests.2 _) he
+
+namespace Sequence
+
+private theorem Sent.segment_eq {p : Process} {target : World.Address} {kind : Kind}
+    (site : Sent j f obs req p target kind) (a : Outcome) :
+    req.method.accepts req.args = true ∧
+    segment req (kind.child p target req) a = kind.visits p target req a := by
+  cases kind with
+  | read =>
+    exact ⟨site.site.1.2.1,by rw [segment,site.site.1.1]; rfl⟩
+  | move =>
+    obtain ⟨_,_,_,_,_,typed⟩ := site.site.2
+    have ok := typed.typed
+    simp only [Token.valid,Bool.and_eq_true,Bool.not_eq_true'] at ok
+    exact ⟨ok.1.1.2,by rw [segment,ok.1.1.1.1]; rfl⟩
+
+theorem Handles.delivered {entry : State}
+    (h : Handles entry f post j obs prog (some o))
+    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
+    (requests : prog.Requests (Routed roles ns)) :
+    Delivered P j.ledger.code f.owner obs o.observed := by
+  generalize he : some o = out at h
+  induction h with
+  | exhausted | denied | explained | returned => cases he; exact .done
+  | unsupported => contradiction
+  | deep _ _ _ ih => exact ih pinned (requests.2 _) he
+  | @answered _ _ _ _ _ _ _ childOut _ site fits actual _ _ ih =>
+    have child := site.child fits
+    obtain ⟨valid,eq⟩ := site.segment_eq childOut
+    refine .answered child valid actual
+      (services.routed pinned requests.1 child valid actual) ?_
+    rw [eq]
+    rw [site.images_after fits actual] at ih
+    exact ih pinned (requests.2 _) he
+
+end Sequence
+end FormalEVM.IR.Auto.FrameProof.Remote
+
+namespace FormalEVM.IR.Auto.Batch
+open EVM DSL.Fixed FrameProof World.Execution
+
+/-- The actual child selects the peer state. Representation of that state
+    is an explicit condition, never inferred from the code map. -/
+def Leaf.Profile.law {Scope : Type} (p : Leaf.Profile Scope) : Remote.EffectLaw :=
+  fun caller req j f o => j.ledger.code f.codeAt = p.code ∧
+    ∀ (scope : Scope) (s : DSL.State), p.repr scope s (project j f.owner) →
+    ∃ ans : Leaf.Result, p.spec.admits req.method.name
+      {sender := caller.val, args := req.args, read := s, static := f.readOnly} [] ans.1 ans.2 ∧
+      Leaf.Summary (p.repr scope) (p.events (context j f) (project j f.owner)) p.output p.cap j f s ans o
+
+theorem Leaf.Profile.Effects.service {Scope : Type} {p : Leaf.Profile Scope} {hs : List Header}
+    (h : p.Effects hs) : Remote.Service p.law hs p.code := by
+  intro images caller req j f o used child native installed valid ran
+  refine ⟨by rw [child.imagesEq,installed],?_⟩
+  intro scope s pre
+  obtain ⟨_,ans,exec,admit,summary⟩ := h used child native installed valid scope s pre
+  cases Option.some.inj (exec.symm.trans ran)
+  exact ⟨ans,admit,summary⟩
+
+namespace TokenPeer
+
+def law (code : Bytes) : Remote.EffectLaw :=
+  fun _ req j f o => j.ledger.code f.codeAt = code ∧
+    ∃ m ∈ entries, req.method = interface m ∧ Token.Decodes m (World.Pure.input f) ∧
+      Token.arguments m (World.Pure.input f) = req.args ∧
+      ∀ keys s, DSL.Examples.Token.Reachable s → Token.Represents keys (project j f.owner) s →
+        Token.Covers keys (World.Pure.input f) (context j f) m →
+        Token.External.Summary keys s j f o ∧
+          (req.method.view = false → o.exit.success = true → Token.External.Success keys s j f m o)
+
+theorem Effects.service {hs : List Header} {code : Bytes}
+    (h : Effects hs code) : Remote.Service (law code) hs code := by
+  intro images caller req j f o used child native installed valid ran
+  obtain ⟨m,mem,abi,check⟩ := h _ used
+  obtain ⟨dec,args,all⟩ := check child native installed rfl valid
+  refine ⟨by rw [child.imagesEq,installed],m,mem,abi,dec,args,?_⟩
+  intro keys s live rep cover
+  obtain ⟨_,exec,summary⟩ := all keys s live rep cover
+  cases Option.some.inj (exec.symm.trans ran)
+  exact summary
+
+end TokenPeer
+
+namespace Timed
+open Coverage
+
+variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
+    {encode targets : σ → List Nat} {inv : σ → Prop} {router : Bucket.Plan}
+    {events : List Event} {ds : List (Endpoint σ)} {groups : List (Group σ)}
+    {ready : σ → Storage.State → Prop} {roles : List (List Header)}
+    {codes : List Bytes} {P : Remote.EffectLaw}
+
+/-- Includes reverted and exceptional calls. Use totalWithRoles separately
+    to discharge existence of an outcome for every supported input. -/
+def BoundRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
+    (encode targets : σ → List Nat) (codes : List Bytes) (P : Remote.EffectLaw) :=
+  ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
+    Remote.pins j.ledger.code (targets a) codes = true →
+    Remote.Delivered P j.ledger.code f.owner [] o.observed
+
+theorem Certified.boundRoles
+    (_v : Certified init rt plan ctor encode inv router events ds groups ready)
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
+    BoundRoles router ds groups encode targets codes P := by
+  intro j a f o b step pinned
+  have actual := step.actual
+  have empty : ∀ {t exit cost need}, Charge j f t exit cost need →
+      Remote.Delivered P j.ledger.code f.owner [] o.observed := by
+    intro t exit cost need bill
+    rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> exact .done
+  cases step.classified with
+  | busy _ bill | unknown _ _ bill | malformed _ _ _ _ bill => exact empty bill
+  | @selected _ d mem _ _ g _ _ checked =>
+    cases calls : g.mode.calls with
+    | true =>
+      have used : (Remote.program d a j f).Requests (Routed roles (targets a)) :=
+        routes d mem a _ _
+      generalize g.mode = mode at calls checked
+      cases mode with
+      | remote =>
+        have receipt := Remote.PricedReceipt.receipt checked f.gas
+        simp only [actual] at receipt
+        exact receipt.delivered services pinned used
+      | sequence =>
+        have receipt := Remote.Sequence.PricedReceipt.receipt checked f.gas
+        simp only [actual] at receipt
+        exact receipt.delivered services pinned used
+      | _ => contradiction
+    | false =>
+      have priced := checked.metered calls
+      generalize Remote.program d a j f = prog at priced
+      cases priced with
+      | returned _ _ bill | rejected bill =>
+        obtain ⟨_,_,charge⟩ := bill
+        exact empty charge
+      | staticViolation _ _ fail => cases Option.some.inj (actual.symm.trans fail); exact .done
+
+end Timed
+end FormalEVM.IR.Auto.Batch
