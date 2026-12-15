@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.QuoteReplay
 import FormalEVM.IR.Auto.MarketSurface
 import FormalEVM.IR.Auto.InferRows
 import FormalEVM.Market.Liquidity.Replay

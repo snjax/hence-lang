@@ -1,6 +1,9 @@
 """The V1 router follows the ABI. Quote roles follow the elaborated bodies."""
+import argparse
 import csv
 import json
+import re
+import subprocess
 
 import lake_build
 
@@ -27,7 +30,53 @@ def export(profile, source, error=None):
     return plan
 
 
+def replay(source, surface, changed, moved):
+    from quote_replay import certificate, check, exchange, MODULE
+    lake_build.build(MODULE)
+    code, at, mode = exchange.runtime(surface)
+    assert code.hex() == (ROOT / "backend/exchange.runtime.hex").read_text().strip()
+    new, labels, pick = exchange.runtime(moved)
+    assert code != new
+    for q in moved["quotes"]:
+        pos = labels[q["name"] + ".price"]
+        order = "5b5f5147" if q["direction"] == "ethToToken" else "5b475f51"
+        target = labels["price" + q["exact"].title()]
+        assert new[pos:pos+8] == bytes.fromhex(order + f"61{target:04x}56")
+    for model, data, runtime, sites, layout in [
+            (source, surface, code, at, mode), (changed, moved, new, labels, pick)]:
+        try:
+            check(certificate(model, data, runtime, sites, layout))
+        except subprocess.CalledProcessError as err:
+            raise AssertionError(err.stdout + err.stderr) from err
+
+    # Two independent obligations. A stale source has the same selector set
+    # and the damaged continuation still points to a real price kernel.
+    bad = bytearray(new)
+    q = moved["quotes"][0]
+    site = labels[q["name"] + ".price"] + 5
+    wrong = labels["priceInput" if q["exact"] == "output" else "priceOutput"]
+    bad[site:site+2] = wrong.to_bytes(2, "big")
+    # Change the balanceOf selector while keeping the same PUSH width.
+    bad[labels["query"] + 1] ^= 1
+    text = certificate(source, moved, bytes(bad), labels, pick)
+    try:
+        check(text)
+    except subprocess.CalledProcessError as err:
+        out = err.stdout + err.stderr
+        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", out)
+        lines = [text.splitlines()[int(n)-1].strip() for n, msg in errors
+                 if "Tactic `native_decide` evaluated" in msg]
+        assert sorted(lines) == [f"{key} := by native_decide" for key in
+                                 ("balance", "parsed", "resume")], out
+    else:
+        raise AssertionError("accepted stale source and wrong price destination")
+    print("Both V1 quote layouts passed, stale source, wrong balance selector and continuation rejected")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linked", action="store_true", help="verify actual quote byte paths")
+    args = parser.parse_args()
     lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.IR.Auto.MarketSurface")
     source = (EXAMPLES / "Exchange.fem").read_text()
     actions = (EXAMPLES / "ExchangeActions.fem").read_text()
@@ -61,7 +110,8 @@ def main():
     order = [3, 2, 0, 1]
     for q, i in zip(base["quotes"], order, strict=True):
         changed += blocks[i].replace(base["quotes"][i]["name"], q["name"]) + "\n\n"
-    moved = export("exchange", changed + getter + "}\n")
+    changed += getter + "}\n"
+    moved = export("exchange", changed)
     assert moved["abi"][-1]["name"] == "decimals"
     for j, (q, i) in enumerate(zip(moved["quotes"], order, strict=True)):
         assert q["index"] == 11 + j and q["tag"] == base["quotes"][j]["tag"]
@@ -76,6 +126,8 @@ def main():
     clash = source.replace("getEthToTokenInputPrice", "blockHashAddendsInexpansible")
     export("exchange", clash.replace("getEthToTokenOutputPrice", "buyAndFree22457070633"),
            "duplicate selector")
+    if args.linked:
+        replay(source, base, changed, moved)
     print("Market and Exchange ABI, reordered and renamed quotes, five rejected variants passed")
 
 

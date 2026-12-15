@@ -777,6 +777,8 @@ def checks(args):
     run(sys.executable, "backend/lp.py", "--check")
     run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/market.py", "--check")
+    run(sys.executable, "-B", "scripts/test_market_surface.py", "--linked")
+    run(sys.executable, "-B", "scripts/test_market_segments.py", "--linked")
     run(sys.executable, "-B", "scripts/test_market_trade.py")
     run(sys.executable, "-B", "scripts/test_market_replay.py")
     run(sys.executable, "backend/bucket.py", "--check")
