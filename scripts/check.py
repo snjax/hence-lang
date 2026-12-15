@@ -629,6 +629,20 @@ def lean_suite(calls):
                 job.cancel()
 
 
+# Always checked, either in compiler_regressions --linked or in the protocol suite.
+LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects")
+
+
+def protocol_probes(bundle):
+    # Row inference has a dedicated suite below in both modes.
+    return (
+        "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
+        "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal",
+        "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
+        "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
+    ) + (() if bundle else LINKED_PROBES)
+
+
 def inference_suite():
     names = ("InferReadRows", "InferLocalRows", "InferKernelRows", "InferSeriesRows",
              "InferQueryRows", "InferUintAction", "LocatePair", "LocatePayout")
@@ -861,7 +875,8 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_shared_layout.py")
     run(sys.executable, "-B", "scripts/test_shared_exits.py")
     run(sys.executable, "-B", "scripts/test_shared_actions.py")
-    run(sys.executable, "-B", "scripts/test_fixed_batch.py", "--linked")
+    if not args.bundle:  # compiler_regressions --linked runs the same check in bundles
+        run(sys.executable, "-B", "scripts/test_fixed_batch.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_getters.py")
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
@@ -883,10 +898,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_deposit.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
-    lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
-        "LocalImages", "InferUintAction", "InferRows", "InferReadRows", "InferLocalRows", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
-        "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
-        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision"))
+    lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in protocol_probes(args.bundle))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")

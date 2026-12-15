@@ -31,6 +31,37 @@ class Reports(unittest.TestCase):
 
 
 class LeanBatch(unittest.TestCase):
+    def test_lean_inventory(self):
+        import compiler_regressions as compiler
+
+        expected = set("""
+            LocalImages InferUintAction InferRows InferReadRows InferLocalRows PoolABI
+            Coverage Bounds Constructor Lifetime Progress RemoteBudget SequenceBudget
+            ExternalTotal LocalMethods Stitch Roles RoleEffects LPExternal Projection
+            FixedPostExpr FixedPost FixedSends Preservation ServiceQuery ServiceReserve
+            ServiceCharge ServiceTradeDecision InferKernelRows InferSeriesRows InferQueryRows
+            LocatePair LocatePayout FixedMeasure FixedProperties AutoWorld AutoWorldProperty
+        """.split())
+        extra = set("""
+            FixedDialogue FixedChecked FixedMax FixedMin FixedState TimedProperty Assumed
+            InferRemote InferSends FixedPeer TokenPeer TokenSends RoleTokens RoleHistory
+            RoleBalances RoleAssets RoleAccounts Ordered TokenCoverage TokenValues
+            TokenBudget TokenMoveBudget RemoteLocal MoveLocal FramePlan
+        """.split())
+        for bundle in (False, True):
+            names = list(check.protocol_probes(bundle))
+
+            def collect(calls):
+                for flag, source in calls:
+                    self.assertEqual(flag, "--trust=0")
+                    names.append(Path(source).stem.removeprefix("Test"))
+
+            with self.subTest(bundle=bundle), patch.object(check, "lean_suite", collect), \
+                    patch.object(compiler.lake_build, "build"), patch.object(compiler.lake_build, "run"):
+                compiler.controls(bundle)
+                check.inference_suite()
+                self.assertCountEqual(names, expected | (extra if bundle else set()))
+
     def test_market_inventory(self):
         paths = {p.stem.removeprefix("test_market_")
                  for p in Path(__file__).parent.glob("test_market_*.py")}

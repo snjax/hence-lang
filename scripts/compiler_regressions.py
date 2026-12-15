@@ -110,6 +110,26 @@ def run(*cmd):
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def controls(linked):
+    import check
+
+    modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
+    probes = ["FixedMeasure", "FixedProperties"]
+    modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
+    probes.extend(["AutoWorld", "AutoWorldProperty"])
+    if linked:
+        modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
+                        "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
+                        "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer",
+                        "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.Batch.RoleDialogue", "IR.Auto.Batch.RoleProduct", "IR.Auto.Batch.AccountPeer", "IR.Auto.Batch.RoleAccounts", "CurveLP.External", "ThreePool.Linked", "IR.Auto.InferRoles", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.Funded"])
+        probes.extend(["FixedDialogue", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
+                       "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
+        probes.extend(check.LINKED_PROBES)
+    lake_build.build(*("FormalEVM." + mod for mod in modules))
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
+    check.lean_suite(("--trust=0", f"scripts/Test{probe}.lean") for probe in probes)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true",
@@ -126,21 +146,7 @@ def main():
         lake_build.build(*("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
-    modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
-    probes = ["FixedMeasure", "FixedProperties"]
-    modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
-    probes.extend(["AutoWorld", "AutoWorldProperty"])
-    if args.linked:
-        modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
-                        "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
-                        "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer",
-                        "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.Batch.RoleDialogue", "IR.Auto.Batch.RoleProduct", "IR.Auto.Batch.AccountPeer", "IR.Auto.Batch.RoleAccounts", "CurveLP.External", "ThreePool.Linked", "IR.Auto.InferRoles", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.Funded"])
-        probes.extend(["FixedDialogue", "FixedPost", "FixedPostExpr", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
-                       "FixedSends", "TokenSends", "RoleEffects", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
-    lake_build.build(*("FormalEVM." + mod for mod in modules))
-    lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
-    for probe in probes:
-        lake_build.run(ROOT, "env", "lean", "--trust=0", f"scripts/Test{probe}.lean", check=True)
+    controls(args.linked)
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
