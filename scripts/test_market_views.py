@@ -48,12 +48,34 @@ def rejected(text, names):
         raise AssertionError("accepted different storage keys or a changed metadata value")
 
 
+def instruction_rules():
+    """Cross-check every rule against the independently generated stack and gas."""
+    text = ["import FormalEVM.IR.Region.Steps", "import FormalEVM.IR.Dispatch",
+            "import FormalEVM.Proof.Blocks", "namespace FormalEVM", "open EVM"]
+    for op in sorted(set(segments.SHAPES) | set(range(0x60, 0x80))):
+        width = op - 0x5f if 0x60 <= op <= 0x7f else 0
+        size = 0 if width else segments.SHAPES[op][0]
+        code = bytes([0x5b, op]) + bytes(range(1, width+1))
+        # Use symbolic operands to make operand swaps visible. One arbitrary
+        # value below them checks that the unused stack tail is preserved.
+        entry = " ".join(f"item{chr(97+j)}" for j in range(size+1))
+        proof = segments.segment("stepTest", 1, len(code), entry, ["*"], code=code, native_region=True)
+        assert "unfold Storage.step" not in proof
+        text.extend([f"namespace Op{op}", f"def code : Bytes := {list(code)}", proof, f"end Op{op}"])
+    text.append("end FormalEVM")
+    try:
+        replay.check("\n".join(text))
+    except subprocess.CalledProcessError as err:
+        raise AssertionError(err.stdout + err.stderr) from err
+
+
 def stale_regions():
     # Replay one unchanged proof on a fresh image and two substitutions.
     # Both failures must be in the byte binding, not the symbolic replay.
     body = bytes.fromhex("600480")
     proof = segments.segment("copy", 0, len(body), "", code=body, native_region=True)
-    text = "import FormalEVM.IR.Dispatch\nimport FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n"
+    text = ("import FormalEVM.IR.Region.Steps\nimport FormalEVM.IR.Dispatch\n"
+            "import FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n")
     failures = []
     for key, image in [("Good", body), ("Literal", bytes.fromhex("600580")), ("Opcode", bytes.fromhex("600450"))]:
         text += f"namespace {key}\ndef code : Bytes := {list(image)}\n{proof}end {key}\n"
@@ -72,6 +94,7 @@ def stale_regions():
 
 def main():
     replay.lake_build.build(market_views.MODULE, replay.BOOT)
+    instruction_rules()
     stale_regions()
     source = replay.DEFAULT.read_text()
     changed = source.replace("tokenToEthSwapOutput", "exitExactly").replace("addLiquidity", "supplyAssets")

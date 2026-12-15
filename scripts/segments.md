@@ -1,7 +1,8 @@
 # Straight-line paths
 
 Run `python3 scripts/segments.py` to regenerate the checked-in Token move and
-approval fragments. Use `--check` to compare without writing. The CLI accepts a
+approval fragments, V1 quotes and the reusable opcode proofs in
+[Region.Steps](../FormalEVM/IR/Region/Steps.lean). Use `--check` to compare without writing. The CLI accepts a
 custom JSON specification. For example, save the following as `.work/demo.json`.
 
 ```json
@@ -89,3 +90,10 @@ The first command checks byte-for-byte reproduction of the Market paths and
 Exchange query paths. The second also recompiles changed LP guards from DSL
 and a variant with no post-quote limits. It regenerates all local paths and
 replays the two guard paths, their successors and a later route in Lean.
+
+For `native_region=True`, import `FormalEVM.IR.Region.Steps` together with the
+usual dispatch and storage lemmas. Lean checks each reusable stack transformer
+against `Storage.step` at arbitrary program counters, with arbitrary memory,
+state and stack tail. A generated certificate supplies the opcode and PUSH data
+from the actual image, and checks gas, stack bounds and branch targets at each
+use. Memory operations and jumps retain their specific proof obligations.
