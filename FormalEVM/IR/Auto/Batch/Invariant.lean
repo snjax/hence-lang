@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ProjectionWidths
 import FormalEVM.DSL.Fixed.Bounds
+import FormalEVM.IR.Auto.Inference
 import Lean.Elab.Tactic.ElabTerm
 
 /-! Prove preservation of the physical and public ABI widths from the entire
@@ -8,18 +9,25 @@ No hints from the code generator or storage layout assumptions are accepted. -/
 namespace FormalEVM.IR.Auto.Batch
 open DSL.Fixed EVM Lean Elab Tactic
 
-private def stableTable : TacticM Ident := do
+-- Normalize just the list spine. Mixed APIs can splice a generated group
+-- between two user-defined batches, so unfolding one constant may expose
+-- an append/take/drop expression rather than a list of endpoints.
+private def endpointList {σ} (xs : List (Endpoint σ)) := xs
+
+private def normalizeAPI : TacticM Unit := do
   let goal ← instantiateMVars (← getMainTarget)
   unless goal.isAppOfArity ``DSL.Fixed.Stable 3 do
     throwError "expected a DSL.Fixed.Stable goal"
-  let some table := goal.appArg!.constName? |
-    throwError "expected a named Fixed API"
-  pure (mkIdent (Name.append `_root_ table))
+  let endpoints ← Inference.elements goal.appArg!
+  let ty ← Meta.whnf (← Meta.inferType goal.appArg!)
+  let table ← Meta.mkListLit ty.appArg! endpoints.toList
+  let ds ← Meta.mkAppM ``endpointList #[table]
+  replaceMainGoal [← (← getMainGoal).change (mkApp goal.appFn! ds)]
 
 /-- Word widths cover all physical slots, including fields without getters. -/
 elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
-  let table ← stableTable
-  evalTactic (← `(tactic| verify_bounds $table:ident with
+  normalizeAPI
+  evalTactic (← `(tactic| verify_bounds endpointList with
     [FrameProof.Words, $slots:ident, List.forall_mem_cons, List.not_mem_nil, false_implies,
       modulus, Field.Denote, Atom.Denote] using [] finish (
     repeat' apply And.intro
@@ -29,8 +37,8 @@ elab "verify_slot_bounds " slots:ident : tactic => withMainContext do
 optional definitions unfold the invariant wrapper and record accessors. -/
 elab "verify_field_bounds " fields:ident " with " "[" rules:ident,* "]" : tactic =>
     withMainContext do
-  let table ← stableTable
-  evalTactic (← `(tactic| verify_bounds $table:ident with
+  normalizeAPI
+  evalTactic (← `(tactic| verify_bounds endpointList with
     [Surface.Narrow, $fields:ident, Surface.scalar, Surface.array, Atom.accepts,
       List.forall_mem_cons, List.not_mem_nil, false_implies, List.range_succ,
       List.range_zero, List.cons_append, List.nil_append, Option.getD, Field.Denote, Atom.Denote,

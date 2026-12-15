@@ -17,6 +17,11 @@ example : Stable (FrameProof.Words store) methods := by verify_slot_bounds store
 example : Stable (Surface.Narrow onlyViews) reads := by verify_field_bounds onlyViews with []
 example : Stable (FrameProof.Words store) reads := by verify_slot_bounds store
 
+-- This API is assembled with take, drop and append.
+def both := infer_reads (FrameProof.pick mixed [2]) using store
+example : Stable (Surface.Narrow both) mixed := by verify_field_bounds both with []
+example : Stable (FrameProof.Words store) mixed := by verify_slot_bounds store
+
 def slots := flat_slots Vault
 def table : List (Endpoint Vault) := api (s, msg) {
   view boss() : address => pure s.manager
