@@ -321,9 +321,8 @@ theorem Statements.balances (steps : Statements peers keys caller receipts chunk
 /-- The physical balance before activation is the starting point. All later
 states and all read values are derived from exactly the same child lists as
 the statements. No additional premise about the transcript is required. -/
-def Balanced (caller : World.Address) (base : World.Calls.Ledger Accounts)
-    (entry : State) (calls : List Invocation) (receipts : List Outcome) (final : State) :=
-  ∃ chunks, Sessions caller calls entry receipts final chunks ∧
+def BalancedAt (caller : World.Address) (base : World.Calls.Ledger Accounts)
+    (receipts : List Outcome) (final : State) (chunks : List (List Visit)) :=
     let rs := chunks.flatMap tokenCalls
     let addrs := rs.map Request.target
     ∀ extra book,
@@ -337,10 +336,15 @@ def Balanced (caller : World.Address) (base : World.Calls.Ledger Accounts)
           BalanceSeries caller token who (balance {ledger := base} token who) receipts chunks
             (balance final token who)
 
-theorem Accounted.balances {base} (h : Accounted caller base j calls receipts final) :
-    Balanced caller base j calls receipts final := by
-  obtain ⟨chunks,sessions,cert⟩ := h
-  refine ⟨chunks,sessions,?_⟩
+def Balanced (caller : World.Address) (base : World.Calls.Ledger Accounts)
+    (entry : State) (calls : List Invocation) (receipts : List Outcome) (final : State) :=
+  ∃ chunks, Sessions caller calls entry receipts final chunks ∧
+    BalancedAt caller base receipts final chunks
+
+theorem Sessions.balancesAt {base} (sessions : Sessions caller calls j receipts final chunks)
+    (cert : AccountedAt caller base receipts final chunks) :
+    BalancedAt caller base receipts final chunks := by
+  unfold BalancedAt
   intro rs addrs extra book observed keys pre sep
   obtain ⟨last,steps,post⟩ := cert extra book pre sep
   refine ⟨last,steps,post,?_⟩
@@ -351,6 +355,11 @@ theorem Accounted.balances {base} (h : Accounted caller base j calls receipts fi
     (post token mem).2.2 (.balance who) tracked
   rw [initial,closing]
   exact steps.balances sessions (sessions.installed mem) mem tracked
+
+theorem Accounted.balances {base} (h : Accounted caller base j calls receipts final) :
+    Balanced caller base j calls receipts final := by
+  obtain ⟨chunks,sessions,cert⟩ := h
+  exact ⟨chunks,sessions,sessions.balancesAt cert⟩
 
 /-- Specialize the final component of Balanced using one matching access
 anywhere in the series. No user-supplied key membership proofs are needed. -/

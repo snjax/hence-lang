@@ -11,7 +11,7 @@ from fixed_link import join
 from fixed_token_link import DEFAULT, interleaved, literal
 from fixed_upgrade import scope
 
-MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.InferRoles")
+MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleDialogue", "IR.Auto.InferRoles")
 BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
@@ -288,6 +288,13 @@ theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.me
 theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
 theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups Client.slots targets images :=
   Client.certified.tokenThread routed catalog
+""")
+        if interleaved(items[0][2]):
+            claims.append(f"Timed.DialogueHistory {boot} {code} pc {client}.init targets images {client}.methods")
+            witnesses.append("Client.certified.dialogueHistory fixed routed providers catalog ordered")
+            glue.append(f"""
+theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
+  verify_dialogues {client}.methods
 """)
     if len(set(books.values())) == 1:
         book = books[first_book]

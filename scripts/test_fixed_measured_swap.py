@@ -110,7 +110,8 @@ def main():
                 exercise(rpc, package)
         proof = root / "Linked.lean"
         fixed_roles.link(SOURCE, package, [], ["asset", "output"], proof, trust="native")
-        assert "Timed.TokenHistory" in proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
+        delivery = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
+        assert delivery.count("Timed.TokenHistory ") == delivery.count("Timed.DialogueHistory ") == 1
         # A forward dependency is ill-formed. A different valid computation
         # reaches the bytecode checker, where the DSL must reject it.
         last["before"][0][1] = ["temp", 2]

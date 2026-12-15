@@ -168,6 +168,55 @@ variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {events : List Event} {ds : List (Endpoint σ)} {groups : List (Group σ)}
     {ready : σ → Storage.State → Prop} {roles : List (List Header)} {codes : List Bytes}
 
+/-- The source step and the ledger scan share the invocation, outcome, and
+the concrete list of child executions. The list is indexed even on abort. -/
+inductive Calls.Dialogues (linked : State → σ → Prop)
+    (step : State → σ → World.Frame → Outcome → σ → Prop)
+    (w : σ → State → World.Frame → Outcome → List Calls.Visit → Prop) :
+    List Invocation → State → σ → List Outcome → State → σ → List (List Calls.Visit) → Prop
+  | nil {j z} (base : linked j z) : Dialogues linked step w [] j z [] j z []
+  | cons {i : Invocation} {rest j z o t receipts final last vs chunks}
+      (pre : linked j z) (entry : linked (i.enter j) z)
+      (proof : step (i.enter j) z i.frame o t)
+      (observed : w z (i.enter j) i.frame o vs)
+      (tail : Dialogues linked step w rest o.pending t receipts final last chunks) :
+      Dialogues linked step w (i :: rest) j z (o :: receipts) final last (vs :: chunks)
+
+theorem callsWithDialogues {w : σ → State → World.Frame → Outcome → List Calls.Visit → Prop}
+    {P : Remote.EffectLaw} {caller : World.Address} {calls : List Invocation}
+    {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
+    (thread : ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
+      Remote.pins j.ledger.code (targets a) codes = true →
+      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ w a j f o vs)
+    (proof : Explains (Online caller rt (fun z t => ready z t ∧ targets z = ns))
+      (StrictStep router ds groups encode) calls j a receipts final b)
+    (direct : ∀ i ∈ calls, Direct caller i.frame)
+    (installed : Remote.pins j.ledger.code ns codes = true) :
+    ∃ chunks, Calls.Timeline P caller calls j receipts final chunks ∧
+      Calls.Dialogues (Online caller rt (fun z t => ready z t ∧ targets z = ns))
+        (StrictStep router ds groups encode) w calls j a receipts final b chunks := by
+  induction proof with
+  | nil base => exact ⟨[],.nil,.nil base⟩
+  | @cons i rest j a o t receipts final last pre entry ran step _ ih =>
+    have owner := direct i List.mem_cons_self
+    have code : (i.enter j).ledger.code = j.ledger.code := by
+      unfold Invocation.enter
+      split <;> rfl
+    have pinned : Remote.pins (i.enter j).ledger.code (targets a) codes = true := by
+      rw [code,entry.2.2]; exact installed
+    obtain ⟨vs,visits,matched⟩ := thread step pinned
+    rw [owner.2] at visits
+    have stable := (watchRun (protect := Executed) (fun _ h => h) code ran).2.2
+    obtain ⟨chunks,more,later⟩ := ih (fun i h => direct i (List.mem_cons_of_mem _ h))
+      (by rw [stable]; exact installed)
+    refine ⟨_,.cons owner ran visits ?_ more,.cons pre entry step matched later⟩
+    intro failed
+    cases step.step with
+    | abort _ rollback => exact rollback
+    | commit _ _ _ _ _ _ _ output =>
+      rw [output] at failed
+      contradiction
+
 theorem callsTimeline {P : Remote.EffectLaw} {caller : World.Address} {calls : List Invocation}
     {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
     (thread : ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
@@ -178,27 +227,11 @@ theorem callsTimeline {P : Remote.EffectLaw} {caller : World.Address} {calls : L
     (direct : ∀ i ∈ calls, Direct caller i.frame)
     (installed : Remote.pins j.ledger.code ns codes = true) :
     ∃ chunks, Calls.Timeline P caller calls j receipts final chunks := by
-  induction proof with
-  | nil => exact ⟨[],.nil⟩
-  | @cons i rest j a o t receipts final last _ entry ran step _ ih =>
-    have owner := direct i List.mem_cons_self
-    have code : (i.enter j).ledger.code = j.ledger.code := by
-      unfold Invocation.enter
-      split <;> rfl
-    have pinned : Remote.pins (i.enter j).ledger.code (targets a) codes = true := by
-      rw [code,entry.2.2]; exact installed
-    obtain ⟨vs,visits⟩ := thread step pinned
-    rw [owner.2] at visits
-    have stable := (watchRun (protect := Executed) (fun _ h => h) code ran).2.2
-    obtain ⟨chunks,more⟩ := ih (fun i h => direct i (List.mem_cons_of_mem _ h))
-      (by rw [stable]; exact installed)
-    refine ⟨_,.cons owner ran visits ?_ more⟩
-    intro failed
-    cases step.step with
-    | abort _ rollback => exact rollback
-    | commit _ _ _ _ _ _ _ output =>
-      rw [output] at failed
-      contradiction
+  obtain ⟨chunks,path,_⟩ := callsWithDialogues (w := fun _ _ _ _ _ => True)
+    (fun _ _ _ _ _ step pinned => by
+      obtain ⟨vs,scan⟩ := thread step pinned
+      exact ⟨vs,scan,trivial⟩) proof direct installed
+  exact ⟨chunks,path⟩
 
 theorem TokenThread.sessions {caller : World.Address} {calls : List Invocation}
     {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
@@ -215,9 +248,8 @@ theorem TokenThread.sessions {caller : World.Address} {calls : List Invocation}
 /-- The transaction boundaries, child lists, and union of relevant keys
 are fixed before requesting any relation to token storage. There is only
 one initial representation, on the peer ledger before client activation. -/
-def Calls.Accounted (caller : World.Address) (base : World.Calls.Ledger Accounts)
-    (entry : State) (calls : List Invocation) (receipts : List Outcome) (final : State) :=
-  ∃ chunks, Calls.Sessions caller calls entry receipts final chunks ∧
+def Calls.AccountedAt (caller : World.Address) (base : World.Calls.Ledger Accounts)
+    (receipts : List Outcome) (final : State) (chunks : List (List Calls.Visit)) :=
     let rs := chunks.flatMap Calls.tokenCalls
     let addrs := rs.map Request.target
     ∀ extra book,
@@ -227,6 +259,11 @@ def Calls.Accounted (caller : World.Address) (base : World.Calls.Ledger Accounts
       Calls.Separated addrs caller rs observed →
       ∃ last, Calls.Statements (Calls.listed addrs) keys caller receipts chunks book last ∧
         Calls.Aligned (Calls.listed addrs) keys caller final last
+
+def Calls.Accounted (caller : World.Address) (base : World.Calls.Ledger Accounts)
+    (entry : State) (calls : List Invocation) (receipts : List Outcome) (final : State) :=
+  ∃ chunks, Calls.Sessions caller calls entry receipts final chunks ∧
+    Calls.AccountedAt caller base receipts final chunks
 
 /-- Pair this projection with TotalWithChecks for the client's DSL history.
 The same deterministic series fixes both the receipts and final ledger. -/
@@ -273,6 +310,7 @@ theorem Certified.tokenHistory (cert : Certified init rt plan ctor encode inv ro
   apply cert.peerHistory fixed routes serves (Calls.checkedServices ok)
   intro caller base entry calls receipts final chunks sessions untouched
   refine ⟨chunks,sessions,?_⟩
+  unfold Calls.AccountedAt
   intro rs addrs extra book observed keys start sep
   exact Calls.Sessions.replay sessions (start.reframe untouched) (Calls.enough sep)
 

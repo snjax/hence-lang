@@ -105,7 +105,8 @@ def main():
                 exercise(rpc, package)
         proof = root / "Linked.lean"
         fixed_roles.link(SOURCE, package, [], ["coinX", "coinY"], proof, trust="native")
-        assert "Timed.TokenHistory" in proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
+        delivery = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
+        assert delivery.count("Timed.TokenHistory ") == delivery.count("Timed.DialogueHistory ") == 1
         following = rows[1]["following"]
         for step in following:
             del step["signature"]
