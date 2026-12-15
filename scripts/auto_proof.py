@@ -851,10 +851,11 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         hints.decoded(image)
     biases = set(coefficients(m, additive=True))
     factors = sorted(set(coefficients(m)) | biases)
-    # A partial check after writes can postpone the solvency test until
-    # evaluation of the last guard. Normalize the newly exposed ledger.
+    # Even a leading partial expression (e.g. a division in the first let)
+    # can delay Frame.close until its guard is proved. Expose the debit
+    # equations before splitting the resulting conjunction.
     clauses = [r["clause"] for r in m["body"]]
-    deferred = kind == "write" and any("check" in c for c in clauses[1:]) and any(
+    deferred = kind == "write" and any("check" in c for c in clauses) and any(
         "debit" in c.get("write", {}).get("effect", {}) for c in clauses)
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), factors, sorted(biases), deferred))
     params = " ".join(argument(n) for n in range(len(args)))
@@ -930,6 +931,11 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         yield indent + "all_goals try simp only [coefficient_eq]"
         if hints.local:
             yield indent + "all_goals try simp [-Nat.add_eq_zero_iff, *]"
+    elif hints.local:
+        # Without coefficient rewriting, a divisor can still be a sum.
+        # Use the individual entry invariants for its zero check and align
+        # commuted sums under DIV before matching the debit bound.
+        yield indent + "all_goals try simp (disch := omega) [Nat.add_comm, inv, leYes, leNo, ltYes, ltNo]"
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
     if deferred:
         yield indent + "all_goals try simp (disch := omega) [equation, Update.target, ltYes, ltNo]"
