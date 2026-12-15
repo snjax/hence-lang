@@ -142,19 +142,6 @@ elab "infer_deposit " ds:term " selecting " ks:term " using " enc:term
   let mint ← realizeGlobalConstNoOverloadWithInfo c
   withSelection ds enc (some ks) fun state ctx encode slots methods => do
     let #[d] := methods | throwError "expected one deposit action"
-    let d := d.consumeMData
-    unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action"
-    let fields ← elements d.appFn!.appArg!
-    let layout ← elements (← mkAppM ``Header.layout #[← mkAppM ``Endpoint.header #[d]])
-    for atom in layout do
-      unless (← whnf atom).isConstOf ``Atom.uint do throwError "expected unsigned inputs"
-    withLocalDeclsD (layout.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))) fun args => do
-      let mut fn := mkApp2 d.appArg! state ctx
-      let mut xs ← mkListLit (mkConst ``Nat) args.toList
-      for f in fields do
-        fn := mkApp fn (← mkAppM ``Field.decode #[f,xs])
-        let n := (← elements (← mkAppM ``Field.layout #[f])).size
-        xs ← mkAppM ``List.drop #[toExpr n,xs]
-      extract ramp invFn mint ⟨ctx,encode,d,args,slots,#[],#[]⟩ fn
+    Payout.withUintAction state ctx encode d slots (extract ramp invFn mint)
 
 end FormalEVM.IR.Auto.Deposit

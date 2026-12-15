@@ -109,20 +109,9 @@ elab "infer_imbalance " ds:term " selecting " ks:term " using " enc:term
   let burn ← realizeGlobalConstNoOverloadWithInfo b
   withSelection ds enc (some ks) fun state ctx encode slots methods => do
     let #[d] := methods | throwError "expected one withdrawal action"
-    let d := d.consumeMData
-    unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action"
-    let inputs ← elements (← mkAppM ``Header.layout #[← mkAppM ``Endpoint.header #[d]])
-    for input in inputs do
-      unless (← whnf input).isConstOf ``Atom.uint do throwError "expected unsigned inputs"
-    withLocalDeclsD (inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))) fun args => do
-      let mut fn := mkApp2 d.appArg! state ctx
-      let mut xs ← mkListLit (mkConst ``Nat) args.toList
-      for f in (← elements d.appFn!.appArg!) do
-        fn := mkApp fn (← mkAppM ``Field.decode #[f,xs])
-        let n := (← elements (← mkAppM ``Field.layout #[f])).size
-        xs ← mkAppM ``List.drop #[toExpr n,xs]
+    Payout.withUintAction state ctx encode d slots fun env fn =>
       withLocalDeclD `supply (mkConst ``Nat) fun supply =>
         withLocalDeclD `amp (mkConst ``Nat) fun amp =>
-          infer ramp burn ⟨ctx,encode,d,args,slots,#[],#[]⟩ fn supply amp
+          infer ramp burn env fn supply amp
 
 end FormalEVM.IR.Auto.Imbalance

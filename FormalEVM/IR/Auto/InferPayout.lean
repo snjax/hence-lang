@@ -104,22 +104,33 @@ partial def walk (env : Env) (term : Expr) (stack : List Expr := []) : MetaM Exp
     return ← bindWord (← mkAppM ``Step.read #[toExpr slot,tag])
   bindUnit (← send env e)
 
+/-- Open a Fixed action over fresh calldata words. Each scalar or vector
+consumes its ABI width, so the body sees typed arguments while the plan
+records indices into the flattened list. The caller selects the method. -/
+def withUintAction (state ctx encode d : Expr) (slots : Array Expr)
+    (k : Env → Expr → MetaM Expr) : MetaM Expr := do
+  let d := d.consumeMData
+  unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action"
+  let fields ← elements d.appFn!.appArg!
+  let widths ← fields.mapM fun f => do
+    let layout ← elements (← mkAppM ``Field.layout #[f])
+    if layout.isEmpty then throwError "expected a nonempty Fixed vector"
+    for atom in layout do
+      unless (← whnf atom).isConstOf ``Atom.uint do
+        throwError "expected uint256 words in action calldata"
+    return layout.size
+  let decls := Array.replicate (widths.foldl Nat.add 0) (`arg, fun _ => pure (mkConst ``Nat))
+  withLocalDeclsD decls fun args => do
+    let mut fn := mkApp2 d.appArg! state ctx
+    let mut xs ← mkListLit (mkConst ``Nat) args.toList
+    for f in fields, n in widths do
+      fn := mkApp fn (← mkAppM ``Field.decode #[f,xs])
+      xs ← mkAppM ``List.drop #[toExpr n,xs]
+    k {ctx,encode,method := d,args,slots} fn
+
 elab "infer_payout " ds:term " selecting " ks:term " using " enc:term : term => do
   withSelection ds enc (some ks) fun state ctx encode slots methods => do
     let #[d] := methods | throwError "expected one payout action"
-    let d := d.consumeMData
-    unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action"
-    let fields ← elements (← mkAppM ``Header.layout #[← mkAppM ``Endpoint.header #[d]])
-    for field in fields do
-      unless (← whnf field).isConstOf ``Atom.uint do
-        throwError "expected uint256 words in payout calldata"
-    withLocalDeclsD (fields.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))) fun args => do
-      let mut fn := mkApp2 d.appArg! state ctx
-      let mut xs ← mkListLit (mkConst ``Nat) args.toList
-      for f in (← elements d.appFn!.appArg!) do
-        fn := mkApp fn (← mkAppM ``Field.decode #[f,xs])
-        let n := (← elements (← mkAppM ``Field.layout #[f])).size
-        xs ← mkAppM ``List.drop #[toExpr n,xs]
-      walk ⟨ctx,encode,d,args,slots,#[],#[]⟩ fn
+    withUintAction state ctx encode d slots fun env fn => walk env fn
 
 end FormalEVM.IR.Auto.Payout
