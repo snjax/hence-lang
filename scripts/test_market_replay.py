@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-from market_replay import DEFAULT, ROOT, MODULE, certificate, check, lake_build, market
+from market_replay import DEFAULT, ROOT, MODULE, ROUTER, certificate, prelude, check, lake_build, market
 
 
 def verify(text):
@@ -16,10 +16,13 @@ def main():
     source = DEFAULT.read_text()
     add = "amount <= maxTokens && minted >= minLiquidity"
     remove = "eth >= minEth && tokens >= minTokens"
-    changed = source.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
+    head, tail = source.split("  external tokenToExchangeSwapInput", 1)
+    swaps = ("tokenToExchangeSwapInput" + tail.removesuffix("}\n")).split("  external ")
+    reordered = head + "".join("  external " + row for row in reversed(swaps)) + "}\n"
+    changed = reordered.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
     changed = changed.replace(remove, "tokens > minTokens")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
-    lake_build.build(MODULE)
+    lake_build.build(MODULE, ROUTER)
     base, variant, bare = market.trade_plans([source, changed, empty])
     code, at, _ = market.link_runtime(base)
     assert code.hex() == (ROOT / "backend/market.runtime.hex").read_text().strip()
@@ -28,6 +31,24 @@ def main():
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
         verify(certificate(model, plan, runtime, labels))
+
+    # All targets remain real JUMPDESTs. Changing either the declaration
+    # order alone or the PC pairing must invalidate the source binding.
+    mixed = dict(at)
+    left, right = "addLiquidity", "removeLiquidity"
+    mixed[left], mixed[right] = mixed[right], mixed[left]
+    for model, sites, obligation in [(reordered, at, "parsed"), (source, mixed, "checked")]:
+        text = prelude(model, base, code, sites)
+        try:
+            check(text + "\nend FormalEVM.Candidate\n")
+        except subprocess.CalledProcessError as err:
+            out = err.stdout + err.stderr
+            errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", out)
+            failed = [text.splitlines()[int(n) - 1].strip() for n, msg in errors
+                      if "Tactic `native_decide` evaluated" in msg]
+            assert failed == [f"{obligation} := by native_decide"] and len(errors) == 1, out
+        else:
+            raise AssertionError(f"accepted wrong service routing ({obligation})")
 
     # Regenerate honest step traces from the damaged bytes. The source, checks,
     # write target and revert site each have an independent proof obligation.
@@ -55,7 +76,7 @@ def main():
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market LP replay passed for reference, shifted and unguarded layouts, plus four rejected obligations")
+    print("Market router and LP replay passed for reference, shifted and unguarded layouts, plus six rejected obligations")
 
 
 if __name__ == "__main__":

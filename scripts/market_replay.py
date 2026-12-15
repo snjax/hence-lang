@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market's two post-quote LP settlement paths."""
+"""Generate a Lean certificate for the Market router and two post-quote LP settlements."""
 import argparse
 import json
 from pathlib import Path
@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 import market
 
 MODULE = "FormalEVM.Market.Liquidity.Replay"
+ROUTER = "FormalEVM.IR.Auto.ServiceReplay"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
@@ -64,28 +65,51 @@ def fragments(code, labels, row, side):
                f"  replay_remove removeGuard removeOwner removeFunds removeDebit removeSupply removeRefund {load} {a} {b}\n")
 
 
-def certificate(source, plan, code, labels):
+def dispatch(plan, labels):
+    rows = market.entries(plan)
+    mode = market.bucket.choose([tag for tag, _ in rows.values()], True)
+    pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
+    methods = ", ".join(f"⟨{tag}, {labels[name]}⟩" for name, (tag, _) in rows.items())
+    # Use the original declaration order independently of the physical table.
+    targets = ", ".join(f"({json.dumps(row['name'])}, {labels[row['name']]})"
+                        for row in plan["surface"]["abi"])
+    return f"""def plan : IR.Bucket.Plan := ⟨{pick}, [{methods}], some {labels['receive']}, .indexed⟩
+def targets : IR.Auto.ServiceReplay.Targets := [{targets}]
+
+theorem dispatch : IR.Auto.ServiceReplay.Certificate raw DSL.Exchange.Full.imports code plan targets {labels['receive']} where
+  parsed := by native_decide
+  checked := by native_decide
+  enabled := rfl
+"""
+
+
+def prelude(source, plan, code, labels):
     init = market.lp.creation({"slots": [], "initial": []}, {}, code)
     header = market.lean_module("Candidate", code, init, labels["reject"])
     header = header.replace("backend/candidate.py", "scripts/market_replay.py")
-    header = header.replace("import FormalEVM.EVM.Machine", f"import {MODULE}")
+    header = header.replace("import FormalEVM.EVM.Machine", f"import {MODULE}\nimport {ROUTER}")
     header = header.replace("by decide +kernel", "by native_decide")
     header = header.replace("end FormalEVM.Candidate", "")
-    add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
     spec = f"""open EVM Market.Liquidity.Replay
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 32000
 
 def raw : List Nat := {json.dumps(source, ensure_ascii=False)}.toUTF8.data.toList.map UInt8.toNat
 
-theorem parsed : Source raw {bounds(add)} {bounds(remove)} = true := by native_decide
+"""
+    return "\n".join([header, spec, dispatch(plan, labels)])
+
+
+def certificate(source, plan, code, labels):
+    add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
+    spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} = true := by native_decide
 """
     theorem = f"""theorem settlement : Certificate raw code {bounds(add)} {bounds(remove)}
     {labels['addPriced']} {labels['collect']} {labels['issued']} {labels['removePriced']}
     {labels['refundShares']} reject :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
-    return "\n".join([header, spec, *fragments(code, labels, add, "add"),
+    return "\n".join([prelude(source, plan, code, labels), spec, *fragments(code, labels, add, "add"),
                       *fragments(code, labels, remove, "remove"), theorem, "end FormalEVM.Candidate\n"])
 
 
@@ -104,7 +128,7 @@ def main():
     source = args.source.read_text()
     plan, = market.trade_plans([source])
     code, labels, _ = market.link_runtime(plan)
-    lake_build.build(MODULE)
+    lake_build.build(MODULE, ROUTER)
     text = certificate(source, plan, code, labels)
     try:
         check(text)
@@ -112,7 +136,7 @@ def main():
         raise SystemExit(error.stdout + error.stderr) from error
     if args.output:
         args.output.write_text(text)
-    print("LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Gated service dispatch, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":
