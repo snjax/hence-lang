@@ -63,13 +63,16 @@ def main():
         assert "witness, stages.verify⟩" in text
         assert "ReadPath.block" in text and "ReadPath.arg " in text
         # Independent role checks. Keep the ABI table and code unchanged when
-        # dropping a route or duplicating a role, then omit a table entry.
+        # dropping a route or duplicating a role, then alter a signature without changing any names.
         if model == source:
             text += """
 namespace FormalEVM.Candidate
-example : ¬ ({witness with hops := witness.hops.drop 1} : Market.Replay.Witness).covered := by native_decide
-example : ¬ ({witness with issueName := witness.burnName} : Market.Replay.Witness).covered := by native_decide
-example : ¬ ({witness with targets := witness.targets.drop 1} : Market.Replay.Witness).covered := by native_decide
+example : ({witness with hops := witness.hops.drop 1} : Market.Replay.Witness).covered raw = false := by native_decide
+example : ({witness with issueName := witness.burnName} : Market.Replay.Witness).covered raw = false := by native_decide
+def flipped : Market.Replay.Witness :=
+  {witness with trades := witness.trades.map fun r => {r with transfer := !r.transfer}}
+example : flipped.trades.map (·.name) = witness.trades.map (·.name) := by native_decide
+example : flipped.covered raw = false := by native_decide
 end FormalEVM.Candidate
 """
         verify(text)

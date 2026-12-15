@@ -1,4 +1,7 @@
 import FormalEVM.IR.Auto.ServiceEntry
+import FormalEVM.IR.Auto.ServiceDispatch
+import FormalEVM.IR.Auto.ServiceReserveResult
+import FormalEVM.IR.Auto.ServicePaymentResult
 import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteHistory
@@ -65,22 +68,33 @@ structure Witness where
   issueName : String
   burnName : String
 
-def Witness.names (w : Witness) : List String :=
-  (GetterReplay.methods ++ UpdateReplay.methods).map (fun m => (Exchange.method m).name) ++
-  w.quotes.map (·.name) ++ w.trades.map (·.name) ++ w.hops.map (·.reader.name) ++
-  [w.issueName, w.burnName]
+inductive Role where
+  | getter (m : Exchange.Method)
+  | update (m : Exchange.Method)
+  | quote (r : QuoteReplay.Route)
+  | direct (r : ServiceTrades.Route)
+  | routed (r : ServiceRoutes.Hop)
+  | liquidity (m : ServiceLiquidityEntry.Method)
 
-/-- Dispatch binds the target list to all parsed endpoints, in declaration
-    order. Each endpoint must have exactly one role. Receive is separate. -/
-def Witness.covered (w : Witness) : Prop :=
-  w.names.Nodup ∧ w.names.Perm (w.targets.map Prod.fst)
+def Witness.roles (w : Witness) : List Role :=
+  GetterReplay.methods.map Role.getter ++ UpdateReplay.methods.map Role.update ++
+  w.quotes.map Role.quote ++ w.trades.map Role.direct ++ w.hops.map Role.routed ++
+  [.liquidity .issue, .liquidity .burn]
 
-instance (w : Witness) : Decidable w.covered := by unfold Witness.covered; infer_instance
+def Witness.describe (w : Witness) : Role → DSL.Service.Endpoint
+  | .getter m | .update m => ServiceRoute.endpoint (Exchange.method m)
+  | .quote r => ServiceRoute.endpoint r.method
+  | .direct r => r.endpoint
+  | .routed r => r.endpoint
+  | .liquidity m => m.endpoint w.issueName w.burnName
+
+def Witness.covered (w : Witness) (actions : List Nat) :=
+  ServiceReplay.aligned actions imports w.roles w.describe
 
 abbrev Witness.reject (w : Witness) := GatedBucket.rejectPC w.plan
 
 structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop where
-  covered : w.covered
+  covered : w.covered actions = true
   entry : ServiceReplay.Entry actions imports boot body base total
   views : GetterReplay.Certificate actions body w.plan w.targets w.receiver w.gates w.readers
   updates : UpdateReplay.Certificate actions body w.plan w.targets w.receiver w.gates w.readers
@@ -199,6 +213,10 @@ def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
     for disconnected segments alone do not satisfy it. -/
 structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop
     extends Stages actions boot body base total w where
+  dispatch : ServiceReplay.Dispatch actions imports body w.plan w.targets w.receiver w.roles w.describe
+  quotes : ServiceQuotes.History actions imports body w.plan w.targets w.receiver
+    w.gates w.readers w.quotes w.query w.reply w.priceExit
+  reserve : ServiceReserve.History body w.query w.reject w.locks
   swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
     DSL.Service.Translation actions imports p → Selected w.trades call f →
     j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
@@ -225,7 +243,8 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
 
 theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
     Checked actions boot body base total w := by
-  refine ⟨h,?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
+  refine ⟨h,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
+    h.direct.reserves.history,?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
     h.lpEntry.resolution,h.lpEntry.resolution.execute h.liquidity.parsed h.seed
       h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
