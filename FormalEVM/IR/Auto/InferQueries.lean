@@ -70,6 +70,9 @@ def expose (term : Expr) (stop : Expr → Bool) : MetaM Expr := do
   for _ in [:32] do
     e := (← zetaReduce e.headBeta).headBeta.consumeMData
     if stop e then return e
+    if let some reduced ← reduceRecMatcher? e then
+      e := reduced
+      continue
     let some body ← unfoldDefinition? e | break
     e := body
   throwError "expected a kernel call or a pure binding, got {term}"

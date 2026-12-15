@@ -37,12 +37,22 @@ private def done (e : Expr) : Bool :=
 /-- Inline nested sequences of Option and Flow, leaving the supplied opaque
 kernel boundaries intact. Only words cross into the stack plan. Pure tuples
 are passed through to the caller and projected by PureQuery.Scope.call. -/
-private partial def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
+partial def collect (s : PureQuery.Scope) (term : Expr) (ks : List Expr)
     (steps : Array Expr) : MetaM (Array Expr × Nat) := do
   let kernel := fun e : Expr => s.heads.contains (e.getAppFn.constName?.getD .anonymous)
   let e ← PureQuery.expose term fun e =>
     e.isAppOf ``Bind.bind || e.isAppOf ``liftM || done e || kernel e ||
-    e.isAppOf ``Flow.call || e.isAppOf ``readWord || arithmetic e
+    e.isAppOf ``Flow.call || e.isAppOf ``readWord || arithmetic e || e.isAppOf ``ite
+  if e.isAppOf ``ite then
+    -- A closed choice may select an operation itself (a function passed
+    -- into a vector map) or the result of a partial calculation.
+    let args := e.getAppArgs
+    unless args.size ≥ 5 do throwError "expected a complete conditional"
+    let dec ← whnf (← mkDecide args[1]!)
+    let choice ← if dec.isConstOf ``Bool.true then pure args[3]!
+      else if dec.isConstOf ``Bool.false then pure args[4]!
+      else throwError "expected a static choice"
+    return ← collect s (mkAppN choice (args.extract 5 args.size)) ks steps
   if e.isAppOf ``Bind.bind then
     return ← collect s e.appFn!.appArg! (e.appArg! :: ks) steps
   if e.isAppOf ``liftM then return ← collect s e.appArg! ks steps

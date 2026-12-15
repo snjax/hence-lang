@@ -43,6 +43,31 @@ def _step(data, kernels, width, i):
     raise ValueError("unknown mixed query operation")
 
 
+def path(data, kernels, width):
+    steps = tuple(_step(x, kernels, width, i) for i, x in enumerate(data["steps"]))
+    reads = [i for i, s in enumerate(steps) if isinstance(s, fixed_calls.Call)]
+    if not reads or reads[-1] - reads[0] + 1 != len(reads):
+        raise ValueError("expected consecutive strict reads")
+    start, stop = reads[0], reads[-1] + 1
+    if not any(isinstance(s, pure.Call) for s in steps[:start]):
+        raise ValueError("expected a pure kernel before reading")
+    if (stop == len(steps) or any(not isinstance(s, tuple) for s in steps[stop:])
+            or pure._nat(data["result"]) != len(steps) - 1):
+        raise ValueError("expected a checked arithmetic reply")
+    return steps, start, stop
+
+
+def invoke(step, label, lookup, helper, resolve):
+    if isinstance(step, fixed_calls.Call):
+        target = lookup(step.slot, step.tag)
+        fixed.validate_names(target)
+        jump = f"@{target} JUMP"
+    else:
+        shared = helper if helper is not None and helper[1] == step.label else None
+        jump = step.jump(helper=shared, resolve=resolve)
+    return f"@{label} {jump} {label}: DEST"
+
+
 @dataclass(frozen=True)
 class Row:
     name: str
@@ -56,17 +81,7 @@ class Row:
         inputs = tuple(data["inputs"])
         if set(inputs) - {"uint256"}:
             raise ValueError("expected unsigned query arguments")
-        steps = tuple(_step(x, kernels, len(inputs), i) for i, x in enumerate(data["steps"]))
-        reads = [i for i, s in enumerate(steps) if isinstance(s, fixed_calls.Call)]
-        if not reads or reads[-1] - reads[0] + 1 != len(reads):
-            raise ValueError("expected consecutive strict reads")
-        start, stop = reads[0], reads[-1] + 1
-        if not any(isinstance(s, pure.Call) for s in steps[:start]):
-            raise ValueError("expected a pure kernel before reading")
-        if (stop == len(steps) or any(not isinstance(s, tuple) for s in steps[stop:])
-                or pure._nat(data["result"]) != len(steps) - 1):
-            raise ValueError("expected a checked arithmetic reply")
-        return cls(data["name"], inputs, steps, start, stop)
+        return cls(data["name"], inputs, *path(data, kernels, len(inputs)))
 
     def _reply(self, reject):
         # Every read is performed, including before a failing arithmetic
@@ -119,14 +134,7 @@ class Row:
             if isinstance(step, tuple):
                 return next(fixed_updates.requirements([step], f"@{reject} JUMPI",
                             resolve=resolve, scale=False, positive=set()))
-            if isinstance(step, fixed_calls.Call):
-                target = lookup(step.slot, step.tag)
-                fixed.validate_names(target)
-                jump = f"@{target} JUMP"
-            else:
-                shared = helper if helper is not None and helper[1] == step.label else None
-                jump = step.jump(helper=shared, resolve=resolve)
-            return f"@{labels[i]} {jump} {labels[i]}: DEST"
+            return invoke(step, labels[i], lookup, helper, resolve)
 
         held, reply = self._reply(reject)
         words = [resolve(pair) for pair in held]
