@@ -1,13 +1,13 @@
-"""Build and certify standalone runtimes composed of local Fixed actions.
+"""Build mixed Fixed runtimes and certify the local action subset.
 
 The generated certificate starts with the linked bytes. Selectors, widths,
 slots, guards, assignments and event arguments are rechecked against the public
 Lean definitions. A mixed runtime exposes the action subset to the caller and
-leaves the getter obligations for a separate proof.
+leaves getters and external queries for separate proofs.
 """
 from dataclasses import dataclass
 import json
-from . import bucket, fixed, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_remote, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,7 @@ class Runtime:
     arms: tuple  # (selector, entry PC, body PC, calldata width) in DSL order
     action_indices: tuple[int, ...]
     bounded: bool = False
+    remote_indices: tuple[int, ...] = ()
 
     @property
     def body_pc(self):
@@ -26,7 +27,7 @@ class Runtime:
         """Append to a module importing IR.Auto.UpdateReplay and the original endpoints.
 
         The all-actions case emits `certified` for the entire table. In the
-        mixed case only `selected` is proved on `indices`; getters still need
+        mixed case only `selected` is proved on `indices`; getters and queries need
         their own certificate for these same code, table and entry objects.
         """
         fixed.validate_names(methods, storage, events, namespace)
@@ -72,29 +73,36 @@ end {namespace}
 """
 
 
-def _catalogue(updates, getters, methods, order):
+def _catalogue(updates, getters, methods, order, reads):
     rows = {r["name"]: (r["selector"], len(r["types"]), False)
             for r in updates.rows.values()}
     for r in getters.rows:
         if methods is None or r.name not in methods or r.name in rows:
             raise ValueError(f"expected a unique getter selector for {r.name}")
         rows[r.name] = (methods[r.name][0], int(r.count is not None), True)
+    for r in reads:
+        if methods is None or r.name not in methods or r.name in rows:
+            raise ValueError(f"expected a unique remote selector for {r.name}")
+        rows[r.name] = (methods[r.name][0], 0, r.output is None)
     if methods is not None and methods != rows:
-        raise ValueError("update and getter plans disagree with the Fixed catalogue")
-    names = tuple(order) if order is not None else getters.names + updates.names
+        raise ValueError("endpoint plans disagree with the Fixed catalogue")
+    names = tuple(order) if order is not None else getters.names + updates.names + tuple(r.name for r in reads)
     if len(names) != len(rows) or set(names) != set(rows):
         raise ValueError("order must list each endpoint exactly once")
     return {name: rows[name] for name in names}
 
 
-def compile_runtime(updates, *, getters=None, methods=None, order=None):
+def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None):
     """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
-    alphabetically sorted catalogue. By default, getters precede all updates.
+    alphabetically sorted catalogue. The default order is getters, local updates,
+    then remote reads. A remote plan has name, target slot, external tag,
+    args (self/sender), and output slot (None for views).
     """
     getters = getters or fixed.Getters(())
-    methods = _catalogue(updates, getters, methods, order)
+    reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
+    methods = _catalogue(updates, getters, methods, order, reads)
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -103,9 +111,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None):
     stub = bucket.prefix(dict.fromkeys(tags, 0), None, mode, gate=True)
     image = generate.Image()
     image.emit("0 " * 56 + "reject: " + "0 " * (len(stub)-56))
-    if updates.names:
+    if updates.names or any(r.output is not None for r in reads):
         image.emit("done: DEST 0 0 TSTORE STOP")
-    if getters.names:
+    if getters.names or any(r.output is None for r in reads):
         image.emit("reply: DEST 0 STORE 32 0 RETURN")
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
@@ -123,6 +131,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None):
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply="@reply JUMP")
     for name in updates.names:
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done="@done JUMP")
+    fixed_remote.emit(reads, arm, image.emit)
     data = image.link()
     arms = tuple((tag, image.labels[names[name]], image.labels[names[name]+".body"], 4 + 32*n)
                  for name, (tag, n, _) in methods.items())
@@ -130,13 +139,15 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None):
     prefix = bucket.prefix(targets, None, mode, gate=True)
     if len(prefix) != len(stub) or len(data) > 24576:
         raise ValueError("invalid runtime size")
-    indices = tuple(i for i, (_, _, view) in enumerate(methods.values()) if not view)
+    indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
+    remote_names = {r.name for r in reads}
+    remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)
     # State values consumed by arithmetic and event payloads need
     # canonical word bounds beyond simple correspondence with storage.
     bounded = any(any(t[0] in ("add", "sub") for t in r["tests"]) or
                   any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])
                   for r in updates.rows.values())
-    return Runtime(prefix + data[len(stub):], mode, arms, indices, bounded)
+    return Runtime(prefix + data[len(stub):], mode, arms, indices, bounded, remote_indices)
 
 
 def infer(module, methods, storage, *, indices=None):
