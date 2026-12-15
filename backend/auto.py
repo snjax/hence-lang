@@ -855,6 +855,9 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         return link_errors(Image(code, slots, mode, entries, starts, logical, packing), handlers, errors,
                            fast_guards=fast_guards)
 
+    precheck = router == "precheck"
+    if precheck:
+        router = "grouped"
     if router in ("compact", "fused", "local", "grouped") or (router is None and len(tags) <= 3):
         try:
             # Per-arm CALLVALUE OR saves five gas on every selected method
@@ -884,7 +887,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                     order=order+[last], fused=mode in ("fused", "local", "grouped"),
                     masked=mode == "fused" or (mode == "grouped" and uniform),
                     local=mode == "local", grouped=mode == "grouped",
-                    preload=router is None and not errors and not heads
+                    precheck=precheck,
+                    preload=(router is None or precheck) and not errors and not heads
                             and all(ty == "uint" for m in methods for ty in m["inputs"]),
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
                 return linked(code, mode, entries, starts)

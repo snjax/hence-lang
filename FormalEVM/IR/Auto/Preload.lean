@@ -23,13 +23,13 @@ def words (p : Prefix) (i : Input) :=
 theorem room (p : Prefix) (i : Input) : (p.words i).length ≤ 2 := by
   cases p with | mk n k => cases k <;> simp [words]
 
-def check (p : Prefix) (c : Bytes) :=
+def check (p : Prefix) (c : Bytes) (pc : Nat) :=
   match p.literal with
-  | none => sees c 0 [.lit 1 p.offset,.op 0x35]
-  | some n => sees c 0 [.lit 1 n,.lit 1 p.offset,.op 0x35]
+  | none => sees c pc [.lit 1 p.offset,.op 0x35]
+  | some n => sees c pc [.lit 1 n,.lit 1 p.offset,.op 0x35]
 
-theorem load {p : Prefix} {i : Input} {c : Bytes} (h : p.check c = true) :
-    Path c i {} p.fee ⟨p.size,p.words i,[]⟩ := by
+theorem load {p : Prefix} {i : Input} {c : Bytes} {pc : Nat} (h : p.check c pc = true) :
+    Path c i ⟨pc,[],[]⟩ p.fee ⟨pc+p.size,p.words i,[]⟩ := by
   rcases p with ⟨off,_|k⟩ <;>
     simp only [check,sees,Bool.and_eq_true,decide_eq_true_eq] at h
   · obtain ⟨⟨a,v⟩,b,_⟩ := h
@@ -41,6 +41,58 @@ theorem load {p : Prefix} {i : Input} {c : Bytes} (h : p.check c = true) :
   refine Path.first (Proof.Steps.push1 b w) (by simp [fee]) ?_
   refine Path.first (g := 3) ?_ (by simp [words,fee]) (.refl _)
   simp only [step,d]; rfl
+
+/-- An explicit rejection branch is useful when short or paid calls are
+    frequent. It runs before both the cache and the selector are read. -/
+def head (p : Prefix) (c : Bytes) (n bad : Nat) (r : Compact.Rule) (early : Bool) :=
+  if early then
+    (sees c 0 [.lit 1 n,.op 0x36,.op 0x10] && Compact.tailCheck c 4 bad true) &&
+    p.check c 9 && sees c (9+p.size) [.op 0x5f,.op 0x35,.lit 1 224,.op 0x1c]
+  else p.check c 0 && Compact.uniformAt c p.size n r
+
+def site (p : Prefix) (r : Compact.Rule) (early : Bool) :=
+  if early then 9+p.size+5 else p.size+11+r.width
+
+def cost (p : Prefix) (r : Compact.Rule) (early : Bool) :=
+  if early then 26+p.fee+11 else p.fee+(24+r.cost)
+
+private theorem select {pc : Nat} {xs : List Nat} {i : Input} {c : Bytes}
+    (h : sees c pc [.op 0x5f,.op 0x35,.lit 1 224,.op 0x1c] = true)
+    (room : xs.length ≤ 2) :
+    Path c i ⟨pc,xs,[]⟩ 11 ⟨pc+5,sig i::xs,[]⟩ := by
+  simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at h
+  obtain ⟨a,b,⟨d,v⟩,f,_⟩ := h
+  refine Path.first (g := 2) (b := ⟨pc+1,0::xs,[]⟩) ?_ (by simp; omega) ?_
+  · simp only [step,a]
+  refine Path.first (g := 3) (b := ⟨pc+2,read 32 i.data::xs,[]⟩) ?_ (by simp; omega) ?_
+  · simp only [step,b]; rfl
+  refine Path.first (Proof.Steps.push1 d v) (by simp; omega) ?_
+  refine Path.first (g := 3) ?_ (by simp; omega) (.refl _)
+  unfold sig
+  rw [← selector]
+  simp only [step,f]
+
+theorem arrive {p : Prefix} {i : Input} {c : Bytes} {r : Compact.Rule}
+    {n bad : Nat} {early : Bool} (h : p.head c n bad r early = true)
+    (reject : Region.reject c bad = true) :
+    (¬ allowed n i ∧ Path c i {} 26 ⟨bad,[],[]⟩) ∨
+    Path c i {} (p.cost r early)
+      ⟨p.site r early,r.result (sig i) (Compact.guardWord n i)::p.words i,[]⟩ := by
+  have room := p.room i
+  cases early <;> simp only [head,site,cost,Bool.false_eq_true,↓reduceIte,
+    Bool.and_eq_true] at h ⊢
+  · have pre := load (i := i) h.1
+    rw [Nat.zero_add] at pre
+    exact .inr (pre.trans (Compact.uniformOn h.2 (by omega)))
+  obtain ⟨⟨⟨a,b⟩,ld⟩,s⟩ := h
+  have step := Compact.checkSizeOn (pc := 0) (i := i) (xs := [])
+    (Bool.and_eq_true_iff.mpr ⟨a,b⟩) reject (by simp) (by simp)
+  by_cases ok : allowed n i
+  · rw [ite_eq_left ok] at step
+    rw [r.pass (Compact.guard_zero.mpr ok)]
+    exact .inr ((step.trans (load ld)).trans (select s room))
+  rw [ite_eq_right ok] at step
+  exact .inl ⟨ok,step⟩
 
 end Prefix
 
@@ -127,10 +179,11 @@ structure Preload (α : Type) (d : DSL.Contract) (c : Bytes) where
   floor : Nat
   cache : Preload.Prefix
   rule : Compact.Rule := .zero
-  header : (cache.check c && Compact.uniformAt c cache.size floor rule &&
+  early : Bool := false
+  header : (cache.head c floor fail rule early &&
     order.all (fun k => rule.accepts (entry k).tag && decide (size (method k) = floor))) = true
-  checked : Preload.dispatch entry consume c fail (cache.size + 11 + rule.width) order = true
-  bounded : cache.fee + (24 + rule.cost) + (22 * order.length + 1) ≤ 235
+  checked : Preload.dispatch entry consume c fail (cache.site rule early) order = true
+  bounded : cache.cost rule early + (22 * order.length + 1) ≤ 235
   reject : Region.reject c fail = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
   selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
@@ -152,12 +205,18 @@ theorem Preload.runtime {α d c l} (r : Preload α d c)
   intro i e s env good
   have h := r.header
   simp only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at h
-  obtain ⟨⟨load,mask⟩,uniform⟩ := h
+  obtain ⟨head,uniform⟩ := h
   have room := r.cache.room i
-  have pre := (Prefix.load (i := i) load).trans (Compact.uniformOn mask (by omega))
+  rcases Prefix.arrive (i := i) head r.reject with ⟨no,deny⟩ | pre
+  · have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure deny) (by decide : 26 ≤ 235)
+    refine .inl ⟨?_,q.abort r.reject (by simp) (by decide)⟩
+    intro m member dec
+    rw [r.methods] at member
+    obtain ⟨k,hk,rfl⟩ := List.mem_map.mp member
+    exact no (by rw [← (uniform k ((r.same k).mpr hk)).2]; exact dec.2.1)
   obtain ⟨cost,cap,next⟩ := route (x := r.rule.result (sig i) (Compact.guardWord r.floor i)) (i := i)
     r.entry r.consume r.order r.checked r.reject room
-  have bound : r.cache.fee + (24 + r.rule.cost) + cost ≤ 235 := by have := r.bounded; omega
+  have bound : r.cache.cost r.rule r.early + cost ≤ 235 := by have := r.bounded; omega
   rcases next with ⟨miss,path⟩ | ⟨k,mem,eq,path⟩
   · have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
     refine .inl ⟨?_,q.abort r.reject (by omega) (by decide)⟩

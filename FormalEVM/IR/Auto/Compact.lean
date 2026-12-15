@@ -22,26 +22,34 @@ def gate (c : Bytes) (m : Bucket.Method) (n bad : Nat) (pay : Bool := false) :=
     if n = 4 then !pay
     else sees c m.pc [.lit 1 n,.op 0x36,.op 0x10] && tailCheck c (m.pc+4) bad pay
 
-theorem checkSize {n bad : Nat} {pay : Bool}
+theorem checkSizeOn {xs : List Nat} {n bad : Nat} {pay : Bool}
     (h : (sees c pc [.lit 1 n,.op 0x36,.op 0x10] && tailCheck c (pc+4) bad pay) = true)
-    (reject : Region.reject c bad = true) (free : pay = false → i.value = 0) :
-    Path c i ⟨pc,[sig i],[]⟩ (8+tailFee pay)
-      ⟨if allowed n i then afterTail (pc+4) pay else bad,[sig i],[]⟩ := by
+    (reject : Region.reject c bad = true) (free : pay = false → i.value = 0)
+    (room : xs.length ≤ 1022) :
+    Path c i ⟨pc,xs,[]⟩ (8+tailFee pay)
+      ⟨if allowed n i then afterTail (pc+4) pay else bad,xs,[]⟩ := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at h
   obtain ⟨⟨⟨a,v⟩,b,d,_⟩,check⟩ := h
-  have p : Path c i ⟨pc,[sig i],[]⟩ 8
-      ⟨pc+4,[flag (i.data.length < n),sig i],[]⟩ := by
-    refine Path.first (Proof.Steps.push1 a v) (by simp) ?_
-    refine Path.first (g := 2) (b := ⟨pc+3,[i.data.length,n,sig i],[]⟩) ?_ (by simp) ?_
+  have p : Path c i ⟨pc,xs,[]⟩ 8
+      ⟨pc+4,(flag (i.data.length < n))::xs,[]⟩ := by
+    refine Path.first (Proof.Steps.push1 a v) (by simp; omega) ?_
+    refine Path.first (g := 2) (b := ⟨pc+3,i.data.length::n::xs,[]⟩) ?_ (by simp; omega) ?_
     · simp only [step,b]
-    refine Path.first (g := 3) (b := ⟨pc+4,[flag (i.data.length < n),sig i],[]⟩) ?_ (by simp) (.refl _)
+    refine Path.first (g := 3) (b := ⟨pc+4,(flag (i.data.length < n))::xs,[]⟩) ?_ (by simp; omega) (.refl _)
     simp only [step,d]
   have accept : flag (i.data.length < n) = 0 ∧ (pay = false ∨ i.value = 0) ↔ allowed n i := by
     rw [Proof.flag_zero,Nat.not_lt]
     exact ⟨fun h => ⟨h.2.elim free id,h.1⟩, fun h => ⟨h.2,.inr h.1⟩⟩
-  have path := p.trans (tailPath check reject (by simp))
+  have path := p.trans (tailPath check reject room)
   simp only [accept] at path
   exact path
+
+theorem checkSize {n bad : Nat} {pay : Bool}
+    (h : (sees c pc [.lit 1 n,.op 0x36,.op 0x10] && tailCheck c (pc+4) bad pay) = true)
+    (reject : Region.reject c bad = true) (free : pay = false → i.value = 0) :
+    Path c i ⟨pc,[sig i],[]⟩ (8+tailFee pay)
+      ⟨if allowed n i then afterTail (pc+4) pay else bad,[sig i],[]⟩ :=
+  checkSizeOn h reject free (by simp)
 
 private theorem guarded {n bad : Nat} {m : Bucket.Method} {pay : Bool}
     (ok : gate c m n bad pay = true) (reject : Region.reject c bad = true)

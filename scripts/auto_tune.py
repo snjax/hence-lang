@@ -132,6 +132,10 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
         def search():
             for label, options in routers:
                 yield "default", label, dict(options, pack=pack)
+            if not generated and base.preload:
+                # Changing only the guard adds a byte or two. The saved
+                # selector walk must repay that on the supplied transactions.
+                yield "default", "precheck", dict(router="precheck", pack=pack)
             if auto_pack:
                 for scheme, params in auto_layouts.proposals(parsed, base, profile["calls"]):
                     for label, options in routers:

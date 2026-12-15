@@ -58,7 +58,7 @@ def _mask(tags):
 
 
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
-         local=False, grouped=False, relocations=None, preload=False):
+         local=False, grouped=False, relocations=None, preload=False, precheck=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -110,7 +110,13 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     if common and preload and n > 1:
         cache, emit = _hoist(order, arities[0], emit)
     mask = _mask(tags) if masked else b""
-    if common:
+    if precheck:
+        if not cache:
+            raise ValueError("precheck needs a shared ABI operand")
+        # Nine bytes guard length and CALLVALUE, then read the argument
+        # and selector only after an accepted request.
+        prefix = 9 + len(cache) + 5
+    elif common:
         prefix = 11 + len(cache) + len(mask)
     elif masked:
         prefix = 6 + len(mask)
@@ -160,6 +166,10 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
 
     if local:
         head = bytearray.fromhex("5f3560e01c")
+    elif precheck:
+        head = bytearray((0x60, common, 0x36, 0x10, 0x34, 0x17, 0x60, reject, 0x57))
+        head.extend(cache)
+        head.extend(bytes.fromhex("5f3560e01c"))
     elif common:
         head = bytearray(cache) + bytes.fromhex("5f3560e01c60")
         head.extend((common, 0x36, 0x10, 0x34, 0x17))
