@@ -1,3 +1,4 @@
+import FormalEVM.Market.Exact.Common
 import FormalEVM.Market.Liquidity.Calls
 
 /-! Costed composition of market blocks. A continuation receives the
@@ -8,24 +9,8 @@ open World World.Execution
 set_option maxRecDepth 48000
 set_option maxHeartbeats 450000
 
-def low (j : State) (p : Process) (gas : Nat) (k : Option Outcome) : Option Outcome :=
-  if p.env.gas < gas then some ⟨j,.exception,0,p.observations⟩ else k
-
 variable {p q : Process} {gas : Nat} {j : State} {out : Option Outcome}
     {asset : Address} {ret : Nat} {r : Transfer.Request} {tail : List Nat}
-
-theorem adv (path : Gate.Linear p gas q) (next : eval j q = out) :
-    eval j p = low j p gas out := by
-  unfold low
-  split
-  · exact path.low (by assumption) j
-  · exact (path.paid (Nat.le_of_not_lt (by assumption)) j).trans next
-
-theorem bind {a : Option Outcome} {f g : Outcome → Option Outcome}
-    (h : ∀ x, a = some x → f x = g x) : a.bind f = a.bind g := by
-  cases a with
-  | none => rfl
-  | some x => exact h x rfl
 
 def token (j : State) (p : Process) (asset : Address) (r : Transfer.Request)
     (ret : Nat) (tail : List Nat) (k : Process → Option Outcome) :=
