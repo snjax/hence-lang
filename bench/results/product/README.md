@@ -7,7 +7,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=1 python3 bench/product.py --check
 ```
 
-These measurements use compiler revision `09857b57`. The check builds
+The source and bytecode generator match revision `06ab4e5b`. The check builds
 [Product](../../../examples/fixed/Product.lean) through
 `scripts/fem.py build --engine fixed --trust native`, compiles the references
 and replays the history on a private Anvil node. Add `--package .work/Product`
@@ -15,7 +15,9 @@ to verify an existing native package. Use `--write` to regenerate the data.
 
 Product is a five-method, fee-free exchange with two reserve getters, supply
 and two directions of trade. Supply credits both reserves without issuing
-shares. The trade output is `floor(input * reserveOut / (reserveIn + input))`.
+shares. In each direction, `checkedMax` selects the largest output satisfying
+`output * (reserveIn + input) ≤ input * reserveOut`. For a positive
+denominator this is `floor(input * reserveOut / (reserveIn + input))`.
 Each intermediate must fit a word. A zero denominator, zero output or an
 output below the submitted minimum reverts before either token call.
 
@@ -23,17 +25,17 @@ output below the submitted minimum reverts before either token call.
 
 | Transaction | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deployment | 202,681 | 249,410 | 206,050 | 264,097 |
-| Initial supply | 144,632 | 144,873 | 144,812 | 145,011 |
-| Sell X at the exact minimum | 71,194 | 71,472 | 71,271 | 71,589 |
-| Sell Y at the exact minimum | 71,183 | 71,495 | 71,315 | 71,611 |
-| Read X reserve | 23,375 | 23,421 | 23,344 | 23,411 |
-| Read Y reserve | 23,375 | 23,514 | 23,410 | 23,433 |
-| Second token refuses supply | 68,223 | 68,476 | 68,383 | 68,454 |
-| Overflow multiplying price numerator | 26,346 | 26,516 | 26,413 | 26,387 |
-| Minimum output too high | 26,055 | 26,337 | 26,133 | 26,133 |
-| Supply with ETH | 21,544 | 21,375 | 21,352 | 21,363 |
-| Overflow after both calls (control) | 57,154 | 58,544 | 57,962 | 58,221 |
+| Deployment | 200,209 | 249,410 | 206,050 | 264,097 |
+| Initial supply | 144,626 | 144,873 | 144,812 | 145,011 |
+| Sell X at the exact minimum | 71,188 | 71,472 | 71,271 | 71,589 |
+| Sell Y at the exact minimum | 71,177 | 71,495 | 71,315 | 71,611 |
+| Read X reserve | 23,369 | 23,421 | 23,344 | 23,411 |
+| Read Y reserve | 23,369 | 23,514 | 23,410 | 23,433 |
+| Second token refuses supply | 68,217 | 68,476 | 68,383 | 68,454 |
+| Overflow multiplying price numerator | 26,340 | 26,516 | 26,413 | 26,387 |
+| Minimum output too high | 26,049 | 26,337 | 26,133 | 26,133 |
+| Supply with ETH | 21,538 | 21,375 | 21,352 | 21,363 |
+| Overflow after both calls (control) | 57,148 | 58,544 | 57,962 | 58,221 |
 
 [calls.tsv](calls.tsv) minimizes gas separately for each row.
 [summary.tsv](summary.tsv) picks one build per compiler by total receipt gas,
@@ -47,18 +49,20 @@ Each row below uses the best single build per compiler for that workload.
 
 | Workload | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deployment and 40 calls | 1,701,136 | 1,787,754 | 1,712,771 | 1,778,882 |
-| All 40 calls | 1,498,455 | 1,504,166 | 1,500,451 | 1,514,785 |
-| 13 successful calls | 775,597 | 778,526 | 776,845 | 779,391 |
-| 27 reverting calls | 722,858 | 725,640 | 723,060 | 735,394 |
+| Deployment and 40 calls | 1,698,424 | 1,787,754 | 1,712,771 | 1,778,882 |
+| All 40 calls | 1,498,215 | 1,504,166 | 1,500,451 | 1,514,785 |
+| 13 successful calls | 775,519 | 778,526 | 776,845 | 779,391 |
+| 27 reverting calls | 722,696 | 725,640 | 723,060 | 735,394 |
 
-The 480-byte Fixed runtime saves **11,635 gas** over Solar for the complete
-history, including deployment. Calls alone save 1,996. The cheapest Solar
+The 468-byte Fixed runtime saves **14,347 gas** over Solar for the complete
+history, including deployment. Calls alone save 2,236. The cheapest Solar
 deployment uses the eager build, while the cheapest complete history uses lazy.
 
-Both X reserve reads cost 31 gas more than Solar and
-a zero denominator costs 8 more than Lithe. The 12 invalid calls with ETH,
-short input or unknown selectors cost 41–192 more than their row minima.
+The absolute jump table saves 12 bytes, 2,472 deployment gas and 6 gas on
+each of the 40 calls compared with the prior build at `edcbb6f5`.
+Both X reserve reads still cost 25 gas more than Solar and
+a zero denominator costs 2 more than Lithe. The 12 invalid calls with ETH,
+short input or unknown selectors cost 35–186 more than their row minima.
 Fixed checks the transient lock before dispatch, paying 100 gas even for
 malformed calldata.
 

@@ -1,0 +1,54 @@
+# Fixed Treasury on Cancun
+
+Run from the repository root on x86-64 Linux with the project Lean toolchain.
+
+```sh
+python3 bench/toolchain.py
+LEAN_NUM_THREADS=1 python3 bench/treasury.py --check
+```
+
+The runner builds [Treasury](../../../examples/fixed/Treasury.lean) with
+`scripts/fem.py build --engine fixed --trust native`. Add
+`--package .work/Treasury` to verify an existing native package. Use
+`--write` to regenerate the tables. Only build trusted local Lean sources.
+
+## Receipt gas
+
+| Block | Transaction | Outcome | Gas |
+|---:|---|---|---:|
+| 6 | Deploy with token address | Success | 167,798 |
+| 9 | Fund 60 with a trailing word | Success | 83,365 |
+| 10 | Fund 21 with 20 allowance left | Revert | 28,801 |
+| 171 | Payer tries to pay 1 | Revert | 24,029 |
+| 178 | Manager withdraws 12 with a trailing word | Success | 58,195 |
+| 179 | Pay 13 with 34 trailing bytes | Success | 58,612 |
+| 180 | Pay 3 to the largest address | Success | 58,224 |
+| 181 | Pay 1 to the zero address | Revert | 28,797 |
+| 184 | Fund 20 | Success | 44,009 |
+| 185 | Pay remaining 52 | Success | 36,324 |
+| 186 | Read the last amount funded | Success | 23,369 |
+
+The 321-byte runtime at `06ab4e5b` saves 11 bytes and 2,292 deployment gas
+compared with the previous dispatcher at `edcbb6f5`. All 175 direct calls
+save 6 gas each, including 168 reverts. The history deliberately exercises
+every truncated calldata length. Its mix of operations is a regression test
+for the Fixed compiler only.
+
+## Scope
+
+* [calls.tsv](calls.tsv) lists the five constructor attempts and all
+  direct Treasury transactions in block order. Gas includes calldata,
+  child execution and refunds. Caller indices refer to Anvil accounts
+  starting at zero. The manager is account 2 and the payer is account 1.
+* The [integration test](../../../scripts/test_fixed_treasury.py) deploys
+  a real [ERC-20](../../../backend/token.creation.hex) and checks exact
+  token requests, balances, allowances, logs, Treasury state and rollback.
+  The test also verifies that a call through a relay lacks the manager's
+  authority. Token setup and transactions sent to the relay are excluded.
+  The runner adds one final mined `stored()` read returning 20.
+* [measurements.json](measurements.json) records the source and image
+  hashes, Anvil version and certificate assumptions. The native build
+  uses six additional `native_decide` facts. Its `abi-only` certificate
+  assumes `Coverage.SupportedSeries` and states totality through
+  `Timed.TotalWithPeers`. This measurement exercises a specific token
+  without claiming a formal proof of composition.

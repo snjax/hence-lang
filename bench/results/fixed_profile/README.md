@@ -32,8 +32,8 @@ share one measurement.
 | Count deployment | 71,188 | 67,367 | 70,175 |
 | Initial count read | 23,344 | 23,228 | 23,343 |
 | First increment | 43,753 | 43,412 | 43,653 |
-| Buckets deployment | 210,134 | 164,845 | 176,603 |
-| First move | 52,346 | 52,021 | 52,240 |
+| Buckets deployment | 207,440 | 164,845 | 176,603 |
+| First move | 52,340 | 52,021 | 52,240 |
 
 * The linear dispatcher and inlined exits shrink Count from 148 to 82
   runtime bytes. Its dispatch prefix including the transient read and
@@ -44,10 +44,11 @@ share one measurement.
   Lithe by 8,621 and 1,562 respectively but trails guarded Solar by
   2,351. The [auto compiler](../auto_count/README.md) also runs the same
   Count history, with its own policy for static calls.
-* Buckets keeps the 171-byte indexed prefix and shared exits. It uses 520
-  runtime bytes. Deployment beats local
-  solc by 10,235 but costs 45,289 more than local Lithe. That accounts
-  for 45,289 of the 51,262 difference over the whole history. Buckets
+* Buckets has a 158-byte indexed prefix and shared exits. Its absolute
+  jump table shrinks the runtime from 520 to 507 bytes, saving 2,694 gas
+  on deployment and 6 gas on each of the 40 calls. Deployment beats local
+  solc by 12,929 but costs 42,595 more than local Lithe. That accounts
+  for 42,595 of the 48,328 difference over the whole history. Buckets
   repeats the 32-byte Updated topic three times. Sharing an event tail
   could save code.
 * Both examples have no external calls. The Fixed transient instructions
