@@ -8,7 +8,6 @@ set_option maxHeartbeats 6000000
 set_option maxRecDepth 5000
 
 def quoteWords (a : Pool) := ampWords a ∧ a.balances.Fits ∧ a.fee < modulus
-def quoteRows := [4,5]
 def quoteSlots := [6,13,12,11,10,5,4,3]
 
 theorem quoteNames : (pick methods quoteRows).map (·.header.name) =

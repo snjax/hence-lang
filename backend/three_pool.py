@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_kernel, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_kernel, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -38,6 +38,15 @@ def series():
 @lru_cache(maxsize=1)
 def amplification():
     return fixed_kernel.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.ampPlan")
+
+
+@lru_cache(maxsize=1)
+def quotes():
+    ns = "FormalEVM.DSL.ThreePool.Math."
+    kernels = {(ns + "ramp", None): ("ramp", 5),
+               (ns + "getDy", False): ("getDy", 8),
+               (ns + "getDy", True): ("getDyUnderlying", 8)}
+    return fixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.quotePlan", kernels)
 
 
 def __getattr__(name):
@@ -231,15 +240,12 @@ def generate_body(image, methods, events):
     emit(f"{at(X,J)} MLOAD SUB! 1 SWAP1 SUB! {factor(J)} SWAP1 DIV DUP1 {TX} STORE")
     emit(f"{mem(TX+32)} SUB! {TX+32} STORE JUMP")
 
-    for suffix, target in (("", "getDy"), ("_underlying", "getDyUnderlying")):
-        arm("get_dy" + suffix)
-        emit(PAIR)
-        # Every standard rate is at least 10^18, and 2^197 * 10^18 ≥ 2^256.
-        # Reject a guaranteed multiplication failure before the cold reads.
-        if not suffix:
-            emit(f"{DX} 197 SHR {BAD}")
-        args = (*load_storage(3), call("amp",target+"Amp"), "6 SLOAD", I, J, DX)
-        emit("@reply " + " ".join(reversed(args)) + f" @{target} JUMP")
+    plan = quotes()
+    for row in plan.rows:
+        _, count, view = methods[row.name]
+        if not view or count != len(row.inputs):
+            raise ValueError(f"query does not match ABI of {row.name}")
+        plan.emit(row.name, arm, emit, helper=("amp", "ramp", amplification()), site=row.target.label + "Amp")
     arm("exchange")
     emit(f"{LIVE} {PAIR} {amp('swapAmp')} {call('collect','received',I,DX)} {TX} STORE")
     emit(f"{call('gross','traded',*load_storage(3),mem(AMP),I,J,mem(TX))} {D0} STORE")

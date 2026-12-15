@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferQueries
 import FormalEVM.IR.Auto.InferKernel
 import FormalEVM.IR.Auto.InferSeries
 import FormalEVM.IR.Auto.InferReads
@@ -42,6 +43,10 @@ def changeA := [11]
 def freezeA := [12]
 def ampPlan := infer_kernel methods selecting (quoteA ++ changeA ++ freezeA)
   using storage with_fn DSL.ThreePool.Math.ramp
+
+def quoteRows := [4,5]
+def quotePlan := infer_queries methods selecting quoteRows using storage
+  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getDy]
 
 def remoteRows : List Nat := [19,21]
 def sequenceRows := [20]

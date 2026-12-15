@@ -4,7 +4,6 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -18,31 +17,9 @@ def integrated(linked):
                (ns + "getDy", True): ("getDyUnderlying", 8)}
     plan = fixed_queries.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
                               [4, 5], "FormalEVM.ThreePool.storage", kernels)
-    generate_body = three_pool.generate_body
+    assert plan == three_pool.quotes(), "named plan differs from selected DSL endpoints"
     quotes = plan.rows
-
-    def inferred(image, methods, events):
-        generate_body(image, methods, events)
-        src = image.source
-
-        part = generate.Image()
-
-        def arm(name):
-            end = src.index(name + ".body:") + 1
-            part.emit(" ".join(src[src.index(name + ":"):end]))
-
-        for row in quotes:
-            _, count, view = methods[row.name]
-            assert view and count == len(row.inputs)
-            plan.emit(row.name, arm, part.emit, helper=("amp", "ramp", three_pool.amplification()),
-                      site=row.target.label + "Amp")
-        src[src.index("get_dy:"):src.index("exchange:")] = part.source
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getDy"]: ("dyKernel", 8),
@@ -51,7 +28,7 @@ def integrated(linked):
     assert f"[\n{paths}]" in (ROOT / "FormalEVM/ThreePool/QuoteHints.lean").read_text()
     if linked:
         fixed._lake("build", "FormalEVM.ThreePool.Prices")
-    print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and both quote traces")
+    print(f"Matched {len(code)} linked bytes and both quote traces")
 
 
 SOURCE = """
