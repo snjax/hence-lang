@@ -12,7 +12,10 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 3  # v2 added a certified peer. v3 adds Fixed deployment and history.
+TRUSTED_FORMAT = 4  # v2 certified peer, v3 Fixed histories, v4 linked Fixed getter
+FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
+FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
+FIXED_V4 = FIXED_V3.union(FIXED_LINK)
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -501,6 +504,49 @@ def profiles(parser):
     return args
 
 
+def fixed_link_record(root):
+    """Bind the composition to its report, separate ABI-only client and provider image."""
+    client, peer = FIXED_LINK
+    proof = "FixedLink/FixedLink.lean"
+    report = proof + ".trust.json"
+    files = {name: sha((root / name).read_bytes()) for name in (proof, report)}
+    audit = json.loads((root / report).read_bytes())
+    if (not isinstance(audit, dict) or audit.get("sourceProofSHA256") != files[proof]
+            or audit.get("policy") != "native" or audit.get("theorem") != "FormalEVM.Request.delivered"):
+        raise ValueError("Fixed link trust report does not cover the delivered proof")
+    rows = audit.get("additional")
+    if not isinstance(rows, list) or any(
+            not isinstance(r, dict) or r.get("provider") != "native_decide" or
+            not isinstance(r.get("name"), str) for r in rows):
+        raise ValueError("Unexpected Fixed link dependencies")
+    scopes = {".".join(r["name"].split(".")[:2]) for r in rows}
+    if scopes != {"FormalEVM.Client", "FormalEVM.Provider", "FormalEVM.FixedLink"}:
+        raise ValueError("Missing or unexpected Fixed link proof namespace")
+    if not any(r["name"].startswith("FormalEVM.FixedLink.values._native.native_decide.") for r in rows):
+        raise ValueError("Missing Fixed getter value fact")
+    conditions = json.loads((root / client / "assumptions.json").read_bytes())
+    if (not isinstance(conditions, dict) or conditions.get("profile") != "abi-only"
+            or conditions.get("requires") != "Coverage.SupportedSeries"
+            or conditions.get("totality") != "Timed.TotalWithPeers"
+            or not isinstance(conditions.get("staticcalls"), list) or not conditions["staticcalls"]):
+        raise ValueError("Missing Fixed client assumptions")
+
+    def runtime_hash(label):
+        image = (root / label / "runtime.hex").read_text().strip().removeprefix("0x")
+        return sha(bytes.fromhex(image))
+
+    return dict(client=client, peer=peer, policy="native", theorem=audit["theorem"],
+                proof=proof, report=report, files=files, facts={"native_decide": len(rows)},
+                clientAssumptions=conditions, clientRuntimeSha256=runtime_hash(client),
+                peerRuntimeSha256=runtime_hash(peer), totality="Timed.TotalWithCatalog",
+                values="Batch.Local.GetterValues", assumptions=[
+                    "The constructor-selected address must contain the certified provider runtime.",
+                    "The provider address must not be a precompile.",
+                    "At each read, provider storage must represent its DSL state under the verified layout "
+                    "(Surface.Represents) for the getter value guarantee."],
+                availability="Successful reads return the getter's encoded value. Success is not guaranteed.")
+
+
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
     target = source / "artifacts"
     if compiler_only:
@@ -527,15 +573,21 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
         # Older --revision targets build their own unversioned trust suite.
         payload = json.loads(checks)
         if "format" in payload:
-            if payload["format"] not in (2, TRUSTED_FORMAT) or "CertifiedPeer" not in payload["composition"]:
+            version = payload["format"]
+            if (type(version) is not int or version not in (2, 3, TRUSTED_FORMAT)
+                    or "CertifiedPeer" not in payload["composition"]):
                 raise ValueError("unexpected trusted compiler suite")
-            manifest["trusted"]["format"] = payload["format"]
-            if payload["format"] >= 3 and set(payload.get("fixed", {})) != {
-                    "Settings-native", "Bounds-z3", "Bounds-cvc5"}:
+            manifest["trusted"]["format"] = version
+            if version >= 3 and set(payload.get("fixed", {})) != (FIXED_V3 if version == 3 else FIXED_V4):
                 raise ValueError("missing Fixed compiler coverage")
+            if version == 4 and "FixedLink" not in payload["composition"]:
+                raise ValueError("missing Fixed link coverage")
             if compiler_only:
-                manifest["scope"] = ("Scalar, Fixed and certified peer compiler certificate suite"
-                                     if payload["format"] >= 3 else "Scalar and certified peer compiler certificate suite")
+                manifest["scope"] = {
+                    2: "Scalar and certified peer compiler certificate suite",
+                    3: "Scalar, Fixed and certified peer compiler certificate suite",
+                    4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
+                }[version]
         dump(target / "manifest.json", manifest)
 
 

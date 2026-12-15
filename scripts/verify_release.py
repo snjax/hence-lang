@@ -80,8 +80,8 @@ def check_source(bundle, revision, files, original, *, linked=False, trusted=Fal
 def trusted_profile(bundle, files, pinned):
     """Fast format and coverage checks before the independent, full rebuild.
 
-    Only the selected Git revision chooses the profile. Unversioned v1 did
-    not require a client; v2 cannot be downgraded by rewriting manifests.
+    Only the selected Git revision chooses the profile. Neither the format
+    number nor the files supplied by the archive can lower its requirements.
     """
     version = pinned.get("TRUSTED_FORMAT", 1)
     outer = json.loads((bundle / "artifacts/manifest.json").read_bytes())["trusted"]
@@ -97,8 +97,8 @@ def trusted_profile(bundle, files, pinned):
         if "format" in outer or "format" in checks or "CertifiedPeer" in cases:
             raise ValueError("Expected unversioned trusted v1")
         return "trusted v1 (legacy, no certified peer check)"
-    if version not in (2, 3) or any(type(m.get("format")) is not int or m["format"] != version
-                           for m in (outer, checks)):
+    if version not in (2, 3, 4) or any(
+            type(m.get("format")) is not int or m["format"] != version for m in (outer, checks)):
         raise ValueError(f"Expected trusted v{version}")
     case = cases.get("CertifiedPeer")
     base = "artifacts/Trusted/"
@@ -114,20 +114,32 @@ def trusted_profile(bundle, files, pinned):
     conditions = json.loads((bundle / base / peer / "linked/assumptions.json").read_bytes())
     if not isinstance(conditions, dict) or case.get("conditions") != conditions or not conditions.get("assumptions"):
         raise ValueError("Missing or changed certified peer assumptions")
-    if version == 3:
+    if version >= 3:
         fixed = checks.get("fixed", {})
-        if not isinstance(fixed, dict) or set(fixed) != {"Settings-native", "Bounds-z3", "Bounds-cvc5"}:
+        expected = release.FIXED_V3 if version == 3 else release.FIXED_V4
+        if not isinstance(fixed, dict) or set(fixed) != expected:
             raise ValueError("Missing Fixed coverage")
         for label, record in fixed.items():
             prefix = base + label + "/"
             indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
+            required = {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
+                        "runtime.hex", "creation.hex", "trust.json"}
+            if label == release.FIXED_LINK[0]:
+                required.add("assumptions.json")
             if (not isinstance(record, dict) or record.get("files") != indexed or
                     record.get("policy") != label.split("-")[1] or
-                    record.get("theorem") != "FormalEVM.Request.delivered" or
-                    set(indexed) != {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
-                                     "runtime.hex", "creation.hex", "trust.json"}):
+                    record.get("theorem") != "FormalEVM.Request.delivered" or set(indexed) != required):
                 raise ValueError(f"Invalid Fixed inventory for {label}")
-        return "trusted v3 including Fixed histories, certified peer and explicit dependencies"
+        if version == 3:
+            return "trusted v3 including Fixed histories, certified peer and explicit dependencies"
+        link = cases.get("FixedLink")
+        indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + "FixedLink/")}
+        if (not isinstance(link, dict) or link.get("files") != indexed or
+                set(indexed) != {"FixedLink/FixedLink.lean", "FixedLink/FixedLink.lean.trust.json"}):
+            raise ValueError("Invalid Fixed link inventory")
+        if link != release.fixed_link_record(bundle / base):
+            raise ValueError("Mismatched Fixed link, provider or assumptions")
+        return "trusted v4 including Fixed histories, certified peer and linked Fixed getter"
     return "trusted v2 including certified peer, trust facts and conditional guarantees"
 
 
@@ -163,7 +175,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         if not compiler_only:
             release.offline_reports(source)
         compare("Release changed during verification", snapshot(bundle), files)
-        if trusted and pinned.get("TRUSTED_FORMAT") in (2, 3):
+        if trusted and pinned.get("TRUSTED_FORMAT") in (2, 3, 4):
             # Report conditions only from the independently reconstructed artifact.
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]
@@ -172,6 +184,12 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                   f'additional dependencies {peer["facts"]}')
             print("Assumptions", *conditions["assumptions"], sep="\n  ")
             print(conditions["availability"])
+            if checks["format"] == 4:
+                link = checks["composition"]["FixedLink"]
+                print(f'Fixed {link["client"]} with {link["peer"]}, runtime SHA256 {link["peerRuntimeSha256"]}, '
+                      f'additional dependencies {link["facts"]}')
+                print("Assumptions", *link["assumptions"], sep="\n  ")
+                print(link["availability"])
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
 

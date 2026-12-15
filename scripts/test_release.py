@@ -10,6 +10,7 @@ import check_linked
 import engine_suite
 import liquidity_trace
 import release
+import trust_suite
 import verify_release as verifier
 
 
@@ -436,13 +437,22 @@ class Bundle(unittest.TestCase):
 
     def test_compiler_manifest_format_follows_pinned_suite(self):
         # Old --revision targets must retain their original, byte-identical wrapper.
-        for version in (1, 2):
+        for version, scope in enumerate((
+                "Scalar compiler certificate suite",
+                "Scalar and certified peer compiler certificate suite",
+                "Scalar, Fixed and certified peer compiler certificate suite",
+                "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite"), start=1):
             source = self.root / f"revision{version}"
             source.mkdir()
             (source / "lean-toolchain").write_text("toolchain")
             payload = {"composition": {}}
-            if version == 2:
-                payload.update(format=2, composition={"CertifiedPeer": {}})
+            if version >= 2:
+                payload.update(format=version, composition={"CertifiedPeer": {}})
+            if version >= 3:
+                payload["fixed"] = {"Settings-native": {}, "Bounds-z3": {}, "Bounds-cvc5": {}}
+            if version == 4:
+                payload["fixed"].update({"CountCache-native": {}, "Count-native": {}})
+                payload["composition"]["FixedLink"] = {}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -454,7 +464,8 @@ class Bundle(unittest.TestCase):
             with patch.object(release.subprocess, "run", side_effect=suite):
                 release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
             manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
-            self.assertEqual(manifest["trusted"].get("format"), None if version == 1 else 2)
+            self.assertEqual(manifest["scope"], scope)
+            self.assertEqual(manifest["trusted"].get("format"), None if version == 1 else version)
             self.assertEqual(manifest["trusted"]["sha256"],
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
 
@@ -471,21 +482,47 @@ class Bundle(unittest.TestCase):
                                     cwd=source, check=True)
         self.assertFalse((source / "artifacts").exists())
 
+    def seal_trusted(self, profile):
+        trusted = self.root / "artifacts/Trusted"
+        trusted.mkdir(exist_ok=True)
+        release.dump(trusted / "manifest.json", profile)
+        checks = {"checks": "Trusted/manifest.json", "sha256": verifier.digest(trusted / "manifest.json")}
+        if "format" in profile:
+            checks["format"] = profile["format"]
+        release.dump(self.root / "artifacts/manifest.json",
+                     dict(commit=self.revision, compilerOnly=True, trusted=checks))
+        self.rehash()
+        return verifier.snapshot(self.root)
+
+    def peer_case(self):
+        case = {"conditions": {"assumptions": ["installed peer"], "runtimeCodeCheck": False}, "files": {}}
+        for name in ("Matching.fem", "Quotes.fem", "approved/AutoProof.lean", "linked/Certificate.lean"):
+            self.peer_file(case, name, "")
+        for folder in ("approved", "linked"):
+            for name in ("runtime.hex", "creation.hex", "trust.json", "abi.json"):
+                self.peer_file(case, folder + "/" + name, "00")
+        self.peer_file(case, "linked/assumptions.json", json.dumps(case["conditions"]))
+        return case
+
+    def peer_file(self, case, name, data):
+        path = "CertifiedPeer/" + name
+        self.write("artifacts/Trusted/" + path, data)
+        case["files"][path] = verifier.digest(self.root / "artifacts/Trusted" / path)
+
+    def fixed_receipt(self, label):
+        data = {}
+        for name in ("Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
+                     "runtime.hex", "creation.hex", "trust.json"):
+            self.write(f"artifacts/Trusted/{label}/{name}", "00")
+            data[name] = release.sha(b"00")
+        return dict(files=data, policy=label.split("-")[1], theorem="FormalEVM.Request.delivered")
+
     def test_peer_version_and_rehashed_tampering(self):
         pinned = {"TRUSTED_FORMAT": 2}
-        trusted = self.root / "artifacts/Trusted"
         profile = {"composition": {}}
 
         def seal():
-            trusted.mkdir(exist_ok=True)
-            release.dump(trusted / "manifest.json", profile)
-            checks = {"checks": "Trusted/manifest.json", "sha256": verifier.digest(trusted / "manifest.json")}
-            if "format" in profile:
-                checks["format"] = profile["format"]
-            release.dump(self.root / "artifacts/manifest.json",
-                         dict(commit=self.revision, compilerOnly=True, trusted=checks))
-            self.rehash()
-            return verifier.snapshot(self.root)
+            return self.seal_trusted(profile)
 
         legacy = seal()
         self.assertIn("v1", verifier.trusted_profile(self.root, legacy, {}))
@@ -494,57 +531,122 @@ class Bundle(unittest.TestCase):
         profile["format"] = 2
         with self.assertRaisesRegex(ValueError, "certified peer file inventory"):
             verifier.trusted_profile(self.root, seal(), pinned)
-        conditions = {"assumptions": ["installed peer"], "runtimeCodeCheck": False}
-        case = {"conditions": conditions, "files": {}}
+        case = self.peer_case()
         profile["composition"]["CertifiedPeer"] = case
-
-        def change(name, data):
-            path = "CertifiedPeer/" + name
-            self.write("artifacts/Trusted/" + path, data)
-            case["files"][path] = verifier.digest(trusted / path)
-
-        for name in ("Matching.fem", "Quotes.fem", "approved/AutoProof.lean", "linked/Certificate.lean"):
-            change(name, "")
-        for folder in ("approved", "linked"):
-            for name in ("runtime.hex", "creation.hex", "trust.json", "abi.json"):
-                change(folder + "/" + name, "00")
-        change("linked/assumptions.json", json.dumps(conditions))
         fresh = seal()
         self.assertIn("v2", verifier.trusted_profile(self.root, fresh, pinned))
         with self.assertRaisesRegex(ValueError, "v1"):
             verifier.trusted_profile(self.root, fresh, {})
 
-        change("linked/assumptions.json", json.dumps(dict(conditions, runtimeCodeCheck=True)))
+        self.peer_file(case, "linked/assumptions.json", json.dumps(dict(case["conditions"], runtimeCodeCheck=True)))
         with self.assertRaisesRegex(ValueError, "changed certified peer assumptions"):
             verifier.trusted_profile(self.root, seal(), pinned)
 
         # A self-consistent rewrite of every digest still differs from replay.
         case["conditions"]["runtimeCodeCheck"] = True
-        change("linked/trust.json", '{"additional":[]}')
+        self.peer_file(case, "linked/trust.json", '{"additional":[]}')
         forged = seal()
         verifier.trusted_profile(self.root, forged, pinned)
         with self.assertRaisesRegex(ValueError, "Rebuilt release: changed"):
             verifier.compare("Rebuilt release", forged, fresh)
 
-        current = {"TRUSTED_FORMAT": release.TRUSTED_FORMAT}
+        v3 = {"TRUSTED_FORMAT": 3}
         with self.assertRaisesRegex(ValueError, "trusted v3"):
-            verifier.trusted_profile(self.root, forged, current)
+            verifier.trusted_profile(self.root, forged, v3)
         profile["format"] = 3
         with self.assertRaisesRegex(ValueError, "Missing Fixed"):
-            verifier.trusted_profile(self.root, seal(), current)
-        profile["fixed"] = {}
-        for label in ("Settings-native", "Bounds-z3", "Bounds-cvc5"):
-            data = {}
-            for name in ("Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
-                         "runtime.hex", "creation.hex", "trust.json"):
-                self.write(f"artifacts/Trusted/{label}/{name}", "00")
-                data[name] = verifier.digest(trusted / label / name)
-            profile["fixed"][label] = dict(files=data, policy=label.split("-")[1],
-                                            theorem="FormalEVM.Request.delivered")
-        self.assertIn("v3", verifier.trusted_profile(self.root, seal(), current))
-        (trusted / "Bounds-z3" / "Request.lean").unlink()
+            verifier.trusted_profile(self.root, seal(), v3)
+        profile["fixed"] = {k: self.fixed_receipt(k) for k in release.FIXED_V3}
+        self.assertIn("v3", verifier.trusted_profile(self.root, seal(), v3))
+        (self.root / "artifacts/Trusted/Bounds-z3/Request.lean").unlink()
         with self.assertRaisesRegex(ValueError, "Invalid Fixed"):
-            verifier.trusted_profile(self.root, seal(), current)
+            verifier.trusted_profile(self.root, seal(), v3)
+
+    def test_fixed_link_version_and_rehashed_tampering(self):
+        trusted = self.root / "artifacts/Trusted"
+        fixed = {k: self.fixed_receipt(k) for k in release.FIXED_V3}
+        cases = {"CertifiedPeer": self.peer_case()}
+        profile = dict(format=3, composition=cases, fixed=fixed)
+
+        def verify():
+            files = self.seal_trusted(profile)
+            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": release.TRUSTED_FORMAT})
+
+        with self.assertRaisesRegex(ValueError, "trusted v4"):
+            verify()
+        profile["format"] = 4
+        with self.assertRaisesRegex(ValueError, "Missing Fixed"):
+            verify()
+
+        def compile_fixed(action, source, bundle, policy):
+            if action == "verify":
+                return
+            self.assertEqual(bundle.name, source.stem + "-" + policy)
+            receipt = self.fixed_receipt(bundle.name)
+            facts = [dict(name="Fact.native", provider="native_decide")]
+            if policy != "native":
+                facts.extend(dict(name=f"Fact.{stage}.solver", provider=policy, query="(assert (not (<= (* x y) k)))")
+                             for stage in ("deployed", "preserved"))
+            release.dump(bundle / "trust.json", dict(policy=policy, theorem=receipt["theorem"], additional=facts))
+
+        with patch("fixed_views.run", side_effect=compile_fixed) as run:
+            fixed = profile["fixed"] = dict(trust_suite.fixed_packages(trusted))
+        self.assertEqual({c.args[1].stem for c in run.call_args_list if c.args[0] == "verify"}, {"Bounds", "Settings"})
+        with self.assertRaisesRegex(ValueError, "Invalid Fixed inventory for CountCache"):
+            verify()
+        assumptions = dict(profile="abi-only", requires="Coverage.SupportedSeries",
+                           totality="Timed.TotalWithPeers", staticcalls=[dict(method="count")])
+        client = trusted / "CountCache-native"
+        peer = trusted / "Count-native"
+        release.dump(client / "assumptions.json", assumptions)
+        fixed[client.name]["files"]["assumptions.json"] = verifier.digest(client / "assumptions.json")
+        with self.assertRaisesRegex(ValueError, "Invalid Fixed link inventory"):
+            verify()
+        proof = trusted / "FixedLink/FixedLink.lean"
+        proof.parent.mkdir()
+        proof.write_text("linked proof")
+        report = proof.with_suffix(".lean.trust.json")
+        audit = dict(policy="native", theorem="FormalEVM.Request.delivered",
+                     sourceProofSHA256=verifier.digest(proof),
+                     additional=[dict(name=f"FormalEVM.{scope}._native.native_decide.ax_1_1",
+                                      provider="native_decide")
+                                 for scope in ("Client.certified", "Provider.certified",
+                                               "FixedLink.serves", "FixedLink.values")])
+        release.dump(report, audit)
+        with patch.object(trust_suite.subprocess, "run") as run:
+            link = cases["FixedLink"] = trust_suite.fixed_link(trusted)
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link",
+                                     "examples/fixed/CountCache.lean", client,
+                                     "examples/fixed/Count.lean", peer, "--trust", "native", "--out", proof],
+                                    cwd=release.ROOT, check=True)
+        self.assertIn("v4", verify())
+        self.assertEqual(link["facts"], {"native_decide": 4})
+        self.assertEqual(link["clientAssumptions"], assumptions)
+        self.assertEqual(link["peerRuntimeSha256"], release.sha(bytes([0])))
+
+        # Re-seal every modified file and both manifests before each check.
+        for path, inventory, replacement, expected in (
+                (report, link, None, "Invalid Fixed link inventory"),
+                (report, link, json.dumps(dict(audit, additional=audit["additional"][1:])), "proof namespace"),
+                (report, link, json.dumps(dict(audit, additional=audit["additional"][:-1])), "getter value fact"),
+                (proof, link, "different proof", "trust report does not cover"),
+                (peer / "runtime.hex", fixed[peer.name], "01", "Mismatched Fixed link"),
+                (client / "assumptions.json", fixed[client.name],
+                 json.dumps(dict(assumptions, staticcalls=[dict(method="changed")])), "Mismatched Fixed link")):
+            with self.subTest(file=path.name, expected=expected):
+                original = path.read_bytes()
+                key = path.relative_to(trusted).as_posix() if inventory is link else path.name
+                if replacement is None:
+                    path.unlink()
+                    del inventory["files"][key]
+                else:
+                    path.write_text(replacement)
+                    inventory["files"][key] = verifier.digest(path)
+                with self.assertRaisesRegex(ValueError, expected):
+                    verify()
+                path.write_bytes(original)
+                inventory["files"][key] = verifier.digest(path)
+        self.assertIn("v4", verify())
 
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))

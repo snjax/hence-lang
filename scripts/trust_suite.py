@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import ROOT, TRUSTED_FORMAT, dump, sha
+from release import FIXED_LINK, ROOT, TRUSTED_FORMAT, dump, fixed_link_record, sha
 from verify_inventory import obj
 from property_proof import prove
 from trust_composition import histories, replacements
@@ -68,14 +68,17 @@ def packages(root):
 def fixed_packages(root):
     """Pin the deployment, ABI, history theorem and actual SMT inputs."""
     from fixed_views import run as fixed
-    for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5"))):
+    for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
+                           ("Count", ("native",)), ("CountCache", ("native",))):
         source = ROOT / "examples/fixed" / (name + ".lean")
         first = None
         for policy in policies:
             label = name + "-" + policy
             bundle = root / label
             fixed("build", source, bundle, policy)
-            fixed("verify", source, bundle, policy)
+            # The link command verifies both packages from their original sources.
+            if label not in FIXED_LINK:
+                fixed("verify", source, bundle, policy)
             report = json.loads((bundle / "trust.json").read_bytes())
             facts = report["additional"]
             counts = Counter(fact["provider"] for fact in facts)
@@ -98,6 +101,16 @@ def fixed_packages(root):
                               files=hashes, facts=dict(counts), theorem=report["theorem"])
 
 
+def fixed_link(root):
+    cmd = [sys.executable, "-B", "scripts/fem.py", "link"]
+    for label in FIXED_LINK:
+        name, _ = label.split("-")
+        cmd.extend([f"examples/fixed/{name}.lean", root / label])
+    cmd.extend(["--trust", "native", "--out", root / "FixedLink/FixedLink.lean"])
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    return fixed_link_record(root)
+
+
 def composition(root):
     source = ROOT / "examples/auto/curves/TwoWay.fem"
     bundle = root / "TwoWay-kernel"
@@ -117,6 +130,7 @@ def composition(root):
         folder = root if name == "TwoWay" else root / name
         files = [folder / model.name, *bundle.rglob("*")] if folder == root else folder.rglob("*")
         case["files"] = {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in files if p.is_file()}
+    cases["FixedLink"] = fixed_link(root)
     return cases
 
 
@@ -172,8 +186,9 @@ def suite(target):
         root.mkdir()
         receipts = dict(packages(root))
         controls(root, tmp)
+        fixed = dict(fixed_packages(root))
         dump(root / "manifest.json", dict(
-            format=TRUSTED_FORMAT, packages=receipts, fixed=dict(fixed_packages(root)),
+            format=TRUSTED_FORMAT, packages=receipts, fixed=fixed,
             composition=composition(root), versions=versions,
             toolchain=(ROOT / "lean-toolchain").read_text().strip(),
             rejected=["Matching-2499-z3-sat", "Matching-2499-cvc5-sat", "implicit-trust", "altered-report",
