@@ -1,7 +1,7 @@
 import FormalEVM.EVM.Storage
 
 /-!
-A conservative, gas-independent validator for storage-only callee images.
+A conservative, gas-independent validator for local callee images.
 Track stack shape and selected constants. Unknown jump destinations, an
 unproved stack requirement, or an analysis budget exhausted on a cycle
 fail closed. Branches are explored independently of calldata or storage.
@@ -62,6 +62,26 @@ def analyze (code : Bytes) : Nat → Check
   | fuel+1, pc, s =>
     inspect code pc (code[pc]?.getD 0).toNat s (analyze code fuel)
 
-def check (code : Bytes) (limit := 256) := analyze code limit 0 []
+/-- The storage interpreter omits transient storage and frame-specific
+opcodes. Check those against World.Execution instead, without adding any
+assumption about the incoming transaction, the lock or the static flag.
+Calls into other frames are still outside this local certificate. -/
+def inspectWorld (c : Bytes) (pc op : Nat) (s : Stack) (next : Check) : Bool :=
+  match op with
+  | 0x5c => match s with
+    | _::xs => next (pc+1) (none::xs)
+    | _ => false
+  | 0x5d => match s with
+    | _::_::xs => next (pc+1) xs
+    | _ => false
+  | 0x30 | 0x3d | 0x42 | 0x47 | 0x5a => next (pc+1) (none::s)
+  | _ => inspect c pc op s next
+
+def explore (code : Bytes) : Nat → Check
+  | 0, _, _ => false
+  | fuel+1, pc, s =>
+    inspectWorld code pc (code[pc]?.getD 0).toNat s (explore code fuel)
+
+def check (code : Bytes) (limit := 256) := explore code limit 0 []
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Local

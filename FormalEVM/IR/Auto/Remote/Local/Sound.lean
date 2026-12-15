@@ -1,3 +1,4 @@
+import FormalEVM.World.ExecutionOps
 import FormalEVM.IR.Auto.Remote.Local.Check
 import FormalEVM.IR.Auto.Remote.Catalog
 
@@ -251,13 +252,112 @@ theorem afterPrefix {c : Bytes} {i : Input} {e : Storage.Env} {s : Storage.State
       · simp
       · exact ih ok (by omega)
 
+section
+open World.Execution
+
+/-- A successful check either terminates in this frame or continues on the
+same image, with strictly less gas. In particular it never enters a child. -/
+private def Progress (p : Process) (next : Check) : World.Execution.Action → Prop
+  | .next q => q.env.gas < p.env.gas ∧ image q = image p ∧
+      ∃ s, next q.cpu.pc s = true ∧ Shape s q.cpu.stack
+  | .halt .. => True
+  | _ => False
+
+private theorem advance_ok {p : Process} {next : Check} {g guard : Nat} {b : EVM.Frame}
+    {j : State} (same : j.ledger.code = p.journal.ledger.code) (pos : 0 < g)
+    (tail : ∃ s, next b.pc s = true ∧ Shape s b.stack) :
+    Progress p next (advance p g guard b j) := by
+  unfold advance
+  split
+  · exact True.intro
+  · exact ⟨show p.env.gas - g < p.env.gas by omega, congrFun same p.env.codeAt, tail⟩
+
+private theorem ordinary {p : Process} {a : Stack} {next : Check}
+    (ok : inspect (image p) p.cpu.pc (opcode p) a next = true)
+    (shape : Shape a p.cpu.stack) : Progress p next (World.Execution.step p) := by
+  have h := checkedStep (pc := p.cpu.pc) (c := image p)
+    (World.Pure.input p.env) (context p.journal p.env) p.cpu.memory
+    (project p.journal p.env.owner) next ok shape
+  change Good next (Storage.step _ _ _ p.cpu _) at h
+  rw [World.Execution.step]
+  cases e : Storage.step (image p) (World.Pure.input p.env) (context p.journal p.env)
+      p.cpu (project p.journal p.env.owner) <;> rw [e] at h
+  · exact advance_ok rfl h.1 h.2
+  · dsimp only; split <;> exact True.intro
+  · exact True.intro
+  · exact False.elim h
+
+private theorem checkedWorld {p : Process} {a : Stack} {next : Check}
+    (ok : inspectWorld (image p) p.cpu.pc (opcode p) a next = true)
+    (shape : Shape a p.cpu.stack) : Progress p next (World.Execution.step p) := by
+  generalize op : opcode p = inst at ok
+  unfold inspectWorld at ok
+  split at ok
+  · split at ok
+    · obtain ⟨_,_,arg,_,tail⟩ := Shape.uncons shape
+      rw [step_tload op arg]
+      exact advance_ok rfl (by decide) ⟨_,ok,.cons anyWord tail⟩
+    · contradiction
+  · split at ok
+    · obtain ⟨_,_,arg,_,tail⟩ := Shape.uncons shape
+      obtain ⟨_,_,rfl,_,tail⟩ := Shape.uncons tail
+      cases ro : p.env.readOnly
+      · rw [step_tstore op arg ro]
+        exact advance_ok rfl (by decide) ⟨_,ok,tail⟩
+      · rw [step_tstore_static op arg ro]
+        exact True.intro
+    · contradiction
+  · rw [step_address op]
+    exact advance_ok rfl (by decide) ⟨_,ok,.cons anyWord shape⟩
+  · rw [step_returndatasize op]
+    exact advance_ok rfl (by decide) ⟨_,ok,.cons anyWord shape⟩
+  · rw [step_timestamp op]
+    exact advance_ok rfl (by decide) ⟨_,ok,.cons anyWord shape⟩
+  · rw [step_selfbalance op]
+    exact advance_ok rfl (by decide) ⟨_,ok,.cons anyWord shape⟩
+  · rw [step_gas op]
+    exact advance_ok rfl (by decide) ⟨_,ok,.cons anyWord shape⟩
+  · rw [← op] at ok
+    exact ordinary ok shape
+
+private theorem explored {p : Process} {j : State} {a : Stack} {k fuel : Nat}
+    (ok : explore (image p) k p.cpu.pc a = true) (shape : Shape a p.cpu.stack)
+    (budget : p.env.gas < fuel) : ∃ o, World.Execution.drive j fuel p = some o := by
+  induction k generalizing fuel p a with
+  | zero => simp [explore] at ok
+  | succ k ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      have h := checkedWorld (p := p) (next := explore (image p) k) ok shape
+      rw [World.Execution.drive]
+      cases e : World.Execution.step p <;> rw [e] at h
+      · obtain ⟨less,same,_,path,sh⟩ := h
+        rw [← same] at path
+        exact ih path sh (by omega)
+      · exact False.elim h
+      · exact ⟨_,rfl⟩
+      · exact False.elim h
+
+/-- Any entry into a local tail can reuse the check independently of how
+the current frame reached it, including after a call or an active lock. -/
+theorem afterFrame {p : Process} {j : State} {k : Nat}
+    (ok : explore (image p) k p.cpu.pc (List.replicate p.cpu.stack.length none) = true) :
+    ∃ o, eval j p = some o :=
+  explored ok (Shape.any _) (Nat.lt_succ_self _)
+
 /-- A successful finite check covers every input, state, static mode and gas.
 It says nothing about which values the peer returns or which calls succeed. -/
 theorem totalImage {c : Bytes} {limit : Nat} (h : check c limit = true) :
     TotalImage c := by
-  apply TotalImage.storage
-  intro i e gas s
-  exact drive_ok (f := {}) (k := limit) h .nil (Nat.lt_succ_self _)
+  intro images addr native installed j f img called _ _
+  rw [World.Execution.run, ite_eq_right (by rw [called,native]; decide)]
+  apply afterFrame (p := start j f) (k := limit)
+  change check (j.ledger.code f.codeAt) limit = true
+  rw [img,called,installed]
+  exact h
+
+end
 
 /-- Check each catalog entry once. Reserved or out-of-range peer addresses
 are rejected even if their code happens to match a supported image. -/
