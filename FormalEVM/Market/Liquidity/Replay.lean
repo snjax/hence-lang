@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceLimitArgs
+import FormalEVM.IR.Auto.ServicePrefixEquiv
 import FormalEVM.Market.Liquidity.Layout
 import FormalEVM.IR.Region
 import FormalEVM.IR.Region.Steps
@@ -32,38 +33,58 @@ private def replaceLimits (body : DSL.Service.Body)
     .finish (actions.take n ++ gs.map (fun g => demand (g.test a b)) ++ actions.drop (n+2)) result
   | other => other
 
-def addEntry (gs : List Bound) (name : String := issuance.name) : DSL.Service.Entry :=
+def addEntry (gs : List Bound) (name : String := issuance.name)
+    (floor : Floor := defaultFloor) : DSL.Service.Entry :=
   { issuance with name, body := match issuance.body with
-    | .branch pre test yes no => .branch pre test (replaceLimits yes deposit minted gs) no
+    | .branch pre test yes _ => .branch pre test (replaceLimits yes deposit minted gs) (freshWith floor)
     | other => other }
 
 def removeEntry (gs : List Bound) (name : String := redemption.name) : DSL.Service.Entry :=
   { redemption with name, body := replaceLimits redemption.body eth tokens gs }
 
+/-- Keep the actual program for admission. Only the executable result of
+    its selected method may be replaced by the normalized model. -/
+def Agrees (found : Option DSL.Service.Entry) (model : DSL.Service.Entry) : Prop :=
+  ∃ e, found = some e ∧ ∀ v c rs, e.execute v c rs = model.execute v c rs
+
+private def compareEntry (found : Option DSL.Service.Entry) (model : DSL.Service.Entry) : Bool :=
+  found.any (fun e => DSL.Service.PrefixEquiv.matchesEntry e model)
+
+private theorem compared {found : Option DSL.Service.Entry} {model : DSL.Service.Entry}
+    (h : compareEntry found model = true) : Agrees found model := by
+  cases found with
+  | none => contradiction
+  | some e => exact ⟨e,rfl,DSL.Service.PrefixEquiv.execute h⟩
+
 def Source (raw : List Nat) (adds removes : List Bound)
-    (issueName : String := issuance.name) (burnName : String := redemption.name) : Bool :=
+    (issueName : String := issuance.name) (burnName : String := redemption.name)
+    (floor : Floor := defaultFloor) : Bool :=
   inScope issuance.inputs.length adds && inScope redemption.inputs.length removes &&
   match DSL.Service.parse raw DSL.Exchange.Full.imports with
   | .error _ => false
-  | .ok p => decide (p.base = DSL.Exchange.program ∧
-    p.method issueName = some (addEntry adds issueName) ∧
-    p.method burnName = some (removeEntry removes burnName))
+  | .ok p => decide (p.base = DSL.Exchange.program) &&
+    compareEntry (p.method issueName) (addEntry adds issueName floor) &&
+    compareEntry (p.method burnName) (removeEntry removes burnName)
 
 theorem Source.bounded {raw : List Nat} {adds removes : List Bound}
-    {issueName burnName : String} (verified : Source raw adds removes issueName burnName = true) :
+    {issueName burnName : String} {floor : Floor}
+    (verified : Source raw adds removes issueName burnName floor = true) :
     inScope issuance.inputs.length adds = true ∧ inScope redemption.inputs.length removes = true :=
   Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp verified).1
 
 theorem elaborated {raw : List Nat} {adds removes : List Bound}
-    {issueName burnName : String} (verified : Source raw adds removes issueName burnName = true) :
+    {issueName burnName : String} {floor : Floor}
+    (verified : Source raw adds removes issueName burnName floor = true) :
     ∃ p, DSL.Service.Translation raw DSL.Exchange.Full.imports p ∧
-      p.base = DSL.Exchange.program ∧ p.method issueName = some (addEntry adds issueName) ∧
-      p.method burnName = some (removeEntry removes burnName) := by
+      p.base = DSL.Exchange.program ∧ Agrees (p.method issueName) (addEntry adds issueName floor) ∧
+      Agrees (p.method burnName) (removeEntry removes burnName) := by
   replace verified := (Bool.and_eq_true_iff.mp verified).2
   split at verified
   · contradiction
   · rename_i p h
-    exact ⟨p,⟨by rw [h]; rfl⟩,of_decide_eq_true verified⟩
+    obtain ⟨head,burn⟩ := Bool.and_eq_true_iff.mp verified
+    obtain ⟨base,issue⟩ := Bool.and_eq_true_iff.mp head
+    exact ⟨p,⟨by rw [h]; rfl⟩,of_decide_eq_true base,compared issue,compared burn⟩
 end
 
 def Guards (code : Bytes) (gs : List Bound) (pc next reject fee : Nat) : Prop :=
@@ -119,8 +140,9 @@ def Removal (code : Bytes) (gs : List Bound) (pc refund reject : Nat) : Prop :=
 structure Certificate (raw : List Nat) (code : Bytes) (adds removes : List Bound)
     (addPc collect issuedPc removePc refund reject : Nat)
     (issueName : String := DSL.Exchange.Full.Liquidity.Term.issuance.name)
-    (burnName : String := DSL.Exchange.Full.Liquidity.Term.redemption.name) : Prop where
-  parsed : Source raw adds removes issueName burnName = true
+    (burnName : String := DSL.Exchange.Full.Liquidity.Term.redemption.name)
+    (floor : DSL.Exchange.Full.Liquidity.Term.Floor := DSL.Exchange.Full.Liquidity.Term.defaultFloor) : Prop where
+  parsed : Source raw adds removes issueName burnName floor = true
   deny : World.Execution.Gate.Deny code reject
   added : Addition code adds addPc collect issuedPc reject
   removed : Removal code removes removePc refund reject

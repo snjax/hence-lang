@@ -160,19 +160,18 @@ private def entryOf (p : Service.Program) (spec : Entry) : Except String Entry :
   | [e] => pure e
   | _ => throw s!"ambiguous liquidity role {spec.name}"
 
-private def minimum (b : Body) : Except String Nat := do
+private def initialFloor (b : Body) : Except String Floor := do
   let .finish (a::t::.rule ⟨[],.require c none⟩ none::tail) result := b
     | throw "missing initial deposit minimum"
   let .finish (x::y::_::rest) outputs := fresh | throw "missing seed model"
   unless a == x && t == y && tail == rest && result == outputs do
     throw "unsupported seed settlement"
-  let n ← match c with
-    | .le (.lit n) (.scalar "$value") => pure n
-    | .lt (.lit n) (.scalar "$value") => pure (n+1)
+  let floor : Floor ← match c with
+    | .le (.lit n) (.scalar "$value") => pure ⟨false,n⟩
+    | .lt (.lit n) (.scalar "$value") => pure ⟨true,n⟩
     | _ => throw "unsupported initial deposit minimum"
-  unless n < 2^256 do throw "initial deposit minimum exceeds word"
-  -- The common branch also requires msg.value > 0.
-  return max 1 n
+  unless floor.minimum < 2^256 do throw "initial deposit minimum exceeds word"
+  return floor
 
 private def factor (x : Expr) : Except String String :=
   if x == response 0 then pure "reserve"
@@ -218,7 +217,9 @@ def extract (p : Service.Program) : Except String Json := do
   unless test == (lit 0).lt shares do throw "unsupported supply test"
   let common ← actions.filterMapM (guardOp none)
   unless common.contains ("value", 0) do throw "missing positive deposit"
-  return Json.mkObj [("common", toJson common), ("minimum", toJson (← minimum no)),
+  let floor ← initialFloor no
+  return Json.mkObj [("common", toJson common), ("minimum", toJson floor.minimum),
+    ("floor", toJson (floor.strict, floor.amount)),
     ("issue", ← proportional issue.name true yes), ("burn", ← proportional burn.name false burn.body)]
 
 end LPPlan

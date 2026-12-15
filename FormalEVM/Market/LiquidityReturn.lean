@@ -39,7 +39,7 @@ theorem LPReceipt.returned
     (clean : DSL.Ambient.Clean s)
     (bytes : o.exit = .returned (words.flatMap (EVM.write 32)))
     (key : ServiceRoute.route p (Pure.input f) = (.named name,args))
-    (found : p.method name = some e)
+    (found : Market.Liquidity.Replay.Agrees (p.method name) e)
     (execute : ∀ rs, sig.output.fits n = true →
       Matches (Exchange.ambient j f) s
         (e.execute f.value (frame (Exchange.ambient j f) s f.sender.val args f.readOnly)
@@ -47,10 +47,13 @@ theorem LPReceipt.returned
         (model rs [.call (.abi addr value sig query mode policy) (.abi (.returned n))])) :
     Returned p j f s o t := by
   obtain ⟨_,seen,rs,calls,logs,read,_,_,post⟩ := r
+  obtain ⟨actual,lookup,same⟩ := found
+  have outcome := execute rs read.firstFits
+  rw [← same] at outcome
   unfold Returned
   rw [key]
-  exact ⟨_,_,_,ServiceLimits.entry_admits program.2 program.1 found env clean valid
-    f.sender.isLt (execute rs read.firstFits) post,bytes⟩
+  exact ⟨_,_,_,ServiceLimits.entry_admits program.2 program.1 lookup env clean valid
+    f.sender.isLt outcome post,bytes⟩
 
 /-- The generated layout can choose a different selector and a different list
     of price tests on every compilation. All inputs come from the decoded

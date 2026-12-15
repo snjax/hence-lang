@@ -254,6 +254,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceLimits.inScope.decoded",
     "IR.Auto.ServiceRouteSource.Reads.firstFits",
     "Market.Replay.AdmittedLP.guards",
+    "DSL.Service.PrefixEquiv.execute", "DSL.Exchange.Full.Liquidity.Term.Floor.accepts",
+    "Market.Liquidity.Replay.elaborated", "Market.Liquidity.Replay.Source.bounded",
     "Market.LiquidityTerms.add",
     "Market.LiquidityTerms.seed",
     "Market.LiquidityTerms.remove",

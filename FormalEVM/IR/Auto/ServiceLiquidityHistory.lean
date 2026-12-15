@@ -37,6 +37,7 @@ open ServiceLPResult (Settlements Issued Redeemed Committed)
 open ServiceReplay
 open DSL.LP (supply)
 open DSL.Exchange.Full (imports)
+open DSL.Exchange.Full.Liquidity.Term (Floor defaultFloor)
 open DSL.Service (Translation)
 open Market.Liquidity.Replay (Bound)
 open scoped Classical
@@ -134,9 +135,9 @@ structure History (raw : List Nat) (code : Bytes) (q : Bucket.Plan) (ts : Target
     (receiver : Nat) (hs : List Header) (rs : List Decoder)
     (seed : ServiceSeed.Site) (queryAt : Nat) (deposit withdraw : ServiceReserve.Site)
     (added withdrawn refund perform gas removed : Nat) (adds removes : List Bound)
-    (issueName burnName : String) : Prop where
+    (issueName burnName : String) (floor : Floor := defaultFloor) : Prop where
   execution : Execution raw code q ts receiver hs rs seed queryAt deposit withdraw
-    added withdrawn refund perform gas removed adds removes issueName burnName
+    added withdrawn refund perform gas removed adds removes issueName burnName floor
   success : ∀ {prog}, Translation raw imports prog → ∀ (m : Method) {j : State} {f : World.Frame},
     j.ledger.code f.codeAt = code → f.codeAt = f.owner → World.Calls.precompile f.codeAt = false →
     Region.sig (Pure.input f) = ServiceRoute.tag (m.endpoint issueName burnName) →
@@ -153,13 +154,13 @@ structure History (raw : List Nat) (code : Bytes) (q : Bucket.Plan) (ts : Target
 
 theorem Execution.history {q : Bucket.Plan} {ts : Targets} {receiver : Nat}
     {hs : List Header} {rs : List Decoder} {issueName burnName : String}
-    (path : Execution raw code q ts receiver hs rs seed queryAt deposit withdraw
-      added withdrawn refund perform gas removed adds removes issueName burnName)
+    {floor : Floor} (path : Execution raw code q ts receiver hs rs seed queryAt deposit withdraw
+      added withdrawn refund perform gas removed adds removes issueName burnName floor)
     (s : Settlements raw imports code perform gas seed.issued removed)
     (prices : ServiceProportion.Certificate code queryAt (GatedBucket.rejectPC q)
       deposit withdraw added withdrawn) :
     History raw code q ts receiver hs rs seed queryAt deposit withdraw
-      added withdrawn refund perform gas removed adds removes issueName burnName where
+      added withdrawn refund perform gas removed adds removes issueName burnName floor where
   execution := path
   success := by
     intro prog src m j f img direct native hit live st rep v width cash o ran ok

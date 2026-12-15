@@ -262,11 +262,9 @@ def admission(plan, labels):
         ops = ["dest", "pop", size, "size", "lt"]
         simplify = "Proof.flag_zero"
         if name == plan["liquidity"]["issue"]["name"]:
-            guard, = [(op, i) for op, i in plan["liquidity"]["common"] if op in market.TIME]
-            if guard[0] != "after":
-                raise ValueError("expected exclusive entry deadline")
-            before = f"some {guard[1]}"
-            ops.extend(["timestamp", 4 + 32*guard[1], "arg", "gt", "iszero", "lor"])
+            deadline, _ = market.liquidity_guards(plan["liquidity"])
+            before = f"some {deadline}"
+            ops.extend(["timestamp", 4 + 32*deadline, "arg", "gt", "iszero", "lor"])
             simplify += ", Nat.or_eq_zero_iff, and_comm"
         fee, span, steps = entry_steps(entry, [*ops, labels["reject"], "branch"])
         key = f"paid{len(paid)}"
@@ -436,7 +434,9 @@ def certificate(source, plan, code, labels, *, init=None, standalone=True):
     base, total = pricing(init, code)
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
     names = f"{json.dumps(add['name'])} {json.dumps(remove['name'])}"
-    spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} {names} = true := by native_decide
+    strict, amount = plan["liquidity"]["floor"]
+    floor = f"⟨{str(strict).lower()}, {amount}⟩"
+    spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} {names} {floor} = true := by native_decide
 """
     install_type = f"IR.Auto.ServiceReplay.Installation init code {base} {total}"
     creation = f"""theorem image : IR.Auto.ServiceReplay.installs init code {base} {total} = true := by native_decide
@@ -444,7 +444,7 @@ theorem creation : {install_type} := IR.Auto.ServiceReplay.installation image
 """
     settlement = f"""Market.Liquidity.Replay.Certificate raw code {bounds(add)} {bounds(remove)}
     {labels['addPriced']} {labels['collect']} {labels['issued']} {labels['removePriced']}
-    {labels['refundShares']} reject {names}"""
+    {labels['refundShares']} reject {names} {floor}"""
     theorem = f"""theorem settlement : {settlement} :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
@@ -455,6 +455,7 @@ def witness : Market.Replay.Witness where
   receiver := {labels['receive']}
   gates := gates
   readers := readers
+  floor := {floor}
   lpLayout := liquidityLayout
   quotes := quotes
   trades := trades

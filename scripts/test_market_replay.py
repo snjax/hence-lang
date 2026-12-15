@@ -35,6 +35,11 @@ def main():
     reordered = head + "".join("  external " + row for row in reversed(swaps)) + "}\n"
     changed = reordered.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
     changed = changed.replace(remove, "tokens > minTokens")
+    changed = changed.replace("msg.value >= 1000000000", "msg.value > 255")
+    changed = changed.replace("deadline > block.timestamp && maxTokens > 0 && msg.value > 0",
+                              "msg.value > 0 && deadline > block.timestamp && maxTokens > 0 && deadline > block.timestamp")
+    changed = changed.replace("amount > 0 && deadline > block.timestamp && minEth > 0 && minTokens > 0",
+                              "minTokens > 0 && amount > 0 && minEth > 0 && deadline > block.timestamp")
     ret = "return tokenInput(sold, minEth, deadline, recipient)"
     changed = changed.replace(ret, "require deadline > block.timestamp\n    " + ret)
     changed = changed.replace("tokenToEthSwapOutput", "exitExactly")
@@ -46,6 +51,7 @@ def main():
     # two of the eight methods. Keep the full proof on the renamed layout.
     changed = split_limits(changed).replace("tokenToExchangeTransferOutput", "acquireFor")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
+    empty = empty.replace("msg.value >= 1000000000", "msg.value >= 0")
     head, tail = empty.split("  transition routeInput(", 1)
     empty = head + "  transition routeInput(" + tail.replace("    require eth >= minEth\n", "").replace(
         "    require sold <= maxTokens && eth <= maxEth\n", "")
@@ -54,6 +60,8 @@ def main():
     empty = split_prices(empty, transfer=False, receive=False)
     lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     base, variant, bare = market.trade_plans([source, changed, empty])
+    assert variant["liquidity"]["floor"] == [True, 255] and variant["liquidity"]["minimum"] == 256
+    assert bare["liquidity"]["floor"] == [False, 0] and bare["liquidity"]["minimum"] == 1
     check_rules(variant, True)
     check_rules(bare, False)
     code, at, _ = market.link_runtime(base)
@@ -125,6 +133,8 @@ example : Market.Replay.liquidityGuards {witness with
     lpLayout := {witness.lpLayout with funded := []}} = false := by native_decide
 example : Market.Replay.liquidityGuards {witness with
     lpLayout := {witness.lpLayout with redeemed := []}} = false := by native_decide
+example : Market.Replay.liquidityGuards {witness with
+    lpLayout := {witness.lpLayout with minimum := witness.lpLayout.minimum + 1}} = false := by native_decide
 -- Price inputs have to exist in the ABI even if absent calldata reads as zero.
 example : IR.Auto.ServiceLimits.inScope 3 (⟨false,true,false,3⟩ :: witness.adds) = false := by native_decide
 example : IR.Auto.ServiceLimits.inScope 4 (⟨true,false,true,4⟩ :: witness.removes) = false := by native_decide
@@ -141,6 +151,15 @@ example : stages.verify.toStages.RoutedResult := stages.verify.routedResult
 example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
     (hops.map fun h => {h with exact := if h.exact == .input then .output else .input}) = false :=
   by native_decide
+end FormalEVM.Candidate
+"""
+        if model == changed:
+            # Both predicates imply the same effective minimum. Preserve which
+            # predicate the source actually contains in the certificate.
+            text += """
+namespace FormalEVM.Candidate
+example : Market.Liquidity.Replay.Source raw witness.adds witness.removes
+    witness.issueName witness.burnName ⟨false,256⟩ = false := by native_decide
 end FormalEVM.Candidate
 """
         # Independent role checks. Keep the ABI table and code unchanged when

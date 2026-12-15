@@ -13,6 +13,7 @@ open World hiding Bytes
 open ServiceQuoteResult (Answer readReserve)
 open Market.Liquidity.Replay (Bound Source)
 open DSL.Exchange.Full (imports)
+open DSL.Exchange.Full.Liquidity.Term (Floor defaultFloor)
 open DSL.LP (supply)
 open scoped Classical
 set_option maxRecDepth 12000
@@ -93,10 +94,10 @@ def Execution (raw : List Nat) (code : Bytes) (q : Bucket.Plan) (ts : Targets)
     (receiver : Nat) (hs : List Header) (rs : List Decoder)
     (seed : ServiceSeed.Site) (queryAt : Nat) (deposit withdraw : ServiceReserve.Site)
     (added withdrawn refund perform gas removed : Nat) (adds removes : List Bound)
-    (issueName burnName : String) : Prop :=
+    (issueName burnName : String) (floor : Floor := defaultFloor) : Prop :=
   Resolution raw imports code q ts receiver hs rs
     seed.first deposit.acquire withdraw.acquire issueName burnName ∧
-  Source raw adds removes issueName burnName = true ∧
+  Source raw adds removes issueName burnName floor = true ∧
   ∃ l costs, linked raw imports l issueName burnName = true ∧
     ∀ {prog}, Translation raw imports prog → ∀ m : Method,
       m.endpoint issueName burnName ∈ prog.endpoints ∧
@@ -121,7 +122,7 @@ theorem Resolution.execute {seed : ServiceSeed.Site} {deposit withdraw : Service
     {queryAt added withdrawn refund perform gas removed done ret : Nat} {adds removes : List Bound}
     (entry : Resolution raw imports code q ts receiver hs rs
       seed.first deposit.acquire withdraw.acquire issueName burnName)
-    (parsed : Source raw adds removes issueName burnName = true)
+    {floor : Floor} (parsed : Source raw adds removes issueName burnName floor = true)
     (startPool : ServiceSeed.Certificate code (GatedBucket.rejectPC q) seed)
     (charge : ServiceCharge.Certificate code (GatedBucket.rejectPC q) seed.collect perform gas)
     (logs : ServiceLiquidityLogs.Certificate raw imports code seed.issued removed done ret)
@@ -130,7 +131,7 @@ theorem Resolution.execute {seed : ServiceSeed.Site} {deposit withdraw : Service
     (redeem : ServiceRedemption.Execution raw code removes queryAt (GatedBucket.rejectPC q)
       withdraw withdrawn refund perform gas removed) :
     Execution raw code q ts receiver hs rs seed queryAt deposit withdraw
-      added withdrawn refund perform gas removed adds removes issueName burnName := by
+      added withdrawn refund perform gas removed adds removes issueName burnName floor := by
   obtain ⟨l,linked,paths,methods⟩ := entry.methods
   obtain ⟨guardAdd,overflow,issue⟩ := more
   obtain ⟨guardRemove,owner,funds,burn⟩ := redeem

@@ -29,6 +29,7 @@ def main():
             if name == "ExchangeActions.fem":
                 text = split_prices(text.decode()).encode()
                 text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
+                        .replace(b"msg.value >= 1000000000", b"msg.value >= 7000000001")
                         .replace(b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity"))
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
@@ -54,6 +55,8 @@ def main():
         assert len(success["programAdmits"]) == len(admitted) == 35
         assert lp <= admitted and "receive()" in admitted
         assert len(success["returnBytes"]) == 35 and set(success["returnBytes"]) == admitted
+        assert coverage["initialPayment"] == {"comparison": ">=", "amount": 7000000001,
+                                              "effectiveMinimum": 7000000001}
         guards = coverage["earlyRequirements"]
         assert set(guards) == set(groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"])
         assert "arg[2] > block.timestamp" in guards["issueUnits(uint256,uint256,uint256)"]
@@ -104,6 +107,9 @@ def main():
                       for sig in names if sig != "receive()"]
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
+        audit.floor = (True, (7000000001, 7000000001))
+        reject(lambda: audit.coverage(abi), "initial payment differs")
+        audit.floor = (False, (7000000001, 7000000001))
         assert audit.coverage(abi) == coverage
         # A new role must not silently inherit program admission.
         i = audit.rows.index((groups["views"][0], "views"))

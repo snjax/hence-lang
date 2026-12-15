@@ -69,6 +69,7 @@ structure Witness where
   refundShares : Nat
   issueName : String
   burnName : String
+  floor : Liquidity.Term.Floor
   lpLayout : ServiceLiquidityEntry.Layout
 
 inductive Role where
@@ -104,12 +105,12 @@ def Witness.early (w : Witness) : List ServiceReplay.Early :=
 abbrev Witness.reject (w : Witness) := GatedBucket.rejectPC w.plan
 
 /-- Preconditions needed by the full LP model. The entry certificate alone
-    still admits other floors and deadlines. Compare required tests by
-    inclusion so their order and any additional tests are immaterial. -/
+    admits other floors and deadlines. Require the exact effective payment
+    threshold and recover the necessary tests independent of their order. -/
 def liquidityGuards (w : Witness) : Bool :=
   let l := w.lpLayout
   decide ([.after 2, .positive 1, .value] ⊆ ServiceLiquidityEntry.Method.issue.guards l ∧
-    [.positive 0] ⊆ l.funded ∧ 10^9 ≤ l.minimum ∧
+    [.positive 0] ⊆ l.funded ∧ w.floor.minimum = l.minimum ∧
     [.positive 0, .after 3, .positive 1, .positive 2] ⊆ l.redeemed ∧
     ∀ g ∈ w.gates, g.name = w.burnName → g.payable = false)
 
@@ -152,7 +153,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   lpPay : ServiceLiquidityPay.Certificate actions imports body w.reject w.perform w.transferGas
     w.refundShares w.payShares w.issued w.removed w.done w.reply
   liquidity : Market.Liquidity.Replay.Certificate actions body w.adds w.removes w.addPriced w.collect
-    w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName
+    w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName w.floor
 
 open World.Execution ServiceTradeEntry
 
@@ -387,7 +388,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
   liquidityRun : ServiceLiquidityEntry.History actions body w.plan w.targets w.receiver
     w.gates w.readers w.seedSite w.query w.addReserve w.removeReserve w.addPriced w.removePriced
-    w.refundShares w.perform w.transferGas w.removed w.adds w.removes w.issueName w.burnName
+    w.refundShares w.perform w.transferGas w.removed w.adds w.removes w.issueName w.burnName w.floor
   firstIssue : ∀ {b : Process} {token factory : World.Address},
     image b = body → b.cpu = ⟨w.acquireFirst,[],[]⟩ →
     (ServiceSeed.book b).current 0 = token.val →

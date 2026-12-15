@@ -34,6 +34,7 @@ def main():
         for name, data in market.read(original, market.SOURCES).items():
             if name == "ExchangeActions.fem":
                 data = data.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
+                data = data.replace(b"msg.value >= 1000000000", b"msg.value > 255")
             (edited / name).write_bytes(data)
         cases = {"market": (original, 34, "Market.Delivery"),
                  "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),
@@ -73,6 +74,7 @@ def main():
                                             for p in folder.iterdir()}
                 if source == edited:
                     coverage = report["coverage"]
+                    assert coverage["initialPayment"] == {"comparison": ">", "amount": 255, "effectiveMinimum": 256}
                     history = coverage["storageHistory"]
                     lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}
                     assert set(history["liquidityTransitions"]) == lp

@@ -144,6 +144,7 @@ def main():
     # Refuse to silently keep a shared block when the DSL no longer matches it.
     invalid = [
         ("msg.value >= 1000000000", "msg.value >= 2^256", "initial deposit minimum exceeds word"),
+        ("msg.value >= 1000000000", f"msg.value > {2**256 - 1}", "initial deposit minimum exceeds word"),
         ("maxTokens > 0 && msg.value > 0", "maxTokens > 0", "missing positive deposit"),
         ("require amount > 0 && deadline", "require deadline", "missing positive redemption amount"),
         ("require msg.value * reserve < 2^256 && msg.value * shares < 2^256",
