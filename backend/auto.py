@@ -275,9 +275,9 @@ def conditions(m, invariants, skip=None):
         # not evaluate a potentially overflowing sum before comparing
         # it to MAX. Keep the guard on its side of the static barrier.
         test = auto_word.constants(test)
-        if test[0] == "le" and test[2] == ("lit", auto_word.MAX) and test[1][0] == "add":
+        if test[0] == "le" and test[2] == ("lit", auto_word.MAX) and test[1][0] in ("add", "div"):
             premises = (*invariants, *facts, *normal, *sensitive)
-            for bound in auto_word.checks(test[1], premises):
+            for bound in auto_word.storage_bounds(test[1], premises):
                 require(bound, fold=False)
         else:
             require(test, fold=False)

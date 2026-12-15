@@ -108,8 +108,8 @@ def main():
     print("timed constructor and seven byte mutations checked", flush=True)
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
     probes = ["FixedMeasure", "FixedProperties"]
-    modules.extend(["IR.Auto.World", "DSL.Source.Factory"])
-    probes.append("AutoWorld")
+    modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
+    probes.extend(["AutoWorld", "AutoWorldProperty"])
     if args.linked:
         modules.append("IR.Auto.Batch.Property")
         probes.append("TimedProperty")
@@ -117,7 +117,8 @@ def main():
     run("lake", "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean")
     for probe in probes:
         run("lake", "env", "lean", "--trust=0", f"scripts/Test{probe}.lean")
-    for script in ("test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
+    for script in ("test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
+                   "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     for name in ("test_fixed_views", "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")

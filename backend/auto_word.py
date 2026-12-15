@@ -183,6 +183,37 @@ def limbs(t, bounds):
     return ("mul", q, y), ("add", ("mul", p, r), ("div", residue, d))
 
 
+def storage_bounds(result, premises):
+    """Bounds on a final word *after* checking partial subexpressions.
+
+    (a - n) + n = a on this branch. Its debit remains mandatory. Reuse
+    the return-value lowering only for operations it can cover and retain
+    an explicit test for other quotients. Lean checks every candidate.
+    """
+    while result[0] == "add":
+        _, x, y = result
+        if y[0] == "sub" and y[2] == x:
+            x, y = y, x
+        if x[0] != "sub" or x[2] != y:
+            break
+        result = x[1]
+    bounds = ranges(premises)
+    if upper(result, bounds) <= MAX:
+        return
+    if result[0] == "add":
+        yield from checks(result, premises)
+        return
+    if result[0] == "div":
+        if rate(result, bounds, premises) or limbs(result, bounds):
+            yield from checks(result, premises)
+            return
+        _, numerator, d = result
+        if (numerator[0] == "add" and d[0] == "lit" and d[1] >= 2
+                and all(upper(x, bounds) <= MAX for x in numerator[1:])):
+            return
+    yield "le", result, ("lit", MAX)
+
+
 def checks(result, premises):
     if result[0] not in ("add", "mul", "div"):
         return

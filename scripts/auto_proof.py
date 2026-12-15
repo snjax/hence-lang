@@ -851,7 +851,12 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         hints.decoded(image)
     biases = set(coefficients(m, additive=True))
     factors = sorted(set(coefficients(m)) | biases)
-    proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), factors, sorted(biases)))
+    # A partial check after writes can postpone the solvency test until
+    # evaluation of the last guard. Normalize the newly exposed ledger.
+    clauses = [r["clause"] for r in m["body"]]
+    deferred = kind == "write" and any("check" in c for c in clauses[1:]) and any(
+        "debit" in c.get("write", {}).get("effect", {}) for c in clauses)
+    proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), factors, sorted(biases), deferred))
     params = " ".join(argument(n) for n in range(len(args)))
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
     for _ in entries:
@@ -902,7 +907,7 @@ def coefficients(node, *, additive=False):
             yield from coefficients(item, additive=additive)
 
 
-def discharge(j, kind, indent, hints, slots, factors, biases):
+def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     if factors:
         # Keep large constants opaque while checking Method.execute. Using
         # an equality rather than a fresh assumption binds the exact literal.
@@ -926,6 +931,8 @@ def discharge(j, kind, indent, hints, slots, factors, biases):
         if hints.local:
             yield indent + "all_goals try simp [-Nat.add_eq_zero_iff, *]"
     yield indent + "all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, leYes, leNo, ltYes, ltNo]"
+    if deferred:
+        yield indent + "all_goals try simp (disch := omega) [equation, Update.target, ltYes, ltNo]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
         yield indent + "all_goals try (exfalso; omega)"
