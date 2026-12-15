@@ -85,7 +85,7 @@ private theorem matchesBook (g : Getter) (i : Input) (ctx : Context)
       rw [ite_eq_right big] at admitted
       exact Or.inl ⟨rfl,rfl,rfl,admitted⟩
 
-private theorem views {gs : List Getter}
+theorem views {gs : List Getter}
     (ok : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labels)
     (bytes : Surface.check c p labels (gs.map (field cols)) tags ts = true)
     (trace : semantics (gs.map (field cols)) ts)
