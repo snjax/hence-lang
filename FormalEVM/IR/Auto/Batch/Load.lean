@@ -62,8 +62,8 @@ theorem load {m : Bytes} (ok : sees c 15 (loader n src) = true)
 
 def fetch (off : Nat) : List Insn := [.lit 2 off,.op 0x51]
 
-theorem fetchAt {m : Bytes} (ok : sees c pc (fetch n) = true) (fit : n+32 ≤ m.length) :
-    Path c i ⟨pc,[],m⟩ 6 ⟨pc+4,[read 32 (m.drop n)],m⟩ := by
+theorem fetchOn {m : Bytes} (stack : List Nat) (depth : stack.length < 1024) (ok : sees c pc (fetch n) = true) (fit : n+32 ≤ m.length) :
+    Path c i ⟨pc,stack,m⟩ 6 ⟨pc+4,read 32 (m.drop n)::stack,m⟩ := by
   simp only [fetch,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨a,b⟩,rd,_⟩ := ok
   have lim : 32 ≤ (m.drop n).length := by rw [List.length_drop]; omega
@@ -80,8 +80,12 @@ theorem fetchAt {m : Bytes} (ok : sees c pc (fetch n) = true) (fit : n+32 ≤ m.
   have fee : memCost (n+32) ≤ memCost m.length :=
     Nat.add_le_add (Nat.mul_le_mul_left _ le) (Nat.div_le_div_right (Nat.pow_le_pow_left le _))
   have free : expand m n 32 = 0 := Nat.sub_eq_zero_of_le fee
-  refine Path.first (g := 3) (b := ⟨pc+3,[n],m⟩) (push2 a b) (by simp) ?_
-  refine Path.first (g := 3) ?_ (by simp) (.refl _)
+  refine Path.first (g := 3) (b := ⟨pc+3,n::stack,m⟩) (push2 a b) (by simp; omega) ?_
+  refine Path.first (g := 3) ?_ (by simp; omega) (.refl _)
   simp only [step,rd,back,free,Nat.add_zero]
+
+theorem fetchAt {m : Bytes} (ok : sees c pc (fetch n) = true) (fit : n+32 ≤ m.length) :
+    Path c i ⟨pc,[],m⟩ 6 ⟨pc+4,[read 32 (m.drop n)],m⟩ :=
+  fetchOn [] (by decide) ok fit
 
 end FormalEVM.IR.Auto.Batch

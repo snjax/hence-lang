@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Batch.Deploy
 import FormalEVM.IR.Auto.Batch.Nonzero
+import FormalEVM.IR.Auto.Batch.Distinct
 import FormalEVM.IR.Auto.Batch.Deadline
 import FormalEVM.World.Creation
 
@@ -17,8 +18,10 @@ structure Plan where
   slot : Nat
   writes : List Binding
   timed : Bool := true
+  distinct : Distinct.Pairs := []
 
-def Plan.clock (p : Plan) := Nonzero.after p.nonzero (after p.types 24)
+def Plan.pairs (p : Plan) := Nonzero.after p.nonzero (after p.types 24)
+def Plan.clock (p : Plan) := Distinct.after p.distinct p.pairs
 def Plan.write (p : Plan) :=
   if p.timed then Deadline.after (p.clock+1) p.delay p.slot else p.clock
 def Plan.clockFee (p : Plan) := if p.timed then 2 else 0
@@ -39,6 +42,7 @@ def checked (c rt : Bytes) (p : Plan) : Bool :=
     decide (15 ≤ c.length) && decide (15 ∈ jumpdests c) && reject c denial &&
     site c 0 (head (c.length + 32*n)) && site c 15 (loader (rt.length + 32*n) off) &&
     guards c p.types 24 rt.length && Nonzero.guards c rt.length n p.nonzero (after p.types 24) &&
+    Distinct.guards c rt.length n p.distinct p.pairs &&
     p.schedule c && stores c rt.length n p.writes p.write && site c p.stop (final rt.length) &&
     decide (p.writes.map Binding.key).Nodup
 
@@ -57,15 +61,18 @@ def receipt (c rt : Bytes) (p : Plan) (data : Bytes) (r : Request) : Deployment.
   let args := decode p.types.length data
   let abi := 29 + loadFee (rt.length + 32*p.types.length) + checks p.types args
   let tested := abi + Nonzero.checks p.nonzero args
+  let uniqueFee := tested + Distinct.checks p.distinct args
   let deny := fun cost => Deployment.reject r.gas base (base + (cost+5)) []
   if 49152 < (c ++ data).length then .invalid
   else if r.value = 0 ∧ data.length = 32*p.types.length then
     if clean p.types args then
       if Nonzero.clean p.nonzero args then
-        if r.now.val + p.delay < modulus then
-          Deployment.install r.gas base (base + (tested + p.clockFee + writeFee p r args) +
-            Deployment.deposit rt) rt (state p r args)
-        else deny (tested + 2 + Deadline.fee p.delay)
+        if Distinct.clean p.distinct args then
+          if r.now.val + p.delay < modulus then
+            Deployment.install r.gas base (base + (uniqueFee + p.clockFee + writeFee p r args) +
+              Deployment.deposit rt) rt (state p r args)
+          else deny (uniqueFee + 2 + Deadline.fee p.delay)
+        else deny uniqueFee
       else deny tested
     else deny abi
   else deny 29
@@ -91,7 +98,7 @@ theorem zeroRefund (distinct : p.timed = true → p.slot ∉ p.writes.map Bindin
 theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
     World.Execution.Creation.run (c ++ data) r = receipt c rt p data r := by
   simp only [checked,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,deposit⟩,length⟩,suffix⟩,safe⟩,jump⟩,rejects⟩,h⟩,l⟩,g⟩,nz⟩,schedule⟩,w⟩,f⟩,keys⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,deposit⟩,length⟩,suffix⟩,safe⟩,jump⟩,rejects⟩,h⟩,l⟩,g⟩,nz⟩,pairs⟩,schedule⟩,w⟩,f⟩,keys⟩ := ok
   have bad := rejectAppend data safe rejects
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp bad).2
   have arm : World.Execution.Gate.Deny (c ++ data) denial := by
@@ -120,40 +127,47 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
         split
         · next nonzero =>
           rw [ite_eq_left nonzero] at guardsOk
-          obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
-          have input : Input.mk [] r.value = ⟨[],0⟩ := by rw [exactSize.1]
-          rw [← input] at out halt
-          simp only [Plan.schedule] at schedule
-          cases ht : p.timed
-          · simp only [ht,Bool.false_eq_true,↓reduceIte,decide_eq_true_eq] at schedule
-            have fits : r.now.val + p.delay < modulus := by simp [schedule.1]
-            rw [ite_eq_left fits]
-            obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
-              r.sender.val r.addr.val w words
-            have all := rest.trans (Storage.Path.ofPure out)
-            have empty := zeroRefund (p := p) (r := r) (by simp [ht]) keys (decode p.types.length data)
-            simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,Bool.false_eq_true,↓reduceIte,
-              Nat.zero_add,Nat.add_zero] at all bound empty halt ⊢
-            exact (Segment.pure r guardsOk).install size valid empty (by omega) all halt
-          simp only [ht,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at schedule
-          obtain ⟨⟨clock,d⟩,distinct⟩ := schedule
-          have tick := site.append clock data
-          simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at tick
-          have ready := (Segment.pure r guardsOk).timestamp tick.1
+          have paired := guardsOk.trans (Distinct.screen data pairs dest words)
           split
-          · next fits =>
-            obtain ⟨_,first,lim⟩ := Deadline.save (s := start r) (i := ⟨[],r.value⟩)
-              (m := rt ++ data) r.sender.val r.addr.val data d dest r.now fits
-            obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
-              r.sender.val r.addr.val w words
-            have empty := zeroRefund (p := p) (r := r) (fun _ => distinct) keys (decode p.types.length data)
-            simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,↓reduceIte] at rest bound out halt empty ⊢
-            have all := (first.trans rest).trans (Storage.Path.ofPure out)
-            exact ready.install size valid empty (by omega) all halt
-          · next over =>
-            have overflow := Deadline.overflow (i := ⟨[],r.value⟩) (m := rt ++ data)
-              data d dest r.now (Nat.le_of_not_gt over)
-            exact (ready.thenPure overflow).reject arm (by simp) size
+          · next unique =>
+            rw [ite_eq_left unique] at paired
+            obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
+            have input : Input.mk [] r.value = ⟨[],0⟩ := by rw [exactSize.1]
+            rw [← input] at out halt
+            simp only [Plan.schedule] at schedule
+            cases ht : p.timed
+            · simp only [ht,Bool.false_eq_true,↓reduceIte,decide_eq_true_eq] at schedule
+              have fits : r.now.val + p.delay < modulus := by simp [schedule.1]
+              rw [ite_eq_left fits]
+              obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
+                r.sender.val r.addr.val w words
+              have all := rest.trans (Storage.Path.ofPure out)
+              have empty := zeroRefund (p := p) (r := r) (by simp [ht]) keys (decode p.types.length data)
+              simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,Bool.false_eq_true,↓reduceIte,
+                Nat.zero_add,Nat.add_zero] at all bound empty halt ⊢
+              exact (Segment.pure r paired).install size valid empty (by omega) all halt
+            simp only [ht,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at schedule
+            obtain ⟨⟨clock,d⟩,distinct⟩ := schedule
+            have tick := site.append clock data
+            simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at tick
+            have ready := (Segment.pure r paired).timestamp tick.1
+            split
+            · next fits =>
+              obtain ⟨_,first,lim⟩ := Deadline.save (s := start r) (i := ⟨[],r.value⟩)
+                (m := rt ++ data) r.sender.val r.addr.val data d dest r.now fits
+              obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
+                r.sender.val r.addr.val w words
+              have empty := zeroRefund (p := p) (r := r) (fun _ => distinct) keys (decode p.types.length data)
+              simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,↓reduceIte] at rest bound out halt empty ⊢
+              have all := (first.trans rest).trans (Storage.Path.ofPure out)
+              exact ready.install size valid empty (by omega) all halt
+            · next over =>
+              have overflow := Deadline.overflow (i := ⟨[],r.value⟩) (m := rt ++ data)
+                data d dest r.now (Nat.le_of_not_gt over)
+              exact (ready.thenPure overflow).reject arm (by simp) size
+          · next equal =>
+            rw [ite_eq_right equal] at paired
+            exact (Segment.pure r paired).reject arm (by simp) size
         · next zero =>
           rw [ite_eq_right zero] at guardsOk
           exact (Segment.pure r guardsOk).reject arm (by simp) size

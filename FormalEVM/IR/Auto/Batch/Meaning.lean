@@ -44,7 +44,8 @@ theorem exactOf {ws : List Nat} {n : Nat}
     rfl
 
 def admits (p : Plan) (r : Request) (args : List Nat) :=
-  clean p.types args && Nonzero.clean p.nonzero args && decide (r.now.val + p.delay < modulus)
+  clean p.types args && Nonzero.clean p.nonzero args &&
+    Distinct.clean p.distinct args && decide (r.now.val + p.delay < modulus)
 
 def invoke (ctor : DSL.Fixed.Constructor σ) (r : Request) (args : List Nat) :=
   ctor.init ⟨r.sender.val,r.addr.val,r.now.val⟩ args
@@ -91,15 +92,18 @@ theorem Verified.deployed (v : Verified c rt p ctor encode inv)
       split at h
       · next nz =>
         split at h
-        · next fits =>
+        · next unique =>
           split at h
-          · cases h
-          split at h
-          · cases h
-          cases h
-          have proof := v.link r _ (decode_length p.types.length data)
-          simp only [admits,canonical,nz,decide_eq_true fits,Bool.and_self,↓reduceIte] at proof
-          exact ⟨ok.1,ok.2,rfl,proof⟩
+          · next fits =>
+            split at h
+            · cases h
+            split at h
+            · cases h
+            cases h
+            have proof := v.link r _ (decode_length p.types.length data)
+            simp only [admits,canonical,nz,unique,decide_eq_true fits,Bool.and_self,↓reduceIte] at proof
+            exact ⟨ok.1,ok.2,rfl,proof⟩
+          · split at h <;> first | cases h | split at h <;> cases h
         · split at h <;> first | cases h | split at h <;> cases h
       · split at h <;> first | cases h | split at h <;> cases h
     · split at h <;> first | cases h | split at h <;> cases h
@@ -118,7 +122,8 @@ theorem Exact.valid {ws : List Nat} {s : Storage.State} (h : Exact ws s)
 def required (c rt : Bytes) (p : Plan) (args : List Nat) (r : Request) :=
   let abi := 29 + loadFee (rt.length + 32*p.types.length) + checks p.types args
   intrinsic (c ++ Batch.encode args) r +
-    (abi + Nonzero.checks p.nonzero args + p.clockFee + writeFee p r args) + Deployment.deposit rt
+    (abi + Nonzero.checks p.nonzero args + Distinct.checks p.distinct args +
+      p.clockFee + writeFee p r args) + Deployment.deposit rt
 
 theorem Verified.progress (v : Verified c rt p ctor encode inv)
     {a : σ} (len : args.length = p.types.length) (ok : invoke ctor r args = .done a)
@@ -132,13 +137,13 @@ theorem Verified.progress (v : Verified c rt p ctor encode inv)
     · rw [ok] at h
       contradiction
   simp only [admits,Bool.and_eq_true,decide_eq_true_eq] at admitted
-  obtain ⟨⟨abi,nz⟩,fits⟩ := admitted
+  obtain ⟨⟨⟨abi,nz⟩,unique⟩,fits⟩ := admitted
   have small := v.size
   have base : intrinsic (c ++ Batch.encode args) r ≤ r.gas := by
     simp only [required] at enough; omega
   rw [run v.bytes]
   simp only [receipt,roundtrip abi,List.length_append,encode_length,len,
-    Nat.not_lt_of_ge small,empty,abi,nz,fits,and_self,↓reduceIte]
+    Nat.not_lt_of_ge small,empty,abi,nz,unique,fits,and_self,↓reduceIte]
   exact show Deployment.install r.gas (intrinsic (c ++ Batch.encode args) r)
       (required c rt p args r) rt (state p r args) = _ from by
     rw [Deployment.install,ite_eq_right (Nat.not_lt_of_ge base),ite_eq_right (Nat.not_lt_of_ge enough)]
