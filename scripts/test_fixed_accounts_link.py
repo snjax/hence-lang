@@ -1,4 +1,4 @@
-"""Re-check three Accounts getters at real Fixed STATICCALL sites, including sync."""
+"""Check linked Accounts getters and delegated actions through real Fixed clients."""
 import argparse
 from pathlib import Path
 import sys
@@ -27,7 +27,7 @@ def provider(path):
     return files
 
 
-def exercise(client, book):
+def exercise(client, book, *, spend=None):
     sys.path.insert(0, str(ROOT / "bench"))
     from run import chain, toolchain, word
     from static_forward import create
@@ -46,10 +46,12 @@ def exercise(client, book):
             return rpc.keccak(method.encode())[:10] + b"".join(
                 word(int(x, 16) if isinstance(x, str) else x) for x in args).hex()
 
-        def call(target, method, *args):
+        def call(target, method, *args, ok=True):
             tx = {"from": owner, "to": target, "data": data(method, *args), "gas": hex(300000)}
             receipt = rpc.send(tx)
-            assert receipt["status"] == "0x1"
+            assert receipt["status"] == hex(int(ok))
+            if not ok:
+                assert receipt["logs"] == []
             return rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
 
         def read(method, args, getter, keys, value):
@@ -62,6 +64,41 @@ def exercise(client, book):
 
         call(token, "joinPool(uint256)", 71)
         call(token, "send(address,uint256)", delegate, 16)
+        if spend:
+            method, getter, unlimited = spend
+            maximum = (1 << 256) - 1
+
+            def check(target, method, expected, *args):
+                tx = {"from": owner, "to": target, "data": data(method, *args)}
+                assert rpc.query(tx) == (True, "0x" + word(expected).hex()), (method, expected)
+
+            def take(n, *, paid, limit, cached, ok=True):
+                frame = call(reader, method, n, ok=ok)
+                child, = frame["calls"]
+                assert (child["type"], child["from"], child["to"]) == ("CALL", reader, token)
+                assert child["input"] == data("transferFrom(address,address,uint256)", owner, reader, n)
+                assert child.get("output", "0x") == ("0x" + word(1).hex() if ok else "0x")
+                check(token, "totalSupply()", 71)
+                check(token, "balanceOf(address)", 55 - paid, owner)
+                check(token, "balanceOf(address)", paid, reader)
+                check(token, "allowance(address,address)", limit, owner, reader)
+                check(token, "allowance(address,address)", 0, reader, owner)
+                check(token, "allowance(address,address)", 99, owner, delegate)
+                check(reader, getter, cached)
+
+            call(token, "approve(address,uint256)", delegate, 99)
+            take(1, paid=0, limit=0, cached=0, ok=False)
+            call(token, "approve(address,uint256)", reader, 10)
+            take(7, paid=7, limit=3, cached=7)
+            take(4, paid=7, limit=3, cached=7, ok=False)
+            call(token, "approve(address,uint256)", reader, maximum)
+            take(49, paid=7, limit=maximum, cached=7, ok=False)
+            take(48, paid=55, limit=maximum if unlimited else maximum-48,
+                 cached=48 if getter == "stored()" else 55)
+            if getter == "stored()":
+                check(reader, "balance()", 55)
+            print(f"Checked five delegated CALL traces via {method} with unlimited={unlimited}")
+            return
         call(token, "approve(address,uint256)", reader, 44)
         read("issued()", [], "totalSupply()", [], 71)
         read("mine()", [], "balanceOf(address)", [owner], 55)
@@ -70,6 +107,16 @@ def exercise(client, book):
         read("sync(address)", [owner], "allowance(address,address)", [owner, reader], 44)
         assert rpc.query({"from": owner, "to": reader, "data": data("stored()")}) == (True, "0x" + word(44).hex())
         print("Checked five STATICCALL traces and the cached external allowance")
+
+
+def reject(item, other, group):
+    try:
+        joint.replay(item, other, "native")
+    except SystemExit as exc:
+        if f"{group} ⊆" not in str(exc) or "is false" not in str(exc):
+            raise
+    else:
+        raise AssertionError(f"accepted an incompatible account ABI in {group}")
 
 
 def wrong_arity(folder, item):
@@ -85,36 +132,45 @@ contract Different (s, msg) {
   view allowance(who : address) : uint256 => s.credits who
 }
 """)
-    other = provider(wrong)
-    try:
-        joint.replay(item, other, "native")
-    except SystemExit as exc:
-        if "requests ⊆" not in str(exc) or "is false" not in str(exc):
-            raise
-    else:
-        raise AssertionError("accepted a same-name getter missing the second address")
+    reject(item, provider(wrong), "queries")
     print("Rejected same-name account getter with a different ABI")
+
+
+def check_joint(folder, client, book, live, spend=None):
+    source = client.read_text()
+    files = views.generate_package("build", client, folder / "client", "native", source, mixed_built=True)
+    item = source, client.stem, files
+    proof, audit = joint.replay(item, book, "native")
+    statement = proof.split("def Joint : Prop", 1)[1].split("#eval", 1)[0]
+    for clause in ("Checked", "AccountPeer.Values", "AccountPeer.Effects", "Remote.Local.Serves",
+                   "Timed.TotalWithCatalog", "FixedPeers", "Interfaces"):
+        assert clause in statement, clause
+    assert audit["policy"] == "native"
+    assert {a["name"].split(".")[1] for a in audit["additional"]} == {"Client", "AccountLink"}
+    print(f"Verified {client.stem} with the certified Accounts provider")
+    if live:
+        exercise(files, book, spend=spend)
+    return item
 
 
 def run(folder, prebuilt, live):
     if not prebuilt:
         views.build_modules(*views.MIXED, *joint.MODULES)
     client = folder / "Units.lean"
-    source = client_source()
-    client.write_text(source)
-    files = views.generate_package("build", client, folder / "client", "native", source, mixed_built=True)
-    item = source, client.stem, files
-    book = provider(ROOT / "examples/fixed/Permissions.lean")
-    proof, audit = joint.replay(item, book, "native")
-    statement = proof.split("def Joint : Prop", 1)[1].split("#eval", 1)[0]
-    for clause in ("Checked", "AccountPeer.Values", "Remote.Local.Serves", "Timed.TotalWithCatalog",
-                   "FixedPeers", "Interfaces"):
-        assert clause in statement, clause
-    assert audit["policy"] == "native"
-    assert {a["name"].split(".")[1] for a in audit["additional"]} == {"Client", "AccountLink"}
-    print("Verified Fixed client and Accounts provider including supply, balances and allowances")
-    if live:
-        exercise(files, book)
+    client.write_text(client_source())
+    examples = ROOT / "examples/fixed"
+    permissions = examples / "Permissions.lean"
+    book = provider(permissions)
+    item = check_joint(folder, client, book, live)
+    check_joint(folder, examples / "Collection.lean", book, live, ("collect(uint256)", "stored()", True))
+    finite = folder / "Finite.lean"
+    finite.write_text(permissions.read_text().replace("Permissions", "Finite").replace(" unless max", ""))
+    depositor = check_joint(folder, examples / "Deposits.lean", provider(finite), live,
+                            ("deposit(uint256)", "deposited()", False))
+    silent = folder / "Silent.lean"
+    silent.write_text(finite.read_text().replace("Finite", "Silent").replace(" : bool =>", " =>"))
+    reject(depositor, provider(silent), "calls")
+    print("Rejected the right selector with no bool return")
     wrong_arity(folder, item)
 
 
