@@ -67,7 +67,7 @@ structure Planned (peers : Peers) (keys : Keys) (owner : World.Address)
     (m : Token.Method) (post : DSL.State) : Prop where
   address : req.target = target.val
   listed : peers target
-  method : Movement m
+  method : IsTransferMethod m
   tag : req.method = TokenPeer.interface m
   scope : ∀ i (e : Storage.Env), Token.arguments m i = req.args → e.caller = owner.val →
     Token.Covers (keys target) i e m

@@ -19,7 +19,7 @@ def moveBudget (mode : AbiCall.Ack) (tail : Nat) :=
   Remote.Reserve.call 2602 Token.MaxGas.reserve Token.MaxGas.reserve
     (mode.price (.returned (write 32 1))) tail
 
-def Movement (m : Token.Method) := m = .transfer ∨ m = .transferFrom
+def IsTransferMethod (m : Token.Method) := m = .transfer ∨ m = .transferFrom
 
 /-- A condition solely on the token DSL, not on the actual child run. -/
 def Eligible (m : Token.Method) (owner : World.Address) (args : List Nat) (s : DSL.State) :=
@@ -33,7 +33,7 @@ variable {j : State} {f : World.Frame} {s : DSL.State} {keys : Token.Scope}
 /-- Discharge the gas part of any certified token profile directly from
 its complete transfer theorem and its all-budgets receipt. -/
 theorem moveChild (config : Token.External.Configured keys s j f)
-    (method : Movement m) (decoded : Token.Decodes m (World.Pure.input f))
+    (method : IsTransferMethod m) (decoded : Token.Decodes m (World.Pure.input f))
     (sender : f.sender.val ≠ 0) (mutable : f.readOnly = false)
     (eligible : Eligible m f.sender (Token.arguments m (World.Pure.input f)) s)
     (paid : Token.MaxGas.reserve ≤ f.gas) :
@@ -94,7 +94,7 @@ premises for touched cells agree with `Calls.Covered`. The encoded calldata
 and the outcome of the actual call are derived, never assumed. -/
 theorem moveRuns {Q : Outcome → Prop}
     (site : Remote.Token.Site p req mode pc d ret xs scratch)
-    (address : req.target = target.val) (method : Movement m)
+    (address : req.target = target.val) (method : IsTransferMethod m)
     (tag : req.method = TokenPeer.interface m)
     (depth : p.journal.depth+1 ≤ 1024) (native : World.Calls.precompile target = false)
     (code : Token.External.Profile (p.journal.ledger.code target))
