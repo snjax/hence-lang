@@ -64,6 +64,18 @@ def main():
         text = certificate(model, plan, runtime, labels)
         assert "witness, stages.verify⟩" in text
         assert "ReadPath.block" in text and "ReadPath.arg " in text
+        # Consume the result from this generated certificate, including
+        # renamed routes, changed guards and the layout without price limits.
+        # Flipping both exact modes preserves all eight roles, ABI names and
+        # gate addresses. The arithmetic must still match each DSL method.
+        text += """
+namespace FormalEVM.Candidate
+example : stages.verify.toStages.RoutedResult := stages.verify.routedResult
+example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
+    (hops.map fun h => {h with exact := if h.exact == .input then .output else .input}) = false :=
+  by native_decide
+end FormalEVM.Candidate
+"""
         # Independent role checks. Keep the ABI table and code unchanged when
         # dropping a route or duplicating a role, then alter a signature without changing any names.
         if model == source:
