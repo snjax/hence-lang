@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-from market_replay import DEFAULT, ROOT, MODULE, ROUTER, certificate, prelude, check, lake_build, market
+from market_replay import DEFAULT, ROOT, MODULE, ROUTER, admission, certificate, prelude, check, lake_build, market
 
 
 def verify(text):
@@ -22,6 +22,7 @@ def main():
     changed = reordered.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
     changed = changed.replace(remove, "tokens > minTokens")
     changed = changed.replace("tokenToEthSwapOutput", "exitExactly")
+    changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     lake_build.build(MODULE, ROUTER)
     base, variant, bare = market.trade_plans([source, changed, empty])
@@ -31,6 +32,7 @@ def main():
         runtime, labels, _ = market.link_runtime(plan)
         if model == changed:
             assert "tokenToEthSwapOutput" not in labels
+            assert "tokenToExchangeTransferOutput" not in labels and "acquireFor" in labels
             assert market.entries(plan)["exitExactly"] == (0xcaf475e6, 100)
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
@@ -53,6 +55,28 @@ def main():
             assert failed == [f"{obligation} := by native_decide"] and len(errors) == 1, out
         else:
             raise AssertionError(f"accepted wrong service routing ({obligation})")
+
+    # Four independent faults. All selectors, instruction widths and jump
+    # targets remain unchanged. Require an explicit false goal for each.
+    bad = bytearray(code)
+    for pc, old, new in [(at["addLiquidity"]+10, 0x11, 0x10),
+                         (at["removeLiquidity"]+4, 132, 100),
+                         (at["ethToTokenTransferInput"]+3, 100, 68)]:
+        assert bad[pc] == old
+        bad[pc] = new
+    no_eth = source.replace("payable ethToTokenSwapInput", "ethToTokenSwapInput")
+    text = prelude(no_eth, base, bytes(bad), at) + admission(base, bytes(bad), at)
+    try:
+        check(text + "\nend FormalEVM.Candidate\n")
+    except subprocess.CalledProcessError as err:
+        output = err.stdout + err.stderr
+        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
+        failures = [text.splitlines()[int(n)-1].strip().split(" :")[0] for n, msg in errors
+                    if "Tactic `native_decide` evaluated" in msg]
+        assert len(errors) == 4 and set(failures) == {
+            "theorem standard", "theorem paid0_bytes", "theorem paid2_bytes", "matched"}, output
+    else:
+        raise AssertionError("accepted inconsistent ABI width, payment policy or deadline")
 
     # Regenerate honest step traces from the damaged bytes. The source, checks,
     # write target and revert site each have an independent proof obligation.
@@ -80,7 +104,7 @@ def main():
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market router and LP replay passed for reference, shifted and unguarded layouts, plus six rejected obligations")
+    print("Market router, entry gates and LP replay passed for reference, shifted and unguarded layouts, plus ten rejected obligations")
 
 
 if __name__ == "__main__":

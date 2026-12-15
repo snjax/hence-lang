@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for the Market router and two post-quote LP settlements."""
+"""Generate a Lean certificate for the Market router, ABI entry gates and two post-quote LP settlements."""
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 import market
 
 MODULE = "FormalEVM.Market.Liquidity.Replay"
-ROUTER = "FormalEVM.IR.Auto.ServiceReplay"
+ROUTER = "FormalEVM.IR.Auto.ServiceAdmission"
 DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
@@ -100,6 +100,95 @@ def raw : List Nat := {json.dumps(source, ensure_ascii=False)}.toUTF8.data.toLis
     return "\n".join([header, spec, dispatch(plan, labels)])
 
 
+def entry_steps(pc, ops, *, terminal=True):
+    """One closed bytes check, followed by symbolic execution with its facts."""
+    costs = {"dest": (0x5b, 1), "pop": (0x50, 2), "size": (0x36, 2),
+             "lt": (0x10, 3), "gt": (0x11, 3), "timestamp": (0x42, 2),
+             "arg": (0x35, 3), "iszero": (0x15, 3), "lor": (0x17, 3),
+             "branch": (0x57, 10), "dup1": (0x80, 3), "dup2": (0x81, 3),
+             "shr": (0x1c, 3), "caller": (0x33, 2), "address": (0x30, 2),
+             "eq": (0x14, 3), "zero": (0x5f, 2)}
+    gas, proof, facts, span = 0, [], [], []
+    for index, op in enumerate(ops):
+        name = f"op{index}"
+        facts.append(name)
+        if type(op) is int:
+            span.append(f".lit 1 {op}")
+            param = f"v{index}"
+            facts[-1] = f"⟨{name}, {param}⟩"
+            fee, apply = 3, f"push1 {op} {name} {param}"
+        else:
+            byte, fee = costs[op]
+            span.append(f".op {byte}")
+            apply = f"{op} {name}"
+            if op == "branch":
+                apply += " (by rw [destinations]; decide)"
+        gas += fee
+        proof.append(f"  refine ReadPath.first (ReadPath.{apply} (by simp)) (by decide) ?_")
+    if terminal and ops[-1] != "branch":
+        raise ValueError("entry does not end at a conditional branch")
+    predicate = f"IR.Region.sees code {pc} [{', '.join(span)}] = true"
+    return gas, predicate, "\n".join([
+        "  simp only [IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq] at facts",
+        f"  obtain ⟨{', '.join(facts)},_⟩ := facts", *proof])
+
+
+def admission(plan, code, labels):
+    """Bind every first branch to its parsed name, calldata width and payment rule."""
+    basic, paid, proofs = [], [], []
+    for row in plan["surface"]["abi"]:
+        name, size = row["name"], row["size"]
+        entry, stop = labels[name], labels[name + ".body"]
+        fields = f"{json.dumps(name)}, {entry}, {size}"
+        if name not in plan["payable"]:
+            fee = 18 if size == 4 else 29
+            basic.append(f"⟨{fields}, false, none, {stop}, {fee}⟩")
+            continue
+        before = "none"
+        ops = ["dest", "pop", size, "size", "lt"]
+        simplify = "Proof.flag_zero"
+        if name == "addLiquidity":
+            guard, = [(op, i) for op, i in plan["liquidity"]["common"] if op in market.TIME]
+            if guard[0] != "after":
+                raise ValueError("expected exclusive entry deadline")
+            before = f"some {guard[1]}"
+            ops.extend(["timestamp", 4 + 32*guard[1], "arg", "gt", "iszero", "lor"])
+            simplify += ", Nat.or_eq_zero_iff, and_comm"
+        fee, span, steps = entry_steps(entry, [*ops, labels["reject"], "branch"])
+        key = f"paid{len(paid)}"
+        paid.append(key)
+        proofs.append(f"""def {key} : Header := ⟨{fields}, true, {before}, {stop}, {fee}⟩
+theorem {key}_bytes : {span} := by native_decide
+theorem {key}_checked : {key}.Checked code reject := by
+  intro d sig long
+  have facts := {key}_bytes
+  simp only [{key}, Header.accepts]
+{steps}
+  simp [{simplify}]
+  exact ReadPath.refl _
+""")
+    paths = "\n".join(f"    · exact {k}_checked" for k in paid)
+    return f"""section
+open IR.Auto.ServiceReplay World.Execution
+def unpaid : List Header := [{", ".join(basic)}]
+theorem standard : unpaid.all (basic code reject) = true := by native_decide
+{''.join(proofs)}
+def gates : List Header := unpaid ++ [{', '.join(paid)}]
+theorem admission : Admission raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates where
+  router := dispatch
+  matched := by native_decide
+  distinct := by native_decide
+  paths := by
+    intro h mem
+    rcases List.mem_append.mp mem with left | right
+    · exact basic_sound (IR.GatedBucket.deny dispatch.checked) (List.all_eq_true.mp standard h left)
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at right
+    rcases right with {" | ".join(["rfl"] * len(paid))}
+{paths}
+end
+"""
+
+
 def certificate(source, plan, code, labels):
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
     spec = f"""theorem parsed : Source raw {bounds(add)} {bounds(remove)} = true := by native_decide
@@ -109,7 +198,7 @@ def certificate(source, plan, code, labels):
     {labels['refundShares']} reject :=
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
-    return "\n".join([prelude(source, plan, code, labels), spec, *fragments(code, labels, add, "add"),
+    return "\n".join([prelude(source, plan, code, labels), admission(plan, code, labels), spec, *fragments(code, labels, add, "add"),
                       *fragments(code, labels, remove, "remove"), theorem, "end FormalEVM.Candidate\n"])
 
 
@@ -136,7 +225,7 @@ def main():
         raise SystemExit(error.stdout + error.stderr) from error
     if args.output:
         args.output.write_text(text)
-    print("Gated service dispatch, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Gated service dispatch, ABI length/value checks, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":
