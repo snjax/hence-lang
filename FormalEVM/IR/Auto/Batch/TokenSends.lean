@@ -70,7 +70,7 @@ variable {peers : Peers} {keys : Keys} {book : Books} {f : World.Frame} {j last 
     {obs : List Observation} {req : Request} {p : Process} {target : World.Address}
     {mode : AbiCall.Ack} {a : Outcome} {next : DSL.State} {m : Token.Method}
 
-private theorem Ready.reframe {k : State} {t : Storage.State} {base : State}
+theorem Ready.reframe {k : State} {t : Storage.State} {base : State}
     (start : Ready peers keys f.owner j book)
     (codeEq : base.ledger.code = j.ledger.code)
     (slots : base.ledger.state.current = j.ledger.state.current)
@@ -92,7 +92,7 @@ private theorem Ready.entry (start : Ready peers keys f.owner j book)
   obtain ⟨_,_,_,t,point,_⟩ := site.before
   exact start.reframe (base := Remote.base j f true) rfl rfl point.ledger
 
-private theorem Ready.after
+theorem Ready.after
     (before : Ready peers keys f.owner ((Kind.move mode).entry p target) book)
     (pay : Payment (keys target) req ((Kind.move mode).entry p target)
       ((Kind.move mode).child p target req) a (book target) next m) :
