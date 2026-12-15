@@ -4,11 +4,12 @@ from textwrap import indent
 import market_trades
 from market_trades import bounds
 
-MODULE = "FormalEVM.IR.Auto.ServiceRoutes"
+MODULE = "FormalEVM.IR.Auto.ServiceRouteEntry"
 
 
-def claim(labels):
-    return (f"IR.Auto.ServiceRoutes.Certificate raw DSL.Exchange.Full.imports code plan targets "
+def claim(labels, *, execution=False):
+    contract = "Execution" if execution else "Certificate"
+    return (f"IR.Auto.ServiceRoutes.{contract} raw DSL.Exchange.Full.imports code plan targets "
             f"{labels['receive']} gates readers hops {labels['find']} peerSites {labels['query']} {labels['collect']} settlements")
 
 

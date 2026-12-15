@@ -435,7 +435,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   priceLimits := priceLimits
   payout := payout
   payEth := payEth
-  routed := routed
+  routed := routed.execution
   factory := factoryLookup
   peerQuote := peerQuote
   routedPrice := routedPrice

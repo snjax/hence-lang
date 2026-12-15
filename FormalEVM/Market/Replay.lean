@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceInteraction
 import FormalEVM.IR.Auto.ServicePayEth
 import FormalEVM.IR.Auto.ServicePayout
-import FormalEVM.IR.Auto.ServiceRoutes
+import FormalEVM.IR.Auto.ServiceRouteEntry
 import FormalEVM.IR.Auto.ServiceRoutedPrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
@@ -83,7 +83,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.limits w.perform w.transferGas w.tokenPaid
   payEth : ServicePayEth.Certificate body w.query w.reject w.priceExit w.locks w.priceSites
     w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid
-  routed : ServiceRoutes.Certificate actions imports body w.plan w.targets w.receiver w.gates w.readers
+  routed : ServiceRoutes.Execution actions imports body w.plan w.targets w.receiver w.gates w.readers
     w.hops w.find w.peerSites w.query w.collect w.settlements
   factory : ServiceFind.Certificate body w.reject w.find w.factoryGas (w.peerSites .input).1 (w.peerSites .output).1
   peerQuote : ServicePeerQuote.Certificate body w.query w.reject (w.peerSites .output).2

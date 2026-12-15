@@ -13,7 +13,7 @@ def certificate(source, plan, code, labels):
                       f"""end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : {routes.claim(labels)} := routed
+theorem delivered : {routes.claim(labels, execution=True)} := routed.execution
 end FormalEVM.Request
 """])
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]

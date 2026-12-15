@@ -212,6 +212,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Liquidity.payout", "Market.Liquidity.send", "Market.Liquidity.Resized.preserves",
     "Market.Direct.quoted", "Market.Direct.Arm.clean_iff", "Market.Direct.Reaches.guarded",
     "IR.Auto.ServiceQuotes.Certificate.execution", "IR.Auto.ServiceTrades.Certificate.execution",
+    "IR.Auto.ServiceRoutes.Certificate.execution", "IR.Auto.ServiceReplay.Admission.blocked",
     "IR.Auto.ServicePeerPayment.Certificate.eval", "IR.Auto.ServicePeerPayment.Certificate.blocked",
     "IR.Auto.ServiceCompletion.Certificate.eth", "IR.Auto.ServiceCompletion.Certificate.token",
     "IR.Auto.ServiceRoutedPrice.certify", "IR.Auto.ServicePeerQuote.Certificate.eval",
