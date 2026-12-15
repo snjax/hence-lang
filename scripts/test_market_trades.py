@@ -37,6 +37,16 @@ def permuted(source):
     return source.replace(ret, f"require sold > 0\n    {ret}")
 
 
+def split_source(source):
+    # The inlined ETH transfer can drop its minimum without changing swap or receive.
+    source = permuted(source)
+    minimum = "minTokens > 0 && deadline >="
+    call = "return tokenInput(sold, minEth, deadline, recipient)"
+    assert source.count(minimum) == source.count(call) == 1
+    return source.replace(minimum, "deadline >=").replace(
+        call, f"require deadline > block.timestamp\n    {call}")
+
+
 def main():
     replay.lake_build.build(replay.market_trades.MODULE, replay.MODULE, replay.BOOT)
     source = replay.DEFAULT.read_text()
@@ -45,9 +55,7 @@ def main():
     changed = changed.replace("recipient != self && recipient != zero",
                               "recipient != zero && recipient != self", 1)
     variant = permuted(changed)
-    split = variant.replace("minTokens > 0 && deadline >=", "deadline >=", 1)
-    ret = "return tokenInput(sold, minEth, deadline, recipient)"
-    split = split.replace(ret, "require deadline > block.timestamp\n    " + ret)
+    split = split_source(changed)
     reference, plan, partial = replay.market.trade_plans([changed, variant, split])
     assert all(plan["direct"][i] != reference["direct"][i] for i in (1, 3, 5))
     assert plan["direct"][5]["guards"].count(["positive", 0]) == 2

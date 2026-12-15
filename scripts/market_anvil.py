@@ -1,16 +1,6 @@
 """Exercise different pre-reserve guards for swaps and transfers on one live V1 pool."""
 from test_market_trade import ROOT, live_market, market
-from test_market_trades import permuted
-
-
-def split_source(source):
-    # The inlined ETH transfer can drop its minimum without changing swap or receive.
-    source = permuted(source)
-    minimum = "minTokens > 0 && deadline >="
-    call = "return tokenInput(sold, minEth, deadline, recipient)"
-    assert source.count(minimum) == source.count(call) == 1
-    return source.replace(minimum, "deadline >=").replace(
-        call, f"require deadline > block.timestamp\n    {call}")
+from test_market_trades import split_source
 
 
 def exercise(code):

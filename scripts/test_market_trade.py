@@ -339,7 +339,7 @@ def main():
     if "--anvil" in sys.argv[1:]:
         live_liquidity(variant)
         live_aliases(rerouted, aliases)
-        from test_market_split import split_guards
+        from market_anvil import split_guards
         split_guards()
     print("V1 ABI roles, guards, liquidity proportions, routed limits, event layouts and settlements passed")
 

@@ -84,6 +84,7 @@ python3 -B scripts/market_replay.py examples/historical/ExchangeActions.fem --ou
 python3 -B scripts/test_market_replay.py
 python3 -B scripts/test_market_routes.py
 python3 -B scripts/test_market_trades.py
+python3 -B scripts/test_market_trade.py --anvil
 python3 -B scripts/test_market_trade_entry.py
 python3 -B scripts/test_market_first_issue.py
 python3 -B scripts/test_market_price_inputs.py
