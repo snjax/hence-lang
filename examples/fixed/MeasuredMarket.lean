@@ -20,7 +20,7 @@ contract MeasuredMarket (s, msg) {
     let last ← readFrom input Asset.balanceOf(msg.self)
     let received ← checked (last - first)
     let net ← checked (received * 997)
-    let dy ← checkedMax (dy * (first * 1000 + net) ≤ net * reserve)
+    let dy ← checkedMax (dy ≤ reserve ∧ (first * 1000 + net) * (reserve - dy) ≥ first * 1000 * reserve)
     require (0 < dy ∧ minimum ≤ dy)
     requireTrue output Asset.transfer(msg.sender, dy)
     unchanged s

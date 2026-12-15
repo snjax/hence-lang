@@ -15,11 +15,33 @@ theorem Checked.div_isGreatest {n d q : Nat} (ok : Checked.div n d = some q) :
     exact ⟨pos, (Nat.le_div_iff_mul_le pos).mp (Nat.le_refl _), fun _ hr =>
       Nat.not_le.mp fun h => Nat.not_le_of_gt hr ((Nat.le_div_iff_mul_le pos).mpr h)⟩
 
+/-- The interval of all feasible payouts is exactly [0, q]. The cap matters
+on Nat when x = 0, since subtraction saturates. The two products in the
+relation are mathematical, even when they would not fit in a word. -/
+theorem Checked.div_product_iff {x dx y q : Nat}
+    (ok : Checked.div (dx * y) (x + dx) = some q) (r : Nat) :
+    (r ≤ y ∧ x * y ≤ (x + dx) * (y - r)) ↔ r ≤ q := by
+  obtain ⟨pos, safe, max⟩ := Checked.div_isGreatest ok
+  have bound : r ≤ q ↔ (x + dx) * r ≤ dx * y := by
+    rw [Nat.mul_comm _ r]
+    exact ⟨fun h => Nat.le_trans (Nat.mul_le_mul_right _ h) safe,
+      fun h => Nat.le_of_not_gt fun greater => Nat.not_le_of_gt (max r greater) h⟩
+  rw [bound, Nat.mul_sub_left_distrib, Nat.add_mul x dx y]
+  constructor
+  · rintro ⟨cap, h⟩
+    have hk := Nat.mul_le_mul_left (x + dx) cap
+    rw [Nat.add_mul x dx y] at hk
+    omega
+  · intro h
+    refine ⟨Nat.le_of_mul_le_mul_left (c := x + dx) ?_ pos, by omega⟩
+    rw [Nat.add_mul x dx y]
+    omega
+
 namespace Fixed
 open Lean
 
-/-- Bind the greatest Nat satisfying one product bound, for example
-`let dy ← checkedMax (dy * (x + dx) ≤ dx * y)`. Both operands of the
+/-- Bind the greatest Nat satisfying a product bound or a capped payout
+`let dy ← checkedMax (dy ≤ y ∧ (x + dx) * (y - dy) ≥ x * y)`. Both operands of the
 division use the same word checks and evaluation order as `checked`. -/
 scoped syntax (priority := high) "let " ident " ← " &"checkedMax" "(" term ")" : doElem
 
@@ -28,23 +50,53 @@ private partial def ungroup (t : Term) : Term :=
   | `(($x)) => ungroup x
   | _ => t
 
+private def independent (q : Ident) (n d : Term) : MacroM Unit := do
+  -- Reject self-reference even when an outer binding has the same name.
+  for t in [n, d] do
+    if let some use := t.raw.find? (fun s => s.isIdent && q.getId.isPrefixOf s.getId) then
+      Macro.throwErrorAt use "the bound variable cannot occur in either operand of division"
+
 private def productFactor (q : Ident) (product n : Term) : MacroM Term := do
   let `($x * $y) := ungroup product
     | Macro.throwErrorAt product "expected a product with the bound variable as one factor"
   let isVar (t : Term) := (ungroup t).raw.isIdent && (ungroup t).raw.getId == q.getId
   let d ← if isVar x then pure y else if isVar y then pure x
           else Macro.throwErrorAt product "expected the bound variable as a factor"
-  -- Reject self-reference even when an outer binding has the same name.
-  for t in [n, d] do
-    if let some use := t.raw.find? (fun s => s.isIdent && q.getId.isPrefixOf s.getId) then
-      Macro.throwErrorAt use "the bound variable cannot occur in either operand of division"
+  independent q n d
   return d
+
+-- Recognize the same factors on both sides using scoped syntax equality.
+-- Never silently choose one spelling when the two computations differ.
+private def productPayout (q : Ident) (cap rel : Term) : MacroM (Term × Term) := do
+  let `($v ≤ $y) := ungroup cap
+    | Macro.throwErrorAt cap "expected a payout bound q ≤ y"
+  let (before, after) ← match ungroup rel with
+    | `($a ≤ $b) => pure (a, b)
+    | `($b ≥ $a) => pure (a, b)
+    | _ => Macro.throwErrorAt rel "expected a non-decreasing product"
+  let `($x * $reserve) := ungroup before
+    | Macro.throwErrorAt before "expected initial product x * y"
+  let `($gain * $loss) := ungroup after
+    | Macro.throwErrorAt after "expected final product (x + dx) * (y - q)"
+  let `($base + $dx) := ungroup gain
+    | Macro.throwErrorAt gain "expected x + dx"
+  let `($pool - $out) := ungroup loss
+    | Macro.throwErrorAt loss "expected y - q"
+  unless ungroup v == (q : Term) && ungroup out == (q : Term) do
+    Macro.throwErrorAt out "the payout must be the bound variable"
+  unless ungroup x == ungroup base && ungroup reserve == ungroup y && ungroup pool == ungroup y do
+    Macro.throwErrorAt rel "inconsistent factors in product constraint"
+  let n ← `($dx * $y)
+  let d ← `($x + $dx)
+  independent q n d
+  return (n, d)
 
 macro_rules
   | `(doElem| let $q:ident ← checkedMax ($bound:term)) => do
-    let `($lhs ≤ $n) := ungroup bound
-      | Macro.throwErrorAt bound "expected a product bounded above by ≤"
-    let d ← productFactor q lhs n
+    let (n, d) ← match ungroup bound with
+      | `($cap ∧ $rel) => productPayout q cap rel
+      | `($lhs ≤ $n) => pure (n, ← productFactor q lhs n)
+      | _ => Macro.throwErrorAt bound "expected a product bound or a capped product constraint"
     `(doElem| let $q:ident ← checked ($n / $d))
 
 /-- Bind the least Nat satisfying a single product bound. Zero divisors fail,

@@ -10,6 +10,14 @@ def left (x y net : Nat) : Flow Nat := do
   let q ← checkedMax (q * (x * 1000 + net) ≤ net * y)
   return q
 
+def surface (x y net : Nat) : Flow Nat := do
+  let q ← checkedMax (q ≤ y ∧ x * 1000 * y ≤ (x * 1000 + net) * (y - q))
+  return q
+
+def reversed (x y net : Nat) : Flow Nat := do
+  let q ← checkedMax (q ≤ y ∧ (x * 1000 + net) * (y - q) ≥ (x * 1000) * y)
+  return q
+
 def right (x y net : Nat) : Flow Nat := do
   let q ← checkedMax (((x * 1000 + net) * (q)) ≤ net * y)
   return q
@@ -22,6 +30,13 @@ def explicit (x y net : Nat) : Flow Nat := do
   return q
 
 example : left = explicit := rfl
+example : surface = explicit := rfl
+example : reversed = explicit := rfl
+-- A 257-bit invariant product does not require a 257-bit EVM operation.
+#guard (surface 1 (2^255) 1) matches .done _
+#guard (surface 0 17 2) matches .done 17
+#guard (surface 0 17 0) matches .fail
+#guard (surface 2 (2^255) 2) matches .fail
 example : right = explicit := rfl
 #guard (left 10 100 997) matches .done 9
 #guard (left 1 0 997) matches .done 0
@@ -75,6 +90,19 @@ variable (q : Nat)
 #check_failure (do let q ← checkedMax (q * 2 < 10); pure q : Flow Nat)
 #guard_msgs (drop info) in
 #check_failure (do let q ← checkedMax (q * 3 ≤ Nat.succ 10); pure q : Flow Nat)
+
+#guard_msgs (drop info) in
+#check_failure (do let q ← checkedMax (q ≤ 5 ∧ 2 * 5 ≤ (3 + 1) * (5 - q)); pure q : Flow Nat)
+#guard_msgs (drop info) in
+#check_failure (do let q ← checkedMax (q ≤ 6 ∧ 2 * 5 ≤ (2 + 1) * (5 - q)); pure q : Flow Nat)
+#guard_msgs (drop info) in
+#check_failure (do let q ← checkedMax (q ≤ 5 ∧ 2 * 5 ≤ (2 + 1) * (6 - q)); pure q : Flow Nat)
+#guard_msgs (drop info) in
+#check_failure (do let q ← checkedMax (q ≤ 5 ∧ 2 * 5 ≤ (2 + q) * (5 - q)); pure q : Flow Nat)
+#guard_msgs (drop info) in
+#check_failure (do let q ← checkedMax (q ≤ 5 ∧ 2 * 5 ≤ (2 + 1) * (5 - 2)); pure q : Flow Nat)
+#guard_msgs (drop info) in
+#check_failure (do let q ← checkedMax (2 * 5 ≤ (2 + 1) * (5 - q)); pure q : Flow Nat)
 
 end
 end TestFixedMax
