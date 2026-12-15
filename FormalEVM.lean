@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Batch.Layout
+import FormalEVM.IR.Auto.Batch.Views
 import FormalEVM.IR.Auto.StrictHistory
 import FormalEVM.ThreePool.Lifetime
 import FormalEVM.ThreePool.History

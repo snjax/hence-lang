@@ -28,7 +28,7 @@ theorem moveBill.eq {pc d : Nat} {scratch : List Nat} (init : State)
     ⟨site.code,site.typed,site.cpu,site.room⟩
   exact hp.execute init
 
-def charge (mode : Ack) (ex : Exit) :=
+def replyGas (mode : Ack) (ex : Exit) :=
   if mode.allowed ex then mode.price ex else mode.price ex + 5
 
 def moveGap (p : Process) (target : Address) (req : Request) (ret : Nat)
@@ -36,9 +36,9 @@ def moveGap (p : Process) (target : Address) (req : Request) (ret : Nat)
   let rest := mode.rest req.target ret xs
   if p.env.gas < fee p target then True
   else if p.journal.depth+1 > 1024 then
-    (declined p target rest).env.gas < charge mode .refused
+    (declined p target rest).env.gas < replyGas mode .refused
   else ∃ a, run (entry p target) (child p target (calldata req)) = some a ∧
-    (finish p target (calldata req) rest a).env.gas < charge mode a.exit
+    (finish p target (calldata req) rest a).env.gas < replyGas mode a.exit
 
 def moveBack (p : Process) (target : Address) (req : Request) (ret : Nat)
     (xs : List Nat) (mode : Ack) (a : Outcome) :=
@@ -56,10 +56,10 @@ structure Accepted (p : Process) (target : Address) (req : Request)
 
 private theorem settleShort {ex : Exit} (h : mode.settle init p ret xs ex = some o)
     (exception : o.exit = .exception) :
-    p.env.gas < charge mode ex ∨ (mode.allowed ex = true ∧ mode.price ex ≤ p.env.gas ∧
+    p.env.gas < replyGas mode ex ∨ (mode.allowed ex = true ∧ mode.price ex ≤ p.env.gas ∧
       eval init (skip p (mode.price ex) ret xs) = some o) := by
   unfold Ack.settle at h
-  unfold charge
+  unfold replyGas
   split at h
   next allowed =>
     rw [ite_eq_left allowed]
@@ -99,9 +99,9 @@ theorem moveShort (h : moveBill init p target req ret xs mode gas = some o)
         · exact .inl ⟨a,rfl,low⟩
         · exact .inr ⟨a,⟨Nat.le_of_not_lt paid,Nat.le_of_not_lt ready,ran,ok,budget⟩,ev⟩
 
-private theorem settleLow {ex : Exit} (low : p.env.gas < charge mode ex) :
+private theorem settleLow {ex : Exit} (low : p.env.gas < replyGas mode ex) :
     mode.settle init p ret xs ex = some ⟨init,.exception,0,p.observations⟩ := by
-  unfold charge at low
+  unfold replyGas at low
   split at low <;> simp [Ack.settle, *,Gate.rejected]
 
 theorem moveGap.exhausts (low : moveGap (fund p gas) target req ret xs mode) :
