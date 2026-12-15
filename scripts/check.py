@@ -216,6 +216,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Rollback.tree", "IR.Auto.Rollback.afterChild",
     "IR.Auto.ServiceReplay.Decoding.safety", "IR.Auto.ServiceReplay.Early.certify",
     "IR.Auto.ServiceReplay.BranchGuard.certify",
+    "IR.Auto.ServiceReplay.BranchGuard.reject",
+    "Market.Replay.Checked.liquidityRefused",
     "DSL.Service.Conjunction.failsOnPath", "IR.Auto.ServiceReplay.RejectedAt.decoded",
     "DSL.Service.Conjunction.fails", "Market.Replay.Stages.early",
     "IR.Auto.ServicePeerPayment.Certificate.eval", "IR.Auto.ServicePeerPayment.Certificate.blocked",

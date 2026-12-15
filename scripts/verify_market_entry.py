@@ -36,6 +36,20 @@ example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
     Candidate.witness.directRefusals actions p body j f token call :=
   (Candidate.stages.verify.swap src sel img native asset owner bound paid).2.2.1
 
+-- Failed LP checks use the actual storage image, including the supply
+-- that selected the branch. No completed external call is required.
+example {p : DSL.Service.Program} {live : LP.Scope} {j : World.Execution.State}
+    {f : World.Frame} {s : DSL.State} {m : IR.Auto.ServiceLiquidityEntry.Method}
+    (src : DSL.Service.Translation actions DSL.Exchange.Full.imports p)
+    (selected : Market.Replay.Chosen p (World.Pure.input f)
+      (m.endpoint Candidate.witness.issueName Candidate.witness.burnName))
+    (img : j.ledger.code f.codeAt = body) (native : World.Calls.precompile f.codeAt = false)
+    (rep : Exchange.Represents live (World.Execution.project j f.owner) s)
+    (bad : ¬ Market.Replay.LPGuards Candidate.witness.floor.minimum j f s
+      (m.branch (World.Execution.project j f.owner))) :
+    IR.Auto.ServiceReplay.RejectedAt p j f s :=
+  Candidate.stages.verify.liquidityRefused src selected img native rep bad
+
 -- The success report is a projection of the same history relation as
 -- Request.delivered, for every accepted deployment and generated witness.
 example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
@@ -73,14 +87,16 @@ private def coverageField : Market.Replay.Role → String
     (r.endpoint.canonical, (r.exact matches .input), r.strict)
   let empty := (w.limits.rules .ethToToken .input).select 0 true
   let floor := (w.floor.strict, w.floor.amount, w.lpLayout.minimum)
-  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor)).compress)
+  let lp := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
+    ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
+  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor,lp)).compress)
 """
 
 
 class MarketAudit(auto_trust.Audit):
     def __init__(self):
         super().__init__("native", ("Candidate",))
-        self.rows = self.guards = self.prices = self.floor = None
+        self.rows = self.guards = self.prices = self.floor = self.lp = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -88,7 +104,7 @@ class MarketAudit(auto_trust.Audit):
                 if line.startswith("FEM_ROLES ")]
         if len(rows) != 1:
             raise ValueError("Missing or ambiguous Market roles")
-        self.rows, (self.guards, (self.prices, self.floor)) = json.loads(rows[0])
+        self.rows, (self.guards, (self.prices, (self.floor, self.lp))) = json.loads(rows[0])
 
     def coverage(self, abi):
         methods = [item["name"] + "(" + ",".join(a["type"] for a in item["inputs"]) + ")"
@@ -106,6 +122,8 @@ class MarketAudit(auto_trust.Audit):
                                      "routedResult", "liquidityRun.success")
                     for sig in groups.get(role, ())]
         liquidity = groups["liquidityRun.success"]
+        if Counter(name for name, _ in self.lp) != Counter(liquidity):
+            raise ValueError("Market LP refusals differ from the checked method roles")
         returns = methods + ["receive()"]
         if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
@@ -134,6 +152,8 @@ class MarketAudit(auto_trust.Audit):
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed,
+                    liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
+                                           sourceDemands=dict(self.lp), rollback="meteredParentFrame"),
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",
                                         reasons=["invalidReserveReply", "quoteFailure", "priceLimit"],
                                         rollback="meteredParentFrame"),

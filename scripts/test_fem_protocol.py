@@ -34,7 +34,8 @@ def main():
         for name, data in market.read(original, market.SOURCES).items():
             if name == "ExchangeActions.fem":
                 data = data.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
-                data = data.replace(b"msg.value >= 1000000000", b"msg.value > 255")
+                data = data.replace(b"factory != zero && token != zero && msg.value >= 1000000000",
+                                    b"msg.value > 255 && token != zero && factory != zero && token != zero")
             (edited / name).write_bytes(data)
         cases = {"market": (original, 34, "Market.Delivery"),
                  "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),
@@ -78,6 +79,10 @@ def main():
                     history = coverage["storageHistory"]
                     lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}
                     assert set(history["liquidityTransitions"]) == lp
+                    refusals = coverage["liquidityRefusals"]
+                    assert refusals["scope"] == "beforeFirstInteraction"
+                    assert set(refusals["sourceDemands"]) == lp
+                    assert sorted(refusals["sourceDemands"].values()) == [5, 7]
                     success = history["successfulCalls"]
                     assert set(success["liquiditySettlement"]) == lp
                     assert len(success["returnBytes"]) == len(methods)

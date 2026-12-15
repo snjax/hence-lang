@@ -1,6 +1,8 @@
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceEarly
+import FormalEVM.IR.Auto.ServiceBranchGuard
+import FormalEVM.DSL.Exchange.Liquidity.Add
 import FormalEVM.IR.Auto.ServiceLiquidityRefusal
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
@@ -102,6 +104,19 @@ def Witness.early (w : Witness) : List ServiceReplay.Early :=
      ([ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
        ⟨some (m.endpoint w.issueName w.burnName),m.guards w.lpLayout⟩))
 
+/-- Extract both sides of a conditional from the same reference program as
+    the LP rules. Every row is rechecked against the submitted DSL. -/
+def Witness.lpChecks (w : Witness) (m : ServiceLiquidityEntry.Method) :
+    ServiceReplay.BranchGuard.Checks :=
+  let model := match m with
+    | .issue => Liquidity.issueWith w.issueName Liquidity.Term.funded w.floor
+    | .burn => { Liquidity.Term.redemption with name := w.burnName }
+  ServiceReplay.BranchGuard.collect [] model.body
+
+def Witness.lpRules (w : Witness) :=
+  ServiceReplay.BranchGuard.rules w.issueName (w.lpChecks .issue) ++
+  ServiceReplay.BranchGuard.rules w.burnName (w.lpChecks .burn)
+
 abbrev Witness.reject (w : Witness) := GatedBucket.rejectPC w.plan
 
 /-- Preconditions needed by the full LP model. The entry certificate alone
@@ -144,6 +159,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.removePriced w.refundShares w.perform w.transferGas w.removed
   lpSource : ServiceLiquidityEntry.linked actions imports w.lpLayout w.issueName w.burnName = true
   lpGuards : liquidityGuards w = true
+  lpLinked : ServiceReplay.BranchGuard.linked actions imports w.lpRules = true
   lpPaths : ServiceLiquidityEntry.Paths body w.gates w.readers w.acquireFirst
     w.addReserve.acquire w.removeReserve.acquire w.reject w.issueName w.burnName w.lpLayout
   seed : ServiceSeed.Certificate body w.reject

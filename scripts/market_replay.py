@@ -518,6 +518,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
     (by native_decide) liquidityPay
   lpSource := lpSource
   lpGuards := by native_decide
+  lpLinked := by native_decide
   lpPaths := liquidityEntryPaths
   lpPay := liquidityPay
   liquidity := settlement

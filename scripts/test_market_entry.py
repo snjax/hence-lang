@@ -57,6 +57,11 @@ def main():
         assert len(success["returnBytes"]) == 35 and set(success["returnBytes"]) == admitted
         assert coverage["initialPayment"] == {"comparison": ">=", "amount": 7000000001,
                                               "effectiveMinimum": 7000000001}
+        assert coverage["liquidityRefusals"] == {
+            "scope": "beforeFirstInteraction", "requires": "representedState",
+            "sourceDemands": {"issueUnits(uint256,uint256,uint256)": 7,
+                              "redeemUnits(uint256,uint256,uint256,uint256)": 5},
+            "rollback": "meteredParentFrame"}
         guards = coverage["earlyRequirements"]
         assert set(guards) == set(groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"])
         assert "arg[2] > block.timestamp" in guards["issueUnits(uint256,uint256,uint256)"]
@@ -107,6 +112,10 @@ def main():
                       for sig in names if sig != "receive()"]
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
+        audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
+        audit.lp.append(audit.lp[0])
+        reject(lambda: audit.coverage(abi), "LP refusals differ")
+        audit.lp.pop()
         audit.floor = (True, (7000000001, 7000000001))
         reject(lambda: audit.coverage(abi), "initial payment differs")
         audit.floor = (False, (7000000001, 7000000001))

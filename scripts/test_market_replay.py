@@ -35,7 +35,8 @@ def main():
     reordered = head + "".join("  external " + row for row in reversed(swaps)) + "}\n"
     changed = reordered.replace(add, "minted > minLiquidity && amount <= maxTokens && amount < maxTokens")
     changed = changed.replace(remove, "tokens > minTokens")
-    changed = changed.replace("msg.value >= 1000000000", "msg.value > 255")
+    changed = changed.replace("factory != zero && token != zero && msg.value >= 1000000000",
+                              "msg.value > 255 && token != zero && factory != zero && msg.value > 255")
     changed = changed.replace("deadline > block.timestamp && maxTokens > 0 && msg.value > 0",
                               "msg.value > 0 && deadline > block.timestamp && maxTokens > 0 && deadline > block.timestamp")
     changed = changed.replace("amount > 0 && deadline > block.timestamp && minEth > 0 && minTokens > 0",
@@ -138,6 +139,16 @@ example : Market.Replay.liquidityGuards {witness with
     lpLayout := {witness.lpLayout with redeemed := []}} = false := by native_decide
 example : Market.Replay.liquidityGuards {witness with
     lpLayout := {witness.lpLayout with minimum := witness.lpLayout.minimum + 1}} = false := by native_decide
+-- Failure rules cannot be borrowed from the other branch or from a
+-- different comparison, even when both floors round to the same word.
+example : IR.Auto.ServiceReplay.BranchGuard.linked raw DSL.Exchange.Full.imports
+    {witness with floor := {witness.floor with strict := !witness.floor.strict}}.lpRules = false :=
+  by native_decide
+example : IR.Auto.ServiceReplay.BranchGuard.linked raw DSL.Exchange.Full.imports
+    [⟨witness.issueName,[(.lt (.lit 0) (.scalar "shares"),true)],witness.floor.test⟩] = false :=
+  by native_decide
+example : IR.Auto.ServiceReplay.BranchGuard.linked raw DSL.Exchange.Full.imports
+    [⟨witness.burnName,[],witness.floor.test⟩] = false := by native_decide
 -- Price inputs have to exist in the ABI even if absent calldata reads as zero.
 example : IR.Auto.ServiceLimits.inScope 3 (⟨false,true,false,3⟩ :: witness.adds) = false := by native_decide
 example : IR.Auto.ServiceLimits.inScope 4 (⟨true,false,true,4⟩ :: witness.removes) = false := by native_decide

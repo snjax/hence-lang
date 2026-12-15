@@ -4,6 +4,7 @@ import FormalEVM.Market.BasePost
 import FormalEVM.Market.SwapResult
 import FormalEVM.Market.InheritedReturn
 import FormalEVM.Market.LiquidityReturn
+import FormalEVM.Market.LiquidityRefusal
 
 /-! Compose the generated replay stages at the call boundary. The caller
     supplies neither the selected role nor its poststate. Failed frames
