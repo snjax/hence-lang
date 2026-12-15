@@ -61,6 +61,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Local.tagged", "IR.Auto.FrameProof.Remote.Local.serves",
     "IR.Auto.FrameProof.Remote.Local.fromMethodBytes", "IR.Auto.Batch.Timed.Certified.totalWithInterfaces",
     "ThreePool.peerRequirements", "ThreePool.totalWithInterfaces",
+    "ThreePool.routed", "ThreePool.link", "IR.Auto.Batch.Timed.Certified.totalWithRoles",
     "IR.Auto.Coverage.SupportedSeries.ofDependencies", "ThreePool.fixedPeers", "ThreePool.totalWithPeers",
     "IR.Auto.Batch.Timed.Certified.totalWithPeers", "IR.Auto.Coverage.Complete.totalHistory",
     "IR.Auto.Coverage.SupportedSeries.ofRegistry", "IR.Auto.Coverage.Classification.existsReceipt",
@@ -781,7 +782,7 @@ def checks(args):
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
         "LocalImages", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
-        "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Projection",
+        "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Roles", "Projection",
         "FixedPostExpr", "FixedPost", "FixedSends", "Preservation"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
