@@ -101,8 +101,7 @@ private partial def Scope.conditions (env : Scope) (p : Expr) : MetaM (List Test
 
 /-- Bind checked intermediate values to fresh symbols, preserving source order.
 A continuation can consume these same values after one or more calls. -/
-private def Scope.calculation (env : Scope) (guard : Expr) : MetaM Test := do
-  let op := guard.appArg!.consumeMData
+private def Scope.calculation (env : Scope) (op : Expr) : MetaM Test := do
   let step ← if op.isAppOfArity ``DSL.Checked.add 2 then pure Test.add
              else if op.isAppOfArity ``DSL.Checked.sub 2 then pure Test.sub
              else if op.isAppOfArity ``DSL.Checked.mul 2 then pure Test.mul
@@ -118,7 +117,7 @@ private partial def Scope.prefix {α : Type} (env : Scope) (term : Expr)
     let guard := body.appFn!.appArg!.consumeMData
     if guard.isAppOf ``liftM then
       if ← stop guard.appArg! then return ← k env.temps tests body
-      let test ← env.calculation guard
+      let test ← env.calculation guard.appArg!.consumeMData
       return ← withLocalDeclD `tmp (mkConst ``Nat) fun x =>
         Scope.prefix {env with temps := env.temps.push x} (mkApp body.appArg! x)
           (tests.push test) k stop
@@ -129,6 +128,9 @@ private partial def Scope.prefix {α : Type} (env : Scope) (term : Expr)
 
 def sources (ctx : Expr) (args slots temps operands : Array Expr) : MetaM (Array Source) :=
   operands.mapM (Scope.source ⟨ctx,args,slots,temps⟩)
+
+def calculation (ctx : Expr) (args slots temps : Array Expr) (op : Expr) : MetaM Test :=
+  Scope.calculation ⟨ctx,args,slots,temps⟩ op
 
 def comparisons (ctx : Expr) (args slots temps : Array Expr) (p : Expr) : MetaM (List Test) :=
   Scope.conditions ⟨ctx,args,slots,temps⟩ p

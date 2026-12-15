@@ -27,7 +27,7 @@ structure Plan where
   target : Call
   deriving Repr, Lean.ToJson
 
-private structure Scope where
+structure Scope where
   slots : Array Expr
   ctx : Expr
   heads : Array Name
@@ -36,12 +36,13 @@ private structure Scope where
   args : Array (Nat × Expr)
   bounds : List (Nat × Nat) := []
   prepare : Option (Expr × Call) := none
+  temps : Array Expr := #[]
 
 private def Scope.input? (s : Scope) (e : Expr) :=
   (s.args.find? fun (_,x) => x == e.consumeMData).map Prod.fst
 
-private def Scope.word (s : Scope) (operand : Expr) : MetaM Update.Source := do
-  let temps := (s.prepare.map Prod.fst).toArray
+def Scope.word (s : Scope) (operand : Expr) : MetaM Update.Source := do
+  let temps := s.temps ++ (s.prepare.map Prod.fst).toArray
   let vs ← Update.sources s.ctx (s.args.map Prod.snd) s.slots temps #[operand]
   -- Unsigned parameters are available immediately, signed ones only after
   -- index. Restore original calldata order independent of binding order.
@@ -64,7 +65,7 @@ private def Scope.words (s : Scope) (operand : Expr) : MetaM (Array Update.Sourc
     fields := fields.push (← s.word part)
   return fields
 
-private def expose (term : Expr) (stop : Expr → Bool) : MetaM Expr := do
+def expose (term : Expr) (stop : Expr → Bool) : MetaM Expr := do
   let mut e := term
   for _ in [:32] do
     e := (← zetaReduce e.headBeta).headBeta.consumeMData
@@ -73,7 +74,7 @@ private def expose (term : Expr) (stop : Expr → Bool) : MetaM Expr := do
     e := body
   throwError "expected a kernel call or a pure binding, got {term}"
 
-private def Scope.call (s : Scope) (e : Expr) : MetaM Call := do
+def Scope.call (s : Scope) (e : Expr) : MetaM Call := do
   unless ← isDefEq (← inferType e) (mkApp (mkConst ``Option [.zero]) (mkConst ``Nat)) do
     throwError "expected a word-valued Option kernel"
   let mut flag := none
@@ -180,7 +181,8 @@ private partial def Scope.infer (s : Scope) (name : Expr) (inputs : List String)
   mkAppM ``Plan.mk #[name,toExpr inputs,toExpr s.bounds,toExpr facts.different.eraseDups,
     toExpr facts.shifts.eraseDups,toExpr (s.prepare.map Prod.snd),toExpr call]
 
-private def infer (scope : Scope) (state d : Expr) : MetaM Expr := do
+private def withView (scope : Scope) (state d : Expr)
+    (k : Scope → Expr → List String → Expr → MetaM Expr) : MetaM Expr := do
   let d := d.consumeMData
   unless d.isAppOfArity ``query 5 && (← whnf d.appFn!.appArg!).isConstOf ``Atom.uint do
     throwError "expected a Fixed uint256 query"
@@ -199,14 +201,18 @@ private def infer (scope : Scope) (state d : Expr) : MetaM Expr := do
     let args := (Array.range types.size).filterMap fun i =>
       if types[i]! == "uint256" then some (i,params[i]!) else none
     let s := {scope with args,params}
-    s.infer name types.toList (mkAppN d.appArg! (#[state,scope.ctx] ++ params))
+    k s name types.toList (mkAppN d.appArg! (#[state,scope.ctx] ++ params))
+
+def select (ds enc indices : Term) (heads : Array Name) (plan : Name)
+    (k : Scope → Expr → List String → Expr → MetaM Expr) : Term.TermElabM Expr := do
+  Update.withSelection ds enc (some indices) fun state ctx _ slots methods => do
+    let s : Scope := {ctx, heads, slots, args := #[], params := #[]}
+    let rows ← methods.mapM fun d => withView s state d k
+    mkListLit (mkConst plan) rows.toList
 
 elab "infer_queries " ds:term " selecting " indices:term " using " enc:term
     " kernels " "[" names:ident,* "]" : term => do
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
-  Update.withSelection ds enc (some indices) fun state ctx _ slots methods => do
-    let s : Scope := {ctx, heads, slots, args := #[], params := #[]}
-    let rows ← methods.mapM (infer s state)
-    mkListLit (mkConst ``Plan) rows.toList
+  select ds enc indices heads ``Plan Scope.infer
 
 end FormalEVM.IR.Auto.PureQuery

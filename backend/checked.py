@@ -70,10 +70,13 @@ class Block:
     def plan_lean(self):
         return "[" + ",".join(map(_hint, self.steps)) + "]"
 
+    def body(self, reject="reject"):
+        """Inline [arg0, ..., argN, ...] → [result, ...] with explicit rejection."""
+        return checked(" ".join(map(_op, self.steps)), reject)
+
     def emit(self, image, *, label="checked", reject="reject"):
         """Entry [arg0, ..., argN, returnPc, ...] returns [result, ...]."""
-        ops = checked(" ".join(map(_op, self.steps)), reject)
-        image.emit(f"{label}: DEST {ops} SWAP1 JUMP")
+        image.emit(f"{label}: DEST {self.body(reject)} SWAP1 JUMP")
 
     def score(self):
         """(gas, bytes) for success and 0 < reject < 256, including entry and jump."""

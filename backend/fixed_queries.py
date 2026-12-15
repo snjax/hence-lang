@@ -16,33 +16,43 @@ else:
 INFERENCE = "FormalEVM.IR.Auto.InferQueries"
 
 
-def _load(module, expr, kernels):
-    fixed._lake("build", module, INFERENCE)
-    source = (f"import {module}\nimport {INFERENCE}\nset_option maxHeartbeats 3000000\n"
+def evaluate(module, expr, inference=INFERENCE):
+    fixed._lake("build", module, inference)
+    source = (f"import {module}\nimport {inference}\nset_option maxHeartbeats 3000000\n"
               f"#eval IO.println (Lean.toJson ({expr})).compress\n")
-    return Queries.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)), kernels)
+    return json.loads(fixed._lake("env", "lean", "--stdin", source=source))
 
 
-def load(module, methods, indices, storage, kernels):
+def selection(module, methods, indices, storage, kernels):
     """Infer directly from selected endpoints without a separate named plan."""
     heads = sorted({head for head, _ in kernels})
     fixed.validate_names(module, methods, storage, *heads)
     indices = list(indices)
     if any(type(i) is not int or i < 0 for i in indices):
         raise ValueError("expected static method indices")
-    return _load(module, f"infer_queries {methods} selecting {indices} using {storage}"
-                 f" kernels [{','.join(heads)}]", kernels)
+    return f"{methods} selecting {indices} using {storage} kernels [{','.join(heads)}]"
+
+
+def load(module, methods, indices, storage, kernels):
+    expr = selection(module, methods, indices, storage, kernels)
+    return Queries.parse(evaluate(module, "infer_queries " + expr), kernels)
 
 
 def load_plans(module, name, kernels):
     fixed.validate_names(module, name)
-    return _load(module, name, kernels)
+    return Queries.parse(evaluate(module, name), kernels)
 
 
 def _nat(n, stop=2**256):
     if type(n) is not int or not 0 <= n < stop:
         raise ValueError(f"expected a word below {stop}")
     return n
+
+
+def operand(pair, width, temps):
+    kind, value = pair
+    limit = {"time": 1, "caller": 1, "temp": temps, "arg": width, "slot": 2**256, "lit": 2**256}
+    return kind, _nat(value, limit.get(kind, 0))
 
 
 def _arg(i):
@@ -55,24 +65,27 @@ class Call:
     args: tuple[tuple[str, int], ...]
 
     @classmethod
-    def parse(cls, data, kernels, width, prepared):
+    def parse(cls, data, kernels, width, prepared=None, *, temps=1):
         key = data["head"], data["flag"]
         if (key[1] is not None and type(key[1]) is not bool) or key not in kernels:
             raise ValueError(f"unbound kernel {key}")
         label, arity = kernels[key]
         fixed.validate_names(label)
-        args = tuple(tuple(pair) for pair in data["args"])
-        if len(args) != arity or args.count(("temp", 0)) != int(prepared):
+        args = tuple(operand(pair, width, temps) for pair in data["args"])
+        if len(args) != arity or (prepared is not None and args.count(("temp", 0)) != int(prepared)):
             raise ValueError("kernel argument mismatch")
-        for kind, value in args:
-            limit = {"time": 1, "caller": 1, "temp": 1, "arg": width, "slot": 2**256, "lit": 2**256}
-            _nat(value, limit.get(kind, 0))
         return cls(label, args)
 
-    def jump(self, temp=None):
-        words = (temp if pair[0] == "temp" else fixed_updates.source_word(pair)
-                 for pair in reversed(self.args))
-        return " ".join([*words, f"@{self.label} JUMP"])
+    def jump(self, temp=None, *, helper=None, resolve=None):
+        if helper is not None:
+            entry, label, group = helper
+            if self != Call(label, tuple(map(tuple, group["operands"]))):
+                raise ValueError("shared query operands or kernel disagree")
+            return f"@{entry} JUMP"
+        if resolve is None:
+            def resolve(pair):
+                return temp if pair[0] == "temp" else fixed_updates.source_word(pair)
+        return " ".join([*map(resolve, reversed(self.args)), f"@{self.label} JUMP"])
 
 
 @dataclass(frozen=True)
@@ -128,13 +141,7 @@ class Queries:
         temp = None
         if row.prepare is not None:
             site = site or name + "Prepared"
-            if helper is None:
-                jump = row.prepare.jump()
-            else:
-                entry, label, group = helper
-                if row.prepare != Call(label, tuple(map(tuple, group["operands"]))):
-                    raise ValueError("shared query operands or kernel disagree")
-                jump = f"@{entry} JUMP"
+            jump = row.prepare.jump(helper=helper)
             temp = f"@{site} {jump} {site}: DEST"
         arm(name)
         for check in row.checks:
