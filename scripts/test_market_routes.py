@@ -122,8 +122,10 @@ def main():
                           "let target = findExchange(asset)\n    " + strict, 1)
     split = split.replace("let target = findExchange(asset)\n    return routeInput",
                           "let target = findExchange(asset)\n    require asset != zero\n    return routeInput", 1)
+    # The compiler hoists the recipient guard ahead of this deadline
+    # inside one pure block. No other action may move across the lookup.
     split = split.replace("require recipient != self\n    return routeInput",
-                          "require recipient != self\n    " + strict + "\n    return routeInput", 1)
+                          strict + "\n    require recipient != self\n    return routeInput", 1)
     # Distinct post-price checks should not force all four methods to change.
     # Also split a third group so a successful path can skip one comparison
     # before branching on the next.
@@ -156,6 +158,12 @@ def main():
     assert {"reserveHop_bytes", "routedLimit0_block0", "routedLimit1_block0"} <= names
     assert not {"peerTests2_block0", "routedLimit2_block0"} & names
     assert {f"hop{i}_{part}" for i in range(8) for part in ["gate", "jump"]} <= names
+
+    # Moving a guard across the factory call changes the observable trace.
+    pre = "require asset != zero\n    let target = findExchange(asset)"
+    crossed = source.replace(pre, "let target = findExchange(asset)\n    require asset != zero")
+    assert crossed != source
+    rejected(certificate(crossed, plan, code, at), {"decoding", "routed"}, mismatch=True)
 
     # Decode fresh byte paths. Wrong destinations are still valid JUMPDESTs,
     # and the wrong guard still checks a perfectly valid ABI argument.

@@ -41,7 +41,7 @@ structure Shape (p : Program) (r : Hop) (e : Entry) (front : List Action) : Prop
   abi : e.inputs = r.reader.types
   outputs : e.outputs = [.uint]
   payable : e.payable = false
-  body : e.body = .finish (front ++ r.suffix (peer r)) [result r]
+  body : PrefixEquiv.agrees e.body (.finish (front ++ r.suffix (peer r)) [result r]) = true
   limits : ∀ l ∈ r.limits, l.idx < 4
   guards : ∃ rest : List Action,
     front.filter (fun a => !(totalCheck e.inputs.length a)) =
@@ -62,10 +62,9 @@ theorem shape (ok : p.valid = true) (mem : e ∈ p.methods)
   let f := fun a : Action => match a with
     | .rule ⟨_, .call _⟩ _ => a == request r
     | _ => true
-  refine ⟨xs.takeWhile f,mem,base,selected,name,types,abi,out,pay,?_,?_,_,?_,late⟩
-  · change xs.drop (xs.takeWhile f).length = r.suffix (peer r) at tail
-    rw [body,ret,← tail,ServiceGuardPrefix.cut]
-    rfl
+  refine ⟨r.schedule e.inputs.length (xs.takeWhile f),mem,base,selected,name,types,abi,out,pay,?_,?_,_,?_,late⟩
+  · rw [result,← ret]
+    exact tail
   · intro l member
     have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp linked).2 l member
     exact of_decide_eq_true (Bool.and_eq_true_iff.mp checked).1
@@ -126,7 +125,7 @@ theorem Arguments.agree (a : Arguments p r d) (entry : Shape p r e front)
   rw [← words] at clean
   change ((Route.Build.types r.order |>.zip (order r d).args).all fun (t,n) => t.fits n) = true at clean
   rw [← entry.types] at clean
-  simp [Program.execute,entry.base,entry.selected,Entry.execute,entry.body,entry.outputs,
+  simp [Program.execute,entry.base,entry.selected,Entry.execute,PrefixEquiv.agrees_run entry.body,entry.outputs,
     ambient,context,a.free,len,clean]
 
 private theorem recipientWidth (transfer : Bool) (to caller : Nat)

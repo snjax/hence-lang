@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceAdmission
+import FormalEVM.IR.Auto.ServiceEarlyBody
 
 /-! Continue a verified ABI entry through a service's narrow word checks.
     Some implementations validate several addresses together, others stop
@@ -58,10 +59,9 @@ def Decoder.link (r : Decoder) (p : Program) (h : Header) (e : Endpoint) : Bool 
     match p.method r.name with
     | none => false
     | some m =>
-      let pre := match m.body with
-        | .branch xs .. | .finish xs .. => xs
-      decide (((pre.filter (fun a => !(totalCheck e.types.length a))).take r.guards.length)
-        = r.guards.map Guard.demand)
+      -- The decoder can discharge any subset of the initial conjunction.
+      -- The matching service checks the complete schedule separately.
+      decide (r.guards.map Guard.demand ⊆ Conjunction.initial m.body)
 
 def Decoder.extra (r : Decoder) (d : Snapshot) : Prop := passes d r.guards
 

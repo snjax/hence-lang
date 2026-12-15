@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceLimits
+import FormalEVM.IR.Auto.ServicePrefixEquiv
 import FormalEVM.IR.Auto.ServiceDecoder
 import FormalEVM.DSL.Exchange.Route.Model
 import FormalEVM.World.GateWrites
@@ -68,6 +69,15 @@ def resolvedSteps (e : Exact) (j : Nat) (target to : DSL.Expr) (bounds : List Bo
 def Hop.suffix (h : Hop) (peer : Expr) : List Service.Action :=
   resolvedSteps h.exact (Route.Build.count h.order) peer (Route.Build.destination h.order) h.limits
 
+/-- A peer passed in calldata needs no lookup. Its early and shared tests
+    belong to one read-only phase. Preserve total checks as well, so the
+    comparison holds even before ABI argument availability is known.
+    A registry lookup fixes the boundary between the two phases. -/
+def Hop.schedule (h : Hop) (n : Nat) (front : List Service.Action) : List Service.Action :=
+  if h.lookup then front else
+    h.reader.guards.map Guard.demand ++
+      h.shared.map (Test.demand (Route.Build.last h.order)) ++ front.filter (totalCheck n)
+
 /-- Only total expression checks may be removed. A response can be read
     only after its request. No other call can precede the pricing suffix. -/
 def Hop.matchesEntry (h : Hop) (e : Entry) : Bool := Id.run do
@@ -76,9 +86,9 @@ def Hop.matchesEntry (h : Hop) (e : Entry) : Bool := Id.run do
   let asset := Route.Build.last o
   let peer := if h.lookup then Expr.response 0 else asset
   let request := Liquidity.Term.request (.scalar "factory") Liquidity.registry [asset]
-  let front := actions.takeWhile (fun a => match a with
+  let front := h.schedule e.inputs.length (actions.takeWhile (fun a => match a with
     | .rule ⟨_, .call _⟩ _ => a == request
-    | _ => true)
+    | _ => true))
   let guards := front.filter fun a => !(totalCheck e.inputs.length a)
   let early := h.reader.guards.map Guard.demand
   let split := early.length + (if h.lookup then 1 else 0)
@@ -89,7 +99,7 @@ def Hop.matchesEntry (h : Hop) (e : Entry) : Bool := Id.run do
     result = [Route.Build.value h.exact (Route.Build.count o)] ∧
     guards.take split = early ++ (if h.lookup then [request] else []) ∧
     shared = h.shared.map (Test.demand peer) ∧
-    actions.drop front.length = h.suffix peer) &&
+    PrefixEquiv.agrees e.body (.finish (front ++ h.suffix peer) result) = true) &&
     h.limits.all (fun l => decide (l.idx < 4) && (!l.second || h.exact == .output))
 
 def linked (raw : List Nat) (deps : Imports) (hs : List Header) (hops : List Hop) : Bool :=
