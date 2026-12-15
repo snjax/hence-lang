@@ -791,6 +791,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_indexed_pair.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_indexed_payout.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_product_plan.py", "--linked")
+    run(sys.executable, "-B", "scripts/test_fixed_liquidity.py")
     run(sys.executable, "-B", "scripts/test_fixed_payout.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_exchange.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")

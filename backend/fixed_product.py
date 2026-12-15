@@ -23,13 +23,34 @@ def load(module, fn, kernels):
 
 
 @dataclass(frozen=True)
+class Test:
+    op: str
+    args: tuple
+    positive: bool
+    branch: bool
+
+
+@dataclass(frozen=True)
+class Bundle:
+    label: str
+    args: tuple
+    count: int
+
+
+@dataclass(frozen=True)
+class Field:
+    base: int
+    index: int
+
+
+@dataclass(frozen=True)
 class Product:
     sizes: tuple
     steps: tuple
     results: tuple
 
     @classmethod
-    def parse(cls, data, kernels):
+    def parse(cls, data, kernels, bundles=None):
         sizes = tuple(pure._nat(n, 4096) for n in data["sizes"])
         width = sum(sizes)
         steps = []
@@ -39,12 +60,37 @@ class Product:
                 steps.append(("distance", pure.operand(a, width, i), pure.operand(b, width, i)))
             elif set(row) in ({"calc"}, {"call"}):
                 steps.append(mixed._step(row, kernels, width, i))
+            elif bundles is not None and set(row) == {"test"}:
+                (op, a, b), (positive, branch) = row["test"]
+                if op not in ("eq", "lt", "le") or any(type(x) is not bool for x in (positive, branch)):
+                    raise ValueError("invalid product test")
+                steps.append(Test(op, (pure.operand(a, width, i), pure.operand(b, width, i)), positive, branch))
+            elif bundles is not None and set(row) == {"outputs"}:
+                name, (args, count) = row["outputs"]
+                if name not in bundles:
+                    raise ValueError("unbound product kernel")
+                label, arity, size = bundles[name]
+                fixed.validate_names(label)
+                if pure._nat(count, 4096) != size or not size or len(args) != arity:
+                    raise ValueError("bad product kernel shape")
+                steps.append(Bundle(label, tuple(pure.operand(x, width, i) for x in args), size))
+            elif bundles is not None and set(row) == {"field"}:
+                base, index = row["field"]
+                step = steps[pure._nat(base, i)]
+                if not isinstance(step, Bundle) or pure._nat(index, step.count) != i-base:
+                    raise ValueError("invalid product projection")
+                steps.append(Field(base, index))
             else:
                 raise ValueError("expected a pure step")
+        for i, step in enumerate(steps):
+            if isinstance(step, Bundle) and steps[i+1:i+step.count] != [Field(i,j) for j in range(1,step.count)]:
+                raise ValueError("missing product projection")
         outputs = tuple(pure.operand(pair, width, len(steps)) for pair in data["results"])
         operands = [v for step in steps for v in _args(step)] + list(outputs)
         if any(v not in ("arg", "temp", "lit") for v, _ in operands):
             raise ValueError("nonlocal operand in pure plan")
+        if any(v == "temp" and isinstance(steps[i], Test) for v, i in operands):
+            raise ValueError("test results are not words")
         return cls(sizes, tuple(steps), outputs)
 
     def bind(self, args, *, branch="abs"):
@@ -54,7 +100,9 @@ class Product:
 
 
 def _args(step):
-    return step.args if isinstance(step, pure.Call) else step[1:]
+    if isinstance(step, tuple):
+        return step[1:]
+    return () if isinstance(step, Field) else step.args
 
 
 class Schedule:
@@ -89,10 +137,15 @@ class Schedule:
             raise ValueError("product calculation needs an explicit scratch binding")
         self.scheduled.add(n)
         step = self.plan.steps[n]
-        if isinstance(step, pure.Call):
+        if not isinstance(step, tuple):
             raise ValueError("a kernel result must be scheduled at a call site")
         op, x, y = step
-        a, b = self._word(x), self._word(y)
+        if self.top is not None:
+            if op != "sub" or self.top != y or self.top == x:
+                raise ValueError("expected the saved subtrahend on top")
+            b, a = self._word(y), self._word(x)
+        else:
+            a, b = self._word(x), self._word(y)
         if op == "distance":
             tag = f"{self.branch}{self.labels}"
             self.labels += 1
@@ -175,7 +228,7 @@ def settle(plan, emit, *, before, updated, output, fees, amp, rate, admin, initi
         x = fn.args[i]
         while x[0] == "temp":
             step = plan.steps[x[1]]
-            if isinstance(step, pure.Call) or step[0] not in ("mul", "div") or step[2][0] != "lit":
+            if not isinstance(step, tuple) or step[0] not in ("mul", "div") or step[2][0] != "lit":
                 break
             x = step[1]
         key = plan.results[n+i]
