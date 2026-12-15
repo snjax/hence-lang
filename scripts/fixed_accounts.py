@@ -341,7 +341,10 @@ def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
     except ValueError as error:
         # Archived packages checked both possible overflows. Match the
         # original bytes and proof text, then replay the same policy.
-        if match_code is None or not updates.conserve or "runtime.hex" not in str(error):
+        # Delegated transfers never had an unconserved image. Do not
+        # obscure a runtime mismatch with a spurious --conserve error.
+        if (match_code is None or not updates.conserve or "runtime.hex" not in str(error)
+                or any(updates.delegated(row) for row in plans)):
             raise
         updates = Updates(plans)
         image = compile_image(updates)
