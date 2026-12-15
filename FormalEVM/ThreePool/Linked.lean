@@ -2,6 +2,7 @@ import FormalEVM.ThreePool.Roles
 import FormalEVM.ThreePool.Lifetime
 import FormalEVM.IR.Auto.Batch.RoleABI
 import FormalEVM.IR.Auto.Batch.RoleEffects
+import FormalEVM.IR.Auto.Batch.RoleAssets
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.CurveLP.External
 
@@ -16,7 +17,9 @@ def effects : Remote.EffectLaw := fun caller req j f o =>
 /-- Roles identify the exact LP and underlying coin implementations, in
 constructor order. The condition on deployed addresses remains explicit.
 LP supply, mint and burn include the state representation and journal
-under the method-specific validity and decoding hypotheses. -/
+under the method-specific validity and decoding hypotheses. AssetHistory
+also carries both ledgers across invocations, from one representation
+before activation, including any discarded tentative updates. -/
 def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   lp = CurveLP.code ∧ coin = Token.code ∧
   Routes roles peerAddresses DSL.ThreePool.methods ∧
@@ -25,6 +28,8 @@ def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   TokenPeer.Effects coinMethods coin ∧
   CurveLP.External.profile.Effects lpMethods ∧
   BoundRoles plan DSL.ThreePool.methods groups storage peerAddresses [lp,coin,coin,coin] effects ∧
+  AssetHistory boot body creationPlan DSL.ThreePool.init peerAddresses [lp,coin,coin,coin]
+    CurveLP.External.profile ∧
   (∀ {live i e st s}, LP.Decodes .totalSupply i → DSL.CurveLP.Valid s →
     CurveLP.Represents live st s →
     CurveLP.Realizes live e i false st s (⟨.success (DSL.LP.supply s), []⟩, s)) ∧
@@ -57,6 +62,9 @@ theorem link (checked : Remote.checks roles [CurveLP.code,Token.code,Token.code,
     ⟨lpService,coinService,coinService,coinService,trivial⟩
   exact ⟨rfl,rfl,routed, by decide +kernel, by decide +kernel,
     coin,lp,certified.boundRoles routed services,
+    certified.assetHistory (p := CurveLP.External.profile) fixedPeers routed
+      (Remote.suppliesOfChecks checked) services
+      (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩) (by decide +kernel),
     fun h v r => CurveLP.totalSupply h v r,
     CurveLP.mint, CurveLP.burnFrom,
     certified.totalWithRoles fixedPeers routed (Remote.suppliesOfChecks checked)⟩
