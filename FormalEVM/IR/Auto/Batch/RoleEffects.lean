@@ -99,24 +99,124 @@ theorem Delivered.firstChild {front xs : List Observation} {x : Observation}
     obtain ⟨rfl,rfl⟩ := both
     exact ⟨_,_,_,ys,child,valid,ran,response,rfl,rfl,rfl,rfl,eq.symm ▸ tail⟩
 
+/-- Persistent slots, excluding the caller. Warmth, refund, logs, depth and
+    the transient guard may all change between two direct children. -/
+def Off (caller : World.Address) (before after : State) : Prop :=
+  ∀ addr, addr ≠ caller → after.ledger.state.current addr = before.ledger.state.current addr
+
+variable {before next : State} {final : Outcome} {front : List Observation}
+
+theorem Off.trans (h : Off caller before j) (k : Off caller j next) :
+    Off caller before next := fun addr ne => (k addr ne).trans (h addr ne)
+
+theorem Off.patched {t : Storage.State}
+    (eq : next.ledger = (patch j caller t).ledger) : Off caller j next := by
+  intro addr ne
+  rw [eq]
+  exact ite_eq_right ne
+
+theorem Off.static (h : Off caller before j) (actual : World.Execution.run j f = some o)
+    (ro : f.readOnly = true) : Off caller o.pending before := by
+  intro addr ne
+  rw [(World.Execution.readOnly actual ro).1]
+  exact (h addr ne).symm
+
+theorem Off.token {addr : World.Address} {keys : Token.Scope} {s : DSL.State}
+    (h : Off caller before j) (ne : addr ≠ caller)
+    (rep : Token.Represents keys (project before addr) s) :
+    Token.Represents keys (project j addr) s := by
+  intro k hk
+  change j.ledger.state.current addr k.slot = _
+  rw [h addr ne]
+  exact rep k hk
+
+/-- Each direct child starts from the previous pending storage of every
+    peer. A successful parent with child observations commits the last such
+    storage. No commit is claimed after a parent rollback. -/
+inductive Threaded (P : EffectLaw) (images : Images) (caller : World.Address)
+    (final : Outcome) : State → List Observation → Prop
+  | done {anchor}
+      (commit : final.observed ≠ [] → final.exit.success = true → Off caller anchor final.pending) :
+      Threaded P images caller final anchor final.observed
+  | answered {anchor obs req j f o}
+      (current : Off caller anchor j)
+      (child : Child images caller req j f) (valid : req.method.accepts req.args = true)
+      (ran : World.Execution.run j f = some o) (response : P caller req j f o)
+      (tail : Threaded P images caller final o.pending (obs ++ segment req f o)) :
+      Threaded P images caller final anchor obs
+
+theorem Threaded.rebase (h : Threaded P images caller final j front)
+    (eq : Off caller before j) : Threaded P images caller final before front := by
+  cases h with
+  | done commit => exact .done (fun seen ok => eq.trans (commit seen ok))
+  | answered current child valid ran response tail =>
+    exact .answered (eq.trans current) child valid ran response tail
+
+theorem Threaded.delivered (h : Threaded P images caller final j front) :
+    Delivered P images caller front final.observed := by
+  induction h with
+  | done => exact .done
+  | answered _ child valid ran response _ ih => exact .answered child valid ran response ih
+
+/-- Splitting off one child exposes its actual outcome and keeps the next
+    step anchored at the child's pending storage, including after rollback. -/
+theorem Threaded.firstChild {x : Observation} {xs : List Observation}
+    (h : Threaded P images caller final before front)
+    (nextObs : final.observed = front ++ x :: xs) :
+    ∃ req j o ys, Off caller before j ∧ Child images caller req j x.frame ∧
+      req.method.accepts req.args = true ∧ World.Execution.run j x.frame = some o ∧
+      P caller req j x.frame o ∧ x.kind = (if req.method.view then .staticCall else .call 0) ∧
+      x.exit = o.exit ∧ x.gasLeft = o.gasLeft ∧ xs = o.observed ++ ys ∧
+      Threaded P images caller final o.pending (front ++ x :: o.observed) := by
+  cases h with
+  | done =>
+    have len := congrArg List.length nextObs
+    simp at len
+  | answered current child valid ran response tail =>
+    obtain ⟨ys,app⟩ := tail.delivered.extendsBy
+    rw [List.append_assoc,nextObs] at app
+    have both := List.append_cancel_left app
+    simp only [segment,List.cons_append,List.cons.injEq] at both
+    obtain ⟨rfl,rfl⟩ := both
+    exact ⟨_,_,_,ys,current,child,valid,ran,response,rfl,rfl,rfl,rfl,tail⟩
+
+theorem Threaded.commit (h : Threaded P images caller final before final.observed)
+    (seen : final.observed ≠ []) (ok : final.exit.success = true) :
+    Off caller before final.pending := by
+  cases h with
+  | done commit => exact commit seen ok
+  | answered _ _ _ _ _ tail =>
+    obtain ⟨_,eq⟩ := tail.delivered.extendsBy
+    have len := congrArg List.length eq
+    simp [segment] at len
+
 variable {σ : Type} {post : Postcondition σ} {held : Bool}
     {obs : List Observation} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
 
-theorem Handles.delivered (h : Handles j f held post obs prog (some o))
+theorem Handles.threaded (h : Handles j f held post obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
-    Delivered P j.ledger.code f.owner obs o.observed := by
+    Threaded P j.ledger.code f.owner o j obs := by
   generalize he : some o = out at h
   induction h with
-  | exhausted | denied | returned => cases he; exact .done
+  | exhausted | denied => cases he; exact .done (by intro _ ok; contradiction)
+  | returned _ ledger _ => cases he; exact .done (fun _ _ => Off.patched ledger)
   | unsupported => contradiction
   | deep _ _ _ ih => exact ih (requests.2 _) he
   | answered site fits actual _ _ ih =>
     have child := site.child fits
-    refine .answered child site.inputs actual
+    refine .answered ?_ child site.inputs actual
       (services.routed pinned requests.1 child site.inputs actual) ?_
+    · exact site.others
     rw [segment,site.view]
-    exact ih (requests.2 _) he
+    refine (ih (requests.2 _) he).rebase (Off.static ?_ actual (child.static site.view))
+    exact site.others
+
+theorem Handles.delivered (h : Handles j f held post obs prog (some o))
+    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
+    (requests : prog.Requests (Routed roles ns)) :
+    Delivered P j.ledger.code f.owner obs o.observed :=
+  (h.threaded services pinned requests).delivered
 
 namespace Sequence
 
@@ -133,24 +233,47 @@ private theorem Sent.segment_eq {p : Process} {target : World.Address} {kind : K
     simp only [Token.valid,Bool.and_eq_true,Bool.not_eq_true'] at ok
     exact ⟨ok.1.1.2,by rw [segment,ok.1.1.1.1]; rfl⟩
 
-theorem Handles.delivered {entry : State}
+private theorem Sent.current {p : Process} {target : World.Address} {kind : Kind}
+    (site : Sent j f obs req p target kind) : Off f.owner j (kind.entry p target) := by
+  obtain ⟨_,_,_,_,point,_⟩ := site.before
+  intro addr ne
+  cases kind <;> change p.journal.ledger.state.current addr = _
+  all_goals rw [point.ledger]; exact ite_eq_right ne
+
+private theorem Sent.resume {p : Process} {target : World.Address} {kind : Kind}
+    (site : Sent j f obs req p target kind)
+    (actual : World.Execution.run (kind.entry p target) (kind.child p target req) = some o) :
+    Off f.owner o.pending (kind.after j f o) := by
+  cases kind with
+  | read => exact site.current.static actual rfl
+  | move => exact fun _ _ => rfl
+
+theorem Handles.threaded {entry : State}
     (h : Handles entry f post j obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
-    Delivered P j.ledger.code f.owner obs o.observed := by
+    Threaded P j.ledger.code f.owner o j obs := by
   generalize he : some o = out at h
   induction h with
-  | exhausted | denied | explained | returned => cases he; exact .done
+  | exhausted | denied | explained => cases he; exact .done (by intro _ ok; contradiction)
+  | returned _ ledger _ _ => cases he; exact .done (fun _ _ => Off.patched ledger)
   | unsupported => contradiction
   | deep _ _ _ ih => exact ih pinned (requests.2 _) he
   | @answered _ _ _ _ _ _ _ childOut _ site fits actual _ _ ih =>
     have child := site.child fits
     obtain ⟨valid,eq⟩ := site.segment_eq childOut
-    refine .answered child valid actual
+    refine .answered site.current child valid actual
       (services.routed pinned requests.1 child valid actual) ?_
     rw [eq]
     rw [site.images_after fits actual] at ih
-    exact ih pinned (requests.2 _) he
+    exact (ih pinned (requests.2 _) he).rebase (site.resume actual)
+
+theorem Handles.delivered {entry : State}
+    (h : Handles entry f post j obs prog (some o))
+    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
+    (requests : prog.Requests (Routed roles ns)) :
+    Delivered P j.ledger.code f.owner obs o.observed :=
+  (h.threaded services pinned requests).delivered
 
 end Sequence
 end FormalEVM.IR.Auto.FrameProof.Remote
@@ -217,16 +340,23 @@ def BoundRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (
     Remote.pins j.ledger.code (targets a) codes = true →
     Remote.Delivered P j.ledger.code f.owner [] o.observed
 
-theorem Certified.boundRoles
+def ThreadedRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
+    (encode targets : σ → List Nat) (codes : List Bytes) (P : Remote.EffectLaw) :=
+  ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
+    Remote.pins j.ledger.code (targets a) codes = true →
+    Remote.Threaded P j.ledger.code f.owner o j []
+
+theorem Certified.threadedRoles
     (_v : Certified init rt plan ctor encode inv router events ds groups ready)
     (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
-    BoundRoles router ds groups encode targets codes P := by
+    ThreadedRoles router ds groups encode targets codes P := by
   intro j a f o b step pinned
   have actual := step.actual
   have empty : ∀ {t exit cost need}, Charge j f t exit cost need →
-      Remote.Delivered P j.ledger.code f.owner [] o.observed := by
+      Remote.Threaded P j.ledger.code f.owner o j [] := by
     intro t exit cost need bill
-    rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> exact .done
+    rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;>
+      exact .done (fun seen => False.elim (seen rfl))
   cases step.classified with
   | busy _ bill | unknown _ _ bill | malformed _ _ _ _ bill => exact empty bill
   | @selected _ d mem _ _ g _ _ checked =>
@@ -239,11 +369,11 @@ theorem Certified.boundRoles
       | remote =>
         have receipt := Remote.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
-        exact receipt.delivered services pinned used
+        exact receipt.threaded services pinned used
       | sequence =>
         have receipt := Remote.Sequence.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
-        exact receipt.delivered services pinned used
+        exact receipt.threaded services pinned used
       | _ => contradiction
     | false =>
       have priced := checked.metered calls
@@ -252,7 +382,15 @@ theorem Certified.boundRoles
       | returned _ _ bill | rejected bill =>
         obtain ⟨_,_,charge⟩ := bill
         exact empty charge
-      | staticViolation _ _ fail => cases Option.some.inj (actual.symm.trans fail); exact .done
+      | staticViolation _ _ fail =>
+        cases Option.some.inj (actual.symm.trans fail)
+        exact .done (fun seen => False.elim (seen rfl))
+
+theorem Certified.boundRoles
+    (v : Certified init rt plan ctor encode inv router events ds groups ready)
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
+    BoundRoles router ds groups encode targets codes P :=
+  fun _ _ _ _ _ step pinned => (v.threadedRoles routes services step pinned).delivered
 
 end Timed
 end FormalEVM.IR.Auto.Batch

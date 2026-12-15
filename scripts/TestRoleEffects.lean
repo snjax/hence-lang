@@ -31,6 +31,26 @@ example {init rt plan ctor encode inv router events gs ready}
     Remote.Delivered effects j.ledger.code f.owner [] o.observed :=
   cert.boundRoles ThreePool.routed services step loaded
 
+-- Stronger generator target. All actual children remain linked even if
+-- the enclosing frame ultimately fails and discards the pending state.
+example {init rt plan ctor encode inv router events gs ready}
+    (cert : Timed.Certified init rt plan ctor encode inv router events methods gs ready) :
+    Timed.ThreadedRoles router methods gs encode ThreePool.peerAddresses codes effects :=
+  cert.threadedRoles ThreePool.routed services
+
+-- Initial storage is supplied once. Each split leaves the next child
+-- anchored at the pending outcome of the first one, not at its parent.
+example {P images caller j final x xs} (h : Remote.Threaded P images caller final j [])
+    (observed : final.observed = x :: xs)
+    {keys s} (neq : x.frame.owner ≠ caller)
+    (rep : Token.Represents keys (project j x.frame.owner) s) :
+    ∃ req k o, Token.Represents keys (project k x.frame.owner) s ∧
+      Remote.Child images caller req k x.frame ∧ run k x.frame = some o ∧
+      P caller req k x.frame o ∧ Remote.Threaded P images caller final o.pending (x :: o.observed) := by
+  obtain ⟨req,k,o,_,slots,child,_,ran,response,_,_,_,_,tail⟩ :=
+    h.firstChild (x := x) (xs := xs) observed
+  exact ⟨req,k,o,slots.token neq rep,child,ran,response,tail⟩
+
 -- A role cannot be silently discharged by a proof for the other peer.
 example : TokenPeer.supports ThreePool.lpMethods = false := by decide +kernel
 example : CurveLP.External.supports ThreePool.coinMethods = false := by decide +kernel
