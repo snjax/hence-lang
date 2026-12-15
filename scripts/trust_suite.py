@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from release import (ROLES_SOURCE, ROLES_CLIENT, ROLES_PROOF, fixed_roles_record,
-                     MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, MARKET_PRODUCTS, measured_market_record,
+                     MARKET, MARKET_PRODUCTS, Market, measured_market_record,
                      PRODUCT_SOURCE, PRODUCT_RULES, product_record,
                      FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
@@ -75,7 +75,7 @@ def fixed_packages(root):
     from fixed_views import run as fixed
     for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
                            ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",)),
-                           ("Portfolio", ("native",)), ("MeasuredMarket", ("native",))):
+                           ("Portfolio", ("native",)), (MARKET.name, ("native",))):
         source = ROOT / "examples/fixed" / (name + ".lean")
         first = None
         for policy in policies:
@@ -83,7 +83,7 @@ def fixed_packages(root):
             bundle = root / label
             fixed("build", source, bundle, policy)
             # link and link-token independently verify these packages from source.
-            if label not in (*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT, MARKET_CLIENT):
+            if label not in (*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT, MARKET.client):
                 fixed("verify", source, bundle, policy)
             report = json.loads((bundle / "trust.json").read_bytes())
             facts = report["additional"]
@@ -117,7 +117,7 @@ def fixed_link(root):
     return fixed_link_record(root)
 
 
-def link_roles(root, source, client, proof, peers, tokens, *, products=()):
+def link_roles(root, source, client, proof, peers, tokens, *, products=(), distinct=()):
     cmd = [sys.executable, "-B", "scripts/fem.py", "link-roles", source, root / client]
     for field, label in peers.items():
         cmd.extend(["--peer", field, "examples/fixed/" + label.split("-")[0] + ".lean", root / label])
@@ -125,6 +125,8 @@ def link_roles(root, source, client, proof, peers, tokens, *, products=()):
         cmd.extend(["--token", field])
     for rule in products:
         cmd.extend(["--product", *rule])
+    for pair in distinct:
+        cmd.extend(["--distinct", *pair])
     subprocess.run([*cmd, "--trust", "native", "--out", root / proof], cwd=ROOT, check=True)
     # Check the exact joined statement against the independently emitted packages.
     # This runs in the selected source tree, never by importing the supplied bundle.
@@ -135,7 +137,8 @@ def link_roles(root, source, client, proof, peers, tokens, *, products=()):
         items.append(((ROOT / "examples/fixed" / (name + ".lean")).read_text(), name,
                       {p.name: p.read_text() for p in (root / label).iterdir()}))
     images = tuple(literal(ROOT / p) for p in TOKEN_IMAGES)
-    _, statement, evidence, binding, _ = assemble(items, [*peers, *tokens], images, "native", products=products)
+    _, statement, evidence, binding, _ = assemble(
+        items, [*peers, *tokens], images, "native", products=products, distinct=distinct)
     if (root / proof).read_bytes() != (statement + evidence + binding).encode():
         raise ValueError(f"{client} role delivery differs from its input packages")
 
@@ -145,9 +148,11 @@ def mixed_roles(root):
     return fixed_roles_record(root, ROOT)
 
 
-def measured_market(root):
-    link_roles(root, MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, {}, ["coinX", "coinY"], products=MARKET_PRODUCTS)
-    return measured_market_record(root, ROOT)
+def measured_market(root, version=TRUSTED_FORMAT):
+    cfg = Market(version)
+    link_roles(root, cfg.source, cfg.client, cfg.proof, {}, ["coinX", "coinY"],
+               products=MARKET_PRODUCTS, distinct=cfg.distinct)
+    return measured_market_record(root, ROOT, version)
 
 
 def fixed_assumed(root):
@@ -198,7 +203,7 @@ def composition(root):
     cases["TokenLink"] = fixed_token(root)
     cases["Product"] = product(root)
     cases["FixedRoles"] = mixed_roles(root)
-    cases["MeasuredMarket"] = measured_market(root)
+    cases[MARKET.name] = measured_market(root)
     return cases
 
 

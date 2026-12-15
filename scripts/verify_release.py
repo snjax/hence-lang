@@ -117,6 +117,7 @@ def trusted_profile(bundle, files, pinned):
     if version >= 3:
         fixed = checks.get("fixed", {})
         expected = release.FIXED_BY_VERSION[version]
+        cfg = release.Market(version)
         if not isinstance(fixed, dict) or set(fixed) != expected:
             raise ValueError("Missing Fixed coverage")
         for label, record in fixed.items():
@@ -124,7 +125,7 @@ def trusted_profile(bundle, files, pinned):
             indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
             required = {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
                         "runtime.hex", "creation.hex", "trust.json"}
-            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT, release.ROLES_CLIENT, release.MARKET_CLIENT):
+            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT, release.ROLES_CLIENT, cfg.client):
                 required.add("assumptions.json")
             if (not isinstance(record, dict) or record.get("files") != indexed or
                     record.get("policy") != label.split("-")[1] or
@@ -189,18 +190,20 @@ def trusted_profile(bundle, files, pinned):
                     raise ValueError("Mismatched mixed roles, dependencies or image hashes")
                 if version == 15:
                     return "trusted v15 including mixed provider roles and observed child state transitions"
-                market = cases.get("MeasuredMarket")
-                indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + "MeasuredMarket/")}
-                required = {release.MARKET_PROOF, release.MARKET_PROOF + ".trust.json"}
-                client = fixed[release.MARKET_CLIENT]
+                market = cases.get(cfg.name)
+                indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + cfg.name + "/")}
+                required = {cfg.proof, cfg.proof + ".trust.json"}
+                client = fixed[cfg.client]
                 if (not isinstance(market, dict) or market.get("files") != indexed or set(indexed) != required
-                        or client.get("source") != release.MARKET_SOURCE):
-                    raise ValueError("Invalid MeasuredMarket inventory")
+                        or client.get("source") != cfg.source):
+                    raise ValueError(f"Invalid {cfg.name} inventory")
                 expected = release.measured_market_record(bundle / base, bundle, version)
                 if (json.dumps(client.get("facts"), sort_keys=True) != json.dumps(expected["clientFacts"], sort_keys=True)
                         or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
-                    raise ValueError("Mismatched MeasuredMarket history, dependencies or images")
-                if version >= 17:
+                    raise ValueError(f"Mismatched {cfg.name} history, dependencies or images")
+                if cfg.distinct:
+                    return f"trusted v{version} including {cfg.name} token history, dialogue, product bounds and DeployedApart"
+                if version == 17:
                     return "trusted v17 including MeasuredMarket token history, DSL dialogues and both product bounds"
                 return "trusted v16 including MeasuredMarket interleaved ERC20 reads, transfers and token history"
             if version == 14:
@@ -297,13 +300,16 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 print("Portfolio", roles["observations"], roles["roles"], roles["availability"])
                 print("Assumptions", *roles["assumptions"], sep="\n  ")
             if checks["format"] >= 16:
-                market = checks["composition"]["MeasuredMarket"]
-                print("MeasuredMarket", market["history"], market["roles"], market["availability"])
+                name = release.Market(checks["format"]).name
+                market = checks["composition"][name]
+                print(name, market["history"], market["roles"], market["availability"])
                 if checks["format"] >= 17:
-                    print("MeasuredMarket", market["dialogue"])
+                    print(name, market["dialogue"])
                     for rule in market["products"]:
-                        print(f'MeasuredMarket {rule["property"]} {rule["method"]} '
+                        print(f'{name} {rule["property"]} {rule["method"]} '
                               f'{rule["input"]} to {rule["output"]} at {rule["fee"]}/{rule["scale"]}')
+                for rule in market.get("distinct", []):
+                    print(name, rule["property"], rule["left"], rule["right"])
                 print("Assumptions", *market["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):

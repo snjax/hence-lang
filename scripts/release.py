@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 17  # certify both measured exchange directions on actual token balances
+TRUSTED_FORMAT = 18  # require distinct token addresses on successful deployment
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -26,16 +26,30 @@ ROLES_CLIENT = "Portfolio-native"
 ROLES_SOURCE = "examples/fixed/Portfolio.lean"
 ROLES_PROOF = "FixedRoles/Portfolio.lean"
 FIXED_V15 = FIXED_V6 | {ROLES_CLIENT}
-MARKET_CLIENT = "MeasuredMarket-native"
-MARKET_SOURCE = "examples/fixed/MeasuredMarket.lean"
-MARKET_PROOF = "MeasuredMarket/MeasuredMarket.lean"
+
+
+class Market:
+    """The pinned release format chooses the source and its proof obligations."""
+
+    def __init__(self, version):
+        self.name = "DistinctMarket" if version >= 18 else "MeasuredMarket"
+        self.client = self.name + "-native"
+        self.source = f"examples/fixed/{self.name}.lean"
+        self.proof = f"{self.name}/{self.name}.lean"
+        self.distinct = (("coinX", "coinY"),) if version >= 18 else ()
+
+    def separations(self):
+        return [dict(property="Timed.DeployedApart", left=left, right=right) for left, right in self.distinct]
+
+
+MARKET = Market(TRUSTED_FORMAT)
 # Fixed by the release, independently of the emitted ABI and pricing plan.
 MARKET_PRODUCTS = (("sellX", "coinX", "coinY", "997", "1000"),
                    ("sellY", "coinY", "coinX", "997", "1000"))
-FIXED_V16 = FIXED_V15 | {MARKET_CLIENT}
 FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4,
                     **dict.fromkeys(range(6, 15), FIXED_V6),
-                    15: FIXED_V15, 16: FIXED_V16, 17: FIXED_V16}
+                    15: FIXED_V15,
+                    **{v: FIXED_V15 | {Market(v).client} for v in range(16, TRUSTED_FORMAT + 1)}}
 COMPILER_SCOPES = {
     2: "Scalar and certified peer compiler certificate suite",
     3: "Scalar, Fixed and certified peer compiler certificate suite",
@@ -53,6 +67,7 @@ COMPILER_SCOPES = {
     15: "Compiler certificates including mixed provider roles and observed child state transitions",
     16: "Compiler certificates including interleaved ERC20 reads, transfers and token history",
     17: "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
+    18: "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
 }
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_RULES = "examples/fixed/Product.rules"
@@ -810,12 +825,13 @@ def market_products():
 def measured_market_record(root, source, version=TRUSTED_FORMAT):
     """Check the two-token history in the public statement before independent replay."""
     if not 16 <= version <= TRUSTED_FORMAT:
-        raise ValueError("Unexpected MeasuredMarket format")
-    package = root / MARKET_CLIENT
-    report = MARKET_PROOF + ".trust.json"
-    files = {name: sha((root / name).read_bytes()) for name in (MARKET_PROOF, report)}
+        raise ValueError("Unexpected market format")
+    cfg = Market(version)
+    package = root / cfg.client
+    report = cfg.proof + ".trust.json"
+    files = {name: sha((root / name).read_bytes()) for name in (cfg.proof, report)}
     client = token_dependencies(package / "trust.json")
-    linked = token_dependencies(root / report, files[MARKET_PROOF])
+    linked = token_dependencies(root / report, files[cfg.proof])
     # Both roles need an ABI check and a service bound. The catalog check is
     # what permits token accounting across successive transactions.
     facts = ["certified", "destinations", "entries", "entries", "entries", "wired"]
@@ -829,7 +845,7 @@ def measured_market_record(root, source, version=TRUSTED_FORMAT):
     if (not matches(client, "FixedRequest", facts)
             or linked[:len(client)] != [n.replace(".FixedRequest.", ".Client.") for n in client]
             or not matches(linked[len(client):], "RoleLink", roles)):
-        raise ValueError("Missing or mismatched MeasuredMarket client, catalog or ERC20 facts")
+        raise ValueError(f"Missing or mismatched {cfg.name} client, catalog or ERC20 facts")
 
     # Reads inside a mutable method are indexed among all steps. The third
     # read must observe the input token after transferFrom, not the old value.
@@ -839,7 +855,7 @@ def measured_market_record(root, source, version=TRUSTED_FORMAT):
             or conditions.get("totality") != "Timed.TotalWithPeers"
             or conditions.get("acknowledgement") != "true-only" or conditions.get("staticcalls") != []
             or not isinstance(conditions.get("calls"), list) or len(conditions["calls"]) != 2):
-        raise ValueError("Unexpected MeasuredMarket assumptions")
+        raise ValueError(f"Unexpected {cfg.name} assumptions")
     read = ("balanceOf(address)", 0x70a08231, ["self"])
     pull = ("transferFrom(address,address,uint256)", 0x23b872dd, ["sender", "self", "arg0"])
     send = ("transfer(address,uint256)", 0xa9059cbb, ["sender", "temp8"])
@@ -852,23 +868,24 @@ def measured_market_record(root, source, version=TRUSTED_FORMAT):
                 or json.dumps([(r.get("target"), r.get("signature"), r.get("tag"), r.get("args"))
                                if isinstance(r, dict) else None for r in [call, *call["following"]]])
                 != json.dumps(expected)):
-            raise ValueError(f"Unexpected interleaved calls in MeasuredMarket.{name}")
+            raise ValueError(f"Unexpected interleaved calls in {cfg.name}.{name}")
 
     boot, code, init, peer = (bytes.fromhex(p.read_text().strip().removeprefix("0x")) for p in
                               (package / "creation.hex", package / "runtime.hex",
                                *(source / p for p in TOKEN_IMAGES)))
-    body = (root / MARKET_PROOF).read_text()
-    ns = "_root_.ClientDSL.MeasuredMarket"
+    body = (root / cfg.proof).read_text()
+    ns = f"_root_.ClientDSL.{cfg.name}"
     lines = body.splitlines()
     declarations = (
         f"def targets (s : {ns}.State) : List Nat := [s.coinX, s.coinY]",
         f"def tokenInit : Bytes := {list(init)}", f"def tokenBody : Bytes := {list(peer)}",
         "def images := [tokenBody, tokenBody]", "def Delivery : Prop :=",
         "theorem delivered : Delivery := RoleLink.verified")
+    constructor = f"{list(boot)} {list(code)} pc {ns}.init"
     expected = f"""
 def Delivery : Prop :=
   ∃ pc ic rc gc,
-    Timed.Certified {list(boot)} {list(code)} pc {ns}.init Client.slots ic rc
+    Timed.Certified {constructor} Client.slots ic rc
       Client.events {ns}.methods gc (Views.ready Client.slots ic) ∧
     (∀ a, ic a → Client.condition a) ∧
     FixedPeers targets {ns}.methods ∧
@@ -879,18 +896,23 @@ def Delivery : Prop :=
     TokenPeer.Effects role1 tokenBody ∧
     Timed.TokenRoutes tokenABI tokenTargets {ns}.methods ∧
     Timed.TokenThread rc {ns}.methods gc Client.slots targets images ∧
-    Timed.TokenHistory {list(boot)} {list(code)} pc {ns}.init targets images ∧
+    Timed.TokenHistory {constructor} targets images ∧
 """
     claim = "Timed.TokenHistory"
     if version >= 17:
         # Pin the entire public conjunction through its final field. A stray
         # line in another declaration is not a guarantee of Delivery.
         claim += ", Timed.DialogueHistory and both Timed.ProductHistory claims"
-        history = f"{list(boot)} {list(code)} pc {ns}.init targets images {ns}.methods"
+        history = f"{constructor} targets images {ns}.methods"
         expected += f"    Timed.DialogueHistory {history} ∧\n"
         for i, (name, src, dst, fee, scale) in enumerate(MARKET_PRODUCTS):
             expected += (f'    Timed.ProductHistory {history} {ns}.methods[{i}] "{name}" '
                          f'{ns}.State.{src} {ns}.State.{dst} {fee} {scale} ∧\n')
+        if cfg.distinct:
+            claim += " and Timed.DeployedApart"
+            for left, right in cfg.distinct:
+                expected += (f"    Timed.DeployedApart {constructor} "
+                             f"{ns}.State.{left} {ns}.State.{right} ∧\n")
         expected += f"""    Interfaces requests {ns}.methods ∧
     Remote.Services providerLaw roles images ∧
     Timed.BoundRoles rc {ns}.methods gc Client.slots targets images providerLaw ∧
@@ -899,17 +921,17 @@ def Delivery : Prop :=
       (Views.ready Client.slots ic) requests targets answers ∧
     Remote.Supplies roles images ∧
     Timed.TotalWithChecks (fun world ns => Remote.pins world ns images = true)
-      {list(boot)} {list(code)} pc {ns}.init Client.slots ic rc {ns}.methods gc
+      {constructor} Client.slots ic rc {ns}.methods gc
       (Views.ready Client.slots ic) targets
 #eval IO.println ("ABI " ++ (Lean.toJson [Client.abi.json]).compress)
 """
     if (not all((boot, code, init, peer)) or any(lines.count(d) != 1 for d in declarations)
             or body.count(expected) != 1):
-        raise ValueError(f"Missing or mismatched {claim} in MeasuredMarket delivery")
+        raise ValueError(f"Missing or mismatched {claim} in {cfg.name} delivery")
     token = dict(creationSha256=sha(init), runtimeSha256=sha(peer))
-    record = dict(client=MARKET_CLIENT, clientImages=dict(creationSha256=sha(boot), runtimeSha256=sha(code)),
+    record = dict(client=cfg.client, clientImages=dict(creationSha256=sha(boot), runtimeSha256=sha(code)),
                   clientAssumptions=conditions, clientFacts={"native_decide": len(client)},
-                  roles={"coinX": token, "coinY": token}, proof=MARKET_PROOF, files=files, policy="native",
+                  roles={"coinX": token, "coinY": token}, proof=cfg.proof, files=files, policy="native",
                   theorem="FormalEVM.Request.delivered", facts={"native_decide": len(linked)},
                   observations="Timed.TokenThread", history="Timed.TokenHistory",
                   assumptions=["Successful creation, a non-precompile client and direct client calls.",
@@ -920,8 +942,13 @@ def Delivery : Prop :=
     if version >= 17:
         record["dialogue"] = "Timed.DialogueHistory"
         record["products"] = market_products()
-        record["assumptions"].append("Product bounds apply to successful swaps with distinct tokens "
-                                     "and a sender different from the pool.")
+        if cfg.distinct:
+            record["distinct"] = cfg.separations()
+            record["assumptions"].append(
+                "Product bounds apply to successful swaps with a sender different from the pool.")
+        else:
+            record["assumptions"].append("Product bounds apply to successful swaps with distinct tokens "
+                                         "and a sender different from the pool.")
     return record
 
 
@@ -1156,15 +1183,18 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 raise ValueError("missing Product bounds and linked certificate")
             if version >= 15 and "FixedRoles" not in payload["composition"]:
                 raise ValueError("missing mixed provider roles")
-            if version >= 16 and "MeasuredMarket" not in payload["composition"]:
-                raise ValueError("missing MeasuredMarket token history")
-            if version >= 17:
-                market = payload["composition"]["MeasuredMarket"]
-                if (not isinstance(market, dict) or market.get("history") != "Timed.TokenHistory"
-                        or market.get("dialogue") != "Timed.DialogueHistory"):
-                    raise ValueError("missing MeasuredMarket dialogue history")
-                if json.dumps(market.get("products"), sort_keys=True) != json.dumps(market_products(), sort_keys=True):
-                    raise ValueError("missing or mismatched MeasuredMarket product histories")
+            if version >= 16:
+                cfg = Market(version)
+                market = payload["composition"].get(cfg.name)
+                if not isinstance(market, dict) or market.get("history") != "Timed.TokenHistory":
+                    raise ValueError(f"missing {cfg.name} token history")
+                if version >= 17:
+                    if market.get("dialogue") != "Timed.DialogueHistory":
+                        raise ValueError(f"missing {cfg.name} dialogue history")
+                    if json.dumps(market.get("products"), sort_keys=True) != json.dumps(market_products(), sort_keys=True):
+                        raise ValueError(f"missing or mismatched {cfg.name} product histories")
+                if cfg.distinct and market.get("distinct") != cfg.separations():
+                    raise ValueError(f"missing or mismatched {cfg.name} DeployedApart proof")
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)

@@ -461,6 +461,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including mixed provider roles and observed child state transitions",
                 "Compiler certificates including interleaved ERC20 reads, transfers and token history",
                 "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
+                "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -487,11 +488,13 @@ class Bundle(unittest.TestCase):
                 payload["fixed"]["Portfolio-native"] = {}
                 payload["composition"]["FixedRoles"] = {}
             if version >= 16:
-                payload["fixed"]["MeasuredMarket-native"] = {}
-                payload["composition"]["MeasuredMarket"] = {"history": "Timed.TokenHistory"}
+                name = "DistinctMarket" if version >= 18 else "MeasuredMarket"
+                payload["fixed"][name + "-native"] = {}
+                market = payload["composition"][name] = {"history": "Timed.TokenHistory"}
             if version >= 17:
-                payload["composition"]["MeasuredMarket"].update(
-                    dialogue="Timed.DialogueHistory", products=release.market_products())
+                market.update(dialogue="Timed.DialogueHistory", products=release.market_products())
+            if version >= 18:
+                market["distinct"] = [dict(property="Timed.DeployedApart", left="coinX", right="coinY")]
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -502,18 +505,20 @@ class Bundle(unittest.TestCase):
 
             with patch.object(release.subprocess, "run", side_effect=suite):
                 if version >= 17:
-                    with patch.dict(payload["composition"], MeasuredMarket={"history": "Timed.TokenHistory"}):
-                        with self.assertRaisesRegex(ValueError, "missing MeasuredMarket dialogue history"):
-                            release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
-                    source = self.root / f"revision{version}-with-dialogue"
-                    source.mkdir()
-                    (source / "lean-toolchain").write_text("toolchain")
-                    with patch.dict(payload["composition"]["MeasuredMarket"], products=release.market_products()[:1]):
-                        with self.assertRaisesRegex(ValueError, "MeasuredMarket product histories"):
-                            release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
-                    source = self.root / f"revision{version}-with-products"
-                    source.mkdir()
-                    (source / "lean-toolchain").write_text("toolchain")
+                    required = [("dialogue", "dialogue history"), ("products", "product histories")]
+                    if version >= 18:
+                        required.append(("distinct", "DeployedApart"))
+                    for field, message in required:
+                        with self.subTest(version=version, field=field), patch.dict(market):
+                            if field == "products":
+                                market[field] = market[field][:1]
+                            else:
+                                del market[field]
+                            with self.assertRaisesRegex(ValueError, name + " " + message):
+                                release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+                        source = self.root / f"revision{version}-with-{field}"
+                        source.mkdir()
+                        (source / "lean-toolchain").write_text("toolchain")
                 release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
             manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
             self.assertEqual(manifest["scope"], scope)
@@ -659,7 +664,7 @@ class Bundle(unittest.TestCase):
             fixed = profile["fixed"] = dict(trust_suite.fixed_packages(trusted))
         self.assertEqual({c.args[1].stem for c in run.call_args_list if c.args[0] == "verify"}, {"Bounds", "Settings"})
         self.assertEqual(set(fixed), release.FIXED_BY_VERSION[release.TRUSTED_FORMAT])
-        fixed.pop("MeasuredMarket-native")
+        fixed.pop("DistinctMarket-native")
         fixed.pop("Portfolio-native")
         fixed.pop("Collection-native")  # v4 predates the token link
         with self.assertRaisesRegex(ValueError, "Invalid Fixed inventory for CountCache"):
@@ -1079,23 +1084,29 @@ theorem delivered : {delivery} := TokenLink.verified
         return profile
 
     def test_v17_requires_both_token_roles_dialogue_and_product_histories(self):
+        self.check_market(17, "MeasuredMarket", ())
+
+    def test_v18_requires_distinct_deployed_addresses_and_product_histories(self):
+        self.check_market(18, "DistinctMarket", (("coinX", "coinY"),))
+
+    def check_market(self, current, contract, distinct):
         import fixed_roles
         profile = self.fixed_v15()
         root = self.root / "artifacts/Trusted"
         cases = profile["composition"]
 
-        def verify(version=17):
+        def verify(version=current):
             return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": version})
 
         self.assertIn("v15", verify(15))  # no MeasuredMarket source or artifacts
-        profile["format"] = 17
+        profile["format"] = current
         with self.assertRaisesRegex(ValueError, "Missing Fixed coverage"):
             verify()
-        label = "MeasuredMarket-native"
+        label = contract + "-native"
         package = root / label
         client = profile["fixed"][label] = self.fixed_receipt(label)
-        client["source"] = "examples/fixed/MeasuredMarket.lean"
-        self.write(client["source"], "MeasuredMarket")
+        client["source"] = f"examples/fixed/{contract}.lean"
+        self.write(client["source"], contract)
         tags = ["certified", "destinations", "entries", "entries", "entries", "wired"]
         client["facts"] = {"native_decide": len(tags)}
         calls = []
@@ -1116,13 +1127,13 @@ theorem delivered : {delivery} := TokenLink.verified
         release.dump(package / "assumptions.json", abi)
         release.dump(package / "trust.json", self.role_report(["FixedRequest." + t for t in tags]))
         client["files"] = {p.name: verifier.digest(p) for p in package.iterdir()}
-        with self.assertRaisesRegex(ValueError, "Invalid MeasuredMarket inventory"):
+        with self.assertRaisesRegex(ValueError, f"Invalid {contract} inventory"):
             verify()
 
         # Let the real linker emit the public conjunction from tiny inputs.
         rules = (("sellX", "coinX", "coinY", "997", "1000"),
                  ("sellY", "coinY", "coinX", "997", "1000"))
-        proof = root / "MeasuredMarket/MeasuredMarket.lean"
+        proof = root / contract / (contract + ".lean")
         proof.parent.mkdir()
         report = proof.with_suffix(".lean.trust.json")
         roles = ["catalog", "effects0", "effects1", "serves0", "serves1"]
@@ -1130,16 +1141,17 @@ theorem delivered : {delivery} := TokenLink.verified
         with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
             files = {p.name: p.read_text() for p in package.iterdir()}
             _, expected, body, binding, _ = fixed_roles.assemble(
-                [("MeasuredMarket", "MeasuredMarket", files)], ["coinX", "coinY"], ([96, 1], [2]), "native",
-                products=rules)
+                [(contract, contract, files)], ["coinX", "coinY"], ([96, 1], [2]), "native",
+                products=rules, distinct=distinct)
             proof.write_text(expected + body + binding)
             release.dump(report, dict(audit, sourceProofSHA256=verifier.digest(proof)))
-            market = cases["MeasuredMarket"] = trust_suite.measured_market(root)
+            market = cases[contract] = trust_suite.measured_market(root, current)
             run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-roles",
                 client["source"], package, "--token", "coinX", "--token", "coinY",
-                "--product", *rules[0], "--product", *rules[1], "--trust", "native", "--out", proof],
+                "--product", *rules[0], "--product", *rules[1],
+                *(["--distinct", "coinX", "coinY"] if distinct else []), "--trust", "native", "--out", proof],
                 cwd=self.root, check=True)
-        self.assertIn("v17", verify())
+        self.assertIn(f"v{current}", verify())
         self.assertEqual(market["history"], "Timed.TokenHistory")
         self.assertEqual(market["dialogue"], "Timed.DialogueHistory")
         self.assertEqual(market["products"], [
@@ -1148,7 +1160,7 @@ theorem delivered : {delivery} := TokenLink.verified
         first, second = market["products"]
         for rows in ([first], [second, second], [second, first], [dict(first, fee=998), second]):
             with self.subTest(products=rows), patch.dict(market, products=rows), self.assertRaisesRegex(
-                    ValueError, "Mismatched MeasuredMarket"):
+                    ValueError, f"Mismatched {contract}"):
                 verify()
         self.assertEqual(market["facts"], {"native_decide": 11})
         with patch.dict(market, dialogue="Timed.TokenHistory"), self.assertRaisesRegex(ValueError, "Mismatched"):
@@ -1165,21 +1177,49 @@ theorem delivered : {delivery} := TokenLink.verified
             market["files"] = {p.relative_to(root).as_posix(): verifier.digest(p) for p in (proof, report)}
 
         original = proof.read_text()
-        ns = "_root_.ClientDSL.MeasuredMarket"
+        ns = f"_root_.ClientDSL.{contract}"
         dialogue = f"    Timed.DialogueHistory [0] [0] pc {ns}.init targets images {ns}.methods ∧\n"
         self.assertEqual(original.count(dialogue), 1)
         products = [line for line in original.splitlines(keepends=True) if "Timed.ProductHistory " in line]
         self.assertEqual(len(products), 2)
-        # The old public statement and inventory must still replay at v16,
-        # but must not satisfy v17 even when the files are freshly resealed.
-        reseal(original.replace(dialogue + "".join(products), ""), audit)
-        legacy = release.measured_market_record(root, self.root, 16)
-        self.assertNotIn("dialogue", legacy)
-        self.assertNotIn("products", legacy)
-        with patch.dict(profile, format=16), patch.dict(cases, MeasuredMarket=legacy):
-            self.assertIn("v16", verify(16))
-            with self.assertRaisesRegex(ValueError, "Expected trusted v17"):
+        if distinct:
+            apart = f"    Timed.DeployedApart [0] [0] pc {ns}.init {ns}.State.coinX {ns}.State.coinY ∧\n"
+            self.assertEqual(original.count(apart), 1)
+            row = dict(property="Timed.DeployedApart", left="coinX", right="coinY")
+            self.assertEqual(market["distinct"], [row])
+            for pairs in ([], [row, row], [dict(row, right="coinX")]):
+                with self.subTest(pairs=pairs), patch.dict(market, distinct=pairs), self.assertRaisesRegex(
+                        ValueError, "Mismatched DistinctMarket"):
+                    verify()
+            with patch.dict(client, source="examples/fixed/MeasuredMarket.lean"), self.assertRaisesRegex(
+                    ValueError, "Invalid DistinctMarket inventory"):
                 verify()
+            reseal(original.replace(apart, ""), audit)
+            with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run"):
+                with self.assertRaisesRegex(ValueError, "role delivery differs"):
+                    trust_suite.measured_market(root)
+            for change in ("", apart * 2, apart.replace("coinY", "coinX"), apart.replace("∧", "∨"),
+                           apart.replace(".init", ".other"), apart.replace("[0] [0]", "[0] [1]")):
+                with self.subTest(change=change):
+                    reseal(original.replace(apart, change), audit)
+                    with self.assertRaisesRegex(ValueError, "Timed.DeployedApart"):
+                        release.measured_market_record(root, self.root, current)
+                    with self.assertRaisesRegex(ValueError, "Timed.DeployedApart"):
+                        verify()
+            with patch.dict(profile, format=17), self.assertRaisesRegex(ValueError, "Missing Fixed coverage"):
+                verify(17)
+        else:
+            self.assertNotIn("distinct", market)
+            # The old public statement and inventory must still replay at v16,
+            # but must not satisfy v17 even when the files are freshly resealed.
+            reseal(original.replace(dialogue + "".join(products), ""), audit)
+            legacy = release.measured_market_record(root, self.root, 16)
+            self.assertNotIn("dialogue", legacy)
+            self.assertNotIn("products", legacy)
+            with patch.dict(profile, format=16), patch.dict(cases, MeasuredMarket=legacy):
+                self.assertIn("v16", verify(16))
+                with self.assertRaisesRegex(ValueError, "Expected trusted v17"):
+                    verify()
         for replacement in ("", dialogue.replace(".methods", ".other"),
                             dialogue.replace("[0] [0]", "[0] [9]"),
                             dialogue.replace("targets images", "targets [tokenBody]"),
@@ -1187,7 +1227,7 @@ theorem delivered : {delivery} := TokenLink.verified
             with self.subTest(replacement=replacement):
                 reseal(original.replace(dialogue, replacement), audit)
                 with self.assertRaisesRegex(ValueError, "Timed.DialogueHistory"):
-                    release.measured_market_record(root, self.root)
+                    release.measured_market_record(root, self.root, current)
                 with self.assertRaisesRegex(ValueError, "Timed.DialogueHistory"):
                     verify()
         # Keep the same proof bodies and reseal all digests. Even copying
@@ -1204,7 +1244,7 @@ theorem delivered : {delivery} := TokenLink.verified
                     self.assertNotEqual(line, replacement)
                     reseal(original.replace(line, replacement) + (line if not replacement else ""), audit)
                     with self.assertRaisesRegex(ValueError, "Timed.ProductHistory"):
-                        release.measured_market_record(root, self.root)
+                        release.measured_market_record(root, self.root, current)
                     with self.assertRaisesRegex(ValueError, "Timed.ProductHistory"):
                         verify()
         for i in range(len(tags), len(audit["additional"])):
@@ -1221,7 +1261,7 @@ theorem delivered : {delivery} := TokenLink.verified
                 reseal(original.replace(old, new), audit)
                 verify()
         reseal(original, audit)
-        self.assertIn("v17", verify())
+        self.assertIn(f"v{current}", verify())
         market["clientAssumptions"] = abi
         for mutation in ({"target": 1}, {"target": False}, {"args": ["sender"]}, {"tag": 0}):
             with patch.dict(calls[0]["following"][2], mutation), self.assertRaisesRegex(ValueError, "interleaved calls"):
