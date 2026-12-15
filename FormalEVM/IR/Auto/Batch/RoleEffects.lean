@@ -246,35 +246,56 @@ variable {P : EffectLaw} {roles : List (List Header)} {codes : List Bytes} {ns :
 
 /-- A successful strict program must account for the very same children
 as the storage scan. A refused call at the depth limit has no child. -/
-def Matches {α : Type} (flow : DSL.Fixed.Flow α) (o : Outcome) (vs : List Batch.Timed.Calls.Visit) :=
+def Matches {α : Type} (flow : DSL.Fixed.Flow α) (o : Outcome) (vs : List Batch.Timed.Calls.Visit)
+    (post : α → Prop) :=
   o.exit.success = true → Dialogue.Strict flow →
-    ∃ r, flow.replay (vs.map Visit.entryValue) = some (.success r)
+    ∃ r, flow.replay (vs.map Visit.entryValue) = some (.success r) ∧ post r
 
-theorem Matches.deep {α : Type} {k : Reply → DSL.Fixed.Flow α} {vs}
-    (rest : Matches (k .reverted) o vs) : Matches (.call req k) o vs := by
+theorem Matches.imp {α : Type} {flow : DSL.Fixed.Flow α} {vs} {pre post : α → Prop}
+    (h : Matches flow o vs pre) (weaken : ∀ r, pre r → post r) : Matches flow o vs post := by
   intro ok strict
-  obtain ⟨_,path⟩ := rest ok (strict.next _)
+  obtain ⟨r,path,result⟩ := h ok strict
+  exact ⟨r,path,weaken r result⟩
+
+theorem Matches.deep {α : Type} {k : Reply → DSL.Fixed.Flow α} {vs} {post : α → Prop}
+    (rest : Matches (k .reverted) o vs post) : Matches (.call req k) o vs post := by
+  intro ok strict
+  obtain ⟨_,path,_⟩ := rest ok (strict.next _)
   rw [strict.stop] at path
   cases vs <;> simp [DSL.Fixed.Flow.replay] at path
 
 theorem Matches.cons {α : Type} {k : Reply → DSL.Fixed.Flow α} {vs} {reply : Reply} {a : Outcome}
-    (eq : Visit.entryValue ⟨req,j,f,a⟩ = (req, reply))
-    (rest : Matches (k reply) o vs) : Matches (.call req k) o (⟨req,j,f,a⟩ :: vs) := by
+    {post : α → Prop} (eq : Visit.entryValue ⟨req,j,f,a⟩ = (req, reply))
+    (rest : Matches (k reply) o vs post) : Matches (.call req k) o (⟨req,j,f,a⟩ :: vs) post := by
   intro ok strict
-  obtain ⟨r,path⟩ := rest ok (strict.next _)
-  exact ⟨r,by simp only [List.map_cons,eq,DSL.Fixed.Flow.replay,↓reduceIte,path]⟩
+  obtain ⟨r,path,result⟩ := rest ok (strict.next _)
+  exact ⟨r,by simp only [List.map_cons,eq,DSL.Fixed.Flow.replay,↓reduceIte,path],result⟩
 
 variable {σ : Type} {post : Postcondition σ} {held : Bool}
     {obs : List Observation} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
 
+/-- The terminal postcondition refers to the exact output and persistent
+    cells. The ledger equality does not assert anything about warm slots. -/
+def Recorded (Q : Postcondition σ) (f : World.Frame) (o : Outcome) (r : DSL.Fixed.Result σ) :=
+  ∃ t raw, o.exit = .returned raw ∧ (project o.pending f.owner).current = t.current ∧ Q r t raw
+
+private theorem recorded {t : Storage.State} {raw : Bytes} {r : DSL.Fixed.Result σ}
+    (ledger : o.pending.ledger = (patch j f.owner t).ledger) (exit : o.exit = .returned raw)
+    (result : post r t raw) : Recorded post f o r := by
+  refine ⟨t,raw,exit,?_,result⟩
+  change o.pending.ledger.state.current f.owner = _
+  simp only [ledger,patch,ite_true]
+
 theorem Handles.scan (h : Handles j f held post obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
-    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs := by
+    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs (Recorded post f o) := by
   generalize he : some o = out at h
   induction h with
   | exhausted | denied => cases he; exact ⟨[],.done (by intro _ ok; contradiction),by intro ok; contradiction⟩
-  | returned _ ledger _ => cases he; exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl⟩⟩
+  | returned _ ledger result =>
+    cases he
+    exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
   | unsupported => contradiction
   | deep _ _ _ ih =>
     obtain ⟨vs,path,ok⟩ := ih (requests.2 _) he
@@ -343,11 +364,13 @@ theorem Handles.scan {entry : State}
     (h : Handles entry f post j obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
     (requests : prog.Requests (Routed roles ns)) :
-    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs := by
+    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs (Recorded post f o) := by
   generalize he : some o = out at h
   induction h with
   | exhausted | denied | explained => cases he; exact ⟨[],.done (by intro _ ok; contradiction),by intro ok; contradiction⟩
-  | returned _ ledger _ _ => cases he; exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl⟩⟩
+  | returned _ ledger _ result =>
+    cases he
+    exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
   | unsupported => contradiction
   | deep _ _ _ ih =>
     obtain ⟨vs,path,ok⟩ := ih pinned (requests.2 _) he
@@ -444,25 +467,38 @@ def ThreadedRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : Lis
 
 /-- Successful dispatch and source replay over exactly the direct calls
 whose states and outcomes occur in the peer ledger proof. -/
-def Calls.Accepted (ds : List (Endpoint σ)) (a : σ) (j : State) (f : World.Frame)
-    (o : Outcome) (vs : List Calls.Visit) :=
-  o.exit.success = true → ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ Remote.Matches (Remote.program d a j f) o vs
+def Calls.Accepted (ds : List (Endpoint σ)) (encode : σ → List Nat)
+    (a : σ) (j : State) (f : World.Frame) (o : Outcome) (vs : List Calls.Visit) :=
+  o.exit.success = true → ∃ d ∈ ds, Hit f d ∧ Allows f d ∧
+    Remote.Matches (Remote.program d a j f) o vs (fun r =>
+      o.exit = .returned (FrameProof.payload r.values) ∧
+      Applied encode (project j f.owner) r.state (project o.pending f.owner))
+
+theorem Calls.Accepted.shapePost {a : σ} {j f o vs}
+    (h : Calls.Accepted ds encode a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
+    (ok : o.exit.success = true) :
+    ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ ∃ r,
+      Dialogue.Shape (Remote.program d a j f) (vs.map Calls.Visit.entryValue) r ∧
+      o.exit = .returned (FrameProof.payload r.values) ∧
+      Applied encode (project j f.owner) r.state (project o.pending f.owner) := by
+  obtain ⟨d,mem,hit,allowed,run⟩ := h ok
+  have strict : Dialogue.Strict (Remote.program d a j f) := ordered d mem a _ _
+  obtain ⟨r,done,result⟩ := run ok strict
+  exact ⟨d,mem,hit,allowed,r,strict.ordered done,result⟩
 
 theorem Calls.Accepted.shape {a : σ} {j f o vs}
-    (h : Calls.Accepted ds a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
+    (h : Calls.Accepted ds encode a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
     (ok : o.exit.success = true) :
     ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ ∃ r,
       Dialogue.Shape (Remote.program d a j f) (vs.map Calls.Visit.entryValue) r := by
-  obtain ⟨d,mem,hit,allowed,run⟩ := h ok
-  have strict : Dialogue.Strict (Remote.program d a j f) := ordered d mem a _ _
-  obtain ⟨r,done⟩ := run ok strict
-  exact ⟨d,mem,hit,allowed,r,strict.ordered done⟩
+  obtain ⟨d,mem,hit,allowed,r,shape,_⟩ := h.shapePost ordered ok
+  exact ⟨d,mem,hit,allowed,r,shape⟩
 
 def ScanRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
     (encode targets : σ → List Nat) (codes : List Bytes) (P : Remote.EffectLaw) :=
   ∀ ⦃j a f o b⦄, StrictStep router ds groups encode j a f o b →
     Remote.pins j.ledger.code (targets a) codes = true →
-    ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds a j f o vs
+    ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds encode a j f o vs
 
 theorem Certified.scanRoles
     (_v : Certified init rt plan ctor encode inv router events ds groups ready)
@@ -471,8 +507,8 @@ theorem Certified.scanRoles
   intro j a f o b step pinned
   have actual := step.actual
   have empty : ∀ {t exit cost need}, Charge j f t exit cost need →
-      (exit.success = true → Calls.Accepted ds a j f o []) →
-      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds a j f o vs := by
+      (exit.success = true → Calls.Accepted ds encode a j f o []) →
+      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds encode a j f o vs := by
     intro t exit cost need bill admit
     rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩
     · exact ⟨[],.done (fun seen => False.elim (seen rfl)),by intro ok; contradiction⟩
@@ -490,12 +526,16 @@ theorem Certified.scanRoles
         have receipt := Remote.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
         obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
-        exact ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay⟩⟩
+        refine ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay.imp ?_⟩⟩
+        rintro r ⟨_,_,out,current,agrees⟩
+        exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),current.trans agrees.2.2.2.2⟩
       | sequence =>
         have receipt := Remote.Sequence.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
         obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
-        exact ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay⟩⟩
+        refine ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay.imp ?_⟩⟩
+        rintro r ⟨_,_,out,current,agrees⟩
+        exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),current.trans agrees.2.2.2⟩
       | _ => contradiction
     | false =>
       have priced := checked.metered calls
@@ -503,7 +543,18 @@ theorem Certified.scanRoles
       cases priced with
       | returned r _ bill =>
         obtain ⟨_,_,charge⟩ := bill
-        exact empty charge fun _ _ => ⟨d,mem,hit,allow,by rw [eq]; exact fun _ _ => ⟨r,rfl⟩⟩
+        refine empty charge fun _ ok => ⟨d,mem,hit,allow,?_⟩
+        rw [eq]
+        cases step.step with
+        | abort failed => rw [failed] at ok; contradiction
+        | @commit e inDs selected _ _ tr ans path output change =>
+          have same := _v.runtime.unique mem inDs (Eq.trans (Eq.symm hit) selected)
+          rw [← same,eq] at path
+          cases tr with
+          | cons => contradiction
+          | nil =>
+            cases Option.some.inj path
+            exact fun _ _ => ⟨r,rfl,output,change⟩
       | rejected bill =>
         obtain ⟨_,_,charge⟩ := bill
         exact empty charge (by intro; contradiction)
