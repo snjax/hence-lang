@@ -6,7 +6,7 @@ import market_replay as replay
 import market_reserve as reserve
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceQuoteResult"
+MODULE = "FormalEVM.IR.Auto.ServiceReserveHistory"
 
 
 def exercise(plan, code, at):
@@ -70,11 +70,16 @@ def check (dir : Direction) (e : Exact) (expected : Nat) : Bool := Id.run do
   let same := fun asset gas static depth =>
     decide (run .raw asset gas static depth = run .continued asset gas static depth)
   let some result := run .inspect (reply 60) 30000 false 0 | return false
+  let [obs] := result.seen | return false
   let cost := 30000 - result.gas
   let some low := run .inspect (reply 60) (cost-1) false 0 | return false
   let some edge := run .inspect (reply 60) cost false 0 | return false
   let some denied := run .inspect (reply 0) 30000 false 0 | return false
   return result.exit == Exit.returned (EVM.write 32 expected) && result.lock == 1 &&
+    ServiceReserveHistory.matched 200 400 60 obs &&
+    !(ServiceReserveHistory.matched 201 400 60 obs) &&
+    !(ServiceReserveHistory.matched 200 401 60 obs) &&
+    !(ServiceReserveHistory.matched 200 400 59 obs) &&
     result.seen.map Observation.exit == [Exit.returned (EVM.write 32 60)] &&
     low.exit == Exit.exception && low.lock == 0 && low.seen.length == 1 &&
     edge.exit == result.exit && edge.gas == 0 && denied.exit == Exit.reverted [] &&

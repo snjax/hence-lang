@@ -9,14 +9,19 @@ import market_replay as replay
 import market_reserve as reserve
 
 
+MODULE = "FormalEVM.IR.Auto.ServiceReserveResult"
+
+
 def certificate(source, plan, code, labels):
-    text = "\n".join([f"import {reserve.MODULE}", replay.prelude(source, plan, code, labels),
+    views = market_quotes.claim(labels, execution=True).replace("ServiceQuotes.Execution", "ServiceQuotes.History")
+    swaps = reserve.claim(labels).replace("ServiceReserve.Certificate", "ServiceReserve.History")
+    text = "\n".join([f"import {MODULE}", replay.prelude(source, plan, code, labels),
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       market_quotes.generate(plan, code, labels), reserve.generate(plan, code, labels),
                       f"""end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : {reserve.claim(labels)} := reserves
+theorem delivered : {views} ∧ {swaps} := ⟨prices.execution.history, reserves.history⟩
 end FormalEVM.Request
 """])
     return auto_trust.instrument(text, "native", ("Candidate",))[0]
@@ -46,7 +51,7 @@ def rejected(text):
 
 
 def main():
-    replay.lake_build.build(reserve.MODULE, replay.MODULE, replay.BOOT)
+    replay.lake_build.build(MODULE, replay.MODULE, replay.BOOT)
     source = replay.DEFAULT.read_text()
     changed = source.replace("tokenToEthSwapOutput", "exitExactly").replace("addLiquidity", "supplyAssets")
     base, variant = replay.market.trade_plans([source, changed])
@@ -80,7 +85,7 @@ def main():
     assert int.from_bytes(code[saved:saved + 2], "big") == labels["eiReserve"]
     bad[saved:saved + 2] = labels["eoReserve"].to_bytes(2, "big")
     rejected(certificate(changed, variant, bytes(bad), labels))
-    print("Market direct reserve checks passed on both layouts and refused a cross-route return")
+    print("Market view and swap histories passed on both layouts and refused a cross-route return")
 
 
 if __name__ == "__main__":
