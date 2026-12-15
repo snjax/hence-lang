@@ -18,7 +18,12 @@ def controls(package, provider, proof):
         files = {p.name: p.read_text() for p in directory.iterdir()}
         items.append(((BASE / f"{name}.lean").read_text(), name, files))
     statement = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
-    for goal in ("Timed.TokenRoutes tokenABI tokenTargets", "Timed.BoundTokenEffects",
+    definitions = proof.read_text().split("def Delivery : Prop :=")[0]
+    for goal in ("Timed.Calls.GetterAnswers s.counter role0", "Timed.Calls.TokenAnswers s.token role1",
+                 "Batch.Local.getterLaw image0", "TokenPeer.law tokenBody"):
+        assert goal in definitions, goal
+    for goal in ("Timed.BoundRoles", "Remote.Services providerLaw roles images",
+                 "Timed.BoundAnswers", "Timed.TokenRoutes tokenABI tokenTargets", "Timed.BoundTokenEffects",
                  "Batch.Local.GetterValues role0", "Remote.Supplies roles images"):
         assert goal in statement, goal
     assert "tokenTargets" in statement.split("Timed.BoundTokenEffects", 1)[1]
@@ -48,10 +53,16 @@ def controls(package, provider, proof):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path)
-    parser.add_argument("provider", type=Path)
+    parser.add_argument("package", type=Path, nargs="?")
+    parser.add_argument("provider", type=Path, nargs="?")
     args = parser.parse_args()
+    if bool(args.package) != bool(args.provider):
+        parser.error("provide both input packages, or omit both to build fresh ones")
     with TemporaryDirectory() as tmp:
+        if not args.package:
+            args.package, args.provider = Path(tmp) / "Portfolio", Path(tmp) / "Count"
+            views.run("build", BASE / "Portfolio.lean", args.package, "native")
+            views.run("build", BASE / "Count.lean", args.provider, "native")
         out = Path(tmp) / "Portfolio.lean"
         roles.link(BASE / "Portfolio.lean", args.package,
                    [("counter", BASE / "Count.lean", args.provider)], ["token"], out, trust="native")

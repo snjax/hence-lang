@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.RoleValues
 import FormalEVM.IR.Auto.InferRoles
 import FormalEVM.IR.Auto.Stitch
 import FormalEVM.IR.Auto.Batch.Behavior

@@ -9,8 +9,7 @@ from fixed_link import join
 from fixed_token_link import DEFAULT, literal
 from fixed_upgrade import scope
 
-MODULES = ("IR.Auto.Batch.GetterValues", "IR.Auto.InferRoles", "IR.Auto.Batch.Roles")
-TOKEN = ("IR.Auto.Batch.TokenCoverage",)
+MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.InferRoles")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
@@ -21,10 +20,66 @@ def validate(fields):
         raise ValueError("invalid external field name")
 
 
+def injections(terms):
+    """Map each provider proof into its alternative in a right-nested Or."""
+    for index, term in enumerate(terms):
+        result = "h" if index == len(terms)-1 else ".inl h"
+        for _ in range(index):
+            result = f".inr ({result})"
+        yield f"({term}.service.weaken (fun _ _ _ _ _ h => {result}))"
+
+
+def observations(client, code, fields, names):
+    # One ordered execution. Every invocation has a provider law, including
+    # calls later followed by a revert. Entry-state answers are an additional
+    # corollary only for endpoints proven free of mutable external requests.
+    answers, proofs, laws, services = [], [], [], []
+    for i, field in enumerate(fields):
+        if i+1 < len(names):
+            model = "_root_." + names[i+1]
+            answers.append(f"Timed.Calls.GetterAnswers s.{field} role{i} image{i} layout{i} "
+                           f"{model}.methods j f tr")
+            proofs.append(f"path.getterAnswers values{i} rfl a.{field}")
+            laws.append(f"Batch.Local.getterLaw image{i} layout{i} {model}.methods caller req j f o")
+            services.append(f"values{i}")
+        else:
+            answers.append(f"Timed.Calls.TokenAnswers s.{field} role{i} j f tr")
+            proofs.append(f"path.tokenAnswers effects{i} a.{field}")
+            laws.append("TokenPeer.law tokenBody caller req j f o")
+            services.append(f"effects{i}")
+    law = " ∨\n  ".join(laws)
+    answers = " ∧\n  ".join(answers)
+    answer_proof = proofs[0] if len(proofs) == 1 else "⟨" + ", ".join(proofs) + "⟩"
+    declarations = f"""def providerLaw : Remote.EffectLaw := fun caller req j f o =>
+  {law}
+def answers (s : {client}.State) (j : World.Execution.State) (f : World.Frame) (tr : Transcript) :=
+  {answers}"""
+    claims = [f"Interfaces requests {client}.methods",
+              "Remote.Services providerLaw roles images",
+              f"Timed.BoundRoles rc {client}.methods gc Client.slots targets images providerLaw",
+              f"""Timed.BoundAnswers {code} rc {client}.methods gc Client.slots
+      (Views.ready Client.slots ic) requests targets answers"""]
+    witnesses = ["uses", "laws", "Client.certified.boundRoles routed laws", "results"]
+    glue = f"""
+theorem uses : Interfaces requests {client}.methods := by
+  unfold Interfaces
+  verify_requests {client}.methods with
+    [requests, List.nil_append, List.cons_append, {ACTIONS[1:-1]}]
+theorem laws : Remote.Services providerLaw roles images :=
+  ⟨{", ".join(injections(services))}, trivial⟩
+theorem results : Timed.BoundAnswers Client.code Client.router {client}.methods Client.groups
+    Client.slots Client.ready requests targets answers := by
+  apply (Client.certified.reads ⟨fixed,uses⟩).answers
+  intro a j f final tr path
+  exact {answer_proof}
+"""
+    return declarations, claims, witnesses, glue
+
+
 def assemble(items, fields, token, trust):
     validate(fields)
     versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
-    modules = MODULES + (TOKEN if token else ())
+    modules = MODULES
     imports, parts, proofs, specs, names, abi = scope(items, versions, modules)
     if specs[0][-1] != "TotalWithPeers" or any(s[-1] != "Total" for s in specs[1:]):
         raise ValueError("expected a remote Fixed client and local getter providers")
@@ -136,6 +191,11 @@ theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.me
   · verify_token_actions {client}.methods
 """)
     decls.append(f"def images := [{', '.join(codes)}]")
+    declared, results, derived, evidence = observations(client, code, fields, names)
+    decls.append(declared)
+    claims.extend(results)
+    witnesses.extend(derived)
+    glue.append(evidence)
     claims += ["Remote.Supplies roles images",
                f"""Timed.TotalWithChecks (fun world ns => Remote.pins world ns images = true)
       {boot} {code} pc {client}.init Client.slots ic rc {client}.methods gc
@@ -185,7 +245,7 @@ def link(client, package, peers, tokens, out=None, *, trust=None):
     token = None
     if tokens:
         token = (literal(DEFAULT / "token.creation.hex"), literal(DEFAULT / "token.runtime.hex"))
-    join(inputs, trust, out, MODULES + (TOKEN if tokens else ()),
+    join(inputs, trust, out, MODULES,
          lambda items, policy: replay(items, fields, token, policy))
     print("Verified external roles:", ", ".join(fields))
     print("Deployment must match the listed runtime images. Getter and token effects require "
