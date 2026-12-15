@@ -115,8 +115,8 @@ private theorem lastRuns (ready : Remote.Ready j f held)
         rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room]
         exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model⟩)
 
-private theorem atRead {tail : Trace} {ret : StaticRead.Resume} {d : Nat}
-    {scratch : List Nat} {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)}
+theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
+    {scratch : List Nat}
     (ready : Remote.Ready j f held) (effects : TokenPeer.Effects hs Token.code)
     (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024)
     (address : req.target = target.val) (listed : peers target) (member : req.method ∈ hs)
@@ -126,13 +126,10 @@ private theorem atRead {tail : Trace} {ret : StaticRead.Resume} {d : Nat}
     (stage : Staged j held p) (abi : Remote.readOK req)
     (ok : Remote.checkedRead (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
     (small : ret.fits (32 * (Remote.encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
-    (model : n < 2^256 → ∀ warm, Remote.Models j f held Q tail (ret.stack n xs)
-        {t with warm} (n::(req.args++scratch)) (k (.returned [n])))
-    (next : ∀ warm q, Remote.Models j f held Q tail (ret.stack n xs)
-        {t with warm} (n::(req.args++scratch)) (k (.returned [n])) →
+    (next : n < 2^256 → ∀ warm q,
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
-      Staged j held q → Remote.Reserve.Runs (payment j q) budget (Returned Q r)) :
-    Remote.Reserve.Runs (payment j p) (queryBudget req.method ret budget) (Returned Q r) := by
+      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) :
+    Remote.Reserve.Runs (payment entry p) (queryBudget req.method ret budget) (Returned Q r) := by
   obtain ⟨other,native,loaded,reach,rep⟩ := initial target listed
   have eq : target = ⟨req.target,abi.2.2.2⟩ := Fin.ext address.symm
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
@@ -153,7 +150,7 @@ private theorem atRead {tail : Trace} {ret : StaticRead.Resume} {d : Nat}
     rw [pt.ledger]
     cases held <;> simpa [patch,Remote.base,writeTransient,other,project,Token.Cell.Matches] using rep cell mem
   intro gas paid
-  obtain ⟨a,m,ans,run⟩ := queryFunded effects member point depth native code reach before seen paid
+  obtain ⟨a,m,ans,_⟩ := queryFunded effects member point depth native code reach before seen paid
   have same : m = n := Option.some.inj (ans.read.symm.trans read)
   subst m
   obtain ⟨warm,newPt,newStage⟩ := (pt.fund gas).resumed stage ans.ran ans.size
@@ -161,12 +158,12 @@ private theorem atRead {tail : Trace} {ret : StaticRead.Resume} {d : Nat}
     rw [ans.returned]
     exact (read_write 32 n).trans (Nat.mod_eq_of_lt (show n < 256^32 from ans.fits))
   rw [word] at newPt newStage
-  rw [run]
+  rw [point.bill entry, ans.toContinued.bill]
   let q := Remote.resumed (Remote.fund p gas) target req ret xs a
-  have tailRun : Remote.Reserve.Runs (payment j q) budget (Returned Q r) := by
+  have tailRun : Remote.Reserve.Runs (payment entry q) budget (Returned Q r) := by
     unfold q Remote.resumed
     rw [word]
-    exact next warm _ (model ans.fits warm) newPt newStage
+    exact next ans.fits warm _ newPt newStage
   exact tailRun _ ans.remaining
 
 private theorem runPlan {steps : List FuelStep}
@@ -204,11 +201,10 @@ private theorem runPlan {steps : List FuelStep}
         unfold Remote.Models at body; rw [Trace.eval] at body
         obtain ⟨abi,stk,mem,room,_,_,cont⟩ := body
         rw [stk,mem] at point
-        exact atRead (ret:=.jump ret) (d:=d) (k:=k) (tail:=suffix)
+        exact atRead (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check True.intro room
-          (fun small warm => cont n small warm) (fun warm q subModel subPt subStage =>
-             ih last subModel subPt subStage tailPlan)
+          (fun small warm _ subPt subStage => ih last (cont n small warm) subPt subStage tailPlan)
     · next d short suffix eq =>
         rw [eq,List.mem_singleton] at mem
         subst edge
@@ -220,11 +216,10 @@ private theorem runPlan {steps : List FuelStep}
         rw [stk,mem] at point
         rw [mem] at small
         exact atRead (ret:=.direct (StaticRead.Resume.after pc' short) short)
-          (d:=d) (k:=k) (tail:=suffix)
+          (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check small room
-          (fun small warm => cont n small warm) (fun warm q subModel subPt subStage =>
-             ih last subModel subPt subStage tailPlan)
+          (fun small warm _ subPt subStage => ih last (cont n small warm) subPt subStage tailPlan)
 
 /-- A computed price covers all local work from the given lifted entry,
     all read calls (including EIP-150), and the successful terminal.
