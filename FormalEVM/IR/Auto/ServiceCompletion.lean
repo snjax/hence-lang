@@ -122,10 +122,10 @@ private theorem silent (ok : Region.sees code pc [.op 0x5f,.op 0x5f,.op 0x5d,.op
 def settled (p : Process) (ev : DSL.Event) (sold bought : Nat) :=
   writeTransient (recorded p ⟨ev,[p.env.sender.val,sold,bought]⟩) p.env.owner 0 0
 
-private theorem doneValid (ok : normal code done reply = true) : done ∈ jumpdests code :=
+theorem doneValid (ok : normal code done reply = true) : done ∈ jumpdests code :=
   (of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1).1
 
-private theorem space {ev : DSL.Event} (arity : ev.indexed.length = 3)
+theorem space {ev : DSL.Event} (arity : ev.indexed.length = 3)
     (fits : 96 ≤ m.length) : scratch ev ≤ m.length := by
   have := List.count_le_length (a:=false) (l:=ev.indexed)
   unfold scratch

@@ -204,4 +204,26 @@ theorem linear {code : Bytes} {pc : Nat} {p : Process} {m : Bytes}
   rw [img,cpu]
   exact h
 
+/-- Emit an already staged event. The topics are on the stack, while the
+    unindexed fields occupy the prefix of scratch. The data beyond that prefix
+    and the rest of the stack are unchanged. -/
+theorem prepared {code : Bytes} {pc : Nat} {p : Process} {item : Occurrence}
+    {ts xs : List Nat} {front tail : Bytes}
+    (ok : (scan code (eventTag item.event) [] ts.length front.length pc).ok = true)
+    (topics : fields true item = ts) (bytes : (fields false item).flatMap (write 32) = front)
+    (room : ts.length + xs.length ≤ 1021) (rw : p.env.readOnly = false)
+    (img : image p = code) (cpu : p.cpu = ⟨pc,ts ++ xs,front ++ tail⟩) :
+    let log := scan code (eventTag item.event) [] ts.length front.length pc
+    Gate.Linear p log.fee (next p log.fee ⟨log.stop,xs,front ++ tail⟩ (recorded p item)) := by
+  have h := flush (xs:=xs) (s:=project p.journal p.env.owner) (i:=Pure.input p.env)
+    (e:=Execution.context p.journal p.env) ts front tail ok room rw
+  dsimp only
+  rw [←patch_project (recorded p item) p.env.owner]
+  apply Gate.Linear.storage
+  rw [img,cpu]
+  change Storage.Plain code _ _ _ _ _ _
+    (logOne (project p.journal p.env.owner) (Execution.context p.journal p.env) item)
+  simp only [logOne,encodeLog,topics,bytes]
+  exact h
+
 end FormalEVM.IR.Auto.ServiceEmit
