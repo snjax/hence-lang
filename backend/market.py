@@ -6,6 +6,7 @@ from itertools import groupby
 
 import bucket
 import exchange
+import fixed
 import lp
 import lake_build
 import price
@@ -24,7 +25,7 @@ CLEAN = "DUP1 160 SHR " + FAIL
 def trade_plans(sources):
     """Ask Lean for the elaborated guards, preserving the checked settlement blocks."""
     lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.DSL.Exchange.Route.Model",
-                     "FormalEVM.IR.Auto.Journal",
+                     "FormalEVM.IR.Auto.Journal", "FormalEVM.IR.Auto.MarketSurface",
                      stdout=subprocess.DEVNULL)
     p = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketTrade.lean",
                        text=True, input=json.dumps(sources), capture_output=True)
@@ -36,15 +37,25 @@ def trade_plans(sources):
     return results
 
 
-def entries():
-    signatures, _, _ = bucket.example("Exchange")
-    return {s.split("(")[0]: (tag, 4 if s.endswith("()") else 36 + 32*s.count(","))
-            for tag, s in signatures.items()}
+def entries(plan):
+    """Keep historical placement as a permutation. Tags and widths come from the DSL."""
+    surface = plan["surface"]
+    rows = exchange.entries(surface)
+    original = json.loads((ROOT / bucket.EXAMPLES["Exchange"][0]).read_text())
+    functions = [m for m in original if m["type"] == "function"]
+    fallback = [m for m in functions if m["name"] == "__default__"]
+    if len(fallback) != 1 or not fallback[0]["payable"] or fallback[0]["inputs"]:
+        raise ValueError("unexpected fallback")
+    order = [m for m in functions if m["name"] != "__default__"]
+    sigs = [m["name"] + "(" + ",".join(x["type"] for x in m["inputs"]) + ")" for m in order]
+    if sorted(r["canonical"] for r in surface["abi"]) != sorted(sigs):
+        raise ValueError("Exchange ABI differs from upstream")
+    return {m["name"]: rows[m["name"]] for m in order}
 
 
-def arms(emit, rows, payable):
+def arms(emit, coverage, payable):
     def method(name, checks=()):
-        n = rows[name][1]
+        n = coverage.take(name)[1]
         tests = [] if name in payable else ["VALUE"]
         guard = disjunction(tests + [f"{n} SIZE LT"] + list(checks))
         emit(f"{name}: DEST POP {guard} {name}.body:")
@@ -318,26 +329,25 @@ def runtime(source=None):
 def link_runtime(plan):
     if isinstance(plan, str):
         raise ValueError(plan)
-    signatures, _, _ = bucket.example("Exchange")
-    if sorted(plan["abi"]) != sorted(signatures.values()):
-        raise ValueError("Exchange ABI differs from upstream")
     logs = {name: event(layout) for name, layout in plan["events"].items()}
-    rows = entries()
+    rows = entries(plan)
+    coverage = fixed.EntryCoverage(rows)
     tags = [tag for tag, _ in rows.values()]
     mode = bucket.choose(tags, True)
     stub = bucket.prefix(dict.fromkeys(tags, 0), 0, mode, gate=True)
     image = Image()
     emit = image.emit
     emit("0 " * 63 + "reject: " + "0 " * (len(stub) - 63))
-    exchange.base(emit, rows, indirect=True)
+    exchange.base(emit, coverage, plan["surface"], indirect=True)
     emit("priceExit: DEST SWAP1 JUMP")
     price.emit(image, reply="priceExit")
     proportion.emit(image)
     helpers(emit, plan["selectors"])
-    method = arms(emit, rows, plan["payable"])
+    method = arms(emit, coverage, plan["payable"])
     liquidity(emit, method, logs, plan["liquidity"])
     direct(emit, method, plan["direct"], logs)
     routes(emit, method, plan["routes"], plan["selectors"])
+    coverage.finish()
     data = image.link()
     labels = image.labels
     targets = {tag: labels[name] for name, (tag, _) in rows.items()}
@@ -360,8 +370,8 @@ def link_runtime(plan):
 
 
 
-def table(labels, mode):
-    items = ",\n    ".join(f"⟨0x{tag:08x}, {labels[name]}⟩" for name, (tag, _) in entries().items())
+def table(labels, mode, plan):
+    items = ",\n    ".join(f"⟨0x{tag:08x}, {labels[name]}⟩" for name, (tag, _) in entries(plan).items())
     pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
     return f"""import FormalEVM.Market.Code
 import FormalEVM.IR.GatedService
@@ -392,14 +402,15 @@ end FormalEVM.Market
 
 
 def artifacts():
-    rt, labels, mode = runtime()
+    plan, = trade_plans([(ROOT / "examples/historical/ExchangeActions.fem").read_text()])
+    rt, labels, mode = link_runtime(plan)
     init = lp.creation({"slots": [], "initial": []}, {}, rt)
     yield "backend/market.runtime.hex", rt.hex() + "\n"
     yield "backend/market.creation.hex", init.hex() + "\n"
     yield "backend/market.json", json.dumps(labels, indent=2) + "\n"
     yield "FormalEVM/Market/Code.lean", lean_module("Market", rt, init, labels["reject"]).replace(
         "maxRecDepth 12000", "maxRecDepth 64000").replace("maxHeartbeats 3000000", "maxHeartbeats 16000000")
-    yield "FormalEVM/Market/Table.lean", table(labels, mode)
+    yield "FormalEVM/Market/Table.lean", table(labels, mode, plan)
     yield "FormalEVM/Market/Prices.lean", price.binding("FormalEVM.Market", labels, reply="priceExit")
     yield "FormalEVM/Market/Proportion.lean", proportion.binding("FormalEVM.Market", labels)
     yield "FormalEVM/Market/Binding.lean", lp.binding("FormalEVM.Market", labels)

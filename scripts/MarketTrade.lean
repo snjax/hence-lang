@@ -1,6 +1,7 @@
 import FormalEVM.DSL.Exchange.Actions
 import FormalEVM.DSL.Exchange.Route.Model
 import FormalEVM.IR.Auto.Journal
+import FormalEVM.IR.Auto.MarketSurface
 import Lean.Data.Json
 
 /- The same elaborator and continuation terms as the certificate. Only the
@@ -207,7 +208,8 @@ private def plan (raw : List Nat) : Except String Json := do
     let some e := p.events.find? (·.name == name) | throw s!"missing event {name}"
     unless e.inputs == [.address, .uint, .uint] do throw s!"unsupported event shape {name}"
     return (name, Json.mkObj [("tag", toJson (IR.Auto.eventTag e)), ("indexed", toJson e.indexed)])
-  return Json.mkObj [("abi", toJson p.canonical), ("direct", toJson paths), ("events", Json.mkObj events),
+  return Json.mkObj [("surface", ← IR.Auto.MarketSurface.service p),
+    ("direct", toJson paths), ("events", Json.mkObj events),
     ("routes", toJson routes), ("selectors", selectors), ("liquidity", ← LPPlan.extract p),
     ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))]
 

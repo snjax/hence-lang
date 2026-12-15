@@ -1,37 +1,46 @@
 """Link the V1 ledger, setup, metadata and four live quote methods."""
 import argparse
-import csv
 import json
+import subprocess
 
 import bucket
+import fixed
+from scripts import lake_build
 import lp
 import price
 from generate import Image, lean_module
 
 ROOT = lp.ROOT
-ORDER = """totalSupply balanceOf allowance transfer approve transferFrom
-setup factoryAddress tokenAddress name symbol decimals
-getEthToTokenInputPrice getEthToTokenOutputPrice getTokenToEthInputPrice getTokenToEthOutputPrice""".split()
 
 
-def entries():
-    # This table proposes tags. Lean separately recomputes each from the parsed DSL.
-    with (ROOT / "bench/results/history/abi-current.tsv").open() as stream:
-        rows = {r["signature"].split("(")[0]: (int(r["selector_or_topic"], 16), 4 + 32 * (
-                0 if r["signature"].endswith("()") else 1 + r["signature"].count(",")))
-                for r in csv.DictReader(stream, delimiter="\t")
-                if r["contract"] == "ExchangeSpec" and r["kind"] == "function"}
-    if set(ORDER) != rows.keys() or len({v[0] for v in rows.values()}) != len(ORDER):
-        raise ValueError("ambiguous or incomplete method table")
-    return {name: rows[name] for name in ORDER}
+def surface(source=None):
+    """Elaborate the source and derive ABI and quote roles in one request."""
+    if source is None:
+        source = (ROOT / "examples/historical/Exchange.fem").read_text()
+    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.IR.Auto.MarketSurface",
+                     stdout=subprocess.DEVNULL)
+    proc = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketSurface.lean", "exchange",
+                          input=source, text=True, capture_output=True)
+    if proc.returncode:
+        raise ValueError((proc.stdout + proc.stderr).strip())
+    return json.loads(proc.stdout)
 
 
-def base(emit, rows, *, indirect=False):
-    """Link the 16 common methods, with an optional shared price continuation."""
+def entries(plan):
+    rows = plan["abi"]
+    methods, _ = fixed.catalogue({"methods": [
+        (r["name"], r["tag"], r["size"], False) for r in rows], "events": []})
+    if any(r["index"] != i for i, r in enumerate(rows)):
+        raise ValueError("inconsistent ABI order")
+    return {name: (tag, size) for name, (tag, size, _) in methods.items()}
+
+
+def base(emit, coverage, plan, *, indirect=False):
+    """Link the common methods, with an optional shared price continuation."""
     emit("reply: DEST 0 STORE 32 0 halt: RETURN")
 
     def method(name):
-        n = rows[name][1]
+        n = coverage.take(name)[1]
         emit(f"{name}: DEST POP VALUE")
         if n > 4:
             emit(f"{n} SIZE LT OR")
@@ -58,29 +67,35 @@ def base(emit, rows, *, indirect=False):
                         ("symbol", "0x554e492d5631 208 SHL"), ("decimals", "18")]:
         method(name)
         emit(f"0 {name}Slot: SLOAD {name}Read: ISZERO ISZERO {value} MUL @reply JUMP {name}End:")
-    for name in ORDER[12:]:
+    for quote in plan["quotes"]:
+        name = quote["name"]
         method(name)
         if indirect:
             emit("@reply")
         emit(f"@{name}.price @reserve JUMP {name}.price: DEST")
-        emit("0 MLOAD SELFBALANCE" if "EthToToken" in name else "SELFBALANCE 0 MLOAD")
-        emit("@priceInput JUMP" if "Input" in name else "@priceOutput JUMP")
+        emit({"ethToToken": "0 MLOAD SELFBALANCE",
+              "tokenToEth": "SELFBALANCE 0 MLOAD"}[quote["direction"]])
+        emit({"input": "@priceInput JUMP", "output": "@priceOutput JUMP"}[quote["exact"]])
     emit("reserve: DEST 4 LOAD DUP1 ISZERO @reject JUMPI")
     emit("query: DEST" if indirect else "query:")
-    emit("0x70a08231 224 SHL 0 STORE identity: ADDRESS account: 4 STORE")
+    emit(f"{plan['balanceOf']} 224 SHL 0 STORE identity: ADDRESS account: 4 STORE")
     emit("32 0 36 0 0 reserveToken: SLOAD getGas: GAS queryCall: STATICCALL")
     emit("answered: ISZERO 32 RETURNDATASIZE LT OR @reject JUMPI priced: SWAP1 JUMP")
 
 
-def runtime():
-    rows = entries()
+def runtime(plan=None):
+    if plan is None:
+        plan = surface()
+    rows = entries(plan)
     tags = [tag for tag, _ in rows.values()]
     mode = bucket.choose(tags, False)
     size = len(bucket.prefix(dict.fromkeys(tags, 0), None, mode))
     image = Image()
     emit = image.emit
     emit("0 " * 48 + "reject: " + "0 " * (size - 48))
-    base(emit, rows)
+    coverage = fixed.EntryCoverage(rows)
+    base(emit, coverage, plan)
+    coverage.finish()
     price.emit(image)
     payload = image.link()
     labels = image.labels
@@ -114,13 +129,13 @@ def sections(labels):
     return result
 
 
-def table(labels, mode):
-    tags = entries()
+def table(labels, mode, plan):
+    tags = entries(plan)
     pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
-    rows = ", ".join("." + name for name in ORDER)
-    listing = "\n".join(f"  | {name}" for name in ORDER)
-    indices = "\n".join(f"  | .{name} => {j}" for j, name in enumerate(ORDER))
-    entries_lean = "\n".join(f"  | .{name} => ⟨0x{tags[name][0]:08x},{labels[name]}⟩" for name in ORDER)
+    rows = ", ".join("." + name for name in tags)
+    listing = "\n".join(f"  | {name}" for name in tags)
+    indices = "\n".join(f"  | .{name} => {j}" for j, name in enumerate(tags))
+    entries_lean = "\n".join(f"  | .{name} => ⟨0x{tags[name][0]:08x},{labels[name]}⟩" for name in tags)
     return f"""import FormalEVM.Exchange.Code
 import FormalEVM.IR.StaticABI
 import FormalEVM.DSL.Exchange.Source
@@ -178,17 +193,18 @@ end FormalEVM.Exchange
 
 
 def artifacts():
-    rt, labels, mode = runtime()
+    plan = surface()
+    rt, labels, mode = runtime(plan)
     init = lp.creation({"slots": [], "initial": []}, {}, rt)
     yield "backend/exchange.runtime.hex", rt.hex() + "\n"
     yield "backend/exchange.creation.hex", init.hex() + "\n"
     yield "backend/exchange.json", json.dumps(labels, indent=2) + "\n"
     yield "FormalEVM/Exchange/Code.lean", lean_module("Exchange", rt, init, labels["reject"])
     yield "FormalEVM/Exchange/Prices.lean", price.binding("FormalEVM.Exchange", labels)
-    yield "FormalEVM/Exchange/Table.lean", table(labels, mode)
+    yield "FormalEVM/Exchange/Table.lean", table(labels, mode, plan)
     yield "FormalEVM/Exchange/Binding.lean", lp.binding("FormalEVM.Exchange", labels)
     queries = [(name, labels[name + ".body"], labels[name + ".price"], "", ())
-               for name in ORDER[12:]]
+               for name in (row["name"] for row in plan["quotes"])]
     queries.extend([("amount", labels["reserve"], labels["query"], "r", ()),
                     ("selector", labels["query"], labels["identity"], "n r", ())])
     yield "FormalEVM/Exchange/QueryPaths.lean", lp.render(
