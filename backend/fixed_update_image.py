@@ -52,13 +52,10 @@ class Runtime:
         their own certificate for these same code, table and entry objects.
         """
         fixed.validate_names(methods, storage, events, namespace)
-        entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.route_arms)
-        tags = [tag for tag, _, _, _ in self.arms]
-        widths = [width for _, _, _, width in self.route_arms]
         hints = ",\n  ".join(lift.guarded(self.code, self.body_pc[i], arithmetic=True) for i in self.action_indices)
         pre = f"(Eventful.Ready (Words {storage}) {storage})" if self.bounded else f"(Fits {storage})"
         claim_type = "VerifiedAt " + pre if self.bounded else "Verified"
-        if self.action_indices == tuple(range(len(tags))):
+        if self.action_indices == tuple(range(len(self.arms))):
             claim = f"""theorem certified : IR.Auto.Update.{claim_type} code table {storage} {events} {methods} :=
   IR.Auto.Update.certify (pre := {pre}) indices traces entry destinations wiring rfl"""
         else:
@@ -72,23 +69,31 @@ open FormalEVM IR IR.Auto IR.Auto.FrameProof
 set_option maxRecDepth 32000
 set_option maxHeartbeats 80000000
 
-def code : EVM.Bytes := {list(self.code)}
-def table : Bucket.Plan := {{ {self.routing}, methods := [{entries}], fallback := none }}
-def rows : List FixedEntry.Row := table.methods.zip {widths}
+{self.entry_certificate(methods)}
 def indices : List Nat := {list(self.action_indices)}
 def traces : List WidthGuard.Trace := [
   {hints}]
-
-theorem destinations : EVM.jumpdests code = {generate.jumpdests(self.code)} := by decide +kernel
-theorem wiring : {methods}.map (fun d => FixedEntry.tag d.header) = {tags} := by decide +kernel
-theorem entry : FixedEntry.Checked code table ({methods}.map DSL.Fixed.Endpoint.header) rows :=
-  ⟨by verify_gated_router destinations,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩
 
 {claim}
     rfl (by verify_guard_paths) (by replay_updates {storage} with {events})
 
 end {namespace}
 """
+
+    def entry_certificate(self, methods):
+        """Common proof of ABI routing for all body replay strategies."""
+        fixed.validate_names(methods)
+        entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.route_arms)
+        tags = [tag for tag, _, _, _ in self.arms]
+        widths = [width for _, _, _, width in self.route_arms]
+        return f"""def code : EVM.Bytes := {list(self.code)}
+def table : Bucket.Plan := {{ {self.routing}, methods := [{entries}], fallback := none }}
+def rows : List FixedEntry.Row := table.methods.zip {widths}
+
+theorem destinations : EVM.jumpdests code = {generate.jumpdests(self.code)} := by decide +kernel
+theorem wiring : {methods}.map (fun d => FixedEntry.tag d.header) = {tags} := by decide +kernel
+theorem entry : FixedEntry.Checked code table ({methods}.map DSL.Fixed.Endpoint.header) rows :=
+  ⟨by verify_gated_router destinations,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩"""
 
 
 def _catalogue(updates, getters, methods, order, reads, calls):
@@ -198,6 +203,26 @@ def _assemble(body, methods, names, tags, mode, width):
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
+def arm_gate(image, names, methods, name, checks="", *, local=False):
+    label = names[name]
+    tag, n, view = methods[name]
+    width = 4 + 32 * n
+    if width >= 256:
+        raise ValueError("Fixed arm gate expects a one-byte calldata width")
+    # CALLDATALOAD right-pads short inputs. Guard just the selectors
+    # whose low byte could therefore match fewer than four bytes.
+    image.emit(f"{label}.landing:")
+    if type(tag) is int and tag % 256 == 0:
+        image.emit("DEST 4 SIZE LT @reject JUMPI")
+    size = f"{width} SIZE LT OR" if width > 4 else ""
+    image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks}")
+    if not view:
+        # The router has checked that the transient word is zero.
+        # A local body cannot yield to a callback, but an early TSTORE
+        # still enforces the static exception before any business checks.
+        image.emit("0 0 TSTORE" if local else "1 0 TSTORE")
+
+
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
           live_targets=True, last_use=True, stage=False):
@@ -244,24 +269,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
     def arm(name, checks=""):
-        label = names[name]
-        tag, n, view = methods[name]
-        width = 4 + 32 * n
-        if width >= 256:
-            raise ValueError("Fixed arm gate expects a one-byte calldata width")
-        # CALLDATALOAD right-pads short inputs. Guard just the selectors
-        # whose low byte could therefore match fewer than four bytes.
-        image.emit(f"{label}.landing:")
-        if type(tag) is int and tag % 256 == 0:
-            image.emit("DEST 4 SIZE LT @reject JUMPI")
-        size = f"{width} SIZE LT OR" if width > 4 else ""
-        image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks}")
-        if not view:
-            # The router has checked that the transient word is zero.
-            # A local body cannot yield to a callback, but an early TSTORE
-            # still enforces the static exception before any business checks.
-            local = not lock_local and name in updates.rows
-            image.emit("0 0 TSTORE" if local else "1 0 TSTORE")
+        arm_gate(image, names, methods, name, checks, local=not lock_local and name in updates.rows)
 
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     local_done = release if lock_local else "STOP"
