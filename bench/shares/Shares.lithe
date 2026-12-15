@@ -1,0 +1,32 @@
+import "std/evm";
+import "std/uint";
+
+storage is record { total : uint; balances : map(address, uint); }
+deploy() is {}
+
+external view function totalSupply() : uint is storage.total
+external view function balanceOf(const owner : address) : uint is storage.balances[owner]
+
+external function joinPool(const n : uint) raises forwarded is {
+  const next : uint := Uint.wrappingAdd(storage.total, n);
+  if next < n then { const err : bytes := 0x; forward err; }
+  storage.total := next;
+  const src : address := Evm.sender();
+  storage.balances[src] := Uint.wrappingAdd(storage.balances[src], n);
+}
+
+external function leavePool(const n : uint) raises forwarded is {
+  const src : address := Evm.sender();
+  const funds : uint := storage.balances[src];
+  if funds < n then { const err : bytes := 0x; forward err; }
+  storage.balances[src] := Uint.wrappingSub(funds, n);
+  storage.total := Uint.wrappingSub(storage.total, n);
+}
+
+external function send(const dst : address; const n : uint) raises forwarded is {
+  const src : address := Evm.sender();
+  const funds : uint := storage.balances[src];
+  if funds < n then { const err : bytes := 0x; forward err; }
+  storage.balances[src] := Uint.wrappingSub(funds, n);
+  storage.balances[dst] := Uint.wrappingAdd(storage.balances[dst], n);
+}

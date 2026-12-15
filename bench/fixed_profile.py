@@ -79,14 +79,14 @@ def with_lock(name, ext, text):
     return "\n".join(out)+"\n"
 
 
-def references(name, lock, abi, tags):
+def references(name, lock, abi, tags, *, sources=SOURCES):
     def check(other):
         assert canonical(other) == canonical(abi), (other, abi)
     files = {}
     with TemporaryDirectory() as tmp:
         for ext in ("sol", "lithe"):
             file = f"{name}.{ext}"
-            text = (SOURCES / file).read_text()
+            text = (sources / file).read_text()
             if lock:
                 text = with_lock(name, ext, text)
             (Path(tmp)/file).write_text(text)
@@ -221,7 +221,7 @@ def static_observation(rpc, tx, helper, case, kind):
     elif kind == "auto" and case["mode"] == "update":
         # Both overflows have a static-violation outcome in the scalar model.
         assert error == "StateChangeDuringStaticCall", child
-    elif kind in ("fixed", "guarded") and case["mode"] == "update":
+    elif kind in ("fixed", "accounts", "guarded") and case["mode"] == "update":
         # A reverted guard write can be eliminated by the optimizer.
         assert error in ("StateChangeDuringStaticCall", "execution reverted"), child
     else:
@@ -229,7 +229,7 @@ def static_observation(rpc, tx, helper, case, kind):
     return error
 
 
-def measure(rpc, users, tags, initial, cases, init, rt, kind):
+def measure(rpc, users, tags, initial, cases, init, rt, kind, *, checks=None):
     deploy = dict(data="0x"+init.hex(), gas=hex(2_000_000))
     deploy["from"] = users[0]
     extra = rpc.query(dict(deploy, data=deploy["data"]+"ff"))
@@ -248,6 +248,8 @@ def measure(rpc, users, tags, initial, cases, init, rt, kind):
                 reads.append(("eth_call", [dict(to=address, data="0x"+tags[m].hex()), "latest"], raw(state[key])))
         rpc.check(reads, "all slots, views and balance")
 
+    if checks is not None:
+        check = checks(rpc, address, tags, initial, kind)
     check(initial)
     gas, transient, exceptions = {}, {}, []
     for key, case in cases.items():
@@ -272,7 +274,8 @@ def measure(rpc, users, tags, initial, cases, init, rt, kind):
                 static_exceptions=exceptions, accepts_extra_init_byte=extra[0])
 
 
-def compare(rpc, name, package, engine, *, extra=None, policies=("local", "guarded")):
+def compare(rpc, name, package, engine, *, extra=None, policies=("local", "guarded"),
+            history=history, checks=None, sources=SOURCES):
     source, native, abi, init, rt = package
     users = rpc.call("eth_accounts")[:3]
     ids = {}
@@ -288,7 +291,7 @@ def compare(rpc, name, package, engine, *, extra=None, policies=("local", "guard
         for (start, code), labels in images.items():
             with isolated(rpc):
                 try:
-                    result = measure(rpc, users, tags, initial, cases, start, code, kind)
+                    result = measure(rpc, users, tags, initial, cases, start, code, kind, checks=checks)
                 except Exception:
                     print(name, kind, labels, file=sys.stderr)
                     raise
@@ -297,7 +300,7 @@ def compare(rpc, name, package, engine, *, extra=None, policies=("local", "guard
     if extra:
         run(engine, extra)
     for kind in policies:
-        hashes[kind], images = references(name, kind == "guarded", abi, ids)
+        hashes[kind], images = references(name, kind == "guarded", abi, ids, sources=sources)
         run(kind, images)
     return dict(source_sha256=hashes, native_decide_facts=native, selectors=ids, users=users,
                 initial=initial, cases=cases, measurements=rows)
@@ -326,11 +329,12 @@ def summary(contracts, engine):
     return "\n".join(lines)+"\n"
 
 
-def calls(contracts, engine):
+def calls(contracts, engine, *, variants=()):
     """Independent minima per transaction, reported separately for each lock policy."""
     columns = [(policy, kind) for policy in ("local", "guarded") for kind in ("solc", "solar", "lithe")]
     rows = ["\t".join(["contract", "transaction", "outcome", engine, engine+"_transient",
-                       *(p+"_"+k for p, k in columns), engine+"_minus_local_best", engine+"_minus_guarded_best"])]
+                       *(engine+"_"+v for v in variants), *(p+"_"+k for p, k in columns),
+                       engine+"_minus_local_best", engine+"_minus_guarded_best"])]
     for name, test in contracts.items():
         cases = test["cases"]
         for key in ("deploy", "deploy_value", *cases):
@@ -340,12 +344,13 @@ def calls(contracts, engine):
                 for label in row["labels"]:
                     which = row["kind"], label.split("/")[0]
                     best[which] = min(gas, best.get(which, gas))
-                if row["kind"] == engine:
-                    lock = row["transient"].get(key, 0)
+                    if which == (engine, engine):
+                        lock = row["transient"].get(key, 0)
             ok = key == "deploy" or key in cases and cases[key]["status"]
             ref = [best[col] for col in columns]
             candidate = best[engine, engine]
-            rows.append("\t".join(map(str, [name, key, "success" if ok else "revert", candidate, lock, *ref,
+            rows.append("\t".join(map(str, [name, key, "success" if ok else "revert", candidate, lock,
+                                            *(best[engine, v] for v in variants), *ref,
                                             candidate - min(ref[:3]), candidate - min(ref[3:])])))
     return "\n".join(rows)+"\n"
 
