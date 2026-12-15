@@ -2,7 +2,6 @@
 import argparse
 from copy import deepcopy
 import json
-from unittest.mock import patch
 
 from test_fixed_mixed_queries import ROOT, rejected
 from backend import checked, fixed, fixed_calls, fixed_choice_queries as choices, generate, lift_graph, three_pool
@@ -15,31 +14,8 @@ def integrated(linked):
                         [2], "FormalEVM.ThreePool.storage", kernels)
     row, = plan.rows
     assert (row.name, row.width, row.flag) == ("calc_token_amount", 4, 3)
-    generate_body = three_pool.generate_body
-
-    def inferred(image, methods, events):
-        generate_body(image, methods, events)
-        src, part = image.source, generate.Image()
-
-        def arm(name, guard):
-            _, count, view = methods[name]
-            assert view and count == row.width
-            end = src.index(name + ".body:") + 1
-            part.emit(" ".join(src[src.index(name + ":"):end]))
-            part.emit(guard)
-
-        plan.emit(row.name, arm, part.emit, lookup=three_pool.external().lookup,
-                  helper=("amp", "ramp", three_pool.amplification()),
-                  sites=("estimateA", "estimate0", "estimate1", "estimateSupply"),
-                  branches=("plus", "estimate", "lpDifference"),
-                  scratch=choices.Scratch((128, 224, 256, 160), 320, 416))
-        src[src.index(row.name + ":"):src.index("calc_withdraw_one_coin:")] = part.source
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    assert plan.rows == three_pool.estimate().rows
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4)}
@@ -47,7 +23,7 @@ def integrated(linked):
     assert trace in (ROOT / "FormalEVM/ThreePool/EstimateHints.lean").read_text()
     if linked:
         fixed._lake("build", "FormalEVM.ThreePool.Estimate")
-    print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and estimate trace")
+    print(f"Matched {len(code)} linked bytes, DSL plans and estimate trace")
 
 
 SOURCE = """

@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -49,10 +49,26 @@ def amplification():
 
 
 @lru_cache(maxsize=1)
-def virtual_price():
+def removal():
+    return fixed_payout.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
+                             7, "FormalEVM.ThreePool.storage", external())
+
+
+def invariant_kernels():
     ns = "FormalEVM.DSL.ThreePool.Math."
-    kernels = {(ns + "ramp", None): ("ramp", 5), (ns + "getD", None): ("getD", 4)}
-    return fixed_mixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.virtualPlans", kernels)
+    return {(ns + "ramp", None): ("ramp", 5), (ns + "getD", None): ("getD", 4)}
+
+
+@lru_cache(maxsize=1)
+def virtual_price():
+    return fixed_mixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.virtualPlans",
+                                          invariant_kernels())
+
+
+@lru_cache(maxsize=1)
+def estimate():
+    return fixed_choice_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.estimatePlans",
+                                           invariant_kernels())
 
 
 @lru_cache(maxsize=1)
@@ -178,19 +194,11 @@ def generate_body(image, methods, events):
 
     virtual_price().emit("get_virtual_price", arm, emit, lookup=external().lookup,
                          helper=("amp", "ramp", amplification()), sites=("virtualA", "virtual", "priceSupply"))
-    arm("calc_token_amount", f"2 {LAST} LT ISZERO {BAD}")
-    emit(amp("estimateA"))
-    save3(X, load_storage(3))
-    emit(f"{calc_d('estimate0',norm(load3(X)))} {D0} STORE {LAST} @plus JUMPI")
-    for plus in (False, True):
-        if plus:
-            emit("plus: DEST")
-        save3(U, [f"{4+32*i} LOAD {v} {'ADD!' if plus else 'SUB!'}" for i, v in enumerate(load3(X))])
-        if not plus:
-            emit("@estimate JUMP")
-    emit(f"estimate: DEST {calc_d('estimate1',norm(load3(U)))} {D1} STORE {supply('estimateSupply')}")
-    emit(f"{mem(D0)} {mem(SUPPLY)} {mem(D0)} {mem(D1)} {LAST} @lpDifference JUMPI SWAP1")
-    emit(f"lpDifference: DEST SUB! MUL! DIV! {EXIT}")
+    estimate().emit("calc_token_amount", arm, emit, lookup=external().lookup,
+                    helper=("amp", "ramp", amplification()),
+                    sites=("estimateA", "estimate0", "estimate1", "estimateSupply"),
+                    branches=("plus", "estimate", "lpDifference"),
+                    scratch=fixed_choice_queries.Scratch((AMP, D0, D1, SUPPLY), X, U))
 
     # Retain the two non-output coins in their original order (integer
     # division makes the order of the product terms observable).
@@ -254,14 +262,7 @@ def generate_body(image, methods, events):
     emit(call('pay','paid',J,mem(TX+32)))
     emit(f"{I} 0 STORE {DX} 32 STORE {J} 64 STORE {mem(TX+32)} 96 STORE")
     event("TokenExchange", 4, "CALLER")
-    arm("remove_liquidity")
-    emit(supply("proSupply"))
-    for i in range(3):
-        emit(f"{mem(SUPPLY)} {3+i} SLOAD {I} MUL! DIV! DUP1 {TX+i*32} STORE")
-        emit(f"{36+32*i} LOAD SWAP1 LT @proSlip JUMPI {mem(TX+i*32)} {i+3} SLOAD SUB! {i+3} SSTORE")
-        emit(call("pay",f"proPay{i}",str(i),mem(TX+i*32)))
-    emit(f"{call('redeem','proRedeemed',I)} {I} {mem(SUPPLY)} SUB! {TX+192} STORE")
-    event("RemoveLiquidity", 7, "CALLER", offset=TX)
+    removal().emit(arm, emit, call=call, pay="pay", supply=SUPPLY, offset=TX, done=END, site="pro")
 
     arm("add_liquidity")
     emit(f"{LIVE} {rate()} {amp('mintA')} {supply('mintSupply')}")
@@ -309,7 +310,7 @@ def generate_body(image, methods, events):
     error("slip","Slippage screwed you")
     error("swapSlip","Exchange resulted in fewer coins than expected")
     error("few","Not enough coins removed")
-    error("proSlip","Withdrawal resulted in fewer coins than expected")
+    error("proSlip", removal().reason)
 
 
 SOLVERS = fixed.ROOT / "examples/checked/solvers"
