@@ -129,7 +129,7 @@ macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
   (simp (config := {implicitDefEqProofs := false, maxSteps := 320000})
       [↓Sequence.atFlag, ↓Sequence.atIndex, ↓Sequence.branchStep, ↓Sequence.absBlock, ↓Sequence.scaleEdge, replaceWord,
        ↓Sequence.binEdge, ↓Sequence.kernelEdge, flagF, flagT,
-       ↓Sequence.nextStep, Sequence.continueStep, ↓Sequence.askStep, ↓Sequence.sendStep,
+       ↓Sequence.nextStep, Sequence.continueStep, ↓Sequence.askStep, ↓Sequence.directStep, ↓Sequence.sendStep,
        ↓Sequence.Trace.eval, safeOp, World.Execution.AbiCall.Ack.compat,
        World.Execution.AbiCall.Ack.consumed, World.Execution.AbiCall.Ack.rest, Journal.fits,
        Journal.grow, Journal.record, ↓alignedWindow, ↓leadingWindow,
