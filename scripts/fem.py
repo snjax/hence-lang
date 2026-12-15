@@ -319,12 +319,14 @@ def main():
                          help="require this profile. Use fixed only for trusted local Lean source. JSON deployment plans require bundle.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
+    prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
+                      help="fixed executes a trusted local Lean source")
     orders = prop.add_mutually_exclusive_group(required=True)
     for order in ("nondecreasing", "nonincreasing", "constant"):
         orders.add_argument("--" + order, metavar="EXPR", dest=order,
                             help="Nat expression over contract fields, e.g. 'x * y'")
-    prop.add_argument("--out", type=Path, help="write the model proof on success")
-    prop.add_argument("--package", type=Path, help="also lift the proof to this auto package")
+    prop.add_argument("--out", type=Path, help="write the Lean proof on success")
+    prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
                     help="fixed executes the two trusted local Lean sources")
@@ -348,6 +350,10 @@ def main():
             from property_proof import ORDERS, prove
             order = next(k for k in ORDERS if getattr(args, k) is not None)
             try:
+                if args.engine == "fixed":
+                    from fixed_property import prove as prove_fixed
+                    return prove_fixed(args.source, getattr(args, order), args.out, args.package,
+                                       trust=args.trust, order=order)
                 return prove(args.source.read_bytes(), getattr(args, order).encode(), args.out, args.package,
                              trust=args.trust, order=order)
             except SystemExit as exc:

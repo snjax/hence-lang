@@ -106,7 +106,15 @@ def main():
         run("lake", "build", *("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
         run("lake", "env", "lean", "--trust=0", probe)
     print("timed constructor and seven byte mutations checked", flush=True)
-    for script in ("test_fixed_arithmetic.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
+    modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
+    probes = ["FixedMeasure", "FixedProperties"]
+    if args.linked:
+        modules.append("IR.Auto.Batch.Property")
+        probes.append("TimedProperty")
+    run("lake", "build", *("FormalEVM." + mod for mod in modules))
+    for probe in probes:
+        run("lake", "env", "lean", "--trust=0", f"scripts/Test{probe}.lean")
+    for script in ("test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     for name in ("test_fixed_views", "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")

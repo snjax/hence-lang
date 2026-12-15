@@ -49,6 +49,22 @@ external move(n : uint256) => do
 
 При нехватке средств или переполнении слова весь переход отклоняется. Чтобы использовать вычисленный результат несколько раз, назови его через `let`, как в `Buckets.move`. Список `events` задаёт допустимые события с типами и флагами `indexed`.
 
+## Свойство для всех вызовов
+
+В [Buckets](Buckets.lean) одна операция может перебросить часть средств в резерв. Проверим, что сумма трёх полей сохраняется. Первая команда использует только спецификацию. Следующие команды собирают контракт и проверяют то же свойство с привязкой к байтам.
+
+```sh
+python3 scripts/fem.py prove examples/fixed/Buckets.lean --engine fixed \
+  --constant 'left + right + reserve' --out .work/Sum.lean
+python3 scripts/fem.py build examples/fixed/Buckets.lean .work/Buckets --engine fixed --trust native
+python3 scripts/fem.py prove examples/fixed/Buckets.lean --engine fixed \
+  --constant 'left + right + reserve' --package .work/Buckets --trust native --out .work/Calls.lean
+```
+
+`--constant`, `--nondecreasing` и `--nonincreasing` сравнивают значение выражения до и после **каждого** вызова. Выражения состоят из полей `Nat`, натуральных констант, `+`, `*` и скобок. Утверждение `--constant 'left + right'` для этого контракта ложно. Его проверка завершится ошибкой.
+
+Без пакета [Claim](../../FormalEVM/DSL/Fixed/Property.lean) доказывает свойство для всех переходов из состояний, удовлетворяющих инварианту. С пакетом `--out` дополнительно включает [ExactProperty](../../FormalEVM/IR/Auto/Batch/Property.lean) для всех конечных историй прямых вызовов после успешного создания. Для каждого шага учитываются откаты и соответствие слотов состоянию DSL. В `.lean.trust.json` при расширении доверенной базы можно увидеть, какие факты потребовались для свойства и для самого пакета.
+
 ## Нелинейный инвариант
 
 [Bounds.lean](Bounds.lean) задаёт `s.low * s.low ≤ s.high * s.high`. Для конструктора требуется вывести `1 ≤ ceiling²` из ненулевой верхней границы. Для `set` нужно вывести `lo² ≤ hi²` из `lo ≤ hi`. Обе задачи возникают при проверке спецификации и не требуют возведения в квадрат в байткоде.

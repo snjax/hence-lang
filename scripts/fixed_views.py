@@ -22,6 +22,13 @@ def prelude(path):
     return imports + path.read_text() + declarations(ns)
 
 
+def interface(ns):
+    return f"""def condition : _root_.{ns}.State → Prop := declared_invariant {ns}
+def events : List Event := declared_events {ns}
+def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpoint.header, events⟩
+"""
+
+
 def declarations(ns):
     return f"""
 
@@ -31,10 +38,7 @@ set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
 def slots := flat_slots _root_.{ns}.State
-def condition : _root_.{ns}.State → Prop := declared_invariant {ns}
-def events : List Event := declared_events {ns}
-def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpoint.header, events⟩
-end FormalEVM.FixedRequest
+{interface(ns)}end FormalEVM.FixedRequest
 """
 
 
