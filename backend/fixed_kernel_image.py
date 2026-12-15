@@ -95,9 +95,14 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
 
 def _layouts(group, getters, compare_inline, *, archive=False):
     # Shared kernels and local effects have no external calls (checked by
-    # FrameProof). Keep the original acquire/release images for replay.
+    # FrameProof). Keep both earlier local and acquire/release images
+    # for replay when checking archived bytecode.
+    reorder = any(fixed_kernel.guard_order(row)[1] for row, _ in group["uses"])
     for layout, gains in _exits(group, getters, compare_inline):
-        yield "local-" + layout, gains
+        if reorder:
+            yield "local-" + layout + "-inputs", gains
+        if not reorder or archive:
+            yield "local-" + layout, gains
         if archive:
             yield layout, gains
 
@@ -134,6 +139,8 @@ def _body(group, emit_library, methods, getters, updates, layout):
     body = generate.Image()
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
+    inputs_first = layout.endswith("-inputs")
+    layout = layout.removesuffix("-inputs")
     local = layout.startswith("local-")
     layout = layout.removeprefix("local-")
 
@@ -163,7 +170,8 @@ def _body(group, emit_library, methods, getters, updates, layout):
     before_kernel = fixed_kernel.emit_group(
         group, arm, emit, target="pure", entry="callPure", ramp_exit=layout if split else None,
         sites=[f"resume{i}" for i in range(len(group["uses"]))],
-        join="ratio", reject="@reject JUMPI", done=done, reply="reply", continuations=continuations)
+        join="ratio", reject="@reject JUMPI", done=done, reply="reply", continuations=continuations,
+        inputs_first=inputs_first)
 
     def kernel():
         if before_kernel:

@@ -86,6 +86,18 @@ def main(linked):
                 raise AssertionError("accepted different " + name)
             f.write_text(raw)
         if linked:
+            # The local checked kernel may reorder guards with an empty
+            # revert. An observable reason or a call must stop inference.
+            import fixed_shared
+            for guard in ('insist (msg.sender = s.owner) "sender"',
+                          'let _ ← readWord s.owner "probe" []'):
+                altered = program.replace("require (msg.sender = s.owner)", guard, 1)
+                try:
+                    fixed_shared.propose(views._prelude("Schedule", altered), "Schedule")
+                except RuntimeError as err:
+                    assert "expected an unconditional local result" in str(err), err
+                else:
+                    raise AssertionError(f"accepted nonlocal check {guard}")
             check_mixed(tmp)
             alt = tmp / "Auction.lean"
             alt.write_text(program.replace("contract Schedule ", "contract Auction ")

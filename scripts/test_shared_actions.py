@@ -28,6 +28,28 @@ def hints(rt):
             for start in rt.body_pc[1:]]
 
 
+def input_checks():
+    # A cold storage condition, a checked bound and two guard operands
+    # that the packed layout reuses for writes and logging.
+    read = ["lt", ["lit", 0], ["slot", 3]]
+    row = dict(CHANGE, before=[read, ["add", B, ["lit", 1]], ["le", RESULT, A]])
+    for layout, opts in (("legacy", {}), ("ramp-packed-fallthrough", dict(call_weights={"factor": 1200}))):
+        with patch.object(link, "_layouts", return_value=[("local-" + layout, {})]):
+            old = linked(row, **opts)
+        new = linked(row, **opts)
+        assert len(old.code) == len(new.code)
+        assert linked(row, match_code=old.code) == old
+        assert linked(row, match_code=new.code) == new
+        prev, now = (hints(rt)[0].split(".invoke sharedFn")[0] for rt in (old, new))
+        assert prev.index(".load") < prev.index(".calc .add")
+        assert now.index(".calc .add") < now.rindex(".input") < now.index(".load")
+        # Leave dependent comparisons and other slot reads in order.
+        for other in (dict(row, tests=[["lt", RESULT, B]]),
+                      dict(row, tests=[["lt", B, ["slot", 2]]])):
+            assert hints(linked(other, **opts))[0].split(".calc .add")[0].count(".load") == 1
+        yield old, new
+
+
 def run():
     # A probe is local all the way to the terminal opcode. A real acquire
     # must release the slot on success, even for an empty body.
@@ -140,9 +162,17 @@ if __name__ == "__main__":
         parser.error("assertions are required")
     args = parser.parse_args()
     images = run()
+    guarded = list(input_checks())
     if args.anvil:
         from allowance_fixture import chain
         with chain.anvil() as rpc:
+            for pair in guarded:
+                (before, rejected), (after, denied) = (exercise(rpc, x) for x in pair)
+                assert before == after and len(rejected) == 3
+                # A cold SLOAD disappears on each rejected input. Anvil
+                # may still charge the transaction calldata floor.
+                assert all(a - b >= 1900 for a, b in zip(rejected, denied, strict=True))
+                print(f"Anvil input checks: rejects {rejected} -> {denied}, success unchanged")
             (old, _), (locked, failures), (new, denied) = (exercise(rpc, x) for x in images)
             # The transaction calldata floor can hide the one-gas
             # difference when a guard rejects before the first SLOAD.

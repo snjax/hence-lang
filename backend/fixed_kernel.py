@@ -38,6 +38,27 @@ def _before(tests, reject):
             i += 1
 
 
+def guard_order(row):
+    """Save cold SLOADs on early failure of immutable input checks.
+
+    Shared.write accepts only Checked arithmetic and Fixed.require with
+    the same empty revert. Never cross a dependent test, another storage
+    access or a kernel call. Keep arithmetic binds with their consumers.
+    """
+    before, checks = row.get("before", ()), row["tests"]
+    n = 0
+    for op, x, y in before:
+        if op not in ("eq", "le", "lt") or "slot" not in (x[0], y[0]) or "temp" in (x[0], y[0]):
+            break
+        n += 1
+    if not n or (n == len(before) and not checks):
+        return before, ()
+    if (any("slot" in (x[0], y[0]) for _, x, y in before[n:])
+            or any(z[0] in ("slot", "temp") for _, x, y in checks for z in (x, y))):
+        return before, ()
+    return before[n:], before[:n]
+
+
 def _ratio(branch, label, reject):
     """Fold the two directions of max(x,y) <= min(x,y)*k into one check."""
     cond, yes, no = branch
@@ -87,7 +108,7 @@ def _stages(row, retain):
 
 
 def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, reply,
-               ramp_exit=None, continuations=None):
+               ramp_exit=None, continuations=None, inputs_first=False):
     """Emit the users and return a possible fallthrough prefix for the kernel."""
     args = [updates.source_word(x) for x in reversed(group["operands"])]
     arm(group["name"])
@@ -112,20 +133,23 @@ def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, re
         emit(f"{entry}: DEST {inputs} @{target} JUMP")
     for i, ((row, branch), site) in enumerate(zip(group["uses"], sites, strict=True)):
         arm(row["name"])
-        for part in _before(row.get("before", ()), reject):
-            emit(part)
         # Checks on immutable inputs commute with a pure partial function.
         # Both failures go to the same empty revert and neither emits effects.
         checks = row["tests"]
         if updates.results(checks):
             raise ValueError("unused arithmetic after shared function")
         late = any(x[0] == "temp" for _, a, b in checks for x in (a, b))
+        before, deferred = guard_order(row) if inputs_first else (row.get("before", ()), ())
+        for part in _before(before, reject):
+            emit(part)
         loads, resolve, post = _stages(row, retain=continuations is not None and not branch and not late)
         if not late:
             for part in loads:
                 emit(part)
             for part in updates.requirements(checks, reject, resolve=resolve):
                 emit(part)
+        for part in _before(deferred, reject):
+            emit(part)
         # In a packed layout each arm saves a return PC and the last one
         # reaches the shared prologue by fallthrough. No prefix may run
         # another user's guards. Emit all terminal blocks after the kernel.
