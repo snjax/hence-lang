@@ -108,8 +108,15 @@ elab "infer_mixed_queries " ds:term " selecting " indices:term " using " enc:ter
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
   PureQuery.select ds enc indices heads ``Plan (infer false)
 
-elab "infer_mixed_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term => do
-  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
-  PureQuery.discover ds enc heads fun s state d => PureQuery.withView s state d (infer true)
+private def detect (ds enc : Term) (names : Array Ident) (plan : Option Name) :
+    Term.TermElabM Expr := do
+  let heads ← names.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  PureQuery.discover ds enc heads plan fun s state d => PureQuery.withView s state d (infer true)
+
+elab "infer_mixed_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term =>
+  detect ds enc names.getElems none
+
+elab "infer_mixed_queries " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term =>
+  detect ds enc names.getElems (some ``Plan)
 
 end FormalEVM.IR.Auto.MixedQuery

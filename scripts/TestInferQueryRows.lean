@@ -66,6 +66,36 @@ def choice := infer_choice_query_rows methods using slots kernels [scale]
 #guard (infer_mixed_queries methods selecting mixed using slots kernels [scale]).map (·.name) == ["second"]
 #guard (infer_choice_queries methods selecting choice using slots kernels [scale]).map (·.name) == ["third"]
 
+-- Discovery must yield exactly the same plans as strict selection, not
+-- merely accept the same endpoints. Compare all call operands and branches.
+def prices := infer_queries methods using slots kernels [adjust] preparing [scale]
+def reading := infer_mixed_queries methods using slots kernels [scale]
+def estimate := infer_choice_queries methods using slots kernels [scale]
+#guard prices.rows == plain && reading.rows == mixed && estimate.rows == choice
+#guard Lean.toJson prices.plans ==
+  Lean.toJson (infer_queries methods selecting prices.rows using slots kernels [scale,adjust])
+#guard Lean.toJson reading.plans ==
+  Lean.toJson (infer_mixed_queries methods selecting reading.rows using slots kernels [scale])
+#guard Lean.toJson estimate.plans ==
+  Lean.toJson (infer_choice_queries methods selecting estimate.rows using slots kernels [scale])
+#guard (infer_queries methods using slots kernels [adjust]).rows == [5]
+def reordered := infer_queries methods.reverse using moved kernels [adjust] preparing [scale]
+#guard reordered.rows == [5,9] && reordered.plans.map (·.name) == ["fourth","first"]
+
+-- Optional probes can be empty. Requiring the corresponding plans must fail.
+#guard (infer_query_rows (methods.take 1) using slots kernels [adjust]).isEmpty
+#guard (infer_mixed_query_rows (methods.take 1) using slots kernels [scale]).isEmpty
+#guard (infer_choice_query_rows (methods.take 1) using slots kernels [scale]).isEmpty
+/-- error: no compatible query for FormalEVM.IR.Auto.PureQuery.Plan with the supplied kernels -/
+#guard_msgs in
+#check (infer_queries (methods.take 1) using slots kernels [adjust])
+/-- error: no compatible query for FormalEVM.IR.Auto.MixedQuery.Plan with the supplied kernels -/
+#guard_msgs in
+#check (infer_mixed_queries (methods.take 1) using slots kernels [scale])
+/-- error: no compatible query for FormalEVM.IR.Auto.ChoiceQuery.Plan with the supplied kernels -/
+#guard_msgs in
+#check (infer_choice_queries (methods.take 1) using slots kernels [scale])
+
 #guard_msgs (drop info) in
 #check_failure (infer_queries methods selecting [1,8] using slots kernels [scale,adjust])
 #guard_msgs (drop info) in

@@ -56,11 +56,15 @@ def changeA := ampRows.branching
 def freezeA := ampRows.straight
 def ampPlan := ampRows.plan
 
-def virtualRows := infer_mixed_query_rows methods using storage
+def virtualMatch := infer_mixed_queries methods using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
-def estimateRows := infer_choice_query_rows methods using storage
-  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
+def virtualRows := virtualMatch.rows
+def virtualPlans := virtualMatch.plans
 
+def estimateMatch := infer_choice_queries methods using storage
+  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
+def estimateRows := estimateMatch.rows
+def estimatePlans := estimateMatch.plans
 
 def depositMatch := infer_deposit methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD_mem, DSL.ThreePool.Math.mint
@@ -74,12 +78,6 @@ def payoutMatch := infer_payout methods using storage
 def removeRows := payoutMatch.rows
 def payoutPlan := payoutMatch.plan
 
-def virtualPlans := infer_mixed_queries methods selecting virtualRows using storage
-  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
-
-def estimatePlans := infer_choice_queries methods selecting estimateRows using storage
-  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
-
 def singleMatch := infer_indexed_payout methods using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD, DSL.ThreePool.Math.solveY]
 def singlePlan := singleMatch.plan
@@ -91,10 +89,10 @@ def unbalancedMatch := infer_imbalance methods using storage
 def imbalanceRows := unbalancedMatch.rows
 def unbalancedPlan := unbalancedMatch.plan
 
-def quoteRows := infer_query_rows methods using storage
+def quoteMatch := infer_queries methods using storage
   kernels [DSL.ThreePool.Math.getDy] preparing [DSL.ThreePool.Math.ramp]
-def quotePlan := infer_queries methods selecting quoteRows using storage
-  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getDy]
+def quoteRows := quoteMatch.rows
+def quotePlan := quoteMatch.plans
 
 def seriesRows := infer_series_rows methods using storage
 def surplusRows := seriesRows.indices .view

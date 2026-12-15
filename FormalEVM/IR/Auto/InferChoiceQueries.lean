@@ -89,8 +89,15 @@ elab "infer_choice_queries " ds:term " selecting " indices:term " using " enc:te
     let rows ← methods.mapM (infer false state ctx slots heads)
     mkListLit (mkConst ``Plan) rows.toList
 
-elab "infer_choice_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term => do
-  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
-  PureQuery.discover ds enc heads fun s state d => infer true state s.ctx s.slots heads d
+private def detect (ds enc : Term) (names : Array Ident) (plan : Option Name) :
+    Term.TermElabM Expr := do
+  let heads ← names.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  PureQuery.discover ds enc heads plan fun s state d => infer true state s.ctx s.slots heads d
+
+elab "infer_choice_query_rows " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term =>
+  detect ds enc names.getElems none
+
+elab "infer_choice_queries " ds:term " using " enc:term " kernels " "[" names:ident,* "]" : term =>
+  detect ds enc names.getElems (some ``Plan)
 
 end FormalEVM.IR.Auto.ChoiceQuery
