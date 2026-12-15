@@ -31,9 +31,9 @@ class RemoteImage(unittest.TestCase):
         out = compile_runtime(LOCAL, **kw)
         self.assertEqual(out, compile_runtime(LOCAL, **kw, remotes=[]))
         self.assertEqual(out.remote_indices, ())
-        # The same local image generated before introducing remote plans.
+        # Two local methods use the same linear dispatcher with or without remote plans.
         self.assertEqual(sha256(out.code).hexdigest(),
-                         "ce07d5a8ae717ac2f74bb159231ca8d15e160ddf2d7a223c2ddb934ccc993efe")
+                         "25a2874a6eabafaf17d32c84c5ad8a8dbed85703f92efe43583fb7fc16167426")
 
     def test_mixed_order(self):
         methods = LOCAL_METHODS | METHODS
@@ -101,7 +101,8 @@ class RemoteImage(unittest.TestCase):
         out = remote_only([FUNDS, SYNC])
         code = out.code
         view, action = out.body_pc
-        helper = code.index(HELPER)
+        self.assertEqual(code[3], 30)
+        helper = code.index(bytes.fromhex("5b5afa15601e573d602018601e575f519056"))
         for offset in (1, 2, 3, 5, 7, 9, 10, 12, 15, 16, 17):
             changed = bytearray(code)
             changed[helper + offset] ^= 1

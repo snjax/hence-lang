@@ -18,6 +18,18 @@ class Runtime:
     action_indices: tuple[int, ...]
     bounded: bool = False
     remote_indices: tuple[int, ...] = ()
+    encoding: str = "indexed"
+
+    @property
+    def routing(self):
+        """Lean Bucket.Plan fields shared by both certificate generators."""
+        if self.mode not in bucket.MODES:
+            raise ValueError("invalid routing mode")
+        if self.encoding not in ("indexed", "linear8", "linear16"):
+            raise ValueError("invalid routing encoding")
+        mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
+        extra = "" if self.encoding == "indexed" else f", encoding := .{self.encoding}"
+        return f"mode := {mode}{extra}"
 
     @property
     def body_pc(self):
@@ -31,9 +43,6 @@ class Runtime:
         their own certificate for these same code, table and entry objects.
         """
         fixed.validate_names(methods, storage, events, namespace)
-        if self.mode not in bucket.MODES:
-            raise ValueError("invalid routing mode")
-        mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
         entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.arms)
         tags = [tag for tag, _, _, _ in self.arms]
         widths = [width for _, _, _, width in self.arms]
@@ -55,7 +64,7 @@ set_option maxRecDepth 32000
 set_option maxHeartbeats 80000000
 
 def code : EVM.Bytes := {list(self.code)}
-def table : Bucket.Plan := {{ mode := {mode}, methods := [{entries}], fallback := none }}
+def table : Bucket.Plan := {{ {self.routing}, methods := [{entries}], fallback := none }}
 def rows : List FixedEntry.Row := table.methods.zip {widths}
 def indices : List Nat := {list(self.action_indices)}
 def traces : List WidthGuard.Trace := [
@@ -92,6 +101,52 @@ def _catalogue(updates, getters, methods, order, reads):
     return {name: rows[name] for name in names}
 
 
+def _prefix(targets, mode, width):
+    if not width:
+        return bucket.prefix(targets, None, mode, gate=True)
+    miss = 10 + (9 + width) * len(targets)
+    code = bytearray.fromhex(f"5f5c60{miss:02x}575f3560e01c")
+    for tag, pc in targets.items():
+        code.extend(b"\x80\x63" + tag.to_bytes(4, "big"))  # DUP1 PUSH4 selector
+        code.extend((0x14, 0x5f + width))  # EQ PUSH1/2 destination
+        code.extend(pc.to_bytes(width, "big"))
+        code.append(0x57)
+    return bytes(code) + bucket.refusal(None)
+
+
+def _link(body, methods, names):
+    tags = [tag for tag, _, _ in methods.values()]
+    if not tags or len(set(tags)) != len(tags):
+        raise ValueError("expected distinct method selectors in a nonempty table")
+    width = 1 if len(tags) <= 3 else 0
+    if width:
+        # Both layouts omit a size test before CALLDATALOAD. Short inputs
+        # are zero padded, so a valid selector must end in a nonzero byte.
+        mode = "high"
+        bucket.groups(tags, mode)
+    else:
+        mode = bucket.choose(tags, False)
+    while True:
+        stub = _prefix(dict.fromkeys(tags, 0), mode, width)
+        miss = stub[3]  # the shared gate starts with PUSH0 TLOAD PUSH1 miss
+        image = generate.Image()
+        image.emit("0 " * miss + "reject: " + "0 " * (len(stub) - miss))
+        image.source.extend(body.source)
+        data = image.link()
+        arms = tuple((tag, image.labels[names[name]], image.labels[names[name]+".body"], 4 + 32*n)
+                     for name, (tag, n, _) in methods.items())
+        targets = {tag: pc for tag, pc, _, _ in arms}
+        if width == 1 and max(targets.values()) >= 256:
+            # Widen the whole dispatcher, then relocate every body reference.
+            width = 2
+            continue
+        prefix = _prefix(targets, mode, width)
+        if len(prefix) != len(stub) or len(data) > 24576:
+            raise ValueError("invalid runtime size")
+        encoding = ("indexed", "linear8", "linear16")[width]
+        return prefix + data[len(stub):], mode, arms, encoding
+
+
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None):
     """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
 
@@ -103,14 +158,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads)
-    tags = [tag for tag, _, _ in methods.values()]
-    if not tags or len(set(tags)) != len(tags):
-        raise ValueError("expected distinct method selectors in a nonempty table")
     generate.OPS.setdefault("LOG1", 0xa1)
-    mode = bucket.choose(tags, False)
-    stub = bucket.prefix(dict.fromkeys(tags, 0), None, mode, gate=True)
     image = generate.Image()
-    image.emit("0 " * 56 + "reject: " + "0 " * (len(stub)-56))
     if updates.names or any(r.output is not None for r in reads):
         image.emit("done: DEST 0 0 TSTORE STOP")
     if getters.names or any(r.output is None for r in reads):
@@ -132,13 +181,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     for name in updates.names:
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done="@done JUMP")
     fixed_remote.emit(reads, arm, image.emit)
-    data = image.link()
-    arms = tuple((tag, image.labels[names[name]], image.labels[names[name]+".body"], 4 + 32*n)
-                 for name, (tag, n, _) in methods.items())
-    targets = {tag: pc for tag, pc, _, _ in arms}
-    prefix = bucket.prefix(targets, None, mode, gate=True)
-    if len(prefix) != len(stub) or len(data) > 24576:
-        raise ValueError("invalid runtime size")
+    code, mode, arms, encoding = _link(image, methods, names)
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)
@@ -147,7 +190,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     bounded = any(any(t[0] in ("add", "sub") for t in r["tests"]) or
                   any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])
                   for r in updates.rows.values())
-    return Runtime(prefix + data[len(stub):], mode, arms, indices, bounded, remote_indices)
+    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding)
 
 
 def infer(module, methods, storage, *, indices=None):

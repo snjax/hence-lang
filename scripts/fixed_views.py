@@ -109,7 +109,7 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
 
 
 def certificate(ns, plan, out, trust, methods=None, remotes=()):
-    code, mode = out.code, out.mode
+    code = out.code
     targets = {tag: pc for tag, pc, _, _ in out.arms}
     sizes = [arm[3] for arm in out.arms]
     writes = list(out.action_indices)
@@ -120,7 +120,6 @@ def certificate(ns, plan, out, trust, methods=None, remotes=()):
     width = plan.pop("width")
     boot = constructor.creation(code, **plan)
     nodes = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc in targets.items())
-    route = ".divisor " + str(mode) if isinstance(mode, int) else "." + mode
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
     remote = bool(out.remote_indices)
@@ -144,7 +143,7 @@ def changes : List WidthGuard.Trace := [{steps}]
 def boot : Bytes := {list(boot)}
 def code : Bytes := {list(code)}
 {constructor.plan_decl(**plan)}
-def router : Bucket.Plan := {{ mode := {route}, methods := [{nodes}], fallback := none }}
+def router : Bucket.Plan := {{ {out.routing}, methods := [{nodes}], fallback := none }}
 def rows : List FixedEntry.Row := router.methods.zip {sizes}
 def paths : List WP.Trace := [{traces}]
 def tags : List Nat := {list(targets)}
