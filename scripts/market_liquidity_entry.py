@@ -5,14 +5,16 @@ from textwrap import indent
 from market_trades import guards
 
 MODULE = "FormalEVM.IR.Auto.ServiceLiquidityEntry"
+RESOLUTION = "FormalEVM.IR.Auto.ServiceLiquidityResolution"
 LOCKS = ("acquireFirst", "acquireAdd", "acquireRemove")
 
 
-def claim(plan, labels):
+def claim(plan, labels, *, resolved=False):
     lp = plan["liquidity"]
     names = " ".join(json.dumps(lp[branch]["name"]) for branch in ("issue", "burn"))
     locks = " ".join(str(labels[name]) for name in LOCKS)
-    return (f"IR.Auto.ServiceLiquidityEntry.Certificate raw DSL.Exchange.Full.imports code plan targets "
+    kind = "Resolution" if resolved else "Certificate"
+    return (f"IR.Auto.ServiceLiquidityEntry.{kind} raw DSL.Exchange.Full.imports code plan targets "
             f"{labels['receive']} gates readers {locks} {names}")
 
 

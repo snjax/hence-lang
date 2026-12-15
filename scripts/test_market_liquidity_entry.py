@@ -6,14 +6,67 @@ import market_liquidity_entry as lp
 import market_replay as replay
 
 
-def certificate(source, plan, code, labels):
-    text = "\n".join([f"import {lp.MODULE}", replay.prelude(source, plan, code, labels),
+def exercise(plan, changed):
+    entries = replay.market.entries(plan)
+    add, burn = (entries[plan["liquidity"][key]["name"]][0] for key in ("issue", "burn"))
+    return f"""section
+open World World.Execution
+-- Keep the code and storage addresses different. The first child has empty
+-- code, so its observation is retained even though the caller rolls back.
+def probe (data : EVM.Bytes) (shares value : Nat) (gas := 50000) (warm := false)
+    (busy := false) (ro := false) (factory : Nat := 300) :=
+  let j : State :=
+    {{ledger := {{state := {{
+                  transient := fun a k => if busy && a == 250 && k == 0 then 2 else 0,
+                  current := fun a k => if a != 250 then 0 else if k == 0 then 400 else
+                    if k == 1 then shares else if k == Exchange.factorySlot then factory else 0}},
+                balance := fun _ => value + 20,
+                code := fun a => if a == 200 then code else []}},
+     warmSlot := fun _ _ => warm}}
+  (World.Execution.run j ⟨250,200,100,value,data,gas,ro⟩).map fun o =>
+    (o.exit, o.gasLeft, o.observed.map fun t => (t.frame.codeAt.val,t.frame.readOnly))
+
+def entryOK : Bool := Id.run do
+  let add := EVM.write 4 {add} ++ [1,2,1].flatMap (EVM.write 32)
+  let burn := fun d => EVM.write 4 {burn} ++ [1,1,1,d].flatMap (EVM.write 32)
+  let floor := {16 if changed else 1000000000}
+  let some (.reverted [],cold,[]) := probe add 0 floor (factory:=0) | return false
+  let some (.reverted [],hot,[]) := probe add 0 floor (warm:=true) (factory:=0) | return false
+  let some (.reverted [],0,[]) := probe add 0 floor (50000-cold) (factory:=0) | return false
+  let some (.exception,0,[]) := probe add 0 floor (50000-cold-1) (factory:=0) | return false
+  let some (.reverted [],_,[]) := probe add 0 (floor-1) | return false
+  let some (.reverted [],_,[]) := probe (burn 1) 0 0 | return false
+  let some (.reverted [],_,[]) := probe (burn 1) 12 1 | return false
+  let some (.reverted [],_,[]) := probe (add.take 99) 12 1 | return false
+  let some (.reverted [],_,deadline) := probe (burn 0) 12 0 | return false
+  let branches := [(add,0,floor,300), (add,12,1,400), (burn 1,12,0,400)]
+  return hot == cold+6000 && deadline == {('[(400,true)]' if changed else '[]')} &&
+    branches.all fun (data,n,v,peer) => Id.run do
+      let some (.reverted [],_,seen) := probe data n v | return false
+      let some (.exception,0,[]) := probe data n v (ro:=true) | return false
+      let some (.reverted [],0,[]) := probe data n v 120 (busy:=true) | return false
+      let some (.exception,0,[]) := probe data n v 119 (busy:=true) | return false
+      return seen == [(peer,true)]
+
+theorem entryTest : entryOK = true := by native_decide
+end
+"""
+
+
+def certificate(source, plan, code, labels, *, changed=None):
+    goal = lp.claim(plan, labels, resolved=True)
+    witness = "liquidityEntry.resolution"
+    if changed is not None:
+        goal += " ∧ entryOK = true"
+        witness = f"⟨{witness},entryTest⟩"
+    text = "\n".join([f"import {lp.RESOLUTION}", replay.prelude(source, plan, code, labels),
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       lp.generate(plan, code, labels, replay.OPS, replay.entry_steps),
+                      exercise(plan, changed) if changed is not None else "",
                       f"""end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : {lp.claim(plan, labels)} := liquidityEntry
+theorem delivered : {goal} := {witness}
 end FormalEVM.Request
 """])
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
@@ -28,17 +81,22 @@ def variant(source):
 
 
 def main():
-    replay.lake_build.build(lp.MODULE, replay.MODULE, replay.BOOT)
+    replay.lake_build.build(lp.RESOLUTION, replay.MODULE, replay.ROUTER, replay.BOOT)
     base = replay.DEFAULT.read_text()
     altered = variant(base)
+    sites = set()
     for source, plan in zip((base, altered), replay.market.trade_plans([base, altered]), strict=True):
         code, at, _ = replay.market.link_runtime(plan)
+        sites.add(tuple(at[key] for key in lp.LOCKS))
+        proof = certificate(source, plan, code, at, changed=source == altered)
         try:
-            report = replay.audit(replay.check(certificate(source, plan, code, at)))
+            report = replay.audit(replay.check(proof))
         except subprocess.CalledProcessError as err:
             raise AssertionError(err.stdout + err.stderr) from err
         names = {item["name"].split(".")[2] for item in report["additional"]}
-        assert {"liquidityEntry", "lpSource", "lpIssue_bytes", "lpBurn_bytes", "lpRegistered_bytes"} <= names
+        assert {"entryTest", "liquidityEntry", "lpSource",
+                "lpIssue_bytes", "lpBurn_bytes", "lpRegistered_bytes"} <= names, names
+    assert len(sites) == 2
 
     # Regenerate the proof from the mutated image so each byte fact still
     # holds. These contradictions must be caught by independent path, lock
@@ -66,7 +124,8 @@ def main():
         assert failed == {"lpAddition", "lpRemoval", "lpSource", "liquidityEntry"}, (failed, output)
     else:
         raise AssertionError("accepted an altered LP slot, argument, lock or minimum")
-    print("Verified LP entry to all three lock sites on two images and rejected four mutations")
+    print("Verified LP dispatch, cold/warm SLOADs, admission and all three lock sites "
+          "on two images and rejected four mutations")
 
 
 if __name__ == "__main__":
