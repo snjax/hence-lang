@@ -183,15 +183,9 @@ def _assemble(body, methods, names, tags, mode, width):
                 raise
             absolute = False
             continue
-        miss = stub[3]  # the shared gate starts with PUSH0 TLOAD PUSH1 miss
-        image = generate.Image()
-        image.emit("0 " * miss + "reject: " + "0 " * (len(stub) - miss))
-        image.source.extend(body.source)
-        data = image.link()
-        arms = tuple((tag, image.labels[names[name]], image.labels[names[name]+".body"], 4 + 32*n)
+        data, labels, targets = bucket.fixed_layout(body, methods, stub, names)
+        arms = tuple((tag, labels[names[name]], labels[names[name]+".body"], 4 + 32*n)
                      for name, (tag, n, _) in methods.items())
-        targets = {tag: image.labels[names[name]+".landing"]
-                   for name, (tag, _, _) in methods.items()}
         if width == 1 and max(targets.values()) >= 256:
             # Widen the whole dispatcher, then relocate every body reference.
             width = 2
@@ -206,16 +200,8 @@ def _assemble(body, methods, names, tags, mode, width):
 def arm_gate(image, names, methods, name, checks="", *, local=False):
     label = names[name]
     tag, n, view = methods[name]
-    width = 4 + 32 * n
-    if width >= 256:
-        raise ValueError("Fixed arm gate expects a one-byte calldata width")
-    # CALLDATALOAD right-pads short inputs. Guard just the selectors
-    # whose low byte could therefore match fewer than four bytes.
-    image.emit(f"{label}.landing:")
-    if type(tag) is int and tag % 256 == 0:
-        image.emit("DEST 4 SIZE LT @reject JUMPI")
-    size = f"{width} SIZE LT OR" if width > 4 else ""
-    image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks}")
+    image.emit(bucket.fixed_gate(label, tag, n))
+    image.emit(checks)
     if not view:
         # The router has checked that the transient word is zero.
         # A local body cannot yield to a callback, but an early TSTORE

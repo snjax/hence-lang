@@ -1,7 +1,7 @@
 """Untrusted first-stage linker for ABI tables with locally verified collisions."""
 import argparse
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import re
@@ -35,6 +35,56 @@ def groups(tags, mode, *, sized_arms=False):
     return table
 
 
+def fixed_gate(label, tag, count):
+    """Keep the ordinary PC after the optional GatedLinear.landing prologue."""
+    width = 4 + 32 * count
+    if width >= 256:
+        raise ValueError("Fixed arm gate expects a one-byte calldata width")
+    # CALLDATALOAD zero-pads inputs shorter than four bytes. A selector
+    # ending in a zero byte could therefore match a truncated input.
+    prologue = "DEST 4 SIZE LT @reject JUMPI" if type(tag) is int and tag % 256 == 0 else ""
+    size = f"{width} SIZE LT OR" if width > 4 else ""
+    return f"{label}.landing: {prologue} {label}: DEST POP VALUE {size} @reject JUMPI {label}.body:"
+
+
+def fixed_layout(image, methods, stub, names=None):
+    """Resolve the body against a trial prefix without changing the input image."""
+    miss = stub[3]  # PUSH0 TLOAD PUSH1 reject JUMPI
+    space = ["0"] * miss + ["reject:"] + ["0"] * (len(stub) - miss)
+    image = replace(image, source=space + image.source, labels={})
+    data = image.link()
+    targets = {tag: image.labels[(names[name] if names is not None else name) + ".landing"]
+               for name, (tag, _, _) in methods.items()}
+    return data, image.labels, targets
+
+
+def fixed_link(image, methods, *, mode=None):
+    """Link a Fixed body with a gated bucket and no fallback. Resolve PCs once
+    the table size and all optional size guards are known.
+    """
+    tags = [tag for tag, _, _ in methods.values()]
+    if not tags or len(set(tags)) != len(tags):
+        raise ValueError("expected distinct method selectors in a nonempty table")
+    if mode is None:
+        mode = choose(tags, False, sized_arms=True)
+    stub = prefix(dict.fromkeys(tags, 0), None, mode, gate=True, sized_arms=True)
+    data, labels, targets = fixed_layout(image, methods, stub)
+    head = prefix(targets, None, mode, gate=True, sized_arms=True)
+    if len(head) != len(stub) or len(data) > 24576:
+        raise ValueError("invalid layout")
+    return head + data[len(stub):], labels, mode
+
+
+def sized(methods):
+    return any(tag % 256 == 0 for tag, _, _ in methods.values())
+
+
+def fixed_router(methods, route, router):
+    # Preserve the stronger service certificate for legacy unsized tables.
+    flag = " true" if sized(methods) else ""
+    return f"theorem {router} : GatedBucket.check code {route}{flag} = true := by verify_gated_router destinations"
+
+
 def fixed_entry(methods, pcs, family, *, route="route", router="router", prove_route=True):
     """Bind an ABI table to guards at arbitrary offsets in one physical scan.
 
@@ -43,8 +93,8 @@ def fixed_entry(methods, pcs, family, *, route="route", router="router", prove_r
     widths = [4+32*n for _,n,_ in methods.values()]
     physical = ",\n    ".join(f"⟨⟨{tag}, {pc}⟩, {w}⟩" for pc,(tag,_,_),w in
                                sorted(zip(pcs,methods.values(),widths,strict=True)))
-    proof = (f"theorem {router} : GatedBucket.check code {route} = true := by verify_gated_router destinations\n\n"
-             if prove_route else "")
+    proof = fixed_router(methods, route, router) + "\n\n" if prove_route else ""
+    bound = router if sized(methods) else f"Checked.Cursor.sized {router}"
     return f"""def rows : List FixedEntry.Row := {route}.methods.zip {widths}
 
 theorem sizes : (DSL.{family}.abi.methods.map FixedEntry.shape).Perm (rows.map FixedEntry.wire) := by
@@ -57,7 +107,7 @@ theorem sizes : (DSL.{family}.abi.methods.map FixedEntry.shape).Perm (rows.map F
     {physical}]
 
 theorem entries : FixedEntry.Checked code {route} DSL.{family}.abi.methods rows :=
-  ⟨Checked.Cursor.sized {router},rfl,by decide +kernel,sizes,
+  ⟨{bound},rfl,by decide +kernel,sizes,
     Checked.Cursor.reorder (rs:=physical) (by decide +kernel) (by decide +kernel)⟩"""
 
 

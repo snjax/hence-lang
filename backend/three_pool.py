@@ -173,9 +173,8 @@ def generate_body(image, methods, events):
         image.emit(three_math.checked(text, "reject"))
 
     def arm(name, checks=""):
-        _, count, view = methods[name]
-        size = f"{4+count*32} SIZE LT OR" if count else ""
-        emit(f"{name}: DEST POP VALUE {size} {BAD} {name}.body:")
+        tag, count, view = methods[name]
+        emit(bucket.fixed_gate(name, tag, count))
         if checks:
             emit(checks)
         if not view:
@@ -300,23 +299,14 @@ def recurrence_plans():
 def runtime(*, updates=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     methods, events = catalogue()
-    tags = [v[0] for v in methods.values()]
-    mode = bucket.choose(tags, False)
-    stub = bucket.prefix(dict.fromkeys(tags, 0), None, mode, gate=True)
     image = generate.Image()
-    image.emit("0 " * 56 + "reject: " + "0 " * (len(stub)-56))
     generate_body(image, methods, events)
     three_math.emit_ramp(image)
     three_math.emit_quote(image)
     inv, out = recurrence_plans() if updates is None else updates
     three_math.emit_d(image, update=inv)
     three_math.emit_y(image, update=out)
-    data = image.link()
-    targets = {tag:image.labels[name] for name,(tag,_,_) in methods.items()}
-    prefix = bucket.prefix(targets, None, mode, gate=True)
-    if len(prefix) != len(stub) or len(data) > 24576:
-        raise ValueError("invalid layout")
-    return prefix + data[len(stub):], image.labels, mode
+    return bucket.fixed_link(image, methods)
 
 
 @_plans.compile
@@ -326,7 +316,7 @@ def artifacts():
     init = creation(runtime_code)
     methods, _ = catalogue()
     rows = ",\n    ".join(f"⟨0x{tag:08x}, {labels[n]}⟩" for n,(tag,_,_) in methods.items())
-    group = bucket.groups([x[0] for x in methods.values()],mode)
+    group = bucket.groups([x[0] for x in methods.values()], mode, sized_arms=True)
     bound = max(map(len,group))
     key = f".divisor {mode}" if type(mode) is int else "."+mode
     code = generate.lean_module("ThreePool",runtime_code,init,labels["reject"])
@@ -506,7 +496,7 @@ def plan : Bucket.Plan := {{
     {rows}]
   fallback := none }}
 
-theorem checked : GatedBucket.check code plan = true := by verify_gated_router destinations
+{bucket.fixed_router(methods, "plan", "checked")}
 
 theorem wired : (DSL.ThreePool.abi.methods.map (fun h => methodID h.canonical)).Perm
     (plan.methods.map Bucket.Method.tag) := by

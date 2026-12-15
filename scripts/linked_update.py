@@ -250,12 +250,13 @@ def controls(folder, package, source):
     # and ABI checks across *all* malformed byte images.
     cases = ", ".join(f"({code}, {r})" for code, r in invalid)
     lines = ["import Expected", "import Certificate", checked.SETTINGS, "namespace FormalEVM.Request", "open IR",
-             "example : GatedBucket.check (code.set 1 0) route = false := by decide +kernel",
+             "example : GatedBucket.check (code.set 1 0) route true = false := by decide +kernel",
              f"example : ([{cases}] : List (EVM.Bytes × Nat)).all (fun pair => "
              "!Checked.Update.Gated.validates raw pair.1 DSL.ThreePool.abi.methods "
              f"plan route ⟨{tag},{pc}⟩ pair.2) = true := by decide +kernel"]
+    scalar = next(iter(three_pool.getters().scalars))
     view, action, event = (fields["pcs"][list(methods).index(name)] + 6
-                    for name in ("fee", "revert_new_parameters", "apply_new_fee"))
+                    for name in (scalar, "revert_new_parameters", "apply_new_fee"))
     # Change PUSH1 160 in the address width test to PUSH1 159.
     width = fields["pcs"][list(methods).index("commit_transfer_ownership")] + 11 + 4
     ramp = fields["pcs"][list(methods).index("A")] + 6

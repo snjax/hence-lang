@@ -28,9 +28,9 @@ def exchange_body(image, name, following, block, *, label, near="done", early=()
     methods must remain reachable and all cross-references must still resolve.
     """
     src = image.source
-    begin = src.index(name + ":")
+    begin = src.index(name + ".landing:")
     cutoff = src.index(name + ".body:", begin) + 1
-    stop = src.index(following + ":", cutoff)
+    stop = src.index(following + ".landing:", cutoff)
     new = generate.Image(source=src[begin:cutoff])
     emit(new, block, label=label, early=early)
     del src[begin:stop]
@@ -48,11 +48,7 @@ def three_pool(details, layout, **options):
         raise ValueError("expected view get_dy(int128,int128,uint256)")
     block = pipeline.compile_method(details, layout, **options)
     generate.OPS.setdefault("LOG1", 0xa1)
-    tags = [v[0] for v in methods.values()]
-    mode = bucket.choose(tags, False)
-    stub = bucket.prefix(dict.fromkeys(tags, 0), None, mode, gate=True)
     image = generate.Image()
-    image.emit("0 " * 56 + "reject: " + "0 " * (len(stub) - 56))
     pool.generate_body(image, methods, events)
     label = "linked." + name
     exchange_body(image, name, "get_dy_underlying", block, label=label, early=details["early"])
@@ -60,11 +56,7 @@ def three_pool(details, layout, **options):
     three_math.emit_quote(image)
     three_math.emit_d(image)
     three_math.emit_y(image)
-    data = image.link()
-    targets = {selector:image.labels[n] for n,(selector,_,_) in methods.items()}
-    prefix = bucket.prefix(targets, None, mode, gate=True)
-    if len(prefix) != len(stub) or len(data) > 24576:
-        raise ValueError("invalid layout")
-    plan = dict(plan=block.bind(image.labels, label=label), mode=mode, reply=image.labels["reply"],
-                pcs=[targets[t] for t in tags])
-    return prefix + data[len(stub):], plan
+    code, labels, mode = bucket.fixed_link(image, methods)
+    plan = dict(plan=block.bind(labels, label=label), mode=mode, reply=labels["reply"],
+                pcs=[labels[n] for n in methods])
+    return code, plan

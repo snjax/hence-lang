@@ -36,30 +36,29 @@ WRITES = {
 def relocated():
     """Place all method bodies and helpers at different PCs, including the two solver loops."""
     methods, events = three_pool.catalogue()
-    mode = "high"
-    targets = {tag: 0 for tag, _, _ in methods.values()}
-    n = len(bucket.prefix(targets, None, mode, gate=True))
     image = generate.Image()
-    image.emit("0 " * 56 + "reject: " + "0 " * (n-56+47))
+    image.emit("0 " * 47)
     three_pool.generate_body(image, methods, events)
     # A different order makes simple offset correction insufficient.
     three_math.emit_y(image)
     three_math.emit_quote(image)
     three_math.emit_d(image)
     three_math.emit_ramp(image)
-    data = image.link()
-    targets = {tag:image.labels[name] for name,(tag,_,_) in methods.items()}
-    return bucket.prefix(targets, None, mode, gate=True) + data[n:]
+    return bucket.fixed_link(image, methods, mode="high")[0]
 
 
 def catalogue(code):
     """Use only public wire selectors, dispatcher bytes and the guard at each entry."""
     methods, _ = three_pool.catalogue()
-    targets, starts = {}, {}
+    landings, targets, starts = {}, {}, {}
     for name, (tag, argc, _) in methods.items():
         key = bucket.branch(tag, 0)[:8]
         pos = code.index(key)
         pc = int.from_bytes(code[pos+8:pos+10], "big")
+        landings[tag] = pc
+        if tag % 256 == 0:
+            assert code[pc:pc+8] == bytes.fromhex("5b60043610603857")
+            pc += 8
         targets[tag] = pc
         guard = b"\x5b\x50\x34"
         if argc:
@@ -68,7 +67,7 @@ def catalogue(code):
         assert code.startswith(guard, pc), (name, pc)
         starts[name] = pc + len(guard)
     for mode in bucket.MODES:
-        if code.startswith(bucket.prefix(targets, None, mode, gate=True)):
+        if code.startswith(bucket.prefix(landings, None, mode, gate=True, sized_arms=True)):
             return methods, targets, starts, mode
     raise ValueError("unrecognized dispatcher")
 
