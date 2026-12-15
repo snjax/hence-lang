@@ -8,6 +8,7 @@ import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServiceRouteSettlement
 import FormalEVM.IR.Auto.ServiceFirstIssue
 import FormalEVM.IR.Auto.ServiceMoreIssue
+import FormalEVM.IR.Auto.ServiceRedemption
 import FormalEVM.IR.Auto.ServiceLiquidityPay
 import FormalEVM.IR.Auto.ServiceProportion
 import FormalEVM.Market.SetupReplay
@@ -100,6 +101,8 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     ⟨(w.settlements .input).collected, w.peerInput⟩ ⟨(w.settlements .output).collected, w.peerOutput⟩
   moreIssue : ServiceMoreIssue.Execution actions body w.adds w.query w.reject w.addReserve
     w.addPriced w.collect w.issued w.perform w.transferGas
+  redemption : ServiceRedemption.Execution actions body w.removes w.query w.reject w.removeReserve
+    w.removePriced w.refundShares w.perform w.transferGas w.removed
   lpEntry : ServiceLiquidityEntry.Certificate actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
   seed : ServiceSeed.Certificate body w.reject

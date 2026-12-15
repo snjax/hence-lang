@@ -468,6 +468,8 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   payment := peerPayment
   lpPrice := lpPrice
   moreIssue := IR.Auto.ServiceMoreIssue.certify lpPrice added addGuard addFits directEth.charge liquidityLogs
+  redemption := IR.Auto.ServiceRedemption.certify lpPrice removed removeGuard removeOwner removeFunds
+    (by native_decide) liquidityPay
   lpEntry := liquidityEntry
   lpPay := liquidityPay
   liquidity := settlement
