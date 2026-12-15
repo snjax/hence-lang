@@ -223,6 +223,39 @@ def withSelection (ds encoder : Term) (ks : Option Term)
     let slots ← elements (mkApp encode state)
     k state ctx encode slots methods
 
+-- A candidate that needs an intermediate arithmetic word always uses
+-- guarded replay, whether or not it also emits a log.
+inductive Replay where
+  | write | event | guarded
+  deriving DecidableEq, BEq, Repr
+
+def Plan.replay (p : Plan) : Replay :=
+  if p.tests.any (fun t => match t with
+    | .add .. | .sub .. | .mul .. | .div .. => true
+    | _ => false) then .guarded
+  else if p.logs.isEmpty then .write else .event
+
+structure LocalRows where
+  entries : List (Nat × Plan)
+
+def LocalRows.indices (rows : LocalRows) (kind : Replay) : List Nat :=
+  rows.entries.filterMap fun (i,p) => if p.replay == kind then some i else none
+
+def LocalRows.plans (rows : LocalRows) : List Plan := rows.entries.map Prod.snd
+
+/-- Probe each endpoint with the strict update compiler. An unsupported
+action remains available to other compilers. Coverage still requires a
+certificate for every original endpoint, including all skipped candidates. -/
+elab "infer_local_rows " ds:term " using " enc:term : term =>
+  withSelection ds enc none fun state ctx encode slots methods => do
+    let mut pairs := #[]
+    for d in methods, i in [:methods.size] do
+      if !d.consumeMData.isAppOfArity ``action 4 then continue
+      if let some p ← observing? (inferUpdate state ctx encode d slots) then
+        pairs := pairs.push (← mkAppM ``Prod.mk #[mkNatLit i,p])
+    let pair ← mkAppM ``Prod #[mkConst ``Nat, mkConst ``Plan]
+    mkAppM ``LocalRows.mk #[← mkListLit pair pairs.toList]
+
 private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermElabM Expr :=
   withSelection ds encoder ks fun state ctx encode slots methods => do
     let rows ← methods.mapM fun d => inferUpdate state ctx encode d slots

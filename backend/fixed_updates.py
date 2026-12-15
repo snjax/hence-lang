@@ -18,6 +18,14 @@ def load(module, declaration):
     return Updates(rows)
 
 
+def load_local(module, declaration):
+    rows = fixed._evaluate(module, declaration, DRIVER, "FormalEVM.IR.Auto.Update.exportLocalRows",
+                           "FormalEVM.IR.Auto.InferUpdates", "FormalEVM.EVM.Keccak")
+    if any(row["replay"] not in ("write", "event", "guarded") for row in rows):
+        raise ValueError("unknown local replay mode")
+    return Updates(rows)
+
+
 def source_word(x, depth=0):
     kind, n = x
     if kind == "temp":
@@ -280,6 +288,9 @@ class Updates:
     @property
     def names(self):
         return tuple(self.rows)
+
+    def replay(self, mode):
+        return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""

@@ -40,18 +40,19 @@ named_storage slotNames, storage (a : Pool) := [
 
 def slot (name : String) := slotNames.idxOf name
 
--- Candidate families are selected by the computations or events used
--- directly by their bodies. The independent entry proof checks the partition.
+-- Derive projections and local changes by symbolic compilation.
+-- The independent entry proof checks the partition.
 def readRows := infer_read_rows methods using storage
 def fields : List (Surface.FieldRead Pool) :=
   infer_reads (FrameProof.pick methods readRows) using storage
 
-def admin := infer_rows methods using storage actions_with [commit] without_refs [Pool.funds,Pool.pay]
-def applying := infer_rows methods using storage actions_with [emit]
-  without_refs [Pool.amp,Pool.redeem,Events.queueFee,Events.queueOwner]
-def scheduled := infer_rows methods using storage actions_with [emit,Math.add] without_refs [Pool.amp,Pool.redeem]
-def updates := infer_updates methods selecting (admin ++ applying ++ scheduled) using storage
+def localRows := infer_local_rows methods using storage
+def admin := localRows.indices .write
+def applying := localRows.indices .event
+def scheduled := localRows.indices .guarded
 
+-- Hints for the remaining families use computations or events referenced
+-- directly by the method bodies.
 def quoteA := infer_rows methods using storage views_with [Pool.amp] without_refs [Pool.supply]
 def changeA := infer_rows methods using storage actions_with [Events.ramp] without_refs []
 def freezeA := infer_rows methods using storage actions_with [Events.stop] without_refs []

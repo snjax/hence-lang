@@ -120,7 +120,10 @@ def ambiguous := infer_updates methods selecting [0] using duplicate
 """, "unsupported update source", "missing action at index 4", "ambiguous storage source")
     mutations(a)
     files = three_pool.artifacts()
-    assert len(three_pool.updates().names) == 8
+    local = three_pool.updates()
+    groups = [local.replay(mode) for mode in ("write", "event", "guarded")]
+    assert list(map(len, groups)) == [4, 2, 2]
+    assert sorted(sum(groups, [])) == sorted(local.names)
     for name in ("Code", "FlowHints", "EventHints", "ProposalHints"):
         assert files[name] == (ROOT / "FormalEVM/ThreePool" / f"{name}.lean").read_text()
     print(f"Fixed updates: {len(three_pool.updates().names)} unchanged pool actions, negative controls passed")

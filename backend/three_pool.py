@@ -40,7 +40,7 @@ def getters():
 
 @_plans.plan
 def updates():
-    return fixed_updates.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.updates")
+    return fixed_updates.load_local("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.localRows")
 
 
 @_plans.plan
@@ -192,9 +192,7 @@ def generate_body(image, methods, events):
 
     # Select a schedule from the inferred transition. The order of arms
     # preserves the existing router and all certified entry points.
-    for name in _declarations():
-        if name not in updates().rows:
-            continue
+    for name in updates().names:
         updates().emit(name, arm, emit, reject=BAD, done=END, stage=True, defer_inputs=True)
 
     external().emit(emit, reject=BAD, call=call, query="funds", pay="pay", pull="pull",
@@ -349,11 +347,10 @@ end FormalEVM.ThreePool
     # The order is the DSL interface order. The independent binding to each
     # storage field and the required coverage live in ThreePool/Reads.lean.
     hints = lift.module(ns, runtime_code, [labels[n+".body"] for n in getters().names])
-    local = [name for name, row in updates().rows.items() if not row["logs"]]
+    local = updates().replay("write")
     writes = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in local])
-    scheduled = [name for name, row in updates().rows.items()
-                 if fixed_updates.results(row["tests"])]
-    changes = [name for name, row in updates().rows.items() if row["logs"] and name not in scheduled]
+    scheduled = updates().replay("guarded")
+    changes = updates().replay("event")
     events = lift.effects_module(ns, runtime_code, [labels[n+".body"] for n in changes], name="changes")
     proposals = lift.guarded_module(ns, runtime_code, [labels[n+".body"] for n in scheduled],
                                     name="proposals")
