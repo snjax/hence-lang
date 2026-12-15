@@ -27,6 +27,27 @@ def probe (data : EVM.Bytes) (shares value : Nat) (gas := 50000) (warm := false)
   (World.Execution.run j ⟨250,200,100,value,data,gas,ro⟩).map fun o =>
     (o.exit, o.gasLeft, o.observed.map fun t => (t.frame.codeAt.val,t.frame.readOnly))
 
+-- Check both directions of the initial guard comparison independently
+-- of the plan extractor. Preserve the first call when changing its guards.
+def initialOK : Bool := Id.run do
+  let .ok p := DSL.Service.parse raw DSL.Exchange.Full.imports | return false
+  let some e := p.method "{issue}" | return false
+  let .branch pre test yes (.finish xs result) := e.body | return false
+  let guards := xs.takeWhile DSL.Service.Conjunction.plain
+  let call :: rest := xs.dropWhile DSL.Service.Conjunction.plain | return false
+  let matchesSource := fun actions =>
+    let updated := {{e with body := .branch pre test yes (.finish actions result)}}
+    let methods := p.methods.map fun m => if m.name == e.name then updated else m
+    liquidityLayout.source {{p with methods}} "{issue}" "{remove}"
+  let typed : DSL.Service.Action :=
+    .rule ⟨[], .require (.ne (.scalar "token") (.addr 0)) (some ⟨"Denied",[],[]⟩)⟩ none
+  return matchesSource xs && !(matchesSource (guards ++ typed :: call :: rest)) &&
+    guards.all fun g =>
+      let other := guards.filter (· != g)
+      !(matchesSource (other ++ call :: rest)) &&
+      !(matchesSource (other ++ call :: g :: rest)) &&
+      !(matchesSource (guards ++ call :: g :: rest))
+
 def entryOK : Bool := Id.run do
   -- Check both directions of the common guard set comparison. Preserve the
   -- required value guard so it cannot mask either stale schedule.
@@ -47,7 +68,7 @@ def entryOK : Bool := Id.run do
   let some (.reverted [],_,[]) := probe (add.take 99) 12 1 | return false
   let some (.reverted [],_,deadline) := probe (burn 0) 12 0 | return false
   let branches := [(add,0,floor,300), (add,12,1,400), (burn 1,12,0,400)]
-  return hot == cold+6000 && deadline == {('[(400,true)]' if changed else '[]')} &&
+  return initialOK && hot == cold+6000 && deadline == {('[(400,true)]' if changed else '[]')} &&
     branches.all fun (data,n,v,peer) => Id.run do
       let some (.reverted [],_,seen) := probe data n v | return false
       let some (.exception,0,[]) := probe data n v (ro:=true) | return false
@@ -82,7 +103,8 @@ end FormalEVM.Request
 def variant(source):
     return (source.replace("addLiquidity", "contribute")
                   .replace("removeLiquidity", "redeem")
-                  .replace("msg.value >= 1000000000", "msg.value > 15")
+                  .replace("factory != zero && token != zero && msg.value >= 1000000000",
+                           "msg.value > 15 && token != zero && factory != zero && msg.value > 15")
                   .replace("deadline > block.timestamp && minEth > 0 && minTokens > 0 && shares > 0",
                            "deadline >= block.timestamp && minEth > 0 && shares > 0"))
 
@@ -94,7 +116,9 @@ def main():
     original = "deadline > block.timestamp && maxTokens > 0 && msg.value > 0"
     shuffled = ("msg.value > 0 && maxTokens > 0 && deadline > block.timestamp && "
                 "deadline > block.timestamp && maxTokens > 0")
-    duplicate = base.replace(original, shuffled)
+    duplicate = base.replace(original, shuffled).replace(
+        "factory != zero && token != zero && msg.value >= 1000000000",
+        "token != zero && msg.value >= 1000000000 && token != zero && factory != zero && factory != zero")
     # Keep another strict and a non-strict time check in the body.
     extra = altered.replace(original, "minLiquidity >= block.timestamp && " + shuffled +
                             " && maxTokens > block.timestamp")

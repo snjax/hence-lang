@@ -160,16 +160,18 @@ private def entryOf (p : Service.Program) (spec : Entry) : Except String Entry :
   | [e] => pure e
   | _ => throw s!"ambiguous liquidity role {spec.name}"
 
+-- Infer a candidate from the pure prefix only. Comparing the whole body
+-- with that candidate rejects missing or conflicting demands as well as
+-- predicates moved across a typed failure, write or external call.
 private def initialFloor (b : Body) : Except String Floor := do
-  let .finish (a::t::.rule ⟨[],.require c none⟩ none::tail) result := b
-    | throw "missing initial deposit minimum"
-  let .finish (x::y::_::rest) outputs := fresh | throw "missing seed model"
-  unless a == x && t == y && tail == rest && result == outputs do
+  let .finish actions _ := b | throw "missing seed settlement"
+  let candidate : Option Floor := (actions.takeWhile Service.Conjunction.plain).findSome? fun
+    | .rule ⟨[],.require (.le (.lit n) (.scalar "$value")) none⟩ none => some ⟨false,n⟩
+    | .rule ⟨[],.require (.lt (.lit n) (.scalar "$value")) none⟩ none => some ⟨true,n⟩
+    | _ => none
+  let some floor := candidate | throw "missing initial deposit minimum"
+  unless Service.Conjunction.agrees (some b) (freshWith floor) do
     throw "unsupported seed settlement"
-  let floor : Floor ← match c with
-    | .le (.lit n) (.scalar "$value") => pure ⟨false,n⟩
-    | .lt (.lit n) (.scalar "$value") => pure ⟨true,n⟩
-    | _ => throw "unsupported initial deposit minimum"
   unless floor.minimum < 2^256 do throw "initial deposit minimum exceeds word"
   return floor
 

@@ -1,6 +1,6 @@
 """Regressions for V1 role inference and guard lowering from Service.Program."""
 from contextlib import contextmanager
-from itertools import product
+from itertools import permutations, product
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -141,8 +141,24 @@ def main():
     changed = changed.replace("require eth >= minEth && tokens >= minTokens",
                               "require tokens > minTokens && eth >= minEth")
 
+    # Every ordering of the three empty-pool demands should compile to
+    # the same plan, including repetitions split over multiple statements.
+    initial = ("factory != zero", "token != zero", "msg.value >= 1000000000")
+    guards = " && ".join(initial)
+    assert source.count(guards) == 1
+    shuffled = [source.replace(guards, " && ".join(order) + "\n      require " + " && ".join(order[::-1]))
+                for order in permutations(initial)]
+
     # Refuse to silently keep a shared block when the DSL no longer matches it.
     invalid = [
+        (guards, " && ".join(initial[1:]), "unsupported seed settlement"),
+        (guards, " && ".join(initial[::2]), "unsupported seed settlement"),
+        (guards, " && ".join(initial[:2]), "missing initial deposit minimum"),
+        ("token != zero && msg.value", "token != self && msg.value", "unsupported seed settlement"),
+        (guards, guards + " && msg.value > 999999999", "unsupported seed settlement"),
+        (guards, guards + " && msg.value >= 1000000001", "unsupported seed settlement"),
+        ("require registered == self", "require token != zero\n      require registered == self",
+         "unsupported seed settlement"),
         ("msg.value >= 1000000000", "msg.value >= 2^256", "initial deposit minimum exceeds word"),
         ("msg.value >= 1000000000", f"msg.value > {2**256 - 1}", "initial deposit minimum exceeds word"),
         ("maxTokens > 0 && msg.value > 0", "maxTokens > 0", "missing positive deposit"),
@@ -224,9 +240,11 @@ def main():
     duplicate_route = extend(route.replace("tokenToTokenSwapInput", "secondHop"))
     collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
                        extra("buyAndFree22457070633", "Nat"))
-    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, split, *rejected = market.trade_plans(
+    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, split, *batch = market.trade_plans(
         [source, changed, moved, duplicate, number, address, collision, number, renamed, duplicate_route, stricter] +
-        [source.replace(old, new, 1) for old, new, _ in invalid])
+        shuffled + [source.replace(old, new, 1) for old, new, _ in invalid])
+    assert batch[:len(shuffled)] == [base] * len(shuffled)
+    rejected = batch[len(shuffled):]
     assert ambiguous == "ambiguous direct role tokenToEthSwapOutput", ambiguous
     assert conflict == "ambiguous routed role tokenToTokenSwapInput", conflict
     assert routed["routes"] == [dict(row, name=aliases[row["name"]]) for row in base["routes"]]

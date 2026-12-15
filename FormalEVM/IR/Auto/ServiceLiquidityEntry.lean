@@ -98,30 +98,28 @@ structure Layout where
 section
 open DSL.Exchange.Full.Liquidity.Term
 
-/-- Compare the actual source up to the first interaction. Constructor
-    registration, pricing and settlement have their own continuation proofs. -/
+/-- Bind the initial guards to the source. In the empty-pool branch keep
+    the complete continuation from the first observable operation onwards. -/
 def Layout.source (l : Layout) (p : Program) (issueName burnName : String) : Bool := Id.run do
   let some add := p.method issueName | return false
   let some remove := p.method burnName | return false
-  let .branch pre test (.finish yes _) (.finish no _) := add.body | return false
+  let .branch pre test (.finish yes _) initial := add.body | return false
   let .finish withdrawal _ := remove.body | return false
+  let .finish actions _ := initial | return false
+  let candidate : Option Floor := (actions.takeWhile Conjunction.plain).findSome? fun
+    | .rule ⟨[],.require (.le (.lit n) (.scalar "$value")) none⟩ none => some ⟨false,n⟩
+    | .rule ⟨[],.require (.lt (.lit n) (.scalar "$value")) none⟩ none => some ⟨true,n⟩
+    | _ => none
+  let some floor := candidate | return false
   let clean := fun n (as : List DSL.Service.Action) => as.filter fun a => !(totalCheck n a)
-  let a::b::.rule ⟨[], .require q none⟩ none::k::_ := clean add.inputs.length no | return false
-  let .finish (x::y::_::r::_) _ := fresh | return false
-  -- Only the unconditional checks before the branch commute. Each scheduled
-  -- demand is pure and reverts with the same empty error.
   let actual := clean add.inputs.length pre
   let scheduled := (Guard.after l.deadline :: l.common).map Guard.demand
-  let floor := match q with
-    | .le (.lit n) (.scalar "$value") => l.minimum == max 1 n
-    | .lt (.lit n) (.scalar "$value") => l.minimum == n+1
-    | _ => false
-  return floor && decide (p.base = DSL.Exchange.program ∧
+  return l.minimum == floor.minimum && PrefixEquiv.agrees initial (freshWith floor) &&
+    decide (p.base = DSL.Exchange.program ∧
     add.inputs = issuance.inputs ∧ add.outputs = issuance.outputs ∧ add.payable = true ∧
     remove.inputs = redemption.inputs ∧ remove.outputs = redemption.outputs ∧ remove.payable = false ∧
     (actual ⊆ scheduled ∧ scheduled ⊆ actual) ∧
     Guard.value ∈ l.common ∧ test = (DSL.Expr.lit 0).lt shares ∧
-    [a,b,k] = [x,y,r] ∧
     (clean add.inputs.length yes).take (l.funded.length+2) =
       l.funded.map Guard.demand ++ [check (cash.sub value),readReserve] ∧
     (clean remove.inputs.length withdrawal).take (l.redeemed.length+2) =
