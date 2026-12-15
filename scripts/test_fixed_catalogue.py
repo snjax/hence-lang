@@ -63,6 +63,33 @@ def check_ambiguous():
         raise AssertionError("ambiguous catalogue accepted")
 
 
+def check_coverage(methods, events):
+    coverage = fixed.EntryCoverage(methods)
+    for name in reversed(methods):
+        assert coverage.take(name) == methods[name]
+    coverage.finish()
+    for name, why in (("fee", "multiple emitters"), ("extra", "undeclared ABI")):
+        try:
+            coverage.take(name)
+        except ValueError as error:
+            assert why in str(error) and name in str(error)
+        else:
+            raise AssertionError(name)
+    # A same-size change and an extension can both escape a count-only check.
+    from backend import generate
+    for remove, why in ((False, "missing emitters"), (True, "undeclared ABI")):
+        declared = methods | {"extra": (0xFEEDF00D, 0, True)}
+        if remove:
+            del declared["fee"]
+        try:
+            three_pool.generate_body(generate.Image(), declared, events)
+        except ValueError as error:
+            assert why in str(error), error
+            assert ("fee" if remove else "extra") in str(error), error
+        else:
+            raise AssertionError("incomplete body accepted")
+
+
 def main():
     methods, events = three_pool.catalogue()
     reverse, (changed, topics), (other, tags) = samples()
@@ -81,6 +108,7 @@ def main():
     assert {k for k in events if topics[k] != events[k]} == {"AddLiquidity"}
     # The committed Code module includes all runtime regions and the creation prefix.
     assert three_pool.artifacts()["Code"] == (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    check_coverage(methods, events)
     # The event topic now comes from the inferred deposit action. Vary both
     # inputs in this emission-only test. test_three_pool_rebuild uses real DSL.
     deposit = replace(three_pool.deposit(), topic=topics["AddLiquidity"])

@@ -36,6 +36,29 @@ def catalogue(rows):
     return methods, events
 
 
+class EntryCoverage:
+    """Record the actual gates emitted by a backend before resolving jumps.
+
+    Fixed.catalogue has checked label and selector uniqueness. This early
+    diagnostic does not replace the Lean replay of the dispatch table.
+    """
+    def __init__(self, methods):
+        self._methods = methods
+        self._pending = set(methods)
+
+    def take(self, name):
+        if name not in self._methods:
+            raise ValueError(f"undeclared ABI method {name}")
+        if name not in self._pending:
+            raise ValueError(f"multiple emitters for ABI method {name}")
+        self._pending.remove(name)
+        return self._methods[name]
+
+    def finish(self):
+        if self._pending:
+            raise ValueError(f"missing emitters for ABI methods: {', '.join(sorted(self._pending))}")
+
+
 def _lake(*args, source=None):
     result = lake_build.run(ROOT, *args, input=source, text=True, stdout=subprocess.PIPE)
     if result.returncode:

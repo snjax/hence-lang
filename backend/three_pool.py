@@ -13,10 +13,7 @@ _plans = fixed.Batch()
 
 @_plans.plan
 def _interface():
-    methods, events = fixed.load("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.ThreePool.abi")
-    if len(methods) != 38 or len(events) != 11:
-        raise ValueError("incomplete ThreePool interface")
-    return methods, events
+    return fixed.load("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.ThreePool.abi")
 
 
 @_plans.plan
@@ -165,11 +162,13 @@ def creation(code):
 
 @_plans.compile
 def generate_body(image, methods, events):
+    coverage = fixed.EntryCoverage(methods)
+
     def emit(text):
         image.emit(three_math.checked(text, "reject"))
 
     def arm(name, checks=""):
-        tag, count, view = methods[name]
+        tag, count, view = coverage.take(name)
         emit(bucket.fixed_gate(name, tag, count))
         if checks:
             emit(checks)
@@ -256,6 +255,7 @@ def generate_body(image, methods, events):
     error("swapSlip", exchange().reason)
     error("few", single().reason)
     error("proSlip", removal().reason)
+    coverage.finish()
 
 
 SOLVERS = fixed.ROOT / "examples/checked/solvers"
