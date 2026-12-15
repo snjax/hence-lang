@@ -164,14 +164,16 @@ def trusted_profile(bundle, files, pinned):
                 json.dumps(client.get("facts"), sort_keys=True) != json.dumps(standalone, sort_keys=True) or
                 json.dumps(token, sort_keys=True) != json.dumps(expected, sort_keys=True)):
             raise ValueError("Mismatched certified token link, client or assumptions")
-        if version == 7:
+        if version >= 7:
             product = cases.get("Product")
             indexed = {k[len(base+"Product/"):]: v for k, v in files.items() if k.startswith(base+"Product/")}
             if not isinstance(product, dict) or product.get("files") != indexed:
                 raise ValueError("Missing Product certificate inventory")
-            expected = release.product_record(bundle / base, bundle)
+            expected = release.product_record(bundle / base, bundle, version)
             if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("Mismatched Product claims, code or assumptions")
+            if version == 8:
+                return "trusted v8 including ERC20 calls, exchange inputs, reserve limits and rounding bounds"
             return "trusted v7 including Fixed, certified peers, token calls and two exchange rounding bounds"
         return "trusted v6 including Fixed histories, certified peer, getter, conditional bound and ERC20 link"
     return "trusted v2 including certified peer, trust facts and conditional guarantees"

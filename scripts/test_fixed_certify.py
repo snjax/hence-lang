@@ -45,6 +45,16 @@ def check_product_bundle(out):
             else:
                 raise AssertionError(f"accepted an invalid Product bundle: {expected}")
 
+        # A well-formed v7 reserve bound omits the link to the current call.
+        # Updating the file digest must not silently weaken a v8 check.
+        full = proof.read_bytes()
+        partial = full.replace(release.PRODUCT_BOUNDS[1][1].encode(), release.PRODUCT_BOUNDS_V7[1][1].encode())
+        assert partial != full
+        proof.write_bytes(partial)
+        report.write_text(json.dumps(dict(original, sourceProofSHA256=sha256(partial).hexdigest())))
+        reject("Wrong Product method or rounding bound")
+        proof.write_bytes(full)
+        report.write_text(json.dumps(original))
         changed = json.loads(report.read_bytes())
         next(row for row in changed["additional"] if row["provider"] == "z3")["result"] = "unknown"
         report.write_text(json.dumps(changed))

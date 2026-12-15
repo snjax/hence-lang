@@ -831,8 +831,9 @@ class Bundle(unittest.TestCase):
                                      "--runtime", "backend/token.runtime.hex", "--trust", "native", "--out", proof],
                                     cwd=self.root, check=True)
         self.assertIn("v6", verify())
-        with patch.dict(profile, format=7), self.assertRaisesRegex(ValueError, "Product certificate inventory"):
-            verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": 7})
+        for version in (7, 8):
+            with patch.dict(profile, format=version), self.assertRaisesRegex(ValueError, "Product certificate inventory"):
+                verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": version})
         self.assertIn("v6", verify())
         self.assertEqual(link["facts"], {"native_decide": 3})
         with patch.dict(receipt, facts={"native_decide": 0}), self.assertRaisesRegex(ValueError, "Mismatched certified token"):

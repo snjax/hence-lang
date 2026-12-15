@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 7  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token, v7 rounding
+TRUSTED_FORMAT = 8  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token, v7 rounding, v8 swap limits
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -22,10 +22,14 @@ TOKEN_LINK = "TokenLink/TokenLink.lean"
 TOKEN_SOURCE = "examples/fixed/Collection.lean"
 TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
 FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
-FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6, 7: FIXED_V6}
+FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6, 7: FIXED_V6, 8: FIXED_V6}
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
-PRODUCT_BOUNDS = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
+PRODUCT_BOUNDS_V7 = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
                   ("sellY", "x*y <= result.x*result.y && result.x*result.y < x*y + result.y"))
+PRODUCT_BOUNDS = (
+    ("sellX", "x + args.dx == result.x && result.y + args.minY <= y && " + PRODUCT_BOUNDS_V7[0][1]),
+    ("sellY", "y + args.dy == result.y && result.x + args.minX <= x && " + PRODUCT_BOUNDS_V7[1][1]),
+)
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -675,8 +679,11 @@ def fixed_token_record(root, source):
                 availability="Catalog coverage includes reverts and exceptional exits. Call success is not guaranteed.")
 
 
-def product_record(root, source):
+def product_record(root, source, version=TRUSTED_FORMAT):
     """Check the identity and scope of the claims before independent rebuild."""
+    if version not in (7, 8):
+        raise ValueError("Unsupported Product version")
+    bounds = PRODUCT_BOUNDS_V7 if version == 7 else PRODUCT_BOUNDS
     folder = root / "Product"
     package = folder / "package"
     files = inventory(folder)
@@ -733,14 +740,16 @@ def product_record(root, source):
                         or "measure .nondecreasing" not in body or "Timed.ExactPeerProperty " not in body):
                     raise ValueError("Missing Product reserve invariant")
             else:
-                method, expr = PRODUCT_BOUNDS[int(name[-1]) - 1]
-                if (f'fixed_post _root_.Product.State from "{expr}"' not in body
-                        or f'Product.methods "{method}" relation' not in body or "Timed.Postcondition " not in body):
+                method, expr = bounds[int(name[-1]) - 1]
+                expected = (f'def relation := fixed_post _root_.Product.State from "{expr}"' if version == 7 else
+                            f'def relation := fixed_call_post _root_.Product.State using _root_.Product.methods "{method}" from "{expr}"')
+                if (expected not in body.splitlines() or
+                        f'Product.methods "{method}" relation' not in body or "Timed.Postcondition " not in body):
                     raise ValueError("Wrong Product method or rounding bound")
         facts[name] = {k: sum(r["provider"] == k for r in rows) for k in ("native_decide", "z3")}
     return dict(files=files, policy="z3", theorem=theorem, facts=facts,
                 sources={f: sha((source / f).read_bytes()) for f in (PRODUCT_SOURCE, *TOKEN_IMAGES)},
-                bounds=dict(PRODUCT_BOUNDS), measure="x*y", order="nondecreasing",
+                bounds=dict(bounds), measure="x*y", order="nondecreasing",
                 scope="Supported direct histories after successful creation. Bounds concern successful calls only.",
                 tokens="Constructor targets require the certified ERC20 code and token state and key premises.",
                 availability="Success of external calls and cumulative user outcomes are not guaranteed.")
@@ -793,6 +802,7 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                     3: "Scalar, Fixed and certified peer compiler certificate suite",
                     4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
                     5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
+                    8: "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
                     7: "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
                     6: "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
                 }[version]
