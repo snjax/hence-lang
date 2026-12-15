@@ -94,6 +94,9 @@ def measure():
                                     order=order, getters=getters, updates=updates, methods=methods, **options)
 
     with chain.anvil() as rpc:
+        # freeze rewrites started. Keep its SSTORE cost identical across
+        # layouts even when only one replay crosses a wall-clock second.
+        rpc.call("anvil_setBlockTimestampInterval", 1)
         for weights, saved in ((None, 1), ({"endTime": 10000}, 13)):
             old = legacy(compile_image, call_weights=weights)
             new = compile_image(call_weights=weights)
