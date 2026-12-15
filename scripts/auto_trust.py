@@ -84,13 +84,18 @@ class Audit:
                            standard=sorted(used & ALLOWED), additional=entries)
 
 
-def check(package, folder, expected, binding, trust, namespaces):
+def instrument(binding, trust, namespaces):
     audit = None
     if trust is not None:
         audit = Audit(trust, namespaces)
         binding = ("import Lean\n" + binding.replace("#print axioms delivered", "") +
                    "#print axioms FormalEVM.Request.delivered\n" + REPORT)
-    replay(package, folder, expected, binding, trust_audit=audit)
+    return binding, audit
+
+
+def check(package, folder, expected, binding, trust, namespaces, *, extensions=()):
+    binding, audit = instrument(binding, trust, namespaces)
+    replay(package, folder, expected, binding, trust_audit=audit, extensions=extensions)
     return audit.report if audit else None
 
 
@@ -105,7 +110,7 @@ def check_output(out, trust):
             raise FileExistsError(path)
 
 
-def publish(out, proof, report):
+def publish(out, proof, report, *, announce=True):
     """The sidecar covers the entire delivered theorem, including linked programs."""
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -121,5 +126,6 @@ def publish(out, proof, report):
             sidecar = out.with_name(out.name + ".trust.json")
             with sidecar.open("x") as f:
                 f.write(encoded)
-            counts = Counter(r["provider"] for r in report["additional"])
-            print(f"Trusted facts  {dict(counts)}  see {sidecar}", flush=True)
+            if announce:
+                counts = Counter(r["provider"] for r in report["additional"])
+                print(f"Trusted facts  {dict(counts)}  see {sidecar}", flush=True)

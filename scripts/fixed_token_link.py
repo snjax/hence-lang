@@ -25,29 +25,34 @@ def assemble(item, init, runtime, trust):
     if mode != "TotalWithPeers":
         raise ValueError("token link requires a Fixed client with external requests")
     client = "_root_." + names[0]
+    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust)
+    return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
+
+
+def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery"):
     inputs = f"""
 namespace FormalEVM.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 def targets (s : {client}.State) :=
-  (infer_targets {client}.methods using Client.slots at s) ++
-  (infer_call_targets {client}.methods using Client.slots at s)
+  (infer_targets {client}.methods using {scope}.slots at s) ++
+  (infer_call_targets {client}.methods using {scope}.slots at s)
 def requests :=
-  (infer_interfaces {client}.methods using Client.slots) ++
-  (infer_call_interfaces {client}.methods using Client.slots)
+  (infer_interfaces {client}.methods using {scope}.slots) ++
+  (infer_call_interfaces {client}.methods using {scope}.slots)
 def initToken : Bytes := {init}
 def peer : Bytes := {runtime}
-def Delivery : Prop :=
+def {delivery} : Prop :=
   ∃ p inv router groups,
-    Timed.Certified {boot} {code} p {client}.init Client.slots inv router
-      Client.events {client}.methods groups (Views.ready Client.slots inv) ∧
-    (∀ a, inv a → Client.condition a) ∧
+    Timed.Certified {boot} {code} p {client}.init {scope}.slots inv router
+      {scope}.events {client}.methods groups (Views.ready {scope}.slots inv) ∧
+    (∀ a, inv a → {scope}.condition a) ∧
     FixedPeers targets {client}.methods ∧ Interfaces requests {client}.methods ∧
     TokenPeer.Installed initToken peer ∧ Token.Implements peer ∧
     TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
-    Timed.TotalWithCatalog {boot} {code} p {client}.init Client.slots inv router
-      {client}.methods groups (Views.ready Client.slots inv) targets [peer]
-#eval IO.println ("ABI " ++ Client.abi.json.compress)
+    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
+      {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
+#eval IO.println ("ABI " ++ {scope}.abi.json.compress)
 end FormalEVM.Request
 """
     closed = auto_trust.Tactics(trust).closed
@@ -68,23 +73,23 @@ theorem serves : Remote.Local.Serves requests peer :=
 theorem effects : TokenPeer.Effects requests peer :=
   TokenPeer.effects (hs := requests) (by {closed})
 
-theorem verified : Delivery := by
-  refine ⟨_, _, _, _, Client.certified, fun _ h => h.2, uses.1, uses.2,
+theorem verified : {delivery} := by
+  refine ⟨_, _, _, _, {scope}.certified, fun _ h => h.2, uses.1, uses.2,
     TokenPeer.installed, Token.certified, effects, serves, ?_⟩
-  apply Client.certified.totalWithCatalog uses.1 uses.2
+  apply {scope}.certified.totalWithCatalog uses.1 uses.2
   intro code mem
   rcases List.mem_singleton.mp mem with rfl
   exact serves
 end FormalEVM.TokenLink
 """
-    binding = """
+    binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
-theorem delivered : Delivery := TokenLink.verified
+theorem delivered : {delivery} := TokenLink.verified
 #print axioms delivered
 end FormalEVM.Request
 """
-    return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
+    return inputs, glue, binding
 
 
 def replay(item, init, runtime, trust):

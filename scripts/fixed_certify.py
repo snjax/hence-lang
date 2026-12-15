@@ -1,0 +1,70 @@
+"""Build a Fixed package and separately audited consequences of the same bytecode."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import auto_trust
+import fixed_property as prop
+import fixed_token_link as token
+import fixed_views as views
+
+
+def extension(name, imports, spec, proof, binding, files, trust, scope):
+    # The proposition imports the base specification, only the proof imports
+    # the checked bytecode certificate. Audit each final request in isolation.
+    expected = imports + "import Expected\n" + spec
+    cert = f"import {name}Expected\nimport Certificate\n" + proof
+    request = f"import {name}Expected\nimport {name}Certificate\n" + binding
+    request, audit = auto_trust.instrument(request, trust, ("FixedRequest", scope))
+    # Also emit a self-contained source equivalent to the module sequence.
+    source = (imports + files["Expected.lean"] + spec +
+              files["Certificate.lean"].removeprefix("import Expected\n") + proof + binding)
+    return (name, expected, cert, request, audit), source
+
+
+def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False,
+            creation=None, runtime=None):
+    views.validate("build", source, directory, trust)
+    if directory.is_symlink() or directory.exists():
+        raise FileExistsError(directory)
+    if (creation or runtime) and not link_token:
+        raise ValueError("--creation and --runtime require --link-token")
+    prop.observable(query)
+    prop.direction(order)
+    modules = [*prop.MODEL, prop.LINK, "IR.Auto.Batch.PeerProperty"]
+    if link_token:
+        init = token.literal(creation or token.DEFAULT / "token.creation.hex")
+        peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
+        modules.extend(token.MODULES)
+    program = source.read_text()
+    views.build_modules(*views.MIXED, *modules)
+    files = views.generate_package("build", source, directory, trust, program, mixed_built=True)
+    parts = prop.obligation(source, query, order, trust, files, delivery="PropertyDelivery")
+    jobs = [extension("Property", *parts, files, trust, "FixedModel")]
+    if link_token:
+        if "assumptions.json" not in files:
+            raise ValueError("token link requires a Fixed client with external requests")
+        boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
+        parts = token.obligation("_root_." + source.stem, boot, code, init, peer, trust,
+                                 scope="FixedRequest", delivery="TokenDelivery")
+        imports = "".join(f"import FormalEVM.{m}\n" for m in token.MODULES)
+        jobs.append(extension("TokenLink", imports, *parts, files, trust, "TokenLink"))
+    with TemporaryDirectory() as workspace:
+        report = auto_trust.check(files, Path(workspace), files["Expected.lean"], files["Request.lean"],
+                                  trust, ("FixedRequest",), extensions=[job for job, _ in jobs])
+    # Rename a complete sibling tree only after all proof and audit checks succeeded.
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=directory.parent) as tmp:
+        stage = Path(tmp) / "release"
+        views.finish("build", source, stage / "package", trust, files, report)
+        for (name, _, _, _, audit), proof in jobs:
+            auto_trust.publish(stage / f"{name}.lean", proof, audit.report if audit else None, announce=False)
+        if directory.exists() or directory.is_symlink():
+            raise FileExistsError(directory)
+        stage.rename(directory)
+    qualifier = "supported " if "assumptions.json" in files else ""
+    print(f"Certified {source.stem} in {directory}. "
+          f"Every DSL transition from an invariant state {prop.ORDERS[order]} {query}. "
+          f"Verified on every step of all {qualifier}direct histories from successful creation.")
+    if link_token:
+        print("Linked ERC20 bytecode. Targets must be outside precompiles with the pinned code. "
+              "Effects require reachable token state and separated keys at each call.")

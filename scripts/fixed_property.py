@@ -35,28 +35,34 @@ open DSL.Fixed
 
 
 def assemble(path, query, order, trust, files):
+    imports, inputs, proof, binding = obligation(path, query, order, trust, files)
+    if files is None:
+        source = source_model(path)
+    else:
+        from fixed_views import prelude
+        source = prelude(path)
+        proof += files["Certificate.lean"].removeprefix("import Expected\n")
+    return imports + source + inputs, proof, binding
+
+
+def obligation(path, query, order, trust, files, *, delivery="Delivery"):
     headers = [*MODEL]
     solver = auto_trust.Tactics(trust)
     if solver.solver:
         headers.append("Automation.Solver")
     ns = "_root_." + path.stem
     ordterm = direction(order)
-    program = ""
     extra = ""
     witness = "FixedModel.checked"
-    if files is None:
-        source = source_model(path)
-    else:
-        from fixed_views import MIXED, prelude
+    if files is not None:
+        from fixed_views import MIXED
         remote = "assumptions.json" in files
         prop, lift = ("ExactPeerProperty", "peerProperty") if remote else ("ExactProperty", "property")
         if remote:
             headers.extend([*MIXED, "IR.Auto.Batch.PeerProperty"])
         else:
             headers.append(LINK)
-        source = prelude(path)
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
-        program = files["Certificate.lean"].removeprefix("import Expected\n")
         extra = f""" ∧
   ∃ plan inv router groups ready,
     IR.Auto.Batch.Timed.Certified {boot} {code} plan {ns}.init slots inv router events
@@ -66,13 +72,13 @@ def assemble(path, query, order, trust, files):
         witness = f"""⟨FixedModel.checked, _, _, _, _, _, FixedRequest.certified,
     FixedRequest.certified.{lift} FixedRequest.total FixedModel.checked (fun _ h => h.2)⟩"""
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
-    expected = imports + source + f"""
+    inputs = f"""
 namespace FormalEVM.Request
 open FixedRequest
 set_option maxRecDepth 64000
 def measure : {ns}.State → Nat := fixed_measure {ns}.State from {observable(query)}
 def Transition : Prop := DSL.Fixed.Property.Claim condition {ns}.methods measure {ordterm}
-def Delivery : Prop := Transition{extra}
+def {delivery} : Prop := Transition{extra}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
@@ -85,17 +91,17 @@ theorem checked : Transition := by
   unfold Transition
   verify_fixed_property with [FixedRequest.condition, Request.measure] finish {solver.arithmetic}
 end FormalEVM.FixedModel
-""" + program
+"""
     binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
-theorem delivered : Delivery :=
+theorem delivered : {delivery} :=
   {witness}
 #print axioms delivered
 end FormalEVM.Request
 """
-    return expected, proof, binding
+    return imports, inputs, proof, binding
 
 
 def prove(source, query, out=None, package=None, *, trust=None, order="nondecreasing"):

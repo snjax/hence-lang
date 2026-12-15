@@ -202,7 +202,7 @@ def _check_modules(env, *modules):
         raise SystemExit("Replay failed\n" + check.stdout + check.stderr)
 
 
-def replay(package, folder, expected, binding, *, trust_audit=None):
+def replay(package, folder, expected, binding, *, trust_audit=None, extensions=()):
     env = environment(folder)
     if trust_audit is not None:
         env["FEM_SOLVER_PYTHON"] = sys.executable
@@ -226,8 +226,8 @@ def replay(package, folder, expected, binding, *, trust_audit=None):
     certificate = elaborate("Certificate")
     inputs = ("Expected", "Certificate")
 
-    def objects():
-        return {p: p.read_bytes() for m in inputs for p in folder.glob(f"{m}.olean*")}
+    def objects(modules=inputs):
+        return {p: p.read_bytes() for m in modules for p in folder.glob(f"{m}.olean*")}
 
     # Overlap the expensive certificate replay with the delivery proof.
     # All dependencies are already elaborated. The kernel still rechecks
@@ -240,6 +240,32 @@ def replay(package, folder, expected, binding, *, trust_audit=None):
         replay_inputs.result()
     if any(folder / f"{m}.olean" not in before for m in inputs) or before != objects():
         raise SystemExit("Replay input changed during verification")
+    abi = _audit(package, trust_audit, expected_report, certificate, request_report)
+
+    # Extensions import only this invocation's checked Expected and Certificate.
+    # Each has its own proposition, proof, final binding, ABI and axiom report.
+    def check_extension(job):
+        prefix, spec, proof, request, audit = job
+        modules = (prefix + "Expected", prefix + "Certificate", prefix + "Request")
+        results = []
+        images = {}
+        for name, source in zip(modules, (spec, proof, request), strict=True):
+            (folder / f"{name}.lean").write_text(source)
+            results.append(elaborate(name))
+            images.update(objects((name,)))
+        _check_modules(env, *modules)
+        if (any(folder / f"{m}.olean" not in images for m in modules)
+                or before != objects() or images != objects(modules)):
+            raise SystemExit("Replay input changed during extension verification")
+        _audit(package, audit, results[0], certificate + "\n" + results[1], results[2])
+
+    if extensions:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(check_extension, extensions))
+    return abi
+
+
+def _audit(package, trust_audit, expected_report, certificate, request_report):
     emitted = re.findall(r"^ABI (.*)$", expected_report, re.M)
     match = re.findall(r"^'FormalEVM.Request.delivered' depends on axioms: \[([^\]]*)\]$",
                        request_report, re.M)

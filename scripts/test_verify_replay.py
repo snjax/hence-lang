@@ -11,7 +11,7 @@ MODULES = ("Expected", "Certificate", "Request")
 
 
 class Replay(TestCase):
-    def exercise(self, fault=None, target=None):
+    def exercise(self, fault=None, target=None, extra=()):
         checked = []
 
         def run(cmd, **kwargs):
@@ -28,21 +28,35 @@ class Replay(TestCase):
             self.assertEqual(cmd[:2], ["lean", "--trust=0"])
             obj = Path(cmd[-2])
             obj.write_bytes(b"image")
-            output = {"Expected": "ABI []\n", "Certificate": ""}.get(obj.stem)
-            if obj.stem == "Request":
-                if fault == "rewrite":
+            output = "ABI []\n" if obj.stem.endswith("Expected") else ""
+            if obj.stem.endswith("Request"):
+                last = (extra[-1] if extra else "") + "Request" == obj.stem
+                if fault == "rewrite" and last:
                     (obj.parent / target).write_bytes(b"other")
-                axiom = "sorryAx" if fault == "axiom" else "propext"
+                axiom = "sorryAx" if fault == "axiom" and last else "propext"
                 output = f"'FormalEVM.Request.delivered' depends on axioms: [{axiom}]\n"
             return CompletedProcess(cmd, 0, output, "")
 
         with TemporaryDirectory() as tmp, patch.object(verify.subprocess, "run", run):
-            result = verify.replay({"Certificate.lean": "", "abi.json": "[]"}, Path(tmp), "", "")
-        self.assertCountEqual(checked, MODULES)
+            jobs = [(prefix, "", "", "", None) for prefix in extra]
+            result = verify.replay({"Certificate.lean": "", "abi.json": "[]"}, Path(tmp), "", "",
+                                   extensions=jobs)
+        self.assertCountEqual(checked, [prefix + m for prefix in ("", *extra) for m in MODULES])
         self.assertEqual(result, "[]\n")
 
     def test_complete(self):
         self.exercise()
+
+    def test_shared_image(self):
+        # Each module must be replayed exactly once, including both final requests.
+        self.exercise(extra=("Property", "TokenLink"))
+        for image in ("Expected.olean", "PropertyExpected.olean", "PropertyCertificate.olean.private"):
+            with self.subTest(image=image), self.assertRaisesRegex(SystemExit, "Replay input changed"):
+                self.exercise("rewrite", image, ("Property",))
+        with self.assertRaisesRegex(SystemExit, "Replay failed"):
+            self.exercise("omit", "PropertyRequest", ("Property",))
+        with self.assertRaisesRegex(SystemExit, "Unexpected axioms"):
+            self.exercise("axiom", extra=("Property",))
 
     def test_checker(self):
         for module in MODULES:

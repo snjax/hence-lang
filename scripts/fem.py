@@ -321,10 +321,17 @@ def main():
     prop.add_argument("source", type=Path)
     prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
                       help="fixed executes a trusted local Lean source")
+    certify = actions.add_parser("certify", help="build a Fixed package and certify additional claims in one run")
+    certify.add_argument("source", type=Path, help="trusted local Fixed source")
+    certify.add_argument("directory", type=Path, help="new output directory")
+    certify.add_argument("--engine", choices=("fixed",), required=True)
+    certify.add_argument("--link-token", action="store_true", help="also certify the link to ERC20")
     orders = prop.add_mutually_exclusive_group(required=True)
+    claims = certify.add_mutually_exclusive_group(required=True)
     for order in ("nondecreasing", "nonincreasing", "constant"):
-        orders.add_argument("--" + order, metavar="EXPR", dest=order,
-                            help="Nat expression over contract fields, e.g. 'x * y'")
+        for group in (orders, claims):
+            group.add_argument("--" + order, metavar="EXPR", dest=order,
+                               help="Nat expression over contract fields, e.g. 'x * y'")
     orders.add_argument("--post", nargs=2, metavar=("METHOD", "CONDITION"),
                         help="Fixed successful transition, e.g. --post sellX 'x * y <= result.x * result.y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
@@ -352,14 +359,22 @@ def main():
     token_link = actions.add_parser("link-token", help="prove a Fixed client against the certified ERC20 image")
     token_link.add_argument("client", type=Path, help="trusted local Fixed client source")
     token_link.add_argument("package", type=Path, help="compiled Fixed client")
-    token_link.add_argument("--creation", type=Path, help="token creation hex, defaults to backend/token.creation.hex")
-    token_link.add_argument("--runtime", type=Path, help="token runtime hex, defaults to backend/token.runtime.hex")
+    for command in (token_link, certify):
+        command.add_argument("--creation", type=Path, help="token creation hex, defaults to backend/token.creation.hex")
+        command.add_argument("--runtime", type=Path, help="token runtime hex, defaults to backend/token.runtime.hex")
     token_link.add_argument("--out", type=Path, help="write the joint Lean proof on success")
-    for command in (prop, up, pair, token_link):
+    for command in (prop, up, pair, token_link, certify):
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
     try:
+        if args.command == "certify":
+            import fixed_certify
+            from property_proof import ORDERS
+            order = next(k for k in ORDERS if getattr(args, k) is not None)
+            return fixed_certify.certify(args.source, args.directory, getattr(args, order), order=order,
+                                         trust=args.trust, link_token=args.link_token,
+                                         creation=args.creation, runtime=args.runtime)
         if args.command == "link-token":
             from fixed_token_link import link
             return link(args.client, args.package, args.out, trust=args.trust,
