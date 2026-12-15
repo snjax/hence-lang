@@ -41,12 +41,14 @@ def after (dir : Direction) (e : Exact) (pc : Nat) :=
 def fee (dir : Direction) (e : Exact) :=
   prepFee (fromValue dir e) + (if dir == .ethToToken then 48 else 21)
 
-def check (code : Bytes) (pc reject exit : Nat) (dir : Direction) (e : Exact) (s : Site) : Bool :=
+def prelude (code : Bytes) (pc reject : Nat) (dir : Direction) (e : Exact) (s : Site) : Bool :=
   let v := fromValue dir e
   Region.sees code pc ([.op 0x5b,.lit 2 s.resume] ++ prepOps v) &&
   Region.sees code (pc + offset v) (order reject dir ++ [.lit 2 s.entry,.op 0x56]) &&
-  decide (s.resume = after dir e pc ∧ s.resume ∈ jumpdests code) &&
-  Exchange.Price.check code s.entry reject exit e
+  decide (s.resume = after dir e pc ∧ s.resume ∈ jumpdests code)
+
+def check (code : Bytes) (pc reject exit : Nat) (dir : Direction) (e : Exact) (s : Site) : Bool :=
+  prelude code pc reject dir e s && Exchange.Price.check code s.entry reject exit e
 
 def checks (code : Bytes) (reject exit : Nat) (locks : ServiceReserve.Sites) (sites : Sites) : Bool :=
   let atSite := fun dir e => check code (locks dir e).reserve reject exit dir e (sites dir e)
@@ -94,7 +96,7 @@ theorem Checked.resume (h : Checked code pc reject exit dir e s) :
     s.resume = after dir e pc ∧ s.resume ∈ jumpdests code :=
   of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.checked).1).2
 
-local macro "walk_inputs " ops:term,+ : tactic =>
+scoped macro "walk_inputs " ops:term,+ : tactic =>
   `(tactic| ($[refine ReadPath.first $ops (by first | decide | split <;> decide) ?_]*))
 
 private theorem start (h : Checked code pc reject exit dir e s) (d : Snapshot)
@@ -104,7 +106,7 @@ private theorem start (h : Checked code pc reject exit dir e s) (d : Snapshot)
   have bytes := h.checked
   unfold amount
   cases v : fromValue dir e <;>
-    simp only [check,v,prepOps,Bool.false_eq_true,↓reduceIte,List.cons_append,List.nil_append,
+    simp only [check,prelude,v,prepOps,Bool.false_eq_true,↓reduceIte,List.cons_append,List.nil_append,
       Region.sees, Bool.and_eq_true, decide_eq_true_eq] at bytes
   · obtain ⟨⟨⟨⟨dest,⟨push,rv⟩,⟨lit,four⟩,load,_⟩,_⟩,_⟩,_⟩ := bytes
     walk_inputs ReadPath.dest dest (by omega), ReadPath.push2 _ push rv (by omega),
@@ -129,7 +131,7 @@ private theorem ether (h : Checked code pc reject exit .ethToToken e s)
   have kernel := h.kernel
   simp only [Exchange.Price.check,Bool.and_eq_true,decide_eq_true_eq] at kernel
   obtain ⟨⟨⟨⟨⟨entry,denied,_⟩,_⟩,_⟩,_⟩,_⟩ := kernel
-  simp only [check,order,List.cons_append,List.nil_append,Region.sees,
+  simp only [check,prelude,order,List.cons_append,List.nil_append,Region.sees,
     Bool.and_eq_true,decide_eq_true_eq] at bytes
   obtain ⟨⟨⟨_,z,load,val,self,a,b,lt,⟨push,j⟩,br,sub,⟨go,v⟩,jump,_⟩,_⟩,_⟩ := bytes
   refine (start h d width m).trans ?_
@@ -155,6 +157,22 @@ theorem Checked.unpaid (h : Checked code pc reject exit .ethToToken e s)
       ⟨reject,d.balance::d.input.value::r::amount d .ethToToken e::s.resume::xs,m⟩ := by
   simpa only [ite_eq_right bad] using ether h width fits word bound
 
+theorem Checked.tokenPath (h : Checked code pc reject exit .tokenToEth e s)
+    (width : xs.length ≤ 1017) (fits : 0+32 ≤ m.length) (word : read 32 m = r) :
+    ReadPath code d ⟨pc,xs,m⟩ (fee .tokenToEth e)
+      ⟨s.entry,r::d.balance::amount d .tokenToEth e::s.resume::xs,m⟩ := by
+  have bytes := h.checked
+  have kernel := h.kernel
+  simp only [Exchange.Price.check,Bool.and_eq_true,decide_eq_true_eq] at kernel
+  obtain ⟨⟨⟨⟨⟨entry,_⟩,_⟩,_⟩,_⟩,_⟩ := kernel
+  simp only [check,prelude,order,List.cons_append,List.nil_append,Region.sees,
+    Bool.and_eq_true,decide_eq_true_eq] at bytes
+  obtain ⟨⟨⟨_,self,z,load,⟨push,v⟩,jump,_⟩,_⟩,_⟩ := bytes
+  refine (start h d width m).trans (h:=21) ?_
+  walk_inputs ReadPath.selfbalance self (by simp; omega), ReadPath.zero z (by simp; omega),
+    ReadPath.load load fits word (by simp; omega), ReadPath.push2 _ push v (by simp; omega)
+  exact ReadPath.jump jump entry (by simp; omega)
+
 /-- Enter the common price routine with the pre-payment ETH balance and
     the actual response word ordered according to the trade direction. -/
 theorem Checked.path (h : Checked code pc reject exit dir e s)
@@ -170,18 +188,8 @@ theorem Checked.path (h : Checked code pc reject exit dir e s)
     simp only [ite_eq_left paid] at run
     exact run
   | tokenToEth =>
-    have bytes := h.checked
-    have kernel := h.kernel
-    simp only [Exchange.Price.check,Bool.and_eq_true,decide_eq_true_eq] at kernel
-    obtain ⟨⟨⟨⟨⟨entry,_⟩,_⟩,_⟩,_⟩,_⟩ := kernel
-    simp only [check,order,List.cons_append,List.nil_append,Region.sees,
-      Bool.and_eq_true,decide_eq_true_eq] at bytes
-    obtain ⟨⟨⟨_,self,z,load,⟨push,v⟩,jump,_⟩,_⟩,_⟩ := bytes
     simp only [free rfl,Nat.sub_zero]
-    refine (start h d width m).trans (h:=21) ?_
-    walk_inputs ReadPath.selfbalance self (by simp; omega), ReadPath.zero z (by simp; omega),
-      ReadPath.load load fits word (by simp; omega), ReadPath.push2 _ push v (by simp; omega)
-    exact ReadPath.jump jump entry (by simp; omega)
+    exact h.tokenPath width fits word
 
 /-- The no-calldata entry shares this exact path with the payable swap.
     Its limit and recipient must survive below the return address. -/
@@ -192,11 +200,14 @@ theorem Checked.receive (h : Checked code pc reject exit .ethToToken .input s)
       ⟨s.entry,[d.balance-d.input.value,r,d.input.value,s.resume,1,d.caller],m⟩ :=
   h.path (xs:=[1,d.caller]) (by simp) fits word bound paid (by simp)
 
-def charge (reject exit : Nat) (dir : Direction) (e : Exact) (result : DSL.Result) :=
-  fee dir e + Exchange.Price.fee reject exit e result +
+def withPrice (gas reject exit : Nat) (e : Exact) (result : DSL.Result) :=
+  gas + Exchange.Price.fee reject exit e result +
     match result with
     | .success _ => 12
     | .failure _ => 0
+
+def charge (reject exit : Nat) (dir : Direction) (e : Exact) (result : DSL.Result) :=
+  withPrice (fee dir e) reject exit e result
 
 def landing (reject resume : Nat) (m : Bytes) (xs : List Nat)
     (q : Exchange.Price.Operands) : DSL.Result → EVM.Frame
@@ -205,6 +216,30 @@ def landing (reject resume : Nat) (m : Bytes) (xs : List Nat)
 
 /-- Reuse both verified price kernels through their shared exit. The saved
     continuation is executed only on success. Failure lands at the gate. -/
+theorem execute {entry resume gas x y n : Nat} {source : EVM.Frame}
+    (enter : ReadPath code d source gas ⟨entry,x::y::n::resume::xs,m⟩)
+    (kernel : Exchange.Price.check code entry reject exit e = true)
+    (leave : Region.sees code exit [.op 0x5b,.op 0x90,.op 0x56] = true)
+    (valid : resume ∈ jumpdests code) (width : xs.length ≤ 1017)
+    (wx : x < modulus) (wy : y < modulus) (wn : n < modulus)
+    (pos : 0 < n ∨ e = .output ∧ 0 < x) :
+    ReadPath code d source (withPrice gas reject exit e (price e x y n))
+      (landing reject resume m xs (Exchange.Price.evaluate e x y n) (price e x y n)) := by
+  have line := enter.trans
+    (ReadPath.pure (Exchange.Price.runTail kernel d.input m (resume::xs)
+      (by simp; omega) x y n wx wy wn pos))
+  cases hr : price e x y n with
+  | failure _ => rw [hr] at line; exact line
+  | success v =>
+    rw [hr] at line
+    have ok := leave
+    simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
+    obtain ⟨dest,swap,jump,_⟩ := ok
+    refine line.trans (h:=12) ?_
+    walk_inputs ReadPath.dest dest (by simp [Exchange.Price.landing]; omega),
+      ReadPath.swap swap (by simp; omega)
+    exact ReadPath.jump jump valid (by simp; omega)
+
 theorem Checked.quoted (h : Checked code pc reject exit dir e s)
     (width : xs.length ≤ 1017) (fits : 0+32 ≤ m.length) (word : read 32 m = r)
     (bound : d.balance < modulus) (paid : d.input.value ≤ d.balance)
@@ -227,21 +262,9 @@ theorem Checked.quoted (h : Checked code pc reject exit dir e s)
     cases dir
     · exact ⟨eth,tokens⟩
     · exact ⟨tokens,eth⟩
-  have line := (h.path width fits word bound paid free).trans
-    (ReadPath.pure (Exchange.Price.runTail h.kernel d.input m (s.resume::xs)
-      (by simp; omega) pair.1 pair.2 _ sides.1 sides.2 a (.inl pos)))
   simp only [Exchange.Trade.same,←show pair = reserves dir (d.balance-d.input.value) r from rfl]
-  cases hr : price e pair.1 pair.2 (amount d dir e) with
-  | failure _ => rw [hr] at line; exact line
-  | success v =>
-    rw [hr] at line
-    have ok := h.leave
-    simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
-    obtain ⟨dest,swap,jump,_⟩ := ok
-    refine line.trans (h:=12) ?_
-    walk_inputs ReadPath.dest dest (by simp [Exchange.Price.landing]; omega),
-      ReadPath.swap swap (by simp; omega)
-    exact ReadPath.jump jump h.resume.2 (by simp; omega)
+  exact execute (h.path width fits word bound paid free) h.kernel h.leave h.resume.2
+    width sides.1 sides.2 a (.inl pos)
 
 open Market
 open World hiding Bytes

@@ -73,11 +73,22 @@ private def guardOp (peer : Option Expr) (a : Service.Action) : Except String (O
     | _ => throw "unsupported trade condition"
   | _ => throw "unsupported action before pricing"
 
+-- The common price kernel needs a positive amount. A routed exact-output
+-- quote is supplied by the peer and uses a separate reserve check instead.
+private def priceGuard (name : String) (value : Bool) (guards : List (String × Nat)) :
+    Except String Unit := do
+  let op := if value then "value" else "positive"
+  unless guards.contains (op, 0) do throw s!"missing positive price amount in {name}"
+
 private def direct (p : Service.Program) (o : Trade.Order) (path : String) :
     Except String Json := do
   let spec := Trade.Build.entry o
   let (name, actions, _) ← tradeRole p spec none
   let guards ← actions.filterMapM (guardOp none)
+  let fromValue := match o with
+    | .ether .input _ _ _ | .receive => true
+    | _ => false
+  priceGuard name fromValue guards
   return Json.mkObj [("name", toJson name), ("path", toJson path),
     ("recipient", toJson (spec.inputs.findIdx? (· == .address))), ("guards", toJson guards)]
 
@@ -116,6 +127,7 @@ private def routed (p : Service.Program) (o : Route.Order) : Except String Json 
     | none => do
       let tests ← actions.filterMapM (guardOp (some (.arg last)))
       pure (tests.partition (fun (op, _) => op == "notSelf" || op == "nonzero"))
+  if o.exact == .input then priceGuard name false (early ++ shared)
   return Json.mkObj [("name", toJson name),
     ("path", toJson (if o.exact == .input then "Input" else "Output")),
     ("recipient", toJson recipient), ("target", toJson last), ("lookup", toJson index.isSome),
