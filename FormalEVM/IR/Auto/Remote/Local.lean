@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.Remote.Budget
-import FormalEVM.IR.Auto.Emit
+import FormalEVM.IR.Auto.Remote.Segment
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote
 open EVM World World.Execution DSL.Fixed WP
@@ -48,16 +47,21 @@ private theorem stable {op : Op} {i : Input} {e : Storage.Env}
   cases op <;> rcases xs with _|⟨_,_|⟨_,_⟩⟩ <;> simp only [Op.exec] at eq <;>
     (try split at eq) <;> cases eq <;> rfl
 
-theorem Through.localOp (tail : Through j f held transport after ys zs u)
+variable {entry : State} {K : Process → Prop} {budget : Nat}
+
+theorem Within.localOp (tail : Within j f held entry K budget after ys zs u)
     (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
       .next g guard ⟨after,ys,payload zs⟩ u)
     (stable : held = false → u = {t with warm := u.warm})
-    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t := by
+    (pos : 0 < g) (room : ys.length ≤ 1024) :
+    Within j f held entry K (max g guard + budget) pc xs ws t := by
   intro p h staged
   let q := next p g ⟨after,ys,payload zs⟩ (patch p.journal p.env.owner u)
-  refine transport.prepend (q:=q) (cost:=g) (need:=max g guard) (by omega) rfl rfl ?_
-    (tail q h.patchNext ?_)
-  · funext n
+  suffices hq : Staged j held q by
+    obtain ⟨r,nextSeg,k⟩ := tail q h.patchNext hq
+    refine ⟨r,Segment.join (q := q) ?_ nextSeg,k⟩
+    refine ⟨g,max g guard,by omega,Nat.le_refl _,rfl,rfl,?_⟩
+    funext n
     have hg := h.fund n
     have eq := step_local (p:=fund p n) (s:=t) (t:=u) (cost:=g) (guard:=guard)
       (b:=⟨after,ys,payload zs⟩) (by rw [hg.owner,hg.slots])
@@ -73,48 +77,45 @@ theorem Through.localOp (tail : Through j f held transport after ys zs u)
     change (patch p.journal f.owner (project p.journal f.owner)).ledger = _
     rw [patch_project];exact staged free
 
-theorem Through.pureOp (tail : Through j f held transport after ys zs t)
+theorem Within.pureOp (tail : Within j f held entry K budget after ys zs t)
     (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
       .next g ⟨after,ys,payload zs⟩)
-    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t :=
-  tail.localOp (Storage.step_next op) (fun _ => rfl) pos room
+    (pos : 0 < g) (room : ys.length ≤ 1024) :
+    Within j f held entry K (g + budget) pc xs ws t :=
+  (tail.localOp (Storage.step_next op) (fun _ => rfl) pos room).weaken (by omega)
 
-theorem Through.envOp (tail : Through j f held transport after ys zs t)
+theorem Within.envOp (tail : Within j f held entry K budget after ys zs t)
     (op : ∀ p, Point j f held pc xs ws t p →
       Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
-    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t := by
+    (pos : 0 < g) (room : ys.length ≤ 1024) :
+    Within j f held entry K (g + budget) pc xs ws t := by
   intro p h staged
   let q := next p g ⟨after,ys,payload zs⟩ p.journal
-  refine transport.linear (q:=q) (cost:=g) (fun n => Gate.Linear.step (op _ (h.fund n)) pos room)
-    rfl rfl (tail q ⟨?_,h.depth,h.ledger,h.slots,rfl⟩ staged)
-  unfold q next
-  rw [h.env]
+  have hq : Point j f held after ys zs t q := by
+    refine ⟨?_,h.depth,h.ledger,h.slots,rfl⟩
+    unfold q next
+    rw [h.env]
+  obtain ⟨r,nextSeg,k⟩ := tail q hq staged
+  exact ⟨r,(Segment.linear (q:=q) (a:=g)
+    (fun n => Gate.Linear.step (op _ (h.fund n)) pos room) rfl rfl).join nextSeg,k⟩
 
-theorem Through.self (tail : Through j f held transport (pc+1) (f.owner.val::xs) ws t)
+theorem Within.self (tail : Within j f held entry K budget (pc+1) (f.owner.val::xs) ws t)
     (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x30) (room : xs.length < 1024) :
-    Through j f held transport pc xs ws t := by
+    Within j f held entry K (2 + budget) pc xs ws t := by
   refine tail.envOp (g:=2) ?_ (by decide) room
   intro p h
   have step := step_address (p:=p) (by rw [opcode,h.code,h.cpu]; exact op)
   rw [h.cpu,h.owner] at step
   exact step
 
-theorem Through.mstore {v k : Nat}
-    (tail : Through j f held transport (pc+1) xs (putWord ws k v) t)
-    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x52)
-    (bound : k ≤ ws.length) (room : xs.length ≤ 1024) :
-    Through j f held transport pc (32*k::v::xs) ws t := by
-  refine tail.pureOp (g := 3 + expand (payload ws) (32*k) 32) ?_ (by omega) room
-  simp only [EVM.step,op,put_word ws k v bound]
-
-theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
     (safe : match op with | .store => held = true | .log _ => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
-    (cont : ∀ ys u zs, tail ys u zs → Through j f held transport (op.after pc) ys zs u) :
-    Through j f held transport pc xs ws t := by
+    (cont : ∀ ys u zs, tail ys u zs → Within j f held entry K budget (op.after pc) ys zs u) :
+    Within j f held entry K (emitLimit ws.length op + budget) pc xs ws t := by
   cases op
   case next op =>
     rw [EmitOp.eval] at proof
@@ -122,8 +123,9 @@ theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List
     next ys u eq =>
       split at proof <;> try contradiction
       next lim =>
-        obtain ⟨g,pos,step⟩ := Op.simulateAt (payload ws) (op := op) ok eq
-        exact (cont _ _ _ proof).localOp step (fun _ => stable eq) pos lim
+        obtain ⟨g,pos,cap,step⟩ := Op.simulateCap (payload ws) (op := op) ok eq
+        exact ((cont _ _ _ proof).localOp step (fun _ => stable eq) pos lim).weaken
+          (by simp only [emitLimit]; omega)
   all_goals
     simp only [EmitOp.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     simp only [EmitOp.after] at cont
@@ -132,14 +134,16 @@ theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
     have rw := ready.writable safe
-    refine (cont _ _ _ proof).localOp (g := Storage.sstoreCost (t.warm k)
+    refine ((cont _ _ _ proof).localOp (g := Storage.sstoreCost (t.warm k)
       ((context j f).original k) (t.current k) v) (guard := 2301) ?_
-      (fun free => by simp [free] at safe) ?_ (by assumption)
+      (fun free => by simp [free] at safe) ?_ (by assumption)).weaken ?_
     · simp only [Storage.step,EVM.step,ok]
       change (if f.readOnly then _ else _) = _
       rw [ite_eq_right (by simp [rw])]
     · unfold Storage.sstoreCost
       repeat' first | split | decide
+    · simp only [emitLimit,Storage.sstoreCost]
+      repeat' first | split | omega
   case clock =>
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
@@ -163,7 +167,7 @@ theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List
       have op := Checked.duplicate (c := j.ledger.code f.codeAt) (i := World.Pure.input f)
         (m := payload ws) (xs := xs) (tail := []) ok.1 ok.2.2 h.1
       simp only [List.append_nil] at op
-      exact (cont _ _ _ proof).pureOp op (by decide) (by simp; omega)
+      exact (cont _ _ _ proof).pureOp (g:=3) op (by decide) (by simp; omega)
   case swap n =>
     cases xs with
     | nil => contradiction
@@ -174,7 +178,7 @@ theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List
         have op := Checked.permute (c := j.ledger.code f.codeAt) (i := World.Pure.input f)
           (m := payload ws) (x := x) (xs := xs) (tail := []) ok.1 ok.2 h.1
         simp only [List.append_nil] at op
-        exact (cont _ _ _ proof).pureOp op (by decide) (by rw [List.length_set]; exact h.2)
+        exact (cont _ _ _ proof).pureOp (g:=3) op (by decide) (by rw [List.length_set]; exact h.2)
   case log => contradiction
   case mstore =>
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
@@ -182,7 +186,8 @@ theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,lim⟩ := h
-      refine (cont _ _ _ proof).pureOp (g := 3 + expand (payload ws) (32*ws.length) 32) ?_ (by omega) lim
+      refine ((cont _ _ _ proof).pureOp (g := 3 + expand (payload ws) (32*ws.length) 32)
+        ?_ (by omega) lim).weaken (by simp only [emitLimit,expand]; split <;> omega)
       simp only [EVM.step,ok,payload_store]
   case go d =>
     cases xs with
@@ -195,7 +200,47 @@ theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List
         refine (cont _ _ _ proof).pureOp (g:=8) ?_ (by decide) lim
         simp only [EVM.step,ok.1,ite_eq_left ok.2]
 
+theorem Through.localOp (tail : Through j f held transport after ys zs u)
+    (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
+      .next g guard ⟨after,ys,payload zs⟩ u)
+    (stable : held = false → u = {t with warm := u.warm})
+    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t :=
+  Within.forget (transport:=transport) (Within.localOp (Within.stop tail) op stable pos room)
 
+theorem Through.pureOp (tail : Through j f held transport after ys zs t)
+    (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
+      .next g ⟨after,ys,payload zs⟩)
+    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t :=
+  Within.forget (transport:=transport) (Within.pureOp (Within.stop tail) op pos room)
+
+theorem Through.envOp (tail : Through j f held transport after ys zs t)
+    (op : ∀ p, Point j f held pc xs ws t p →
+      Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
+    (pos : 0 < g) (room : ys.length ≤ 1024) : Through j f held transport pc xs ws t :=
+  Within.forget (transport:=transport) (Within.envOp (Within.stop tail) op pos room)
+
+theorem Through.self (tail : Through j f held transport (pc+1) (f.owner.val::xs) ws t)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x30) (room : xs.length < 1024) :
+    Through j f held transport pc xs ws t :=
+  Within.forget (transport:=transport) (Within.self (Within.stop tail) op room)
+
+theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (ready : Ready j f held)
+    (safe : match op with | .store => held = true | .log _ => False | _ => True)
+    (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val tail xs t ws)
+    (cont : ∀ ys u zs, tail ys u zs → Through j f held transport (op.after pc) ys zs u) :
+    Through j f held transport pc xs ws t :=
+  Within.forget (transport:=transport) (Within.emitOp ready safe ok proof (fun y u z h => Within.stop (cont y u z h)))
+
+theorem Through.mstore {v k : Nat}
+    (tail : Through j f held transport (pc+1) xs (putWord ws k v) t)
+    (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0x52)
+    (bound : k ≤ ws.length) (room : xs.length ≤ 1024) :
+    Through j f held transport pc (32*k::v::xs) ws t := by
+  refine tail.pureOp (g := 3 + expand (payload ws) (32*k) 32) ?_ (by omega) room
+  simp only [EVM.step,op,put_word ws k v bound]
 
 private def action (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
     (prog : DSL.Fixed.Flow (Result σ)) : Transport :=
