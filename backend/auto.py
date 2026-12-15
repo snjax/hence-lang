@@ -859,11 +859,19 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             else:
                 last = len(tags) - 1 if weights is None else order[-1]
             order.remove(last)
+            # Hoist the common ABI gate. Compared with fused, this saves
+            # one 7-byte test and 10 gas per nonterminal handler. The last
+            # call pays the same, even when no earlier selector matched.
+            uniform = (len(tags) > 1 and arities[0] > 0 and len(set(arities)) == 1
+                       and all(tags) and tags[last] % 256 != 0)
+            if router is None and uniform:
+                mode = "grouped"
 
             def compact_image(narrow):
                 code, entries, starts = auto_compact.make(
                     tags, arities, lambda k, d, r: body(k, d, r, narrow=narrow), denied=denial,
-                    order=order+[last], fused=mode in ("fused", "local", "grouped"), masked=mode == "fused",
+                    order=order+[last], fused=mode in ("fused", "local", "grouped"),
+                    masked=mode == "fused" or (mode == "grouped" and uniform),
                     local=mode == "local", grouped=mode == "grouped",
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
                 return linked(code, mode, entries, starts)

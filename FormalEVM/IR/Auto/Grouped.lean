@@ -163,16 +163,50 @@ structure Grouped (α : Type) (d : DSL.Contract) (c : Bytes) where
   entry : α → Bucket.Method
   method : α → DSL.Method
   fail : Nat
-  header : Region.Compact.entry c fail = true
   consume : α → Bool
-  checked : Grouped.dispatch entry (fun k => Grouped.threshold (method k) (entry k).tag) consume c fail 9 0 order = true
-  bounded : 26 + Grouped.budget (fun k => Grouped.threshold (method k) (entry k).tag) 0 order + 1 ≤ 235
+  floor : Nat := 0
+  header : (if floor = 0 then Region.Compact.entry c fail else
+    Compact.uniformEntry c floor && order.all (fun k => decide ((entry k).tag ≠ 0)) &&
+    Compact.dispatch entry (fun _ => 4) consume c fail 13 order && decide (order.length ≤ 8)) = true
+  checked : Grouped.dispatch entry (fun k => Grouped.threshold (method k) (entry k).tag) consume c fail
+    (if floor = 0 then 9 else 13) floor order = true
+  bounded : (if floor = 0 then 26 else 32) +
+    Grouped.budget (fun k => Grouped.threshold (method k) (entry k).tag) floor order + 1 ≤ 235
   reject : Region.reject c fail = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
   selectors : ∀ k, methodID (method k).toSignature.canonical = (entry k).tag
   valid : d.valid = true
   methods : d.methods = rows.map method
   names : ∀ k, d.method (method k).name = some (method k)
+
+private theorem Grouped.gate {α d c} (r : Grouped α d c) {i : Input}
+    (ok : allowed r.floor i) :
+    Path c i {} (if r.floor = 0 then 26 else 32)
+      ⟨if r.floor = 0 then 9 else 13,[sig i],[]⟩ := by
+  have h := r.header
+  by_cases z : r.floor = 0 <;> simp only [z,↓reduceIte] at h ⊢
+  · exact Region.Compact.entered h r.reject ok.1
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨⟨head,_⟩,_⟩,_⟩ := h
+  simpa only [ok,↓reduceIte] using Compact.uniformMask (i := i) head
+
+private theorem Grouped.deny {α d c} (r : Grouped α d c) {i : Input}
+    (no : ¬ allowed r.floor i) (e : Storage.Env) (s : Storage.State) :
+    Finished c i e s 500 true [] s := by
+  have h := r.header
+  by_cases z : r.floor = 0
+  · rw [ite_eq_left z] at h
+    have paid : i.value ≠ 0 := fun he => no ⟨he, by rw [z]; omega⟩
+    exact ⟨20,20,by decide,by decide,Region.Compact.nonpayable h r.reject paid e s⟩
+  simp only [z,↓reduceIte,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at h
+  obtain ⟨⟨⟨head,nonzero⟩,check⟩,bound⟩ := h
+  have p := Compact.uniformMask (i := i) head
+  rw [ite_eq_right no] at p
+  obtain ⟨cost,cap,xs,len,path⟩ := Compact.missZero (i := i) r.entry
+    (fun _ => 4) r.consume r.order check nonzero r.reject
+  have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (p.trans path))
+    (show 32 + cost ≤ 235 by omega)
+  exact q.abort r.reject (by omega) (by decide)
 
 theorem Grouped.runtime {α d c l} (r : Grouped α d c)
     (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
@@ -181,15 +215,20 @@ theorem Grouped.runtime {α d c l} (r : Grouped α d c)
       else RejectsDirty c (r.method k) (r.entry k).pc true) :
     Runtime d l c := by
   intro i e s env good
-  by_cases free : i.value = 0
+  by_cases openGate : allowed r.floor i
   case neg =>
-    exact .inl ⟨fun _ _ h => free h.2.1.1,20,20,by decide,by decide,
-      Region.Compact.nonpayable r.header r.reject free e s⟩
+    refine .inl ⟨?_,r.deny openGate e s⟩
+    intro m member h
+    rw [r.methods] at member
+    obtain ⟨k,hk,rfl⟩ := List.mem_map.mp member
+    have hit := h.1.trans (r.selectors k)
+    have low := Grouped.monotone _ _ _ _ r.checked ((r.same k).mpr hk)
+    exact openGate ⟨h.2.1.1,Nat.le_trans low ((Grouped.align hit).mpr h.2.1).2⟩
   obtain ⟨cost,cap,next⟩ := Grouped.route r.entry
     (fun k => Grouped.threshold (r.method k) (r.entry k).tag)
-    r.consume r.order r.checked r.reject free (Nat.zero_le _)
-  have pre := Region.Compact.entered r.header r.reject free
-  have bound : 26 + cost ≤ 235 := by have := r.bounded; omega
+    r.consume r.order r.checked r.reject openGate.1 openGate.2
+  have pre := r.gate openGate
+  have bound : (if r.floor = 0 then 26 else 32) + cost ≤ 235 := by have := r.bounded; omega
   rcases next with ⟨miss,xs,len,path⟩ | ⟨k,mem,eq,accepted,path⟩
   · have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
     refine .inl ⟨?_,q.abort r.reject (by omega) (by decide)⟩

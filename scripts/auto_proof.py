@@ -89,10 +89,12 @@ def selected : KeyId → Method
                 yield "  pay := true"
             elif image.mask:
                 yield "  mask := true"
+            elif image.uniform:
+                yield f"  floor := {4 + 32*len(ms[0]['inputs'])}"
             # Aliased arms may share a landing pad. Read the PUSH4 tags
             # from the dispatch chain itself. Lean verifies both the
             # permutation and every byte, including each destination.
-            base = 5 if image.mode == "local" else 8 if image.mask else 9
+            base = 13 if image.uniform else 5 if image.mode == "local" else 8 if image.mask else 9
             by_tag = {t: j for j, t in enumerate(data["selectors"])}
             order = []
             for _ in range(len(ms)-1):

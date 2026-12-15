@@ -197,8 +197,12 @@ class Image:
         return self.mode == "fused" and self.runtime[:1] == b"\x5f"
 
     @property
+    def uniform(self):
+        return self.mode == "grouped" and self.runtime[:1] == b"\x5f"
+
+    @property
     def reject(self):
-        if self.mask or self.mode == "local":
+        if self.mask or self.uniform or self.mode == "local":
             # Terminal PUSH1 destination JUMPI immediately precedes the handler.
             pc = self.entries[self.terminal]
             if not 3 <= pc < len(self.runtime):

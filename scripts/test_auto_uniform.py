@@ -1,0 +1,50 @@
+"""Shared minimum calldata gates and a malformed runtime replayed independently in Lean."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from test_auto import WORK, trial
+from test_auto_grouped import controls
+from backend import auto_compact
+
+
+# Both methods accept two ABI words, but they have different padding obligations.
+TYPED = b"""contract Modes {
+  external pure input(enabled: bool, value: Nat) = value
+  external pure account(owner: address, n: Nat) = owner
+}"""
+
+
+def shrink(image):
+    code = bytearray(image.runtime)
+    assert code[5:8] == bytes.fromhex("604436")
+    code[6] -= 1
+    image.runtime = bytes(code)
+
+
+def main():
+    controls()
+    for sizes, tags in (([0, 0], [1, 2]), ([1, 2], [1, 2]), ([1, 1], [0, 2]), ([1, 1], [1, 256])):
+        try:
+            auto_compact.make(tags, sizes, lambda *_: b"\0", grouped=True, fused=True, masked=True)
+        except ValueError as exc:
+            assert "masked group" in str(exc)
+        else:
+            raise AssertionError((sizes, tags))
+    for count in range(2, 9):
+        tags = [0x01000100 + i for i in range(count)]
+        code, entries, starts = auto_compact.make(
+            tags, [7]*count, lambda *_: b"\0", grouped=True, fused=True, masked=True)
+        assert entries == starts and min(entries) == 13 + 10*count - 1
+        assert code[6] == 228 and code[code[min(entries)-2]:][:4] == bytes.fromhex("5b5f5ffd")
+    WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=WORK) as tmp:
+        root = Path(tmp)
+        candidate = trial(root/"uniform", "Common gate with heterogeneous types", TYPED)
+        original = trial(root/"fused", "Per-method gates", TYPED, router="fused")
+        assert candidate.uniform and len(candidate.runtime) == len(original.runtime) - 7
+        trial(root/"changed", "Corrupted common calldata threshold", TYPED, fault=shrink,
+              reject=True, reason="decide")
+
+
+if __name__ == "__main__":
+    main()

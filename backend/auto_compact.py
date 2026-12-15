@@ -26,17 +26,24 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     if sorted(order) != keys:
         raise ValueError("expected one branch per method")
     shared = 0
+    common = 0
     if grouped:
-        if not fused or local or masked:
-            raise ValueError("grouped dispatch requires the global check and a fused terminal")
+        if not fused or local:
+            raise ValueError("grouped dispatch requires a fused terminal")
         # All shorter arms have been ruled out at the next length test.
         # Preserve hotness order among methods requiring the same length.
         # If the tag ends in 00, short calldata can match via zero padding.
         # A zero-argument method with such a tag needs a four-byte gate.
         thresholds = [4 + 32*a if a or t % 256 == 0 else 0 for a, t in zip(arities, tags)]
         order.sort(key=thresholds.__getitem__)
-        shared = len(set(thresholds)-{0})
-        if 26 + 22*n + 21*shared + 1 > 235:
+        if masked:
+            # A shared minimum plus CALLVALUE produce a single flag. The
+            # invalid selector zero must miss, including the terminal XOR.
+            if not all(tags) or not arities[0] or len(set(arities)) != 1 or not tags[order[-1]] % 256:
+                raise ValueError("masked group requires equal positive arities, nonzero tags and unpadded terminal")
+            common = thresholds[0]
+        shared = len(set(thresholds)-{0, common})
+        if (32 if common else 26) + 22*n + 21*shared + 1 > 235:
             raise ValueError("grouped dispatch exceeds the certified entry gas bound")
     entries, starts = [0]*n, [0]*n
     last = order[-1]
@@ -47,7 +54,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     # Fused last arm consumes the selector instead of duplicating it.
     # XOR and the optional length predicate share the same conditional jump.
     fold_size = fused and not grouped and arities[last] != 0
-    head_size = (7 if local else 9 - int(masked)) + 10*n - int(fused) + 5*int(fold_size) + 7*shared
+    prefix = 13 if common else 7 if local else 9 - int(masked)
+    head_size = prefix + 10*n - int(fused) + 5*int(fold_size) + 7*shared
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
     if type(denied) is bool:
@@ -91,13 +99,16 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
 
     if local:
         head = bytearray.fromhex("5f3560e01c")
+    elif common:
+        head = bytearray.fromhex("5f3560e01c60")
+        head.extend((common, 0x36, 0x10, 0x34, 0x17, 0x15, 0x02))
     elif masked:
         # CALLVALUE ISZERO MUL maps all payable requests to the absent tag 0.
         head = bytearray.fromhex("5f3560e01c341502")
     else:
         head = bytearray((0x34, 0x60, reject, 0x57))
         head.extend(bytes.fromhex("5f3560e01c"))
-    floor = 0
+    floor = common
     for k in order:
         if grouped and thresholds[k] > floor:
             floor = thresholds[k]
