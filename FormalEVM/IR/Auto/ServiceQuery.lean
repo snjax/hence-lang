@@ -36,14 +36,14 @@ private theorem store {d : Snapshot} {s : List Nat} {m : Bytes} {off x : Nat}
 private def atGas (p : Process) (pc : Nat) :=
   {Query.ready p with cpu.pc := pc+23}
 
-private theorem prepare (ok : balance code pc reply exit (GatedBucket.rejectPC plan) = true)
-    (gate : Gate.Installed code (GatedBucket.rejectPC plan))
+private theorem prepare {rejectPC : Nat} (ok : balance code pc reply exit rejectPC = true)
+    (gate : Gate.Installed code rejectPC)
     (img : image p = code) (here : p.cpu.pc = pc) (mem : p.cpu.memory = [])
     (width : p.cpu.stack.length ≤ 1018)
     (asset : (project p.journal p.env.owner).current 0 = token.val) :
     Gate.Linear p (Query.fee p) (atGas p pc) ∧
     StaticRead.Site (atGas p pc) token (Balance.query p.env.owner) p.cpu.stack ∧
-    StaticRead.WordGuard (image (atGas p pc)) (atGas p pc).cpu.pc (GatedBucket.rejectPC plan) := by
+    StaticRead.WordGuard (image (atGas p pc)) (atGas p pc).cpu.pc rejectPC := by
   simp only [balance,balancePath,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨dest,_⟩,⟨body,_⟩⟩,_⟩,_⟩ := ok
   obtain ⟨⟨a,tag⟩,⟨b,bits⟩,sh,z,m,addr,⟨d,four⟩,w,⟨e,size⟩,off,⟨f,len⟩,key,val,ld,gas,call,
@@ -97,24 +97,34 @@ private theorem prepare (ok : balance code pc reply exit (GatedBucket.rejectPC p
 
 variable {raw deps ts receiver hs rs routes} {x n : Nat} {a : Outcome}
 
+/-- The identical byte-level query also serves state-changing methods. The
+    continuation PC must be valid in this image, regardless of its caller. -/
+theorem invoke {rejectPC ret : Nat} {xs : List Nat}
+    (ok : balance code pc reply exit rejectPC = true) (gate : Gate.Installed code rejectPC)
+    (img : image p = code) (here : p.cpu.pc = pc) (mem : p.cpu.memory = [])
+    (stack : p.cpu.stack = x::ret::xs)
+    (asset : (project p.journal p.env.owner).current 0 = token.val)
+    (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code) (j : State) :
+    eval j p = if p.env.gas < Query.fee p then some ⟨j,.exception,0,p.observations⟩
+      else Query.invoke j p token x ret xs := by
+  obtain ⟨path,site,guarded⟩ := prepare ok gate img here mem (by rw [stack]; simp; omega) asset
+  split
+  · exact path.low (by assumption) j
+  next paid =>
+    rw [path.paid (Nat.le_of_not_lt paid) j]
+    rw [stack] at site
+    exact site.returnedWord guarded (by rw [show image (atGas p pc) = code from img]; exact valid) j
+
 theorem Certificate.queryAt (h : Certificate raw deps code plan ts receiver hs rs routes pc reply exit)
     (route : r ∈ routes) (img : image p = code) (here : p.cpu.pc = pc) (mem : p.cpu.memory = [])
     (stack : p.cpu.stack = [x,r.resumeAt,reply])
     (asset : (project p.journal p.env.owner).current 0 = token.val) (j : State) :
     eval j p = if p.env.gas < Query.fee p then some ⟨j,.exception,0,p.observations⟩
       else Query.invoke j p token x r.resumeAt [reply] := by
-  obtain ⟨path,site,guarded⟩ := prepare h.query (GatedBucket.installed h.decoded.admission.router.checked)
-    img here mem (by rw [stack]; simp) asset
-  split
-  · exact path.low (by assumption) j
-  next paid =>
-    rw [path.paid (Nat.le_of_not_lt paid) j]
-    rw [stack] at site
-    have valid : r.resumeAt ∈ EVM.jumpdests code := by
-      have proof := (h.paths r route).resume
-      simp only [continuation,Bool.and_eq_true,decide_eq_true_eq] at proof
-      exact proof.1.1
-    exact site.returnedWord guarded (by rw [show image (atGas p pc) = code from img]; exact valid) j
+  have proof := (h.paths r route).resume
+  simp only [continuation,Bool.and_eq_true,decide_eq_true_eq] at proof
+  exact invoke h.query (GatedBucket.installed h.decoded.admission.router.checked)
+    img here mem stack asset (by simp) proof.1.1 j
 
 private def left (d : Direction) (eth tokens : Nat) : Nat :=
   match d with | .ethToToken => eth | .tokenToEth => tokens
