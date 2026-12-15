@@ -85,7 +85,7 @@ def sample (target : Nat) (args : List Nat) (compat : Bool) (req' : Request := r
 
 example : sample 30 [12,42] true := by
   simp only [sample,Trace.eval,Token.resume,req,ret]
-  exact ⟨trivial,by decide,rfl,rfl,by decide,rfl,fun _ _ _ _ _ => by simp [AbiCall.Ack.compat]⟩
+  exact ⟨trivial,by decide,rfl,rfl,by decide,rfl,fun _ _ _ _ _ => by simp [AbiCall.Ack.consumed, AbiCall.Ack.rest]⟩
 
 example : ¬ sample 30 [12,42] false := by
   intro h
