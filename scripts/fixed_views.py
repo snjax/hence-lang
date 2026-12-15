@@ -395,7 +395,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
     reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
     match_code = None
-    if action == "verify" and fixed_dispatch.supported(len(methods)):
+    if action == "verify" and (updates.rows or fixed_dispatch.supported(len(methods))):
         try:
             match_code = _image(directory, "runtime")
         except ValueError:

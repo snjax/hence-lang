@@ -23,8 +23,8 @@ def shuffle(stack, op, pc):
     return f".swap {n}"
 
 
-def scan(code, pc, stack, *, visited, fuel, release, ops, effects):
-    """Return a Flow.emit hint and its instruction count, including release."""
+def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects):
+    """Return a Flow.emit hint and its instruction count, including the exit selected by the entry."""
     stack = list(stack)
     visited = set(visited)
     hints = []
@@ -33,9 +33,10 @@ def scan(code, pc, stack, *, visited, fuel, release, ops, effects):
         if len(hints) >= fuel or pc in visited or not 0 <= pc < len(code):
             raise ValueError(f"no finite event lift at pc {pc}")
         visited.add(pc)
-        if code.startswith(release, pc):
+        if code.startswith(terminal, pc):
+            # Match the stack limit in Emit.eval for both terminals.
             if len(stack) > 1022:
-                raise ValueError(f"release exceeds stack capacity at pc {pc}")
+                raise ValueError(f"event exit exceeds stack limit at pc {pc}")
             return "(.emit [" + ", ".join(hints) + "])", len(hints) + 1
 
         op, nxt = code[pc], pc + 1

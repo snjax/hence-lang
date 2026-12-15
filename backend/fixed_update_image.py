@@ -197,27 +197,13 @@ def _assemble(body, methods, names, tags, mode, width):
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
-def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
-                    expected_calls=None, match_code=None, creation_plan=None, call_weights=None):
-    """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
-
-    `order` is the sequence of names from the source DSL, independent of the
-    alphabetically sorted catalogue. The default order is getters, local updates,
-    then remote reads. A remote plan has name, target slot, external tag,
-    args (self/sender), and output slot (None for views).
-
-    For 4–10 methods, call_weights maps public names to nonnegative hit
-    counts. They set the call mix and, unless expected_calls is explicit,
-    the forecast volume. Package replay only requires match_code.
-    """
-    getters = getters or fixed.Getters(())
-    reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
-    calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
-    methods = _catalogue(updates, getters, methods, order, reads, calls)
+def _body(updates, getters, methods, reads, calls, *, lock_local):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
-    # Only reads through the shared helper need a return label.
-    actions = sum(not spec[2] for spec in methods.values())
+    # Only mutable methods that acquire the lock need a release.
+    actions = len(calls) + sum(r.output is not None for r in reads)
+    if lock_local:
+        actions += len(updates.rows)
     # Merge identical trailing LOG sequences across local actions. The
     # payload, indexed topics and storage writes stay in each caller.
     uses = {}
@@ -227,7 +213,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     tails = {}
     for i, (tail, owners) in enumerate(uses.items()):
         if len(owners) > 1:
-            actions -= len(owners) - 1
+            if lock_local:
+                actions -= len(owners) - 1
             tails[owners[0]] = (f"event{i}", True)
             for owner in owners[1:]:
                 tails[owner] = (f"event{i}", False)
@@ -266,19 +253,55 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         size = f"{width} SIZE LT OR" if width > 4 else ""
         image.emit(f"{label}: DEST POP VALUE {size} @reject JUMPI {label}.body: {checks}")
         if not view:
-            image.emit("1 0 TSTORE")
+            # The router has checked that the transient word is zero.
+            # A local body cannot yield to a callback, but an early TSTORE
+            # still enforces the static exception before any business checks.
+            local = not lock_local and name in updates.rows
+            image.emit("0 0 TSTORE" if local else "1 0 TSTORE")
 
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
+    local_done = release if lock_local else "STOP"
     for name in updates.names:
-        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=release, event=tails.get(name))
+        updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=local_done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release)
     fixed_sends.emit(calls, arm, image.emit, done=release)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
         image.source.pop()
-    code, mode, arms, encoding, dispatch_tags = _link(
-        image, methods, names, expected_calls, match_code, creation_plan, call_weights)
+    return image, names
+
+
+def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
+                    expected_calls=None, match_code=None, creation_plan=None, call_weights=None):
+    """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
+
+    `order` is the sequence of names from the source DSL, independent of the
+    alphabetically sorted catalogue. The default order is getters, local updates,
+    then remote reads. A remote plan has name, target slot, external tag,
+    args (self/sender), and output slot (None for views).
+
+    For 4–10 methods, call_weights maps public names to nonnegative hit
+    counts. They set the call mix and, unless expected_calls is explicit,
+    the forecast volume. Package replay only requires match_code.
+    """
+    getters = getters or fixed.Getters(())
+    reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
+    calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
+    methods = _catalogue(updates, getters, methods, order, reads, calls)
+
+    def candidate(lock_local):
+        image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local)
+        return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
+
+    linked = candidate(False)
+    if match_code is not None and updates.rows and (linked is None or linked[0] != match_code):
+        # Earlier packages acquired the lock even for local actions. Replay
+        # the whole previous layout, including shared releases and jump widths.
+        linked = candidate(True)
+    if linked is None or (match_code is not None and linked[0] != match_code):
+        raise ValueError("runtime.hex differs from local compilation")
+    code, mode, arms, encoding, dispatch_tags = linked
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)

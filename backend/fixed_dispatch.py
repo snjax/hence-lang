@@ -77,7 +77,8 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
     """Choose by deployment + N * average hit gas, breaking ties by hit gas.
 
     During package verification, recover only the selector order and infer
-    an admissible layout. No profile or proof is loaded from the package.
+    an admissible layout, returning None on mismatch so the linker may
+    try another body. No profile or proof is loaded from the package.
     """
     plan = {k: v for k, v in plan.items() if k != "width"} if plan else dict(types=[], bindings=[])
     options = []
@@ -125,4 +126,4 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
                 image = assemble("high", 1, order)
         if image[0] == match_code and eligible(*row):
             return image
-    raise ValueError("runtime.hex differs from local compilation")
+    return None

@@ -26,6 +26,8 @@ OPS = {
 
 
 ACQUIRE = bytes.fromhex("60015f5d")
+LOCAL = bytes.fromhex("5f5f5d")
+STOP = b"\x00"
 RELEASE = bytes.fromhex("5f5f5d00")
 EFFECTS = {0x55: ("store", 2, 0), 0x42: ("clock", 0, 1), 0x18: ("xor", 2, 1)}
 
@@ -64,6 +66,17 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
         raise ValueError("a query cannot acquire the transient lock")
     if kernels and not (effects or query):
         raise ValueError("World context required for subroutines")
+    # Both action entries fault in static context. Only a nonzero
+    # transient acquisition requires the matching release before STOP.
+    terminal = RELEASE
+    if effects:
+        if code.startswith(LOCAL, start):
+            start += len(LOCAL)
+            terminal = STOP
+        elif code.startswith(ACQUIRE, start):
+            start += len(ACQUIRE)
+        else:
+            raise ValueError("expected transient acquire or static guard")
     left = fuel
 
     def walk(pc, stack, visited):
@@ -82,7 +95,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
                 raise ValueError(f"invalid subroutine return at pc {pc}")
             out = stack[:-1-arity] + (None,)
             return f"(.invoke {name} {ret} {walk(ret, out, seen)})"
-        if effects and code.startswith(RELEASE, pc):
+        if effects and code.startswith(terminal, pc):
             return ".done"
         if not effects and code.startswith((RETURN_WORD, SIZED_RETURN), pc):
             return ".word"
@@ -100,7 +113,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             return f"(.pre ({hint}) {walk(pc + 1, tuple(out), seen)})"
         if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
             hint, used = lift_emit.scan(code, pc, stack, visited=() if kernels else visited, fuel=left + 1,
-                                        release=RELEASE, ops=OPS, effects=EFFECTS)
+                                        terminal=terminal, ops=OPS, effects=EFFECTS)
             left -= used - 1
             return hint
         if 0x60 <= op <= 0x7f:
@@ -139,10 +152,6 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             raise ValueError(f"unsupported opcode {op:#x} at pc {pc}")
         return f"(.next {name} {walk(nxt, out, seen)})"
 
-    if effects:
-        if not code.startswith(ACQUIRE, start):
-            raise ValueError("expected transient acquire")
-        start += len(ACQUIRE)
     return walk(start, (), frozenset())
 
 
@@ -177,14 +186,14 @@ end {namespace}
 
 
 def guarded(code, start, *, arithmetic=False):
-    """Read fixed-width calldata checks up to the first acquisition.
+    """Read fixed-width calldata checks up to the static guard or acquisition.
 
     Both the jump targets and equivalence with the contract's own ABI are
     checked independently by WidthGuard.link.
     """
     pc = start
     tests = []
-    while not code.startswith(ACQUIRE, pc):
+    while not code.startswith((ACQUIRE, LOCAL), pc):
         raw = code[pc:pc + 9]
         if len(raw) != 9 or raw[:1]+raw[2:4]+raw[5:7]+raw[8:] != b"\x60\x35\x60\x1c\x60\x57":
             raise ValueError(f"unsupported width check at pc {pc}")

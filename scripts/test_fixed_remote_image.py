@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import fixed, fixed_sends, fixed_updates, lift, lift_remote
+from backend import fixed, fixed_sends, fixed_update_image, fixed_updates, lift, lift_remote
 from backend.fixed_update_image import compile_runtime
 
 
@@ -96,8 +96,59 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual(out, compile_runtime(LOCAL, **kw, remotes=[]))
         self.assertEqual(out.remote_indices, ())
         # Two local methods use the same linear dispatcher with or without remote plans.
-        self.assertEqual(sha256(out.code).hexdigest(),
+        old = bytes.fromhex(
+            "5f5c601e575f3560e01c80633344556614602f57806321222324146022575b5f5ffd"
+            "5b5034601e575f545f52595ff35b50346024361017601e5760015f5d6004356003555f5f5d00")
+        self.assertEqual(sha256(old).hexdigest(),
                          "55b3118c60c5f1f24b8bd527274cc08675b68df824169c64756128ba5531004d")
+        self.assertEqual(compile_runtime(LOCAL, **kw, match_code=old).code, old)
+        self.assertEqual(compile_runtime(LOCAL, **kw, match_code=out.code), out)
+        self.assertEqual(out.code, old[:out.body_pc[0]] + bytes.fromhex("5f5f5d60043560035500"))
+        for bad in (old[:-1], out.code[:-1], old[:-4] + b"\x00", out.code[:-1] + lift.RELEASE):
+            with self.subTest(image=bad), self.assertRaisesRegex(ValueError, "runtime.hex"):
+                compile_runtime(LOCAL, **kw, match_code=bad)
+
+    def test_mixed_legacy_layout(self):
+        # Outside the optional dispatch search, ten local updates and one
+        # remote sync used to jump to a shared release. Pin the 95521292
+        # image and exercise relocation of all arms on archive replay.
+        rows = [dict(LOCAL.rows["configure"], name=f"edit{i}", selector=0x11223344+i)
+                for i in range(10)]
+        methods = {r["name"]: (r["selector"], 1, False) for r in rows}
+        methods["sync"] = METHODS["sync"]
+        updates = fixed_updates.Updates(rows)
+        kw = dict(methods=methods, remotes=[SYNC])
+        body = fixed_update_image._body
+        with patch.object(fixed_update_image, "_body",
+                          side_effect=lambda *args, **kw: body(*args, lock_local=True)):
+            old = compile_runtime(updates, **kw)
+        self.assertEqual(sha256(old.code).hexdigest(),
+                         "873bf4cee36e6c8f123f596bdbd6b6a63c28922c0af0303b31a01aafad3dd438")
+        self.assertEqual(compile_runtime(updates, **kw, match_code=old.code), old)
+        out = compile_runtime(updates, **kw)
+        self.assertNotIn(lift.RELEASE, out.code)
+        self.assertTrue(out.code.endswith(lift.RELEASE[:-1]))
+        for pc, old_pc in zip(out.body_pc[:-1], old.body_pc[:-1]):
+            self.assertTrue(out.code.startswith(lift.LOCAL, pc))
+            self.assertIn(".done", lift.guarded(out.code, pc))
+            self.assertIn(".done", lift.guarded(old.code, old_pc))
+        for image in (out, old):
+            pc = image.body_pc[-1]
+            self.assertTrue(image.code.startswith(lift.ACQUIRE, pc))
+            self.assertIn(".done", lift_remote.trace(image.code, pc, effects=True))
+
+    def test_paired_transient_exits(self):
+        # Width checks precede the TSTORE. Plain and event exits must agree
+        # with the entry, even when a later arm contains the other exit.
+        width = bytes.fromhex("60043560a01c601457")
+        for body in (bytes.fromhex("5f5f55"), bytes.fromhex("5f5f5fa1")):
+            guarded = width + lift.ACQUIRE + body
+            local = width + lift.LOCAL + body
+            self.assertEqual(lift.guarded(guarded + lift.RELEASE, 0),
+                             lift.guarded(local + lift.STOP, 0))
+            for invalid in (guarded + lift.STOP, local + lift.RELEASE, local, guarded):
+                with self.subTest(image=invalid), self.assertRaises(ValueError):
+                    lift.guarded(invalid, 0)
 
     def test_single_reader(self):
         methods = {k: (METHODS | LOCAL_METHODS)[k] for k in ("sync", "cached")}
@@ -125,7 +176,9 @@ class RemoteImage(unittest.TestCase):
         self.assertTrue(code.startswith(lift.REJECT, 49))
         self.assertEqual(code.count(read_helper(49)), 1)
         action, local, view, getter = out.body_pc
+        self.assertTrue(code.startswith(lift.LOCAL, local))
         self.assertIn(".done", lift.guarded(code, local, arithmetic=True))
+        self.assertRaises(ValueError, lift_remote.trace, code, local, effects=True)
         self.assertIn(".word", lift.trace(code, getter))
         self.assertTrue(code.startswith(lift.ACQUIRE + bytes.fromhex("6318160ddd5f52"), action))
         self.assertTrue(code.startswith(bytes.fromhex("6370a082315f5230602052"), view))
