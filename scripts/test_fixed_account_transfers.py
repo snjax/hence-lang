@@ -15,7 +15,7 @@ MOVES = "import FormalEVM.DSL.Fixed.Transfer\n" + SHARES.replace("  external lea
   external leavePool""")
 
 
-def anvil(files):
+def anvil(files, event=None):
     sys.path.insert(0, str(accounts.verify.ROOT / "bench"))
     from run import chain, word, toolchain
     toolchain.activate()
@@ -29,11 +29,22 @@ def anvil(files):
         enter, leave, send = (rpc.keccak(name)[:10] for name in (
             b"joinPool(uint256)", b"leavePool(uint256)", b"send(address,uint256)"))
         maximum = (1 << 256) - 1
+        topic = rpc.keccak(f"{event}(address,address,uint256)".encode()) if event else None
 
         def call(caller, sig, *args, ok=True):
             data = sig + b"".join(map(word, args)).hex()
             receipt = rpc.send({"from": caller, "to": at, "gas": hex(200000), "data": data})
-            assert receipt["status"] == hex(int(ok)) and not receipt["logs"]
+            assert receipt["status"] == hex(int(ok))
+            if not ok or topic is None:
+                assert not receipt["logs"]
+                return
+            item, = receipt["logs"]
+            owner = int(caller, 16)
+            src = 0 if sig == enter else owner
+            dst = args[0] if sig == send else owner if sig == enter else 0
+            assert item["address"] == at
+            assert item["topics"] == [topic, "0x" + word(src).hex(), "0x" + word(dst).hex()]
+            assert item["data"] == "0x" + word(args[-1]).hex()
 
         def check(x, y, z):
             for who, amount in ((a, x), (b, y), (c, z)):

@@ -94,9 +94,8 @@ macro "replay_ready" "[" rules:ident,* "]" : tactic => `(tactic|
 the kernel before symbolic replay, so a mismatched PUSH32 is a simple
 constant comparison even on the rejection path of the prover. -/
 open Lean Elab Meta Tactic in
-elab "replay_updates " store:ident " with " events:term " using " "[" extra:ident,* "]" : tactic => withMainContext do
-  let es ← elabTerm events none
-  let mut rules := #[store]
+def eventRules (es : Expr) : TacticM (Array Ident) := do
+  let mut rules := #[]
   for event in (← Inference.elements es) do
     let app := mkApp (mkConst ``Eventful.tag) event
     let .ok value := Kernel.whnf (← getEnv) (← getLCtx) app | throwError "expected a closed event signature"
@@ -106,7 +105,12 @@ elab "replay_updates " store:ident " with " events:term " using " "[" extra:iden
     let lit := Syntax.mkNumLit (toString n)
     evalTactic (← `(tactic| have $key : Eventful.tag $subject = $lit := by decide +kernel))
     rules := rules.push key
-  rules := rules ++ extra.getElems
+  return rules
+
+open Lean Elab Meta Tactic in
+elab "replay_updates " store:ident " with " events:term " using " "[" extra:ident,* "]" : tactic => withMainContext do
+  let es ← elabTerm events none
+  let rules := #[store] ++ (← eventRules es) ++ extra.getElems
   let goal ← instantiateMVars (← getMainTarget)
   if (goal.find? (·.isAppOfArity ``Eventful.Ready 3)).isSome then
     evalTactic (← `(tactic| replay_ready [$[$rules:ident],*]))

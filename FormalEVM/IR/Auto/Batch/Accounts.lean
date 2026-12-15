@@ -12,6 +12,7 @@ set_option maxHeartbeats 700000
 structure Columns (σ : Type) where
   total : σ → Nat
   balance : σ → Nat → Nat
+  events : List Event := []
 
 variable {σ : Type} {cols : Columns σ} {a : σ} {s : Storage.State}
     {c : Bytes} {p : Bucket.Plan} {hs : List Header} {rows : List FixedEntry.Row}

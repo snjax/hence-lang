@@ -144,6 +144,19 @@ def effects(row, reject, depth=0, *, flip_mul=True):
     yield from _effects(row["writes"], row["logs"], depth)
 
 
+def emit_effects(row, emit, reject, done, event):
+    """The linker may share a LOG and its exit with another action."""
+    for part in effects(row, reject, flip_mul=False):
+        if event is not None and part == event_tail(row["logs"][0]):
+            label, first = event
+            if not first:
+                emit(f"@{label} JUMP")
+                return
+            emit(f"{label}: DEST")
+        emit(part)
+    emit(done)
+
+
 class Updates:
     def __init__(self, rows):
         self.rows = {r["name"]: r for r in rows}
@@ -158,12 +171,4 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
-        for part in effects(row, reject, flip_mul=False):
-            if event is not None and part == event_tail(row["logs"][0]):
-                label, first = event
-                if not first:
-                    emit(f"@{label} JUMP")
-                    return
-                emit(f"{label}: DEST")
-            emit(part)
-        emit(done)
+        emit_effects(row, emit, reject, done, event)

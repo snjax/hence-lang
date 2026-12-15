@@ -10,18 +10,19 @@ open EVM DSL.Fixed FrameProof
 set_option maxHeartbeats 900000
 
 variable {σ : Type} {cols : Columns σ} {a b : σ} {s t : Storage.State}
-    {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
+    {journal : List Storage.Log} {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
     {labels tags reads writes : List Nat} {ts : List WP.Trace} {ds : List (Endpoint σ)}
 
-structure Change (cols : Columns σ) (owner : Nat) (a b : σ) (s t : Storage.State) : Prop where
-  logs : t.logs = s.logs
+structure Change (cols : Columns σ) (owner : Nat) (a b : σ) (s t : Storage.State)
+    (journal : List Storage.Log := []) : Prop where
+  logs : t.logs = s.logs ++ journal
   current : t.current = assign (assign s.current 1 (cols.total b))
     (LP.units owner) (cols.balance b owner)
   others : cols.balance b = assign (cols.balance a) owner (cols.balance b owner)
   fits : cols.total b < modulus
   width : cols.balance b owner < modulus
 
-theorem Change.ready {k : Nat} (ok : Change cols k a b s t) (rep : Ready cols a s) :
+theorem Change.ready {k : Nat} (ok : Change cols k a b s t journal) (rep : Ready cols a s) :
     Ready cols b t := by
   refine ⟨?_,?_,ok.fits,?_⟩
   · rw [ok.current]; simp [assign,LP.units]; omega
@@ -39,13 +40,14 @@ theorem Change.ready {k : Nat} (ok : Change cols k a b s t) (rep : Ready cols a 
     rw [congrFun ok.others x]
     simpa [assign,eq] using rep.widths x hx
 
-def Mutation (cols : Columns σ) (owner : Nat) (dst : Option Nat) (a b : σ) (s t : Storage.State) :=
+def Mutation (cols : Columns σ) (owner : Nat) (dst : Option Nat) (a b : σ) (s t : Storage.State)
+    (journal : List Storage.Log := []) :=
   match dst with
-  | none => Change cols owner a b s t
-  | some to => Transfer cols owner to a b s t
+  | none => Change cols owner a b s t journal
+  | some to => Transfer cols owner to a b s t journal
 
 theorem Mutation.ready {owner : Nat} {dst : Option Nat}
-    (ok : Mutation cols owner dst a b s t) (rep : Ready cols a s) : Ready cols b t := by
+    (ok : Mutation cols owner dst a b s t journal) (rep : Ready cols a s) : Ready cols b t := by
   cases dst
   · exact Change.ready ok rep
   · exact Transfer.ready ok rep
@@ -53,15 +55,16 @@ theorem Mutation.ready {owner : Nat} {dst : Option Nat}
 def recipient (h : Header) (xs : List Nat) :=
   if h.layout = [.address,.uint] then xs.head? else none
 
-def applied (cols : Columns σ) (owner : Nat) (dst : Option Nat) (a : σ) (s t : Storage.State) :
+def applied (cols : Columns σ) (owner self : Nat) (dst : Option Nat) (a : σ) (s t : Storage.State) :
     DSL.Fixed.Flow (DSL.Fixed.Result σ) → Prop
-  | .done r => r.values = [] ∧ r.logs = [] ∧ Mutation cols owner dst a r.state s t
+  | .done r => r.values = [] ∧ r.logs.all (Eventful.legal cols.events) = true ∧
+      Mutation cols owner dst a r.state s t (r.logs.map (Eventful.encodeLog self))
   | _ => False
 
 def after (cols : Columns σ) : PostFor σ :=
   fun d a ctx i s rev t =>
     let out := d.admit a ctx (Surface.params d.header i)
-    if rev then t = s ∧ out = .fail else applied cols ctx.sender (recipient d.header (Surface.params d.header i)) a s t out
+    if rev then t = s ∧ out = .fail else applied cols ctx.sender ctx.self (recipient d.header (Surface.params d.header i)) a s t out
 
 /-- Generalize recursive byte reads before branching on checked arithmetic. -/
 theorem words {d : Endpoint σ} {ctx : Context} {i : Input} {e : Storage.Env} {time : Nat}
@@ -70,13 +73,13 @@ theorem words {d : Endpoint σ} {ctx : Context} {i : Input} {e : Storage.Env} {t
     (step : ∀ w : Nat → Nat, (∀ k, w k < 2^256) → d.header.accepts (arguments d.header w) = true →
       flow.eval w i e time s (fun rev t =>
         let out := d.admit a ctx (arguments d.header w)
-        if rev then t = s ∧ out = .fail else applied cols ctx.sender (recipient d.header (arguments d.header w)) a s t out) [] s) :
+        if rev then t = s ∧ out = .fail else applied cols ctx.sender ctx.self (recipient d.header (arguments d.header w)) a s t out) [] s) :
     flow.eval (WP.words i) i e time s (after cols d a ctx i s) [] s :=
   step (WP.words i) (fun _ => WidthGuard.uint _) valid
 
 theorem expandChange {k : Nat} :
-    Change cols k a b s t ↔
-    t.logs = s.logs ∧ t.current = assign (assign s.current 1 (cols.total b))
+    Change cols k a b s t journal ↔
+    t.logs = s.logs ++ journal ∧ t.current = assign (assign s.current 1 (cols.total b))
       (LP.units k) (cols.balance b k) ∧
     cols.balance b = assign (cols.balance a) k (cols.balance b k) ∧
     cols.total b < modulus ∧ cols.balance b k < modulus :=
@@ -140,7 +143,18 @@ theorem deniedDebit {x n : Nat} (short : x < n) :
     DSL.Checked.sub x n = none :=
   ite_eq_right (Nat.not_le_of_lt short)
 
-macro "replay_accounts " columns:ident : tactic => `(tactic|
+/-- Once all checked binds succeeded, account for the full journal before
+solving the storage equations. Missing or forged logs leave an open goal. -/
+macro "check_account_events" : tactic => `(tactic|
+  (try simp only [List.all_nil, true_and]
+   try
+     refine ⟨?_, ?_, ?_⟩
+     · simp only [List.all_cons, List.all_nil, Eventful.legal, Log.valid, Bool.and_eq_true]
+       finish_events
+     · simp only [List.map_cons, List.map_nil, Eventful.encodeLog, *]
+       rfl))
+
+macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat
     apply addWrite
     · constructor
@@ -173,7 +187,7 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
       normalize_events [Field.decode, Atom.decode, List.range_succ,
         Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
         arguments, applied, recipient, Mutation, expandChange, Transfer, sameKey,
-        transferUnits, Normalize.liftBind, liftedFailure, assign, $columns:ident]
+        transferUnits, Normalize.liftBind, liftedFailure, assign, $columns:ident, $[$rules:ident],*]
       all_goals
         intros
         first
@@ -188,8 +202,10 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
               erw [safeCredit enough]
               simp only [Nat.mod_eq_of_lt enough, Normalize.liftSome,
                 DSL.Fixed.Flow.bind, true_and]
+              check_account_events
               exact ⟨_, _, rfl, rfl, Nat.lt_of_le_of_lt (Nat.sub_le _ _) senderFits, enough⟩
             | simp only [modulus]
+              check_account_events
               exact ⟨rfl, by omega, by omega⟩
           · intro short
             simp only [deniedDebit short, Normalize.liftNone, DSL.Fixed.Flow.bind, liftedFailure]
@@ -199,6 +215,7 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
           simp (disch := omega) only [safeCredit, safeDebit, Nat.mod_eq_of_lt,
             exactDebit, Normalize.liftSome, DSL.Fixed.Flow.bind, ite_true, true_and]
           simp only [modulus] at fit ⊢
+          check_account_events
           exact ⟨rfl, by omega, by omega⟩
         | refine ⟨by split <;> assumption, ?_, ?_⟩
           · intro no
@@ -207,10 +224,18 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
           · intro y ok fit
             erw [ok]
             simp only [Normalize.liftSome, DSL.Fixed.Flow.bind, true_and]
+            check_account_events
             exact ⟨_, y, rfl, rfl, by assumption, fit⟩
+        | finish_events
    exact True.intro))
 
 open Lean Meta Elab Inference
+
+open Tactic in
+elab "replay_accounts " columns:ident : tactic => withMainContext do
+  let cols ← elabTerm columns none
+  let rules ← Update.eventRules (← mkAppM ``Columns.events #[cols])
+  evalTactic (← `(tactic| replay_account_paths $columns [$[$rules:ident],*]))
 
 /-- Infer two logical slots on the shared symbols of the original Fixed API.
 The first success condition only concerns the sender, so no other balance
@@ -219,29 +244,32 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
   let fields ← elements d.appFn!.appArg!
   -- The ABI proposes a move. Independent replay below must match the
   -- whole source body and the two complete storage maps on every path.
-  if ← isDefEq d.appFn!.appArg! (← mkListLit (mkConst ``Field)
+  let move ← isDefEq d.appFn!.appArg! (← mkListLit (mkConst ``Field)
       [mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address),
-       mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint)]) then
-    return ← mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d],
-      toExpr ([] : List Update.Test), toExpr ([] : List (Nat × Update.Source)),
-      ← mkListLit (mkConst ``Update.Emission) []]
-  for f in fields do
-    let field ← whnf f
-    unless field.isAppOf ``Field.scalar && (← whnf field.appArg!).isConstOf ``Atom.uint do
-      throwError "expected uint256 inputs or a transfer to (address, uint256)"
+       mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint)])
+  unless move do
+    for f in fields do
+      let field ← whnf f
+      unless field.isAppOf ``Field.scalar && (← whnf field.appArg!).isConstOf ``Atom.uint do
+        throwError "expected uint256 inputs or a transfer to (address, uint256)"
   let decls := fields.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
   withLocalDeclsD decls fun args => do
     let sender := mkApp (mkConst ``Context.sender) ctx
     let total ← mkAppM ``Columns.total #[cols,state]
     let funds ← mkAppM ``Columns.balance #[cols,state,sender]
     let call := mkAppN d.appArg! (#[state,ctx] ++ args)
+    if move then
+      let bind := (← zetaReduce call.headBeta).headBeta.consumeMData
+      unless bind.isAppOf ``Bind.bind do throwError "expected a checked move"
+      return ← withLocalDeclD `moved (← mkArrow (mkConst ``Nat) (mkConst ``Nat)) fun moved => do
+        let encode ← mkLambdaFVars #[state] (toExpr ([] : List Nat))
+        Update.lowerContinuation ctx encode d (mkApp bind.appArg! moved) args #[] (allowEmpty := true)
     Update.withPrefix ctx args #[total,funds] call fun temps tests body => do
       let result ← whnf body
       unless result.isAppOf ``DSL.Fixed.Flow.done do
         throwError "expected a local account update, got {body}"
-      unless (← elements (← mkAppM ``DSL.Fixed.Result.values #[result.appArg!])).isEmpty &&
-          (← elements (← mkAppM ``DSL.Fixed.Result.logs #[result.appArg!])).isEmpty do
-        throwError "local account actions must not return values or emit events"
+      unless (← elements (← mkAppM ``DSL.Fixed.Result.values #[result.appArg!])).isEmpty do
+        throwError "local account actions must not return values"
       let post ← mkAppM ``DSL.Fixed.Result.state #[result.appArg!]
       let supply ← whnf (← mkAppM ``Columns.total #[cols,post])
       let newBalance ← whnf (← mkAppM ``Columns.balance #[cols,post])
@@ -254,7 +282,7 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
           throwError "expected checked assignments to the supply and sender's balance"
         writes := writes.push (k, Update.Source.temp i)
       mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d], toExpr tests.toList,
-        toExpr writes.toList, ← mkListLit (mkConst ``Update.Emission) []]
+        toExpr writes.toList, ← Update.emissions ctx args result.appArg!]
 
 elab "infer_accounts " ds:term " using " column:term : term => do
   let cols ← Term.elabTerm column none

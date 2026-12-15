@@ -27,7 +27,7 @@ elab "account_columns " σ:ident : term => do
       else throwError "expected Nat or Nat[address] at {field}"
     let some x := total | throwError "missing Nat supply"
     let some y := balances | throwError "missing Nat[address] field"
-    mkAppM ``Columns.mk #[x, y]
+    mkAppM ``Columns.mk #[x, y, ← mkListLit (mkConst ``DSL.Fixed.Event) []]
 
 /-- A source invariant must follow from the actual conserved columns.
 A stronger user condition must never be silently skipped by the compiler. -/

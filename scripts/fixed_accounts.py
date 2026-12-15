@@ -7,6 +7,8 @@ and order come from the API. Views must be exact projections. Local actions
 accept uint256 arguments and update both total and the sender's balance
 using checked results. Use `if k = msg.sender then value else s.balance k`
 for the balance update. The certificate checks the whole resulting function.
+Each update can emit a declared event with fixed-width fields from constants,
+ABI arguments, msg.sender and msg.time. Replay verifies the complete journal.
 A transfer takes (address, uint256) and preserves total. Import
 FormalEVM.DSL.Fixed.Transfer to write its body as follows.
 
@@ -48,8 +50,14 @@ import verify
 sys.path.insert(0, str(verify.ROOT))
 from backend import checked, constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
-MODULES = ("FormalEVM.IR.Auto.Batch.AccountHistory", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
+MODULES = ("FormalEVM.IR.Auto.Batch.AccountLayout", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
 FILES = ("runtime.hex", "Certificate.lean", "abi.json")
+
+
+PUBLIC_ABI = """def abi : Interface := ⟨[], methods.map Endpoint.header, columns.events⟩
+def publicABI := match abi.json with
+  | .arr entries => Lean.Json.arr (entries.extract 1 entries.size)
+  | other => other"""
 
 
 def source(path, total="total", balance="balance", *, deploy=False):
@@ -66,10 +74,9 @@ set_option maxRecDepth 32000
 export _root_.{ns} (methods)
 {initializer}
 def columns : Accounts.Columns _root_.{ns}.State :=
-  ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}⟩
+  ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}, declared_events {ns}⟩
 def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
-def abi : Interface := ⟨[], methods.map Endpoint.header, []⟩
-def publicABI := Lean.toJson (abi.methods.map Header.json)
+{PUBLIC_ABI}
 end FormalEVM.Request
 """
 
@@ -190,8 +197,14 @@ class Updates(fixed_updates.Updates):
 
     def emit(self, name, arm, emit, *, reject, done, event=None):
         row = self.rows[name]
-        if event is not None or row["logs"]:
-            raise ValueError("indexed account updates do not support events")
+
+        def finish():
+            if row["logs"]:
+                # Inference only allows constants, call arguments and context.
+                fixed_updates.emit_effects(dict(row, tests=[], writes=[]), emit, reject, done, event)
+            else:
+                emit(done)
+
         arm(name, fixed_updates.address_checks(row["types"], reject))
         if row["types"] == ["address", "uint256"]:
             # Read the recipient *after* debiting, including on aliases.
@@ -203,7 +216,7 @@ class Updates(fixed_updates.Updates):
             else:
                 emit(f"36 LOAD {src} SLOAD {checked.GUARDS['SUB!']} {reject} {src} SSTORE")
                 emit(f"36 LOAD {dst} SLOAD {checked.GUARDS['ADD!']} {reject} {dst} SSTORE")
-            emit(done)
+            finish()
             return
         if self.conserve and (resize := self.resize(row)):
             # The larger operand (supply) controls overflow. The smaller
@@ -217,7 +230,7 @@ class Updates(fixed_updates.Updates):
             else:
                 self.debit(amount, emit, reject)
                 emit(f"SWAP2 {supply} SLOAD SUB {supply} SSTORE SSTORE")
-            emit(done)
+            finish()
             return
         for op in fixed_updates.requirements(row["tests"], reject, resolve=self.operand, flip_mul=False):
             emit(op)
@@ -229,14 +242,14 @@ class Updates(fixed_updates.Updates):
             else:
                 emit(self.operand(value, depth))
             emit(f"{self.keys[k]} SSTORE")
-        emit(done)
+        finish()
 
 
 def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
          expected_calls=None, call_weights=None, match_code=None):
     def compile_image(updates):
         image = fixed_update_image.compile_runtime(
-            updates, getters=getters, methods=methods, order=[r["name"] for r in abi],
+            updates, getters=getters, methods=methods, order=[r["name"] for r in abi if r["type"] == "function"],
             expected_calls=expected_calls, call_weights=call_weights, match_code=match_code)
         # Outside the dispatch search range the linker returns its default
         # image regardless of match_code. Check that path here as well.

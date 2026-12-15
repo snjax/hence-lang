@@ -109,6 +109,22 @@ def withPrefix {α : Type} (ctx : Expr) (args slots : Array Expr) (term : Expr)
     (k : Array Expr → Array Test → Expr → MetaM α) : MetaM α :=
   Scope.prefix ⟨ctx,args,slots,#[]⟩ term #[] k
 
+/-- Bind event arguments to the same symbols as the transition. A backend
+without storage snapshots can omit slots and temps to reject such operands. -/
+def emissions (ctx : Expr) (args : Array Expr) (r : Expr)
+    (slots : Array Expr := #[]) (temps : Array Expr := #[]) : MetaM Expr := do
+  let env : Scope := ⟨ctx,args,slots,temps⟩
+  let mut logs := #[]
+  for l in (← elements (← mkAppM ``Result.logs #[r])) do
+    let event ← mkAppM ``DSL.Fixed.Log.event #[l]
+    let values ← elements (← mkAppM ``DSL.Fixed.Log.values #[l])
+    let fields ← values.mapM env.source
+    let event ← whnf event
+    if event.hasFVar then throwError "expected a static event signature"
+    logs := logs.push (← mkAppM ``Emission.mk #[event,toExpr fields.toList])
+  if logs.size > 1 then throwError "expected at most one event per update"
+  mkListLit (mkConst ``Emission) logs.toList
+
 private def Scope.finish (env : Scope) (encode d body : Expr) (tests : Array Test)
     (allowEmpty : Bool) : MetaM Expr := do
   let result ← whnf body
@@ -122,17 +138,8 @@ private def Scope.finish (env : Scope) (encode d body : Expr) (tests : Array Tes
   let mut writes := #[]
   for old in env.slots, new in post, i in [:post.size] do
     unless ← isDefEq old new do writes := writes.push (i, ← env.source new)
-  let mut logs := #[]
-  for l in (← elements (← mkAppM ``Result.logs #[r])) do
-    let event ← mkAppM ``DSL.Fixed.Log.event #[l]
-    let values ← elements (← mkAppM ``DSL.Fixed.Log.values #[l])
-    let fields ← values.mapM env.source
-    let event ← whnf event
-    if event.hasFVar then throwError "expected a static event signature"
-    logs := logs.push (← mkAppM ``Emission.mk #[event,toExpr fields.toList])
-  if logs.size > 1 then throwError "expected at most one event per update"
   if writes.isEmpty && !allowEmpty then throwError "no encoded state change in local update"
-  let events ← mkListLit (mkConst ``Emission) logs.toList
+  let events ← emissions env.ctx env.args r env.slots env.temps
   let header ← mkAppM ``Endpoint.header #[d]
   mkAppM ``Plan.mk #[header,toExpr tests.toList,toExpr writes.toList,events]
 

@@ -21,16 +21,19 @@ private theorem Valid.opening (h : Valid cols addr code j a) (op : Opening) :
   ⟨⟨h.1.1,⟨h.1.2.shares,h.1.2.funds,h.1.2.fits,h.1.2.widths⟩⟩,h.2⟩
 
 def Step (cols : Columns σ) (j : State) (a : σ) (f : World.Frame) (o : Outcome) (b : σ) :=
-  (a = b ∧ (project o.pending f.owner).current = (project j f.owner).current) ∨
-  (o.exit = .returned [] ∧ ∃ dst, Mutation cols f.sender.val dst a b
-    (project j f.owner) (project o.pending f.owner))
+  (a = b ∧ (project o.pending f.owner).current = (project j f.owner).current ∧
+    (project o.pending f.owner).logs = (project j f.owner).logs) ∨
+  (o.exit = .returned [] ∧ ∃ dst, ∃ logs : List DSL.Fixed.Log,
+    logs.all (FrameProof.Eventful.legal cols.events) = true ∧
+    Mutation cols f.sender.val dst a b (project j f.owner) (project o.pending f.owner)
+      (logs.map (FrameProof.Eventful.encodeLog f.owner.val)))
 
 private def Next (cols : Columns σ) (code : Bytes) (j : State) (a : σ) (f : World.Frame) :=
   ∃ o b, World.Execution.run j f = some o ∧ Step cols j a f o b ∧ Valid cols f.owner code o.pending b
 
 private theorem Valid.unchanged (h : Valid cols f.owner code j a) {o : Outcome}
     (eq : World.Execution.run j f = some o) (same : o.pending = j) : Next cols code j a f := by
-  refine ⟨o,a,eq,Or.inl ⟨rfl,?_⟩,?_⟩ <;> rw [same]
+  refine ⟨o,a,eq,Or.inl ⟨rfl,?_,?_⟩,?_⟩ <;> rw [same]
   exact h
 
 private theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runtime cols code ds (Funded cols) := by
@@ -77,8 +80,10 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
     · exact h.unchanged eq rfl
     have currents : t.current = (project j f.owner).current := by
       rcases agree with ⟨_,_,rfl,_⟩|⟨_,_,_,_,rfl,_⟩ <;> rfl
-    refine ⟨_,a,eq,Or.inl ⟨rfl,?_⟩,⟨h.1.1,?_⟩,h.2⟩
+    refine ⟨_,a,eq,Or.inl ⟨rfl,?_,?_⟩,⟨h.1.1,?_⟩,h.2⟩
     · exact (congrArg Storage.State.current (project_patch j f.owner t)).trans currents
+    · refine (congrArg Storage.State.logs (project_patch j f.owner t)).trans ?_
+      rcases agree with ⟨_,_,rfl,_⟩|⟨_,_,_,_,rfl,_⟩ <;> rfl
     change Ready cols a (project (patch j f.owner t) f.owner)
     rw [project_patch]
     exact ⟨currents ▸ h.1.2.shares,fun k hk => by rw [currents,h.1.2.funds k hk],
@@ -106,9 +111,10 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
       rw [out] at post keep
       have changeBook := post.2.2
       refine ⟨_,r.state,eq,Or.inr ⟨ite_eq_right ‹_›,?_⟩,⟨h.1.1,?_⟩,keep⟩
-      · change ∃ dst, Mutation _ _ dst _ _ _ (project (patch j f.owner t) f.owner)
+      · refine ⟨recipient d.header (Surface.params d.header (World.Pure.input f)),r.logs,post.2.1,?_⟩
+        change Mutation _ _ _ _ _ _ (project (patch j f.owner t) f.owner) _
         rw [project_patch]
-        exact ⟨_,changeBook⟩
+        exact changeBook
       · change Ready _ _ (project (patch j f.owner t) f.owner)
         rw [project_patch]
         exact changeBook.ready h.1.2

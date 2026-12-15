@@ -7,7 +7,7 @@ namespace FormalEVM.IR.Auto.Batch.Accounts
 open EVM DSL.Fixed FrameProof
 
 variable {σ : Type} {cols : Columns σ} {a b : σ} {s t : Storage.State}
-  {sender to : Nat}
+  {sender to : Nat} {logs : List Storage.Log}
 
 def indexed (funds : Nat → Nat) : DSL.State
   | .field _ owner => funds owner
@@ -54,14 +54,15 @@ theorem Sum.credit {funds : Nat → Nat} {supply : Nat}
 
 /-- The full storage and DSL maps are both updated in the same order.
 The two slots may be equal. Individual debits are internal to the action. -/
-def Transfer (cols : Columns σ) (sender to : Nat) (a b : σ) (s t : Storage.State) :=
-  t.logs = s.logs ∧ cols.total b = cols.total a ∧
+def Transfer (cols : Columns σ) (sender to : Nat) (a b : σ) (s t : Storage.State)
+    (journal : List Storage.Log := []) :=
+  t.logs = s.logs ++ journal ∧ cols.total b = cols.total a ∧
   ∃ paid credited,
     t.current = assign (assign s.current (LP.units sender) paid) (LP.units to) credited ∧
     cols.balance b = assign (assign (cols.balance a) sender paid) to credited ∧
     paid < modulus ∧ credited < modulus
 
-theorem Transfer.ready (ok : Transfer cols sender to a b s t) (rep : Ready cols a s) :
+theorem Transfer.ready (ok : Transfer cols sender to a b s t logs) (rep : Ready cols a s) :
     Ready cols b t := by
   obtain ⟨_,supply,x,y,slots,funds,hx,hy⟩ := ok
   have apart : ∀ k, 1 ≠ LP.units k := by intro k; unfold LP.units; omega

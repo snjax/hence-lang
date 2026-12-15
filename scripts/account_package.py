@@ -11,11 +11,20 @@ import fixed_accounts as accounts
 MODULE = "FormalEVM.IR.Auto.Batch.AccountLayout"
 
 
-def model(path):
+def model(path, *, legacy=False):
     ns = path.stem
     if path.suffix != ".lean" or "." in ns:
         raise ValueError("expected a trusted Namespace.lean source")
     accounts.fixed.validate_names(ns)
+    columns = f"account_columns _root_.{ns}.State"
+    if legacy:
+        guard = f"example : (declared_events {ns} : List Event) = [] := rfl\n"
+        abi = """def abi : Interface := ⟨[], methods.map Endpoint.header, []⟩
+def publicABI := Lean.toJson (abi.methods.map Header.json)"""
+    else:
+        guard = ""
+        columns = f"{{ ({columns}) with events := declared_events {ns} }}"
+        abi = accounts.PUBLIC_ABI
     return f"""import {MODULE}
 import FormalEVM.DSL.Fixed.Json
 {path.read_text()}
@@ -24,12 +33,10 @@ open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
 export _root_.{ns} (methods)
 abbrev ctor := _root_.{ns}.init
-def columns : Accounts.Columns _root_.{ns}.State := account_columns _root_.{ns}.State
+def columns : Accounts.Columns _root_.{ns}.State := {columns}
 def invariantOfSource : _root_.{ns}.State → Prop := declared_invariant {ns}
-example : (declared_events {ns} : List Event) = [] := rfl
-def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
-def abi : Interface := ⟨[], methods.map Endpoint.header, []⟩
-def publicABI := Lean.toJson (abi.methods.map Header.json)
+{guard}def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
+{abi}
 end FormalEVM.Request
 """
 
@@ -49,8 +56,12 @@ def run(action, path, directory, *, expected_calls=None, call_weights=None):
     if action == "build" and (directory.is_symlink() or directory.exists()):
         raise FileExistsError(directory)
     source = model(path)
-    accounts.fixed._lake("build", MODULE, *accounts.MODULES)
+    accounts.fixed._lake("build", *accounts.MODULES)
     plan = accounts.infer(source)
+    if not any(item["type"] == "event" for item in plan[2]):
+        # Keep existing event-free packages reproducible. The legacy
+        # statement independently checks that the catalogue is empty.
+        source = model(path, legacy=True)
     match_code = None
     if action == "verify":
         from fixed_views import _image
