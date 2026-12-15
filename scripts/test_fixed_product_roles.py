@@ -1,4 +1,4 @@
-"""Check the CLI and the exact product obligations without invoking Lean."""
+"""Check the CLI and the exact product and deployment obligations without invoking Lean."""
 import contextlib
 import io
 import json
@@ -99,6 +99,69 @@ class ProductRoles(unittest.TestCase):
                                            ([CLIENT], FIELDS * 2, TOKEN, [])):
             with self.subTest(fields=fields, books=books), self.assertRaises(ValueError):
                 roles.assemble(items, fields, token, None, accounts=books, products=[RULE])
+
+
+class DistinctRoles(unittest.TestCase):
+    module = "IR.Auto.Batch.Apart"
+    client = "_root_.ClientDSL.Routing"
+
+    def test_cli_mixed(self):
+        # No token-only restriction. Clause order follows the user's pairs,
+        # independently of how providers are sorted during linking.
+        peer = {k: v for k, v in CLIENT[2].items() if k != "assumptions.json"}
+        book = {**peer, "Expected.lean": "\nnamespace FormalEVM.Request\n", "Request.lean": ""}
+        client = ("", "Routing", {**peer, "assumptions.json": "{}"})
+        pairs = [("asset", "oracle"), ("oracle", "book"), ("book", "asset")]
+
+        def join(inputs, trust, out, modules, replay, **kwargs):
+            self.assertIn(self.module, modules)
+            replay([client, ("", "Oracle", peer)], trust)
+
+        args = ["fem", "link-roles", "contract", "package", "--token", "asset",
+                "--account", "book", "Book.lean", "b", "--peer", "oracle", "Oracle.lean", "p"]
+        for pair in pairs:
+            args.extend(["--distinct", *pair])
+        with (patch.object(sys, "argv", args), patch.object(roles, "join", join),
+              patch.object(roles.account_package, "run", return_value=book),
+              patch.object(roles.auto_trust, "check") as checker, contextlib.redirect_stdout(io.StringIO())):
+            fem.main()
+        (files, _, expected, *_), _ = checker.call_args
+        self.assertIn(f"import FormalEVM.{self.module}", expected)
+        delivery = expected.split("def Delivery : Prop :=")[-1]
+        c = self.client
+        claims = [f"Timed.DeployedApart [96, 2] [96, 1] pc {c}.init {c}.State.{a} {c}.State.{b}"
+                  for a, b in pairs]
+        self.assertIn(" ∧\n    ".join(claims), delivery)
+        self.assertEqual(delivery.count("Timed.DeployedApart "), len(pairs))
+        proof = files["Certificate.lean"].split("theorem verified : Delivery :=")[-1]
+        self.assertEqual(proof.count(f"Client.certified.deployedApart (by verify_apart {c}.init)"), len(pairs))
+
+    def test_product_optional(self):
+        args = ([CLIENT], FIELDS, TOKEN, None)
+        rules = [RULE, OTHER]
+        _, old, proof, *_ = roles.assemble(*args, products=rules)
+        self.assertNotIn(self.module, old)
+        self.assertNotIn("DeployedApart", old)
+        self.assertNotIn("verify_apart", proof)
+        _, spec, body, *_ = roles.assemble(*args, products=rules, distinct=[FIELDS])
+        self.assertEqual(spec.count("Timed.ProductHistory "), 2)
+        self.assertEqual(spec.count("Timed.DeployedApart "), 1)
+        self.assertIn("verify_apart", body)
+
+    def test_invalid_pairs(self):
+        for pairs in ([("alpha", "alpha")], [("alpha", "unknown")], [("alpha.beta", "alpha")],
+                      [("beta", "_")], [FIELDS, FIELDS], [FIELDS, FIELDS[::-1]], [("alpha",)]):
+            with self.subTest(pairs=pairs), self.assertRaisesRegex(ValueError, "--distinct"):
+                roles.assemble([CLIENT], FIELDS, TOKEN, None, distinct=pairs)
+        for tail in (["alpha"], ["alpha", "missing"], ["beta", "beta"]):
+            args = ["fem", "link-roles", "source", "pkg", "--token", "alpha", "--token", "beta",
+                    "--distinct", *tail]
+            with (self.subTest(tail=tail), patch.object(sys, "argv", args), patch.object(roles, "join") as join,
+                  contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as raised):
+                fem.main()
+            self.assertNotEqual(raised.exception.code, 0)
+            self.assertIn("--distinct", error.getvalue())
+            join.assert_not_called()
 
 
 if __name__ == "__main__":

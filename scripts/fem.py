@@ -424,6 +424,9 @@ def main():
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
                        default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
     roles.add_argument("--token", action="append", metavar="FIELD", default=[])
+    roles.add_argument("--distinct", action="append", nargs=2, metavar=("LEFT", "RIGHT"), default=[],
+                       help="prove that successful deployment assigns different addresses to two "
+                            "--token, --peer or --account fields. Repeat for each pair")
     roles.add_argument("--product", action="append", nargs=5, default=[],
                        metavar=("METHOD", "INPUT", "OUTPUT", "FEE", "SCALE"),
                        help="prove the product rule for a swap between two --token fields "
@@ -468,7 +471,8 @@ def main():
         if args.command == "link-roles":
             from fixed_roles import link
             return link(args.client, args.package, args.peer, args.token, args.out,
-                        trust=args.trust, accounts=args.account, products=args.product)
+                        trust=args.trust, accounts=args.account, products=args.product,
+                        distinct=args.distinct)
         if args.command == "link":
             if args.peer_engine == "accounts":
                 from fixed_accounts_link import link

@@ -17,15 +17,27 @@ BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
-def modules(accounts, products):
-    return MODULES + (BOOK_MODULES if accounts else ()) + (fixed_product.MODULES if products else ())
+def modules(accounts, products, distinct=()):
+    return (MODULES + (BOOK_MODULES if accounts else ()) + (fixed_product.MODULES if products else ())
+            + (("IR.Auto.Batch.Apart",) if distinct else ()))
 
 
-def validate(fields):
+def validate(fields, distinct=()):
     if not fields or len(set(fields)) != len(fields):
         raise ValueError("supply a unique field for every external role")
     if not all(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", f) for f in fields):
         raise ValueError("invalid external field name")
+    seen = set()
+    for fields_pair in distinct:
+        if not isinstance(fields_pair, (tuple, list)) or len(fields_pair) != 2:
+            raise ValueError("--distinct expects a pair of fields")
+        left, right = fields_pair
+        if left == right or "_" in (left, right) or left not in fields or right not in fields:
+            raise ValueError("--distinct requires two different --token, --peer or --account fields")
+        pair = frozenset((left, right))
+        if pair in seen:
+            raise ValueError(f"duplicate --distinct pair {left} {right}")
+        seen.add(pair)
 
 
 def injections(terms):
@@ -139,14 +151,15 @@ theorem results : Timed.BoundAnswers Client.code Client.router {client}.methods 
     return declarations, claims, witnesses, glue
 
 
-def assemble(items, fields, token, trust, *, accounts=(), products=()):
-    validate(fields)
+def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=()):
+    distinct = tuple(distinct)
+    validate(fields, distinct)
     versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
     if products:
         fixed_product.validate(products, fields, token and len(items) == 1 and not accounts)
         if not interleaved(items[0][2]):
             raise ValueError("--product requires interleaved token reads and payments")
-    imports, parts, proofs, specs, names, abi = scope(items, versions, modules(accounts, products))
+    imports, parts, proofs, specs, names, abi = scope(items, versions, modules(accounts, products, distinct))
     if specs[0][-1] != "TotalWithPeers" or any(s[-1] != "Total" for s in specs[1:]):
         raise ValueError("expected a remote Fixed client and local getter providers")
     first_book = len(items) - 1
@@ -322,6 +335,10 @@ theorem distinctBook : {book}.code ≠ Token.code := by {closed}
             claims.append(claim)
             witnesses.append(witness)
             glue.append(lemma)
+    for left, right in distinct:
+        claims.append(f"Timed.DeployedApart {boot} {code} pc {client}.init {client}.State.{left} "
+                      f"{client}.State.{right}")
+        witnesses.append(f"Client.certified.deployedApart (by verify_apart {client}.init)")
     declared, results, derived, evidence = observations(client, code, fields, names, books)
     decls.append(declared)
     claims.extend(results)
@@ -360,9 +377,9 @@ end FormalEVM.Request
             "\n".join([*proofs, *glue]), binding, (*versions, "RoleLink"))
 
 
-def replay(items, fields, token, trust, *, accounts=(), products=()):
+def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=()):
     abi, expected, proof, binding, namespaces = assemble(
-        items, fields, token, trust, accounts=accounts, products=products)
+        items, fields, token, trust, accounts=accounts, products=products, distinct=distinct)
     with TemporaryDirectory() as folder:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         report = auto_trust.check(files, Path(folder), expected,
@@ -371,9 +388,10 @@ def replay(items, fields, token, trust, *, accounts=(), products=()):
     return expected + proof + binding, report
 
 
-def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=()):
+def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=(), distinct=()):
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
-    validate(fields)
+    distinct = tuple(distinct)
+    validate(fields, distinct)
     if products:
         fixed_product.validate(products, fields, tokens and not peers and not accounts)
     inputs = [(client, package)] + [(Path(path), Path(directory)) for _, path, directory in peers]
@@ -394,10 +412,14 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
         for (_, _, directory), (_, files) in zip(accounts, books, strict=True):
             account_package.compare(Path(directory), files)
 
-    join(inputs, trust, out, modules(books, products),
-         lambda items, policy: replay(items, fields, token, policy, accounts=books, products=products),
+    join(inputs, trust, out, modules(books, products, distinct),
+         lambda items, policy: replay(items, fields, token, policy, accounts=books, products=products,
+                                      distinct=distinct),
          before_publish=recheck)
     print("Verified external roles:", ", ".join(fields))
+    if distinct:
+        pairs = ", ".join(f"{left} and {right}" for left, right in distinct)
+        print("Verified distinct addresses on deployment for", pairs)
     if products:
         print("Verified product rules for", ", ".join(row[0] for row in products))
     if accounts:
