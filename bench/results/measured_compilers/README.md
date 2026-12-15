@@ -1,9 +1,9 @@
 # MeasuredMarket across compilers
 
 Fixed has the cheapest deployment and each of the four cheapest successful
-calls in this history. Against the best Solar build, it saves **12,941 gas
-on deployment** and **40 gas across ten calls**. Each successful sellX saves
-15 and each sellY saves 37. Six reverts together cost 64 more, so the narrow
+calls in this history. Against the best Solar build, it saves **13,805 gas
+on deployment** and **118 gas across ten calls**. Each successful sellX saves
+27 and each sellY saves 49. Six reverts together cost 34 more, so the narrow
 call advantage depends on the mix of transactions.
 
 Each row uses a single build with the lowest deployment plus call total
@@ -11,7 +11,7 @@ for that compiler. Gas comes from mined Cancun receipts.
 
 | Compiler and build | Runtime bytes | Deploy | 4 successes | 6 reverts | 10 calls | Deploy + calls |
 |---|---:|---:|---:|---:|---:|---:|
-| Fixed default, v00 | 340 | 172,577 | 240,762 | 232,417 | 473,179 | 645,756 |
+| Fixed default, v00 | 336 | 171,713 | 240,714 | 232,387 | 473,101 | 644,814 |
 | solc viaIR, 1 run, eager, v01 | 510 | 211,167 | 241,602 | 235,291 | 476,893 | 688,060 |
 | Solar gas, 1 run, slots, v19 | 398 | 185,518 | 240,866 | 232,353 | 473,219 | 658,737 |
 | Lithe Prague, lazy, v16 | 698 | 250,173 | 243,238 | 234,047 | 477,285 | 727,458 |
@@ -20,9 +20,10 @@ for that compiler. Gas comes from mined Cancun receipts.
 [per-compiler minima](minima.tsv) pick each metric independently. Every
 aggregate comes from one build. For example, the cheapest solc calls cost
 474,268 with v21, whose deployment costs 271,972. Fixed wins against all
-three on empty reserves and insufficient allowance. It trails all three
-on the rejected private selector. Solar also saves 30 on the sellX minimum
-failure and 5 each on the two zero-output sellY refusals.
+three on empty reserves, insufficient allowance and both zero-output sellY
+refusals. It trails all three on the rejected private selector. Fixed reads
+the transient lock before dispatch and pays 89 more than Solar on that path.
+Solar also saves 21 on the sellX minimum failure.
 
 ## Where the difference comes from
 
@@ -34,8 +35,8 @@ memory and CALL overhead. Both successes per direction give the same
 phase vector for a given build.
 
 From the return of the final balance read through the payout CALL,
-Fixed spends 473 gas and Solar v19 spends 411. Fixed saves 57 on sellX
-or 79 on sellY before this interval and another 20 on exit. The 62 gas
+Fixed spends 464 gas and Solar v19 spends 411. Fixed saves 60 on sellX
+or 82 on sellY before this interval and another 20 on exit. The 53 gas
 difference includes checked arithmetic, stack management and transfer
 encoding.
 
@@ -49,9 +50,16 @@ test saves another 25 gas. A second reply from the same address gets a
 fresh binding, with no inherited positivity assumption. Lean checks
 the resulting code against the original checked calculation.
 
-Seven transactions reach all three operations. Compared with the
-[357-byte shared body](../measured_market/README.md), the smaller checks
-save 17 runtime bytes, 3,680 gas on deployment and 385 on these calls.
+Seven transactions reach all three operations. These checks reduced the
+[357-byte shared body](../measured_market/README.md) to 340 bytes at
+revision `52d49181`, saving 3,680 gas on deployment and 385 on these calls.
+
+The [call generator](../../../backend/fixed_sends.py) now keeps the second
+target address on the stack and consumes temporary values at their last
+use. This cuts four more bytes and 864 deployment gas. Eight calls save
+3 gas each when loading the second address. Seven of those save another
+6 each on the checked addition and division. Four reach the payout and
+save 3 each when writing the final argument. These savings total 78 gas.
 
 ## Comparison and limits
 
@@ -119,8 +127,8 @@ child gas, trust and observations.
 ## Reproduction
 
 Use the checkout containing these tables. The measurement uses the Fixed
-compiler with checked constant multiplication and positive-divisor analysis,
-and the shared driver from `6baf43552eaf8f1ddfceaf1af0c2f15f8a8b9169`.
+compiler and inputs at `4c5a874e` and the shared driver from
+`6baf43552eaf8f1ddfceaf1af0c2f15f8a8b9169`.
 From the repository root, install the pinned tools and run the build
 and comparison.
 

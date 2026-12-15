@@ -73,13 +73,13 @@
         "short": false,
         "suffix": false
       },
-      "creation_sha256": "7e2b885b167e3cbb7aa38b891333e78aa5cae0ee744840b9f5da55cd3ad7a3b1",
+      "creation_sha256": "c1f6cd4c7fd260059f03cdef28ab6e78ab49643818c13cb357fc7fda9b7c957e",
       "rejected_creation_gas": {
-        "both_max": 60580,
-        "both_zero": 60100,
-        "equal": 60580
+        "both_max": 60516,
+        "both_zero": 60036,
+        "equal": 60516
       },
-      "runtime_sha256": "383ea0ce942c9079dd5ee36b200e28485934033c416987bbda04f179cc26e8c6"
+      "runtime_sha256": "9bed15574e49a53bae95fa035bd701f207318aded36297e14ff9f29be16efd4d"
     },
     "v01": {
       "checked_swaps": 40,
@@ -625,5 +625,5 @@
     "solar": "0.3.1+a849fe3d",
     "solc": "0.9.0+e1c1dafd"
   },
-  "trust_sha256": "5385af413f046388baca6277d46e54daa8d8c772c24597e5d2273f603cf8cd03"
+  "trust_sha256": "5aa091675c97d765c3e2e29d91f7529953c67440dba4a52b097198f8f0fbb657"
 }
