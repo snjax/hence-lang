@@ -53,6 +53,6 @@ theorem wired : ServiceRoute.Covers DSL.Exchange.Full.program plan :=
 theorem installed : World.Execution.Gate.Installed code reject :=
   GatedBucket.installed checked
 
-theorem bounded : Bucket.bounded plan 3 = true := by decide +kernel
+theorem bounded : GatedBucket.bounded plan 3 = true := by decide +kernel
 
 end FormalEVM.Market
