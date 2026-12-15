@@ -1,11 +1,17 @@
 import FormalEVM.ThreePool.Roles
 import FormalEVM.ThreePool.Lifetime
 import FormalEVM.IR.Auto.Batch.RoleABI
+import FormalEVM.IR.Auto.Batch.RoleEffects
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.CurveLP.External
 
 namespace FormalEVM.ThreePool
 open DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
+
+/-- The actual code on the child frame selects which law can hold. -/
+def effects : Remote.EffectLaw := fun caller req j f o =>
+  CurveLP.External.profile.law caller req j f o ∨
+  TokenPeer.law Token.code caller req j f o
 
 /-- Roles identify the exact LP and underlying coin implementations, in
 constructor order. The condition on deployed addresses remains explicit.
@@ -18,6 +24,7 @@ def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   exportsAll DSL.Examples.Token.abi coinMethods = true ∧
   TokenPeer.Effects coinMethods coin ∧
   CurveLP.External.profile.Effects lpMethods ∧
+  BoundRoles plan DSL.ThreePool.methods groups storage peerAddresses [lp,coin,coin,coin] effects ∧
   (∀ {live i e st s}, LP.Decodes .totalSupply i → DSL.CurveLP.Valid s →
     CurveLP.Represents live st s →
     CurveLP.Realizes live e i false st s (⟨.success (DSL.LP.supply s), []⟩, s)) ∧
@@ -39,9 +46,17 @@ set_option maxRecDepth 32000
 set_option maxHeartbeats 3500000
 
 theorem link (checked : Remote.checks roles [CurveLP.code,Token.code,Token.code,Token.code] = true) :
-    Linked init code CurveLP.code Token.code :=
-  ⟨rfl,rfl,routed, by decide +kernel, by decide +kernel,
-    TokenPeer.effects (by decide +kernel), CurveLP.External.effects (by decide +kernel),
+    Linked init code CurveLP.code Token.code := by
+  have lp := CurveLP.External.effects (methods := lpMethods) (by decide +kernel)
+  have coin := TokenPeer.effects (hs := coinMethods) (by decide +kernel)
+  have lpService : Remote.Service effects lpMethods CurveLP.code :=
+    lp.service.weaken (fun _ _ _ _ _ h => .inl h)
+  have coinService : Remote.Service effects coinMethods Token.code :=
+    coin.service.weaken (fun _ _ _ _ _ h => .inr h)
+  have services : Remote.Services effects roles [CurveLP.code,Token.code,Token.code,Token.code] :=
+    ⟨lpService,coinService,coinService,coinService,trivial⟩
+  exact ⟨rfl,rfl,routed, by decide +kernel, by decide +kernel,
+    coin,lp,certified.boundRoles routed services,
     fun h v r => CurveLP.totalSupply h v r,
     CurveLP.mint, CurveLP.burnFrom,
     certified.totalWithRoles fixedPeers routed (Remote.suppliesOfChecks checked)⟩
