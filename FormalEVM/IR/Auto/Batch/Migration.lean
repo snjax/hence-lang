@@ -59,23 +59,50 @@ def Continue (left : α → List Nat) (right : β → List Nat) (P : α → Prop
       Online addr code (Views.ready right Q) final b ∧ DSL.Fixed.History ds (extend a) b ∧
       Exact (right b) (project final addr) ∧ final.ledger.state.transient addr 0 = 0
 
-theorem Extension.resume (v : Extension fromNames toNames left right P Q extend)
-    (next : Certified init rt plan ctor right Q router events ds gs (Views.ready right Q))
-    (localCode : localOnly gs = true) : Continue left right P Q extend rt router ds gs := by
-  intro a s addr peers op calls ready exactSlots native direct
+/-- External requests are supported under the code map *after* the switch.
+In particular, a call targeting the migrated address must use the new image.
+The map is preserved across the entire continuation. -/
+def ContinueWithPeers (left : α → List Nat) (right : β → List Nat) (P : α → Prop)
+    (Q : β → Prop) (extend : α → β) (code : Bytes) (router : Bucket.Plan)
+    (ds : List (Endpoint β)) (gs : List (Group β)) :=
+  ∀ {a s} (addr : World.Address) (peers : World.Calls.Ledger Accounts)
+      (op : Opening) (calls : List Invocation),
+    Views.ready left P a s → Exact (left a) s → World.Calls.precompile addr = false →
+    (∀ i ∈ calls, Direct addr i.frame) →
+    SupportedSeries addr code (Views.ready right Q) ds gs
+      (fun x => if x = addr then code else peers.code x) calls →
+    Views.ready right Q (extend a) s ∧ Exact (right (extend a)) s ∧
+    ∃ receipts final b, series calls (Creation.activate addr code s peers op) = some (receipts,final) ∧
+      final.ledger.code = (fun x => if x = addr then code else peers.code x) ∧
+      Explains (Online addr code (Views.ready right Q)) (StrictStep router ds gs right)
+        calls (Creation.activate addr code s peers op) (extend a) receipts final b ∧
+      Online addr code (Views.ready right Q) final b ∧ DSL.Fixed.History ds (extend a) b ∧
+      Exact (right b) (project final addr) ∧ final.ledger.state.transient addr 0 = 0
+
+theorem Extension.resumeWithPeers (v : Extension fromNames toNames left right P Q extend)
+    (next : Certified init rt plan ctor right Q router events ds gs (Views.ready right Q)) :
+    ContinueWithPeers left right P Q extend rt router ds gs := by
+  intro a s addr peers op calls ready exactSlots native direct supported
   obtain ⟨start,slots⟩ := v.switch ready exactSlots
   obtain ⟨image,current⟩ := Creation.activated (addr := addr) (code := rt) (s := s)
     (peers := peers) (opening := op)
   have online : Online addr rt (Views.ready right Q) (Creation.activate addr rt s peers op) (extend a) :=
     ⟨image,next.closed.openTxn start current⟩
-  obtain ⟨rs,final,b,ran,steps,post,_⟩ := next.runtime.totalHistory
-    next.supplied next.closed online native direct (by
+  obtain ⟨rs,final,b,ran,steps,post,same⟩ := next.runtime.totalHistory
+    next.supplied next.closed online native direct supported
+  have changes := projectStrict steps
+  exact ⟨start,slots,rs,final,b,ran,same,steps,post,sourceHistory changes,
+    Exact.preserved next.width (current.trans slots) rfl direct changes⟩
+
+theorem Extension.resume (v : Extension fromNames toNames left right P Q extend)
+    (next : Certified init rt plan ctor right Q router events ds gs (Views.ready right Q))
+    (localCode : localOnly gs = true) : Continue left right P Q extend rt router ds gs := by
+  intro a s addr peers op calls ready exactSlots native direct
+  obtain ⟨start,slots,rs,final,b,ran,_,rest⟩ :=
+    v.resumeWithPeers next addr peers op calls ready exactSlots native direct (by
       intro i mem j z ok same free depth d here hit valid allow g group member active
       have h := List.all_eq_true.mp localCode _ group
       simp [active] at h)
-  have changes := projectStrict steps
-  exact ⟨start,slots,rs,final,b,ran,steps,post,sourceHistory changes,
-    Exact.preserved next.width (current.trans slots) rfl direct changes⟩
+  exact ⟨start,slots,rs,final,b,ran,rest⟩
 
 end FormalEVM.IR.Auto.Batch.Timed
-
