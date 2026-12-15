@@ -1,6 +1,7 @@
 """Build and independently verify FormalEVM packages from approved source."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -171,8 +172,28 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
         raise ValueError("unknown compiler profile")
 
 
+def method_weights(entries):
+    if not entries:
+        return None
+    weights = {}
+    for entry in entries:
+        match = re.fullmatch(r"([a-zA-Z_][a-zA-Z_0-9]*)=([0-9]+)", entry)
+        if not match:
+            raise ValueError("--call-weight expects METHOD=N with a nonnegative integer N")
+        name, count = match.groups()
+        if name in weights:
+            raise ValueError(f"duplicate --call-weight for {name}")
+        weights[name] = int(count)
+    if not any(weights.values()):
+        raise ValueError("--call-weight needs at least one positive count")
+    return weights
+
+
 def perform(args, source):
     calls = getattr(args, "expected_calls", None)
+    weights = method_weights(getattr(args, "call_weight", None))
+    if weights and args.engine != "fixed":
+        raise ValueError("--call-weight requires --engine fixed")
     if calls is not None and args.engine != "fixed":
         raise ValueError("--expected-calls requires --engine fixed")
     if args.engine == "fixed":
@@ -181,9 +202,9 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only the optional --trust and --expected-calls flags")
+            raise ValueError("fixed accepts only the optional --trust, --expected-calls and --call-weight flags")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
-                               getattr(args, "trust", None), expected_calls=calls)
+                               getattr(args, "trust", None), expected_calls=calls, call_weights=weights)
     candidate = None
     views = None
     if args.engine == "bundle":
@@ -294,6 +315,9 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
 
     def expected_calls(cmd):
+        cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
+                         help="Fixed with 4–10 methods: repeat for expected valid calls by name. "
+                              "Unlisted methods have zero weight. Total defaults to the count sum.")
         cmd.add_argument("--expected-calls", type=int, metavar="N",
                          help="Fixed with 4–10 methods: optimize deploy + N uniformly distributed "
                               "valid calls. Compare default, linear and tables with at most two "
@@ -395,7 +419,8 @@ def main():
             return fixed_certify.certify(args.source, args.directory, query, order=order, posts=args.post, sends=args.sends,
                                          trust=args.trust, link_token=args.link_token,
                                          creation=args.creation, runtime=args.runtime,
-                                         expected_calls=args.expected_calls)
+                                         expected_calls=args.expected_calls,
+                                         call_weights=method_weights(args.call_weight))
         if args.command == "link-token":
             from fixed_token_link import link
             return link(args.client, args.package, args.out, trust=args.trust,

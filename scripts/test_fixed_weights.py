@@ -8,7 +8,8 @@ import unittest
 from test_fixed_dispatch import ROOT, TAGS, getters
 from backend import constructor, fixed_dispatch, fixed_updates
 from backend.fixed_update_image import compile_runtime
-import fixed_views
+import fem
+import subprocess
 
 
 class WeightedDispatch(unittest.TestCase):
@@ -36,6 +37,13 @@ class WeightedDispatch(unittest.TestCase):
         broad = {f"g{i}": 1000 for i in range(8)}
         self.assertEqual(getters(tags, call_weights=broad), getters(tags))
         self.assertEqual(getters(tags, expected_calls=0, call_weights=broad).encoding, "linear8")
+
+    def test_cli_weights(self):
+        self.assertIsNone(fem.method_weights(None))
+        self.assertEqual(fem.method_weights(["sellX=0", "sellY=3"]), {"sellX": 0, "sellY": 3})
+        for entries in (["a=2", "a=3"], ["b"], ["a=0"], ["a=-2"], ["=2"], ["a=1.2"], ["a=1=2"]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                fem.method_weights(entries)
 
     def test_bad_weights(self):
         for weights in ({}, {"g0": 0}, {"none": 1}, {"g0": -1}, {"g2": True},
@@ -78,8 +86,10 @@ class WeightedDispatch(unittest.TestCase):
         source = ROOT / "examples/fixed/Buckets.lean"
         with TemporaryDirectory() as tmp:
             target = Path(tmp) / "weighted"
-            fixed_views.run("build", source, target, call_weights={"move": 6, "appoint": 3})
-            fixed_views.run("verify", source, target)
+            for action, options in (("build", ["--call-weight", "move=6", "--call-weight", "appoint=3"]),
+                                    ("verify", [])):
+                subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, target,
+                                "--engine", "fixed", *options], cwd=ROOT, check=True)
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_receipts(self):

@@ -23,7 +23,7 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
 
 
 def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False,
-            creation=None, runtime=None, posts=(), sends=(), expected_calls=None):
+            creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
@@ -51,7 +51,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     program = source.read_text()
     views.build_modules(*views.MIXED, *modules)
     files = views.generate_package("build", source, directory, trust, program, mixed_built=True,
-                                   expected_calls=expected_calls)
+                                   expected_calls=expected_calls, call_weights=call_weights)
     jobs = []
     if query is not None:
         parts = prop.obligation(source, query, order, trust, files, delivery="PropertyDelivery")

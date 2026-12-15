@@ -212,6 +212,15 @@ cat .work/LimitsView/assumptions.json
 
 ## Выбор байткода под нагрузку
 
+При 4–10 методах профиль `fixed` может подобрать диспетчер по прогнозу вызовов. С `--expected-calls 100` компилятор учитывает стоимость развёртывания и 100 вызовов, по умолчанию равновероятных. С весами укажи частоту каждого ожидаемого метода. В этом примере вероятность `sellX` составляет 60%, `sellY` — 30%, `supply` — 10%.
+
+```sh
+python3 scripts/fem.py build examples/fixed/Product.lean .work/Weighted --engine fixed --expected-calls 100   --call-weight sellX=6 --call-weight sellY=3 --call-weight supply=1
+python3 scripts/fem.py verify examples/fixed/Product.lean .work/Weighted --engine fixed
+```
+
+Без `--expected-calls` число вызовов равно сумме весов. При указании весов пропущенные методы получают вес 0 и остаются доступными в ABI. Редкий метод может подорожать. `certify` принимает те же параметры. `verify` восстанавливает порядок проверок из конечного байткода и проверяет его без прогноза.
+
 Для скалярного контракта профиля `auto` можно указать [свой набор транзакций](../examples/auto/Redemption.workload.json). Если Anvil ещё не установлен в `.work/bench`, сначала выполни `python3 bench/toolchain.py`. Команда устанавливает инструменты сравнительного стенда. По умолчанию сборка обходится без стенда и сохраняет прежнюю политику.
 
 ```sh
