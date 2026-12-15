@@ -8,6 +8,7 @@ import auto_trust
 import fixed_views as views
 
 MODULES = ("IR.Auto.Batch.Migration", "IR.Auto.Batch.Extension")
+BEHAVIOR = ("IR.Auto.Batch.Behavior",)
 VERSIONS = ("Earlier", "Later")
 
 
@@ -53,8 +54,30 @@ theorem abiPreserved : Timed.KeepsABI Earlier.abi Later.abi := by
 """
 
 
-def assemble(items, trust, *, keep_abi=False):
-    imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, MODULES)
+def behavior(old, new):
+    # Pin the projection and the two observable method sets in Expected.
+    # They are independent of method indices in a compiler proposal.
+    projection = f"""def projectState (b : _root_.{new}.State) : _root_.{old}.State :=
+  project_record b to _root_.{old}.State
+"""
+    relation = f"Timed.KeepsBehavior projectState _root_.{old}.methods _root_.{new}.methods"
+    claim = f"""(∀ a, projectState (migrate a) = a) ∧
+    (∀ b, Earlier.slots (projectState b) = (Later.slots b).take previous.length) ∧
+    {relation} ∧
+    """
+    proof = f"""
+theorem behaviorPreserved : {relation} := by
+  verify_fixed_behavior
+
+"""
+    return projection, claim, proof, "(fun _ => rfl), (fun _ => rfl), behaviorPreserved, "
+
+
+def assemble(items, trust, *, keep_abi=False, keep_behavior=False):
+    modules = MODULES + (BEHAVIOR if keep_behavior else ())
+    imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, modules)
+    keep_abi = keep_abi or keep_behavior
+    projection, claim, behavior_proof, witness = behavior(*names) if keep_behavior else ("", "", "", "")
     specifications = []
     for version, ns, boot, code, total in specs:
         suffix = version[0]
@@ -74,11 +97,11 @@ open IR.Auto IR.Auto.Batch
 set_option maxRecDepth 64000
 def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
   extend_record a to _root_.{new}.State
-def previous := field_names _root_.{old}.State
+{projection}def previous := field_names _root_.{old}.State
 def current := field_names _root_.{new}.State
 def Delivery : Prop :=
   ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
-    {ABI_CLAIM if keep_abi else ""}Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
+    {ABI_CLAIM if keep_abi else ""}{claim}Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
     Timed.{continuation} Earlier.slots Later.slots invE invL migrate {code}
       routerL _root_.{new}.methods gsL
 #eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
@@ -103,9 +126,9 @@ theorem compatible : Timed.Extension previous current Earlier.slots Later.slots
   repeat' apply And.intro
   all_goals first | assumption | exact True.intro | {arithmetic}
 
-{ABI_PROOF if keep_abi else ""}theorem verified : Delivery :=
+{ABI_PROOF if keep_abi else ""}{behavior_proof}theorem verified : Delivery :=
   ⟨_, _, _, _, _, _, _, _, Earlier.certified, Earlier.total, fun _ h => h.2,
-    Later.certified, Later.total, fun _ h => h.2, {"abiPreserved, " if keep_abi else ""}compatible,
+    Later.certified, Later.total, fun _ h => h.2, {"abiPreserved, " if keep_abi else ""}{witness}compatible,
     compatible.{resume}⟩
 end FormalEVM.FixedUpgrade
 """
@@ -121,8 +144,8 @@ end FormalEVM.Request
     return json.dumps(abi), expected, proof, binding
 
 
-def certify(items, trust, out, *, keep_abi=False):
-    abi, expected, proof, binding = assemble(items, trust, keep_abi=keep_abi)
+def certify(items, trust, out, *, keep_abi=False, keep_behavior=False):
+    abi, expected, proof, binding = assemble(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior)
     files = {"Certificate.lean": "import Expected\n"+proof, "abi.json": abi}
     with TemporaryDirectory() as folder:
         audit = auto_trust.check(files, Path(folder), expected,
@@ -131,15 +154,19 @@ def certify(items, trust, out, *, keep_abi=False):
     auto_trust.publish(out, expected+proof+binding, audit)
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False):
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False):
     auto_trust.check_output(out, trust)
-    views.fixed._lake("build", *("FormalEVM."+m for m in MODULES))
+    modules = MODULES + (BEHAVIOR if keep_behavior else ())
+    views.fixed._lake("build", *("FormalEVM."+m for m in modules))
     items = checked_sources(VERSIONS, (old, new), (first, second), trust)
-    certify(items, trust, out, keep_abi=keep_abi)
+    certify(items, trust, out, keep_abi=keep_abi, keep_behavior=keep_behavior)
     qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
     print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")
-    if keep_abi:
+    if keep_abi or keep_behavior:
         print("Preserved all published methods, return types, view flags and indexed event fields.")
+    if keep_behavior:
+        print("Verified old DSL methods on the old slot prefix for each identical request and transcript.")
+        print("The comparison covers outputs, logs and failures. Gas and peer availability may change.")
 
 
 def checked_sources(labels, sources, packages, trust):

@@ -22,16 +22,16 @@ elab "field_names " σ:ident : term => do
   let fields ← columns (← Term.elabType σ)
   mkListLit (mkConst ``String) (fields.toList.map fun f => mkStrLit f.1.toString)
 
-/-- Copy the entire existing prefix. Supply every constructor argument
-explicitly so defaults on newly declared fields cannot affect migration. -/
-elab "extend_record " a:term:max &" to " σ:ident : term => do
-  let s ← Term.elabTerm a none
+private def resizeRecord (s : Expr) (σ : TSyntax `ident) (adding : Bool) : Term.TermElabM Expr := do
   let src ← columns (← instantiateMVars (← inferType s))
   let type ← Term.elabType σ
   let dst ← columns type
-  unless src.size ≤ dst.size do throwErrorAt σ "migration would drop storage fields"
+  if adding then
+    unless src.size ≤ dst.size do throwErrorAt σ "migration would drop storage fields"
+  else
+    unless dst.size ≤ src.size do throwErrorAt σ "projection requires the old slot prefix"
   let mut args := #[]
-  for i in [:src.size] do
+  for i in [:min src.size dst.size] do
     let (field, proj) := src[i]!
     unless field == dst[i]!.1 do
       throwErrorAt σ "slot {i} must retain field {field}, found {dst[i]!.1}"
@@ -39,6 +39,14 @@ elab "extend_record " a:term:max &" to " σ:ident : term => do
   let ctor := getStructureCtor (← getEnv) type.constName!
   return mkAppN (mkConst ctor.name type.constLevels!)
     (args ++ Array.replicate (dst.size - src.size) (mkNatLit 0))
+
+/-- Copy the entire existing prefix, explicitly zeroing added fields. -/
+elab "extend_record " a:term:max &" to " σ:ident : term => do
+  resizeRecord (← Term.elabTerm a none) σ true
+
+/-- Recover the old state from the corresponding slots of any replacement. -/
+elab "project_record " a:term:max &" to " σ:ident : term => do
+  resizeRecord (← Term.elabTerm a none) σ false
 
 namespace Timed
 
