@@ -202,13 +202,22 @@ def _shape(call):
     return (call.types, call.reads, steps, commit), tuple(slots)
 
 
-def _headroom(call, keys):
+def _last_word(call, step, depth):
+    # A fresh final result cannot already be in the request buffer. Its
+    # last use is the MSTORE, before the five words of the call window.
+    return bool(call.reads and step is call.following[-1] and not call.writes and not call.effect
+                and step.args and step.args[-1] == f"temp{depth-1}" and fixed_updates.results(step.before))
+
+
+def _headroom(call, keys, *, live=False):
     # Live keys sit below all returned words and arithmetic results. A
     # direct CALL and a STATICCALL both push five words before the target.
     depth = peak = 0
     for j, step in enumerate((call, *call.following)):
         depth += fixed_updates.results(step.before)
         if call.reads:
+            if live and _last_word(call, step, depth):
+                depth -= 1
             peak = max(peak, depth + 5)
         depth += int(j in call.reads)
     if call.effect:
@@ -256,13 +265,13 @@ def _shared(group, i, arm, emit):
     return {group[0][1][j]: pos for pos, j in enumerate(varying)}
 
 
-def _target_cache(call, keys):
+def _target_cache(call, keys, budget):
     """Replace a key only if all its uses are request destinations."""
-    if not call.reads or not keys:
+    if not call.reads or not (keys or budget):
         return set()
     steps = (call, *call.following)
     counts = Counter(step.target for step in steps)
-    keep = {slot for slot in keys if counts[slot] > 1}
+    keep = {slot for slot in counts if counts[slot] > 1}
     tests = [t for step in steps for t in step.before]
     if call.effect:
         tests.extend(call.effect["tests"])
@@ -271,7 +280,12 @@ def _target_cache(call, keys):
             if kind == "slot":
                 keep.discard(i)
     keep.difference_update(i for _, a, b in tests for kind, i in (a, b) if kind == "slot")
-    return keep
+    if keys:
+        return keep.intersection(keys)
+    # Without incoming keys each retained address costs an extra stack
+    # word. Spend those words where they eliminate the most warm loads.
+    ranked = [k for k, _ in counts.most_common() if k in keep]
+    return set(ranked[:budget])
 
 
 def _cache(call, budget, reuse):
@@ -299,7 +313,7 @@ def _cache(call, budget, reuse):
 
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
-         scale=True, simplify_div=True):
+         scale=True, simplify_div=True, live_targets=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -308,7 +322,13 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
     for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
         keys = _shared(group, i, arm, emit)
-        cached = _target_cache(call, keys)
+        budget = 0
+        # Do not displace the snapshot emitter for local logs or multiple
+        # simultaneous writes. It has its own rules for reusing staged data.
+        snapshot = call.effect and (call.effect["logs"] or len(call.effect["writes"]) > 1)
+        if live_targets and call.reads and not snapshot:
+            budget = max(0, _headroom(call, len(keys), live=True))
+        cached = _target_cache(call, keys, budget)
         pending_targets = cached.copy()
         if call.caller is not None:
             emit(f"{call.caller} SLOAD CALLER XOR {reject}")
@@ -389,16 +409,28 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                     emit(part)
                 depth += fixed_updates.results(step.before)
             # Load only at the first actual request, never across its
-            # guards. Swap back to preserve all existing bind indices.
+            # guards. Preserve bind indices by recording the new word
+            # like any other cached operand. If no space remains, replace
+            # the shared key in place and restore the previous stack order.
             if step.target in pending_targets:
-                n = len(keys) + depth - keys[step.target] - 1
-                emit(f"SWAP{n} SLOAD SWAP{n}" if n else "SLOAD")
+                n = len(keys) + len(saved) + depth - keys[step.target] - 1 if keys else None
+                if not keys or (budget and n):
+                    emit(f"{key(step.target, depth)} SLOAD")
+                    saved[("target", step.target)] = depth + len(saved)
+                    saved_at.append(depth)
+                    budget -= 1
+                else:
+                    emit(f"SWAP{n} SLOAD SWAP{n}" if n else "SLOAD")
                 pending_targets.remove(step.target)
             emit(f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
                     offset = "MSIZE" if compact and k > peak else 32*k
                     operand = source(src)
+                    if live_targets and k == len(step.args) and _last_word(call, step, depth):
+                        assert operand == "DUP1"
+                        operand = ""
+                        depth -= 1
                     if tail and not carried and src.startswith("arg") and tail[0].startswith(operand + " "):
                         tail[0] = tail[0].removeprefix(operand + " ")
                         operand += " DUP1"
@@ -411,7 +443,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             at = depth + (1 if windows[0] else 5)
             if step.target in keys and len(keys) + len(saved) + at - keys[step.target] > 16:
                 raise InlineTooDeep("target outside inline CALL DUP window")
-            target = key(step.target, at)
+            address = ("target", step.target)
+            target = resolve(address, at) if address in saved else key(step.target, at)
             if not windows[0] and step.target not in cached:
                 target += " SLOAD"
             if j in call.reads:

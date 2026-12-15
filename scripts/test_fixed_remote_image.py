@@ -71,7 +71,7 @@ def checked_request():
 
 def twin(name, a, b, *, count=6):
     # Three reads and two ordinary calls. The two targets and six
-    # checked expressions put the second target at DUP16 on the last call.
+    # checked expressions put the old second target at DUP16 on the last call.
     take = dict(target=a, tag=0x1234ab56, args=["self"])
     tests = [["add", ["temp", i+2], ["arg", 0]] for i in range(count)]
     return dict(take, name=name, types=["uint256"], reads=[0, 1, 3], writes=[], following=[
@@ -90,28 +90,48 @@ class RemoteImage(unittest.TestCase):
             rows = [twin("north", 0, 1, count=count), twin("south", 1, 0, count=count)]
             return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
 
-        groups = fixed_sends._groups
-        with patch.object(fixed_sends, "_groups", lambda calls, **_: groups(calls, share_mixed=False)):
-            prior = build()
+        groups, emit = fixed_sends._groups, fixed_sends.emit
+        with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                          emit(*args, **(kw | dict(live_targets=False)))):
+            archived = build()
+            with patch.object(fixed_sends, "_groups", lambda calls, **_: groups(calls, share_mixed=False)):
+                prior = build()
         self.assertEqual(sha256(prior.code).hexdigest(),
                          "b95432ac9b105ab77aedbe40a1f1dd4688fea20837e8a9e463560708d5e061dc")
         out = build()
-        self.assertLess(len(out.code), len(prior.code))
+        self.assertLess(len(archived.code), len(prior.code))
+        self.assertEqual(len(archived.code) - len(out.code), 2)
         self.assertEqual(out.code.count(bytes.fromhex("f01bae99")), 1)
-        for image in (prior, out):
+        for image in (prior, archived, out):
             self.assertEqual(build(match_code=image.code), image)
             for pc in image.body_pc:
                 hint = lift_remote.trace(image.code, pc, effects=True, mixed=True, arithmetic=True)
                 self.assertEqual(hint.count(".invoke "), 3)
                 self.assertEqual(hint.count(".move "), 2)
                 self.assertEqual(hint.count(".calc "), 6)
-                self.assertEqual(hint.count("(.next .load)"), 2 if image is out else 5)
-                if image is out:
+                self.assertEqual(hint.count("(.next .load)"), 5 if image is prior else 2)
+                if image is archived:
                     self.assertIn("(.dup 16)", hint)
+                elif image is out:
+                    self.assertIn("(.dup 13) (.move .direct", hint)
+                    self.assertNotIn("(.dup 16)", hint)
         # One more arithmetic result would require DUP17. Keep separate paths.
         self.assertEqual(build(7).code.count(bytes.fromhex("f01bae99")), 2)
         with self.assertRaisesRegex(ValueError, "runtime.hex"):
             build(match_code=out.code.replace(bytes.fromhex("f01bae99"), bytes.fromhex("f01bae98")))
+
+    def test_mixed_target_budget(self):
+        # One unshared path. With one free word keep the address used
+        # three times rather than the one used twice. With none, reload.
+        for count, loads in ((6, 2), (7, 2), (8, 3), (9, 5), (10, 5)):
+            row = twin("batch", 0, 1, count=count)
+            out = compile_runtime(fixed_updates.Updates([]), methods={"batch": (0x11223344, 1, False)},
+                                  sends=[row])
+            hint = lift_remote.trace(out.code, out.body_pc[0], effects=True, mixed=True, arithmetic=True)
+            self.assertEqual(hint.count("(.next .load)"), loads)
+            self.assertEqual(hint.count(".calc "), count)
+            self.assertEqual(hint.count(".invoke "), 3)
+            self.assertEqual(hint.count(".move "), 2)
 
     def test_mixed_slot_aliases(self):
         def compile_rows(pair):
@@ -184,12 +204,17 @@ class RemoteImage(unittest.TestCase):
             self.assertEqual(".calc .div " in hint, not direct)
             self.assertEqual(hint.count("(.binary .div)"), 1 + int(direct))  # also the MUL witness
         emit = fixed_sends.emit
+        with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                          emit(*args, **(kw | dict(live_targets=False)))):
+            archived = build(y)
+        self.assertEqual(build(y, match=archived.code), archived)
+        self.assertEqual(len(archived.code) - len(build(y).code), 2)
         for scale in (True, False):
             with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
-                              emit(*args, **(kw | dict(scale=scale, simplify_div=False)))):
+                              emit(*args, **(kw | dict(scale=scale, simplify_div=False, live_targets=False)))):
                 prior = build(y)
             self.assertEqual(build(y, match=prior.code), prior)
-            self.assertEqual(len(prior.code) - len(build(y).code), 7 if scale else 12)
+            self.assertEqual(len(prior.code) - len(archived.code), 7 if scale else 12)
 
     def test_checked_cache_across_calls(self):
         row = checked_request()
@@ -230,6 +255,7 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual(hint.count(".msize "), 4)
         self.assertEqual(hint.count(".move "), 3)
         self.assertEqual(hint.count(".invoke "), 1)
+        self.assertEqual(hint.count("(.next .load)"), 1)
         self.assertEqual([hint.count(f".word {i} ") for i in range(5)], [4, 2, 2, 2, 1])
 
     def test_strict_call_layout(self):
@@ -577,6 +603,24 @@ class RemoteImage(unittest.TestCase):
                 ("STATICCALL", "0xaabbcc01" + me),
                 ("CALL", "0xaabbcc02" + me + owner),
                 ("CALL", "0xaabbcc03" + me + owner + word(1) + me)])
+
+            # At the DUP boundary the same calculation must reach the
+            # outgoing calldata and, if still live, the final SSTORE.
+            for count, write in ((7, False), (7, True), (8, False), (9, False)):
+                row = twin("batch", 0, 1, count=count)
+                if write:
+                    row["writes"] = [[2, f"temp{count+2}"]]
+                out = compile_runtime(fixed_updates.Updates([]), methods={"batch": (0x11223344, 1, False)},
+                                      sends=[row])
+                addr = deploy(out.code, [(i, "addr", int(p, 16)) for i, p in enumerate(peers)])
+                receipt = rpc.send(dict(base, to=addr, data="0x11223344"+word(2)))
+                self.assertEqual(receipt["status"], "0x1")
+                frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                self.assertEqual([c["to"] for c in frame["calls"]], [peers[i] for i in (0, 1, 0, 0, 1)])
+                result = 1 + count * 2
+                self.assertEqual(frame["calls"][-1]["input"], "0xf01bae99"+owner+word(result))
+                self.assertEqual(int(rpc.call("eth_getStorageAt", addr, "0x2", "latest"), 16),
+                                 result if write else 0)
 
             # Retain the slot and argument across the checked path, then
             # consume the result of the last addition in the final store.
