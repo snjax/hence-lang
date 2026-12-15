@@ -1,4 +1,5 @@
 """Untrusted candidate for DSL.ThreePool, targeting Cancun."""
+from dataclasses import replace
 from functools import lru_cache
 import json
 
@@ -160,6 +161,31 @@ def creation(code):
     return constructor.creation(code, **creation_plan())
 
 
+def _replay_order(items, classify, roles):
+    """Each named trace in this profile needs exactly one lowered body."""
+    by_role = {classify(item): item for item in items}
+    if len(items) != len(roles) or by_role.keys() != set(roles):
+        raise ValueError(f"expected one replay plan for each of {roles}")
+    return tuple(by_role[role] for role in roles)
+
+
+def _series_arms():
+    def role(row):
+        if row.owner is None:
+            return "view"
+        return "payout" if row.pays else "commit"
+
+    plan = series()
+    return replace(plan, rows=_replay_order(plan.rows, role, ("view", "commit", "payout")))
+
+
+def _amp_arms():
+    plan = amplification()
+    uses = _replay_order(plan["uses"], lambda use: "branching" if use[1] else "straight",
+                         ("branching", "straight"))
+    return dict(plan, uses=uses)
+
+
 @_plans.compile
 def generate_body(image, methods, events, *, entries=None):
     coverage = fixed.EntryCoverage(methods)
@@ -185,7 +211,7 @@ def generate_body(image, methods, events, *, entries=None):
     emit("reply: DEST 0 STORE 32 0 RETURN done: DEST 0 0 TSTORE STOP")
     getters().emit(arm, emit, arg=I, reject=BAD, reply=EXIT)
 
-    fixed_kernel.emit_group(amplification(), arm, emit, target="ramp", entry="amp",
+    fixed_kernel.emit_group(_amp_arms(), arm, emit, target="ramp", entry="amp",
                             sites=("current", "stopAmp"), join="saveRamp",
                             reject=BAD, done=END, reply="reply")
 
@@ -196,8 +222,8 @@ def generate_body(image, methods, events, *, entries=None):
 
     external().emit(emit, reject=BAD, call=call, query="funds", pay="pay", pull="pull",
                     collect="collect", shared="lp")
-    series().emit(arm, emit, reader="funds", payer="pay", sites=("surplus", "donation", "admin"),
-                  skip="skip", sent="sent", arg=I, reject=BAD, reply=EXIT, done=END)
+    _series_arms().emit(arm, emit, reader="funds", payer="pay", sites=("surplus", "donation", "admin"),
+                        skip="skip", sent="sent", arg=I, reject=BAD, reply=EXIT, done=END)
 
     # Persistent scratch across internal calls. All offsets are in bytes.
     AMP, SUPPLY, RATE, D0, D1, SHARES = range(128, 320, 32)
@@ -370,9 +396,9 @@ end FormalEVM.ThreePool
                                     name="proposals")
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
-    amp_plan = amplification()
+    amp_plan = _amp_arms()
     (change, _), (freeze, _) = amp_plan["uses"]
-    surplus, donate, withdraw = series().rows
+    surplus, donate, withdraw = _series_arms().rows
     calls = lift_kernel.module(ns, runtime_code, [amp, *lift_kernel.solvers(runtime_code, updates=True)],
                                imports=[f"{ns}.Solvers"],
                                queries={"ampReads": [bodies[amp_plan["name"]]]},

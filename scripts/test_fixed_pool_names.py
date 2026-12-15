@@ -45,10 +45,34 @@ def renameGetter : String → String
         assert code.startswith(b"\x5b\x50\x34" + generate.push(labels["reject"]) + b"\x57" + body, pc)
 
 
+def reordered_plans():
+    """The physical layout and every hint are stable under plan permutations."""
+    series = pool.series()
+    amp = pool.amplification()
+    original = pool.artifacts()
+    with (patch.object(pool, "series", return_value=replace(series, rows=series.rows[::-1])),
+          patch.object(pool, "amplification", return_value=dict(amp, uses=amp["uses"][::-1]))):
+        assert pool.artifacts() == original
+
+    # Preserve names, selectors and counts while removing a required role.
+    malformed = tuple(replace(r, pays=False) for r in series.rows)
+    straight = [(row, None) for row, _ in amp["uses"]]
+    for loader, variant in (("series", replace(series, rows=malformed)),
+                            ("amplification", dict(amp, uses=straight))):
+        with patch.object(pool, loader, return_value=variant):
+            try:
+                pool.runtime()
+            except ValueError as e:
+                assert "replay" in str(e), str(e)
+            else:
+                raise AssertionError(f"ambiguous {loader} plan accepted")
+
+
 @pool._plans.compile
 def main():
     renamed_getters()
-    print("Fixed pool: selector routing and hints survive collisions with internal labels")
+    reordered_plans()
+    print("Fixed pool: name collisions, reordered plans and missing replay roles checked")
 
 
 if __name__ == "__main__":
