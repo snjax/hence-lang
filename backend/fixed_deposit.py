@@ -5,7 +5,6 @@ change in reserves, fees, invariant and shares. As with other Fixed plans,
 this is an untrusted proposal for replay over the final runtime bytes.
 """
 from dataclasses import dataclass, replace
-import json
 
 if __package__:
     from . import fixed, fixed_calls, fixed_updates
@@ -13,16 +12,13 @@ else:
     import fixed, fixed_calls, fixed_updates
 
 INFERENCE = "FormalEVM.IR.Auto.InferDeposit"
+DRIVER = fixed.ROOT / "scripts/FixedDeposit.lean"
+OPTIONS = "set_option maxRecDepth 64000\nset_option maxHeartbeats 5000000"
 
 
 def driver(module):
-    return (f"import {module}\nimport {INFERENCE}\n" + fixed_updates.DRIVER.read_text() + """
-set_option maxRecDepth 64000
-set_option maxHeartbeats 5000000
-def writeDeposit (p : FormalEVM.IR.Auto.Deposit.Plan) : IO Unit := do
-  let rows ← FormalEVM.IR.Auto.Update.callRows [([],p.tail.post)]
-  IO.println (p.json rows.head!).compress
-""")
+    return (f"import {module}\nimport {INFERENCE}\n" + fixed_updates.DRIVER.read_text()
+            + "\n" + DRIVER.read_text() + "\n" + OPTIONS + "\n")
 
 
 def load(module, methods, index, storage, helpers, amplification, *, kernels):
@@ -30,11 +26,11 @@ def load(module, methods, index, storage, helpers, amplification, *, kernels):
     fixed.validate_names(module, methods, storage, ramp, invariant, mint)
     if type(index) is not int or index < 0:
         raise ValueError("expected a static method index")
-    fixed._lake("build", module, INFERENCE, "FormalEVM.EVM.Keccak")
-    source = driver(module) + (f"#eval writeDeposit (infer_deposit {methods} selecting [{index}] "
-                               f"using {storage} with_kernels {ramp}, {invariant}, {mint})\n")
-    return Deposit.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)),
-                         helpers, amplification)
+    expr = (f"writeDeposit (infer_deposit {methods} selecting [{index}] "
+            f"using {storage} with_kernels {ramp}, {invariant}, {mint})")
+    data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
+                       drivers=(fixed_updates.DRIVER, DRIVER), options=OPTIONS)
+    return Deposit.parse(data, helpers, amplification)
 
 
 @dataclass(frozen=True)

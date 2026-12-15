@@ -1,5 +1,4 @@
 """Lower a shared, independently certified partial function and local users."""
-import json
 if __package__:
     from . import fixed, fixed_updates as updates
 else:
@@ -17,9 +16,8 @@ def driver():
 
 def load(module, declaration):
     fixed.validate_names(module, declaration)
-    fixed._lake("build", module, "FormalEVM.IR.Auto.InferKernel", "FormalEVM.EVM.Keccak")
-    source = f"import {module}\n{driver()}\n#eval {EXPORT} {declaration}\n"
-    return json.loads(fixed._lake("env", "lean", "--stdin", source=source))
+    return fixed.query(module, f"{EXPORT} {declaration}", "FormalEVM.IR.Auto.InferKernel",
+                       "FormalEVM.EVM.Keccak", drivers=(updates.DRIVER, DRIVER))
 
 
 def _before(tests, reject):

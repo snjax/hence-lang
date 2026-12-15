@@ -141,7 +141,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     for probe in probes:
         lake_build.run(ROOT, "env", "lean", "--trust=0", f"scripts/Test{probe}.lean", check=True)
-    for script in ("test_lake_build.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
+    for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))

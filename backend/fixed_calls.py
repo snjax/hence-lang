@@ -4,7 +4,6 @@ The scratch window [0,128) holds a right-aligned selector and up to three
 argument words. Amounts arrive on the stack, addresses from CALLER/ADDRESS.
 """
 from dataclasses import dataclass, replace
-import json
 
 if __package__:
     from . import fixed
@@ -164,7 +163,5 @@ class Group:
 
 def load(module, name, *, reader, writes):
     fixed.validate_names(module, name)
-    fixed._lake("build", module)
-    source = f"import {module}\n#eval IO.println (Lean.toJson {name}).compress\n"
-    rows = json.loads(fixed._lake("env", "lean", "--stdin", source=source))
+    rows = fixed.query(module, f"IO.println (Lean.toJson {name}).compress")
     return Group.parse(rows, reader=reader, writes=writes)

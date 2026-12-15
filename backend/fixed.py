@@ -1,5 +1,7 @@
 """Untrusted routing, constructor and getter hints from named Fixed DSL declarations."""
+from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import wraps
 import json
 from pathlib import Path
 import re
@@ -47,11 +49,156 @@ def validate_names(*names):
             raise ValueError(f"expected a Lean declaration name, got {name!r}")
 
 
+@dataclass(frozen=True)
+class _Request:
+    modules: tuple[str, ...]
+    drivers: tuple[Path, ...]
+    options: str
+    expression: str
+
+
+class _Collect(Exception):
+    """Stop before decoding when collecting the one request per plan."""
+
+
+_current = ContextVar("fixed_queries", default=None)
+
+
+def query(module, expression, *dependencies, drivers=(), options=""):
+    """Run a one-line JSON exporter, or consume its result in an active batch."""
+    request = _Request((module, *dependencies), tuple(drivers), options, expression)
+    rows = _current.get()
+    if rows is _Collect:
+        raise _Collect(request)
+    if rows is None:
+        rows = _run([request])
+    if request not in rows:
+        raise ValueError("Fixed query changed during compilation")
+    # Parsers may mutate their input. Never share parsed data across compiles.
+    return json.loads(rows[request])
+
+
+def _source(requests):
+    modules = dict.fromkeys(m for q in requests for m in q.modules)
+    imports = dict.fromkeys(f"import {m}" for m in modules)
+    blocks = []
+    for path in dict.fromkeys(path for q in requests for path in q.drivers):
+        body = []
+        for line in path.read_text().splitlines():
+            if line.startswith("import "):
+                imports[line] = None
+                name = line.split()[1]
+                if name.split(".")[0] not in {"Init", "Lean", "Std"}:
+                    modules[name] = None
+            else:
+                body.append(line)
+        blocks.extend(["section", *body, "end"])
+    for i, q in enumerate(requests):
+        # Keep options local. Marker and value share one action, so extra
+        # lines or reordered responses cannot shift the following exports.
+        action = f'IO.println "fixed-{i}" *> ({q.expression})' if len(requests) > 1 else q.expression
+        blocks.extend(["section", q.options, f"#eval {action}", "end"])
+    return tuple(modules), "\n".join([*imports, *blocks, ""])
+
+
+def _traces(modules):
+    # Lake records the dependency hashes and toolchain in each target trace.
+    # Without a complete snapshot we can still compile, but never reuse it.
+    root = ROOT / ".lake/build/lib/lean"
+    traces = []
+    for m in modules:
+        path = root.joinpath(*m.split("."))
+        try:
+            trace = path.with_suffix(".trace").read_bytes()
+            if not json.loads(trace).get("depHash") or not path.with_suffix(".olean").is_file():
+                return None
+        except (FileNotFoundError, json.JSONDecodeError):
+            return None
+        traces.append(trace)
+    return tuple(traces)
+
+
+def _run(requests, cache=None):
+    modules, source = _source(requests)
+    _lake("build", *modules)
+    traces = _traces(modules) if cache is not None else None
+    key = source, traces
+    if traces and (saved := cache.get()) and saved[0] == key:
+        lines = saved[1]
+    else:
+        lines = _lake("env", "lean", "--stdin", source=source).splitlines()
+        if len(requests) > 1:
+            if lines[::2] != [f"fixed-{i}" for i in range(len(requests))]:
+                raise ValueError("unexpected Fixed query markers")
+            lines = lines[1::2]
+        if len(lines) != len(requests):
+            raise ValueError("unexpected Fixed query count")
+        if cache is not None:
+            for line in lines:
+                json.loads(line)
+            if traces and traces == _traces(modules):
+                cache.set((key, tuple(lines)))
+    return dict(zip(requests, lines, strict=True))
+
+
+class Batch:
+    """Group independent one-export loaders into a single Lean process.
+
+    During discovery only the arguments to query may be computed. Other
+    registered plans can be passed through to the parser but their values
+    must not influence the request itself. Replay checks the exact request.
+    """
+    def __init__(self):
+        self._loaders = []
+        self._last = ContextVar("fixed_last", default=None)
+        self._values = ContextVar("fixed_plans", default=None)
+
+    def plan(self, loader):
+        self._loaders.append(loader)
+
+        @wraps(loader)
+        def load():
+            if _current.get() is _Collect:
+                return None
+            values = self._values.get()
+            if values is None:
+                return self.compile(load)() if self._last.get() else loader()
+            if loader not in values:
+                values[loader] = loader()
+            return values[loader]
+
+        load.cache_clear = lambda: self._last.set(None)
+        return load
+
+    def compile(self, emit):
+        @wraps(emit)
+        def run(*args, **kwargs):
+            if self._values.get() is not None:
+                return emit(*args, **kwargs)
+            token = _current.set(_Collect)
+            requests = {}
+            try:
+                for loader in self._loaders:
+                    try:
+                        loader()
+                    except _Collect as pending:
+                        requests[pending.args[0]] = None
+            finally:
+                _current.reset(token)
+            rows = _run(requests, self._last) if requests else {}
+            token = _current.set(rows)
+            active = self._values.set({})
+            try:
+                return emit(*args, **kwargs)
+            finally:
+                self._values.reset(active)
+                _current.reset(token)
+        return run
+
+
 def _evaluate(module, declaration, driver, action, *dependencies):
     validate_names(module, declaration)
-    _lake("build", module, *dependencies)
-    source = f"import {module}\n{driver.read_text()}\n#eval {action} {declaration}\n"
-    return json.loads(_lake("env", "lean", "--stdin", source=source))
+    return query(module, f"{action} {declaration}", *dependencies, drivers=(driver,))
 
 
 def infer_constructor(module, ctor, encode):

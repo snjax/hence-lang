@@ -6,7 +6,6 @@ no later calculation or external target aliases the written slot. The
 caller supplies the transient gate. Sequence replay validates final bytes.
 """
 from dataclasses import dataclass, replace
-import json
 
 if __package__:
     from . import fixed, fixed_calls, fixed_updates
@@ -15,21 +14,24 @@ else:
 
 INFERENCE = "FormalEVM.IR.Auto.InferPayout"
 DRIVER = fixed.ROOT / "scripts/FixedPayout.lean"
+OPTIONS = "set_option maxRecDepth 64000\nset_option maxHeartbeats 3400000"
 
 
 def driver(module):
     return (f"import {module}\nimport {INFERENCE}\n" + fixed_updates.DRIVER.read_text()
-            + "\n" + DRIVER.read_text() + "\nset_option maxRecDepth 64000\nset_option maxHeartbeats 3400000\n")
+            + "\n" + DRIVER.read_text() + "\n" + OPTIONS + "\n")
 
 
 def load(module, methods, index, storage, helpers):
     fixed.validate_names(module, methods, storage)
     if type(index) is not int or index < 0:
         raise ValueError("expected a static method index")
-    fixed._lake("build", module, INFERENCE, "FormalEVM.EVM.Keccak")
-    source = driver(module) + (f"#eval FormalEVM.IR.Auto.Payout.exportPlan (infer_payout {methods} "
-                               f"selecting [{index}] using {storage})\n")
-    return Payout.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)), helpers)
+    expr = (f"FormalEVM.IR.Auto.Payout.exportPlan (infer_payout {methods} "
+            f"selecting [{index}] using {storage})")
+    data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
+                       drivers=(fixed_updates.DRIVER, DRIVER),
+                       options=OPTIONS)
+    return Payout.parse(data, helpers)
 
 
 @dataclass(frozen=True)

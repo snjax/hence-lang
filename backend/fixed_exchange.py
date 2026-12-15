@@ -5,7 +5,6 @@ are linked separately and must be checked against the same final image.
 """
 from dataclasses import dataclass, replace
 from itertools import permutations
-import json
 
 if __package__:
     from . import fixed, fixed_calls, fixed_updates
@@ -14,11 +13,12 @@ else:
 
 INFERENCE = "FormalEVM.IR.Auto.InferExchange"
 DRIVER = fixed.ROOT / "scripts/FixedExchange.lean"
+OPTIONS = "set_option maxRecDepth 64000\nset_option maxHeartbeats 8000000"
 
 
 def driver(module):
     return (f"import {module}\nimport {INFERENCE}\n" + fixed_updates.DRIVER.read_text()
-            + "\n" + DRIVER.read_text() + "\nset_option maxRecDepth 64000\nset_option maxHeartbeats 8000000\n")
+            + "\n" + DRIVER.read_text() + "\n" + OPTIONS + "\n")
 
 
 def load(module, methods, index, storage, helpers, amplification, *, kernels):
@@ -26,10 +26,11 @@ def load(module, methods, index, storage, helpers, amplification, *, kernels):
     fixed.validate_names(module, methods, storage, ramp, norm, gross)
     if type(index) is not int or index < 0:
         raise ValueError("expected a static method index")
-    fixed._lake("build", module, INFERENCE, "FormalEVM.EVM.Keccak")
-    source = driver(module) + (f"#eval FormalEVM.IR.Auto.Exchange.exportPlan (infer_exchange {methods} "
-                               f"selecting [{index}] using {storage} with_kernels {ramp}, {norm}, {gross})\n")
-    data = json.loads(fixed._lake("env", "lean", "--stdin", source=source))
+    expr = (f"FormalEVM.IR.Auto.Exchange.exportPlan (infer_exchange {methods} "
+            f"selecting [{index}] using {storage} with_kernels {ramp}, {norm}, {gross})")
+    data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
+                       drivers=(fixed_updates.DRIVER, DRIVER),
+                       options=OPTIONS)
     return Exchange.parse(data, helpers, amplification)
 
 

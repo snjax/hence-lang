@@ -20,9 +20,7 @@ private def output (s : Source) (extra : List (String × Lean.Json) := []) : IO 
     ("arity",Lean.toJson s.names.length),
     ("ast",ast s.result)] ++ extra)).compress
 
-def main (args : List String) : IO Unit := do
-  let file :: mode := args | throw (IO.userError "expected one input")
-  let raw := (← IO.FS.readBinFile file).data.toList.map UInt8.toNat
+def describeBytes (raw : List Nat) (mode : List String) : IO Unit := do
   match mode with
   | [] =>
     match parse raw with
@@ -33,3 +31,8 @@ def main (args : List String) : IO Unit := do
     | .error e => throw (IO.userError e)
     | .ok s => output s.toSource [("limit",Lean.toJson s.limit),("epsilon",Lean.toJson s.epsilon)]
   | _ => throw (IO.userError "invalid mode")
+
+def main (args : List String) : IO Unit := do
+  let file :: mode := args | throw (IO.userError "expected one input")
+  let raw := (← IO.FS.readBinFile file).data.toList.map UInt8.toNat
+  describeBytes raw mode

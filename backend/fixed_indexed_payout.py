@@ -7,7 +7,6 @@ scratch and no remaining reads of the old state. As with the shared pair,
 the linked proof must cover the entire path, including failures.
 """
 from dataclasses import dataclass, replace
-import json
 
 if __package__:
     from . import checked, fixed, fixed_calls, fixed_indexed_pair as pair, fixed_payout, fixed_queries as pure, fixed_updates
@@ -29,9 +28,11 @@ def driver(module):
 
 
 def _load(module, expr, kernels, helpers):
-    fixed._lake("build", module, INFERENCE, "FormalEVM.EVM.Keccak")
-    source = driver(module) + f"#eval FormalEVM.IR.Auto.IndexedPayout.exportPlan ({expr})\n"
-    return Plan.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)), kernels, helpers)
+    data = fixed.query(module, f"FormalEVM.IR.Auto.IndexedPayout.exportPlan ({expr})",
+                       INFERENCE, fixed_payout.INFERENCE, "FormalEVM.EVM.Keccak",
+                       drivers=(fixed_updates.DRIVER, fixed_payout.DRIVER, DRIVER),
+                       options=fixed_payout.OPTIONS)
+    return Plan.parse(data, kernels, helpers)
 
 
 def load(module, methods, indices, storage, kernels, helpers):

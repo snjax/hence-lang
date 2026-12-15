@@ -5,7 +5,6 @@ The host owns the ABI prefix, rejection/reply code and linked kernel proofs.
 Only replay over the final image can establish the generated paths.
 """
 from dataclasses import dataclass
-import json
 
 if __package__:
     from . import fixed, fixed_updates
@@ -17,10 +16,8 @@ INFERENCE = "FormalEVM.IR.Auto.InferQueries"
 
 
 def evaluate(module, expr, inference=INFERENCE):
-    fixed._lake("build", module, inference)
-    source = (f"import {module}\nimport {inference}\nset_option maxHeartbeats 3000000\n"
-              f"#eval IO.println (Lean.toJson ({expr})).compress\n")
-    return json.loads(fixed._lake("env", "lean", "--stdin", source=source))
+    return fixed.query(module, f"IO.println (Lean.toJson ({expr})).compress", inference,
+                       options="set_option maxHeartbeats 3000000")
 
 
 def selection(module, methods, indices, storage, kernels):

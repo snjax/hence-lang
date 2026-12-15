@@ -5,7 +5,6 @@ and payment acknowledgment (success with empty output or one true word).
 Replay still has to recover each linked path and match it against the DSL.
 """
 from dataclasses import dataclass
-import json
 
 if __package__:
     from . import fixed, fixed_calls
@@ -17,10 +16,8 @@ INFERENCE = "FormalEVM.IR.Auto.InferSeries"
 
 
 def _load(module, expr):
-    fixed._lake("build", module, INFERENCE)
-    source = (f"import {module}\nimport {INFERENCE}\nset_option maxHeartbeats 2800000\n"
-              f"#eval IO.println (Lean.toJson ({expr})).compress\n")
-    return Series.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)))
+    return Series.parse(fixed.query(module, f"IO.println (Lean.toJson ({expr})).compress", INFERENCE,
+                                    options="set_option maxHeartbeats 2800000"))
 
 
 def load(module, methods, indices, storage):
