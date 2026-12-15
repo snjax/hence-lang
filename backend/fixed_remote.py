@@ -67,6 +67,10 @@ STRICT_WORD = ("GAS STATICCALL ISZERO @reject JUMPI "
                "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
 
 
+def direct_word(word="32"):
+    return f"GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI"
+
+
 def emit(reads, arm, emit, *, done, inline=False, compact=True):
     """Inline individual strict reads or reuse the shared STATICCALL helper."""
     if not reads:
@@ -93,7 +97,7 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True):
         if not shared:
             # STATICCALL writes exactly the requested word on this success path.
             # A view can return it in place, and an action needs no return label.
-            emit(f"{inputs} GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI")
+            emit(f"{inputs} {direct_word(word)}")
             if r.output is None:
                 emit(f"{word} 0 RETURN")
             else:

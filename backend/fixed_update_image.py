@@ -199,7 +199,8 @@ def _assemble(body, methods, names, tags, mode, width):
 
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
-          inline_calls=False, share_mixed=True, scale=True, simplify_div=True, live_targets=True, last_use=True):
+          inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
+          live_targets=True, last_use=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -271,7 +272,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
-                     inline=inline_calls, share_mixed=share_mixed, scale=scale, simplify_div=simplify_div,
+                     inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
+                     scale=scale, simplify_div=simplify_div,
                      live_targets=live_targets, last_use=last_use)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
@@ -302,10 +304,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
     def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False,
-                  share_mixed=True, scale=False, simplify_div=False, live_targets=False, last_use=False):
+                  inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
+                  live_targets=False, last_use=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
-                             share_mixed=share_mixed and compact, scale=scale, simplify_div=simplify_div,
+                             inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
+                             scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 

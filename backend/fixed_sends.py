@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from . import fixed_updates
-from .fixed_remote import SOURCES, STRICT_WORD
+from .fixed_remote import SOURCES, STRICT_WORD, direct_word
 
 
 @dataclass(frozen=True)
@@ -313,7 +313,7 @@ def _cache(call, budget, reuse):
 
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
-         scale=True, simplify_div=True, live_targets=True, last_use=True):
+         inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -458,16 +458,21 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                     emit(f"{operand} {offset} STORE")
             peak = max(peak, len(step.args))
             previous = step.args
-            # Only shared CALL windows load their own slot. All reads
-            # and direct calls consume an address in the same position.
-            at = depth + (1 if windows[0] else 5)
+            # An inline read omits the shared helper's return PC. Unlike
+            # CALL it also has no value operand before the address.
+            direct_read = inline_mixed_reads and j in call.reads
+            at = depth + (1 if windows[0] else 5) - int(direct_read)
             if step.target in keys and len(keys) + len(saved) + at - len(retired) - keys[step.target] > 16:
                 raise InlineTooDeep("target outside inline CALL DUP window")
             address = ("target", step.target)
             target = resolve(address, at) if address in saved else key(step.target, at)
             if not windows[0] and step.target not in cached:
                 target += " SLOAD"
-            if j in call.reads:
+            if direct_read:
+                # Earlier requests can leave memory larger than one word.
+                emit(f"32 0 {4 + 32*len(step.args)} 28 {target} {direct_word()} 0 MLOAD")
+                depth += 1
+            elif j in call.reads:
                 ret = f"received{i}_{j}"
                 emit(f"@{ret} 32 0 {4 + 32*len(step.args)} 28 {target}")
                 if read_window is None:

@@ -121,8 +121,12 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
                 ack = lift_ack.recover(code, pc, stack)
                 recur = walk(ack.ret, stack[:-ack.popped], seen)
                 return f"(.move {ack.mode} {ack.reject} {ack.ret} {recur})"
-            if not mixed and code.startswith(b"\x5a\xfa\x3d", pc):
+            if code.startswith(b"\x5a\xfa\x3d", pc):
                 bad, short, nxt = direct_call(code, pc, stack)
+                if mixed:
+                    if short:
+                        raise ValueError(f"expected explicit word size after mixed STATICCALL at pc {pc}")
+                    return f"(.direct {bad} {walk(nxt, stack[:-5], seen)})"
                 return f"(.direct {bad} {str(short).lower()} {walk(nxt, stack[:-5], seen)})"
             bad, ret = strict_call(code, pc, stack)
             return f"(.invoke {bad} {ret} {walk(ret, stack[:-6] + (None,), seen)})"
