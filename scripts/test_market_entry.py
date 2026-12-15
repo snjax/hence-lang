@@ -31,6 +31,15 @@ def main():
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
         assert report["scope"] == "market-linked-slices"
+        coverage = report["coverage"]
+        groups = coverage["checkedFields"]
+        assert {field: len(names) for field, names in groups.items()} == {
+            "views": 8, "updates": 4, "quotes.observed": 4, "swap": 9,
+            "routedResult": 8, "liquidityRun.success": 2}
+        assert "receive()" in groups["swap"]
+        assert any(sig.startswith("issueUnits(") for sig in groups["liquidityRun.success"])
+        assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
+        assert not coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
@@ -48,6 +57,15 @@ def main():
         assert "Candidate" not in expected and "Candidate.witness, Candidate.stages.verify" in binding
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
+        # Replacing an endpoint by a duplicate keeps the total method
+        # count. It must still fail against the independent ABI.
+        audit = entry.MarketAudit()
+        audit.rows = [(sig, field) for field, names in groups.items()
+                      for sig in names if sig != "receive()"]
+        abi = json.loads(files["abi.json"])
+        assert audit.coverage(abi) == coverage
+        audit.rows[0] = audit.rows[1]
+        reject(lambda: audit.coverage(abi), "roles differ")
         assert entry.run(source, folder) == report
         print("Verified the modified six-file Market package twice", flush=True)
 

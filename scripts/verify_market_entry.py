@@ -1,5 +1,6 @@
 """Recompile Market and verify its linked execution slices against source and deployment bytes."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import subprocess
@@ -14,6 +15,52 @@ import verify_market as package
 
 ENTRY = "FormalEVM.Market.Replay"
 ABI = "FormalEVM.DSL.Service.Json"
+
+
+# Inspect the same witness that closes Required. A new role forces this
+# match to be updated, and every signature is checked against Expected.
+COVERAGE = """
+private def coverageField : Market.Replay.Role → String
+  | .getter _ => "views"
+  | .update _ => "updates"
+  | .quote _ => "quotes.observed"
+  | .direct _ => "swap"
+  | .routed _ => "routedResult"
+  | .liquidity _ => "liquidityRun.success"
+
+#eval show IO Unit from do
+  let w := Candidate.witness
+  let rows := w.roles.map fun r => ((w.describe r).canonical, coverageField r)
+  IO.println ("FEM_ROLES " ++ (Lean.toJson rows).compress)
+"""
+
+
+class MarketAudit(auto_trust.Audit):
+    def __init__(self):
+        super().__init__("native", ("Candidate",))
+        self.rows = None
+
+    def collect(self, used, certificate, binding):
+        super().collect(used, certificate, binding)
+        rows = [line.removeprefix("FEM_ROLES ") for line in binding.splitlines()
+                if line.startswith("FEM_ROLES ")]
+        if len(rows) != 1:
+            raise ValueError("Missing or ambiguous Market roles")
+        self.rows = json.loads(rows[0])
+
+    def coverage(self, abi):
+        methods = [item["name"] + "(" + ",".join(a["type"] for a in item["inputs"]) + ")"
+                   for item in abi if item["type"] == "function"]
+        if Counter(name for name, _ in self.rows) != Counter(methods) or len(set(methods)) != len(methods):
+            raise ValueError("Market roles differ from the independent ABI")
+        groups = {}
+        for signature, field in self.rows:
+            groups.setdefault(field, []).append(signature)
+        if sum(item["type"] == "receive" for item in abi) != 1:
+            raise ValueError("Expected a single Market receive endpoint")
+        groups.setdefault("swap", []).append("receive()")
+        return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",
+                    completeFailureCoverage=False, sufficientGasForCalls=False)
 
 
 def request(files, base, total):
@@ -41,6 +88,7 @@ set_option maxHeartbeats 80000000
 theorem delivered : Required :=
   ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
     Candidate.witness, Candidate.stages.verify⟩
+""" + COVERAGE + """
 end FormalEVM.Request
 """
     return expected, binding
@@ -68,13 +116,15 @@ def certify(files, *, export=False):
     init, code = package.images(files)
     base, total = replay.pricing(init, code)
     expected, binding = request(files, base, total)
-    binding, audit = auto_trust.instrument(binding, "native", ("Candidate",))
+    binding, _ = auto_trust.instrument(binding, "native", ("Candidate",))
+    audit = MarketAudit()
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit)
+    coverage = audit.coverage(json.loads(abi))
     if export:
         files["abi.json"] = abi.encode("utf-8")
     return dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
-                proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
+                coverage=coverage, proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
                 sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
 
 
