@@ -16,13 +16,13 @@ to verify an existing native build. Use `--write` to replace the measurements.
 
 | Transaction | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deploy | 104,541 | 119,650 | 109,046 | 117,167 |
-| First nonzero deposit | 83,022 | 83,107 | 83,067 | 83,136 |
-| Deposit same amount again | 48,822 | 48,907 | 48,867 | 48,936 |
+| Deploy | 103,455 | 119,650 | 109,046 | 117,167 |
+| First nonzero deposit | 83,016 | 83,107 | 83,067 | 83,136 |
+| Deposit same amount again | 48,816 | 48,907 | 48,867 | 48,936 |
 | Read cumulative amount | 23,345 | 23,448 | 23,365 | 23,367 |
 | Insufficient allowance | 28,792 | 28,880 | 28,836 | 28,810 |
 | Deposit with ETH | 21,408 | 21,247 | 21,224 | 21,235 |
-| Overflow after peer success, separate control | 41,464 | 41,824 | 41,667 | 41,723 |
+| Overflow after peer success, separate control | 41,458 | 41,824 | 41,667 | 41,723 |
 
 [calls.tsv](calls.tsv) gives each compiler's minimum for each transaction.
 [summary.tsv](summary.tsv) chooses **one** configuration per compiler for
@@ -31,14 +31,16 @@ successful deposits, two reads, three token failures and six rejected inputs.
 Gas includes transaction calldata and refunds. The total excludes token
 deployment, funding, approvals, invalid deployments and the separate controls.
 
-The 131-byte runtime at `5fe34993` stores the checked sum directly from the
-stack. Relative to `c45ca3a5` this saves one byte, 216 gas on deployment and
-3 gas per successful deposit. Reads and reverted calls are unchanged.
+The 126-byte runtime uses `MSIZE` for new argument words and retains a
+deposit operand across the call. Compared with the 131-byte build at
+`3545584c`, deployment saves 1,086 gas and each successful deposit saves
+6. Reads and reverts in the main history cost the same. The separate
+post-call overflow control also saves 6.
 
-Fixed spends 655,405 gas over this history, saving 4,201 against Solar,
-12,666 against Lithe and 15,679 against solc. Against Solar, deployment saves
-4,505 gas and successful transactions save 310. **Calls alone cost 304 more**
-than Solar over this history (550,864 vs 550,560). The three token failures
+Fixed spends 654,283 gas over this history, saving 5,323 against Solar,
+13,788 against Lithe and 16,801 against solc. Against Solar, deployment saves
+5,591 gas and successful transactions save 346. **Calls alone cost 268 more**
+than Solar over this history (550,828 vs 550,560). The three token failures
 cost less on Fixed, but malformed inputs and calls with ETH cost 100 to
 184 more than the best reference. Fixed spends 100 gas reading the transient
 lock before input validation on every rejected input. The last column of

@@ -28,27 +28,27 @@ history has six successful deposits, three reads per service and eleven reverts.
 | Setting | Runtime bytes | Deploy | Successful calls | Reverts | All calls | Deploy + calls |
 |---|---:|---:|---:|---:|---:|---:|
 | Fixed, shared helper (archive) | 201 | 142,461 | 453,070 | 258,940 | 712,010 | 854,471 |
-| Fixed, default | 193 | 140,731 | 452,779 | 258,940 | 711,719 | 852,450 |
-| Fixed, selector weights | 193 | 140,731 | 452,647 | 258,764 | 711,411 | 852,142 |
+| Fixed, default | 187 | 139,417 | 452,740 | 258,940 | 711,680 | 851,097 |
+| Fixed, selector weights | 187 | 139,417 | 452,608 | 258,764 | 711,372 | 850,789 |
 | solc via IR, 1 run | 309 | 167,847 | 454,054 | 258,434 | 712,488 | 880,335 |
 | Solar size, 1 run | 204 | 143,563 | 453,259 | 258,119 | 711,378 | 854,941 |
 | Lithe | 286 | 161,063 | 454,354 | 257,880 | 712,234 | 873,297 |
 
-Against Solar size, default Fixed saves 2,832 on deployment and 480 on
-successful calls, then spends 821 more on reverts. The net saving is **2,491
-gas**, or **2,799** with [weights](weighted/summary.tsv). For calls alone,
-Solar gas at 10,000 runs does best with 711,339 gas, 380 below default Fixed
-and 72 below weighted Fixed.
+Against Solar size, default Fixed saves 4,146 on deployment and 519 on
+successful calls, then spends 821 more on reverts. The net saving is **3,844
+gas**, or **4,152** with [weights](weighted/summary.tsv). For calls alone,
+Solar gas at 10,000 runs does best with 711,339 gas, 341 below default Fixed
+and 33 below weighted Fixed.
 
 [calls.tsv](calls.tsv) takes the minimum **separately for each transaction**.
 Those minima can come from different builds.
 
 | Transaction | Fixed default | Fixed weighted | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|---:|
-| First nonzero deposit | 83,014 | 82,970 | 83,104 | 83,078 | 83,106 |
-| Repeat amount | 46,014 | 45,970 | 46,104 | 46,078 | 46,106 |
+| First nonzero deposit | 83,008 | 82,964 | 83,104 | 83,078 | 83,106 |
+| Repeat amount | 46,008 | 45,964 | 46,104 | 46,078 | 46,106 |
 | Read counter | 28,265 | 28,287 | 28,361 | 28,276 | 28,433 |
-| Read token balance | 28,295 | 28,317 | 28,384 | 28,303 | 28,468 |
+| Read token balance | 28,294 | 28,316 | 28,384 | 28,303 | 28,468 |
 | Insufficient allowance | 28,815 | 28,771 | 28,911 | 28,881 | 28,811 |
 | Deposit with ETH | 21,430 | 21,386 | 21,247 | 21,224 | 21,235 |
 
@@ -57,13 +57,18 @@ identical gas inside each real child frame, including 2,280 for `count()` and
 2,273 for `balanceOf(address)`. [measurements.json](measurements.json) also
 records gas before the first `SLOAD` or `TSTORE`, including the lock check,
 dispatch and any request preparation up to that point. For `index()` and
-`cash()` these prefixes cost 189 and 224 in default Fixed versus 177 and 200 in
+`cash()` these prefixes cost 189 and 223 in default Fixed versus 177 and 200 in
 Solar. The default compiler now inlines both STATICCALLs and returns the output
-word in place. This cuts 50 and 47 gas per successful read respectively
-against the old helper, beating Solar by 11 and 8. Default Fixed saves 64
+word in place. This cuts 50 and 48 gas per successful read respectively
+against the old helper, beating Solar by 11 and 9. Default Fixed saves 70
 on every successful deposit. It spends 4 more than Lithe when
 the token rejects a transfer. On all eight malformed, unknown or nonpayable
 inputs, Fixed pays 100 for an early `TLOAD` that the references avoid.
+
+Compared with the 193-byte builds at `3545584c`, using `MSIZE` to append
+fresh argument words and retaining a deposit operand on the stack saves
+1,314 gas at deployment, 6 on each successful deposit and 1 on each
+successful `cash()`. All 11 reverts cost the same as before.
 
 ## Selector weights
 

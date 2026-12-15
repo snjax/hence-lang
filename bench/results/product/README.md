@@ -25,17 +25,17 @@ output below the submitted minimum reverts before either token call.
 
 | Transaction | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deployment | 199,129 | 249,410 | 206,050 | 264,097 |
-| Initial supply | 144,623 | 144,873 | 144,812 | 145,011 |
-| Sell X at the exact minimum | 71,182 | 71,472 | 71,271 | 71,589 |
-| Sell Y at the exact minimum | 71,171 | 71,495 | 71,315 | 71,611 |
+| Deployment | 197,401 | 249,410 | 206,050 | 264,097 |
+| Initial supply | 144,617 | 144,873 | 144,812 | 145,011 |
+| Sell X at the exact minimum | 71,179 | 71,472 | 71,271 | 71,589 |
+| Sell Y at the exact minimum | 71,168 | 71,495 | 71,315 | 71,611 |
 | Read X reserve | 23,369 | 23,421 | 23,344 | 23,411 |
 | Read Y reserve | 23,369 | 23,514 | 23,410 | 23,433 |
 | Second token refuses supply | 68,217 | 68,476 | 68,383 | 68,454 |
 | Overflow multiplying price numerator | 26,340 | 26,516 | 26,413 | 26,387 |
 | Minimum output too high | 26,049 | 26,337 | 26,133 | 26,133 |
 | Supply with ETH | 21,538 | 21,375 | 21,352 | 21,363 |
-| Overflow after both calls (control) | 57,148 | 58,544 | 57,962 | 58,221 |
+| Overflow after both calls (control) | 57,142 | 58,544 | 57,962 | 58,221 |
 
 [calls.tsv](calls.tsv) minimizes gas separately for each row.
 [summary.tsv](summary.tsv) picks one build per compiler by total receipt gas,
@@ -49,20 +49,20 @@ Each row below uses the best single build per compiler for that workload.
 
 | Workload | Fixed | solc | Solar | Lithe |
 |---|---:|---:|---:|---:|
-| Deployment and 40 calls | 1,697,293 | 1,787,754 | 1,712,771 | 1,778,882 |
-| All 40 calls | 1,498,164 | 1,504,166 | 1,500,451 | 1,514,785 |
-| 13 successful calls | 775,474 | 778,526 | 776,845 | 779,391 |
-| 27 reverting calls | 722,690 | 725,640 | 723,060 | 735,394 |
+| Deployment and 40 calls | 1,695,517 | 1,787,754 | 1,712,771 | 1,778,882 |
+| All 40 calls | 1,498,116 | 1,504,166 | 1,500,451 | 1,514,785 |
+| 13 successful calls | 775,438 | 778,526 | 776,845 | 779,391 |
+| 27 reverting calls | 722,678 | 725,640 | 723,060 | 735,394 |
 
-The 463-byte Fixed runtime saves **15,478 gas** over Solar for the complete
-history, including deployment. Calls alone save 2,287. The cheapest Solar
+The 455-byte Fixed runtime saves **17,254 gas** over Solar for the complete
+history, including deployment. Calls alone save 2,335. The cheapest Solar
 deployment uses the eager build, while the cheapest complete history uses lazy.
 
-Compared with the previous generator at `c45ca3a5`, reusing arguments and
-staged results on the stack saves five runtime bytes and 1,080 deployment
-gas. Each successful supply saves 3 gas and each trade saves 6. Reads cost
-the same. The two `overflowAdd` failures each cost 3 more gas, while the
-four rejections by a token during a trade each save 3.
+Compared with the 463-byte build at `3545584c`, using `MSIZE` to append
+fresh argument words saves eight bytes and 1,728 gas at deployment. Each
+successful supply saves 6 gas, each trade saves 3 and the four rejections
+by a token during trades save 3 each. Reads and other reverts in the main
+history cost the same.
 
 Both X reserve reads still cost 25 gas more than Solar and
 a zero denominator costs 2 more than Lithe. The 12 invalid calls with ETH,

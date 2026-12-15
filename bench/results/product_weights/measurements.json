@@ -12,10 +12,10 @@
     "fixed": {
       "expected_calls": null,
       "call_weights": null,
-      "init_bytes": 525,
-      "runtime_bytes": 463,
-      "init_sha256": "da93bc1c6fea96741df100c64899501eacd3cf03fd178b3ec06983c98c9d1e8a",
-      "runtime_sha256": "e95c0d5da9525657b134ae1ca0d77e064afcc0c3db22d8933769cbe25a494ca3",
+      "init_bytes": 517,
+      "runtime_bytes": 455,
+      "init_sha256": "e77c9d7f0a89f0d525e56ac9c5cd10450cadb957f9da06300dbe4b8e88af508c",
+      "runtime_sha256": "18709fff017212007e5fdbd3e030671b3a6017be0b1ae3f380e37801d6f62837",
       "trust": {
         "additional": [
           {
@@ -24,7 +24,7 @@
             "provider": "native_decide"
           },
           {
-            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code =\n      [442, 421, 336, 314, 288, 248, 225, 197, 156, 142, 128, 113, 98, 83, 68, 53, 49]) =\n  true",
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code =\n      [434, 413, 331, 309, 283, 246, 223, 195, 156, 142, 128, 113, 98, 83, 68, 53, 49]) =\n  true",
             "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
             "provider": "native_decide"
           },
@@ -72,10 +72,10 @@
     "uniform": {
       "expected_calls": 100,
       "call_weights": null,
-      "init_bytes": 461,
-      "runtime_bytes": 399,
-      "init_sha256": "753c3e790b78a79d34a525aa653acd603f3db5fddbca3c133bb04b1807e94a7b",
-      "runtime_sha256": "cdc91a1fca6f97c9657005746f32b1127eb0a04fbec3707f462d84a5934814ba",
+      "init_bytes": 453,
+      "runtime_bytes": 391,
+      "init_sha256": "fdc4d5875e926345872560f959c0e2a09c45160e2b60f3723323f9b3e9a89a61",
+      "runtime_sha256": "7234e4702f55c3a6abb33ccccb701815f98bcc677f4f5f46ac796f361798ccd7",
       "trust": {
         "additional": [
           {
@@ -84,7 +84,7 @@
             "provider": "native_decide"
           },
           {
-            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [378, 357, 272, 250, 224, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [370, 349, 267, 245, 219, 182, 159, 131, 92, 78, 64, 60]) =\n  true",
             "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
             "provider": "native_decide"
           },
@@ -138,10 +138,10 @@
         "reserveY": 9,
         "supply": 2
       },
-      "init_bytes": 461,
-      "runtime_bytes": 399,
-      "init_sha256": "fac337fb65df6c3f9eb5b8491e08ab9e47642ed007f1add83343c1389d087ecc",
-      "runtime_sha256": "eb782e36b1cd7893e0e0b51cf513c9a5ac1a42893c945edad95172cd0ecadb9f",
+      "init_bytes": 453,
+      "runtime_bytes": 391,
+      "init_sha256": "f607c3e5b2aacdd411f17e95542b1344fcc31f929221ee3e733906b9c403f667",
+      "runtime_sha256": "ab8b4b34edfde540a4c980c0f178690d43ffd94b6b5700032d83b251d1df5c8f",
       "trust": {
         "additional": [
           {
@@ -150,7 +150,7 @@
             "provider": "native_decide"
           },
           {
-            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [378, 357, 272, 250, 224, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [370, 349, 267, 245, 219, 182, 159, 131, 92, 78, 64, 60]) =\n  true",
             "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
             "provider": "native_decide"
           },
@@ -204,10 +204,10 @@
         "reserveY": 45,
         "supply": 2
       },
-      "init_bytes": 461,
-      "runtime_bytes": 399,
-      "init_sha256": "3b00de7c88f92f9620fb51f5e963f43871a91de86b24aa48c31aea9483f5c4f4",
-      "runtime_sha256": "4474a6db4619e9530933e60e0e3f60ace885b59a730d556a163d14de58e0f5fd",
+      "init_bytes": 453,
+      "runtime_bytes": 391,
+      "init_sha256": "9d168f97979b4016111ee6274ee73713edc908ffb7ee6fa6c0947d74ca1e41b1",
+      "runtime_sha256": "285620a0fc4f427c1facb3abae9457f7fabeee7694bbe7762b655274a665f7fe",
       "trust": {
         "additional": [
           {
@@ -216,7 +216,7 @@
             "provider": "native_decide"
           },
           {
-            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [378, 357, 272, 250, 224, 184, 161, 133, 92, 78, 64, 60]) =\n  true",
+            "claim": "decide\n    (FormalEVM.EVM.jumpdests FormalEVM.FixedRequest.code = [370, 349, 267, 245, 219, 182, 159, 131, 92, 78, 64, 60]) =\n  true",
             "name": "FormalEVM.FixedRequest.destinations._native.native_decide.ax_1_1",
             "provider": "native_decide"
           },
@@ -586,14 +586,14 @@
     "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
   },
   "probe_runtime_sha256": "48b4c720608e6e5ae88f628a2e4aa76b896f62c4c8364a43b03b4d1b40774c16",
-  "trial_sha256": "fb261e4822ef6bb36d3c5ba962431621906928dd752628e86f3ce62769724816",
+  "trial_sha256": "b9eaa305aed5ed319543795065d5f493b1fd890866ccd7bd5e5687b86647a737",
   "images": [
     {
       "labels": [
         "fixed"
       ],
-      "init_sha256": "da93bc1c6fea96741df100c64899501eacd3cf03fd178b3ec06983c98c9d1e8a",
-      "runtime_sha256": "e95c0d5da9525657b134ae1ca0d77e064afcc0c3db22d8933769cbe25a494ca3",
+      "init_sha256": "e77c9d7f0a89f0d525e56ac9c5cd10450cadb957f9da06300dbe4b8e88af508c",
+      "runtime_sha256": "18709fff017212007e5fdbd3e030671b3a6017be0b1ae3f380e37801d6f62837",
       "accepts_extra_constructor_byte": false
     },
     {
@@ -752,24 +752,24 @@
       "labels": [
         "uniform"
       ],
-      "init_sha256": "753c3e790b78a79d34a525aa653acd603f3db5fddbca3c133bb04b1807e94a7b",
-      "runtime_sha256": "cdc91a1fca6f97c9657005746f32b1127eb0a04fbec3707f462d84a5934814ba",
+      "init_sha256": "fdc4d5875e926345872560f959c0e2a09c45160e2b60f3723323f9b3e9a89a61",
+      "runtime_sha256": "7234e4702f55c3a6abb33ccccb701815f98bcc677f4f5f46ac796f361798ccd7",
       "accepts_extra_constructor_byte": false
     },
     {
       "labels": [
         "swaps"
       ],
-      "init_sha256": "fac337fb65df6c3f9eb5b8491e08ab9e47642ed007f1add83343c1389d087ecc",
-      "runtime_sha256": "eb782e36b1cd7893e0e0b51cf513c9a5ac1a42893c945edad95172cd0ecadb9f",
+      "init_sha256": "f607c3e5b2aacdd411f17e95542b1344fcc31f929221ee3e733906b9c403f667",
+      "runtime_sha256": "ab8b4b34edfde540a4c980c0f178690d43ffd94b6b5700032d83b251d1df5c8f",
       "accepts_extra_constructor_byte": false
     },
     {
       "labels": [
         "reads"
       ],
-      "init_sha256": "3b00de7c88f92f9620fb51f5e963f43871a91de86b24aa48c31aea9483f5c4f4",
-      "runtime_sha256": "4474a6db4619e9530933e60e0e3f60ace885b59a730d556a163d14de58e0f5fd",
+      "init_sha256": "9d168f97979b4016111ee6274ee73713edc908ffb7ee6fa6c0947d74ca1e41b1",
+      "runtime_sha256": "285620a0fc4f427c1facb3abae9457f7fabeee7694bbe7762b655274a665f7fe",
       "accepts_extra_constructor_byte": false
     }
   ]

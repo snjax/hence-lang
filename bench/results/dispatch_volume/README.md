@@ -1,7 +1,7 @@
 # Fixed dispatch by expected call volume
 
 Keep the default for frequently used contracts. In these three histories
-`--expected-calls 100` saves 12,724–14,932 gas on deployment, but the average
+`--expected-calls 100` saves 12,964–14,932 gas on deployment, but the average
 successful call becomes more expensive. Product's `sellY` costs 64 more gas
 per trade. With only this method, the default recovers its deployment
 premium on trade 216.
@@ -21,10 +21,12 @@ for each contract adds `--expected-calls 100`. It compiles the references,
 repeats each history on Cancun Anvil and checks all three data files.
 Use `--write` to regenerate them. Only use trusted local Lean inputs.
 
-At revision `5fe34993`, the default selects an indexed table for all three
+In these measurements, the default selects an indexed table for all three
 contracts. The flag selects linear dispatch here. The [cost model](../../../backend/fixed_dispatch.py)
-compares deployment plus the estimated routing cost of 100 valid calls
-uniformly distributed across the methods. For 4–22 methods, it considers
+compares deployment plus the estimated routing and helper costs of 100
+valid calls uniformly distributed across the methods. For Product and
+Treasury it keeps the shared `CALL` helper in both builds. The forecast
+also considers inline helpers. For 4–22 methods, it considers
 linear dispatch and additional indexed tables with at most two comparisons
 per bucket. For 1–3 methods it retains linear dispatch. The flag preserves
 the transient guard and ABI checks.
@@ -34,12 +36,12 @@ The benchmark runs the original histories at their actual lengths.
 
 | Contract | Build | Bytes | Deploy | Successful calls | Reverted calls | All calls | Deploy + calls |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Product | Default | 463 | 199,129 | 775,474 | 722,690 | 1,498,164 | 1,697,293 |
-| Product | 100 | 399 | 185,325 | 775,800 | 724,004 | 1,499,804 | 1,685,129 |
+| Product | Default | 455 | 197,401 | 775,438 | 722,678 | 1,498,116 | 1,695,517 |
+| Product | 100 | 391 | 183,597 | 775,764 | 723,992 | 1,499,756 | 1,683,353 |
 | Buckets | Default | 423 | 189,266 | 469,438 | 558,500 | 1,027,938 | 1,217,204 |
 | Buckets | 100 | 354 | 174,334 | 470,112 | 560,145 | 1,030,257 | 1,204,591 |
-| Treasury | Default | 321 | 167,798 | 362,098 | 3,664,968 | 4,027,066 | 4,194,864 |
-| Treasury | 100 | 262 | 155,074 | 362,216 | 3,669,973 | 4,032,189 | 4,187,263 |
+| Treasury | Default | 312 | 165,836 | 362,078 | 3,664,962 | 4,027,040 | 4,192,876 |
+| Treasury | 100 | 252 | 152,872 | 362,196 | 3,669,967 | 4,032,163 | 4,185,035 |
 
 The following differences are gas per successful transaction, measured as
 the 100-call build minus the default. Each method had the same difference
@@ -53,13 +55,13 @@ on every observed success.
 
 For these two images alone, dividing the deployment premium by the uniform
 mean gives the first call count where the default is cheaper, rounded up.
-These estimates are 691 for Product, 356 for Buckets and 1,414 for Treasury.
+These estimates are 691 for Product, 356 for Buckets and 1,441 for Treasury.
 They exclude reverts. The compiler can choose a third image at other volumes.
 
 [summary.tsv](summary.tsv) compares the same builds with one guarded image
 per reference compiler, chosen by deployment plus all calls, then runtime
 size and label. [calls.tsv](calls.tsv) keeps those images for every row.
-For Product, the 100-call build saves 27,642 gas over the best Solar history.
+For Product, the 100-call build saves 29,418 gas over the best Solar history.
 For Buckets, it saves 2,269 on deployment against Solar but costs 935 more
 over the history. It saves 3,981 over Lithe and 61,396 over solc for that history.
 

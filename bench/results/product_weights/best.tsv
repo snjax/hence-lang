@@ -1,8 +1,8 @@
 metric	fixed	uniform	swaps	reads	solc	solc_image	solar	solar_image	lithe	lithe_image
-deploy	199129	185325	185325	185325	249410	solc/viaIR/1/eager	206050	solar/size/1/eager	264097	lithe/prague
-history_ok	775474	775800	775712	775800	778526	solc/viaIR/10000/lazy	776845	solar/size/1/eager	779391	lithe/prague
-history_revert	722690	724004	723146	723806	725640	solc/viaIR/10000/lazy	723060	solar/size/1/lazy	735394	lithe/prague
-swaps	6021124	6025170	6020770	6023498	6048093	solc/viaIR/10000/lazy	6031321	solar/size/1/eager	6056734	lithe/prague
-reads	2789872	2789166	2792686	2789078	2802049	solc/viaIR/10000/eager	2793212	solar/gas/200/eager	2798806	lithe/prague
-calls_240	10309160	10314140	10312314	10312182	10354520	solc/viaIR/10000/lazy	10332821	solar/size/1/lazy	10370325	lithe/prague
-deploy_and_calls	10508289	10499465	10497639	10497507	10641228	solc/viaIR/1/lazy	10545141	solar/size/1/lazy	10634422	lithe/prague
+deploy	197401	183597	183597	183597	249410	solc/viaIR/1/eager	206050	solar/size/1/eager	264097	lithe/prague
+history_ok	775438	775764	775676	775764	778526	solc/viaIR/10000/lazy	776845	solar/size/1/eager	779391	lithe/prague
+history_revert	722678	723992	723134	723794	725640	solc/viaIR/10000/lazy	723060	solar/size/1/lazy	735394	lithe/prague
+swaps	6020872	6024918	6020518	6023246	6048093	solc/viaIR/10000/lazy	6031321	solar/size/1/eager	6056734	lithe/prague
+reads	2789836	2789130	2792650	2789042	2802049	solc/viaIR/10000/eager	2793212	solar/gas/200/eager	2798806	lithe/prague
+calls_240	10308824	10313804	10311978	10311846	10354520	solc/viaIR/10000/lazy	10332821	solar/size/1/lazy	10370325	lithe/prague
+deploy_and_calls	10506225	10497401	10495575	10495443	10641228	solc/viaIR/1/lazy	10545141	solar/size/1/lazy	10634422	lithe/prague

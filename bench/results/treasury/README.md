@@ -16,23 +16,24 @@ The runner builds [Treasury](../../../examples/fixed/Treasury.lean) with
 
 | Block | Transaction | Outcome | Gas |
 |---:|---|---|---:|
-| 6 | Deploy with token address | Success | 167,798 |
-| 9 | Fund 60 with a trailing word | Success | 83,365 |
+| 6 | Deploy with token address | Success | 165,836 |
+| 9 | Fund 60 with a trailing word | Success | 83,359 |
 | 10 | Fund 21 with 20 allowance left | Revert | 28,801 |
 | 171 | Payer tries to pay 1 | Revert | 24,029 |
-| 178 | Manager withdraws 12 with a trailing word | Success | 58,195 |
-| 179 | Pay 13 with 34 trailing bytes | Success | 58,612 |
-| 180 | Pay 3 to the largest address | Success | 58,224 |
-| 181 | Pay 1 to the zero address | Revert | 28,797 |
-| 184 | Fund 20 | Success | 44,009 |
-| 185 | Pay remaining 52 | Success | 36,324 |
+| 178 | Manager withdraws 12 with a trailing word | Success | 58,193 |
+| 179 | Pay 13 with 34 trailing bytes | Success | 58,610 |
+| 180 | Pay 3 to the largest address | Success | 58,222 |
+| 181 | Pay 1 to the zero address | Revert | 28,795 |
+| 184 | Fund 20 | Success | 44,003 |
+| 185 | Pay remaining 52 | Success | 36,322 |
 | 186 | Read the last amount funded | Success | 23,369 |
 
-The 321-byte runtime at `06ab4e5b` saves 11 bytes and 2,292 deployment gas
-compared with the previous dispatcher at `edcbb6f5`. All 175 direct calls
-save 6 gas each, including 168 reverts. The history deliberately exercises
-every truncated calldata length. Its mix of operations is a regression test
-for the Fixed compiler only.
+The 312-byte runtime saves nine bytes and 1,962 deployment gas relative
+to the build at `3545584c`. The two successful `fund` calls save 6 gas each.
+The four successful payouts and three rejected payouts save 2 each. Other
+direct calls keep the same cost. The history deliberately exercises every
+truncated calldata length. Its mix of operations is a regression test for
+the Fixed compiler only.
 
 ## Scope
 
