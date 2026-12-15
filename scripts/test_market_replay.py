@@ -30,6 +30,9 @@ def main():
     changed = changed.replace("tokenToEthSwapOutput", "exitExactly")
     changed = changed.replace("tokenToExchangeTransferOutput", "acquireFor")
     changed = changed.replace("addLiquidity", "supplyAssets").replace("removeLiquidity", "redeemAssets")
+    changed = changed.replace("let target = findExchange(asset)", "require asset != zero\n    let target = findExchange(asset)", 1)
+    changed = changed.replace("require recipient != self\n    return routeOutput",
+                              "require recipient != zero\n    return routeOutput")
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     lake_build.build(MODULE, ROUTER, BOOT, market_trades.MODULE, market_price_limits.MODULE, market_views.MODULE, market_updates.MODULE)
     base, variant, bare = market.trade_plans([source, changed, empty])
@@ -80,7 +83,8 @@ def main():
     no_eth = source.replace("payable ethToTokenSwapInput", "ethToTokenSwapInput")
     no_self = no_eth.replace("require recipient != self\n", "require recipient != zero\n", 1)
     assert no_self != no_eth
-    text = prelude(no_self, base, bytes(bad), at) + admission(base, at) + decoding(base, bad, at)
+    # Replay the intended instructions against the modified image.
+    text = prelude(no_self, base, bytes(bad), at) + admission(base, at) + decoding(base, code, at)
     try:
         check(text + "\nend FormalEVM.Candidate\n")
     except subprocess.CalledProcessError as err:

@@ -2,35 +2,68 @@ import FormalEVM.IR.Auto.ServiceAdmission
 
 /-! Continue a verified ABI entry through a service's narrow word checks.
     Some implementations validate several addresses together, others stop
-    at the first dirty word. A leading self-recipient guard may be interleaved
-    only when justified by the parsed method. -/
+    at the first dirty word. Interleaved pure guards must match the
+    source prefix. A call or write ends this prefix. -/
 namespace FormalEVM.IR.Auto.ServiceReplay
 open DSL.Service EVM World.Execution ServiceRoute
+
+inductive Guard
+  | nonzero (i : Nat)
+  | notSelf (i : Nat)
+  | after (i : Nat)
+  | until (i : Nat)
+  | positive (i : Nat)
+  | value
+  deriving DecidableEq
+
+def arg (d : Snapshot) (i : Nat) := EVM.read 32 (d.input.data.drop (4+32*i))
+
+def Guard.holds (d : Snapshot) : Guard → Prop
+  | .nonzero i => arg d i ≠ 0
+  | .notSelf i => arg d i ≠ d.owner
+  | .after i => d.time < arg d i
+  | .until i => d.time ≤ arg d i
+  | .positive i => 0 < arg d i
+  | .value => 0 < d.input.value
+
+def passes (d : Snapshot) : List Guard → Prop
+  | [] => True
+  | g::gs => g.holds d ∧ passes d gs
+
+def Guard.clause : Guard → DSL.Expr
+  | .nonzero i => .ne (.arg i) (.addr 0)
+  | .notSelf i => .ne (.arg i) (.scalar "$self")
+  | .after i => .lt (.scalar "$timestamp") (.arg i)
+  | .until i => .le (.scalar "$timestamp") (.arg i)
+  | .positive i => .lt (.lit 0) (.arg i)
+  | .value => .lt (.lit 0) (.scalar "$value")
+
+def Guard.demand (g : Guard) : DSL.Service.Action := .rule ⟨[], .require g.clause none⟩ none
+
+def totalCheck (arity : Nat) : DSL.Service.Action → Bool
+  | .rule ⟨[],.check .sender⟩ none => true
+  | .rule ⟨[],.check (.arg i)⟩ none => decide (i < arity)
+  | _ => false
 
 structure Decoder where
   name : String
   types : List DSL.Ty
   start : Nat
   finish : Nat
-  excludeSelf : Option Nat
+  guards : List Guard
 
 def Decoder.link (r : Decoder) (p : Program) (h : Header) (e : Endpoint) : Bool :=
   decide (r.name = e.name ∧ r.types = e.types ∧ r.start = h.body) &&
-  match r.excludeSelf with
-  | none => true
-  | some i =>
+  if r.guards.isEmpty then true else
     match p.method r.name with
     | none => false
     | some m =>
       let pre := match m.body with
         | .branch xs .. | .finish xs .. => xs
-      decide (r.types[i]? = some .address ∧ pre.head? =
-        some (.rule ⟨[],.require (.ne (.arg i) (.scalar "$self")) none⟩ none))
+      decide (((pre.filter (fun a => !(totalCheck e.types.length a))).take r.guards.length)
+        = r.guards.map Guard.demand)
 
-def Decoder.extra (r : Decoder) (d : Snapshot) : Prop :=
-  match r.excludeSelf with
-  | none => True
-  | some i => d.owner ≠ read 32 (d.input.data.drop (4+32*i))
+def Decoder.extra (r : Decoder) (d : Snapshot) : Prop := passes d r.guards
 
 def fits (ts : List DSL.Ty) (i : Input) :=
   ((ts.zip (values i.data 4 ts.length)).all fun (t,n) => t.fits n) = true
@@ -52,9 +85,64 @@ theorem narrow (x : Nat) : x >>> 160 = 0 ↔ x < 2^160 := by
 theorem full (bs : Bytes) : EVM.read 32 bs < 2^256 := read_lt 32 bs
 
 instance (ts : List DSL.Ty) (i : Input) : Decidable (fits ts i) := by unfold fits; infer_instance
-instance (r : Decoder) (d : Snapshot) : Decidable (r.extra d) := by
-  unfold Decoder.extra
-  split <;> infer_instance
+instance (d : Snapshot) (g : Guard) : Decidable (g.holds d) := by
+  cases g <;> simp only [Guard.holds] <;> infer_instance
+
+instance decidePasses (d : Snapshot) (gs : List Guard) : Decidable (passes d gs) :=
+  match gs with
+  | [] => isTrue trivial
+  | g :: more =>
+    let _ := decidePasses d more
+    inferInstanceAs (Decidable (g.holds d ∧ passes d more))
+
+instance (r : Decoder) (d : Snapshot) : Decidable (r.extra d) :=
+  decidePasses d r.guards
+
+open scoped Classical in
+noncomputable def CheckedPath (code : Bytes) (d : Snapshot) (a : EVM.Frame) (ok : Prop)
+    (finish reject : Nat) (stack : List Nat) :=
+  if ok then ∃ gas, ReadPath code d a gas ⟨finish,stack,[]⟩
+  else Reach code d a reject
+
+namespace CheckedPath
+variable {c : Bytes} {d : Snapshot} {a b : EVM.Frame} {ok : Prop}
+  {g pc reject y : Nat} {xs ys : List Nat}
+
+theorem step (p : ReadPath c d a g b)
+    (q : CheckedPath c d b ok pc reject xs) : CheckedPath c d a ok pc reject xs := by
+  unfold CheckedPath at *
+  split at q <;> rename_i h
+  · obtain ⟨_,rest⟩ := q
+    exact (ite_eq_left h).mpr ⟨_,p.trans rest⟩
+  · exact (ite_eq_right h).mpr (Reach.step p q)
+
+theorem fork {test : Prop} [Decidable test]
+    (short : ys.length ≤ 1022) (must : ok → test)
+    (cont : test → CheckedPath c d ⟨y,ys,[]⟩ ok pc reject xs) :
+    CheckedPath c d ⟨if test then y else reject,ys,[]⟩ ok pc reject xs := by
+  split
+  · exact cont ‹_›
+  · rename_i h
+    unfold CheckedPath
+    rw [ite_eq_right (mt must h)]
+    exact Reach.done short
+
+theorem done (pass : ok) : CheckedPath c d ⟨pc,xs,[]⟩ ok pc reject xs := by
+  unfold CheckedPath
+  rw [ite_eq_left pass]
+  exact ⟨0,ReadPath.refl _⟩
+
+end CheckedPath
+
+theorem CheckedPath.reach {c d a pc bad xs} {ok : Prop} [Decidable ok]
+    (p : CheckedPath c d a ok pc bad xs) (width : xs.length ≤ 1022) :
+    Reach c d a (if ok then pc else bad) := by
+  unfold CheckedPath at p
+  split
+  next success =>
+    obtain ⟨gas,path⟩ := (ite_eq_left success).mp p
+    exact ⟨gas,xs,width,path⟩
+  next denied => exact (ite_eq_right denied).mp p
 
 def Decoder.Checked (r : Decoder) (c : Bytes) (bad : Nat) : Prop :=
   ∀ d : Snapshot, Reach c d ⟨r.start,[],[]⟩

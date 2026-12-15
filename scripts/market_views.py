@@ -88,14 +88,13 @@ def views(plan, code, labels):
     proofs = ["section", "open Market IR.Auto.ServiceReplay",
               segments.segment("getterReply", reply, reply+1, "v", ["*"], code=code),
               f"theorem getterReturn : IR.wordReturn code {reply+1} = true := by native_decide"]
-    routes = {r["name"]: r for r in plan["routes"]}
     rows = {r["name"]: (i, r) for i, r in enumerate(plan["surface"]["abi"])}
     paths = []
     for name in GETTERS:
         index, row = rows[name]
         key = f"decode{index}"
         start = labels[name + ".body"]
-        _, _, blocks = decoder_blocks(row, routes, labels["reject"], code[start])
+        _, blocks = decoder_blocks(row, labels["reject"], code[start])
         finish = start + sum(2 if type(op) is int else 1 for block in blocks for op in block)
         proofs.extend(_getter(name, key, code, start, finish))
         paths.append(f"    · exact ⟨{key}, by simp [readers], by native_decide, {name}Prefix, {name}Body⟩")

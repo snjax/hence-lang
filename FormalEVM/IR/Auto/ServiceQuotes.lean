@@ -17,7 +17,7 @@ def linked (raw : List Nat) (deps : DSL.Service.Imports) (rs : List ServiceRepla
       (.tokenToEth, .output)].all (fun (d,e) => routes.any (fun r => r.direction == d && r.exact == e)) &&
     routes.all (fun r => p.base.contract.methods.contains r.method &&
       rs.any (fun d => d.name == r.name && d.types == [.uint] &&
-        d.start == Bucket.body r.entry.pc 36 && d.finish == d.start && d.excludeSelf.isNone))
+        d.start == Bucket.body r.entry.pc 36 && d.finish == d.start && d.guards.isEmpty))
 
 def balance (code : Bytes) (queryAt reply exit reject : Nat) : Bool :=
   Region.sees code queryAt [.op 0x5b] &&

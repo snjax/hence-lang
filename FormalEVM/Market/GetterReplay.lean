@@ -24,7 +24,7 @@ def entry (c : Bytes) (q : Bucket.Plan) (ts : Targets) (m : Exchange.Method) (r 
   let d := Exchange.method m
   let pc := (arm ts (ServiceRoute.endpoint d)).pc
   let n := StaticABI.size d
-  decide (r.name = d.name ∧ r.types = d.inputs ∧ r.start = Bucket.body pc n ∧ r.excludeSelf = none) &&
+  decide (r.name = d.name ∧ r.types = d.inputs ∧ r.start = Bucket.body pc n ∧ r.guards = []) &&
     Bucket.gate c pc n (GatedBucket.rejectPC q)
 
 /-- Strengthen the decoder's existential continuation stack for the getter. -/

@@ -236,28 +236,45 @@ end
 """
 
 
-def decoder_blocks(row, routes, reject, first):
+def routed_decoder(key, route, types, start, finish, code):
+    """Address narrowing can be interleaved with any checked guards before
+    the first external call. Keep the exact stack for the guarded continuation.
+    """
+    pc = start
+    blocks, current = [], []
+    for op in market_trades.block(code, start, OPS, finish):
+        current.append(op)
+        if op == "branch":
+            blocks.append((pc, current))
+            pc += sum(op[0] + 1 if isinstance(op, tuple) else 1 for op in current)
+            current = []
+    if current or pc != finish:
+        raise ValueError("incomplete guarded route decoder")
+    checks, steps = market_trades.guarded_steps(key, blocks, entry_steps)
+    target = route["target"]
+    recipient = "d.caller" if route["recipient"] is None else f"arg d {route['recipient']}"
+    conditions = market_trades.guards(route["guards"])
+    return f"""def {key} : Decoder := ⟨{json.dumps(route['name'])}, {types}, {start}, {finish}, {conditions}⟩
+{checks}
+theorem {key}_guarded (d : Snapshot) :
+    CheckedPath code d ⟨{start},[],[]⟩ (fits {key}.types d.input ∧ {key}.extra d)
+      {finish} reject [arg d {target}, {recipient}] := by
+  simp [{key},fits,IR.ServiceRoute.values,Decoder.extra,passes,Guard.holds,arg,
+    List.range_succ,DSL.Ty.fits,full,-Nat.reducePow]
+{steps}
+theorem {key}_checked : {key}.Checked code reject :=
+  fun d => ({key}_guarded d).reach (by simp)
+"""
+
+
+def decoder_blocks(row, reject, first):
     """Recover the type-specific entry prefix without relying on external names."""
-    name = row["name"]
     types = row["canonical"].split("(", 1)[1].removesuffix(")").split(",")
     types = [{"uint256": "uint", "address": "address"}[ty] for ty in types if ty]
     slots = [i for i, ty in enumerate(types) if ty == "address"]
     clean = ["dup1", 160, "shr", reject, "branch"]
-    extra, blocks = "none", []
-    if name in routes:
-        route = routes[name]
-        head = route["recipient"]
-        last = route["target"]
-        if head is None:
-            start = ["caller"]
-        else:
-            start = []
-            blocks.append([4+32*head, "arg", *clean])
-            if ["notSelf", head] in route["guards"]:
-                blocks.append(["dup1", "address", "eq", reject, "branch"])
-                extra = f"some {head}"
-        blocks.append([*start, 4+32*last, "arg", *clean])
-    elif len(slots) == 2:
+    blocks = []
+    if len(slots) == 2:
         a, b = (4+32*i for i in slots)
         prefix = ([1, b, "arg", a, "arg", "dup2", "dup2"] if len(types) > 2
                   else [a, "arg", b, "arg", "dup2"])
@@ -267,7 +284,7 @@ def decoder_blocks(row, routes, reject, first):
         blocks.append([*start, 4+32*slots[0], "arg", *clean])
     elif slots:
         raise ValueError("unsupported ABI prefix")
-    return "[" + ", ".join("." + ty for ty in types) + "]", extra, blocks
+    return "[" + ", ".join("." + ty for ty in types) + "]", blocks
 
 
 def decoding(plan, code, labels):
@@ -276,7 +293,11 @@ def decoding(plan, code, labels):
     for i, row in enumerate(plan["surface"]["abi"]):
         name, key = row["name"], f"decode{i}"
         start = pc = labels[name + ".body"]
-        types, extra, blocks = decoder_blocks(row, routes, labels["reject"], code[start])
+        types, blocks = decoder_blocks(row, labels["reject"], code[start])
+        if name in routes:
+            keys.append(key)
+            proofs.append(routed_decoder(key, routes[name], types, start, labels["acquire_" + name], code))
+            continue
         body = []
         for j, block in enumerate(blocks):
             _, span, steps = entry_steps(pc, block, reach=True)
@@ -294,14 +315,14 @@ def decoding(plan, code, labels):
                              "  rename_i accepted" + str(j),
                              f"  simp [accepted{j}, -Nat.reducePow]"])
         body.append("  exact Reach.done (by simp)")
-        simp = [key, "fits", "IR.ServiceRoute.values", "Decoder.extra", "DSL.Ty.fits", "-Nat.reducePow"]
+        simp = [key, "fits", "IR.ServiceRoute.values", "Decoder.extra", "passes", "DSL.Ty.fits", "-Nat.reducePow"]
         if types != "[]":
             simp.append("List.range_succ")
         if ".uint" in types:
             simp.append("full")
         steps = "\n".join(body)
         keys.append(key)
-        proofs.append(f"""def {key} : Decoder := ⟨{json.dumps(name)}, {types}, {start}, {pc}, {extra}⟩
+        proofs.append(f"""def {key} : Decoder := ⟨{json.dumps(name)}, {types}, {start}, {pc}, []⟩
 theorem {key}_checked : {key}.Checked code reject := by
   intro d
   simp [{', '.join(simp)}]
@@ -310,6 +331,8 @@ theorem {key}_checked : {key}.Checked code reject := by
     paths = "\n".join(f"    · exact {key}_checked" for key in keys)
     return f"""section
 open IR.Auto.ServiceReplay World.Execution
+attribute [local irreducible] CheckedPath
+set_option linter.unusedSimpArgs false
 {chr(10).join(proofs)}
 def readers : List Decoder := [{', '.join(keys)}]
 theorem decoding : Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers where

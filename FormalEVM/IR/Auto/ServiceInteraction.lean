@@ -154,9 +154,9 @@ theorem Certificate.execution (c : Certificate raw deps code q ts receiver hs rs
   refine ⟨c,?_,?_⟩
   · intro p src r mem j f token img native hit asset
     obtain ⟨h,mh,good,_,path⟩ := c.named src mem (snapshot (start j f)) hit
-    exact ⟨h,mh,good,path.interact (c.reserves.site _ _) img native asset
+    exact ⟨h,mh,good,CheckedPath.interact path (c.reserves.site _ _) img native asset
       (by unfold Route.stack; dsimp only; split <;> simp)⟩
   · intro j f token img native zero asset
-    exact (c.empty _ zero).interact (c.reserves.site _ _) img native asset (by simp)
+    exact CheckedPath.interact (c.empty (snapshot (start j f)) zero) (c.reserves.site _ _) img native asset (by simp)
 
 end FormalEVM.IR.Auto.ServiceTrades

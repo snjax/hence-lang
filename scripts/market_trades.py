@@ -36,25 +36,38 @@ def block(code, pc, ops, end=None):
     return result
 
 
-def checked_path(key, start, shared, acquire, code, ops, entry_steps):
+def guards(rows):
+    return "[" + ", ".join(".value" if op == "value" else f".{op} {i}" for op, i in rows) + "]"
+
+
+def guarded_steps(key, blocks, entry_steps):
+    """Symbolically replay each actual block. Discharge a failed branch
+    against the source conditions, then use *all* successful checks at exit.
+    """
     checks, body, accepted = [], [], []
     simplify = "simp [Proof.flag_zero, Nat.or_eq_zero_iff, narrow, -Nat.reducePow, gt_iff_lt]"
     guard = f"{simplify} at needed ⊢ <;> omega"
-    for i, (pc, end) in enumerate([(start, None), (shared, acquire)]):
-        parts = block(code, pc, ops, end)
+    for i, (pc, parts) in enumerate(blocks):
         _, predicate, steps = entry_steps(pc, parts, guard=guard)
         checks.append(f"theorem {key}_block{i} : {predicate} := by native_decide")
         body.extend([f"  have facts := {key}_block{i}", steps])
         accepted.extend(f"ok{pc}_{j}" for j, op in enumerate(parts) if op == "branch")
+    at = f"at {' '.join(accepted)} ⊢" if accepted else ""
+    body.extend(["  refine CheckedPath.done ?_", f"  {simplify} {at} <;> omega"])
+    return "\n".join(checks), "\n".join(body)
+
+
+def checked_path(key, start, shared, acquire, code, ops, entry_steps):
+    checks, body = guarded_steps(key, [(start, block(code, start, ops)),
+                                       (shared, block(code, shared, ops, acquire))], entry_steps)
     if key == "receiveGuard":
         head = f"""theorem {key}_checked : Receiving code {start} {acquire} reject := by
   intro d tag"""
     else:
         head = f"""theorem {key}_checked : Checked {key} code reject := by
   intro d
-  simp only [{key}, Route.valid, Route.stack, Route.index, passes, Guard.holds, IR.Auto.ServiceTrades.arg]"""
-    return "\n".join([*checks, head, *body, "  refine CheckedPath.done ?_",
-                      f"  {simplify} at {' '.join(accepted)} ⊢ <;> omega\n"])
+  simp only [{key}, Route.valid, Route.stack, Route.index, passes, Guard.holds, IR.Auto.ServiceReplay.arg]"""
+    return f"{checks}\n{head}\n{body}\n"
 
 
 def generate(plan, code, labels, ops, entry_steps):
@@ -70,10 +83,9 @@ set_option linter.unusedSimpArgs false"""]
         direction, exact, lock = PATHS[path]
         ether = direction == "ethToToken"
         transfer = row["recipient"] is not None
-        guards = ", ".join(".value" if op == "value" else f".{op} {i}" for op, i in row["guards"])
         start, acquire = labels[name + ".body"], labels[lock]
         proof.append(f"""def {key} : Route := ⟨{json.dumps(name)}, {str(ether).lower()},
-    .{exact}, {str(transfer).lower()}, [{guards}], {start}, {acquire}⟩""")
+    .{exact}, {str(transfer).lower()}, {guards(row["guards"])}, {start}, {acquire}⟩""")
         proof.append(checked_path(key, start, labels[path], acquire, code, ops, entry_steps))
     proof.append(checked_path("receiveGuard", labels["receive"], labels["ethCheck"],
                               labels["acquireEI"], code, ops, entry_steps))
