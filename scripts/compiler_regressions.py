@@ -132,6 +132,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote_image.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote.py")
+        run(sys.executable, "-B", "scripts/test_fixed_mixed_read.py")
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_writes.py")
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
