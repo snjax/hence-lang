@@ -56,6 +56,20 @@ inductive Audit (p : DSL.Service.Program) (ready : EVM.Storage.State → α → 
       Transition p step q.entry q.frame s q.receipt t → ready q.atExit t →
       Audit p ready step (if q.keep then t else s) qs z → Audit p ready step s (q::qs) z
 
+/-- Select any successful receipt from a checked history, including a
+    successful child whose parent subsequently discarded its updates. -/
+theorem Audit.successfulAt {t : α} {q : RecordedCall}
+    (audit : Audit p ready step s qs t) (mem : q ∈ qs) (ok : q.receipt.exit.success = true) :
+    ∃ a b, ready q.before a ∧ step q.entry q.frame a q.receipt b ∧ ready q.atExit b := by
+  induction audit with
+  | nil => simp at mem
+  | cons pre _ transition post _ ih =>
+    rcases List.mem_cons.mp mem with rfl | rest
+    · rcases transition.2 with ⟨fail,_⟩ | ⟨_,_,_,applied⟩
+      · simp [fail] at ok
+      · exact ⟨_,_,pre,applied,post⟩
+    · exact ih rest
+
 def SuccessRule (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
     (ready : EVM.Storage.State → α → Prop) (step : Relation α) : Prop :=
   ∀ {j f s o}, Installed body j f → allowed j f → ready (project j f.owner) s →

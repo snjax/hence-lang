@@ -106,6 +106,13 @@ end FormalEVM.Candidate
         # gate addresses. The arithmetic must still match each DSL method.
         text += """
 namespace FormalEVM.Candidate
+example {p : DSL.Service.Program} {live : LP.Scope} {qs s t} {q : IR.Auto.ServiceReplay.RecordedCall}
+    (history : IR.Auto.ServiceReplay.Audit p (Market.Replay.StateAt p live)
+      (Market.Replay.Applied raw witness p live) s qs t)
+    (mem : q ∈ qs) (ok : q.receipt.exit.success = true) :
+    ∃ words : List Nat, q.receipt.exit = .returned (words.flatMap (EVM.write 32)) := by
+  obtain ⟨_,_,_,step,_⟩ := history.successfulAt mem ok
+  exact step.returnBytes
 example : IR.Auto.ServiceReplay.Safety raw DSL.Exchange.Full.imports code := stages.verify.safety
 example : IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code witness.early :=
   stages.verify.earlyFailures
@@ -207,6 +214,11 @@ end FormalEVM.Candidate
         pc = at[site]
         assert bad[pc] == 0x55
         bad[pc] = 0x54
+    # Truncate the shared getter response without touching selectors,
+    # jump destinations, storage reads, or the start of the return buffer.
+    size = at["reply"] + 4
+    assert bad[size-1:size+3] == bytes.fromhex("60205ff3")
+    bad[size] = 31
     # Break the deployment copy offset independently of the runtime edits.
     init = bytearray(market.lp.creation({"slots": [], "initial": []}, {}, bytes(bad)))
     assert init[14] == len(init) - len(bad)
@@ -219,6 +231,7 @@ end FormalEVM.Candidate
         failures = {
             **{f"  {site}Op := by native_decide": "Tactic `native_decide` evaluated"
                for site in ("approveWrite", "debitWrite", "spendWrite", "asset", "creator")},
+            "theorem getterReturn": "Tactic `native_decide` evaluated",
             "theorem image": "Tactic `native_decide` evaluated",
             "  query := by native_decide": "Tactic `native_decide` evaluated",
             "  resume := by native_decide": "Tactic `native_decide` evaluated",
@@ -234,7 +247,7 @@ end FormalEVM.Candidate
             assert any(int(j) == line and expected in msg for j, msg in errors), (obligation, output)
     else:
         raise AssertionError("mismatched source and byte paths accepted")
-    print("Market deployment, router, entry gates, ABI decoding, local updates, quote and LP replay passed for reference, shifted and unguarded layouts, plus 23 rejected obligations")
+    print("Market deployment, router, entry gates, ABI decoding, local updates, quote and LP replay passed for reference, shifted and unguarded layouts, plus 24 rejected obligations")
 
 
 if __name__ == "__main__":

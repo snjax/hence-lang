@@ -1,8 +1,9 @@
 import FormalEVM.IR.Auto.ServiceStateHistory
 import FormalEVM.Market.Selection
 import FormalEVM.Market.BasePost
-import FormalEVM.Market.SwapProgress
-import FormalEVM.Market.LiquidityPost
+import FormalEVM.Market.SwapResult
+import FormalEVM.Market.InheritedReturn
+import FormalEVM.Market.LiquidityResult
 
 /-! Compose the generated replay stages at the call boundary. The caller
     supplies neither the selected role nor its poststate. Failed frames
@@ -10,7 +11,7 @@ import FormalEVM.Market.LiquidityPost
     covered separately by Checked, to the extent stated there. -/
 namespace FormalEVM.Market.Replay
 open IR IR.Auto DSL.Exchange.Full World World.Execution
-open ServiceReplay (SuccessRule FromCreation)
+open ServiceReplay (SuccessRule FromCreation Returned)
 
 set_option maxRecDepth 16000
 set_option maxHeartbeats 500000
@@ -30,19 +31,22 @@ def Inputs (live : LP.Scope) (j : State) (f : Frame) : Prop :=
 def Preserves (j : State) (f : Frame) (s : DSL.State) (o : Outcome) (t : DSL.State) : Prop :=
   t = s ∧ (project o.pending f.owner).current = (project j f.owner).current
 
-def Swapped (j : State) (f : Frame) (s : DSL.State) (o : Outcome) (t : DSL.State) : Prop :=
-  Preserves j f s o t ∧ o.pending.ledger.state.transient f.owner 0 = 0
+def Swapped (actions : List Nat) (p : DSL.Service.Program)
+    (j : State) (f : Frame) (s : DSL.State) (o : Outcome) (t : DSL.State) : Prop :=
+  Preserves j f s o t ∧ o.pending.ledger.state.transient f.owner 0 = 0 ∧
+    SwapResult actions p j f s o
 
 def Applied (actions : List Nat) (w : Witness) (p : DSL.Service.Program) (live : LP.Scope)
     (j : State) (f : Frame) (s : DSL.State) (o : Outcome) (t : DSL.State) : Prop :=
-  (f.data = [] ∧ Swapped j f s o t) ∨
+  (f.data = [] ∧ Swapped actions p j f s o t) ∨
   ∃ r ∈ w.roles, Chosen p (Pure.input f) (w.describe r) ∧
     match r with
-    | .getter _ | .quote _ => Preserves j f s o t
-    | .direct _ | .routed _ => Swapped j f s o t
-    | .update m =>
-      ∃ n tr, Exchange.admits s (context j f) (Pure.input f) m ⟨.success n,tr⟩ t
-    | .liquidity m => Resize actions w live j f s o t (m.branch (project j f.owner))
+    | .getter m => Preserves j f s o t ∧ BaseReturn j f s o t m ∧ Returned p j f s o t
+    | .quote r => Preserves j f s o t ∧ QuoteReturn j f s o r ∧ Returned p j f s o t
+    | .direct _ | .routed _ => Swapped actions p j f s o t
+    | .update m => BaseReturn j f s o t m ∧ Returned p j f s o t
+    | .liquidity m => ∃ words, o.exit = .returned (words.flatMap (EVM.write 32)) ∧
+        LiquidityResult actions w p live j f s o t m words
 
 def StateHistory (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) :=
   ∀ {p}, DSL.Service.Translation actions imports p → ∀ {live}, LP.Separate live →
@@ -50,6 +54,30 @@ def StateHistory (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
 
 variable {actions : List Nat} {boot body : EVM.Bytes} {base total : Nat} {w : Witness}
   {p : DSL.Service.Program} {live : LP.Scope}
+
+theorem Swapped.returned {j f s o t} (h : Swapped actions p j f s o t) : Returned p j f s o t := by
+  rw [h.1.1]
+  exact h.2.2.returned
+
+/-- Separate the complete program relation from the two liquidity endpoints
+    whose settlement is checked by a dedicated model. The exception requires
+    the actual selector and a successful ABI decode of that method. -/
+theorem Applied.result {j f s o t} (h : Applied actions w p live j f s o t) :
+    Returned p j f s o t ∨
+      ∃ m : ServiceLiquidityEntry.Method, Chosen p (Pure.input f) (m.endpoint w.issueName w.burnName) ∧
+        ∃ words, o.exit = .returned (words.flatMap (EVM.write 32)) ∧
+          LiquidityResult actions w p live j f s o t m words := by
+  rcases h with ⟨_,swap⟩ | ⟨r,_,chosen,post⟩
+  · exact .inl swap.returned
+  cases r with
+  | getter _ | quote _ => exact .inl post.2.2
+  | update _ => exact .inl post.2
+  | direct _ | routed _ => exact .inl (Swapped.returned post)
+  | liquidity m => exact .inr ⟨m,chosen,post⟩
+
+theorem Applied.returnBytes {j f s o t} (h : Applied actions w p live j f s o t) :
+    ∃ words : List Nat, o.exit = .returned (words.flatMap (EVM.write 32)) := by
+  rcases h.result with ⟨_,words,_,_,bytes⟩ | ⟨_,_,words,bytes,_⟩ <;> exact ⟨words,bytes⟩
 
 theorem StateAt.same {a b : EVM.Storage.State} {s} (st : StateAt p live a s)
     (slots : b.current = a.current) : StateAt p live b s :=
@@ -68,37 +96,42 @@ theorem Checked.stateStep (h : Checked actions boot body base total w)
     rw [(h.program src).2]
     exact fun v => v.pre
   have direct {call : ServiceTradeEntry.Call} (sel : ServiceTradeEntry.Selected w.trades call f) :=
-    h.directPreserved src sel img native owner env.balance env.payment valid rep ran ok
+    h.directResult src sel img native owner env.balance env.payment valid rep clean ran ok
   rcases h.select src admitted with empty | ⟨r,mem,c⟩
-  · obtain ⟨same,unlock⟩ := direct (call := none) empty
-    exact ⟨s,.inl ⟨empty,⟨rfl,same⟩,unlock⟩,atEntry.same same⟩
+  · obtain ⟨same,unlock,result⟩ := direct (call := none) empty
+    exact ⟨s,.inl ⟨empty,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
   cases r with
   | getter m =>
     have decoded := h.decodeGetter src admitted (Witness.member mem) c
-    have same := h.getterPreserved (Witness.member mem) img native free decoded rep valid
+    obtain ⟨effect,same⟩ := h.getterResult (Witness.member mem) img native free decoded rep valid
       (uses _ decoded) ran ok
-    exact ⟨s,.inr ⟨_,mem,c,rfl,same⟩,atEntry.same same⟩
+    obtain ⟨_,_,model,bytes,_⟩ := id effect
+    have ret := h.localReturned src (.inl (Witness.member mem)) c decoded env valid clean clean model bytes
+    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,effect,ret⟩,atEntry.same same⟩
   | update m =>
     have decoded := h.decodeUpdate src admitted (Witness.member mem) c
-    obtain ⟨t,effect,v,blank,next⟩ := h.updatePost (Witness.member mem) img native free decoded
+    obtain ⟨t,effect,v,blank,next⟩ := h.updateResult (Witness.member mem) img native free decoded
       rep valid clean sep (uses _ decoded) ran ok
-    exact ⟨t,.inr ⟨_,mem,c,effect⟩,next,v,blank,invariant v⟩
+    obtain ⟨_,_,model,bytes,_⟩ := id effect
+    have ret := h.localReturned src (.inr (Witness.member mem)) c decoded env valid clean blank model bytes
+    exact ⟨t,.inr ⟨_,mem,c,effect,ret⟩,next,v,blank,invariant v⟩
   | quote r =>
-    let token : Address := ⟨DSL.Exchange.token s,valid.metadata.token⟩
-    have same := h.quotePreserved (r := r) (token := token) (Witness.member mem) img native
-      c.hit rep.token env.balance ran ok
-    exact ⟨s,.inr ⟨_,mem,c,rfl,same⟩,atEntry.same same⟩
+    obtain ⟨effect,same⟩ := h.quoteResult (r := r) (Witness.member mem) img native
+      c.hit rep valid clean env ran ok
+    obtain ⟨_,_,_,_,_,bytes,model,_⟩ := id effect
+    have ret := h.quoteReturned (r := r) src (h.quoteLookup (Witness.member mem)) c admitted model bytes
+    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,effect,ret⟩,atEntry.same same⟩
   | direct r =>
-    obtain ⟨same,unlock⟩ := direct (call := some r) ⟨Witness.member mem,c.hit⟩
-    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,unlock⟩,atEntry.same same⟩
+    obtain ⟨same,unlock,result⟩ := direct (call := some r) ⟨Witness.member mem,c.hit⟩
+    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
   | routed r =>
-    obtain ⟨same,unlock⟩ := h.routedPreserved src r (Witness.member mem) img native c.hit owner
-      env.balance valid rep ran ok
-    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,unlock⟩,atEntry.same same⟩
+    obtain ⟨same,unlock,result⟩ := h.routedResultPost src r (Witness.member mem) img native c.hit owner
+      env.balance valid rep clean ran ok
+    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
   | liquidity m =>
-    obtain ⟨t,effect,blank,next,v,_⟩ := h.resize src m img owner native c.hit rep valid clean
+    obtain ⟨t,words,bytes,effect,blank,next,v,_⟩ := h.liquidityResult src m img owner native c.hit rep valid clean
       env.balance env.payment ran ok
-    exact ⟨t,.inr ⟨_,mem,c,effect⟩,next,v,blank,invariant v⟩
+    exact ⟨t,.inr ⟨_,mem,c,words,bytes,effect⟩,next,v,blank,invariant v⟩
 
 theorem Checked.stateHistory (h : Checked actions boot body base total w) :
     StateHistory actions boot body base total w := by

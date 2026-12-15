@@ -585,8 +585,9 @@ def main():
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
     print("Market linked slices verified (Lean + native_decide). Includes creation, dispatch, local methods, "
-          "quotes, direct and routed trade stages, purchase logs, LP settlement and storage history for completed "
-          "calls. Full lifetime behavior, failure coverage and gas sufficiency remain outside this certificate.")
+          "quotes, direct and routed swaps, LP settlement, storage history and successful return bytes. "
+          "Liquidity uses separate settlement rules. Full lifetime behavior, failure coverage and gas "
+          "sufficiency remain outside this certificate.")
 
 
 if __name__ == "__main__":

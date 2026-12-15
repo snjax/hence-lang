@@ -36,6 +36,20 @@ example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
     Candidate.witness.directRefusals actions p body j f token call :=
   (Candidate.stages.verify.swap src sel img native asset owner bound paid).2.2.1
 
+-- The success report is a projection of the same history relation as
+-- Request.delivered, for every accepted deployment and generated witness.
+example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
+    {j f s o t} (step : Market.Replay.Applied actions w p live j f s o t) :
+    ∃ words : List Nat, o.exit = .returned (words.flatMap (EVM.write 32)) :=
+  step.returnBytes
+
+example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
+    {j f s o t} (step : Market.Replay.Applied actions w p live j f s o t)
+    (other : ∀ m : IR.Auto.ServiceLiquidityEntry.Method,
+      ¬Market.Replay.Chosen p (World.Pure.input f) (m.endpoint w.issueName w.burnName)) :
+    IR.Auto.ServiceReplay.Returned p j f s o t :=
+  step.result.resolve_right (fun ⟨m,c,_⟩ => other m c)
+
 private def condition : IR.Auto.ServiceReplay.Guard → String
   | .nonzero i => s!"arg[{i}] != 0"
   | .notSelf i => s!"arg[{i}] != self"
