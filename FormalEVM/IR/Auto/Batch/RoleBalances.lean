@@ -263,6 +263,13 @@ theorem Accounted.balances {base} (h : Accounted caller base j calls receipts fi
   rw [initial,closing]
   exact steps.balances sessions (sessions.installed mem) mem tracked
 
+/-- Normalize observations and payments on a known transcript, keeping the
+inferred constraints as hypotheses for arithmetic or protocol properties.
+The extra rules can unfold transcript definitions and resolve aliases. -/
+macro "normalize_balances " "[" hints:term,* "]" " at " rows:ident,+ : tactic =>
+  `(tactic| simp (config := {decide := true}) [flowCons,FlowBalance.eq_1,
+    observedBalance,shift,acknowledged,movement,Sends.ack,Fin.val_inj,$[$hints:term],*] at $[$rows:ident]*)
+
 end Calls
 
 theorem TokenHistory.balances {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
