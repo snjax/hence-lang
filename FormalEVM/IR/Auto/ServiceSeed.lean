@@ -97,9 +97,10 @@ def collecting (p : Process) (s : Site) :=
 def low (j : State) (p : Process) (cost : Nat) (k : Option Outcome) :=
   if p.env.gas < cost then some ⟨j,.exception,0,p.observations⟩ else k
 
-def reply (j : State) (p : Process) (s : Site) (x : Nat) :=
+def reply (j : State) (p : Process) (s : Site) (x : Nat)
+    (k : Process → Option Outcome := eval j) :=
   let q := minting p s
-  if p.env.owner.val = x then low j p 24 <| low j q (bill q).required <| eval j (collecting q s)
+  if p.env.owner.val = x then low j p 24 <| low j q (bill q).required <| k (collecting q s)
   else Gate.rejected j p 24
 
 theorem Certificate.reply (h : Certificate code bad s) (img : image p = code)
@@ -134,7 +135,8 @@ theorem Certificate.reply (h : Certificate code bad s) (img : image p = code)
 
 /-- Execute the actual child. A missing result stays missing. Failed calls,
     short outputs and dirty addresses never reach the minting continuation. -/
-def invoke (j : State) (q : Process) (target asset : Address) (s : Site) : Option Outcome :=
+def invoke (j : State) (q : Process) (target asset : Address) (s : Site)
+    (k : Process → Option Outcome := eval j) : Option Outcome :=
   if q.env.gas < StaticRead.fee q target then some ⟨j,.exception,0,q.observations⟩
   else if q.journal.depth+1 > 1024 then Gate.rejected j (StaticRead.declined q target [s.registry]) 32
   else (run (StaticRead.entry q target) (StaticRead.child q target (Exchange.Factory.query asset))).bind
@@ -142,7 +144,7 @@ def invoke (j : State) (q : Process) (target asset : Address) (s : Site) : Optio
       let t := StaticRead.finish q target (Exchange.Factory.query asset) [s.registry] a
       match StaticRead.answer a.exit with
       | none => Gate.rejected j t (StaticRead.addressCost a.exit)
-      | some n => low j t 65 (reply j (Gate.back t s.registry [n] 65) s n)
+      | some n => low j t 65 (reply j (Gate.back t s.registry [n] 65) s n k)
 
 theorem Certificate.invoke (h : Certificate code bad s) (img : image p = code)
     (rw : p.env.readOnly = false) (target asset : Address) (j : State) :
@@ -163,11 +165,12 @@ theorem Certificate.invoke (h : Certificate code bad s) (img : image p = code)
       exact congrArg (low j t 65) (h.reply (p:=Gate.back t s.registry [n] 65)
         ((StaticRead.image_eq ran [s.registry]).trans img) rfl rw j)
 
-def outcome (j : State) (p : Process) (s : Site) (target asset : Address) :=
+def outcome (j : State) (p : Process) (s : Site) (target asset : Address)
+    (k : Process → Option Outcome := eval j) :=
   if p.env.readOnly then some ⟨j,.exception,0,p.observations⟩
   else low j p (105 + fee (book (Gate.acquire p))) <|
     low j (finding p s) (Find.fee (finding p s)) <|
-      invoke j (registryCall p s asset) target asset s
+      invoke j (registryCall p s asset) target asset s k
 
 theorem Certificate.eval (h : Certificate code bad s) (img : image p = code)
     (cpu : p.cpu = ⟨s.first,[],[]⟩)
@@ -224,7 +227,7 @@ theorem Certificate.blocked (h : Certificate code bad s) (img : image p = code)
   exact lookup.blocked (p:=finding p s) (asset:=asset) (target:=target)
     (ret:=s.registry) (xs:=[]) img owner (Gate.acquired p) ran
 
-private theorem tokenKept (u : Process) (s : Site) :
+theorem tokenKept (u : Process) (s : Site) :
     (book (collecting u s)).current 0 = (book u).current 0 := by
   change (project (patch u.journal u.env.owner
     (fresh (book u) (context u.journal u.env) (snapshot u).balance)) u.env.owner).current 0 = _
