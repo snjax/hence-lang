@@ -63,3 +63,55 @@ example (pool t : World.Address) (u n a : Nat) (o : World.Execution.Outcome) (vs
   | step within _ _ =>
     normalize_balances [observed,other] at within
     omega
+
+-- A catalog containing just the ERC-20 image discharges the image premise
+-- by address membership. Mixed catalogs can instead use an indexed row.
+open FormalEVM.IR.Auto.FrameProof
+example (images : Remote.Images) (a b : World.Address)
+    (pins : Remote.pins images [a.val,b.val] [Token.code,Token.code] = true) :
+    images b = Token.code :=
+  pinnedToken pins (by simp) (by simp)
+
+example (images : Remote.Images) (a b : World.Address) (other : EVM.Bytes)
+    (pins : Remote.pins images [a.val,b.val] [Token.code,other] = true) :
+    images a = Token.code :=
+  pinnedAt pins (by simp)
+
+-- Both sides of the swap, and the payer's balance (via transferFrom),
+-- need no extra representation keys. A read-only role suffices too.
+example (pool a b : World.Address) (user n x y z dy : Nat) :
+    Tracks pool a pool.val (probe pool a b user n x y z dy) ∧
+    Tracks pool b pool.val (probe pool a b user n x y z dy) ∧
+    Tracks pool a user (probe pool a b user n x y z dy) ∧
+    Tracks pool b user [(⟨b.val,Asset.balanceOf,[user]⟩,.returned [x])] := by
+  track_balance [probe]
+
+example (pool t : World.Address) (user : Nat) (other : user ≠ pool.val) :
+    ¬ Tracks pool t pool.val [(⟨t.val,Asset.balanceOf,[user]⟩,.returned [1])] := by
+  track_balance [Ne.symm other]
+
+open FormalEVM.World.Execution hiding Visit
+example (pool a b : World.Address) (rt actual : EVM.Bytes) (s : EVM.Storage.State)
+    (peers : World.Calls.Ledger Accounts) (op : Opening) (other : b ≠ pool)
+    (pins : Remote.pins (fun t => if t = pool then rt else peers.code t)
+        [a.val,b.val] [Token.code,Token.code] = true) :
+    (Creation.activate pool actual s peers op).ledger.code b = Token.code :=
+  pinnedAtActivation pins (by simp) (by simp) other
+
+-- Combining the physical balance trace with a known child transcript
+-- requires no additional key membership or role-index premise.
+example (pool a b : World.Address) (user n x y z dy : Nat)
+    (opening j final : State) (calls : List Invocation) (vs : List Visit)
+    (o : Outcome) (extra : Keys)
+    (history : Sessions pool calls j [o] final [vs])
+    (facts : ∀ t, listed (([vs].flatMap tokenCalls).map Request.target) t → ∀ who,
+      scope pool ([vs].flatMap tokenCalls) (observers ([vs].flatMap tokenCalls) extra)
+        t (.balance who) →
+        BalanceSeries pool t who (balance opening t who) [o] [vs] (balance final t who))
+    (pins : Remote.pins j.ledger.code [a.val,b.val] [Token.code,Token.code] = true)
+    (tr : vs.map Visit.entryValue = probe pool a b user n x y z dy)
+    (ok : o.exit.success = true) :
+    FlowBalance pool a pool.val (vs.map Visit.entryValue)
+      (balance opening a pool.val) (balance o.pending a pool.val) := by
+  exact (history.select (token := a) (who := pool.val) facts (pinnedToken pins (by simp) (by simp))
+    List.mem_cons_self (by track_balance [tr,probe])).committed ok

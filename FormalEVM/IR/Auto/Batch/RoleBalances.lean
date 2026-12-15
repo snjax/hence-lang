@@ -176,6 +176,95 @@ theorem Sessions.installed (history : Sessions caller calls j receipts final chu
     · rw [←(watchRun (protect := Executed) (fun _ h => h) (enterCode i j) ran).2.2]
       exact ih later
 
+/-- A pinned address in a mixed catalog can be selected by its row. -/
+theorem pinnedAt {ns : List Nat} {codes : List Bytes} {code : Bytes}
+    (pins : Remote.pins images ns codes = true)
+    (mem : (token.val,code) ∈ ns.zip codes) : images token = code := by
+  induction ns generalizing codes with
+  | nil => simp at mem
+  | cons n ns ih =>
+    cases codes with
+    | nil => contradiction
+    | cons c cs =>
+      obtain ⟨here,rest⟩ := (Bool.and_eq_true _ _).mp pins
+      rcases List.mem_cons.mp mem with eq | tail
+      · obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
+        simp [Remote.registered,token.isLt] at here
+        exact here.2
+      · exact ih rest tail
+
+/-- For a uniform ERC-20 catalog the relative index is immaterial. -/
+theorem pinnedToken {ns : List Nat} {codes : List Bytes}
+    (pins : Remote.pins images ns codes = true)
+    (tokens : ∀ c ∈ codes, c = Token.code) (mem : token.val ∈ ns) :
+    images token = Token.code := by
+  apply pinnedAt pins
+  induction ns generalizing codes with
+  | nil => contradiction
+  | cons n ns ih =>
+    cases codes with
+    | nil => contradiction
+    | cons c cs =>
+      obtain ⟨_,rest⟩ := (Bool.and_eq_true _ _).mp pins
+      rcases List.mem_cons.mp mem with same | later
+      · exact List.mem_cons.mpr (.inl (Prod.ext same (tokens c List.mem_cons_self).symm))
+      · exact List.mem_cons_of_mem _ (ih rest
+          (fun _ h => tokens _ (List.mem_cons_of_mem _ h)) later)
+
+/-- In a token-only catalog the original deployment input suffices, even
+before identifying the bytecode returned by the client's constructor. -/
+theorem pinnedAtActivation {ns : List Nat} {codes : List Bytes} {rt code : Bytes}
+    {peers : World.Calls.Ledger Accounts} {s : Storage.State} {op : Opening}
+    (pins : Remote.pins (fun b => if b = caller then rt else peers.code b) ns codes = true)
+    (tokens : ∀ c ∈ codes, c = Token.code) (mem : token.val ∈ ns)
+    (other : token ≠ caller) :
+    (Creation.activate caller code s peers op).ledger.code token = Token.code := by
+  rw [(Creation.others other).1]
+  simpa only [ite_eq_right other] using pinnedToken pins tokens mem
+
+/-- A known transcript provides both registration and scope evidence. A
+caller need not supply an extra key for a balance the program already reads
+or touches, even when that access belonged to an abandoned frame. -/
+def Tracks (caller token : World.Address) (who : Nat) (tr : Transcript) :=
+  ∃ e ∈ tr, e.1.target = token.val ∧
+    (Token.Cell.balance who ∈ readCells e.1 ∨ Token.Cell.balance who ∈ touched caller e.1)
+
+private theorem Visits.recorded (path : Visits images caller o j front vs)
+    (installed : images token = Token.code) (occurs : v ∈ vs)
+    (target : v.request.target = token.val) : v.request ∈ tokenCalls vs := by
+  induction path with
+  | done => contradiction
+  | @step _ _ r j f a rest current child valid ran kind tail ih =>
+    rcases List.mem_cons.mp occurs with rfl | later
+    · have eq : f.codeAt = token := Fin.ext (child.target.symm.trans target)
+      simp [tokenCalls,child.imagesEq,eq,installed]
+    · simp only [tokenCalls]
+      split <;> simp [ih later]
+
+theorem Sessions.tracked (history : Sessions caller calls j receipts final chunks)
+    (installed : j.ledger.code token = Token.code) (part : vs ∈ chunks)
+    (access : Tracks caller token who (vs.map Visit.entryValue)) (extra : Keys) :
+    let rs := chunks.flatMap tokenCalls
+    listed (rs.map Request.target) token ∧
+      scope caller rs (observers rs extra) token (.balance who) := by
+  obtain ⟨e,mem,addr,cell⟩ := access
+  obtain ⟨v,use,rfl⟩ := List.mem_map.mp mem
+  change v.request.target = token.val at addr
+  have recorded : v.request ∈ tokenCalls vs := by
+    induction history with
+    | nil => contradiction
+    | @cons i rest j o outs final block blocks direct ran visits rollback tail ih =>
+      rcases List.mem_cons.mp part with rfl | later
+      · rw [enterCode] at visits
+        exact Visits.recorded visits installed use addr
+      · have stable := (watchRun (protect := Executed) (fun _ h => h) (enterCode i j) ran).2.2
+        exact ih (stable ▸ installed) later
+  have req : v.request ∈ chunks.flatMap tokenCalls := List.mem_flatMap.mpr ⟨_,part,recorded⟩
+  refine ⟨List.mem_map.mpr ⟨_,req,addr⟩,?_⟩
+  rcases cell with read | write
+  · exact .inr (.inl ⟨_,req,addr,read⟩)
+  · exact .inl (List.mem_flatMap.mpr ⟨_,req,by rw [ite_eq_left addr]; exact write⟩)
+
 /-- Every frame is related to the physical state of its own receipt, not
 just the final book. Failed frames keep their tentative reads and payments
 as observations while their effects roll back at the frame boundary. -/
@@ -262,6 +351,28 @@ theorem Accounted.balances {base} (h : Accounted caller base j calls receipts fi
     (post token mem).2.2 (.balance who) tracked
   rw [initial,closing]
   exact steps.balances sessions (sessions.installed mem) mem tracked
+
+/-- Specialize the final component of Balanced using one matching access
+anywhere in the series. No user-supplied key membership proofs are needed. -/
+theorem Sessions.select {extra : Keys} {opening : State}
+    (history : Sessions caller calls j receipts final chunks)
+    (facts : ∀ token, listed ((chunks.flatMap tokenCalls).map Request.target) token → ∀ who,
+      scope caller (chunks.flatMap tokenCalls) (observers (chunks.flatMap tokenCalls) extra)
+        token (.balance who) →
+        BalanceSeries caller token who (balance opening token who) receipts chunks
+          (balance final token who))
+    (installed : j.ledger.code token = Token.code) (part : vs ∈ chunks)
+    (access : Tracks caller token who (vs.map Visit.entryValue)) :
+    BalanceSeries caller token who (balance opening token who) receipts chunks
+      (balance final token who) := by
+  have hit := history.tracked installed part access extra
+  exact facts token hit.1 who hit.2
+
+/-- The request list is inferred from observed children. A proved equality
+to its successful DSL transcript can be supplied among the extra rules. -/
+macro "track_balance " "[" hints:term,* "]" : tactic =>
+  `(tactic| simp (config := {decide := true})
+    [Tracks,readCells,touched,Sends.ack,Fin.val_inj,$[$hints:term],*])
 
 /-- Normalize observations and payments on a known transcript, keeping the
 inferred constraints as hypotheses for arithmetic or protocol properties.
