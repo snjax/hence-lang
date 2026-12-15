@@ -2,16 +2,12 @@
 
     python3 scripts/test_fixed_collection.py .work/Collection
 """
-import json
-
-from allowance_fixture import ROOT, encode, standalone
-from run import MAX, chain, execute, hexfile
-from scenario import signature, word
+from allowance_fixture import encode, standalone
+from fixed_token_fixture import TRUE, TokenFixture, check_call
+from run import MAX, execute
+from scenario import word
 from static_forward import create
 from backend.generate import Image
-
-
-TRUE = "0x"+word(1)
 
 
 def relay(token, client, tags):
@@ -52,44 +48,14 @@ def callback(tags):
     return image.link()
 
 
-def check_call(frame, kind, sender, target, data, reply="0x", ok=True):
-    assert (frame["type"], frame["from"], frame["to"], frame["input"]) == (
-        kind, sender, target, data), frame
-    assert int(frame.get("value", "0x0"), 16) == 0
-    assert frame.get("output", "0x") == reply, frame
-    assert frame.get("error") == (None if ok else "execution reverted"), frame
-    return frame.get("calls", [])
-
-
 def exercise(rpc, package):
-    assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
-    abi = json.loads((package / "abi.json").read_bytes())
-    ctor, = (e for e in abi if e["type"] == "constructor")
-    assert ctor["stateMutability"] == "nonpayable" and [p["type"] for p in ctor["inputs"]] == ["address"]
-    methods = [e for e in abi if e["type"] == "function"]
-    assert len(abi) == 4 and {signature(e): (e["stateMutability"], [o["type"] for o in e["outputs"]])
-                              for e in methods} == {
+    fixture = TokenFixture(rpc, package, {
         "stored()": ("view", ["uint256"]), "balance()": ("view", ["uint256"]),
         "collect(uint256)": ("nonpayable", []),
-    }
-    signatures = [signature(e) for e in methods] + [
-        "transfer(address,uint256)", "transferFrom(address,address,uint256)", "balanceOf(address)",
-        "approve(address,uint256)", "allowance(address,address)",
-        "ERC20InsufficientAllowance(address,uint256,uint256)", "ERC20InsufficientBalance(address,uint256,uint256)",
-    ]
-    tags = {s.split("(")[0]: rpc.keccak(s.encode())[:10] for s in signatures}
-    topics = {name: rpc.keccak((name+"(address,address,uint256)").encode()) for name in ("Approval", "Transfer")}
-    init, runtime = (hexfile(package / f"{k}.hex") for k in ("creation", "runtime"))
+    })
+    tags, base, token = fixture.tags, fixture.base, fixture.token
+    send, event = fixture.send, fixture.event
     deployer, user = rpc.call("eth_accounts")[:2]
-    base = {"from": deployer, "gas": hex(1_000_000)}
-
-    def send(sender, target, data, *, ok=True, reply="0x", logs=()):
-        tx = {**base, "from": sender, "to": target, "data": data}
-        assert rpc.query(tx) == (ok, reply), tx
-        receipt = rpc.send(tx)
-        assert (receipt["status"], chain.logs(receipt)) == (hex(int(ok)), list(logs)), receipt
-        frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
-        return check_call(frame, "CALL", sender, target, data, reply, ok)
 
     def state(client, peer, last, balance, *, size=32, reverted=False):
         rpc.check([
@@ -106,15 +72,7 @@ def exercise(rpc, package):
         payload = tags["transferFrom"]+encode((owner, client, n))
         return check_call(frame, "CALL", client, peer, payload, reply, ok)
 
-    # The real ERC-20 constructor mints to deployer. No storage or code overrides.
-    minted = rpc.send(dict(base, data="0x"+hexfile(ROOT / "backend/token.creation.hex").hex()))
-    token = minted["contractAddress"]
-    assert minted["status"] == "0x1" and rpc.call("eth_getCode", token, "latest") == (
-        "0x"+hexfile(ROOT / "backend/token.runtime.hex").hex())
-    arg = word(token)
-    for payload, value in ((word((1 << 160)+int(token, 16)), 0), (arg[:-2], 0), (arg+"00", 0), (arg, 1)):
-        execute(rpc, dict(base, data="0x"+init.hex()+payload, value=hex(value)), (False, "0x"))
-    client = create(rpc, deployer, runtime, init+bytes.fromhex(arg))
+    client = fixture.install(deployer, token)
     data = tags["collect"]+word(1)
     for prefix in range(36):
         execute(rpc, dict(base, to=client, data=data[:2+2*prefix]), (False, "0x"))
@@ -122,27 +80,19 @@ def exercise(rpc, package):
         execute(rpc, dict(base, to=client, data=payload, value="0x1"), (False, "0x"))
     execute(rpc, dict(base, to=client, data="0xffffffff"), (False, "0x"))
 
-    def event(name, src, dst, amount):
-        return dict(address=token, topics=[topics[name], "0x"+word(src), "0x"+word(dst)], data="0x"+word(amount))
-
-    def fund(dst, amount):
-        assert not send(deployer, token, tags["transfer"]+encode((dst, amount)), reply=TRUE,
-                        logs=[event("Transfer", deployer, dst, amount)])
-
     def balances(owner, left, allowed, held, last):
         assert not state(client, token, last, held)
         rpc.check([("eth_call", [{"to": token, "data": tags[k]+encode(args)}, "latest"], "0x"+word(n))
                    for k, args, n in (("balanceOf", (owner,), left), ("balanceOf", (client,), held),
                                       ("allowance", (owner, client), allowed))], "ERC-20")
 
-    fund(user, 100)
+    fixture.fund(user, 100)
     held = last = allowed = 0
     balances(user, 100, allowed, held, last)
     for approval, amount in ((None, 1), (70, 13), (None, 58), (200, 88), (MAX, 7), (None, 0)):
         if approval is not None:
             allowed = approval
-            assert not send(user, token, tags["approve"]+encode((client, allowed)), reply=TRUE,
-                            logs=[event("Approval", user, client, allowed)])
+            fixture.approve(user, client, allowed)
         error = None
         if amount > allowed:
             error = tags["ERC20InsufficientAllowance"]+encode((client, allowed, amount))
@@ -162,7 +112,7 @@ def exercise(rpc, package):
     # Failure of the second collection unwinds the first transfer and approval.
     # The second call can succeed only if the first releases its transient guard.
     router = create(rpc, deployer, relay(token, client, tags))
-    fund(router, 20)
+    fixture.fund(router, 20)
     for second, ok in ((16, False), (6, True)):
         logs = [event("Approval", router, client, 20), event("Transfer", router, client, 5),
                 event("Transfer", router, client, second)]
@@ -178,7 +128,7 @@ def exercise(rpc, package):
             balances(router, 20, 0, held, last)
 
     peer = create(rpc, deployer, callback(tags))
-    probe = create(rpc, deployer, runtime, init+bytes.fromhex(word(peer)))
+    probe = fixture.install(deployer, peer)
     last = 0
     modes = [(1, 32, False), (0, 32, False), (2, 32, False), (257, 32, False), (MAX, 32, False),
              (1, 0, False), (256, 31, False), (1, 33, False), (1, 64, False), (1, 32, True), (1, 32, False)]
