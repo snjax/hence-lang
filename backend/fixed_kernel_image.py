@@ -53,11 +53,19 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
     indices = (tuple(range(1, len(methods))) if standalone else
                tuple(i for i, name in enumerate(methods) if name in updates.rows))
 
-    from . import fixed_dispatch
+    from . import fixed_dispatch, three_math
 
+    users = [group["name"], *(row["name"] for row, _ in group["uses"])]
     linked, best = None, {}
     forecast = expected_calls is not None or call_weights is not None
     for layout, gains in _layouts(group, getters, forecast or match_code is not None):
+        if layout.startswith("ramp-"):
+            if emit_library is not three_math.emit_ramp:
+                continue
+            # A profile targeting only unrelated getters/updates should
+            # keep the existing layout. Replay always tries every variant.
+            if call_weights and match_code is None and not any(map(call_weights.get, users)):
+                continue
         body, names = _body(group, emit_library, methods, getters, updates, layout)
         try:
             choice = image._link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
@@ -72,7 +80,7 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
             continue
         # Compare complete images: moving a label can change PUSH widths
         # and the best dispatch encoding for the same traffic forecast.
-        savings = {name: gain - best.get(name, 0) for name, gain in gains.items()}
+        savings = {name: gains.get(name, 0) - best.get(name, 0) for name in gains.keys() | best.keys()}
         if linked is None or fixed_dispatch.prefer_direct(
                 linked, choice, methods, creation_plan, expected_calls, call_weights, savings):
             linked, best = choice, gains
@@ -86,14 +94,24 @@ def compile_runtime(group, emit_library, *, expected_calls=None, match_code=None
 
 def _layouts(group, getters, compare_inline):
     yield "legacy", {}
+    exits = []
     if getters.rows:
         # MSIZE saves 1 on all views. The first getter also loses PUSH +
         # JUMP (11), while inlining the others removes DEST as well (12).
         gains = dict.fromkeys((group["name"], *getters.names), 1)
         gains[getters.names[0]] = 12
-        yield "shared", gains
+        exits.append(("shared", gains))
         if compare_inline and len(getters.rows) > 1:
-            yield "inline", gains | dict.fromkeys(getters.names[1:], 13)
+            exits.append(("inline", gains | dict.fromkeys(getters.names[1:], 13)))
+        yield from exits
+    if compare_inline and fixed_kernel.ramp_slots(group):
+        # Fallthrough saves PUSH + JUMP less one DEST for actions. The
+        # view pays 22 for the extra test on its live path, saving 11 on
+        # entry. Model one expired query in ten at warm SLOAD prices.
+        for layout, gains in exits or [("fallthrough", {group["name"]: 1})]:
+            savings = {row["name"]: 10 for row, _ in group["uses"]}
+            savings[group["name"]] = gains[group["name"]] + 2 * 100 // 10 - 11
+            yield "ramp-" + layout, gains | savings
 
 
 def _body(group, emit_library, methods, getters, updates, layout):
@@ -107,9 +125,11 @@ def _body(group, emit_library, methods, getters, updates, layout):
     def emit(text):
         body.emit(checked.checked(text, "reject"))
 
+    split = layout.startswith("ramp-")
+    layout = layout.removeprefix("ramp-")
     if layout == "legacy":
         emit("reply: DEST 0 STORE 32 0 RETURN")
-    else:
+    elif getters.rows:
         # One getter falls through into the kernel's ABI exit. Both paths
         # preserve empty memory until the result word is stored at zero.
         fixed.Getters(getters.rows[:1]).emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply="")
@@ -119,15 +139,17 @@ def _body(group, emit_library, methods, getters, updates, layout):
     if len(group["uses"]) + sum(not r.get("ack") for r in updates.rows.values()) > 5:
         emit(f"done: DEST {done}")
         done = "@done JUMP"
-    fixed_kernel.emit_group(group, arm, emit, target="pure", entry="callPure",
-                            sites=[f"resume{i}" for i in range(len(group["uses"]))],
-                            join="ratio", reject="@reject JUMPI",
-                            done=done, reply="reply")
+    before_kernel = fixed_kernel.emit_group(
+        group, arm, emit, target="pure", entry="callPure", ramp_exit=layout if split else None,
+        sites=[f"resume{i}" for i in range(len(group["uses"]))],
+        join="ratio", reject="@reject JUMPI", done=done, reply="reply")
     reply = "0 STORE MSIZE 0 RETURN" if layout == "inline" else "@reply JUMP"
     getters.emit(arm, body.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
     for name in updates.names:
         exit_code = "0 0 TSTORE 1 0 STORE 32 0 RETURN" if updates.rows[name].get("ack") else done
         updates.emit(name, arm, body.emit, reject="@reject JUMPI", done=exit_code)
+    if before_kernel:
+        emit(before_kernel)
     emit_library(body, label="pure", reject="reject")
     return body, names
 

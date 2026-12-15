@@ -55,12 +55,35 @@ def _ratio(branch, label, reject):
     yield f"{factor[1]} MUL! SWAP1 GT {reject}"
 
 
-def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, reply):
-    """The view tail-calls the same code with the ABI exit as its return PC."""
-    args = " ".join(updates.source_word(x) for x in reversed(group["operands"]))
+def ramp_slots(group):
+    """Specialize only the four-storage-word, block-time ramp profile."""
+    return [kind for kind, _ in group["operands"]] == ["slot"] * 4 + ["time"]
+
+
+def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, reply,
+               ramp_exit=None):
+    """Emit the users and return a possible fallthrough prefix for the kernel."""
+    args = [updates.source_word(x) for x in reversed(group["operands"])]
     arm(group["name"])
-    emit(f"@{reply} {args} @{target} JUMP")
-    emit(f"{entry}: DEST {args} @{target} JUMP")
+    before_kernel = ""
+    if ramp_exit is not None:
+        # Re-reading TIMESTAMP is cheaper than DUP2. LT tests now < deadline.
+        # On expiry only the target is needed, and the saved ABI exit is
+        # still a constant return address. No storage read is repeated.
+        now, deadline, started, future, initial = args
+        emit(f"@{reply} {now} {deadline} DUP1 {now} LT @{entry}.active JUMPI")
+        if ramp_exit == "fallthrough":
+            emit(f"POP POP POP {future} {reply}: DEST 0 STORE MSIZE 0 RETURN")
+        else:
+            emit(f"POP POP {future} SWAP1 JUMP")
+        # Actions still invoke the whole kernel. A live query already has
+        # [deadline, time, return] and joins after those two arguments.
+        before_kernel = (f"{entry}: DEST {now} {deadline} "
+                         f"{entry}.active: DEST {started} {future} {initial}")
+    else:
+        inputs = " ".join(args)
+        emit(f"@{reply} {inputs} @{target} JUMP")
+        emit(f"{entry}: DEST {inputs} @{target} JUMP")
     for i, ((row, branch), site) in enumerate(zip(group["uses"], sites, strict=True)):
         arm(row["name"])
         for part in _before(row.get("before", ()), reject):
@@ -84,3 +107,4 @@ def emit_group(group, arm, emit, *, target, entry, sites, join, reject, done, re
         for part in updates._effects(row["writes"], row["logs"], 1, stream_top=True):
             emit(part)
         emit(done)
+    return before_kernel
