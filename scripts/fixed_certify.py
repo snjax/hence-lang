@@ -48,6 +48,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         init = token.literal(creation or token.DEFAULT / "token.creation.hex")
         peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
         modules.extend(token.MODULES)
+        if sends:
+            modules.append(post.TOKEN_SENDS)
     program = source.read_text()
     views.build_modules(*views.MIXED, *modules)
     files = views.generate_package("build", source, directory, trust, program, mixed_built=True,
@@ -60,7 +62,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         parts = post.obligation(source, method, expr, trust, files, delivery="PostDelivery")
         jobs.append(extension(f"Post{i}", *parts, files, trust, "FixedModel"))
     for i, (method, expr) in enumerate(sends, 1):
-        parts = post.obligation(source, method, expr, trust, files, delivery="SendDelivery", sends=True)
+        parts = post.obligation(source, method, expr, trust, files, delivery="SendDelivery", sends=True,
+                                token_image=(init, peer) if link_token else None)
         jobs.append(extension(f"Sends{i}", *parts, files, trust, "FixedModel"))
     if link_token:
         if "assumptions.json" not in files:
@@ -91,6 +94,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         print(f"Post{i}.lean proves {expr} on successful calls to {method}.")
     for i, (method, expr) in enumerate(sends, 1):
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
+    if link_token and sends:
+        print("Ordered token effects proved from the initial token states under Calls.Ready and Calls.Covered.")
     if link_token:
         print("Linked ERC20 bytecode. Targets must be outside precompiles with the pinned code. "
               "Effects require reachable token state and separated keys at each call.")

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 9  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token, v7 rounding, v8 swap limits, v9 ordered sends
+TRUSTED_FORMAT = 10  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token, v7 rounding, v8 swap limits, v9 ordered sends, v10 token effects
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -22,7 +22,7 @@ TOKEN_LINK = "TokenLink/TokenLink.lean"
 TOKEN_SOURCE = "examples/fixed/Collection.lean"
 TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
 FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
-FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6, 7: FIXED_V6, 8: FIXED_V6, 9: FIXED_V6}
+FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6, 7: FIXED_V6, 8: FIXED_V6, 9: FIXED_V6, 10: FIXED_V6}
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_BOUNDS_V7 = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
                   ("sellY", "x*y <= result.x*result.y && result.x*result.y < x*y + result.y"))
@@ -685,7 +685,7 @@ def fixed_token_record(root, source):
 
 def product_record(root, source, version=TRUSTED_FORMAT):
     """Check the identity and scope of the claims before independent rebuild."""
-    if version not in (7, 8, 9):
+    if version not in (7, 8, 9, 10):
         raise ValueError("Unsupported Product version")
     bounds = PRODUCT_BOUNDS_V7 if version == 7 else PRODUCT_BOUNDS
     folder = root / "Product"
@@ -743,6 +743,18 @@ def product_record(root, source, version=TRUSTED_FORMAT):
             if (extra or expected not in body.splitlines() or "Timed.Outgoing " not in body or
                     f'DSL.Fixed.Sends.Claim condition _root_.Product.methods "{method}" relation' not in body):
                 raise ValueError("Wrong Product outgoing calls or unexpected trust facts")
+            if version >= 10:
+                # The independent replay also requires the same concrete images
+                # and the same initial-state obligations for both directions.
+                init, runtime = (list(bytes.fromhex((source / f).read_text().strip().removeprefix("0x")))
+                                 for f in TOKEN_IMAGES)
+                client = list(bytes.fromhex((package / "runtime.hex").read_text().strip().removeprefix("0x")))
+                expected = (f'IR.Auto.Batch.Timed.TokenOutgoing {client} router _root_.Product.methods '
+                            f'groups slots ready "{method}" relation sendInterfaces')
+                if (expected not in body or "tokenInit = Token.init ∧ tokenImage = Token.code" not in body
+                        or f"def tokenInit : EVM.Bytes := {init}" not in body.splitlines()
+                        or f"def tokenImage : EVM.Bytes := {runtime}" not in body.splitlines()):
+                    raise ValueError("Missing Product ordered token effects or different peer bytes")
         else:
             if not extra or any(r["provider"] != "z3" or r["result"] != "unsat" or
                                 not r["name"].startswith("FormalEVM.FixedModel.") or not r["query"] or
@@ -764,6 +776,8 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                 sources={f: sha((source / f).read_bytes()) for f in (PRODUCT_SOURCE, *TOKEN_IMAGES)},
                 bounds=dict(bounds), measure="x*y", order="nondecreasing",
                 **({"sends": dict(PRODUCT_SENDS)} if version >= 9 else {}),
+                **({"effects": "Ordered token transitions and logs under Calls.Ready and Calls.Covered."}
+                   if version >= 10 else {}),
                 scope="Supported direct histories after successful creation. Bounds concern successful calls only.",
                 tokens="Constructor targets require the certified ERC20 code and token state and key premises.",
                 availability="Success of external calls and cumulative user outcomes are not guaranteed.")

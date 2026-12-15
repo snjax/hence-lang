@@ -55,6 +55,12 @@ def check_product_bundle(out):
         path.write_bytes(changed)
         audit.write_text(json.dumps(dict(json.loads(trusted), sourceProofSHA256=sha256(changed).hexdigest())))
         reject("Wrong Product outgoing calls")
+        for weaker in (trace.replace(b"Timed.TokenOutgoing ", b"Timed.Outgoing ", 1),
+                       trace.replace(b"tokenImage = Token.code", b"True", 1)):
+            assert weaker != trace
+            path.write_bytes(weaker)
+            audit.write_text(json.dumps(dict(json.loads(trusted), sourceProofSHA256=sha256(weaker).hexdigest())))
+            reject("Missing Product ordered token effects")
         path.write_bytes(trace)
         audit.write_bytes(trusted)
         # A well-formed v7 reserve bound omits the link to the current call.
@@ -117,13 +123,14 @@ def exercise(folder, product):
     if not product:
         proof = (out / "Sends1.lean").read_bytes()
         report = json.loads((out / "Sends1.lean.trust.json").read_bytes())
-        assert b"Timed.Outgoing" in proof and report["sourceProofSHA256"] == sha256(proof).hexdigest()
+        assert b"Timed.Outgoing" in proof and b"Timed.TokenOutgoing" in proof
+        assert report["sourceProofSHA256"] == sha256(proof).hexdigest()
     check(["verify", client, out / "package", "--engine", "fixed", "--trust", trust])
-    # A different image in the last obligation must prevent publishing anything.
+    # Either linked statement must prevent publishing with different peer code.
     wrong = folder / "changed.hex"
     wrong.write_text("00")
     fail = folder / "failed"
-    check(["certify", client, fail, *args, "--runtime", wrong], "TokenLinkCertificate.lean")
+    check(["certify", client, fail, *args, "--runtime", wrong], "tokenImage = Token.code")
     assert not fail.exists()
     # A false postcondition must prevent publication even without a measure.
     false = ["sellX", "x*y == result.x*result.y"] if product else ["deposit", "total == result.total"]

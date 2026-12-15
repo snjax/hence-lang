@@ -29,6 +29,11 @@ def assemble(item, init, runtime, trust):
     return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 
 
+def interfaces(client, scope):
+    return f"""(infer_interfaces {client}.methods using {scope}.slots) ++
+  (infer_call_interfaces {client}.methods using {scope}.slots)"""
+
+
 def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery"):
     inputs = f"""
 namespace FormalEVM.Request
@@ -38,8 +43,7 @@ def targets (s : {client}.State) :=
   (infer_targets {client}.methods using {scope}.slots at s) ++
   (infer_call_targets {client}.methods using {scope}.slots at s)
 def requests :=
-  (infer_interfaces {client}.methods using {scope}.slots) ++
-  (infer_call_interfaces {client}.methods using {scope}.slots)
+  {interfaces(client, scope)}
 def initToken : Bytes := {init}
 def peer : Bytes := {runtime}
 def {delivery} : Prop :=
