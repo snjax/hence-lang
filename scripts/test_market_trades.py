@@ -21,6 +21,22 @@ end FormalEVM.Request
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 
 
+def permuted(source):
+    """Inline only the transfer alternatives, leaving swap and receive untouched."""
+    for name, original, replacement in [
+        ("ethInput", "deadline >= block.timestamp && msg.value > 0 && minTokens > 0",
+         "minTokens > 0 && deadline >= block.timestamp && msg.value > 0"),
+        ("ethOutput", "deadline >= block.timestamp && tokens > 0 && msg.value > 0",
+         "tokens > 0 && msg.value > 0 && deadline >= block.timestamp"),
+    ]:
+        start = source.index("\n", source.index(f"  transition {name}(")) + 1
+        body = source[start:source.index("\n  }", start)]
+        ret = source.index(f"    return {name}(")
+        source = source[:ret] + body.replace(original, replacement) + source[source.index("\n", ret):]
+    ret = "return tokenInput(sold, minEth, deadline, recipient)"
+    return source.replace(ret, f"require sold > 0\n    {ret}")
+
+
 def main():
     replay.lake_build.build(replay.market_trades.MODULE, replay.MODULE, replay.BOOT)
     source = replay.DEFAULT.read_text()
@@ -28,11 +44,22 @@ def main():
                              "maxTokens > 0 && deadline > block.timestamp && eth > 0", 1)
     changed = changed.replace("recipient != self && recipient != zero",
                               "recipient != zero && recipient != self", 1)
-    plan, = replay.market.trade_plans([changed])
-    code, at, _ = replay.market.link_runtime(plan)
+    variant = permuted(changed)
+    missing = variant.replace("minTokens > 0 && deadline >=", "deadline >=", 1)
+    reference, plan, invalid = replay.market.trade_plans([changed, variant, missing])
+    assert all(plan["direct"][i] != reference["direct"][i] for i in (1, 3, 5))
+    assert plan["direct"][5]["guards"].count(["positive", 0]) == 2
+    code, at, mode = replay.market.link_runtime(plan)
+    assert (code, at, mode) == replay.market.link_runtime(reference)
+    try:
+        replay.market.link_runtime(invalid)
+    except ValueError as exc:
+        assert "incompatible receive guards" in str(exc), exc
+    else:
+        raise AssertionError("imposed a minimum absent from the transfer alternative")
     assert ["after", 2] in plan["direct"][6]["guards"]
     assert ["positive", 1] in plan["direct"][6]["guards"]
-    proof = certificate(changed, plan, code, at)
+    proof = certificate(variant, plan, code, at)
     # The split is local to the proof. The exact body, including both
     # JUMPIs and the final JUMP, is still checked in one native fact.
     path = proof.split("theorem trade3_checked", 1)[1].split("have facts := trade3_block1", 1)[0]

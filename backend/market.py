@@ -229,16 +229,15 @@ def price_guards(limits):
     return disjunction(checks)
 
 
+def guard_atoms(guards):
+    """Compare conjunctions within a pure phase by membership, emit in first-use order."""
+    return dict.fromkeys(map(tuple, guards))
+
+
 def entry_guards(emit, row):
-    """Decode each recipient once and combine pure failure predicates with OR."""
+    """Decode the recipient once and return the remaining predicates for this phase."""
     recipient = row["recipient"]
     guards = row["guards"]
-    # Receive shares the positive value and minimum checks with ethInput.
-    # That block uses DUP1 for the minimum already supplied on the stack.
-    if row["path"] == "ethInput":
-        if guards[-2:] != [["value", 0], ["positive", 0]]:
-            raise ValueError("incompatible receive guards")
-        guards = guards[:-2]
     if recipient is None:
         emit("CALLER")
     else:
@@ -247,7 +246,7 @@ def entry_guards(emit, row):
         if address:
             emit(f"{address_test(address)} {FAIL}")
             guards = [(op, i) for op, i in guards if i != recipient or op not in address]
-    return predicates(guards)
+    return guards
 
 
 def direct(emit, method, rows, logs):
@@ -255,11 +254,19 @@ def direct(emit, method, rows, logs):
     for row in rows:
         method(row["name"])
         path = row["path"]
-        check = entry_guards(emit, row)
+        check = guard_atoms(entry_guards(emit, row))
+        if path == "ethInput":
+            # ethCheck shares these two tests with receive using the minimum
+            # already on the stack. Neither may be missing from either trade.
+            for shared in (("value", 0), ("positive", 0)):
+                if shared not in check:
+                    raise ValueError("incompatible receive guards")
+                del check[shared]
         if guards.setdefault(path, check) != check:
             raise ValueError(f"inconsistent guards sharing {path}")
         emit(f"@{path} JUMP")
 
+    guards = {path: predicates(check) for path, check in guards.items()}
     emit("receive: DEST POP CALLER 1 @ethCheck JUMP")
     emit(f"ethInput: DEST {guards['ethInput']} 4 LOAD")
     emit(f"ethCheck: DEST DUP1 ISZERO VALUE ISZERO OR {FAIL} acquireEI: {ACQUIRE}")
@@ -302,7 +309,7 @@ def route_guards(side, variants, common):
     leaving every row intact for replay against the original DSL.
     """
     def atoms(row):
-        guards = dict.fromkeys(map(tuple, row["shared"]))
+        guards = guard_atoms(row["shared"])
         limits = {frozenset(limit.items()): limit for limit in row["limits"]}
         return guards, limits
 
@@ -321,7 +328,7 @@ def routes(emit, method, rows, selectors):
         for row in variants:
             name = row["name"]
             method(name)
-            emit(entry_guards(emit, row))
+            emit(predicates(entry_guards(emit, row)))
             emit(f"{4 + 32*row['target']} LOAD {CLEAN} acquire_{name}: {ACQUIRE}")
             emit(f"@route{side} SWAP1 @find JUMP" if row["lookup"] else f"@route{side} JUMP")
 

@@ -93,8 +93,10 @@ def main():
     changed = changed.replace("deadline >= block.timestamp && sold > 0 && minEth > 0",
                               "deadline > block.timestamp && sold > 0 && minEth > 0")
     changed = changed.replace("external tokenToEthSwapOutput", "external payable exitExactly")
+    # Both direct variants repeat the same predicate. The emitted shared
+    # block below must still contain just one check of the ETH argument.
     changed = changed.replace("deadline >= block.timestamp && eth > 0",
-                              "deadline >= block.timestamp && eth > 0 && maxTokens > 0")
+                              "deadline >= block.timestamp && eth > 0 && maxTokens > 0 && eth > 0")
     changed = changed.replace("let target = findExchange(asset)",
                               "require asset != zero\n    let target = findExchange(asset)", 1)
     changed = changed.replace("require recipient != self\n    return routeOutput",
@@ -145,8 +147,11 @@ def main():
         ("tokenOutput(eth, maxTokens, deadline, msg.sender)",
          "tokenOutput(maxTokens, eth, deadline, msg.sender)", "unsupported settlement"),
         ("return tokenInput(sold, minEth, deadline, recipient)",
-         "require sold > 0\n    return tokenInput(sold, minEth, deadline, recipient)",
+         "require deadline > block.timestamp\n    return tokenInput(sold, minEth, deadline, recipient)",
          "inconsistent guards"),
+        # Even a repeated guard cannot be folded across the reserve call.
+        ("let eth = inputPrice(reserve, self.balance, sold)",
+         "require sold > 0\n    let eth = inputPrice(reserve, self.balance, sold)", "unsupported settlement"),
         ("deadline >= block.timestamp && eth > 0",
          "deadline >= block.timestamp && eth > 1", "unsupported trade condition"),
         ("require sold <= maxTokens && eth <= maxEth",
