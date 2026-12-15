@@ -87,6 +87,16 @@ python3 scripts/verify_release.py "$unpacked/$name" --revision "$revision" --tru
 
 Состав сборки записан в `artifacts/Trusted/manifest.json`. Для клиента см. `composition.CertifiedPeer`, а также файлы `CertifiedPeer/linked/trust.json` и `CertifiedPeer/linked/assumptions.json` в той же папке. [Независимая проверка](verify_release.py) повторяет сборку по доверенной ревизии. Формат v2 требует свидетельство для клиента. В старом v1 такой проверки не было. Версия v4 включает `Count-native`, `CountCache-native` и совместное доказательство `composition.FixedLink` с хешами байткода, свидетельства, условий и отчёта о доверии.
 
+В v5 добавлено отдельное условное доказательство `composition.FixedAssumed` для [CountCache](../examples/fixed/CountCache.lean). После создания и на поддерживаемых историях прямых вызовов `saved ≤ 100`, если каждый успешный ответ `uint256` на запрос `count()` клиента к любому адресу не превышает 100. Это допущение нельзя вывести из `FixedLink`. Метод `increase` контракта [Count](../examples/fixed/Count.lean) позволяет превысить 100.
+
+Для отдельного повтора в доверенной ревизии задай `--package` из каталога распакованного выпуска. В папке `artifacts/Trusted/FixedAssumed` лежат `FixedAssumed.lean` и два сопроводительных файла с суффиксами `.assumptions.json` и `.trust.json`. Оба содержат SHA-256 доказательства. При полной проверке архив не задаёт границу или допущения, их выбирает проверяемая ревизия.
+
+```sh
+python3 scripts/fem.py prove examples/fixed/CountCache.lean --engine fixed --trust native \
+  --bound 'saved <= 100' --assume 'count() <= 100' \
+  --package "$unpacked/$name/artifacts/Trusted/CountCache-native" --out .work/FixedAssumed.lean
+```
+
 Флаг `--compiler-only` требует `--trusted` и исключает `--linked` в командах выпуска и проверки архива. Для полной исследовательской сборки с пятью составными пакетами используй `--trusted --linked`. Протоколы ThreePool и Market не входят в короткую проверку.
 
 ## Свойство модели

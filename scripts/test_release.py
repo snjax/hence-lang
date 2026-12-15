@@ -441,7 +441,8 @@ class Bundle(unittest.TestCase):
                 "Scalar compiler certificate suite",
                 "Scalar and certified peer compiler certificate suite",
                 "Scalar, Fixed and certified peer compiler certificate suite",
-                "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite"), start=1):
+                "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
+                "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite"), start=1):
             source = self.root / f"revision{version}"
             source.mkdir()
             (source / "lean-toolchain").write_text("toolchain")
@@ -450,9 +451,11 @@ class Bundle(unittest.TestCase):
                 payload.update(format=version, composition={"CertifiedPeer": {}})
             if version >= 3:
                 payload["fixed"] = {"Settings-native": {}, "Bounds-z3": {}, "Bounds-cvc5": {}}
-            if version == 4:
+            if version >= 4:
                 payload["fixed"].update({"CountCache-native": {}, "Count-native": {}})
                 payload["composition"]["FixedLink"] = {}
+            if version >= 5:
+                payload["composition"]["FixedAssumed"] = {}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -562,6 +565,20 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid Fixed"):
             verifier.trusted_profile(self.root, seal(), v3)
 
+    def fixed_link_proof(self, trusted):
+        proof = trusted / "FixedLink/FixedLink.lean"
+        proof.parent.mkdir()
+        proof.write_text("linked proof")
+        report = proof.with_suffix(".lean.trust.json")
+        audit = dict(policy="native", theorem="FormalEVM.Request.delivered",
+                     sourceProofSHA256=verifier.digest(proof),
+                     additional=[dict(name=f"FormalEVM.{scope}._native.native_decide.ax_1_1",
+                                      provider="native_decide")
+                                 for scope in ("Client.certified", "Provider.certified",
+                                               "FixedLink.serves", "FixedLink.values")])
+        release.dump(report, audit)
+        return proof, report, audit
+
     def test_fixed_link_version_and_rehashed_tampering(self):
         trusted = self.root / "artifacts/Trusted"
         fixed = {k: self.fixed_receipt(k) for k in release.FIXED_V3}
@@ -570,7 +587,7 @@ class Bundle(unittest.TestCase):
 
         def verify():
             files = self.seal_trusted(profile)
-            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": release.TRUSTED_FORMAT})
+            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": 4})
 
         with self.assertRaisesRegex(ValueError, "trusted v4"):
             verify()
@@ -602,17 +619,7 @@ class Bundle(unittest.TestCase):
         fixed[client.name]["files"]["assumptions.json"] = verifier.digest(client / "assumptions.json")
         with self.assertRaisesRegex(ValueError, "Invalid Fixed link inventory"):
             verify()
-        proof = trusted / "FixedLink/FixedLink.lean"
-        proof.parent.mkdir()
-        proof.write_text("linked proof")
-        report = proof.with_suffix(".lean.trust.json")
-        audit = dict(policy="native", theorem="FormalEVM.Request.delivered",
-                     sourceProofSHA256=verifier.digest(proof),
-                     additional=[dict(name=f"FormalEVM.{scope}._native.native_decide.ax_1_1",
-                                      provider="native_decide")
-                                 for scope in ("Client.certified", "Provider.certified",
-                                               "FixedLink.serves", "FixedLink.values")])
-        release.dump(report, audit)
+        proof, report, audit = self.fixed_link_proof(trusted)
         with patch.object(trust_suite.subprocess, "run") as run:
             link = cases["FixedLink"] = trust_suite.fixed_link(trusted)
         run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link",
@@ -647,6 +654,103 @@ class Bundle(unittest.TestCase):
                 path.write_bytes(original)
                 inventory["files"][key] = verifier.digest(path)
         self.assertIn("v4", verify())
+
+    def test_fixed_assumed_bound_and_rehashed_tampering(self):
+        trusted = self.root / "artifacts/Trusted"
+        fixed = {k: self.fixed_receipt(k) for k in release.FIXED_V4}
+        client = trusted / "CountCache-native"
+        receipt = fixed[client.name]
+        audit = dict(policy="native", theorem=receipt["theorem"], additional=[
+            dict(name="FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1", provider="native_decide")])
+        abi = dict(profile="abi-only", requires="Coverage.SupportedSeries",
+                   totality="Timed.TotalWithPeers", staticcalls=[dict(method="count", args=[])])
+        for name, record in (("trust.json", audit), ("assumptions.json", abi)):
+            release.dump(client / name, record)
+            receipt["files"][name] = verifier.digest(client / name)
+        self.fixed_link_proof(trusted)
+        cases = dict(CertifiedPeer=self.peer_case(), FixedLink=release.fixed_link_record(trusted))
+        profile = dict(format=4, composition=cases, fixed=fixed)
+
+        def verify():
+            files = self.seal_trusted(profile)
+            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": release.TRUSTED_FORMAT})
+
+        with self.assertRaisesRegex(ValueError, "trusted v5"):
+            verify()
+        profile["format"] = 5
+        with self.assertRaisesRegex(ValueError, "Invalid conditional Fixed inventory"):
+            verify()
+        proof = trusted / "FixedAssumed/FixedAssumed.lean"
+        proof.parent.mkdir()
+        proof.write_text("conditional history")
+        metadata = proof.with_suffix(".lean.assumptions.json")
+        law = dict(signature="count()", target="any", arguments="any", reply="successful uint256", maximum=100)
+        conditions = dict(theorem=receipt["theorem"], sourceProofSHA256=verifier.digest(proof),
+                          expression="saved", maximum=100, scope="supported-direct-histories", assumptions=[law])
+        release.dump(metadata, conditions)
+        report = proof.with_suffix(".lean.trust.json")
+        facts = dict(audit, sourceProofSHA256=verifier.digest(proof))
+        release.dump(report, facts)
+        with patch.object(trust_suite.subprocess, "run") as run:
+            bound = cases["FixedAssumed"] = trust_suite.fixed_assumed(trusted)
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "prove",
+                                     "examples/fixed/CountCache.lean", "--engine", "fixed",
+                                     "--bound", "saved <= 100", "--assume", "count() <= 100",
+                                     "--package", client, "--trust", "native", "--out", proof],
+                                    cwd=release.ROOT, check=True)
+        self.assertIn("v5", verify())
+        self.assertEqual(bound["conditions"], conditions)
+        self.assertEqual(bound["clientAssumptions"], abi)
+        for name in ("runtime.hex", "creation.hex", "abi.json", "trust.json", "assumptions.json"):
+            self.assertEqual(bound["inputs"][name], receipt["files"][name])
+
+        # Even a new digest for every file, sidecar and manifest cannot choose the law.
+        changes = [dict(scope="dsl"), dict(maximum=101), dict(maximum=100.0), dict(expression="counter"),
+                   dict(assumptions=[]), dict(assumptions=[law, law]), dict(sourceProofSHA256="0" * 64)]
+        for key, val in (("target", "Count"), ("arguments", "none"), ("reply", "all"),
+                         ("maximum", 101), ("signature", "count(address)")):
+            changes.append(dict(assumptions=[dict(law, **{key: val})]))
+        for change in changes:
+            with self.subTest(change=change):
+                rewritten = bound["conditions"] = dict(conditions, **change)
+                release.dump(metadata, rewritten)
+                bound["files"][bound["sidecar"]] = verifier.digest(metadata)
+                with self.assertRaisesRegex(ValueError, "Unexpected conditional Fixed bound"):
+                    verify()
+        bound["conditions"] = conditions
+        release.dump(metadata, conditions)
+        bound["files"][bound["sidecar"]] = verifier.digest(metadata)
+        for change in (dict(sourceProofSHA256="0" * 64), dict(policy="z3"), dict(additional=[])):
+            with self.subTest(change=change):
+                release.dump(report, dict(facts, **change))
+                bound["files"][bound["report"]] = verifier.digest(report)
+                with self.assertRaisesRegex(ValueError, "Conditional Fixed trust report"):
+                    verify()
+        release.dump(report, facts)
+        bound["files"][bound["report"]] = verifier.digest(report)
+        (client / "creation.hex").write_text("01")
+        receipt["files"]["creation.hex"] = verifier.digest(client / "creation.hex")
+        with self.assertRaisesRegex(ValueError, "Mismatched conditional Fixed"):
+            verify()
+        (client / "creation.hex").write_text("00")
+        receipt["files"]["creation.hex"] = verifier.digest(client / "creation.hex")
+        self.assertIn("v5", verify())
+
+        # A rewrite of all three files can make the hashes agree locally.
+        # Rebuilding from the pinned revision must still catch such a change.
+        original = self.seal_trusted(profile)
+        proof.write_text("weakened history")
+        conditions["sourceProofSHA256"] = facts["sourceProofSHA256"] = verifier.digest(proof)
+        release.dump(metadata, conditions)
+        release.dump(report, facts)
+        cases["FixedAssumed"] = release.fixed_assumed_record(trusted)
+        self.assertIn("v5", verify())
+        with self.assertRaisesRegex(ValueError, "Rebuilt release: changed"):
+            verifier.compare("Rebuilt release", self.seal_trusted(profile), original)
+        metadata.unlink()
+        del cases["FixedAssumed"]["files"][bound["sidecar"]]
+        with self.assertRaisesRegex(ValueError, "Invalid conditional Fixed inventory"):
+            verify()
 
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))

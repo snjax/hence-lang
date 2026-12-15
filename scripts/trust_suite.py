@@ -10,7 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import FIXED_LINK, ROOT, TRUSTED_FORMAT, dump, fixed_link_record, sha
+from release import (FIXED_ASSUMED, FIXED_LINK, ROOT, TRUSTED_FORMAT, dump,
+                     fixed_assumed_record, fixed_link_record, sha)
 from verify_inventory import obj
 from property_proof import prove
 from trust_composition import histories, replacements
@@ -111,6 +112,15 @@ def fixed_link(root):
     return fixed_link_record(root)
 
 
+def fixed_assumed(root):
+    # Treat the reply bound as a separate law, never as a result of FixedLink.
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "prove", "examples/fixed/CountCache.lean",
+                    "--engine", "fixed", "--bound", "saved <= 100", "--assume", "count() <= 100",
+                    "--package", root / FIXED_LINK[0], "--trust", "native",
+                    "--out", root / FIXED_ASSUMED], cwd=ROOT, check=True)
+    return fixed_assumed_record(root)
+
+
 def composition(root):
     source = ROOT / "examples/auto/curves/TwoWay.fem"
     bundle = root / "TwoWay-kernel"
@@ -131,6 +141,7 @@ def composition(root):
         files = [folder / model.name, *bundle.rglob("*")] if folder == root else folder.rglob("*")
         case["files"] = {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in files if p.is_file()}
     cases["FixedLink"] = fixed_link(root)
+    cases["FixedAssumed"] = fixed_assumed(root)
     return cases
 
 

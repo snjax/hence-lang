@@ -12,10 +12,11 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 4  # v2 certified peer, v3 Fixed histories, v4 linked Fixed getter
+TRUSTED_FORMAT = 5  # v2 peer, v3 Fixed histories, v4 getter link, v5 conditional Fixed bound
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
+FIXED_ASSUMED = "FixedAssumed/FixedAssumed.lean"
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -547,6 +548,52 @@ def fixed_link_record(root):
                 availability="Successful reads return the getter's encoded value. Success is not guaranteed.")
 
 
+def fixed_assumed_record(root):
+    """Bind one conditional history theorem to the ABI-only client, independently of FixedLink."""
+    client = FIXED_LINK[0]
+    proof = FIXED_ASSUMED
+    report = proof + ".trust.json"
+    sidecar = proof + ".assumptions.json"
+    files = {name: sha((root / name).read_bytes()) for name in (proof, report, sidecar)}
+    theorem = "FormalEVM.Request.delivered"
+    conditions = dict(theorem=theorem, sourceProofSHA256=files[proof], expression="saved", maximum=100,
+                      scope="supported-direct-histories", assumptions=[
+                          dict(signature="count()", target="any", arguments="any",
+                               reply="successful uint256", maximum=100)])
+
+    def exact(side, expected):
+        # Compare canonical bytes too, so duplicate keys and non-integer bounds fail.
+        return files[side] == sha((json.dumps(expected, indent=2, sort_keys=True) + "\n").encode())
+
+    if not exact(sidecar, conditions):
+        raise ValueError("Unexpected conditional Fixed bound, proof or reply assumptions")
+    # The bound uses only omega in addition to the existing native deployment facts.
+    package = root / client
+    audit = json.loads((package / "trust.json").read_bytes())
+    if (not isinstance(audit, dict) or audit.get("theorem") != theorem or audit.get("policy") != "native"
+            or "sourceProofSHA256" in audit or not exact(report, dict(audit, sourceProofSHA256=files[proof]))):
+        raise ValueError("Conditional Fixed trust report differs from client facts or proof")
+    rows = audit.get("additional")
+    if not isinstance(rows, list) or not rows or any(
+            not isinstance(r, dict) or r.get("provider") != "native_decide"
+            or not isinstance(r.get("name"), str) or not r["name"].startswith("FormalEVM.FixedRequest.")
+            for r in rows):
+        raise ValueError("Unexpected conditional Fixed trust dependencies")
+    abi = json.loads((package / "assumptions.json").read_bytes())
+    calls = abi.get("staticcalls") if isinstance(abi, dict) else None
+    if (not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict)
+            or calls[0].get("method") != "count" or calls[0].get("args") != []
+            or abi.get("profile") != "abi-only" or abi.get("requires") != "Coverage.SupportedSeries"
+            or abi.get("totality") != "Timed.TotalWithPeers"):
+        raise ValueError("Unexpected conditional Fixed client assumptions")
+    inputs = {name: sha((package / name).read_bytes()) for name in
+              ("creation.hex", "runtime.hex", "abi.json", "assumptions.json", "trust.json")}
+    return dict(client=client, policy="native", theorem=theorem, property="Timed.AssumedProperty",
+                proof=proof, report=report, sidecar=sidecar, files=files, inputs=inputs,
+                clientAssumptions=abi, conditions=conditions, facts={"native_decide": len(rows)},
+                availability="Successful replies are bounded by assumption. Success is not guaranteed.")
+
+
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
     target = source / "artifacts"
     if compiler_only:
@@ -574,19 +621,22 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
         payload = json.loads(checks)
         if "format" in payload:
             version = payload["format"]
-            if (type(version) is not int or version not in (2, 3, TRUSTED_FORMAT)
+            if (type(version) is not int or version not in (2, 3, 4, TRUSTED_FORMAT)
                     or "CertifiedPeer" not in payload["composition"]):
                 raise ValueError("unexpected trusted compiler suite")
             manifest["trusted"]["format"] = version
             if version >= 3 and set(payload.get("fixed", {})) != (FIXED_V3 if version == 3 else FIXED_V4):
                 raise ValueError("missing Fixed compiler coverage")
-            if version == 4 and "FixedLink" not in payload["composition"]:
+            if version >= 4 and "FixedLink" not in payload["composition"]:
                 raise ValueError("missing Fixed link coverage")
+            if version >= 5 and "FixedAssumed" not in payload["composition"]:
+                raise ValueError("missing conditional Fixed bound")
             if compiler_only:
                 manifest["scope"] = {
                     2: "Scalar and certified peer compiler certificate suite",
                     3: "Scalar, Fixed and certified peer compiler certificate suite",
                     4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
+                    5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
                 }[version]
         dump(target / "manifest.json", manifest)
 

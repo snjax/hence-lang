@@ -97,7 +97,7 @@ def trusted_profile(bundle, files, pinned):
         if "format" in outer or "format" in checks or "CertifiedPeer" in cases:
             raise ValueError("Expected unversioned trusted v1")
         return "trusted v1 (legacy, no certified peer check)"
-    if version not in (2, 3, 4) or any(
+    if version not in (2, 3, 4, 5) or any(
             type(m.get("format")) is not int or m["format"] != version for m in (outer, checks)):
         raise ValueError(f"Expected trusted v{version}")
     case = cases.get("CertifiedPeer")
@@ -139,7 +139,17 @@ def trusted_profile(bundle, files, pinned):
             raise ValueError("Invalid Fixed link inventory")
         if link != release.fixed_link_record(bundle / base):
             raise ValueError("Mismatched Fixed link, provider or assumptions")
-        return "trusted v4 including Fixed histories, certified peer and linked Fixed getter"
+        if version == 4:
+            return "trusted v4 including Fixed histories, certified peer and linked Fixed getter"
+        assumed = cases.get("FixedAssumed")
+        indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + "FixedAssumed/")}
+        required = {release.FIXED_ASSUMED + ext for ext in ("", ".assumptions.json", ".trust.json")}
+        if not isinstance(assumed, dict) or assumed.get("files") != indexed or set(indexed) != required:
+            raise ValueError("Invalid conditional Fixed inventory")
+        expected = release.fixed_assumed_record(bundle / base)
+        if json.dumps(assumed, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise ValueError("Mismatched conditional Fixed bound, client or assumptions")
+        return "trusted v5 including Fixed histories, certified peer, linked getter and conditional Fixed bound"
     return "trusted v2 including certified peer, trust facts and conditional guarantees"
 
 
@@ -175,7 +185,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         if not compiler_only:
             release.offline_reports(source)
         compare("Release changed during verification", snapshot(bundle), files)
-        if trusted and pinned.get("TRUSTED_FORMAT") in (2, 3, 4):
+        if trusted and pinned.get("TRUSTED_FORMAT") in (2, 3, 4, 5):
             # Report conditions only from the independently reconstructed artifact.
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]
@@ -184,12 +194,22 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                   f'additional dependencies {peer["facts"]}')
             print("Assumptions", *conditions["assumptions"], sep="\n  ")
             print(conditions["availability"])
-            if checks["format"] == 4:
+            if checks["format"] >= 4:
                 link = checks["composition"]["FixedLink"]
                 print(f'Fixed {link["client"]} with {link["peer"]}, runtime SHA256 {link["peerRuntimeSha256"]}, '
                       f'additional dependencies {link["facts"]}')
                 print("Assumptions", *link["assumptions"], sep="\n  ")
                 print(link["availability"])
+            if checks["format"] >= 5:
+                assumed = checks["composition"]["FixedAssumed"]
+                bound = assumed["conditions"]
+                print(f'Conditional Fixed {assumed["client"]}, {bound["expression"]} <= {bound["maximum"]}, '
+                      f'{bound["scope"]}, requires {assumed["clientAssumptions"]["requires"]}, '
+                      f'additional dependencies {assumed["facts"]}')
+                for law in bound["assumptions"]:
+                    print(f'  ASSUMED {law["signature"]} <= {law["maximum"]} on {law["reply"]} replies, '
+                          f'target {law["target"]}, arguments {law["arguments"]}')
+                print(assumed["availability"])
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
 
