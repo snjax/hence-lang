@@ -153,8 +153,10 @@ class Updates(fixed_updates.Updates):
             return f"{cls.keys[x[1]]} SLOAD"
         return fixed_updates.source_word(x, depth)
 
-    def emit(self, name, arm, emit, *, reject, done):
+    def emit(self, name, arm, emit, *, reject, done, event=None):
         row = self.rows[name]
+        if event is not None or row["logs"]:
+            raise ValueError("indexed account updates do not support events")
         arm(name)
         for op in fixed_updates.requirements(row["tests"], reject, resolve=self.operand, flip_mul=False):
             emit(op)
