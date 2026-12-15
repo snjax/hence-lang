@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 11  # v9 ordered sends, v10 explicit token effects, v11 all endpoints
+TRUSTED_FORMAT = 12  # v11 all token effects, v12 token answers on read-only paths
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -612,7 +612,7 @@ def fixed_assumed_record(root):
                 availability="Successful replies are bounded by assumption. Success is not guaranteed.")
 
 
-def bound_token_effects(body, package, source, *, delivery, client, scope, calls):
+def bound_token_effects(body, package, source, *, delivery, client, scope, calls, version):
     """Pin the conjunction in the delivered proposition before independent replay."""
     def literal(path):
         return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
@@ -621,6 +621,9 @@ def bound_token_effects(body, package, source, *, delivery, client, scope, calls
     init, peer = (literal(source / name) for name in TOKEN_IMAGES)
     # A matching expression in a helper lemma or comment must not substitute
     # for the conjunct in the public statement with the same client and peer.
+    reads = "" if version < 12 else f"""    Timed.BoundTokenValues {code} router {client}.methods groups {scope}.slots
+      (Views.ready {scope}.slots inv) requests targets ∧
+"""
     expected = f"""
 def initToken : Bytes := {init}
 def peer : Bytes := {peer}
@@ -634,15 +637,16 @@ def {delivery} : Prop :=
     TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
     Timed.BoundTokenEffects {code} router {client}.methods groups {scope}.slots
       (Views.ready {scope}.slots inv) requests targets ∧
-    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
+{reads}    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scope}.abi.json.compress)
 """
     if (not all((boot, code, init, peer)) or body.count(expected) != 1
             or body.count(f"def {delivery} : Prop :=") != 1
             or f"theorem delivered : {delivery} := TokenLink.verified" not in body.splitlines()):
-        raise ValueError(f"Missing or mismatched Timed.BoundTokenEffects in {client} {delivery}")
-    return dict(property="Timed.BoundTokenEffects", methods=[c["name"] for c in calls],
+        claim = "Timed.BoundTokenEffects" + (" and Timed.BoundTokenValues" if version >= 12 else "")
+        raise ValueError(f"Missing or mismatched {claim} in {client} {delivery}")
+    record = dict(property="Timed.BoundTokenEffects", methods=[c["name"] for c in calls],
                 guarantee="On successful direct calls from a valid client state, all mutable ERC20 requests "
                           "are checked in order and the final tracked balances reflect their debits and credits. "
                           "Calls.Covered follows from the inferred targets and touched keys.",
@@ -651,6 +655,13 @@ def {delivery} : Prop :=
                          "Calls.Separated requires each touched token key to be separate from the other "
                          "tracked keys on that token.",
                 views="Read-only methods issue no mutable requests. This property does not establish view results.")
+    if version >= 12:
+        record.update(readProperty="Timed.BoundTokenValues",
+                      views="For successful direct calls to methods satisfying NoSends, every returned "
+                            "ERC20 word agrees with the entry token state under Calls.Ready for the read "
+                            "keys. This also binds the client result to replay of those answers. "
+                            "No Calls.Separated assumption is required for reads.")
+    return record
 
 
 def fixed_token_record(root, source, version=TRUSTED_FORMAT):
@@ -710,7 +721,7 @@ def fixed_token_record(root, source, version=TRUSTED_FORMAT):
     coverage = {}
     if version >= 11:
         coverage["boundTokenEffects"] = bound_token_effects(
-            body, package, source, delivery="Delivery", client="_root_.ClientDSL.Collection",
+            body, package, source, version=version, delivery="Delivery", client="_root_.ClientDSL.Collection",
             scope="Client", calls=conditions["calls"])
     return dict(client=TOKEN_CLIENT, peer="Token", policy="native", theorem=theorem, **coverage,
                 proof=TOKEN_LINK, report=report, files=files, inputs=inputs, sources=sources,
@@ -787,7 +798,7 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                 raise ValueError("Missing Product token coverage")
             if version >= 11:
                 coverage["boundTokenEffects"] = bound_token_effects(
-                    body, package, source, delivery="TokenDelivery", client="_root_.Product",
+                    body, package, source, version=version, delivery="TokenDelivery", client="_root_.Product",
                     scope="FixedRequest", calls=assumptions["calls"])
         elif name.startswith("Sends"):
             method, expr = PRODUCT_SENDS[int(name[-1]) - 1]

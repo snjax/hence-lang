@@ -927,6 +927,8 @@ def {delivery} : Prop :=
     TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
     Timed.BoundTokenEffects [0] router {client}.methods groups {scope}.slots
       (Views.ready {scope}.slots inv) requests targets ∧
+    Timed.BoundTokenValues [0] router {client}.methods groups {scope}.slots
+      (Views.ready {scope}.slots inv) requests targets ∧
     Timed.TotalWithCatalog [0] [0] p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scope}.abi.json.compress)
@@ -971,10 +973,10 @@ theorem delivered : {delivery} := TokenLink.verified
                   'IR.Auto.Batch.Timed.TokenOutgoing [0] router _root_.Product.methods '
                   f'groups slots ready "{method}" relation sendInterfaces\n')
 
-    def test_v11_requires_bound_effects_in_both_deliveries(self):
+    def test_v12_requires_bound_effects_and_values_in_both_deliveries(self):
         trusted = self.root / "artifacts/Trusted"
         profile = self.fixed_v5()
-        profile["format"] = 11
+        profile["format"] = 12
         cases = profile["composition"]
         client, receipt, _, audit = self.collection_client(profile)
         proof, *_ = self.collection_proof(audit, self.token_declaration(
@@ -990,7 +992,7 @@ theorem delivered : {delivery} := TokenLink.verified
             self.assertEqual(run.call_args.args[0].count("--sends"), 2)
             self.assertEqual(set(cases["Product"]["sends"]), {"sellX", "sellY"})
 
-        def verify(version=11):
+        def verify(version=12):
             return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": version})
 
         def replace(label, text):
@@ -1003,10 +1005,10 @@ theorem delivered : {delivery} := TokenLink.verified
             for name in (path, report):
                 cases[label]["files"][name.relative_to(base).as_posix()] = verifier.digest(name)
 
-        self.assertIn("v11", verify())
+        self.assertIn("v12", verify())
         with self.assertRaisesRegex(ValueError, "trusted v10"):
             verify(10)
-        legacy = {}
+        legacy, prior = {}, {}
         for label, methods in (("TokenLink", ["collect"]), ("Product", ["supply", "sellX", "sellY"])):
             coverage = cases[label]["boundTokenEffects"]
             self.assertEqual(coverage["property"], "Timed.BoundTokenEffects")
@@ -1015,15 +1017,22 @@ theorem delivered : {delivery} := TokenLink.verified
             self.assertIn("Calls.Separated", coverage["requires"])
             self.assertIn("Calls.Covered", coverage["guarantee"])
             self.assertIn("tracked balances", coverage["guarantee"])
-            self.assertIn("does not establish view results", coverage["views"])
+            self.assertEqual(coverage["readProperty"], "Timed.BoundTokenValues")
+            self.assertIn("NoSends", coverage["views"])
+            self.assertIn("Calls.Ready", coverage["views"])
             with patch.dict(coverage, views="all results certified"), self.assertRaisesRegex(ValueError, "Mismatched"):
                 verify()
             original = (trusted / label / "TokenLink.lean").read_text()
             start = original.index("    Timed.BoundTokenEffects ")
             stop = original.index("    Timed.TotalWithCatalog ")
+            read = original[original.index("    Timed.BoundTokenValues "):stop]
+            prior[label] = original.replace(read, "")
             claim = original[start:stop]
             legacy[label] = original.replace(claim, "")
-            for wrong in (legacy[label], legacy[label] + "/-\n" + claim + "-/\n",
+            for wrong in (prior[label], prior[label] + "/-\n" + read + "-/\n",
+                          original.replace(read, read.replace("[0]", "[1]")),
+                          original.replace(read, read.replace(".methods", ".wrong")),
+                          legacy[label], legacy[label] + "/-\n" + claim + "-/\n",
                           original.replace(claim, claim.replace("[0]", "[1]")),
                           original.replace(claim, claim.replace(" requests targets", " requests")),
                           original.replace(claim, claim.replace("BoundTokenEffects", "AllTokenEffects")),
@@ -1035,14 +1044,23 @@ theorem delivered : {delivery} := TokenLink.verified
                     with self.assertRaisesRegex(ValueError, "BoundTokenEffects"):
                         verify()
             replace(label, original)
-            self.assertIn("v11", verify())
+            self.assertIn("v12", verify())
+        for label, old in prior.items():
+            replace(label, old)
+            record = cases[label]["boundTokenEffects"]
+            del record["readProperty"]
+            record["views"] = "Read-only methods issue no mutable requests. This property does not establish view results."
+        profile["format"] = 11
+        self.assertIn("v11", verify(11))
+        with self.assertRaisesRegex(ValueError, "trusted v12"):
+            verify()
         for label, old in legacy.items():
             replace(label, old)
             del cases[label]["boundTokenEffects"]
         cases["Product"]["effects"] = "Ordered token transitions and logs under Calls.Ready and Calls.Covered."
         profile["format"] = 10
         self.assertIn("v10", verify(10))
-        with self.assertRaisesRegex(ValueError, "trusted v11"):
+        with self.assertRaisesRegex(ValueError, "trusted v12"):
             verify()
 
     def test_linked_profile(self):

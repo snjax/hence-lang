@@ -177,6 +177,8 @@ def trusted_profile(bundle, files, pinned):
             expected = release.product_record(bundle / base, bundle, version)
             if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("Mismatched Product claims, code or assumptions")
+            if version == 12:
+                return "trusted v12 including conditional ERC20 balances and read values for NoSends methods"
             if version == 11:
                 return "trusted v11 including all mutable ERC20 requests and conditional final tracked balances"
             if version == 10:
@@ -264,6 +266,8 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 for label, record in (("Collection", token), ("Product", product)):
                     coverage = record["boundTokenEffects"]
                     print(label, coverage["property"], ", ".join(coverage["methods"]))
+                    if checks["format"] >= 12:
+                        print(label, coverage["readProperty"])
                     print(coverage["guarantee"], coverage["requires"], coverage["views"], sep="\n  ")
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
