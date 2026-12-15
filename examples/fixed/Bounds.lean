@@ -7,9 +7,9 @@ contract Bounds (s, _msg) {
   constructor(ceiling : uint256) => do
     require (ceiling ≠ 0)
     return { low := 1, high := ceiling }
-  view floor() : uint256 => pure s.low
+  view floor() : uint256 => s.low
   external set(lo : uint256, hi : uint256) => do
     require (lo ≤ hi)
     update s { low = lo, high = hi }
-  view ceiling() : uint256 => pure s.high
+  view ceiling() : uint256 => s.high
 }
