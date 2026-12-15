@@ -1,0 +1,16 @@
+method	amount	minimum	status	separate	shared	shared_minus_separate
+create	-	-	ok	234833	176257	-58576
+internal-selector	-	-	revert	22243	22243	0
+sellX	1	0	revert	28705	28723	18
+sellX	100	182	revert	52349	52175	-174
+sellX	100	181	ok	62902	62628	-274
+sellY	1	0	revert	52347	52149	-198
+sellY	140	78	ok	62936	62639	-297
+sellY	0	0	revert	38987	38789	-198
+sellX	401	550	revert	38578	38503	-75
+sellX	400	549	ok	58126	57852	-274
+sellY	360	288	ok	58160	57863	-297
+calls	-	-	ok	242124	240982	-1142
+calls	-	-	revert	233209	232582	-627
+calls	-	-	all	475333	473564	-1769
+deploy+calls	-	-	all	710166	649821	-60345

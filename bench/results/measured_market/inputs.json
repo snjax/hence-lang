@@ -1,0 +1,404 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "sellX",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "sellY",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "anvil": "1.4.4+05794498",
+  "assumptions": {
+    "acknowledgement": "true-only",
+    "calls": [
+      {
+        "args": [
+          "self"
+        ],
+        "following": [
+          {
+            "args": [
+              "self"
+            ],
+            "before": [
+              [
+                "lt",
+                [
+                  "lit",
+                  0
+                ],
+                [
+                  "temp",
+                  0
+                ]
+              ]
+            ],
+            "signature": "balanceOf(address)",
+            "tag": 1889567281,
+            "target": 1
+          },
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg0"
+            ],
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 0
+          },
+          {
+            "args": [
+              "self"
+            ],
+            "signature": "balanceOf(address)",
+            "tag": 1889567281,
+            "target": 0
+          },
+          {
+            "args": [
+              "sender",
+              "temp8"
+            ],
+            "before": [
+              [
+                "sub",
+                [
+                  "temp",
+                  2
+                ],
+                [
+                  "temp",
+                  0
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "temp",
+                  3
+                ],
+                [
+                  "lit",
+                  997
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "temp",
+                  4
+                ],
+                [
+                  "temp",
+                  1
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "temp",
+                  0
+                ],
+                [
+                  "lit",
+                  1000
+                ]
+              ],
+              [
+                "add",
+                [
+                  "temp",
+                  6
+                ],
+                [
+                  "temp",
+                  4
+                ]
+              ],
+              [
+                "div",
+                [
+                  "temp",
+                  5
+                ],
+                [
+                  "temp",
+                  7
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "lit",
+                  0
+                ],
+                [
+                  "temp",
+                  8
+                ]
+              ],
+              [
+                "le",
+                [
+                  "arg",
+                  1
+                ],
+                [
+                  "temp",
+                  8
+                ]
+              ]
+            ],
+            "signature": "transfer(address,uint256)",
+            "tag": 2835717307,
+            "target": 1
+          }
+        ],
+        "name": "sellX",
+        "reads": [
+          0,
+          1,
+          3
+        ],
+        "signature": "balanceOf(address)",
+        "tag": 1889567281,
+        "target": 0,
+        "types": [
+          "uint256",
+          "uint256"
+        ],
+        "writes": []
+      },
+      {
+        "args": [
+          "self"
+        ],
+        "following": [
+          {
+            "args": [
+              "self"
+            ],
+            "before": [
+              [
+                "lt",
+                [
+                  "lit",
+                  0
+                ],
+                [
+                  "temp",
+                  0
+                ]
+              ]
+            ],
+            "signature": "balanceOf(address)",
+            "tag": 1889567281,
+            "target": 0
+          },
+          {
+            "args": [
+              "sender",
+              "self",
+              "arg0"
+            ],
+            "signature": "transferFrom(address,address,uint256)",
+            "tag": 599290589,
+            "target": 1
+          },
+          {
+            "args": [
+              "self"
+            ],
+            "signature": "balanceOf(address)",
+            "tag": 1889567281,
+            "target": 1
+          },
+          {
+            "args": [
+              "sender",
+              "temp8"
+            ],
+            "before": [
+              [
+                "sub",
+                [
+                  "temp",
+                  2
+                ],
+                [
+                  "temp",
+                  0
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "temp",
+                  3
+                ],
+                [
+                  "lit",
+                  997
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "temp",
+                  4
+                ],
+                [
+                  "temp",
+                  1
+                ]
+              ],
+              [
+                "mul",
+                [
+                  "temp",
+                  0
+                ],
+                [
+                  "lit",
+                  1000
+                ]
+              ],
+              [
+                "add",
+                [
+                  "temp",
+                  6
+                ],
+                [
+                  "temp",
+                  4
+                ]
+              ],
+              [
+                "div",
+                [
+                  "temp",
+                  5
+                ],
+                [
+                  "temp",
+                  7
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "lit",
+                  0
+                ],
+                [
+                  "temp",
+                  8
+                ]
+              ],
+              [
+                "le",
+                [
+                  "arg",
+                  1
+                ],
+                [
+                  "temp",
+                  8
+                ]
+              ]
+            ],
+            "signature": "transfer(address,uint256)",
+            "tag": 2835717307,
+            "target": 0
+          }
+        ],
+        "name": "sellY",
+        "reads": [
+          0,
+          1,
+          3
+        ],
+        "signature": "balanceOf(address)",
+        "tag": 1889567281,
+        "target": 1,
+        "types": [
+          "uint256",
+          "uint256"
+        ],
+        "writes": []
+      }
+    ],
+    "profile": "abi-only",
+    "requires": "Coverage.SupportedSeries",
+    "sequenceReads": "reads indexes STATICCALL steps from zero, each returns one uint256",
+    "staticcalls": [],
+    "totality": "Timed.TotalWithPeers"
+  },
+  "engine": "fixed",
+  "hardfork": "Cancun",
+  "history_sha256": "4950c24ae26edfb3a31eff19563e45a2fa4e66ec32ccd0c4a2079fc481dfa39b",
+  "images": [
+    {
+      "init_bytes": 690,
+      "init_sha256": "d2fb8f8892199c357bfca3c8b32ab463f53207d2a3542d1b30ff5cff6e78ca4b",
+      "native_obligations": 6,
+      "runtime_bytes": 628,
+      "runtime_sha256": "ee1af2c977bbdf706df53d036f9df51c5c9170bdf1f58980715c8a7e512ab9dd",
+      "trust_sha256": "a4eb0a50e4da64b742e256affc9e773ca83095c6452245abe73e4ab782e92aa0"
+    },
+    {
+      "init_bytes": 419,
+      "init_sha256": "f40cda0ed5630e611a2b8b623a48019fe89d464b2061b283e0f7b0957a5fd7a4",
+      "native_obligations": 6,
+      "runtime_bytes": 357,
+      "runtime_sha256": "dedcc12c24340c7a4bf4d098cc0f0c51ccd0bc9c5610c83c06db82e473b7de51",
+      "trust_sha256": "f948c798657c862f96566fb9d241540de8b5b78b10ac07f79544d457acb39961"
+    }
+  ],
+  "source_sha256": "d487855c885cea6bc32aca79cbded27b51f3b3a85ebd6445982bb8e124947505",
+  "token_creation_sha256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+  "token_runtime_sha256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e",
+  "trust": "native"
+}
