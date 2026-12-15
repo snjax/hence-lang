@@ -97,8 +97,13 @@ private def changes (slots : Array Expr) (params : Params) (encode cont : Expr) 
 private def normalize (e : Expr) : MetaM Expr := do
   return (← zetaReduce e.headBeta).headBeta.consumeMData
 
+private structure Inferred where
+  plan : Expr
+  header : Expr
+  address : Expr
+
 private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
-    MetaM (Option Expr) := do
+    MetaM (Option Inferred) := do
   let d := d.consumeMData
   unless (d.find? fun e => e.isConstOf ``transfer || e.isConstOf ``transferFrom ||
       e.isConstOf ``send).isSome do return none
@@ -136,10 +141,12 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
     let writes ← changes slots params encode body.appArg!
     let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-    return some (← mkAppM ``SendPlan.mk #[name,toExpr target,tag,toExpr args.toList,
-      toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller])
+    let plan ← mkAppM ``SendPlan.mk #[name,toExpr target,tag,toExpr args.toList,
+      toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller]
+    return some ⟨plan, header, slots[target]!⟩
 
-elab "infer_sends " ds:term " using " enc:term : term => do
+private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
+    Term.TermElabM Expr := do
   let encode ← Term.elabTerm enc none
   let ty ← whnf (← inferType encode)
   unless ty.isForall do throwError "expected a storage encoder"
@@ -150,7 +157,19 @@ elab "infer_sends " ds:term " using " enc:term : term => do
   withLocalDeclD `state σ fun state => withLocalDeclD `ctx (mkConst ``DSL.Fixed.Context) fun ctx => do
     let slots ← elements (mkApp encode state)
     let rows ← methods.filterMapM fun d => infer? state ctx encode slots d
-    mkListLit (mkConst ``SendPlan) rows.toList
+    project state rows.toList
+
+elab "infer_sends " ds:term " using " enc:term : term =>
+  infer ds enc fun _ rows => mkListLit (mkConst ``SendPlan) (rows.map (·.plan))
+
+elab "infer_call_interfaces " ds:term " using " enc:term : term =>
+  infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.map (·.header))
+
+elab "infer_call_targets " ds:term " using " enc:term " at " s:term : term => do
+  let fn ← infer ds enc fun state rows => do
+    mkLambdaFVars #[state] (← mkListLit (mkConst ``Nat) (rows.map (·.address)))
+  let actual ← Term.elabTermEnsuringType s fn.bindingDomain!
+  return (mkApp fn actual).headBeta
 
 end SendPlan
 end FormalEVM.IR.Auto

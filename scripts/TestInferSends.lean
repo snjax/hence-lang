@@ -36,6 +36,12 @@ def methods : List (Endpoint State) := api (s, msg) {
 
 def sends := infer_sends _root_.TestInferSends.methods using slots
 #eval SendPlan.exportPlans sends
+def headers := infer_call_interfaces methods using slots
+def targets (s : State) := infer_call_targets methods using moved at s
+#guard headers.map Header.canonical == ["transfer(address,uint256)",
+  "transferFrom(address,address,uint256)", "transfer(address,uint256)",
+  "transferFrom(address,address,uint256)"]
+example (s : State) : targets s = [s.token,s.token,s.other,s.other] := rfl
 #guard sends == [
   ⟨"pay", 0, 0xa9059cbb, ["sender","arg0"], ["uint256"], [], none⟩,
   ⟨"collect", 0, 0x23b872dd, ["sender","self","arg0"], ["uint256"], [(1,"arg0")], none⟩,
