@@ -13,9 +13,9 @@ from test_market import rejected
 SOURCE = BASE / "MeasuredSwap.lean"
 
 
-def exercise(rpc, package):
+def launch(rpc, package):
     from allowance_fixture import ROOT, create, encode, hexfile, word
-    from fixed_token_fixture import TRUE, TokenChain, check_call
+    from fixed_token_fixture import TokenChain
     f = TokenChain(rpc)
     owner = f.deployer
     mint = "0x"+hexfile(ROOT / "backend/token.creation.hex").hex()
@@ -32,6 +32,14 @@ def exercise(rpc, package):
         return dict(address=token, topics=[rpc.keccak(f"{name}(address,address,uint256)".encode()),
                                            "0x"+word(src), "0x"+word(dst)], data="0x"+word(n))
 
+    return f, (a, b), pool, data, log
+
+
+def exercise(rpc, package):
+    from allowance_fixture import word
+    from fixed_token_fixture import TRUE, check_call
+    f, (a, b), pool, data, log = launch(rpc, package)
+    owner = f.deployer
     assert not f.send(owner, a, data("approve(address,uint256)", pool, 30), reply=TRUE,
                       logs=[log(a, "Approval", owner, pool, 30)])
     # Fund output and give the pool a nonzero opening balance. Using the last

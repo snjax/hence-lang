@@ -1,0 +1,118 @@
+"""Exercise two directions of the same observed-reserve transition."""
+import argparse
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import fixed_roles
+import fixed_views
+from test_fixed_measured_swap import launch
+from test_fixed_sends import BASE, reject
+
+SOURCE = BASE / "MeasuredMarket.lean"
+
+
+def exercise(rpc, package):
+    from allowance_fixture import word
+    from fixed_token_fixture import TRUE, check_call
+    f, coins, pool, data, log = launch(rpc, package)
+    owner = f.deployer
+    read = data("balanceOf(address)", pool)
+    spent = data("allowance(address,address)", owner, pool)
+
+    # The shared transition is internal, even with a full valid tuple.
+    assert not f.send(owner, pool, data("exchange(address,address,uint256,uint256)", *coins, 1, 0), ok=False)
+    frames = f.send(owner, pool, data("sellX(uint256,uint256)", 1, 0), ok=False)
+    assert len(frames) == 1
+    assert not check_call(frames[0], "STATICCALL", pool, coins[0], read, "0x"+word(0))
+
+    reserves = [1000, 2000]
+    limits = [500, 500]
+    for asset, amount, limit in zip(coins, reserves, limits, strict=True):
+        assert not f.send(owner, asset, data("transfer(address,uint256)", pool, amount), reply=TRUE,
+                          logs=[log(asset, "Transfer", owner, pool, amount)])
+        assert not f.send(owner, asset, data("approve(address,uint256)", pool, limit), reply=TRUE,
+                          logs=[log(asset, "Approval", owner, pool, limit)])
+
+    def exchange(i, n, extra=0):
+        j = 1-i
+        x, y = reserves[i], reserves[j]
+        src, dst = coins[i], coins[j]
+        # Find the largest admissible output independently by search.
+        def allowed(q):
+            return (1000*x + 997*n)*(y-q) >= 1000*x*y
+
+        dy = max(q for q in range(y+1) if allowed(q))
+        minimum = dy+extra
+        success = dy > 0 and dy >= minimum and n <= limits[i]
+        logs = [log(src, "Transfer", owner, pool, n), log(dst, "Transfer", pool, owner, dy)] if success else []
+        sell = ("sellX", "sellY")[i]+"(uint256,uint256)"
+        calls = f.send(owner, pool, data(sell, n, minimum), ok=success, logs=logs)
+        assert len(calls) == (3 if n > limits[i] else 5 if success else 4)
+        assert not check_call(calls[0], "STATICCALL", pool, src, read, "0x"+word(x))
+        assert not check_call(calls[1], "STATICCALL", pool, dst, read, "0x"+word(y))
+        transfer = data("transferFrom(address,address,uint256)", owner, pool, n)
+        if n > limits[i]:
+            error = data("ERC20InsufficientAllowance(address,uint256,uint256)", pool, limits[i], n)
+            assert not check_call(calls[2], "CALL", pool, src, transfer, error, False)
+        else:
+            assert not check_call(calls[2], "CALL", pool, src, transfer, TRUE)
+            assert not check_call(calls[3], "STATICCALL", pool, src, read, "0x"+word(x+n))
+        if success:
+            assert not check_call(calls[4], "CALL", pool, dst, data("transfer(address,uint256)", owner, dy), TRUE)
+            reserves[i], reserves[j] = x+n, y-dy
+            limits[i] -= n
+            assert reserves[i]*reserves[j] >= x*y and not allowed(dy+1)
+        rpc.check([("eth_call", [{"to": coin, "data": query}, "latest"], "0x"+word(expected))
+                   for k, coin in enumerate(coins) for query, expected in [(read, reserves[k]), (spent, limits[k])]],
+                  "pool reserves and allowances after settlement or rollback")
+        return dy, success
+
+    assert exchange(0, 100, 1) == (181, False)
+    assert exchange(0, 100) == (181, True)
+    assert exchange(1, 1) == (0, False)
+    assert exchange(1, 140)[1]
+    assert not exchange(1, 0)[1]
+    assert not exchange(0, 401)[1]
+    assert exchange(0, 400)[1]
+    assert exchange(1, 360)[1]
+    assert limits == [0, 0]
+    print("Ten market traces, both directions, maximum payouts and reverted debits")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", type=Path)
+    parser.add_argument("--anvil", action="store_true")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("assertions must be enabled")
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        package = args.package or root / "package"
+        if not args.package:
+            fixed_views.run("build", SOURCE, package, "native")
+        abi = json.loads((package / "abi.json").read_text())
+        assert [e["name"] for e in abi if e["type"] == "function"] == ["sellX", "sellY"]
+        rows = json.loads((package / "assumptions.json").read_text())["calls"]
+        assert len(rows) == 2
+        for i, row in enumerate(rows):
+            assert row["reads"] == [0, 1, 3]
+            assert [step["target"] for step in [row, *row["following"]]] == [i, 1-i, i, i, 1-i]
+        if args.anvil:
+            from allowance_fixture import chain
+            with chain.anvil() as rpc:
+                exercise(rpc, package)
+        proof = root / "Linked.lean"
+        fixed_roles.link(SOURCE, package, [], ["coinX", "coinY"], proof, trust="native")
+        assert "Timed.TokenHistory" in proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
+        following = rows[1]["following"]
+        for step in following:
+            del step["signature"]
+        fee, = (op for op in following[-1]["before"] if op[-1] == ["lit", 997])
+        fee[-1] = ["lit", 1000]
+        reject(SOURCE, root / "wrong-fee", "sellY", following=following)
+
+
+if __name__ == "__main__":
+    main()
