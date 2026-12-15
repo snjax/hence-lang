@@ -3,16 +3,21 @@ import json
 import subprocess
 
 import market_price_inputs as price
+import market_price_limits as limits
 import market_replay as replay
 import market_reserve as reserve
+from test_market_boundaries import check_rules, split_prices
 
 
 MODULE = "FormalEVM.IR.Auto.ServiceTradeResult"
 
 
-def exercise(source, plan, code, at):
+def exercise(source, plan, code, at, *, strict_transfers=False):
     locks = reserve.generate(plan, code, at).split("theorem reserves")[0]
     prices = price.generate(plan, code, at).split("theorem priceInputs")[0]
+    # Use the same selector predicates and gas costs as the linked certificate.
+    rules, marker, _ = limits.generate(plan, code, at).partition("\ntheorem ")
+    assert marker and "def directRules" in rules
     entries = replay.market.entries(plan)
     tags = []
     for row in plan["direct"]:
@@ -31,6 +36,8 @@ def deps := DSL.Exchange.Full.imports
 def code : EVM.Bytes := {list(code)}
 {locks}
 {prices}
+{rules}
+end
 def tag : Direction → Exact → Bool → Nat
 {chr(10).join(tags)}
 
@@ -92,7 +99,9 @@ def simulate (c : Sale) (machine : Bool) (asset receiver : EVM.Bytes) (gas : Nat
     ServiceQuoteResult.outcome j p 400 {at['query']} {at['reject']} {at['priceExit']}
       s (priceSites c.dir c.side).resume c.dir c.side stack.head! stack.tail
       (ServiceSettlement.outcome raw deps code {at['reject']}
-        ⟨{at['payToken']},{at['payEth']},{at['refundExcess']}⟩ {at['perform']} {at['transferGas']}
+        {{payToken := {at['payToken']}, payEth := {at['payEth']},
+          refund := {at['refundExcess']}, rules := directRules}}
+        {at['perform']} {at['transferGas']}
         {at['sendEth']} {at['collect']} {at['ethPaid']} {at['tokenPaid']} j 400 c.to c.dir c.side c.limit)
   out.map fun o => Result.mk o.exit o.gasLeft o.observed o.pending.ledger.state.logs
     (o.pending.ledger.state.transient 200 0) ([100,200,600].map o.pending.ledger.balance)
@@ -161,11 +170,14 @@ def rejected (c : Sale) : Bool :=
     | none => false
 
 -- Swap and transfer at the exact price boundary, with and without an ETH refund.
-#guard [100,600].all fun t => verify ⟨.ethToToken,.input,3,7,t,false⟩ 3 7
+def boundary (c : Sale) (sold bought : Nat) : Bool :=
+  if {str(strict_transfers).lower()} && c.to != 100 then rejected c else verify c sold bought
+
+#guard [100,600].all fun t => boundary ⟨.ethToToken,.input,3,7,t,false⟩ 3 7
 #guard [100,600].all fun t => verify ⟨.ethToToken,.output,3,3,t,false⟩ 2 5
-#guard [100,600].all fun t => verify ⟨.ethToToken,.output,2,2,t,false⟩ 2 5
-#guard [100,600].all fun t => verify ⟨.tokenToEth,.input,0,1,t,false⟩ 5 1
-#guard [100,600].all fun t => verify ⟨.tokenToEth,.output,0,21,t,false⟩ 21 5
+#guard [100,600].all fun t => boundary ⟨.ethToToken,.output,2,2,t,false⟩ 2 5
+#guard [100,600].all fun t => boundary ⟨.tokenToEth,.input,0,1,t,false⟩ 5 1
+#guard [100,600].all fun t => boundary ⟨.tokenToEth,.output,0,21,t,false⟩ 21 5
 #guard verify ⟨.ethToToken,.input,3,1,100,true⟩ 3 7
 #guard rejected ⟨.ethToToken,.input,3,8,600,false⟩
 #guard rejected ⟨.ethToToken,.output,1,1,600,false⟩
@@ -179,15 +191,18 @@ def main():
     replay.lake_build.build(MODULE)
     source = replay.DEFAULT.read_text()
     variant = source.replace("indexed address, indexed Nat, indexed Nat", "address, Nat, Nat")
-    plans = replay.market.trade_plans([source, variant])
+    strict = split_prices(source)
+    sources = [source, variant, strict]
+    plans = replay.market.trade_plans(sources)
+    check_rules(plans[2], True)
     layouts = [replay.market.link_runtime(plan) for plan in plans]
     assert all(layouts[0][1][key] != layouts[1][1][key] for _, _, key in reserve.PATHS.values())
-    for text, plan, (code, at, _) in zip((source, variant), plans, layouts, strict=True):
+    for text, plan, (code, at, _) in zip(sources, plans, layouts, strict=True):
         try:
-            replay.check(exercise(text, plan, code, at))
+            replay.check(exercise(text, plan, code, at, strict_transfers=text == strict))
         except subprocess.CalledProcessError as err:
             raise AssertionError(err.stdout + err.stderr) from err
-    print("Checked reserve-to-receipt settlement on two DSL layouts, eight direct methods and receive")
+    print("Checked settlement on three DSL layouts, including strict transfers, eight direct methods and receive")
 
 
 if __name__ == "__main__":
