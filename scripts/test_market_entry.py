@@ -28,8 +28,8 @@ def main():
         for name, text in texts.items():
             if name == "ExchangeActions.fem":
                 text = split_prices(text.decode()).encode()
-                text = text.replace(b"addLiquidity", b"issueUnits").replace(
-                    b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity")
+                text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
+                        .replace(b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity"))
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
         assert report["scope"] == "market-linked-slices"
@@ -39,7 +39,8 @@ def main():
             "views": 8, "updates": 4, "quotes.observed": 4, "swap": 9,
             "routedResult": 8, "liquidityRun.success": 2}
         assert "receive()" in groups["swap"]
-        assert any(sig.startswith("issueUnits(") for sig in groups["liquidityRun.success"])
+        lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}
+        assert set(groups["liquidityRun.success"]) == lp
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
         history = coverage["storageHistory"]
@@ -47,10 +48,16 @@ def main():
         assert history["frames"] == ["kept", "discarded"] and history["rollback"] == ["failed", "discarded"]
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
+        success = history["successfulCalls"]
+        assert set(success["liquiditySettlement"]) == lp
+        admitted = set(success["programAdmits"])
+        assert len(success["programAdmits"]) == len(admitted) == 33
+        assert admitted.isdisjoint(lp) and "receive()" in admitted
+        assert len(success["returnBytes"]) == 35 and set(success["returnBytes"]) == admitted | lp
         guards = coverage["earlyRequirements"]
         assert set(guards) == set(groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"])
         assert "arg[2] > block.timestamp" in guards["issueUnits(uint256,uint256,uint256)"]
-        assert "arg[3] > block.timestamp" in guards["removeLiquidity(uint256,uint256,uint256,uint256)"]
+        assert "arg[3] > block.timestamp" in guards["redeemUnits(uint256,uint256,uint256,uint256)"]
         assert guards["receive()"] == ["msg.value > 0"]
         assert "arg[1] >= block.timestamp" in guards["ethToTokenSwapInput(uint256,uint256)"]
         summary = coverage["earlySummary"]
@@ -86,17 +93,23 @@ def main():
         assert "import FormalEVM.Market.StateHistory" in expected
         assert "Market.Replay.Required shares base actions boot body" in expected and "Candidate" not in expected
         assert "Candidate.witness, Candidate.stages.verify, Candidate.stages.verify.stateHistory⟩" in binding
-        methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
-        assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
+        abi = json.loads(files["abi.json"])
+        methods = {row["name"] for row in abi if row["type"] == "function"}
+        assert len(methods) == 34 and {"issueUnits", "redeemUnits"} <= methods
+        assert methods.isdisjoint({"addLiquidity", "removeLiquidity"})
         # Replacing an endpoint by a duplicate keeps the total method
         # count. It must still fail against the independent ABI.
         audit = entry.MarketAudit()
         audit.rows = [(sig, field) for field, names in groups.items()
                       for sig in names if sig != "receive()"]
-        abi = json.loads(files["abi.json"])
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         assert audit.coverage(abi) == coverage
+        # A new role must not silently inherit program admission.
+        i = audit.rows.index((groups["views"][0], "views"))
+        audit.rows[i] = (groups["views"][0], "other")
+        reject(lambda: audit.coverage(abi), "success coverage differs")
+        audit.rows[i] = (groups["views"][0], "views")
         audit.prices.append(audit.prices[0])
         reject(lambda: audit.coverage(abi), "direct price coverage differs")
         audit.prices.pop()

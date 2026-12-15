@@ -32,7 +32,9 @@ def main():
         edited = cwd / "edited"
         edited.mkdir()
         for name, data in market.read(original, market.SOURCES).items():
-            (edited / name).write_bytes(data.replace(b"addLiquidity", b"issueUnits"))
+            if name == "ExchangeActions.fem":
+                data = data.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
+            (edited / name).write_bytes(data)
         cases = {"market": (original, 34, "Market.Delivery"),
                  "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),
                  "three-pool": (pool, 38, "ThreePool.Lifetime+TotalWithChecks"),
@@ -53,7 +55,8 @@ def main():
             assert len(methods) == count + (source != pool)
             if source == edited:
                 assert "PARTIAL" in explanation and "storage history" in explanation
-                assert "issueUnits" in methods and "addLiquidity" not in methods
+                assert {"issueUnits", "redeemUnits"} <= set(methods)
+                assert set(methods).isdisjoint({"addLiquidity", "removeLiquidity"})
             linked = engine == "three-pool-linked"
             if source == edited or linked:
                 flags.extend(["--trust", "native"])
@@ -71,7 +74,13 @@ def main():
                 if source == edited:
                     coverage = report["coverage"]
                     history = coverage["storageHistory"]
-                    assert "issueUnits(uint256,uint256,uint256)" in history["liquidityTransitions"]
+                    lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}
+                    assert set(history["liquidityTransitions"]) == lp
+                    success = history["successfulCalls"]
+                    assert set(success["liquiditySettlement"]) == lp
+                    assert len(success["returnBytes"]) == len(methods)
+                    assert set(success["programAdmits"]) == set(success["returnBytes"]) - lp
+                    assert "receive()" in success["programAdmits"]
                     assert "receive()" in history["swapsPreservingStorage"]
                     assert not any(coverage[key] for key in ("lifetime", "completeFailureCoverage", "sufficientGasForCalls"))
                 if linked:

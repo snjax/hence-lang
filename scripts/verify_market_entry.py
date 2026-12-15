@@ -88,7 +88,16 @@ class MarketAudit(auto_trust.Audit):
         if sum(item["type"] == "receive" for item in abi) != 1:
             raise ValueError("Expected a single Market receive endpoint")
         groups.setdefault("swap", []).append("receive()")
-        expected = groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
+        # Successful LP calls have a separate settlement theorem. Keep an
+        # explicit list of roles proved against the whole program's admits.
+        admitted = [sig for role in ("views", "updates", "quotes.observed", "swap", "routedResult")
+                    for sig in groups.get(role, ())]
+        liquidity = groups["liquidityRun.success"]
+        returns = methods + ["receive()"]
+        if "receive()" in methods or Counter(admitted + liquidity) != Counter(returns):
+            raise ValueError("Market success coverage differs from the independent ABI")
+        successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
+        expected = groups["swap"] + groups["routedResult"] + liquidity
         if Counter(name for name, _ in self.guards) != Counter(expected):
             raise ValueError("Market guard coverage differs from the checked method roles")
         if Counter(name for name, _ in self.prices) != Counter(groups["swap"]):
@@ -103,7 +112,7 @@ class MarketAudit(auto_trust.Audit):
                      entriesWithoutConditions=empty)
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
-                       liquidityTransitions=groups["liquidityRun.success"],
+                       successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
