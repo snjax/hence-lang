@@ -227,7 +227,7 @@ theorem Certificate.history (h : Certificate code sites ends query reject exit g
   refine ⟨h,observed,?_⟩
   intro j f p hop token peer to o ready eq ok
   have ctx : Site code token p :=
-    ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy⟩
+    ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
   have cpu := ready.cpu
   apply observed ready _ ok
   cases side : hop.exact <;> rw [side] at cpu

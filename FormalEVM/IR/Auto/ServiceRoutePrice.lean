@@ -25,10 +25,11 @@ structure Site (code : Bytes) (token : Address) (p : Process) : Prop where
   rw : p.env.readOnly = false
   size : p.cpu.memory.length ≤ 64
   busy : Gate.locked p.journal p.env.owner
+  direct : p.env.codeAt = p.env.owner
 
 theorem Site.advance (h : Site code token p) (cost : Nat) (s : List Nat) (pos : Nat) :
     Site code token (next p cost ⟨pos,s,p.cpu.memory⟩ p.journal) :=
-  ⟨h.img,h.slot,h.balance,h.rw,h.size,h.busy⟩
+  ⟨h.img,h.slot,h.balance,h.rw,h.size,h.busy,h.direct⟩
 
 structure Ready (code : Bytes) (token : Address) (d : Snapshot) (pc : Nat) (xs : List Nat)
     (e : Exact) (n : Nat) (b : Process) (x : Nat) : Prop extends Site code token b where
@@ -99,7 +100,7 @@ theorem readReserve {reply head : Nat}
   have size := back.size atSite.size
   exact follow b n ⟨back.image.trans atSite.img,by rw [back.storage]; exact atSite.slot,
     by rw [snap]; exact atSite.balance,back.readOnly.trans atSite.rw,
-    Nat.le_of_eq size,back.locked.mpr atSite.busy⟩ snap rfl size back.mload
+    Nat.le_of_eq size,back.locked.mpr atSite.busy,by rw [back.frame]; exact atSite.direct⟩ snap rfl size back.mload
 
 open ServiceRoutes (Sites Settlements)
 variable {sites : Sites} {ends : Settlements}
@@ -166,11 +167,12 @@ theorem Certificate.fromPeer (h : Certificate code sites ends query reject exit 
     eval j b = fromPeer j query reject exit ends token peer to k b n := by
   have snap : snapshot b = snapshot p := by unfold snapshot; rw [ans.ledger,ans.frame]; rfl
   have ctx : Site code token b := by
-    refine ⟨?_,?_,by rw [snap]; exact atSite.balance,?_,ans.size atSite.size,?_⟩
+    refine ⟨?_,?_,by rw [snap]; exact atSite.balance,?_,ans.size atSite.size,?_,?_⟩
     · rw [image,ans.ledger,ans.frame]; exact atSite.img
     · rw [project,ans.ledger,ans.frame]; exact atSite.slot
     · rw [ans.frame]; exact atSite.rw
     · rw [Gate.locked,ans.ledger,ans.frame]; exact atSite.busy
+    · rw [ans.frame]; exact atSite.direct
   have fit : n < modulus := by rw [← ans.mload]; exact read_lt 32 _
   have path := h.peer.handoff (snapshot b) n [peer.val,to.val] b.cpu.memory
     (by simp) ans.room ans.mload b ctx.img rfl (by rw [←here,←ans.pc,←ans.stack])
@@ -206,7 +208,7 @@ theorem Certificate.output (h : Certificate code sites ends query reject exit ga
   let q := ServicePeerQuote.ready p gas peer to
   have guard : PeerCall.Guard (image q) q.cpu.pc reject := atSite.img.symm ▸ h.peer.guard
   have qctx : Site code token q := by
-    refine ⟨atSite.img,atSite.slot,atSite.balance,atSite.rw,?_,atSite.busy⟩
+    refine ⟨atSite.img,atSite.slot,atSite.balance,atSite.rw,?_,atSite.busy,atSite.direct⟩
     have small := atSite.size
     simp only [q,ServicePeerQuote.ready,next,Peer.quoteLength,List.length_append,List.length_drop]
     omega

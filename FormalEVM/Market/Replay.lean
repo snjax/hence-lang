@@ -203,7 +203,7 @@ theorem Stages.route {actions boot body base total w} (h : Stages actions boot b
   apply (h.routed.resolve h.factory).methods src r mem j f token factory img native hit owner cash slot reg
   intro b peer to ready
   have ctx : ServiceRoutePrice.Site body token b :=
-    ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy⟩
+    ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
   have prices : ServiceRoutePrice.Certificate body w.peerSites w.settlements w.query w.reject
       w.priceExit w.peerQuote := ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩
   have cpu := ready.cpu
