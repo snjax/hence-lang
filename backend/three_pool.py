@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -95,6 +95,12 @@ def deposit():
 
 
 @lru_cache(maxsize=1)
+def imbalance():
+    return fixed_imbalance.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.unbalancedPlan",
+                                     external(), amplification())
+
+
+@lru_cache(maxsize=1)
 def liquidity():
     ns = "FormalEVM.DSL.ThreePool.Math."
     return fixed_liquidity.load("FormalEVM.DSL.ThreePool.Liquidity", normalize=ns+"getD_mem",
@@ -127,9 +133,7 @@ def __getattr__(name):
 BAD = "@reject JUMPI"
 EXIT = "@reply JUMP"
 END = "@done JUMP"
-LIVE = f"19 SLOAD {BAD}"
 I = "4 LOAD"
-LAST = "100 LOAD"
 
 
 def call(name, site, *args):
@@ -195,12 +199,6 @@ def generate_body(image, methods, events):
     def mem(p):
         return f"{p} MLOAD"
 
-    def supply(site):
-        return f"{call('supply',site)} {SUPPLY} STORE"
-
-    def amp(site):
-        return f"{call('amp',site)} {AMP} STORE"
-
     virtual_price().emit("get_virtual_price", arm, emit, lookup=external().lookup,
                          helper=("amp", "ramp", amplification()), sites=("virtualA", "virtual", "priceSupply"))
     estimate().emit("calc_token_amount", arm, emit, lookup=external().lookup,
@@ -237,15 +235,10 @@ def generate_body(image, methods, events):
 
     change.emit(arm, emit, call=call, scratch=scratch, settlement=layout, reject=BAD,
                 invariant=lambda site, xs: liquidity().invariant(site, xs, mem(AMP)), mint=mint)
-    arm("remove_liquidity_imbalance")
-    emit(f"{LIVE} {supply('burnSupply')} {amp('burnA')}")
-    emit(liquidity().burn(scratch=scratch, reserves=slots, amounts=range(n), fee=6, admin=change.admin))
-    emit(f"DUP1 {SHARES} STORE {LAST} SWAP1 GT @slip JUMPI")
-    emit(call('redeem','burned',mem(SHARES)))
-    for i in range(3):
-        amount = f"{4+32*i} LOAD"
-        emit(f"{amount} ISZERO @burnPay{i} JUMPI {call('pay',f'burnPay{i}',str(i),amount)}")
-    emit(f"{mem(SHARES)} {mem(SUPPLY)} SUB! {TX+224} STORE {events['RemoveLiquidityImbalance']}")
+    if imbalance().reason != change.reason:
+        raise ValueError("incompatible slippage error in shared settlement")
+    imbalance().emit(arm, emit, call=call, scratch=scratch, settlement=layout, reject=BAD,
+                     burn=liquidity().burn)
     change.emit_log(emit, scratch=scratch, done=END)
 
     emit("settle: DEST")

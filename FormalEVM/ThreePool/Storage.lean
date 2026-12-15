@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferImbalance
 import FormalEVM.IR.Auto.InferDeposit
 import FormalEVM.IR.Auto.InferProduct
 import FormalEVM.IR.Auto.InferIndexedPayout
@@ -60,6 +61,9 @@ def estimatePlans := infer_choice_queries methods selecting [2] using storage
 
 def singlePlan := infer_indexed_payout methods selecting [9,10] using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD, DSL.ThreePool.Math.solveY]
+
+def unbalancedPlan := infer_imbalance methods selecting [8] using storage
+  with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.burn
 
 def quoteRows := [4,5]
 def quotePlan := infer_queries methods selecting quoteRows using storage
