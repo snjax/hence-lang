@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.UpdateReplay
 import FormalEVM.IR.Auto.Batch.Layout
 import FormalEVM.IR.Auto.Batch.Views
 import FormalEVM.IR.Auto.StrictHistory

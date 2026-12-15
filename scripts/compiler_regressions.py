@@ -108,6 +108,8 @@ def main():
     print("timed constructor and seven byte mutations checked", flush=True)
     for script in ("test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
+    for name in ("test_fixed_views", "test_auto_binary", "test_auto_uniform"):
+        run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")
         run(sys.executable, "-B", "scripts/test_auto_batch.py")
