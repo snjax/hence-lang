@@ -3,11 +3,12 @@ import json
 
 import segments
 
-MODULE = "FormalEVM.IR.Auto.ServiceQuotes"
+MODULE = "FormalEVM.IR.Auto.ServiceQuery"
 
 
-def claim(labels):
-    return ("IR.Auto.ServiceQuotes.Certificate raw DSL.Exchange.Full.imports code plan targets "
+def claim(labels, *, execution=False):
+    kind = "Execution" if execution else "Certificate"
+    return (f"IR.Auto.ServiceQuotes.{kind} raw DSL.Exchange.Full.imports code plan targets "
             f"{labels['receive']} gates readers quotes {labels['query']} "
             f"{labels['reply']} {labels['priceExit']}")
 

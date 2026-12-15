@@ -1,4 +1,4 @@
-"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote paths and LP settlement."""
+"""Generate a Lean certificate for Market deployment, dispatch, ABI decoding, local methods, quote execution and LP settlement."""
 import argparse
 import json
 from pathlib import Path
@@ -349,9 +349,9 @@ theorem delivered :
     IR.Auto.ServiceReplay.Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers ∧
     {market_views.claim(labels)} ∧
     {market_updates.claim(labels)} ∧
-    {market_quotes.claim(labels)} ∧
+    {market_quotes.claim(labels, execution=True)} ∧
     {settlement} :=
-  ⟨creation, decoding, views, updates, prices, settlement⟩
+  ⟨creation, decoding, views, updates, prices.execution, settlement⟩
 end FormalEVM.Request
 """
     extra = f"import {market_updates.MODULE}\nimport {market_views.MODULE}\nimport {market_quotes.MODULE}"
@@ -397,7 +397,7 @@ def main():
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout + error.stderr) from error
     auto_trust.publish(args.output, text, report)
-    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, eight getters, price routes, LP post-quote limits and storage paths verified (Lean + native_decide)")
+    print("Creation, gated service dispatch, ABI decoding and invalid-call rollback, eight getters, quote execution, LP post-quote limits and storage paths verified (Lean + native_decide)")
 
 
 if __name__ == "__main__":

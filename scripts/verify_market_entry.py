@@ -1,4 +1,4 @@
-"""Recompile an Exchange extension and check deployment, ABI entry, local methods, quote and LP slices."""
+"""Recompile an Exchange extension and check deployment, ABI entry, local methods, quote execution and LP slices."""
 import argparse
 import hashlib
 import json
@@ -35,7 +35,7 @@ def Required : Prop :=
   (∃ plan ts receiver hs rs routes query reply exitPC,
     Market.GetterReplay.Certificate actions body plan ts receiver hs rs ∧
     Market.UpdateReplay.Certificate actions body plan ts receiver hs rs ∧
-    IR.Auto.ServiceQuotes.Certificate actions DSL.Exchange.Full.imports body plan ts receiver
+    IR.Auto.ServiceQuotes.Execution actions DSL.Exchange.Full.imports body plan ts receiver
       hs rs routes query reply exitPC) ∧
   ∃ adds removes addPc collect issued removePc refund reject issueName burnName,
     Market.Liquidity.Replay.Certificate actions body adds removes addPc collect issued
@@ -55,7 +55,7 @@ set_option maxHeartbeats 80000000
 theorem delivered : Required :=
   ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
     IR.Auto.ServiceReplay.entry Candidate.creation Candidate.decoding,
-    ⟨_, _, _, _, _, _, _, _, _, Candidate.views, Candidate.updates, Candidate.prices⟩,
+    ⟨_, _, _, _, _, _, _, _, _, Candidate.views, Candidate.updates, Candidate.prices.execution⟩,
     _, _, _, _, _, _, _, _, _, _, Candidate.settlement⟩
 end FormalEVM.Request
 """
