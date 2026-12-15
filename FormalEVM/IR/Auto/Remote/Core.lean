@@ -42,6 +42,8 @@ structure Sent (j : State) (f : World.Frame) (held : Bool) (obs : List Observati
   paid : StaticRead.fee p target ≤ p.env.gas
   site : ∃ rest, StaticRead.Site p target (calldata req) rest 28
   state : if held then Gate.locked p.journal f.owner else p.journal.ledger = j.ledger
+  others : ∀ token, token ≠ f.owner →
+    p.journal.ledger.state.current token = j.ledger.state.current token
 
 def decode (e : Exit) : Reply :=
   if e.success then
