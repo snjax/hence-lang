@@ -123,4 +123,12 @@ elab "infer_exchange " ds:term " selecting " ks:term " using " enc:term
     let #[d] := methods | throwError "expected one indexed action"
     infer ramp norm fn state ctx encode d.consumeMData slots
 
+elab "infer_exchange " ds:term " using " enc:term
+    " with_kernels " a:ident ", " b:ident ", " c:ident : term => do
+  let ramp ← realizeGlobalConstNoOverloadWithInfo a
+  let norm ← realizeGlobalConstNoOverloadWithInfo b
+  let fn ← realizeGlobalConstNoOverloadWithInfo c
+  Payout.locate ds enc "exchange" fun state ctx encode d slots =>
+    infer ramp norm fn state ctx encode d slots
+
 end FormalEVM.IR.Auto.Exchange

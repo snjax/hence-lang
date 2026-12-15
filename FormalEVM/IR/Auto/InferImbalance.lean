@@ -103,15 +103,24 @@ private def infer (ramp burn : Name) (env : Payout.Env) (term supply amp : Expr)
     mkAppM ``Plan.mk #[toExpr flag,toExpr slot,tag,toExpr params.toList,toExpr reserveRefs.toList,
       toExpr amountRefs.toList,toExpr costs.toList,tail]
 
+private def extract (ramp burn : Name) (env : Payout.Env) (fn : Expr) : MetaM Expr :=
+  withLocalDeclD `supply (mkConst ``Nat) fun supply =>
+    withLocalDeclD `amp (mkConst ``Nat) fun amp =>
+      infer ramp burn env fn supply amp
+
 elab "infer_imbalance " ds:term " selecting " ks:term " using " enc:term
     " with_kernels " a:ident ", " b:ident : term => do
   let ramp ← realizeGlobalConstNoOverloadWithInfo a
   let burn ← realizeGlobalConstNoOverloadWithInfo b
   withSelection ds enc (some ks) fun state ctx encode slots methods => do
     let #[d] := methods | throwError "expected one withdrawal action"
-    Payout.withUintAction state ctx encode d slots fun env fn =>
-      withLocalDeclD `supply (mkConst ``Nat) fun supply =>
-        withLocalDeclD `amp (mkConst ``Nat) fun amp =>
-          infer ramp burn env fn supply amp
+    Payout.withUintAction state ctx encode d slots (extract ramp burn)
+
+elab "infer_imbalance " ds:term " using " enc:term
+    " with_kernels " a:ident ", " b:ident : term => do
+  let ramp ← realizeGlobalConstNoOverloadWithInfo a
+  let burn ← realizeGlobalConstNoOverloadWithInfo b
+  Payout.locate ds enc "imbalance" fun state ctx encode d slots =>
+    Payout.withUintAction state ctx encode d slots (extract ramp burn)
 
 end FormalEVM.IR.Auto.Imbalance

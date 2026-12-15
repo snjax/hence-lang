@@ -144,4 +144,12 @@ elab "infer_deposit " ds:term " selecting " ks:term " using " enc:term
     let #[d] := methods | throwError "expected one deposit action"
     Payout.withUintAction state ctx encode d slots (extract ramp invFn mint)
 
+elab "infer_deposit " ds:term " using " enc:term
+    " with_kernels " a:ident ", " b:ident ", " c:ident : term => do
+  let ramp ← realizeGlobalConstNoOverloadWithInfo a
+  let invFn ← realizeGlobalConstNoOverloadWithInfo b
+  let mint ← realizeGlobalConstNoOverloadWithInfo c
+  Payout.locate ds enc "deposit" fun state ctx encode d slots =>
+    Payout.withUintAction state ctx encode d slots (extract ramp invFn mint)
+
 end FormalEVM.IR.Auto.Deposit

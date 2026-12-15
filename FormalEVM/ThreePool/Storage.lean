@@ -60,16 +60,18 @@ def virtualRows := infer_rows methods using storage views_with [Math.getD_mem] w
 def estimateRows := infer_rows methods using storage views_with [Math.estimate] without_refs []
 def singleRows := infer_rows methods using storage views_with [Pool.one] without_refs []
 def singleWriteRows := infer_rows methods using storage actions_with [Pool.one] without_refs []
-def depositRows := infer_rows methods using storage actions_with [Math.mint] without_refs []
-def imbalanceRows := infer_rows methods using storage actions_with [Math.burn] without_refs []
-def tradeRows := infer_rows methods using storage actions_with [Math.exchange] without_refs []
-def removeRows := infer_rows methods using storage actions_with [Events.withdraw] without_refs []
 
-def depositPlan := infer_deposit methods selecting depositRows using storage
+def depositMatch := infer_deposit methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD_mem, DSL.ThreePool.Math.mint
-def tradePlan := infer_exchange methods selecting tradeRows using storage
+def depositRows := depositMatch.rows
+def depositPlan := depositMatch.plan
+def tradeMatch := infer_exchange methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.norm, DSL.ThreePool.Math.gross
-def payoutPlan := infer_payout methods selecting removeRows using storage
+def tradeRows := tradeMatch.rows
+def tradePlan := tradeMatch.plan
+def payoutMatch := infer_payout methods using storage
+def removeRows := payoutMatch.rows
+def payoutPlan := payoutMatch.plan
 
 def ampPlan := infer_kernel methods selecting (quoteA ++ changeA ++ freezeA)
   using storage with_fn DSL.ThreePool.Math.ramp
@@ -83,8 +85,10 @@ def estimatePlans := infer_choice_queries methods selecting estimateRows using s
 def singlePlan := infer_indexed_payout methods selecting (singleRows ++ singleWriteRows) using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD, DSL.ThreePool.Math.solveY]
 
-def unbalancedPlan := infer_imbalance methods selecting imbalanceRows using storage
+def unbalancedMatch := infer_imbalance methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.burn
+def imbalanceRows := unbalancedMatch.rows
+def unbalancedPlan := unbalancedMatch.plan
 
 def quoteRows := infer_rows methods using storage views_with [Pool.quote] without_refs []
 def quotePlan := infer_queries methods selecting quoteRows using storage

@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.Send
 import FormalEVM.IR.Auto.InferRemote
 
 /-! Untrusted lowering of small external-call helpers, independent of any
@@ -88,6 +89,7 @@ def inspect (slots : Array Expr) (ctx amount term : Expr) : MetaM Expr := do
     let call ← describe slots ctx amount req policy
     mkAppM ``Plan.mk #[call,toExpr (result : String),noMeter]
   if ← isDefEq flow (← mkAppM ``word #[req]) then return ← simple "word" "word"
+  if ← isDefEq flow (← mkAppM ``DSL.Fixed.send #[req]) then return ← simple "true" "unit"
   for optional in [false,true] do
     if ← isDefEq flow (← mkAppM ``move #[req,toExpr optional]) then
       return ← simple (if optional then "optional" else "true") "unit"

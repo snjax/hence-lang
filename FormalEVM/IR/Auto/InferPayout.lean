@@ -7,6 +7,25 @@ can fuse adjacent steps, but the linked bytes still need Sequence replay. -/
 namespace FormalEVM.IR.Auto.Payout
 open DSL.Fixed Lean Meta Elab Inference Update
 
+-- Untrusted producers can ask for the only matching action in an API.
+-- The returned index feeds the independent coverage and replay checks.
+structure Located (α : Type) where
+  index : Nat
+  plan : α
+
+def Located.rows {α : Type} (r : Located α) := [r.index]
+
+def locate (ds enc : Term) (family : String)
+    (lower : Expr → Expr → Expr → Expr → Array Expr → MetaM Expr) : Term.TermElabM Expr :=
+  withSelection ds enc none fun state ctx encode slots methods => do
+    let mut found := #[]
+    for d in methods, i in [:methods.size] do
+      if !d.consumeMData.isAppOfArity ``action 4 then continue
+      if let some p ← observing? (lower state ctx encode d.consumeMData slots) then
+        found := found.push (i,p)
+    let #[(i,p)] := found | throwError "expected one {family} action, matches at {found.map Prod.fst}"
+    mkAppM ``Located.mk #[mkNatLit i,p]
+
 inductive Step where
   | read (slot tag : Nat)
   | send (call : Calls.Call) (amount : Source)
@@ -132,5 +151,16 @@ elab "infer_payout " ds:term " selecting " ks:term " using " enc:term : term => 
   withSelection ds enc (some ks) fun state ctx encode slots methods => do
     let #[d] := methods | throwError "expected one payout action"
     withUintAction state ctx encode d slots fun env fn => walk env fn
+
+-- A scalar local change can also be lowered by walk. Reserve automatic
+-- selection here for a payout with both an external read and a payment.
+elab "infer_payout " ds:term " using " enc:term : term =>
+  locate ds enc "payout" fun state ctx encode d slots =>
+    withUintAction state ctx encode d slots fun env fn => do
+      let p ← walk env fn
+      let steps ← elements (← mkAppM ``Plan.steps #[p])
+      unless steps.any (·.isAppOf ``Step.read) && steps.any (·.isAppOf ``Step.send) do
+        throwError "expected a read and a payment"
+      return p
 
 end FormalEVM.IR.Auto.Payout
