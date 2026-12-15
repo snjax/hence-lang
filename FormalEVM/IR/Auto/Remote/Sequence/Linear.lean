@@ -100,9 +100,9 @@ theorem flagT : flag True = 1 := rfl
 theorem flagF : flag False = 0 := rfl
 
 theorem pairedAsk {req : Request} {resume : Reply → DSL.Fixed.Flow (Result σ)}
-    {ret : Nat} {k : Nat → (Nat → Bool) → DSL.Fixed.Flow (Result σ) → Prop}
-    (ready : readOK req ∧ xs = operands req ret (xs.drop 6) ∧
-      ws = Token.words req (ws.drop (req.args.length+1)) ∧ (xs.drop 6).length ≤ 1017)
+    {ret : World.Execution.StaticRead.Resume} {k : Nat → (Nat → Bool) → DSL.Fixed.Flow (Result σ) → Prop}
+    (ready : readOK req ∧ xs = argsFor req ret (xs.drop (5 + (ret.rest []).length)) ∧
+      ws = Token.words req (ws.drop (req.args.length+1)) ∧ (xs.drop (5 + (ret.rest []).length)).length ≤ 1017)
     (reverted : resume .reverted = .fail)
     (bad : resume .malformed = .fail)
     (ok : ∀ n, n < 2^256 → ∀ warm, k n warm (resume (.returned [n]))) :
@@ -142,7 +142,7 @@ macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
 
 macro "sequence_read" "[" rules:ident,* "]" : tactic => `(tactic|
   (refine pairedAsk ?_ rfl rfl ?_
-   · simp [readOK,operands,Token.words,Header.layout,encoded, *, -Nat.reducePow, $[$rules:ident],*]
+   · simp [readOK,argsFor,World.Execution.StaticRead.Resume.rest,Token.words,Header.layout,encoded, *, -Nat.reducePow, $[$rules:ident],*]
      finish_sequence
    intro n hn warm
    simp only [DSL.Fixed.Flow.bind,hn,ite_true]))
