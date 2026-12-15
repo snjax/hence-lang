@@ -37,6 +37,7 @@ structure Sent (j : State) (f : World.Frame) (held : Bool) (obs : List Observati
   address : req.target = target.val
   owner : p.env.owner = f.owner
   depth : p.journal.depth = j.depth
+  images : p.journal.ledger.code = j.ledger.code
   seen : p.observations = obs
   paid : StaticRead.fee p target ≤ p.env.gas
   site : ∃ rest, StaticRead.Site p target (calldata req) rest 28
