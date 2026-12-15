@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteHistory
-import FormalEVM.IR.Auto.ServiceLiquidityResolution
+import FormalEVM.IR.Auto.ServiceLiquidityExecution
 import FormalEVM.IR.Auto.ServiceRoutePrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
@@ -213,6 +213,9 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
+  liquidityRun : ServiceLiquidityEntry.Execution actions body w.plan w.targets w.receiver
+    w.gates w.readers w.seedSite w.query w.addReserve w.removeReserve w.addPriced w.removePriced
+    w.refundShares w.perform w.transferGas w.removed w.adds w.removes w.issueName w.burnName
   firstIssue : ∀ {b : Process} {token factory : World.Address},
     image b = body → b.cpu = ⟨w.acquireFirst,[],[]⟩ →
     (ServiceSeed.book b).current 0 = token.val →
@@ -223,7 +226,8 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
 theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
     Checked actions boot body base total w := by
   refine ⟨h,?_,h.route,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
-    h.lpEntry.resolution,?_⟩
+    h.lpEntry.resolution,h.lpEntry.resolution.execute h.liquidity.parsed h.seed
+      h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
     have decoded := (reach h.direct src sel img native asset).2
     have empty : call = none → d.input.data = [] := by

@@ -233,7 +233,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceCompletion.Certificate.eth", "IR.Auto.ServiceCompletion.Certificate.token",
     "IR.Auto.ServiceLPSettlement.proceed", "IR.Auto.ServiceLPSettlement.commit",
     "IR.Auto.ServiceRedemption.certify", "IR.Auto.ServiceMoreIssue.certify", "IR.Auto.ServiceRouteSettlement.eval",
-    "IR.Auto.ServiceLiquidityEntry.Certificate.resolution",
+    "IR.Auto.ServiceLiquidityEntry.Certificate.resolution", "IR.Auto.ServiceLiquidityEntry.Resolution.execute",
     "IR.Auto.ServiceRoutes.Resolution.source", "IR.Auto.ServiceRouteSource.Arguments.agree",
     "IR.Auto.ServiceRouteSource.Pricing.history", "IR.Auto.ServiceRouteSource.Reads.blocked",
     "IR.Auto.ServiceRouteSource.Arguments.operands", "IR.Auto.ServiceRouteSource.Certificate.pricing",
@@ -803,7 +803,7 @@ def main():
 
 
 MARKET_TESTS = (
-    "entry", "replay", "surface", "segments", "pc",
+    "entry", "replay", "liquidity_execution", "surface", "segments", "pc",
     "trade", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "peer_payment", "completion", "receipt", "peer_completion",
