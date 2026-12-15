@@ -30,22 +30,26 @@ variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header}
     {rows : List FixedEntry.Row} {labels : List Nat} {tr : Trace}
     {pre : σ → Storage.State → Prop} {post : PostFor σ} {d : Endpoint σ}
 
-def Implements (pre : σ → Storage.State → Prop) (post : PostFor σ)
+abbrev InputPre (σ : Type) := World.Frame → σ → Storage.State → Prop
+
+def ImplementsFor (pre : InputPre σ) (post : PostFor σ)
     (d : Endpoint σ) (tr : Trace) :=
   Faithful d.header tr.tests ∧
-  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), pre a s →
+  ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), pre f a s →
     accepted d.header (World.Pure.input f) = true →
     tr.flow.eval (WP.words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val s
       (post d a (Surface.message j f) (World.Pure.input f) s) [] s
 
-def LinkedAs (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) (post : PostFor σ)
+abbrev Implements (pre : σ → Storage.State → Prop) := ImplementsFor (fun _ => pre)
+
+def LinkedFor (c : Bytes) (p : Bucket.Plan) (pre : InputPre σ) (post : PostFor σ)
     (d : Endpoint σ) (ack : Bool) :=
   ∃ ts, Faithful d.header ts ∧
   ∀ (j : State) (f : World.Frame) a, j.ledger.code f.codeAt = c →
     World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
-    pre a (project j f.owner) →
+    pre f a (project j f.owner) →
     (Gate.locked j f.owner → run j f = some (Gate.refusal j f.gas)) ∧
     (¬Gate.locked j f.owner →
       if Region.allowed d.header.size (World.Pure.input f) then
@@ -55,10 +59,13 @@ def LinkedAs (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
         else run j f = refused j f (FixedEntry.fee p f d.header + charge (World.Pure.input f) ts)
       else run j f = refused j f (FixedEntry.fee p f d.header))
 
-theorem linkAs {ack : Bool} {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
+abbrev LinkedAs (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) :=
+  LinkedFor c p (fun _ => pre)
+
+theorem linkFor {requirement : InputPre σ} {ack : Bool} {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : checkAs ack c p labels tag d.header.size tr = true)
-    (model : Implements pre post d tr) : LinkedAs c p pre post d ack := by
+    (model : ImplementsFor requirement post d tr) : LinkedFor c p requirement post d ack := by
   simp only [checkAs,List.any_eq_true,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at code
   obtain ⟨m,member,⟨⟨eq,gate⟩,widths⟩,mode⟩ := code
   refine ⟨tr.tests,model.1,?_⟩
@@ -100,18 +107,33 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : check c p labels tag d.header.size tr = true)
     (model : Implements pre post d tr) : Linked c p pre post d :=
-  linkAs (ack := false) ok mem dests sig code model
+  linkFor (ack := false) ok mem dests sig code model
 
-def LinkedHeader (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
+def LinkedHeaderFor (c : Bytes) (p : Bucket.Plan) (pre : InputPre σ)
     (post : PostFor σ) (d : Endpoint σ) :=
-  supported d.header = true ∧ LinkedAs c p pre post d (acknowledges d.header)
+  supported d.header = true ∧ LinkedFor c p pre post d (acknowledges d.header)
+
+abbrev LinkedHeader (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) :=
+  LinkedHeaderFor c p (fun _ => pre)
+
+theorem linkHeaderFor {requirement : InputPre σ} {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
+    (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
+    (code : checkHeader c p labels tag d.header tr = true)
+    (model : ImplementsFor requirement post d tr) : LinkedHeaderFor c p requirement post d := by
+  obtain ⟨okHeader,path⟩ := Bool.and_eq_true_iff.mp code
+  exact ⟨okHeader,linkFor ok mem dests sig path model⟩
+
+theorem linkAs {ack : Bool} {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
+    (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
+    (code : checkAs ack c p labels tag d.header.size tr = true)
+    (model : Implements pre post d tr) : LinkedAs c p pre post d ack :=
+  linkFor ok mem dests sig code model
 
 theorem linkHeader {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : checkHeader c p labels tag d.header tr = true)
-    (model : Implements pre post d tr) : LinkedHeader c p pre post d := by
-  obtain ⟨okHeader,path⟩ := Bool.and_eq_true_iff.mp code
-  exact ⟨okHeader,linkAs ok mem dests sig path model⟩
+    (model : Implements pre post d tr) : LinkedHeader c p pre post d :=
+  linkHeaderFor ok mem dests sig code model
 
 theorem uint (data : Bytes) : EVM.read 32 data < 2^256 := read_lt 32 data
 
