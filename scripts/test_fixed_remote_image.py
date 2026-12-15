@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import fixed, fixed_sends, fixed_update_image, fixed_updates, lift, lift_remote
+from backend import fixed, fixed_dispatch, fixed_sends, fixed_update_image, fixed_updates, lift, lift_remote
 from backend.fixed_update_image import compile_runtime
 
 
@@ -49,14 +49,26 @@ def scale_image(a, b, match=None):
                            sends=[row], match_code=match)
 
 
-def variable_width():
+def variable_width(**kwargs):
     # Keep the first and third words across STATICCALL. A later extension
     # from two to four arguments must reuse the third word before MSIZE.
     args = [["sender", "self", "sender"], ["self"], ["self", "sender"],
             ["self", "sender", "temp0", "self"]]
     steps = [dict(target=0, tag=0xaabbcc00+i, args=v) for i, v in enumerate(args)]
     row = dict(steps[0], name="vary", types=[], reads=[1], following=steps[1:], writes=[])
-    return compile_runtime(fixed_updates.Updates([]), methods={"vary": (0x11223344, 0, False)}, sends=[row])
+    return compile_runtime(fixed_updates.Updates([]), methods={"vary": (0x11223344, 0, False)}, sends=[row], **kwargs)
+
+
+def mixed_image(counts, **kwargs):
+    # Equal read counts share code up to a renaming of the two storage keys.
+    rows = []
+    for i, n in enumerate(counts):
+        read = dict(target=i % 2, tag=0x12345678, args=[])
+        send = dict(target=1 - i % 2, tag=0x10203040, args=["temp0"])
+        rows.append(dict(read, name=f"swap{i}", types=[], writes=[], reads=list(range(n)),
+                         following=[read] * (n-1) + [send]))
+    methods = {r["name"]: (0x11223344+i, 0, False) for i, r in enumerate(rows)}
+    return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kwargs)
 
 
 def checked_request():
@@ -89,6 +101,12 @@ def arithmetic_path(tests, outputs, **kwargs):
                reads=[0], following=[send], writes=[])
     return compile_runtime(fixed_updates.Updates([]), methods={"batch": (0x11223344, 1, False)},
                            sends=[row], **kwargs)
+
+
+def without_mixed_inlining():
+    emit = fixed_sends.emit
+    return patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                        emit(*args, **(kw | dict(inline_mixed_reads=False))))
 
 
 def without_last_use():
@@ -134,7 +152,7 @@ class RemoteImage(unittest.TestCase):
                     self.assertEqual(arithmetic_path(tests, outputs, match_code=image.code), image)
                     hint = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True,
                                              arithmetic=True)
-                    self.assertEqual(hint.count(".invoke "), 1)
+                    self.assertEqual(hint.count("(.direct "), 1)
                     self.assertEqual(hint.count(".move "), 1)
 
     def test_last_use_window(self):
@@ -331,9 +349,62 @@ class RemoteImage(unittest.TestCase):
         hint = lift_remote.trace(out.code, out.body_pc[0], effects=True, mixed=True)
         self.assertEqual(hint.count(".msize "), 4)
         self.assertEqual(hint.count(".move "), 3)
-        self.assertEqual(hint.count(".invoke "), 1)
+        self.assertIn("(.dup 5) (.direct 20 (.op (.next .zero) (.mload ", hint)
         self.assertEqual(hint.count("(.next .load)"), 1)
         self.assertEqual([hint.count(f".word {i} ") for i in range(5)], [4, 2, 2, 2, 1])
+        with without_mixed_inlining():
+            archived = variable_width()
+        self.assertEqual(sha256(archived.code).hexdigest(),
+                         "2a54cee0bb0e660c3f9078a83215f33b37247941641b11e8ae9186d17df4499e")
+        self.assertEqual(len(archived.code) - len(out.code), 8)
+        self.assertLess(fixed_dispatch.deployment(out.code, None), fixed_dispatch.deployment(archived.code, None))
+        self.assertEqual(hint.count("(.direct "), 1)
+        self.assertEqual(lift_remote.trace(archived.code, archived.body_pc[0], effects=True,
+                                           mixed=True).count("(.invoke "), 1)
+        for image in (out, archived):
+            self.assertEqual(variable_width(match_code=image.code), image)
+
+    def test_mixed_read_guard(self):
+        out = variable_width()
+        marker = bytes.fromhex("5afa3d6020141615601457")
+        self.assertIn(marker + bytes.fromhex("5f51"), out.code)
+        for i in range(1, len(marker)):
+            with self.subTest(offset=i):
+                altered = bytearray(out.code)
+                altered[out.code.index(marker) + i] ^= 1
+                self.assertRaises(ValueError, lift_remote.trace, altered, out.body_pc[0], effects=True, mixed=True)
+                with self.assertRaisesRegex(ValueError, "runtime.hex"):
+                    variable_width(match_code=bytes(altered))
+        short = out.code.replace(marker, marker.replace(b"\x60\x20", b"\x59"))
+        with self.assertRaisesRegex(ValueError, "expected explicit word size"):
+            lift_remote.trace(short, out.body_pc[0], effects=True, mixed=True)
+
+    def test_profiled_mixed_reads(self):
+        for counts, savings in (((3,), [100]), ((1, 2), [26, 74]), ((3, 3, 1), [100, 100, 37])):
+            def build(**kw):
+                return mixed_image(counts, **kw)
+
+            shared = build()
+            direct = build(expected_calls=10_000)
+            self.assertEqual(build(expected_calls=0), shared)
+            self.assertEqual(build(call_weights={"0xffffffff": 10_000}), shared)
+            delta = fixed_dispatch.deployment(direct.code, None) - fixed_dispatch.deployment(shared.code, None)
+            self.assertGreater(delta, 0)
+            self.assertGreater(len(direct.code), len(shared.code))
+            for image, kind in ((shared, "invoke"), (direct, "direct")):
+                self.assertEqual(build(match_code=image.code), image)
+                for pc, count in zip(image.body_pc, counts):
+                    hint = lift_remote.trace(image.code, pc, effects=True, mixed=True)
+                    self.assertEqual(hint.count(f"(.{kind} "), count)
+                    self.assertEqual(hint.count("(.move "), 1)
+            # Uniform workloads do not reorder the dispatcher. On a single
+            # method the precise same threshold also applies to a named weight.
+            limit = (delta * len(counts) + sum(savings) - 1) // sum(savings)
+            self.assertEqual(build(expected_calls=limit-1), shared)
+            self.assertEqual(build(expected_calls=limit), direct)
+            if len(counts) == 1:
+                self.assertEqual(build(call_weights={"swap0": limit-1}), shared)
+                self.assertEqual(build(call_weights={"swap0": limit}), direct)
 
     def test_strict_call_layout(self):
         for count in (1, 2, 3, 16):
@@ -707,6 +778,27 @@ class RemoteImage(unittest.TestCase):
                 self.assertEqual([(c["to"], c["input"]) for c in trace["calls"]],
                                  [(c["to"], c["input"].replace(addr[2:], target[2:])) for c in frame["calls"]])
 
+            # The very first STATICCALL falls through to the shared
+            # helper, even for methods that share one physical body.
+            for counts, savings in (((1,), [26]), ((2,), [63]), ((1, 2), [26, 74]),
+                                    ((3, 3, 1), [100, 100, 37])):
+                with without_mixed_inlining():
+                    shared = mixed_image(counts)
+                direct = mixed_image(counts, expected_calls=10_000)
+                slots = [(i, "addr", int(p, 16)) for i, p in enumerate(peers)]
+                addrs = [deploy(image.code, slots) for image in (shared, direct)]
+                for i, gain in enumerate(savings):
+                    gas = []
+                    for addr in addrs:
+                        receipt = rpc.send(dict(base, to=addr, data=f"0x{0x11223344+i:08x}"))
+                        self.assertEqual(receipt["status"], "0x1")
+                        gas.append(int(receipt["gasUsed"], 16))
+                        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                        self.assertEqual([(c["type"], c["to"], c["input"]) for c in trace["calls"]],
+                                         [("STATICCALL", peers[i % 2], "0x12345678")] * counts[i] +
+                                         [("CALL", peers[1 - i % 2], "0x10203040" + word(1))])
+                    self.assertEqual(gas[0] - gas[1], gain)
+
             out = variable_width()
             addr = deploy(out.code, [(0, "addr", int(peers[0], 16))])
             receipt = rpc.send(dict(base, to=addr, data="0x11223344"))
@@ -753,6 +845,15 @@ class RemoteImage(unittest.TestCase):
                 ok = size == 32 and terminal == "f3"
                 peer = deploy(bytes.fromhex(f"602a5f5260{size:02x}5f{terminal}"))
                 target = int(peer, 16)
+                # A bad reply must stop the mixed sequence before its payment.
+                addr = deploy(mixed_image((1,)).code, [(0, "addr", target), (1, "addr", int(peers[1], 16))])
+                receipt = rpc.send(dict(base, to=addr, data="0x11223344"))
+                self.assertEqual(receipt["status"], hex(int(ok)))
+                trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                expected = [("STATICCALL", peer, "0x12345678")]
+                if ok:
+                    expected.append(("CALL", peers[1], "0x10203040" + word(42)))
+                self.assertEqual([(c["type"], c["to"], c["input"]) for c in trace["calls"]], expected)
                 for rows in (reads, reads[:1], reads[1:], [SYNC | dict(name="funds", output=None)]):
                     methods = {r["name"]: METHODS[r["name"]] for r in rows}
                     out = remote_only(rows, methods)
