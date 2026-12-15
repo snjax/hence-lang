@@ -22,7 +22,7 @@ def block(code, pc, ops, end=None):
             raise ValueError("unterminated guard block")
         byte = code[pc]
         pc += 1
-        if byte in (0x60, 0x61):
+        if 0x60 <= byte <= 0x63:
             width = byte - 0x5f
             result.append((width, int.from_bytes(code[pc:pc+width], "big")))
             pc += width

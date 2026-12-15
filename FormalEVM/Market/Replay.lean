@@ -214,11 +214,11 @@ theorem Stages.route {actions boot body base total w} (h : Stages actions boot b
   · apply prices.input ctx cpu (ready.positive side)
     intro a x ok
     exact settle a x _ token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
-      ok.sizeEq ok.fit ok.slot ok.rw j
+      ok.sizeEq ok.fit ok.slot ok.rw (by rw [ok.snap,ready.snap]; exact hit) j
   · apply prices.output ctx cpu
     intro a x n ok
     exact settle a x n token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
-      ok.sizeEq ok.fit ok.slot ok.rw j
+      ok.sizeEq ok.fit ok.slot ok.rw (by rw [ok.snap,ready.snap]; exact hit) j
 
 theorem Stages.program {actions boot body base total w} (h : Stages actions boot body base total w)
     {p} (src : DSL.Service.Translation actions imports p) :
@@ -278,7 +278,8 @@ theorem Stages.routedResult {actions boot body base total w}
   obtain ⟨_,_,settle⟩ := ServiceRouteSettlement.eval (sites := w.settlements)
     (h.routed.priced r mem) h.settlement.ether.charge h.payment h.settlement.ether.logs
   obtain ⟨opened,fit,cpu,size,asset⟩ := atPrice
-  rw [settle a x n token peer to _ opened.img cpu size fit asset opened.rw j] at outcome
+  rw [settle a x n token peer to _ opened.img cpu size fit asset opened.rw
+    (by rw [same,ready.snap]; exact hit) j] at outcome
   obtain ⟨limits,delivered⟩ := ServiceRouteSettlement.settle_success
     h.settlement.ether.charge h.settlement.ether.logs opened coin fit outcome ok
   have env : (ServiceRouteSource.ambient (snapshot b)).Valid := by

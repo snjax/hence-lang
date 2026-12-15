@@ -40,22 +40,33 @@ structure Hop where
 def Hop.order (h : Hop) : Route.Order :=
   ⟨if h.lookup then .token else .exchange, h.exact, 0, 0, 0, 0, if h.transfer then some 0 else none, 0⟩
 
+def Hop.endpoint (r : Hop) : Endpoint :=
+  let e := {DSL.Exchange.Full.Route.Build.entry r.order with name := r.reader.name}
+  ⟨e.name,e.canonical,e.inputs⟩
+
 def Hop.target (h : Hop) (d : Snapshot) := arg d (if h.transfer then 5 else 4)
 def Hop.recipient (h : Hop) (d : Snapshot) := if h.transfer then arg d 4 else d.caller
 
-/-- Recompose the complete suffix, including variable price constraints,
-    from the declared market and method roles. -/
+/-- Source steps after the optional peer quote, shared by the compiler
+    shape check and the replay of the method on actual external replies. -/
+def pricedSteps (e : Exact) (j : Nat) (target to quote : DSL.Expr) (bounds : List Bound) : List Service.Action :=
+  let px := Route.Build.price e j quote
+  let (sold,eth,tokens) := if e == .output then (px,quote,DSL.Expr.arg 0)
+    else (DSL.Expr.arg 0,px,DSL.Expr.arg 1)
+  Liquidity.Term.readReserve :: Trade.Build.arithmetic e (.response j) Liquidity.Term.cash quote
+    (bounds.map (fun (g : Bound) => Liquidity.Term.demand (g.test px quote)) ++
+      Route.Build.forward e (j+1) target to sold eth tokens)
+
+def resolvedSteps (e : Exact) (j : Nat) (target to : DSL.Expr) (bounds : List Bound) :=
+  match e with
+  | .input => pricedSteps e j target to (.arg 0) bounds
+  | .output => Liquidity.Term.request target Route.peerPrice [.arg 0] ::
+      pricedSteps e (j+1) target to (.response j) bounds
+
+/-- Price tests come from this method, even if another method shares the
+    pricing subroutine or the same compiled limit block. -/
 def Hop.suffix (h : Hop) (peer : Expr) : List Service.Action :=
-  let i := Route.Build.count h.order
-  let out := h.exact == .output
-  let quote := if out then Expr.response i else .arg 0
-  let j := if out then i+1 else i
-  let price := Route.Build.price h.exact j quote
-  let to := Route.Build.destination h.order
-  let before := if out then [Liquidity.Term.request peer Route.peerPrice [.arg 0]] else []
-  let (sold,eth,tokens) := if out then (price,quote,Expr.arg 0) else (Expr.arg 0,price,Expr.arg 1)
-  before ++ Liquidity.Term.readReserve :: Trade.Build.arithmetic h.exact (.response j) Liquidity.Term.cash quote
-    (h.limits.map (fun l => Liquidity.Term.demand (l.test price quote)) ++ Route.Build.forward h.exact (j+1) peer to sold eth tokens)
+  resolvedSteps h.exact (Route.Build.count h.order) peer (Route.Build.destination h.order) h.limits
 
 /-- Only total expression checks may be removed. A response can be read
     only after its request. No other call can precede the pricing suffix. -/
@@ -128,12 +139,20 @@ structure Settlement where
 
 abbrev Settlements := Exact → Settlement
 
-def Hop.priced (h : Hop) (code : Bytes) (bad collect : Nat) (s : Settlement) :=
-  ∀ (d : Snapshot) (price quote peer to : Nat) (m : Bytes),
+/-- A straight-line limit block can serve multiple methods with identical tests. -/
+def Hop.limitPath (h : Hop) (code : Bytes) (bad collect : Nat) (s : Settlement)
+    (pc : Nat) (d : Snapshot) :=
+  ∀ (price quote peer to : Nat) (m : Bytes),
     let tail := if h.exact == .input then [price,peer,to] else [price,quote,peer,to]
     let amount := if h.exact == .input then arg d 0 else price
-    CheckedPath code d ⟨s.price,tail,m⟩ (h.limits.all (·.holds d.input price quote) = true)
+    CheckedPath code d ⟨pc,tail,m⟩ (h.limits.all (·.holds d.input price quote) = true)
       collect bad (amount :: s.collected :: tail) m
+
+/-- Pricing may merge methods. The selector is still the one admitted by
+    dispatch, even after lookup, external queries and the price kernel. -/
+def Hop.priced (h : Hop) (code : Bytes) (bad collect : Nat) (s : Settlement) :=
+  ∀ d : Snapshot, Region.sig d.input = ServiceRoute.tag h.endpoint →
+    h.limitPath code bad collect s s.price d
 
 /-- The exact-input route goes straight to the reserve request. Output
     instead calls the peer before requesting the local token balance. -/

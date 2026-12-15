@@ -56,6 +56,26 @@ def split_routes(source):
         direct, "require recipient != self\n    " + strict + "\n    return routeOutput", 1)
 
 
+def split_limits(source):
+    """Change the final limit in one method per direction, after external reads."""
+    for side, end, method, before, after in [
+        ("Input", "  transition routeOutput(", "tokenToTokenSwapInput",
+         "eth >= minEth", "eth > minEth"),
+        ("Output", "  external tokenToTokenSwapInput(", "tokenToExchangeTransferOutput",
+         "sold <= maxTokens", "sold < maxTokens"),
+    ]:
+        route, strict = "route" + side, "strict" + side
+        start = source.index("  transition " + route + "(")
+        stop = source.index(end, start)
+        original = source[start:stop]
+        assert before in original
+        body = original.replace(route + "(", strict + "(").replace(before, after)
+        source = source[:stop] + body + source[stop:]
+        call = source.index("return " + route + "(", source.index("  external " + method + "("))
+        source = source[:call] + source[call:].replace(route + "(", strict + "(", 1)
+    return source
+
+
 def accepted(proof):
     try:
         report = replay.audit(replay.check(proof))
@@ -69,7 +89,7 @@ def rejected(proof, expected, *, mismatch=False):
         replay.check(proof)
     except subprocess.CalledProcessError as err:
         output = err.stdout + err.stderr
-        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
+        errors = re.findall(r"Settlement\.lean:(\d+):\d+: error(?:\([^)]*\))?: ([^\n]+)", output)
         assert errors and not any("timeout" in msg for _, msg in errors), output
         lines = proof.splitlines()
         failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
@@ -104,21 +124,29 @@ def main():
                           "let target = findExchange(asset)\n    require asset != zero\n    return routeInput", 1)
     split = split.replace("require recipient != self\n    return routeInput",
                           "require recipient != self\n    " + strict + "\n    return routeInput", 1)
-    # Incompatible post-price tests still cannot share the price return site.
-    historical, normal, duplicates, plan, split_plan, *wrong = replay.market.trade_plans([
-        original, base, repeated, source, split,
+    # Distinct post-price checks should not force all four methods to change.
+    # Also split a third group so a successful path can skip one comparison
+    # before branching on the next.
+    strict_limits = split_limits(split_routes(original))
+    start = strict_limits.index("  transition routeOutput(")
+    stop = strict_limits.index("  transition strictOutput(", start)
+    quote = strict_limits[start:stop].replace("routeOutput(", "capQuote(").replace("eth <= maxEth", "eth < maxEth")
+    limit_source = (strict_limits[:stop] + quote + strict_limits[stop:]).replace(
+        "return routeOutput(", "return capQuote(", 1)
+    # Renaming the strict peer method also exercises short selectors.
+    alt = "narrow6"
+    limit_source = limit_source.replace("tokenToExchangeTransferOutput", alt)
+    historical, normal, duplicates, plan, split_plan, limit_plan, *others = replay.market.trade_plans([
+        original, base, repeated, source, split, limit_source,
         source.replace("sold < maxTokens && eth", "sold < maxEth && eth"),
         source.replace("sold < maxTokens && eth", "eth < maxTokens && eth"),
         source.replace("sold < maxTokens && eth", "sold <= maxTokens && eth")])
     historical_code, _, _ = replay.market.link_runtime(historical)
     assert historical_code.hex() == (replay.ROOT / "backend/market.runtime.hex").read_text().strip()
-    for other in wrong:
-        try:
-            replay.market.link_runtime(other)
-        except ValueError as err:
-            assert str(err) == "inconsistent guards sharing routeOutput", err
-        else:
-            raise AssertionError("shared incompatible route conditions")
+    # A different operand, argument or comparator also requires separate code.
+    for other in others:
+        _, labels, _ = replay.market.link_runtime(other)
+        assert labels["tokenToTokenTransferOutput.limits"] != labels["tokenToExchangeTransferOutput.limits"]
     code, at, mode = replay.market.link_runtime(plan)
     assert (code, at, mode) == replay.market.link_runtime(normal) == replay.market.link_runtime(duplicates)
     proof = certificate(source, plan, code, at)
@@ -177,7 +205,28 @@ def main():
     bad[pc+1:pc+3] = at["routeInput"].to_bytes(2, "big")
     index = next(i for i, hop in enumerate(split_plan["routes"]) if hop["name"] == first)
     rejected(certificate(split, split_plan, bytes(bad), at), {f"hop{index}_entry"})
-    print("Verified eight routed entries with shared and split guards, rejected inconsistent DSL and bytecode")
+    code, at, _ = replay.market.link_runtime(limit_plan)
+    assert replay.market.entries(limit_plan)[alt][0] == 0x00066E0B
+    assert b"\x62\x06\x6e\x0b" in code[at["roPrice"]:at[alt + ".selected"]]
+    same = "tokenToTokenTransferOutput"
+    assert at[same + ".limits"] == at["tokenToExchangeSwapOutput.limits"]
+    assert len({at[row["name"] + ".limits"] for row in limit_plan["routes"]}) == 5
+    names = accepted(certificate(limit_source, limit_plan, code, at))
+    assert {f"hop{i}_select" for i in range(8)} <= names
+
+    # Change the immediate selector and redirect another successful branch
+    # to the inclusive limit. Each rewrite is a valid EVM path in isolation.
+    bad = bytearray(code)
+    selector = replay.market.entries(limit_plan)[first][0].to_bytes(4, "big")
+    pos = bad.index(selector, at["riPrice"], at[first + ".selected"])
+    bad[pos] ^= 1
+    pc = at[alt + ".selected"] - 3
+    assert bad[pc:pc+2] == at[alt + ".limits"].to_bytes(2, "big")
+    bad[pc:pc+2] = at[same + ".limits"].to_bytes(2, "big")
+    keys = {row["name"]: f"hop{i}" for i, row in enumerate(limit_plan["routes"])}
+    rejected(certificate(limit_source, limit_plan, bytes(bad), at),
+             {keys[first] + "_priced", keys[alt] + "_priced"})
+    print("Verified eight routed methods with distinct guards and limits, rejected mismatched DSL, selectors and targets")
 
 
 if __name__ == "__main__":

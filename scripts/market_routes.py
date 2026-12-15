@@ -65,7 +65,7 @@ set_option linter.unusedSimpArgs false"""]
             proof.append(checks)
         return blocks[span]
 
-    names, readers, shared, priced = [], [], {}, {}
+    names, readers, shared, priced, post = [], [], {}, {}, []
     for row in plan["routes"]:
         key = f"hop{len(names)}"
         names.append(key)
@@ -110,25 +110,49 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
   resume := by rw [destinations]; decide
   guard := {shared[path]}
 """)
-        settle = (side, bounds(row))
+        price = labels["riPrice" if side == "Input" else "roPrice"]
+        start = labels.get(row["name"] + ".limits", price)
+        settle = side, start, bounds(row)
+        params = f"code reject {labels['collect']} (settlements .{side.lower()})"
         if settle not in priced:
             title = f"routedLimit{len(priced)}"
             priced[settle] = title
-            start = labels["riPrice" if side == "Input" else "roPrice"]
             body = guarded(title, start)
-            proof.append(f"""theorem {title} : Hop.priced {key} code reject {labels['collect']} (settlements .{side.lower()}) := by
+            proof.append(f"""theorem {title} : ∀ d, Hop.limitPath {key} {params} {start} d := by
   intro d price quote peer to m
   simp only [{key}, settlements, IR.Auto.ServiceLimits.Bound.holds, Token.arg, arg, List.all,
     Bool.and_eq_true, decide_eq_true_eq, and_true, ite_true, ite_false, Bool.false_eq_true, beq_self_eq_true]
 {body}
 """)
+        if start == price:
+            post.append(f"    · exact fun d _ => {priced[settle]} d")
+            continue
+
+        # The linker only suggests the selected span. Symbolically executing
+        # every comparison proves where the admitted selector actually goes.
+        tag = plan["surface"]["abi"][index]["tag"]
+        stop = labels[row["name"] + ".selected"]
+        stack = "[price,peer,to]" if side == "Input" else "[price,quote,peer,to]"
+        gas, span, steps = entry_steps(price, market_trades.block(code, price, ops, stop),
+            fallthrough="simp only [List.drop_zero, EVM.selector, hit]")
+        proof.append(f"""theorem {key}_select : IR.ServiceRoute.tag {key}.endpoint = {tag} ∧ {span} := by native_decide
+theorem {key}_priced : Hop.priced {key} {params} := by
+  intro d matchesTag price quote peer to m
+  have hit : EVM.read 4 d.input.data = {tag} := matchesTag.trans {key}_select.1
+  have path : ReadPath code d ⟨{price},{stack},m⟩ {gas} ⟨{start},{stack},m⟩ := by
+    have facts := {key}_select.2
+{indent(steps, "  ")}
+    exact ReadPath.refl _
+  exact CheckedPath.step path ({priced[settle]} d price quote peer to m)
+""")
+        post.append(f"    · exact {key}_priced")
     cases = " | ".join(["rfl"] * len(names))
     intro = f"""    intro h mem
     simp only [hops, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with {cases}"""
     members = "\n".join(f"    · exact {reader}" for reader in readers)
     paths = "\n".join(f"    · exact {key}_entry" for key in names)
-    post = "\n".join(f"    · exact {priced[row['path'], bounds(row)]}" for row in plan["routes"])
+    post = "\n".join(post)
     proof.append(f"""def peerSites : IR.Auto.ServiceRoutes.Sites
   | .input => ({labels['routeInput']}, {labels['routeInputPricing']})
   | .output => ({labels['routeOutput']}, {labels['routeOutputPricing']})

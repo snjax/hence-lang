@@ -94,7 +94,8 @@ def outcome (raw : List Nat) (deps : DSL.Service.Imports) (code : Bytes) (sites 
 abbrev Fee := Snapshot → Nat → Nat → Address → Address → Bytes → Nat
 
 def Paths (code : Bytes) (reject collect : Nat) (sites : Settlements) (r : Hop) (fee : Fee) : Prop :=
-  ∀ d price quote peer recipient m, CheckedPath.Metered code d
+  ∀ (d : Snapshot) price quote peer recipient m, Region.sig d.input = ServiceRoute.tag r.endpoint →
+    CheckedPath.Metered code d
     ⟨(sites r.exact).price,stack r.exact price quote peer recipient,m⟩
     (accepts r d price quote) (target d sites collect r.exact price quote peer recipient m)
     reject (fee d price quote peer recipient m)
@@ -104,7 +105,7 @@ def Settles (raw : List Nat) (deps : DSL.Service.Imports) (code : Bytes) (sites 
   ∀ (p : Process) (price quote : Nat) (token peer recipient : Address) (m : Bytes),
     image p = code → p.cpu = ⟨(sites r.exact).price,stack r.exact price quote peer recipient,m⟩ →
     m.length = 64 → price < 2^256 → (project p.journal p.env.owner).current 0 = token.val →
-    p.env.readOnly = false → ∀ j,
+    p.env.readOnly = false → Region.sig (snapshot p).input = ServiceRoute.tag r.endpoint → ∀ j,
     World.Execution.eval j p = outcome raw deps code sites collect perform gas paid
       peerInput peerOutput j p r price quote token peer recipient
         (fee (snapshot p) price quote peer recipient m)
@@ -115,17 +116,21 @@ variable {raw : List Nat} {deps : DSL.Service.Imports} {code : Bytes}
 
 theorem paths (priced : r.priced code reject collect (sites r.exact)) :
     ∃ fee, Paths code reject collect sites r fee := by
-  have bound (d : Snapshot) (price quote : Nat) (peer recipient : Address) (m : Bytes) :
+  have bound (d : Snapshot) (price quote : Nat) (peer recipient : Address) (m : Bytes)
+      (hit : Region.sig d.input = ServiceRoute.tag r.endpoint) :
       ∃ g, CheckedPath.Metered code d
         ⟨(sites r.exact).price,stack r.exact price quote peer recipient,m⟩
         (accepts r d price quote) (target d sites collect r.exact price quote peer recipient m)
         reject g := by
-    have path := priced d price quote peer.val recipient.val m
+    have path := priced d hit price quote peer.val recipient.val m
     unfold target
     apply CheckedPath.meter
     cases kind : r.exact <;> rw [kind] at path <;> exact path
-  exact ⟨fun d x y a b m => (bound d x y a b m).choose,
-    fun d x y a b m => (bound d x y a b m).choose_spec⟩
+  refine ⟨fun d x y a b m => if hit : Region.sig d.input = ServiceRoute.tag r.endpoint
+      then (bound d x y a b m hit).choose else 0, ?_⟩
+  intro d x y a b m hit
+  simp only [dite_eq_left hit]
+  exact (bound d x y a b m hit).choose_spec
 
 theorem eval (priced : r.priced code reject collect (sites r.exact))
     (charge : ServiceCharge.Certificate code reject collect perform gas)
@@ -136,8 +141,8 @@ theorem eval (priced : r.priced code reject collect (sites r.exact))
       Settles raw deps code sites collect perform gas paid peerInput peerOutput r fee := by
   obtain ⟨fee,proof⟩ := paths priced
   refine ⟨fee,proof,?_⟩
-  intro p price quote token peer recipient m img cpu mem fit slot rw j
-  have step := proof (snapshot p) price quote peer recipient m
+  intro p price quote token peer recipient m img cpu mem fit slot rw hit j
+  have step := proof (snapshot p) price quote peer recipient m hit
   unfold outcome
   rw [show p.cpu.memory = m by rw [cpu]]
   refine step.eval payment.gate.deny img cpu j _ ?_

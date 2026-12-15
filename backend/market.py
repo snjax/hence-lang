@@ -318,28 +318,38 @@ def direct(emit, method, rows, logs):
     emit(f"ethPaid: DEST CALLER {logs['EthPurchase']} @done JUMP")
 
 
-def route_guards(side, variants, common):
-    """Factor the pure phase *after* lookup. Keep each source row intact.
+def route_limits(emit, site, variants, entries, collect):
+    """Share each distinct conjunction at the price return site.
 
-    Routes can differ before pricing, but still share the same price return
-    address and must agree on the tests after pricing.
+    When only one group exists no dispatch is needed. Otherwise the most
+    frequent tests become the default. Each exceptional selector branches
+    with the price, optional quote and recipient stack untouched.
     """
-    def limits(row):
-        return {frozenset(limit.items()): limit for limit in row["limits"]}
+    groups = {}
+    for row in variants:
+        limits = {frozenset(test.items()): test for test in row["limits"]}
+        groups.setdefault(frozenset(limits), (limits, []))[1].append(row["name"])
+    (default, fallthrough), *extra = sorted(groups.values(), key=lambda g: -len(g[1]))
+    emit(f"{site}Price: DEST")
+    for _, names in extra:
+        for name in names:
+            tag, _ = entries[name]
+            emit(f"0 LOAD 224 SHR {tag} EQ @{name}.limits JUMPI {name}.selected:")
+    if extra:
+        emit(" ".join(f"{name}.selected:" for name in fallthrough))
+    for limits, names in [(default, fallthrough), *extra]:
+        if extra:
+            emit(" ".join(f"{name}.limits:" for name in names) + " DEST")
+        emit(f"{price_guards(limits.values())} @{site}Collected {collect} @collect JUMP")
+    emit(f"{site}Collected: DEST")
 
-    bounds = limits(variants[0])
-    if any(limits(row) != bounds for row in variants[1:]):
-        raise ValueError(f"inconsistent guards sharing route{side}")
-    shared = common | common_atoms(guard_atoms(row["shared"]) for row in variants)
-    return shared, price_guards(bounds.values())
 
-
-def routes(emit, method, rows, selectors):
+def routes(emit, method, rows, selectors, entries):
     # Preserve a common prefix of pure checks for both pricing directions.
     common = common_atoms(guard_atoms(row["shared"]) for row in rows)
     for side, group in groupby(rows, key=lambda row: row["path"]):
         variants = list(group)
-        shared, limits = route_guards(side, variants, common)
+        shared = common | common_atoms(guard_atoms(row["shared"]) for row in variants)
         prefixes = {}
         for row in variants:
             name = row["name"]
@@ -364,8 +374,7 @@ def routes(emit, method, rows, selectors):
         if side == "Input":
             reserve(emit, "riReserve")
             emit("@riPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
-            emit(f"riPrice: DEST {limits}")
-            emit("@riCollected 4 LOAD @collect JUMP riCollected: DEST")
+            route_limits(emit, "ri", variants, entries, "4 LOAD")
             # [ETH payment, peer, recipient]
             emit(f"{selectors['Input']} 224 SHL 0 STORE 36 LOAD 4 STORE 100 LOAD 36 STORE DUP3 68 STORE")
             emit(f"32 0 100 0 DUP5 DUP7 peerInput: GAS CALL {WORD}")
@@ -377,8 +386,7 @@ def routes(emit, method, rows, selectors):
             # An ABI-only peer may return a zero price. Require a positive
             # reserve explicitly since the reverse product check needs n > 0.
             emit(f"@roPrice DUP2 SELFBALANCE 0 MLOAD DUP1 ISZERO {FAIL} @priceOutput JUMP")
-            emit(f"roPrice: DEST {limits}")
-            emit("@roCollected DUP2 @collect JUMP roCollected: DEST")
+            route_limits(emit, "ro", variants, entries, "DUP2")
             # [sold, ETH payment, peer, recipient]
             emit(f"{selectors['Output']} 224 SHL 0 STORE 4 LOAD 4 STORE 100 LOAD 36 STORE DUP4 68 STORE")
             emit(f"32 0 100 0 DUP6 DUP8 peerOutput: GAS CALL {WORD}")
@@ -411,7 +419,7 @@ def link_runtime(plan):
     method = arms(emit, coverage, plan["payable"])
     liquidity(emit, method, logs, plan["liquidity"])
     direct(emit, method, plan["direct"], logs)
-    routes(emit, method, plan["routes"], plan["selectors"])
+    routes(emit, method, plan["routes"], plan["selectors"], rows)
     coverage.finish()
     data = image.link()
     labels = image.labels

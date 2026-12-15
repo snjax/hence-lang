@@ -12,7 +12,7 @@ open ServiceLimits (Bound)
 open Trade (Eval)
 open World (Address)
 open World.Execution (Process Snapshot snapshot)
-open ServiceRoutes (Hop)
+open ServiceRoutes (Hop resolvedSteps pricedSteps)
 open ServiceReplay (arg)
 open ServiceRouteSource (ambient entry order context replies)
 set_option maxRecDepth 15000
@@ -21,14 +21,6 @@ set_option maxHeartbeats 480000
 variable {a : DSL.Ambient} {s : DSL.State} {caller peer x n r : Nat}
   {ord : Route.Order} {vs : List Nat} {dest qty : DSL.Expr}
   {rs : List Answer} {tr : Trace} {gs : List Bound} {i : EVM.Input}
-
-def priced (e : Exact) (j : Nat) (target to quote : DSL.Expr) (bounds : List Bound) : List Action :=
-  let px := Route.Build.price e j quote
-  let (sold,eth,tokens) := if e == .output then (px,quote,DSL.Expr.arg 0)
-    else (DSL.Expr.arg 0,px,DSL.Expr.arg 1)
-  Term.readReserve :: Trade.Build.arithmetic e (.response j) Term.cash quote
-    (bounds.map (fun (g : Bound) => Term.demand (g.test px quote)) ++
-      Route.Build.forward e (j+1) target to sold eth tokens)
 
 def paid (a : DSL.Ambient) (s : DSL.State) (caller peer : Nat) (ord : Route.Order)
     (x n : Nat) :=
@@ -43,7 +35,7 @@ theorem advance (h : Route.Ready a s caller ord false vs dest peer)
     (hn : Eval (Route.ctx a s caller ord false) vs qty n)
     (value : price ord.exact r a.balance n = .success x) :
     Matches a s (run (Route.ctx a s caller ord false) (live (.abi (.returned r) :: rs) tr vs)
-      (priced ord.exact vs.length dest (Route.Build.destination ord) qty gs)
+      (pricedSteps ord.exact vs.length dest (Route.Build.destination ord) qty gs)
       [.uint] [Route.Build.priceOut ord.exact vs.length qty])
       (paid a s caller peer ord x n rs
         (tr ++ [.call (.abi (token s) 0 Liquidity.balanceOf [a.self] .abi .closed) (.abi (.returned r))])) := by
@@ -55,7 +47,7 @@ theorem advance (h : Route.Ready a s caller ord false vs dest peer)
       Liquidity.balanceOf.inputs [Term.who] = some [a.self] := by
     simp [Liquidity.balanceOf,Term.who,DSL.wireArgs,DSL.Expr.output,DSL.Expr.eval,Route.ctx,frame,
       DSL.Ambient.inject,DSL.Ty.fits,h.ok.address]
-  unfold priced Term.readReserve
+  unfold pricedSteps Term.readReserve
   dsimp only
   rw [ServiceSourceSteps.read (sig := Liquidity.balanceOf) (Trade.tokenAddress h.state)
     ready (decide_eq_true rf),skip,Route.Build.price,ServiceSourceSteps.limits hx (hn.append [r]) decoded accepted]
@@ -68,13 +60,6 @@ theorem advance (h : Route.Ready a s caller ord false vs dest peer)
   cases e
   · exact Route.forwardBlock (h.more r) h.valid.amount fit h.valid.limit qty₀ hx tokens
   · exact Route.forwardBlock (h.more r) fit nf h.valid.amount hx (hn.append [r]) qty₀
-
-
-def resolved (e : Exact) (j : Nat) (target to : DSL.Expr) (bounds : List Bound) :=
-  match e with
-  | .input => priced e j target to (.arg 0) bounds
-  | .output => Term.request target Route.peerPrice [.arg 0] ::
-      priced e (j+1) target to (.response j) bounds
 
 def calls (a : DSL.Ambient) (s : DSL.State) (peer : Nat) (ord : Route.Order) (n r : Nat) : Trace :=
   let reserve := Effect.call (.abi (token s) 0 Liquidity.balanceOf [a.self] .abi .closed) (.abi (.returned r))
@@ -89,13 +74,13 @@ theorem reduce (h : Route.Ready a s caller ord false vs dest peer)
     (value : price ord.exact r a.balance n = .success x) :
     Matches a s (run (Route.ctx a s caller ord false)
       (live (ServiceRoutePrice.answers ord.exact n r ++ rs) tr vs)
-      (resolved ord.exact vs.length dest (Route.Build.destination ord) gs)
+      (resolvedSteps ord.exact vs.length dest (Route.Build.destination ord) gs)
       [.uint] [Route.Build.value ord.exact vs.length])
       (paid a s caller peer ord x n rs (tr ++ calls a s peer ord n r)) := by
   obtain ⟨_,e,amt,_,_,_,_,_⟩ := ord
   cases e
   · exact advance h decoded accepted nf rf (qty := .arg 0) (fun _ => congrArg some (amount rfl).symm) value
-  · simp only [resolved,Route.Build.value,ServiceRoutePrice.answers,List.cons_append,List.nil_append]
+  · simp only [resolvedSteps,Route.Build.value,ServiceRoutePrice.answers,List.cons_append,List.nil_append]
     have fit := h.valid.amount
     rw [ServiceSourceSteps.read (sig := Route.peerPrice)
       (h.address.output (decide_eq_true h.peerFit) (by decide)) (ns := [amt])
@@ -107,17 +92,8 @@ theorem reduce (h : Route.Ready a s caller ord false vs dest peer)
     rw [← List.singleton_append (x := Effect.call _ _) (l := [_]),← List.append_assoc]
     exact advance (h.more n) decoded accepted nf rf (Route.newest _ vs n) value
 
-
-
 variable {program : Program} {hop : Hop} {d : Snapshot} {b q : Process}
   {src : Entry} {front : List Action} {pool to asset : Address}
-
-theorem suffix (hop : Hop) :
-    hop.suffix (ServiceRouteSource.peer hop) =
-      resolved hop.exact (Route.Build.count hop.order) (ServiceRouteSource.peer hop)
-        (Route.Build.destination hop.order) hop.limits := by
-  unfold Hop.suffix
-  cases hop.exact <;> rfl
 
 theorem destination (hop : Hop) (d : Snapshot) :
     Route.Build.destination hop.order = Route.Build.destination (order hop d) := by
@@ -167,9 +143,8 @@ theorem replay (args : ServiceRouteSource.Arguments program hop (snapshot b))
     rw [recipient,← args.recipient]
     rfl
   dsimp only
-  rw [suffix,ServiceRouteSource.result,count,destination,← trace,← pay]
+  rw [Hop.suffix,ServiceRouteSource.result,count,destination,← trace,← pay]
   exact reduce ready decoded accepted nf rf amount value
-
 
 open ServiceRouteSource (sameFactory history answers)
 open ServiceSettlement (Receipt Delivered)

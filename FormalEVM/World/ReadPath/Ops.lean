@@ -99,4 +99,14 @@ theorem push2 (v : Nat) (op : (c[pc]?.getD 0).toNat = 0x61)
     ReadPath c d ⟨pc,xs,m⟩ 3 ⟨pc+3,v::xs,m⟩ :=
   one (IR.Region.push2 op arg) ⟨by decide,room⟩
 
+theorem push3 (v : Nat) (op : (c[pc]?.getD 0).toNat = 0x62)
+    (arg : EVM.read 3 (c.drop (pc+1)) = v) (room : xs.length < 1024) :
+    ReadPath c d ⟨pc,xs,m⟩ 3 ⟨pc+4,v::xs,m⟩ :=
+  one (by simp only [EVM.step,op]; rw [← arg]; rfl) ⟨by decide,room⟩
+
+theorem push4 (v : Nat) (op : (c[pc]?.getD 0).toNat = 0x63)
+    (arg : EVM.read 4 (c.drop (pc+1)) = v) (room : xs.length < 1024) :
+    ReadPath c d ⟨pc,xs,m⟩ 3 ⟨pc+5,v::xs,m⟩ :=
+  one (Proof.Steps.push4 op arg) ⟨by decide,room⟩
+
 end FormalEVM.World.Execution.ReadPath

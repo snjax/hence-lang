@@ -12,10 +12,6 @@ variable {raw : List Nat} {deps : Imports} {code : Bytes} {q : Bucket.Plan}
   {ts : Targets} {receiver find query collect reject : Nat} {hs : List Header} {rs : List Decoder}
   {hops : List Hop} {sites : Sites} {settlements : Settlements} {r : Hop}
 
-def Hop.endpoint (r : Hop) : Endpoint :=
-  let e := {DSL.Exchange.Full.Route.Build.entry r.order with name := r.reader.name}
-  ⟨e.name,e.canonical,e.inputs⟩
-
 def Hop.valid (r : Hop) (d : Snapshot) := fits r.reader.types d.input ∧ r.reader.extra d
 def Hop.stack (r : Hop) (d : Snapshot) := [r.target d,r.recipient d]
 
