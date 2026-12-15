@@ -9,15 +9,23 @@ set_option maxHeartbeats 2000000
 variable {a : Ambient} {s : State} {caller minimum maximum deadline : Nat}
     {static : Bool} {rs : List Answer}
 
-private theorem enter (lo : minimum < 2^256) (hi : maximum < 2^256) (time : deadline < 2^256) :
-    Term.issuance.execute a.value (frame a s caller [minimum,maximum,deadline] static) rs =
+/-- A different public name or pricing policy on an existing pool does not
+    affect admission or the choice between first and subsequent deposits. -/
+def issueWith (name : String) (pricing : Service.Body) : Service.Entry :=
+  { Term.issuance with name, body := match Term.issuance.body with
+    | .branch checks choice _ fresh => .branch checks choice pricing fresh
+    | other => other }
+
+theorem enterIssue {name : String} {pricing : Service.Body}
+    (lo : minimum < 2^256) (hi : maximum < 2^256) (time : deadline < 2^256) :
+    (issueWith name pricing).execute a.value (frame a s caller [minimum,maximum,deadline] static) rs =
       if a.timestamp < deadline ∧ 0 < maximum ∧ 0 < a.value then
         if 0 < LP.supply s then
-          Term.funded.run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs}
+          pricing.run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs}
         else
           Term.fresh.run [.uint] (frame a s caller [minimum,maximum,deadline] static) {pending := rs}
       else done rs [] [] := by
-  simp [Service.Entry.execute,Term.issuance,Ty.fits,lo,hi,time,frame]
+  simp [Service.Entry.execute,issueWith,Term.issuance,Ty.fits,lo,hi,time,frame]
   by_cases t : a.timestamp < deadline
   · by_cases m : 0 < maximum
     · by_cases v : 0 < a.value
@@ -46,8 +54,9 @@ theorem add_iff {o : Service.Outcome} {t : State} (ok : a.Valid) (pre : Ambient.
   apply Matches.admits ok pre h sender _ o t
   rw [Term.add_entry]
   change Matches a s
-    (Term.issuance.execute a.value (frame a s caller [minimum,maximum,deadline] static) rs) _
-  rw [enter lo hi time,add]
+    ((issueWith Term.issuance.name Term.funded).execute a.value
+      (frame a s caller [minimum,maximum,deadline] static) rs) _
+  rw [enterIssue lo hi time,add]
   split
   next passed =>
     split

@@ -11,7 +11,7 @@ variable {a : Ambient} {s : State} {caller minimum maximum deadline q : Nat}
 def deposit (a : Ambient) (reserve : Nat) := a.value*reserve/(a.balance-a.value)+1
 def minted (a : Ambient) (s : State) := a.value*LP.supply s/(a.balance-a.value)
 
-private theorem issue (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
+theorem issueTail (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
     (sender : caller < 2^160) (funds : a.balance - a.value ≠ 0)
     (tokens : deposit a q < 2^256) (fits : LP.supply s + minted a s < 2^256) :
     Matches a s (run (frame a s caller [minimum,maximum,deadline] static)
@@ -81,7 +81,7 @@ private theorem price (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
         next paid =>
           split
           · split
-            next supply => exact issue ok pre h sender zero (Nat.lt_of_le_of_lt paid fit) supply
+            next supply => exact issueTail ok pre h sender zero (Nat.lt_of_le_of_lt paid fit) supply
             · exact Matches.done pre _ _ _ _
           · exact Matches.done pre _ _ _ _
         · exact Matches.done pre _ _ _ _

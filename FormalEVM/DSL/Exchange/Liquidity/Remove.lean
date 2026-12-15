@@ -8,7 +8,7 @@ open Service (Answer)
 variable {a : Ambient} {s : State} {caller amount minETH minTokens deadline q : Nat}
     {static : Bool} {rs : List Answer} {tr : Trace}
 
-private theorem burn (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
+theorem burnTail (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
     (sender : caller < 2^160) (funded : amount ≤ LP.balance s caller)
     (pos : 0 < LP.supply s) (x : amount * a.balance < 2^256) (y : amount * q < 2^256) :
     Matches a s (run (frame a s caller [amount,minETH,minTokens,deadline] static)
@@ -63,7 +63,7 @@ private theorem paid (ok : a.Valid) (pre : Ambient.Clean s) (h : Valid s)
       split
       · split
         · split
-          · exact burn ok pre h sender ‹_› pos x y
+          · exact burnTail ok pre h sender ‹_› pos x y
           · exact Matches.done pre _ _ _ _
         · exact Matches.done pre _ _ _ _
       · exact Matches.done pre _ _ _ _
