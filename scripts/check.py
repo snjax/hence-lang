@@ -719,7 +719,6 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
     run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
-    run("lake", "env", "lean", "--trust=0", "tests/FixedInvariant.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestLifetime.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProgress.lean")

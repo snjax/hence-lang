@@ -66,7 +66,7 @@ def certificate(ns, plan, out, trust):
     writes = list(out.action_indices)
     reads = [i for i in range(len(sizes)) if i not in writes]
     traces = ",\n".join(lift.trace(code, out.body_pc[i]) for i in reads)
-    steps = ",\n".join(lift.guarded(code, out.body_pc[i]) for i in writes)
+    steps = ",\n".join(lift.guarded(code, out.body_pc[i], arithmetic=True) for i in writes)
     plan = plan.copy()
     width = plan.pop("width")
     boot = constructor.creation(code, **plan)
@@ -100,15 +100,17 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
 def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
   verify_constructor with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array]
-def groups := Batch.Local.groups fields readIds writeIds
+def groups := Batch.Local.groups slots Safe fields readIds writeIds
 def ready := Batch.Views.ready slots Safe
 theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
   Batch.Local.readSet (tags := tags) (ts := paths) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl
 theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
     ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.Linked code router
-      (Fits slots) (Eventful.Agrees events slots) d :=
-  IR.Auto.Update.certifySelected writeIds changes entries destinations wired
+      (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
+      (Eventful.Agrees events slots) d :=
+  IR.Auto.Update.certifySelected (pre := Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
+    writeIds changes entries destinations wired
     rfl (by verify_guard_paths) (by replay_updates slots with events)
 theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
   Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
