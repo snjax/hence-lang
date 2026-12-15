@@ -117,6 +117,8 @@ python3 scripts/fem.py prove examples/fixed/CountCache.lean --engine fixed --tru
   --package "$unpacked/$name/artifacts/Trusted/CountCache-native" --out .work/FixedAssumed.lean
 ```
 
+В v6 входит `composition.TokenLink` для [Collection](../examples/fixed/Collection.lean) и конкретного ERC‑20. В v7 раздел `composition.Product` добавляет [обменник](../examples/fixed/Product.lean), проверку неубывания произведения резервов и две оценки округления для `sellX` и `sellY`. В разделе `artifacts/Trusted/Product` лежат проверенный пакет, четыре теоремы и отдельные отчёты об аксиомах. Проверяющий повторяет сборку из выбранного коммита и сверяет все файлы. Границы относятся к успешным обменам в поддерживаемых историях. Для вывода о действиях токенов нужны условия о коде, состоянии и ключах каждого ERC‑20.
+
 Флаг `--compiler-only` требует `--trusted` и исключает `--linked` в командах выпуска и проверки архива. Для полной исследовательской сборки с пятью составными пакетами используй `--trusted --linked`. Протоколы ThreePool и Market не входят в короткую проверку.
 
 ## Свойство модели

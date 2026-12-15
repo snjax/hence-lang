@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 6  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token
+TRUSTED_FORMAT = 7  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token, v7 rounding
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -22,7 +22,10 @@ TOKEN_LINK = "TokenLink/TokenLink.lean"
 TOKEN_SOURCE = "examples/fixed/Collection.lean"
 TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
 FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
-FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6}
+FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6, 7: FIXED_V6}
+PRODUCT_SOURCE = "examples/fixed/Product.lean"
+PRODUCT_BOUNDS = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
+                  ("sellY", "x*y <= result.x*result.y && result.x*result.y < x*y + result.y"))
 PROFILES = ("V1", "Liquidity", "Stable", "Flash", "TokenProxy")
 
 
@@ -672,6 +675,77 @@ def fixed_token_record(root, source):
                 availability="Catalog coverage includes reverts and exceptional exits. Call success is not guaranteed.")
 
 
+def product_record(root, source):
+    """Check the identity and scope of the claims before independent rebuild."""
+    folder = root / "Product"
+    package = folder / "package"
+    files = inventory(folder)
+    proofs = ("Property", "Post1", "Post2", "TokenLink")
+    required = {"package/" + name for name in ("Certificate.lean", "Expected.lean", "Request.lean",
+                "abi.json", "assumptions.json", "trust.json", "runtime.hex", "creation.hex")}
+    required.update(name + suffix for name in proofs for suffix in (".lean", ".lean.trust.json"))
+    if set(files) != required:
+        raise ValueError("Incomplete Product certificate suite")
+    assumptions = json.loads((package / "assumptions.json").read_bytes())
+    if (assumptions.get("profile") != "abi-only"
+            or assumptions.get("requires") != "Coverage.SupportedSeries"
+            or assumptions.get("totality") != "Timed.TotalWithPeers"
+            or assumptions.get("acknowledgement") != "true-only"
+            or [row.get("name") for row in assumptions.get("calls", [])] != ["supply", "sellX", "sellY"]):
+        raise ValueError("Unexpected Product calls or coverage")
+    theorem = "FormalEVM.Request.delivered"
+
+    def read(path):
+        report = json.loads(path.read_bytes())
+        if report.get("policy") != "z3" or report.get("theorem") != theorem:
+            raise ValueError("Unexpected Product trust policy or theorem")
+        return report
+
+    base = read(package / "trust.json")["additional"]
+    if not base or not all(row["provider"] == "native_decide" for row in base):
+        raise ValueError("Unexpected Product package facts")
+    facts = {}
+    for name in proofs:
+        filename = name + ".lean"
+        report = read(folder / (filename + ".trust.json"))
+        if report.get("sourceProofSHA256") != files[filename]:
+            raise ValueError(f"Changed Product {name} proof")
+        body = (folder / filename).read_text()
+        if ((package / "Expected.lean").read_text() not in body or
+                (package / "Certificate.lean").read_text().removeprefix("import Expected\n") not in body):
+            raise ValueError("Product proof and package differ")
+        rows = report["additional"]
+        if [r for r in rows if r["name"].startswith("FormalEVM.FixedRequest.")] != base:
+            raise ValueError("Product joint facts differ from package")
+        extra = [r for r in rows if r not in base]
+        if name == "TokenLink":
+            if (len(extra) != 2 or any(r["provider"] != "native_decide" or
+                    not r["name"].startswith("FormalEVM.TokenLink.") for r in extra)
+                    or "Timed.TotalWithCatalog " not in body or "TokenPeer.Effects requests peer" not in body):
+                raise ValueError("Missing Product token coverage")
+        else:
+            if not extra or any(r["provider"] != "z3" or r["result"] != "unsat" or
+                                not r["name"].startswith("FormalEVM.FixedModel.") or not r["query"] or
+                                sha(r["query"].encode()) != r["sha256"] for r in extra):
+                raise ValueError("Missing Product solver evidence")
+            if name == "Property":
+                if ('fixed_measure _root_.Product.State from "x*y"' not in body
+                        or "measure .nondecreasing" not in body or "Timed.ExactPeerProperty " not in body):
+                    raise ValueError("Missing Product reserve invariant")
+            else:
+                method, expr = PRODUCT_BOUNDS[int(name[-1]) - 1]
+                if (f'fixed_post _root_.Product.State from "{expr}"' not in body
+                        or f'Product.methods "{method}" relation' not in body or "Timed.Postcondition " not in body):
+                    raise ValueError("Wrong Product method or rounding bound")
+        facts[name] = {k: sum(r["provider"] == k for r in rows) for k in ("native_decide", "z3")}
+    return dict(files=files, policy="z3", theorem=theorem, facts=facts,
+                sources={f: sha((source / f).read_bytes()) for f in (PRODUCT_SOURCE, *TOKEN_IMAGES)},
+                bounds=dict(PRODUCT_BOUNDS), measure="x*y", order="nondecreasing",
+                scope="Supported direct histories after successful creation. Bounds concern successful calls only.",
+                tokens="Constructor targets require the certified ERC20 code and token state and key premises.",
+                availability="Success of external calls and cumulative user outcomes are not guaranteed.")
+
+
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
     target = source / "artifacts"
     if compiler_only:
@@ -711,12 +785,15 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 raise ValueError("missing conditional Fixed bound")
             if version >= 6 and "TokenLink" not in payload["composition"]:
                 raise ValueError("missing certified token link")
+            if version >= 7 and "Product" not in payload["composition"]:
+                raise ValueError("missing Product bounds and linked certificate")
             if compiler_only:
                 manifest["scope"] = {
                     2: "Scalar and certified peer compiler certificate suite",
                     3: "Scalar, Fixed and certified peer compiler certificate suite",
                     4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
                     5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
+                    7: "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
                     6: "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
                 }[version]
         dump(target / "manifest.json", manifest)

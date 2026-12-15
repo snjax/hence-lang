@@ -10,7 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import (FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
+from release import (PRODUCT_BOUNDS, PRODUCT_SOURCE, product_record,
+                     FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
                      fixed_assumed_record, fixed_link_record, fixed_token_record, sha)
 from verify_inventory import obj
@@ -129,6 +130,15 @@ def fixed_token(root):
     return fixed_token_record(root, ROOT)
 
 
+def product(root):
+    cmd = [sys.executable, "-B", "scripts/fem.py", "certify", PRODUCT_SOURCE, root / "Product",
+           "--engine", "fixed", "--trust", "z3", "--nondecreasing", "x*y", "--link-token"]
+    for method, expr in PRODUCT_BOUNDS:
+        cmd.extend(["--post", method, expr])
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    return product_record(root, ROOT)
+
+
 def composition(root):
     source = ROOT / "examples/auto/curves/TwoWay.fem"
     bundle = root / "TwoWay-kernel"
@@ -151,6 +161,7 @@ def composition(root):
     cases["FixedLink"] = fixed_link(root)
     cases["FixedAssumed"] = fixed_assumed(root)
     cases["TokenLink"] = fixed_token(root)
+    cases["Product"] = product(root)
     return cases
 
 

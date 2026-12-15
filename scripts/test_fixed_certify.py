@@ -4,9 +4,12 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic
+
+import release
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,6 +24,40 @@ def check(args, expected_error=None):
         assert proc.returncode != 0 and expected_error in log, log
 
 
+def check_product_bundle(out):
+    """Validate the same artifacts that will be sealed in a trusted release."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        copy = root / "Product"
+        shutil.copytree(out, copy)
+        record = release.product_record(root, ROOT)
+        assert record["bounds"] == dict(release.PRODUCT_BOUNDS)
+        assert record["facts"]["TokenLink"]["z3"] == 0
+        proof = copy / "Post2.lean"
+        report = copy / "Post2.lean.trust.json"
+        original = json.loads(report.read_bytes())
+
+        def reject(expected):
+            try:
+                release.product_record(root, ROOT)
+            except ValueError as error:
+                assert expected in str(error), error
+            else:
+                raise AssertionError(f"accepted an invalid Product bundle: {expected}")
+
+        changed = json.loads(report.read_bytes())
+        next(row for row in changed["additional"] if row["provider"] == "z3")["result"] = "unknown"
+        report.write_text(json.dumps(changed))
+        reject("Missing Product solver evidence")
+        # Replacing both a proof and its matching report preserves local hashes.
+        # The exporter must still demand a bound on the other direction.
+        proof.write_bytes((copy / "Post1.lean").read_bytes())
+        report.write_text(json.dumps(original))
+        reject("Changed Product Post2 proof")
+        report.write_bytes((copy / "Post1.lean.trust.json").read_bytes())
+        reject("Wrong Product method or rounding bound")
+
+
 def exercise(folder, product):
     contract, expr, trust = ("Product", "x * y", "z3") if product else ("Deposits", "total", "native")
     client = folder / f"{contract}.lean"
@@ -28,13 +65,15 @@ def exercise(folder, product):
     out = folder / "checked"
     args = ["--engine", "fixed", "--nondecreasing", expr, "--link-token", "--trust", trust]
     if product:
-        args.extend(["--post", "sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x",
-                     "--post", "sellY", "x*y <= result.x*result.y && result.x*result.y < x*y + result.y"])
+        for name, bound in release.PRODUCT_BOUNDS:
+            args.extend(["--post", name, bound])
     else:
         args.extend(["--post", "deposit", "result.total >= total && token == result.token"])
     start = monotonic()
     check(["certify", client, out, *args])
     print(f"certify {contract} in {monotonic() - start:.2f}s", flush=True)
+    if product:
+        check_product_bundle(out)
     reports = {}
     names = ["Property", "TokenLink", "Post1"]
     if product:

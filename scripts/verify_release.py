@@ -164,6 +164,15 @@ def trusted_profile(bundle, files, pinned):
                 json.dumps(client.get("facts"), sort_keys=True) != json.dumps(standalone, sort_keys=True) or
                 json.dumps(token, sort_keys=True) != json.dumps(expected, sort_keys=True)):
             raise ValueError("Mismatched certified token link, client or assumptions")
+        if version == 7:
+            product = cases.get("Product")
+            indexed = {k[len(base+"Product/"):]: v for k, v in files.items() if k.startswith(base+"Product/")}
+            if not isinstance(product, dict) or product.get("files") != indexed:
+                raise ValueError("Missing Product certificate inventory")
+            expected = release.product_record(bundle / base, bundle)
+            if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
+                raise ValueError("Mismatched Product claims, code or assumptions")
+            return "trusted v7 including Fixed, certified peers, token calls and two exchange rounding bounds"
         return "trusted v6 including Fixed histories, certified peer, getter, conditional bound and ERC20 link"
     return "trusted v2 including certified peer, trust facts and conditional guarantees"
 
@@ -233,6 +242,11 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                           f'runtime {token[label+"RuntimeSha256"]}')
                 print("Assumptions", *token["assumptions"], sep="\n  ")
                 print(token["availability"])
+            if checks["format"] >= 7:
+                product = checks["composition"]["Product"]
+                print("Product", product["scope"], product["tokens"], product["availability"])
+                for method, condition in product["bounds"].items():
+                    print(method, condition)
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
 
