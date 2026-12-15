@@ -80,7 +80,7 @@ def selected : KeyId → Method
     if image.mode in ("linear", "compact", "fused", "local", "grouped"):
         router = "Linear" if image.mode == "linear" else "Auto.Compact"
         if image.mode == "grouped":
-            router = "Auto.Grouped"
+            router = "Auto.Preload" if image.preload else "Auto.Grouped"
         yield f"def dispatch : {router} KeyId spec code where"
         if image.mode in ("fused", "local", "grouped"):
             yield f"  consume := fun k => decide (k = .k{image.terminal})"
@@ -91,10 +91,13 @@ def selected : KeyId → Method
                 yield "  mask := true"
             elif image.uniform:
                 yield f"  floor := {4 + 32*len(ms[0]['inputs'])}"
+                if prefix := image.preload:
+                    literal = f"some {prefix[1]}" if len(prefix) == 5 else "none"
+                    yield f"  cache := ⟨{prefix[-2]}, {literal}⟩"
             # Aliased arms may share a landing pad. Read the PUSH4 tags
             # from the dispatch chain itself. Lean verifies both the
             # permutation and every byte, including each destination.
-            base = 13 if image.uniform else 5 if image.mode == "local" else 8 if image.mask else 9
+            base = 13 + len(image.preload) if image.uniform else 5 if image.mode == "local" else 8 if image.mask else 9
             by_tag = {t: j for j, t in enumerate(data["selectors"])}
             order = []
             for _ in range(len(ms)-1):
@@ -279,6 +282,17 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
     if image.mode == "compact" or (image.mode in ("fused", "local", "grouped") and j != image.terminal):
         handler = "Auto.Compact.Handler"
         stack.append("(Region.sig i)")
+    extra, cached = "", None
+    if prefix := image.preload:
+        if (prefix[-2] not in range(4, 4+32*len(m["inputs"]), 32)
+                or any(ty != "uint" for ty in m["inputs"])):
+            raise ValueError("invalid shared ABI argument")
+        cached = (prefix[-2]-4)//32
+        stack.append(load(cached))
+        if len(prefix) == 5:
+            stack.append(str(prefix[1]))
+        handler = "Auto.Preload.Handler"
+        extra = f" dispatch.cache {str(j == image.terminal).lower()}"
     tests = checks(m)
     if tests:
         pairs = seq(f"({4+32*k}, {bits})" for k, bits in tests)
@@ -291,7 +305,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
   exit := dispatch.reject
   budget := by {closed}
 """
-    yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc} := by
+    yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc}{extra} := by
   intro i e s env good accepted start
   change Reached code i e s 235 ⟨{pc},{seq(stack)},[]⟩ s at start
   change ∃ t r, Refines spec layout code m{j} i e s t r
@@ -307,7 +321,10 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         else:
             yield f"  have a{n} : {load(n)} < 2^{WIDTH[ty]} := ranges{'.2'*prev}.1"
             prev += 1
-        yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs"
+        if n == cached:
+            stack[stack.index(load(n))] = argument(n)
+        suffix = " start" if n == cached else ""
+        yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs{suffix}"
     tree = paths(m, lambda leaf: leaf)
 
     def scoped(leaf):
@@ -956,7 +973,9 @@ theorem runtime : Runtime spec layout code := by
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         keep = image.mode == "compact" or (image.mode in ("fused", "local", "grouped") and j != image.terminal)
         opts = f"(keep := {str(keep).lower()})"
-        if checks(m):
+        if image.preload:
+            yield f"    · {closed}"
+        elif checks(m):
             yield f"    · exact screen{j}.dirty {opts}"
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by {closed})"

@@ -14,6 +14,25 @@ TYPED = b"""contract Modes {
 }"""
 
 
+WORD = b"""contract SameSlot {
+  external view bucket(a: Nat, b: Nat) = b / 256
+  external view amount(a: Nat, b: Nat) = b
+}"""
+
+SCALE = WORD.replace(b"= b\n}", b"= b / 11\n}")
+
+
+def redirect(image):
+    # Change the common load to a different, still in-bounds argument.
+    assert image.preload == bytes.fromhex("602435")
+    image.runtime = b"\x60\x04" + image.runtime[2:]
+
+
+def alter_literal(image):
+    assert image.preload == bytes.fromhex("600b602435")
+    image.runtime = b"\x60\x0c" + image.runtime[2:]
+
+
 def shrink(image):
     code = bytearray(image.runtime)
     assert code[5:8] == bytes.fromhex("604436")
@@ -36,6 +55,12 @@ def main():
             tags, [7]*count, lambda *_: b"\0", grouped=True, fused=True, masked=True)
         assert entries == starts and min(entries) == 13 + 10*count - 1
         assert code[6] == 228 and code[code[min(entries)-2]:][:4] == bytes.fromhex("5b5f5ffd")
+    # Never reuse an operand from a different position or across a jump.
+    for other in ("60043500", "602435600857", "602435600156"):
+        rt, _, _ = auto_compact.make([1, 2], [2, 2],
+            lambda k, *_: bytes.fromhex("60243500" if k else other),
+            grouped=True, fused=True, masked=True, preload=True)
+        assert rt[0] == 0x5f
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp)
@@ -44,6 +69,10 @@ def main():
         assert candidate.uniform and len(candidate.runtime) == len(original.runtime) - 7
         trial(root/"changed", "Corrupted common calldata threshold", TYPED, fault=shrink,
               reject=True, reason="decide")
+        for suffix, raw, fault in (("word", WORD, redirect), ("scale", SCALE, alter_literal)):
+            image = trial(root/suffix, f"Shared operand {suffix}", raw)
+            assert image.preload and image.runtime[image.starts[0]] == 0x81
+            trial(root/("wrong_"+suffix), f"Changed {suffix}", raw, fault=fault, reject=True)
 
 
 if __name__ == "__main__":

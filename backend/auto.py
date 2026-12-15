@@ -873,6 +873,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                     order=order+[last], fused=mode in ("fused", "local", "grouped"),
                     masked=mode == "fused" or (mode == "grouped" and uniform),
                     local=mode == "local", grouped=mode == "grouped",
+                    preload=router is None and not errors and not heads
+                            and all(ty == "uint" for m in methods for ty in m["inputs"]),
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
                 return linked(code, mode, entries, starts)
             if fast_guards and (errors or any(isinstance(t, Branch) for t in tests)):

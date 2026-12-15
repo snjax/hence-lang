@@ -197,8 +197,14 @@ class Image:
         return self.mode == "fused" and self.runtime[:1] == b"\x5f"
 
     @property
+    def preload(self):
+        if self.mode == "grouped" and self.runtime[:1] == b"\x60" and len(self.runtime) >= 3:
+            return self.runtime[:5 if self.runtime[2] == 0x60 else 3]
+        return b""
+
+    @property
     def uniform(self):
-        return self.mode == "grouped" and self.runtime[:1] == b"\x5f"
+        return self.mode == "grouped" and (self.runtime[:1] == b"\x5f" or bool(self.preload))
 
     @property
     def reject(self):

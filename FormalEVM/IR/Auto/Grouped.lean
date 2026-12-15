@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Compact
+import FormalEVM.IR.Auto.Preload
 
 namespace FormalEVM.IR.Auto
 open EVM Region StaticABI

@@ -1,12 +1,49 @@
 """Short nonpayable dispatcher checked by FormalEVM.IR.Auto.Compact.
 
-Handlers inherit [selector] except the fused last arm, whose stack is empty.
+Handlers inherit [selector] except the fused last arm. The optional shared
+operand(s) are below this selector, also available in the last arm.
 All offsets are indexed by source position, even after reordering.
 """
 
 
+def _straight(code):
+    pc = 0
+    while pc < len(code):
+        op = code[pc]
+        # Moving instructions would invalidate branch and relocation offsets.
+        if op in (0x56, 0x57, 0x58, 0x5b):
+            return False
+        pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+    return pc == len(code)
+
+
+def _hoist(order, arity, emit):
+    """Cache a common CALLDATALOAD below the selector on all paths.
+
+    The terminal arm can also have a PUSH1 before its load. Move that
+    literal with the load so this arm never needs a stack repair.
+    """
+    last = order[-1]
+    bodies = {k: emit(k, 1, 1) for k in order}
+    end = bodies[last]
+    if len(end) < 3 or end[0] != 0x60:
+        return b"", emit
+    width = 5 if end[2] == 0x60 else 3
+    prefix = end[:width]
+    if (len(prefix) != width or prefix[-3] != 0x60 or prefix[-1] != 0x35
+            or prefix[-2] not in range(4, 4+32*arity, 32)
+            or any(not bodies[k].startswith(prefix[-3:]) for k in order[:-1])
+            or not all(map(_straight, bodies.values()))):
+        return b"", emit
+
+    def shared(k, _denied, _reject):
+        return bodies[k][width:] if k == last else b"\x81" + bodies[k][3:]
+
+    return prefix, shared
+
+
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
-         local=False, grouped=False, relocations=None):
+         local=False, grouped=False, relocations=None, preload=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -54,7 +91,10 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     # Fused last arm consumes the selector instead of duplicating it.
     # XOR and the optional length predicate share the same conditional jump.
     fold_size = fused and not grouped and arities[last] != 0
-    prefix = 13 if common else 7 if local else 9 - int(masked)
+    cache = b""
+    if common and preload and n > 1:
+        cache, emit = _hoist(order, arities[0], emit)
+    prefix = 13 + len(cache) if common else 7 if local else 9 - int(masked)
     head_size = prefix + 10*n - int(fused) + 5*int(fold_size) + 7*shared
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
@@ -100,7 +140,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     if local:
         head = bytearray.fromhex("5f3560e01c")
     elif common:
-        head = bytearray.fromhex("5f3560e01c60")
+        head = bytearray(cache) + bytes.fromhex("5f3560e01c60")
         head.extend((common, 0x36, 0x10, 0x34, 0x17, 0x15, 0x02))
     elif masked:
         # CALLVALUE ISZERO MUL maps all payable requests to the absent tag 0.

@@ -60,22 +60,27 @@ private theorem guarded {n bad : Nat} {m : Bucket.Method} {pay : Bool}
   simp only [body,z,↓reduceIte]
   exact checkSize h reject free
 
-theorem branch (h : Region.Compact.arm c pc tag dest false = true) :
-    Path c i ⟨pc,[x],[]⟩ 22 ⟨if x = tag then dest else pc+10,[x],[]⟩ := by
+theorem branchOn {xs : List Nat} (room : xs.length ≤ 1021)
+    (h : Region.Compact.arm c pc tag dest false = true) :
+    Path c i ⟨pc,x::xs,[]⟩ 22 ⟨if x = tag then dest else pc+10,x::xs,[]⟩ := by
   simp only [Region.Compact.arm,sees,Bool.and_eq_true,decide_eq_true_eq] at h
   obtain ⟨⟨a,⟨b,v⟩,d,⟨f,u⟩,j,_⟩,ok⟩ := h
-  refine Path.first (g := 3) (b := ⟨pc+1,[x,x],[]⟩) ?_ (by simp) ?_
+  refine Path.first (g := 3) (b := ⟨pc+1,x::x::xs,[]⟩) ?_ (by simp; omega) ?_
   · simp only [step,a]; rfl
-  refine Path.first (Proof.Steps.push4 b v) (by simp) ?_
-  refine Path.first (g := 3) (b := ⟨pc+7,[flag (tag = x),x],[]⟩) ?_ (by simp) ?_
+  refine Path.first (Proof.Steps.push4 b v) (by simp; omega) ?_
+  refine Path.first (g := 3) (b := ⟨pc+7,flag (tag = x)::x::xs,[]⟩) ?_ (by simp; omega) ?_
   · simp only [step,d]; rfl
-  refine Path.first (Proof.Steps.push1 f u) (by simp) ?_
-  refine Path.first (Proof.Steps.conditional j ok) (by simp) ?_
+  refine Path.first (Proof.Steps.push1 f u) (by simp; omega) ?_
+  refine Path.first (Proof.Steps.conditional j ok) (by simp; omega) ?_
   by_cases eq : x = tag
   · simp only [eq,flag,↓reduceIte,Nat.one_ne_zero]
     exact .refl _
   · simp only [eq,Ne.symm eq,flag,↓reduceIte]
     exact .refl _
+
+theorem branch (h : Region.Compact.arm c pc tag dest false = true) :
+    Path c i ⟨pc,[x],[]⟩ 22 ⟨if x = tag then dest else pc+10,[x],[]⟩ :=
+  branchOn (by simp) h
 
 variable {α : Type} (entry : α → Bucket.Method) (width : α → Nat) (consume : α → Bool)
 
