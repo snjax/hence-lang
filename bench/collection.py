@@ -260,8 +260,7 @@ def compare(rpc, path, profile):
                 references={ext: digest((SOURCES / (profile.name+"."+ext)).read_bytes()) for ext in ("sol", "lithe")})
 
 
-def tables(report, profile):
-    methods = (profile.write, *profile.views)
+def tables(report, methods):
     data = report["measurements"]
     groups = {kind: [(s, row) for row in data for s in row["labels"] if s.split("/")[0] == kind]
               for kind in COMPILERS}
@@ -289,37 +288,42 @@ def tables(report, profile):
     return "\n".join(summary)+"\n", "\n".join(calls)+"\n"
 
 
-def main(profile=COLLECTION):
-    parser = argparse.ArgumentParser(description=f"Measure Fixed {profile.name} and matching ERC-20 consumers on Cancun")
+def suite(contract, methods, check_surface, run_cases):
+    parser = argparse.ArgumentParser(description=f"Measure Fixed {contract} and matching ERC-20 consumers on Cancun")
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--write", action="store_true")
     modes.add_argument("--check", action="store_true")
-    parser.add_argument("--package", type=Path, help=f"verify an existing {profile.name} package instead of building")
+    parser.add_argument("--package", type=Path, help=f"verify an existing {contract} package instead of building")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
     tools = toolchain.activate()
     with TemporaryDirectory() as tmp:
-        path = args.package.resolve() if args.package else Path(tmp) / profile.name
-        source, native, abi, init, rt = package(profile.name, path, bool(args.package), "fixed")
-        surface(abi, profile)
+        path = args.package.resolve() if args.package else Path(tmp) / contract
+        source, native, abi, init, rt = package(contract, path, bool(args.package), "fixed")
+        check_surface(abi)
         with chain.anvil() as rpc:
             check_gas_schedule(rpc)
             report = dict(tools=tools, hardfork="Cancun", source_sha256=source,
                           native_decide_facts=native, assumptions=json.loads((path / "assumptions.json").read_bytes()),
-                          **compare(rpc, path, profile))
+                          **run_cases(rpc, path))
         assert report["measurements"][0]["runtime_sha256"] == digest(rt)
         assert report["measurements"][0]["init_sha256"] == digest(init)
-    summary, calls = tables(report, profile)
+    summary, calls = tables(report, methods)
     print(summary+calls, end="")
     for name, text in [("measurements.json", json.dumps(report, indent=2)+"\n"),
                        ("summary.tsv", summary), ("calls.tsv", calls)]:
-        path = RESULTS / profile.name.lower() / name
+        path = RESULTS / contract.lower() / name
         if args.write:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         elif path.read_text() != text:
             raise SystemExit(f"measurement differs from {path}")
+
+
+def main(profile=COLLECTION):
+    suite(profile.name, (profile.write, *profile.views), lambda abi: surface(abi, profile),
+          lambda rpc, path: compare(rpc, path, profile))
 
 
 if __name__ == "__main__":

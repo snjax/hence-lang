@@ -1,0 +1,24 @@
+    function sell(address input, address output, uint256 a, uint256 b, uint256 n, uint256 minimum)
+        private returns (uint256 next, uint256 left)
+    {
+        unchecked {
+            next = checkedAdd(a, n);
+            uint256 top = n * b;
+            require((n == 0 || top / n == b) && next != 0);
+            uint256 out = top / next;
+            require(out != 0 && out >= minimum);
+            pull(input, n);
+            pay(output, out);
+            require(b >= out);
+            left = b - out;
+        }
+    }
+
+    function sellX(uint256 dx, uint256 minY) external guarded {
+        (x, y) = sell(coinX, coinY, x, y, dx, minY);
+    }
+
+    function sellY(uint256 dy, uint256 minX) external guarded {
+        (y, x) = sell(coinY, coinX, y, x, dy, minX);
+    }
+}

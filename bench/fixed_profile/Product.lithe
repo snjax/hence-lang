@@ -1,0 +1,95 @@
+import "std/uint";
+import "std/evm";
+import "std/abi";
+
+interface Asset is {
+  function transferFrom(owner : address; to : address; amount : uint) : bool;
+  function transfer(to : address; amount : uint) : bool;
+}
+
+transient storage guard is record { locked : bool; }
+storage is record { coinX : address; coinY : address; x : uint; y : uint; }
+
+deploy(const first : address; const second : address) is {
+  storage.coinX := first;
+  storage.coinY := second;
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+pure function checkedAdd(const a : uint; const b : uint) : uint raises forwarded is {
+  const c : uint := Uint.wrappingAdd(a, b);
+  check(c >= a);
+} with c
+
+pure function accept(const data : bytes) raises forwarded is {
+  check(data.length = 32);
+  check(Abi.decode(data, uint) = 1);
+}
+
+external view function reserveX() : uint raises forwarded is {
+  check(not transient.guard.locked);
+} with storage.x
+
+external view function reserveY() : uint raises forwarded is {
+  check(not transient.guard.locked);
+} with storage.y
+
+external function supply(const ax : uint; const ay : uint) raises forwarded is {
+  check(not transient.guard.locked);
+  transient.guard.locked := true;
+  defer Evm.call(storage.coinX, Abi.encodeCall(Asset.transferFrom, Evm.sender(), Evm.self(), ax)) then {
+  | Ok(paid : bytes) -> {
+      accept(paid);
+      defer Evm.call(storage.coinY, Abi.encodeCall(Asset.transferFrom, Evm.sender(), Evm.self(), ay)) then {
+      | Ok(sent : bytes) -> {
+          accept(sent);
+          const nextX : uint := checkedAdd(storage.x, ax);
+          const nextY : uint := checkedAdd(storage.y, ay);
+          storage.x := nextX;
+          storage.y := nextY;
+          transient.guard.locked := false;
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+}
+
+function sell(const fromX : bool; const n : uint; const minimum : uint) raises forwarded is {
+  check(not transient.guard.locked);
+  transient.guard.locked := true;
+  const a : uint := if fromX then storage.x else storage.y;
+  const b : uint := if fromX then storage.y else storage.x;
+  const next : uint := checkedAdd(a, n);
+  const top : uint := Uint.wrappingMul(n, b);
+  if n <> 0 then { check(top / n = b); }
+  check(next <> 0);
+  const amount : uint := top / next;
+  check(amount <> 0 and amount >= minimum);
+  const input : address := if fromX then storage.coinX else storage.coinY;
+  const output : address := if fromX then storage.coinY else storage.coinX;
+  defer Evm.call(input, Abi.encodeCall(Asset.transferFrom, Evm.sender(), Evm.self(), n)) then {
+  | Ok(paid : bytes) -> {
+      accept(paid);
+      defer Evm.call(output, Abi.encodeCall(Asset.transfer, Evm.sender(), amount)) then {
+      | Ok(sent : bytes) -> {
+          accept(sent);
+          check(b >= amount);
+          const left : uint := Uint.wrappingSub(b, amount);
+          storage.x := if fromX then next else left;
+          storage.y := if fromX then left else next;
+          transient.guard.locked := false;
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+}
+
+external function sellX(const dx : uint; const minY : uint) raises forwarded is { sell(true, dx, minY); }
+external function sellY(const dy : uint; const minX : uint) raises forwarded is { sell(false, dy, minX); }
