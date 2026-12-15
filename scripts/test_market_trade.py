@@ -1,4 +1,6 @@
-"""Regressions for the V1 compiler's guard lowering from Service.Program."""
+"""Regressions for V1 role inference and guard lowering from Service.Program."""
+from contextlib import contextmanager
+from itertools import product
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -8,8 +10,8 @@ sys.path.insert(0, str(ROOT / "backend"))
 import market
 
 
-def live_liquidity(code):
-    """Exercise a second model's boundaries and exact payouts on a fresh Cancun chain."""
+@contextmanager
+def live_market(code):
     sys.path.insert(0, str(ROOT / "bench"))
     import v1_market as v1
 
@@ -17,7 +19,36 @@ def live_liquidity(code):
     with v1.chain.anvil() as rpc:
         _, token, info = v1.images(rpc)
         info["users"] = rpc.call("eth_accounts")[:3]
-        m = v1.Market(rpc, info, token, (v1.init(code), code))
+        yield v1, rpc, v1.Market(rpc, info, token, (v1.init(code), code))
+
+
+def live_routes(code, aliases):
+    """Replay the two-pool history using selectors derived independently from the ABI."""
+    with live_market(code) as (v1, rpc, m):
+        old = {role: m.s[role] for role in aliases}
+        for role, alias in aliases.items():
+            types = ",".join(arg["type"] for arg in m.methods[role]["inputs"])
+            m.s[role] = rpc.keccak(f"{alias}({types})".encode())[:10]
+
+        probe, checked = m.probe, set()
+
+        def probe_routes(name, tx, expected):
+            # Use identical balances, approvals and arguments just before a
+            # successful transaction, changing only the public selector.
+            if name in old:
+                original = dict(tx, data=old[name] + tx["data"][10:])
+                assert rpc.query(original) == v1.REVERT, name
+                checked.add(name)
+            probe(name, tx, expected)
+
+        with patch.object(m, "probe", probe_routes):
+            m.run(False)
+        assert checked == old.keys()
+
+
+def live_liquidity(code):
+    """Exercise a second model's boundaries and exact payouts on a fresh Cancun chain."""
+    with live_market(code) as (v1, rpc, m):
         owner, pool, asset = m.users[0], m.p[0], m.t[0]
 
         def call(addr, name, args, expect, value=0, *, send=True):
@@ -147,12 +178,25 @@ def main():
     # with different names cannot both be represented by one role.
     moved = extend(swap).replace(swap, "", 1)
     duplicate = extend(swap.replace("tokenToEthSwapOutput", "exitExactly"))
+    # Token and direct-exchange routes have identical argument types. Move a
+    # factory lookup past its direct peer and rename all eight public methods.
+    roles = product(("Input", "Output"), ("Swap", "Transfer"), ("Token", "Exchange"))
+    aliases = {f"tokenTo{target}{op}{side}": f"hop{i}" for i, (side, op, target) in enumerate(roles)}
+    route = source[source.index("  external tokenToTokenSwapInput("):
+                   source.index("  external tokenToTokenTransferInput(")]
+    renamed = extend(route).replace(route, "", 1)
+    for original, alias in aliases.items():
+        renamed = renamed.replace(f"external {original}(", f"external {alias}(")
+    duplicate_route = extend(route.replace("tokenToTokenSwapInput", "secondHop"))
     collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
                        extra("buyAndFree22457070633", "Nat"))
-    base, other, reordered, ambiguous, first, second, error, again, *rejected = market.trade_plans(
-        [source, changed, moved, duplicate, number, address, collision, number] +
+    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, *rejected = market.trade_plans(
+        [source, changed, moved, duplicate, number, address, collision, number, renamed, duplicate_route] +
         [source.replace(old, new, 1) for old, new, _ in invalid])
     assert ambiguous == "ambiguous direct role tokenToEthSwapOutput", ambiguous
+    assert conflict == "ambiguous routed role tokenToTokenSwapInput", conflict
+    assert routed["routes"] == [dict(row, name=aliases[row["name"]]) for row in base["routes"]]
+    assert routed["selectors"] == base["selectors"]
     assert first == again and error == "duplicate selector for buyAndFree22457070633(uint256)"
     for plan, signature, tag in [(first, "note(uint256)", 0x5284a245),
                                  (second, "note(address)", 0xf70a433f)]:
@@ -170,6 +214,12 @@ def main():
         assert reordered["surface"]["abi"] != base["surface"]["abi"]
         assert market.link_runtime(reordered) == (code, labels, mode)
         variant, at, _ = market.link_runtime(other)
+        rerouted, positions, _ = market.link_runtime(routed)
+        rows, historical = market.entries(routed), market.entries(base)
+        for original, alias in aliases.items():
+            tag, width = rows[alias]
+            assert original not in positions and width == historical[original][1]
+            assert market.bucket.branch(tag, positions[alias]) in rerouted[:positions["reply"]]
         try:
             market.link_runtime(first)
         except ValueError as error:
@@ -245,6 +295,7 @@ def main():
             raise AssertionError(f"expected rejection: {reason}")
     if "--anvil" in sys.argv[1:]:
         live_liquidity(variant)
+        live_routes(rerouted, aliases)
     print("V1 ABI roles, guards, liquidity proportions, routed limits, event layouts and settlements passed")
 
 
