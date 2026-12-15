@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.Classification
 import FormalEVM.IR.Auto.History
-import FormalEVM.IR.Auto.Remote.Fault
+import FormalEVM.IR.Auto.Remote.Sequence.Fault
 
 /-! In addition to rollback and successful transitions, retain why failed
 calls were possible. No unsupported execution counts as a failure or a step. -/
@@ -24,11 +24,12 @@ def ExceptionCause (ds : List (Endpoint σ)) (gs : List (Group σ)) (j : State) 
     ∃ g ∈ gs, d ∈ pick ds g.indices ∧
       (g.mode.calls = true ∨ (g.mode.localWrite = true ∧ f.readOnly = true)))
 
-/-- Only mixed mutable sequences still lack a metered call certificate.
-    A read-only child can branch on its gas, so the remote certificate
-    follows the concrete dynamic path at this budget. -/
+/-- Child code may branch on gas. In either convention the witness follows
+    the actual child budgets and identifies a checked shortfall along that
+    path, unless a static frame forbids acquiring the write lock. -/
 def Mode.callFault (j : State) (f : World.Frame) (d : Endpoint σ) : Mode σ → Prop
-  | .sequence _ => True
+  | .sequence _ => f.readOnly = true ∨
+      Remote.Sequence.Short j f j (fun gas => run j {f with gas}) f.gas
   | .remote _ => ((!d.header.view) = true ∧ f.readOnly = true) ∨
       Remote.Short j f (!d.header.view) (fun gas => run j {f with gas}) f.gas
   | _ => False
@@ -67,7 +68,7 @@ theorem Classification.exactException (h : Classification p ds gs encode j a f)
         generalize g.mode = mode at calls checked ⊢
         cases mode with
         | remote _ => exact Remote.PricedReceipt.exception checked actual ex
-        | sequence _ => trivial
+        | sequence _ => exact Remote.Sequence.PricedReceipt.exception checked actual ex
         | _ => contradiction
       refine ⟨?_,.inr ⟨free,d,mem,hit,allow,g,group,member,.inl fault⟩⟩
       cases checked.settlement actual with

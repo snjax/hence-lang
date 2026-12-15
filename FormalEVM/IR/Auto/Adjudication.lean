@@ -24,7 +24,7 @@ def Checked (encode : σ → List Nat) (d : Endpoint σ) (a : σ) (j : State) (f
   match mode with
   | .remote _ => Remote.PricedReceipt j f (!d.header.view)
       (Remote.Agrees encode d.header (project j f.owner)) (Remote.program d a j f)
-  | .sequence _ => Remote.Sequence.Receipt j f
+  | .sequence _ => Remote.Sequence.PricedReceipt j f
       (Remote.Sequence.Agrees encode d.header (project j f.owner)) (Remote.program d a j f)
   | _ => Metered j f mode.localWrite (Remote.program d a j f)
 

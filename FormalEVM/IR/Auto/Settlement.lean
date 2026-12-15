@@ -92,7 +92,7 @@ theorem Checked.settlement (h : Checked encode d a j f mode) (actual : run j f =
     simp only [actual] at receipt
     exact Settlement.remote receipt
   | sequence _ =>
-    have receipt := h f.gas
+    have receipt := FrameProof.Remote.Sequence.PricedReceipt.receipt h f.gas
     simp only [actual] at receipt
     exact Settlement.sequence receipt
   | _ => exact Settlement.metered (h.metered rfl) actual
