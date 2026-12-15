@@ -58,8 +58,6 @@ def changeA := infer_rows methods using storage actions_with [Events.ramp] witho
 def freezeA := infer_rows methods using storage actions_with [Events.stop] without_refs []
 def virtualRows := infer_rows methods using storage views_with [Math.getD_mem] without_refs []
 def estimateRows := infer_rows methods using storage views_with [Math.estimate] without_refs []
-def singleRows := infer_rows methods using storage views_with [Pool.one] without_refs []
-def singleWriteRows := infer_rows methods using storage actions_with [Pool.one] without_refs []
 
 def depositMatch := infer_deposit methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD_mem, DSL.ThreePool.Math.mint
@@ -82,8 +80,11 @@ def virtualPlans := infer_mixed_queries methods selecting virtualRows using stor
 def estimatePlans := infer_choice_queries methods selecting estimateRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
 
-def singlePlan := infer_indexed_payout methods selecting (singleRows ++ singleWriteRows) using storage
+def singleMatch := infer_indexed_payout methods using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD, DSL.ThreePool.Math.solveY]
+def singlePlan := singleMatch.plan
+def singleRows := [singleMatch.queryIndex]
+def singleWriteRows := [singleMatch.actionIndex]
 
 def unbalancedMatch := infer_imbalance methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.burn

@@ -25,4 +25,9 @@ elab "infer_indexed_payout " ds:term " selecting " indices:term " using " enc:te
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
   IndexedPair.withPair ds indices enc heads continuation
 
+elab "infer_indexed_payout " ds:term " using " enc:term
+    " kernels " "[" names:ident,* "]" : term => do
+  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  IndexedPair.locatePair ds enc heads continuation
+
 end FormalEVM.IR.Auto.IndexedPayout

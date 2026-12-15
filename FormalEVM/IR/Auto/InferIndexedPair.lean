@@ -94,25 +94,55 @@ private def lower (s : PureQuery.Scope) (name : Expr) (inputs : List String)
       toExpr pos,toExpr field,← mkListLit (mkConst ``Path) rows.toList]
     acceptTail plan ⟨s.ctx,encode,method,s.params.set! pos key ++ more,s.slots,key,n,resume⟩
 
+private def inspectPair (state ctx encode q a : Expr) (slots : Array Expr) (heads : Array Name)
+    (acceptTail : Expr → Continuation → MetaM Expr) : MetaM Expr := do
+  let a := a.consumeMData
+  unless a.isAppOfArity ``action 4 do throwError "expected a Fixed action"
+  let scope : PureQuery.Scope := {ctx, heads, slots, args := #[], params := #[]}
+  PureQuery.withView scope state q fun s name inputs term => do
+    let fields ← elements a.appFn!.appArg!
+    let viewFields ← elements q.consumeMData.appFn!.appFn!.appArg!
+    unless fields.size ≥ viewFields.size do throwError "missing shared ABI fields"
+    for f in fields, i in [:fields.size] do
+      let expected ← if let some v := viewFields[i]? then pure v
+                     else mkAppM ``Field.scalar #[mkConst ``Atom.uint]
+      unless ← isDefEq f expected do throwError "incompatible action input"
+    let n := fields.size - viewFields.size
+    withLocalDeclsD ((Array.range n).map fun _ => (`arg, fun _ => pure (mkConst ``Nat))) fun more => do
+      let body := mkAppN a.appArg! (#[state,ctx] ++ s.params ++ more)
+      lower s name inputs term body a encode more acceptTail
+
 def withPair (ds indices enc : Term) (heads : Array Name)
     (acceptTail : Expr → Continuation → MetaM Expr) : Term.TermElabM Expr :=
   Update.withSelection ds enc (some indices) fun state ctx encode slots methods => do
     let #[q,a] := methods | throwError "expected one query and one action"
-    let a := a.consumeMData
-    unless a.isAppOfArity ``action 4 do throwError "expected a Fixed action"
-    let scope : PureQuery.Scope := {ctx, heads, slots, args := #[], params := #[]}
-    PureQuery.withView scope state q fun s name inputs term => do
-      let fields ← elements a.appFn!.appArg!
-      let viewFields ← elements q.consumeMData.appFn!.appFn!.appArg!
-      unless fields.size ≥ viewFields.size do throwError "missing shared ABI fields"
-      for f in fields, i in [:fields.size] do
-        let expected ← if let some v := viewFields[i]? then pure v
-                       else mkAppM ``Field.scalar #[mkConst ``Atom.uint]
-        unless ← isDefEq f expected do throwError "incompatible action input"
-      let n := fields.size - viewFields.size
-      withLocalDeclsD ((Array.range n).map fun _ => (`arg, fun _ => pure (mkConst ``Nat))) fun more => do
-        let body := mkAppN a.appArg! (#[state,ctx] ++ s.params ++ more)
-        lower s name inputs term body a encode more acceptTail
+    inspectPair state ctx encode q a slots heads acceptTail
+
+structure Located (α : Type) where
+  queryIndex : Nat
+  actionIndex : Nat
+  plan : α
+
+/-- Preselect signed indices, then compare shared computations on the same
+symbolic arguments and check the entire continuation before accepting a pair. -/
+def locatePair (ds enc : Term) (heads : Array Name)
+    (acceptTail : Expr → Continuation → MetaM Expr) : Term.TermElabM Expr :=
+  Update.withSelection ds enc none fun state ctx encode slots methods => do
+    let signed ← mkAppM ``Field.scalar #[mkConst ``Atom.int128]
+    let mut found := #[]
+    for q in methods, i in [:methods.size] do
+      let q := q.consumeMData
+      unless q.isAppOfArity ``query 5 do continue
+      let fields ← elements q.appFn!.appFn!.appArg!
+      let indices ← fields.filterM (fun f => isDefEq f signed)
+      unless indices.size == 1 do continue
+      for a in methods, j in [:methods.size] do
+        unless a.consumeMData.isAppOfArity ``action 4 do continue
+        let some p ← observing? (inspectPair state ctx encode q a slots heads acceptTail) | continue
+        found := found.push ((i,j), p)
+    let #[((i,j),p)] := found |
+      throwError "expected one indexed query/action pair, matches at {found.map Prod.fst}"
+    mkAppM ``Located.mk #[mkNatLit i,mkNatLit j,p]
 
 elab "infer_indexed_pair " ds:term " selecting " indices:term " using " enc:term
     " kernels " "[" names:ident,* "]" : term => do
