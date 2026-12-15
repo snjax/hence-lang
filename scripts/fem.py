@@ -193,17 +193,18 @@ def method_weights(entries):
 def perform(args, source):
     calls = getattr(args, "expected_calls", None)
     weights = method_weights(getattr(args, "call_weight", None))
-    if weights and args.engine != "fixed":
-        raise ValueError("--call-weight requires --engine fixed")
-    if calls is not None and args.engine != "fixed":
-        raise ValueError("--expected-calls requires --engine fixed")
+    if weights and args.engine not in ("fixed", "accounts"):
+        raise ValueError("--call-weight requires --engine fixed or accounts")
+    if calls is not None and args.engine not in ("fixed", "accounts"):
+        raise ValueError("--expected-calls requires --engine fixed or accounts")
     if args.engine == "accounts":
         import account_package
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
                        "pack", "layout_from", "router", "smt", "trust")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False for k in unsupported):
             raise ValueError("accounts uses kernel replay with the standard Ledger layout")
-        return account_package.run(args.command, source, getattr(args, "package", None))
+        return account_package.run(args.command, source, getattr(args, "package", None),
+                                   expected_calls=calls, call_weights=weights)
     if args.engine == "fixed":
         import fixed_views
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
@@ -324,10 +325,10 @@ def main():
 
     def expected_calls(cmd):
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
-                         help="Fixed with 4–10 methods: repeat for expected valid calls by name. "
+                         help="Fixed or accounts with 4–10 methods: repeat for expected valid calls by name. "
                               "Unlisted methods have zero weight. Total defaults to the count sum.")
         cmd.add_argument("--expected-calls", type=int, metavar="N",
-                         help="Fixed with 4–10 methods: optimize deploy + N uniformly distributed "
+                         help="Fixed or accounts with 4–10 methods: optimize deploy + N uniformly distributed "
                               "valid calls. Compare default, linear and tables with at most two "
                               "selectors per bucket (0 for deploy only, omit for default dispatch)")
 

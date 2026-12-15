@@ -96,8 +96,8 @@ end FormalEVM.Request
 def certificate(image, *, deploy=False, conserve=False):
     if conserve and not deploy:
         raise ValueError("--conserve requires --deploy")
-    entries = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in image.arms)
-    widths = [size for _, _, _, size in image.arms]
+    entries = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in image.route_arms)
+    widths = [size for _, _, _, size in image.route_arms]
     tags = [tag for tag, _, _, _ in image.arms]
     writes = image.action_indices
     reads = [i for i in range(len(tags)) if i not in writes]
@@ -187,9 +187,11 @@ class Updates(fixed_updates.Updates):
         emit(done)
 
 
-def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False):
-    image = fixed_update_image.compile_runtime(Updates(plans), getters=getters, methods=methods,
-                                               order=[r["name"] for r in abi])
+def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False,
+         expected_calls=None, call_weights=None, match_code=None):
+    image = fixed_update_image.compile_runtime(
+        Updates(plans), getters=getters, methods=methods, order=[r["name"] for r in abi],
+        expected_calls=expected_calls, call_weights=call_weights, match_code=match_code)
     files = {"runtime.hex": image.code.hex() + "\n",
              "Certificate.lean": certificate(image, deploy=deploy, conserve=conserve),
              "abi.json": json.dumps(abi, indent=2) + "\n"}

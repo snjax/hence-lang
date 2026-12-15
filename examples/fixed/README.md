@@ -32,7 +32,7 @@ python3 scripts/fem.py verify examples/fixed/Shares.lean .work/Shares --engine a
 
 ## Расход газа на выбор метода
 
-Если известно ожидаемое число вызовов контракта за весь срок работы, передай `--expected-calls N` в `build` или `certify`.
+Профили `fixed` и `accounts` поддерживают оптимизацию по ожидаемой нагрузке. Если известно ожидаемое число вызовов контракта за весь срок работы, передай `--expected-calls N` в `build` или `certify`.
 
 ```sh
 python3 scripts/fem.py build examples/fixed/Buckets.lean .work/Buckets100 --engine fixed --expected-calls 100

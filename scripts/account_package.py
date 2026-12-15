@@ -43,7 +43,7 @@ def compare(directory, files):
             raise ValueError(f"accounts package differs from local compilation at {name}")
 
 
-def run(action, path, directory):
+def run(action, path, directory, *, expected_calls=None, call_weights=None):
     if action not in ("build", "verify", "explain"):
         raise ValueError("unsupported accounts command")
     if action == "build" and (directory.is_symlink() or directory.exists()):
@@ -51,7 +51,22 @@ def run(action, path, directory):
     source = model(path)
     accounts.fixed._lake("build", MODULE, *accounts.MODULES)
     plan = accounts.infer(source)
-    files = accounts.emit(*plan, deploy=True, conserve=True)
+    match_code = None
+    if action == "verify":
+        from fixed_views import _image
+        if directory.is_symlink() or (directory / "runtime.hex").is_symlink():
+            raise ValueError("expected local accounts package files")
+        try:
+            match_code = _image(directory, "runtime")
+        except ValueError:
+            raise ValueError("accounts package differs from local compilation at runtime.hex") from None
+    try:
+        files = accounts.emit(*plan, deploy=True, conserve=True, expected_calls=expected_calls,
+                              call_weights=call_weights, match_code=match_code)
+    except ValueError as e:
+        if match_code is not None and "runtime.hex" in str(e):
+            raise ValueError("accounts package differs from local compilation at runtime.hex") from e
+        raise
     if action == "explain":
         print(f"Accounts {path.stem}, total at slot 1, balances at slot 2 + owner")
         print("Methods", ", ".join(plan[0]))

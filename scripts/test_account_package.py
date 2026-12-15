@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(action, source, folder, error=None):
-    cmd = [sys.executable, "-B", "scripts/fem.py", action, source, folder, "--engine", "accounts"]
+def check(action, source, folder, error=None, *, options=()):
+    cmd = [sys.executable, "-B", "scripts/fem.py", action, source, folder, "--engine", "accounts", *options]
     run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     log = run.stdout + run.stderr
     if error is None:
@@ -34,7 +34,12 @@ def exercise(folder):
     assert [row["name"] for row in methods] == ["issuedSupply", "unitsOf", "joinPool", "leavePool", "send"]
     assert "Accounts.Checked columns" in (package / "Expected.lean").read_text()
     assert "theorem delivered : Checked" in (package / "Request.lean").read_text()
-    print("The renamed address fields and ABI replayed.")
+    compact = folder / "compact"
+    check("build", path, compact, options=("--expected-calls", "100", "--call-weight", "send=8"))
+    check("verify", path, compact)
+    assert len((compact / "runtime.hex").read_text()) < len((package / "runtime.hex").read_text())
+    assert (compact / "abi.json").read_bytes() == (package / "abi.json").read_bytes()
+    print("The renamed fields, ABI and reordered account dispatch replayed.")
     for file in ("runtime.hex", "creation.hex", "Expected.lean", "Certificate.lean", "Request.lean", "abi.json"):
         item = package / file
         before = item.read_bytes()
