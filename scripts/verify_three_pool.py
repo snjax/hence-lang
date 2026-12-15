@@ -34,7 +34,10 @@ def literal(name, bs):
     return chunks + f"def {name} : EVM.Bytes := " + " ++ ".join(parts) + "\n"
 
 
-def request(files, *, peers=None):
+def request(files, *, peers=None, native_images=False):
+    if native_images and peers is None:
+        raise ValueError("--native-images requires --link-peers")
+    compare = "native_decide" if native_images else "decide +kernel"
     init, runtime = images(files)
     imports = defs = claim = proof = ""
     if peers is not None:
@@ -42,8 +45,8 @@ def request(files, *, peers=None):
         imports = "import FormalEVM.ThreePool.Linked\n"
         defs = literal("lpImage", lp) + literal("coinImage", coin)
         claim = "  ThreePool.Linked boot body lpImage coinImage ∧\n"
-        proof = """  have lpBytes : lpImage = CurveLP.code := by decide +kernel
-  have coinBytes : coinImage = Token.code := by decide +kernel
+        proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
+  have coinBytes : coinImage = Token.code := by {compare}
   rw [lpBytes,coinBytes]
   refine ⟨ThreePool.link (by native_decide), ?_⟩
 """
@@ -82,8 +85,8 @@ namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
 theorem delivered : Required := by
-  have bootBytes : boot = ThreePool.init := by decide +kernel
-  have bodyBytes : body = ThreePool.code := by decide +kernel
+  have bootBytes : boot = ThreePool.init := by {compare}
+  have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required
   rw [bootBytes,bodyBytes]
 {proof}  refine ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
@@ -119,11 +122,11 @@ def peer_image(path):
     return bytes.fromhex(data.decode("ascii"))
 
 
-def certify(files, *, peers=None, out=None):
+def certify(files, *, peers=None, out=None, native_images=False):
     if {k: files[k] for k in SOURCES} != read(APPROVED, SOURCES):
         raise ValueError("Packaged DSL differs from the local certified modules")
     package = {"Certificate.lean": "import Expected\n"}
-    expected, binding = request(files, peers=peers)
+    expected, binding = request(files, peers=peers, native_images=native_images)
     audit = None
     if peers is not None:
         import auto_trust
@@ -165,7 +168,9 @@ def emit(source, *, rebuild=False):
     return files
 
 
-def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None):
+def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None, native_images=False):
+    if native_images and link is None:
+        raise ValueError("--native-images requires --link-peers")
     if rebuild and source.resolve() != APPROVED.resolve():
         raise ValueError("--rebuild only accepts the local ThreePool DSL directory")
     export = export or rebuild
@@ -187,7 +192,7 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
     build(linked=peers is not None)
     if any(files[k] != data for k, data in approved(source).items()):
         raise ValueError("Selected DSL changed while building the certificate")
-    files["abi.json"] = certify(files, peers=peers, out=link)
+    files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images)
     if export:
         folder.mkdir(parents=True)
         for name, data in files.items():
@@ -209,12 +214,15 @@ def main():
                       help="regenerate local ThreePool Lean modules, verify and export a fresh package")
     parser.add_argument("--link-peers", type=Path, metavar="PROOF",
                         help="link all four roles to actual runtime images (uses native_decide)")
+    parser.add_argument("--native-images", action="store_true",
+                        help="with --link-peers, trust native_decide for the four bytecode equalities "
+                             "and record them in PROOF.trust.json")
     parser.add_argument("--lp", type=Path, help="LP runtime in hex, default backend/curve_lp.runtime.hex")
     parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
     args = parser.parse_args()
     try:
         run(args.source, args.package, export=args.export, rebuild=args.rebuild,
-            link=args.link_peers, lp=args.lp, coin=args.coin)
+            link=args.link_peers, lp=args.lp, coin=args.coin, native_images=args.native_images)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Verification failed: {exc}\n")
 

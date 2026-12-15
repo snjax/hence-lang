@@ -66,12 +66,25 @@ def controls(package):
     print("Rejected altered ABI, source changes and extraneous module", flush=True)
 
 
-def peer_controls(package, proof):
+def peer_controls(package, proof, *, native_images=False):
     report = json.loads(proof.with_name(proof.name + ".trust.json").read_text())
     assert report["sourceProofSHA256"] == hashlib.sha256(proof.read_bytes()).hexdigest()
-    assert [a["provider"] for a in report["additional"]] == ["native_decide"]
+    assert report["policy"] == "native"
+    assert [a["provider"] for a in report["additional"]] == ["native_decide"] * (5 if native_images else 1)
+    if native_images:
+        claims = {" ".join(a["claim"].split()) for a in report["additional"]}
+        for image, target in (("boot", "ThreePool.init"), ("body", "ThreePool.code"),
+                              ("lpImage", "CurveLP.code"), ("coinImage", "Token.code")):
+            assert f"decide (FormalEVM.Request.{image} = FormalEVM.{target}) = true" in claims, claims
     files = pool.load(pool.APPROVED, package)
     lp, coin = (pool.peer_image(pool.ROOT / f"backend/{n}.runtime.hex") for n in ("curve_lp", "token"))
+    rejected(lambda: pool.run(pool.APPROVED, package, native_images=True), "requires --link-peers")
+    rejected(lambda: pool.request(files, native_images=True), "requires --link-peers")
+    expected, base = pool.request(files, peers=(lp, coin))
+    statement, fast = pool.request(files, peers=(lp, coin), native_images=True)
+    assert statement == expected and base.count("native_decide") == 1
+    assert fast == base.replace("by decide +kernel", "by native_decide")
+    assert "native_decide" not in pool.request(files)[1]
     rejected(lambda: pool.run(pool.APPROVED, package, coin=proof), "require --link-peers")
     rejected(lambda: pool.run(pool.APPROVED, package, link=package / "bad"), "outside")
     with TemporaryDirectory(dir=pool.verify.WORK) as tmp:
@@ -82,9 +95,16 @@ def peer_controls(package, proof):
         out = Path(tmp) / "Wrong.lean"
         def mutate(code):
             return code[:-1] + bytes([code[-1] ^ 1])
-        for peers in ((mutate(lp), coin), (lp, mutate(coin))):
-            rejected(lambda: pool.certify(files, peers=peers, out=out), "decide")
+        def reject_images(inputs, peers):
+            rejected(lambda: pool.certify(inputs, peers=peers, out=out, native_images=native_images),
+                     "native_decide" if native_images else "decide")
             assert not out.exists() and not out.with_suffix(".lean.trust.json").exists()
+        for peers in ((mutate(lp), coin), (lp, mutate(coin))):
+            reject_images(files, peers)
+        if native_images:
+            for key, image in zip(pool.IMAGES, pool.images(files)):
+                bad = b"0x" + mutate(image).hex().encode() + b"\n"
+                reject_images({**files, key: bad}, (lp, coin))
     print("Lean rejected altered LP and coin code. Peer report and input checks passed.", flush=True)
 
 
@@ -92,15 +112,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", nargs="?", type=Path)
     parser.add_argument("--peers", action="store_true", help="also check the linked LP and token images")
+    parser.add_argument("--native-images", action="store_true",
+                        help="with --peers, test the four native image checks and audit")
     args = parser.parse_args()
+    if args.native_images and not args.peers:
+        parser.error("--native-images requires --peers")
     pool.verify.WORK.mkdir(exist_ok=True)
     rebuild_controls()
     with TemporaryDirectory(dir=pool.verify.WORK) as tmp:
         package = args.package or Path(tmp) / pool.LABEL
         proof = Path(tmp) / "Linked.lean" if args.peers else None
-        pool.run(pool.APPROVED, package, export=args.package is None, link=proof)
+        pool.run(pool.APPROVED, package, export=args.package is None, link=proof, native_images=args.native_images)
         if proof:
-            peer_controls(package, proof)
+            peer_controls(package, proof, native_images=args.native_images)
         controls(package)
 
 
