@@ -114,9 +114,17 @@ def priceThen (s : State) (rs : List Answer) (tr : Trace) (k : Nat → Verdict) 
   | .success p => k p
   | .failure _ => stop s rs tr
 
+/-- A strict price bound rejects the same trades and also rejects equality.
+    The refund path checks this before any transfer. -/
+def settleAt (a : Ambient) (s : State) (caller : Nat) (trade : Trade) (static : Bool)
+    (rs : List Answer) (tr : Trace) (strict : Bool) (result : Nat) : Verdict :=
+  if strict && result == trade.limit then stop s rs tr
+  else settle a s caller trade static rs tr result
+
 def priced (a : Ambient) (s : State) (caller : Nat) (trade : Trade) (static : Bool)
-    (rs : List Answer) (tr : Trace) : Result → Verdict
-  | .success p => settle a s caller trade static rs tr p
+    (rs : List Answer) (tr : Trace) (r : Result) (strict : Bool := false) : Verdict :=
+  match r with
+  | .success p => settleAt a s caller trade static rs tr strict p
   | .failure _ => stop s rs tr
 
 def quote (a : Ambient) (s : State) (caller : Nat) (order : Order)

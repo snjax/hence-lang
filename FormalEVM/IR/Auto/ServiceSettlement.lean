@@ -36,8 +36,8 @@ def outcome (raw : List Nat) (deps : DSL.Service.Imports) (code : Bytes)
     (reject : Nat) (out : Targets) (perform gas sendEth collect ethPaid tokenPaid : Nat)
     (j : State) (token to : Address) (dir : Direction) (e : Exact) (limit : Nat)
     (p : Process) (x : Nat) : Option Outcome :=
-  let r := choose (Pure.input p.env) x limit dir e
-  settle raw deps code reject out perform gas sendEth collect ethPaid tokenPaid j p token to x r.1 r.2
+  let r := choose (Pure.input p.env) x limit dir e (out.strict (Pure.input p.env) dir e)
+  settle raw deps code reject out perform gas sendEth collect ethPaid tokenPaid j p token to x ((out.rules dir e).extra + r.1) r.2
 
 variable {raw : List Nat} {deps : DSL.Service.Imports} {code : Bytes}
   {queryAt reject exit : Nat} {locks sites out}
@@ -89,7 +89,7 @@ theorem Certificate.run (dir : Direction) (e : Exact) (limit : Nat)
   have path := limits.read (d:=snapshot p) (dir:=dir) (k:=e) (l:=limit) (t:=to.val)
     (x:=x) (m:=p.cpu.memory) value p img rfl cpu
   exact h.finish (x:=x) (to:=to) img owner busy len slot rw
-    (limits.inputs.reader.site dir e).gate.deny (validChoice _ x limit dir e fit) path j
+    (limits.inputs.reader.site dir e).gate.deny (validChoice _ x limit dir e fit (out.strict (Pure.input p.env) dir e)) path j
 
 /-- Start at the lock. The continuation is determined before balanceOf.
     All normal, refused, interrupted and underfunded branches are included. -/

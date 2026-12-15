@@ -255,7 +255,42 @@ def common_atoms(variants):
     return {atom: None for atom in first if all(atom in row for row in others)}
 
 
-def direct(emit, method, rows, logs):
+def price_rule(plan, entries, path):
+    """Identify strict methods sharing a price return, including the empty call."""
+    named = [r for r in plan['direct'] if r['path'] == path]
+    tags = [entries[r['name']][0] for r in named if r['strict']]
+    if len(named) != 2:
+        raise ValueError(f"expected two named direct price paths for {path}")
+    return len(tags) == len(named), tags[0] if len(tags) == 1 else None, (
+        plan['receiveStrict'] if path == 'ethInput' else None)
+
+
+def price_guard(plan, entries, path):
+    """The old inequality is unchanged. Reject ties only for selected callers."""
+    check = {'ethInput': 'SWAP1 DUP2 LT', 'ethOutput': 'DUP1 VALUE LT',
+             'tokenInput': 'DUP1 36 LOAD GT', 'tokenOutput': 'DUP1 36 LOAD LT'}[path]
+    all_named, tag, receive = price_rule(plan, entries, path)
+    if not (all_named or tag is not None or receive):
+        return check
+    if path == 'ethInput':
+        check = 'SWAP1 DUP1 DUP3 LT SWAP1 DUP3 EQ'
+    else:
+        check += ' DUP2 ' + ('VALUE' if path == 'ethOutput' else '36 LOAD') + ' EQ'
+    if tag is not None:
+        check += f' 0 LOAD 224 SHR {tag} EQ'
+        if receive is not None:
+            check += ' SIZE ISZERO OR' if receive else ' SIZE ISZERO ISZERO AND'
+        check += ' AND'
+    elif receive is not None and receive != all_named:
+        check += ' SIZE ISZERO AND' if receive else ' SIZE ISZERO ISZERO AND'
+    return check + ' OR'
+
+
+def direct(emit, method, plan, entries, logs):
+    rows = plan['direct']
+    def limit(path):
+        return price_guard(plan, entries, path)
+
     branches, paths = [], {}
     for row in rows:
         prefix = []
@@ -291,13 +326,13 @@ def direct(emit, method, rows, logs):
     eth_before(emit)
     emit("@priceInput JUMP")
     # [bought, min, recipient] -> [bought, sold, result, recipient]
-    emit(f"eiPrice: DEST SWAP1 DUP2 LT {FAIL} DUP1 VALUE SWAP1 @payToken JUMP")
+    emit(f"eiPrice: DEST {limit('ethInput')} {FAIL} DUP1 VALUE SWAP1 @payToken JUMP")
     emit(f"ethOutput: DEST {guards['ethOutput']} acquireEO: {ACQUIRE}")
     reserve(emit, "eoReserve")
     emit("@eoPrice 4 LOAD 0 MLOAD")
     eth_before(emit)
     emit("@priceOutput JUMP")
-    emit(f"eoPrice: DEST DUP1 VALUE LT {FAIL} DUP1 VALUE EQ @noRefund JUMPI")
+    emit(f"eoPrice: DEST {limit('ethOutput')} {FAIL} DUP1 VALUE EQ @noRefund JUMPI")
     send(emit, "refundExcess", "DUP5 VALUE SUB CALLER")
     emit("noRefund: DEST DUP1 4 LOAD")
     emit("payToken: DEST @tokenPaid DUP5 DUP3 @payout JUMP")
@@ -306,11 +341,11 @@ def direct(emit, method, rows, logs):
     emit(f"tokenInput: DEST {guards['tokenInput']} acquireTI: {ACQUIRE}")
     reserve(emit, "tiReserve")
     emit("@tiPrice 4 LOAD SELFBALANCE 0 MLOAD @priceInput JUMP")
-    emit(f"tiPrice: DEST DUP1 36 LOAD GT {FAIL} DUP1 4 LOAD @payEth JUMP")
+    emit(f"tiPrice: DEST {limit('tokenInput')} {FAIL} DUP1 4 LOAD @payEth JUMP")
     emit(f"tokenOutput: DEST {guards['tokenOutput']} acquireTO: {ACQUIRE}")
     reserve(emit, "toReserve")
     emit("@toPrice 4 LOAD SELFBALANCE 0 MLOAD @priceOutput JUMP")
-    emit(f"toPrice: DEST DUP1 36 LOAD LT {FAIL} DUP1 4 LOAD SWAP1")
+    emit(f"toPrice: DEST {limit('tokenOutput')} {FAIL} DUP1 4 LOAD SWAP1")
     # [sold, eth, result, recipient]
     emit("payEth: DEST")
     send(emit, "sendEth", "DUP6 DUP9")
@@ -418,7 +453,7 @@ def link_runtime(plan):
     helpers(emit, plan["selectors"])
     method = arms(emit, coverage, plan["payable"])
     liquidity(emit, method, logs, plan["liquidity"])
-    direct(emit, method, plan["direct"], logs)
+    direct(emit, method, plan, rows, logs)
     routes(emit, method, plan["routes"], plan["selectors"], rows)
     coverage.finish()
     data = image.link()

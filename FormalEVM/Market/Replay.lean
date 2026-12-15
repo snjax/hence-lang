@@ -113,6 +113,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.gates w.readers w.quotes w.query w.reply w.priceExit
   direct : ServiceTrades.Execution actions imports body w.plan w.targets w.receiver
     w.gates w.trades w.query w.locks
+  directLimits : ServiceTradeHistory.linked actions imports w.trades w.limits = true
   settlement : ServiceSettlement.Certificate actions imports body w.query w.reject w.priceExit
     w.locks w.priceSites w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid w.tokenPaid w.done w.reply
   routed : ServiceRoutes.Execution actions imports body w.plan w.targets w.receiver w.gates w.readers
@@ -189,7 +190,7 @@ def Witness.priced (w : Witness) (actions : List Nat) (prog : DSL.Service.Progra
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit) o
     (fun q n _ => ∀ st, DSL.Exchange.token st = token.val →
-      ServiceTradeHistory.Executed actions imports prog call b token q n o st)
+      ServiceTradeHistory.Executed actions imports prog w.limits call b token q n o st)
 
 def Witness.routedSwap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
     (token : World.Address) (r : ServiceRoutes.Hop) (fee : ServiceRouteSettlement.Fee) :
@@ -414,7 +415,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     have addr : to.val = t.recipient := Nat.mod_eq_of_lt (model valid).1.recipient
     obtain ⟨verified,shape⟩ := h.program src
     have env : (ambient d).Valid := ⟨f.owner.isLt,bound,j.ledger.state.timestamp.isLt,paid⟩
-    have action := ServiceTradeHistory.reduce (certify h.direct) src sel valid
+    have action := ServiceTradeHistory.reduce (certify h.direct) src sel valid h.directLimits rfl
     let initial := ServiceTradeEntry.entry j f w.locks call g
     exact action.execute (b := initial) verified shape (model valid).1 env f.sender.isLt coin read
       (h.settlement.deliver (p := initial) (call := call) owner (model valid).2 addr ready price result ok coin)

@@ -18,6 +18,7 @@ structure Route where
   guards : List Guard
   start : Nat
   acquire : Nat
+  strict : Bool := false
 
 def Route.order (r : Route) : Trade.Order :=
   let to := if r.transfer then some 0 else none
@@ -35,7 +36,7 @@ def Route.stack (r : Route) (d : Snapshot) : List Nat :=
 /-- Check all demands verbatim, skipping only total reads of sender and
     in-range arguments. All remaining actions and outputs must match. -/
 def Route.matchesEntry (r : Route) (e : Entry) : Bool := Id.run do
-  let spec := Trade.Build.entry r.order
+  let spec := Trade.Build.entry r.order r.strict
   let .finish actions out := e.body | return false
   let .finish expected result := spec.body | return false
   let front := actions.takeWhile (· != Liquidity.Term.readReserve)
@@ -45,10 +46,13 @@ def Route.matchesEntry (r : Route) (e : Entry) : Bool := Id.run do
     e.payable = spec.payable ∧ out = result ∧ suffix ≠ [] ∧ actions.drop front.length = suffix ∧
     checks = r.guards.map Guard.demand ∧ r.guards.all (ServiceGuardPrefix.within e.inputs.length) = true)
 
+def receiveStrict (p : Program) :=
+  Conjunction.agrees p.receive (Trade.Build.entry .receive true).body
+
 def linked (raw : List Nat) (deps : Imports) (hs : List Header) (routes : List Route) : Bool :=
   match parse raw deps with
   | .error _ => false
-  | .ok p => decide (Conjunction.agrees p.receive (Trade.Build.entry .receive).body = true ∧
+  | .ok p => decide (Conjunction.agrees p.receive (Trade.Build.entry .receive (receiveStrict p)).body = true ∧
       routes.length = 8 ∧ (routes.map Route.name).Nodup) &&
     [true,false].all (fun ether => [Exact.input,.output].all fun x => [true,false].all fun t =>
       routes.any (fun r => r.ether == ether && r.exact == x && r.transfer == t)) &&
@@ -83,7 +87,7 @@ theorem Certificate.receive_model {raw deps code q ts receiver hs routes query l
     (h : Certificate raw deps code q ts receiver hs routes query locks)
     (src : Translation raw deps p) (a : DSL.Ambient) (c : DSL.Context) (rs : List Answer) :
     p.execute .empty a c rs =
-      ({p with receive := some (Trade.Build.entry .receive).body}).execute .empty a c rs := by
+      ({p with receive := some (Trade.Build.entry .receive (receiveStrict p)).body}).execute .empty a c rs := by
   have facts := h.parsed
   unfold linked at facts
   rw [ServiceReplay.translated src] at facts

@@ -126,19 +126,20 @@ theorem settle_success (shared : ServicePayout.Shared code reject perform gas)
 open ServiceTradeEntry in
 /-- The DSL runs on the reserve and the response stream actually observed by
     this execution, including silent ETH receipts and refunds. -/
-def pricedModel (call : ServiceTradeEntry.Call) (v : Snapshot) (n : Nat) (st : DSL.State) : Model :=
+def pricedModel (out : Targets) (call : ServiceTradeEntry.Call) (v : Snapshot) (n : Nat) (st : DSL.State) : Model :=
   let t := ServiceTradeEntry.trade call v
   fun rs tr => Trade.priced (ambient v) st v.caller t false rs tr
-    (DSL.Exchange.ordered t.direction t.exact (v.balance - v.input.value) n t.amount)
+    (DSL.Exchange.ordered t.direction t.exact (v.balance - v.input.value) n t.amount) (out.strict v.input t.direction t.exact)
 
 open ServiceTradeEntry in
 theorem pricedModel_eq {call : ServiceTradeEntry.Call} {v : Snapshot} {n : Nat}
     (src : Agrees call v) (recipient : to.val = (ServiceTradeEntry.trade call v).recipient)
     (price : ServiceQuoteResult.quote v (ServiceTradeEntry.trade call v).direction (ServiceTradeEntry.trade call v).exact n = .success x) :
-    pricedModel call v n s =
-      interpret v to s (choose v.input x (ServiceTradeEntry.trade call v).limit (ServiceTradeEntry.trade call v).direction (ServiceTradeEntry.trade call v).exact).2 := by
+    pricedModel out call v n s =
+      interpret v to s (choose v.input x (ServiceTradeEntry.trade call v).limit (ServiceTradeEntry.trade call v).direction (ServiceTradeEntry.trade call v).exact
+        (out.strict v.input (ServiceTradeEntry.trade call v).direction (ServiceTradeEntry.trade call v).exact)).2 := by
   funext answers prior
-  have link := src s false answers prior n
+  have link := src s false answers prior n (out.strict v.input (trade call v).direction (trade call v).exact)
   rw [price] at link
   unfold interpret
   rw [recipient]
@@ -159,14 +160,16 @@ theorem Certificate.deliver {query exit locks sites} {call : ServiceTradeEntry.C
       (ServiceTradeEntry.trade call (snapshot p)).direction (ServiceTradeEntry.trade call (snapshot p)).exact
       (ServiceTradeEntry.trade call (snapshot p)).limit b x = some o)
     (ok : o.exit.success = true) (asset : DSL.Exchange.token s = token.val) :
-    Delivered raw deps b o s (pricedModel call (snapshot p) n s) := by
+    Delivered raw deps b o s (pricedModel out call (snapshot p) n s) := by
   rw [pricedModel_eq src recipient price]
   have path : Open code b := ⟨ready.img,by rw [ready.frame]; exact owner,ready.busy,ready.rw⟩
   let t := ServiceTradeEntry.trade call (snapshot p)
   have paid := settle_success h.tokens.shared h.ether.logs path asset
-    (validChoice (Pure.input b.env) x t.limit t.direction t.exact ready.fit) eq ok
+    (validChoice (Pure.input b.env) x t.limit t.direction t.exact ready.fit
+      (out.strict (Pure.input b.env) t.direction t.exact)) eq ok
   change Delivered _ _ _ _ _ (interpret (snapshot b) to s
-    (choose (snapshot b).input x t.limit t.direction t.exact).2) at paid
+    (choose (snapshot b).input x t.limit t.direction t.exact
+      (out.strict (snapshot b).input t.direction t.exact)).2) at paid
   rw [ready.snap] at paid
   exact paid
 

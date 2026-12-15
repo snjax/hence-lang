@@ -459,7 +459,7 @@ def witness : Market.Replay.Witness where
   trades := trades
   locks := locks
   priceSites := priceSites
-  limits := ⟨{labels['payToken']}, {labels['payEth']}, {labels['refundExcess']}⟩
+  limits := ⟨{labels['payToken']}, {labels['payEth']}, {labels['refundExcess']}, directRules⟩
   query := {labels['query']}
   reply := {labels['reply']}
   priceExit := {labels['priceExit']}
@@ -501,6 +501,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   updates := updates
   prices := prices.execution
   direct := direct.execution
+  directLimits := by native_decide
   settlement := ⟨payout, directEth⟩
   routed := routed.execution
   routedBounds := by decide +kernel

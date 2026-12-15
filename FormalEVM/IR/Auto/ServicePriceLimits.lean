@@ -11,10 +11,21 @@ namespace FormalEVM.IR.Auto.ServicePriceLimits
 open EVM World.Execution
 open DSL.Exchange (Direction Exact)
 
+/-- A generated predicate on the selector and the empty-calldata bit.
+    Its truth table on the real ABI is checked separately against the source.
+    The symbolic execution below checks the added cost on every path. -/
+structure Rule where
+  select : Nat → Bool → Bool
+  extra : Nat
+
 structure Targets where
   payToken : Nat
   payEth : Nat
   refund : Nat
+  rules : Direction → Exact → Rule
+
+def Targets.strict (out : Targets) (i : Input) (dir : Direction) (e : Exact) : Bool :=
+  (out.rules dir e).select (Region.sig i) (i.data.length == 0)
 
 /-- The ETH input case also covers receive, with limit 1 and the caller
     as recipient. The other three paths retain only the recipient. -/
@@ -29,18 +40,20 @@ inductive Decision where
   | refund (spent : Nat)
   | eth (sold bought result : Nat)
 
-def choose (i : Input) (x l : Nat) : Direction → Exact → Nat × Decision
+def choose (i : Input) (x l : Nat) (dir : Direction) (e : Exact)
+    (strict : Bool := false) : Nat × Decision :=
+  match dir,e with
   | .ethToToken, .input =>
-    if x < l then (23, .denied) else (42, .token x i.value x)
+    if (strict = true ∧ x = l) ∨ x < l then (23, .denied) else (42, .token x i.value x)
   | .ethToToken, .output =>
-    if i.value < x then (22, .denied)
+    if (strict = true ∧ i.value = x) ∨ i.value < x then (22, .denied)
     else if i.value = x then (53, .token (read 32 (i.data.drop 4)) x x)
     else (63, .refund x)
   | .tokenToEth, .input =>
-    if read 32 (i.data.drop 36) > x then (26, .denied)
+    if (strict = true ∧ read 32 (i.data.drop 36) = x) ∨ read 32 (i.data.drop 36) > x then (26, .denied)
     else (46, .eth (read 32 (i.data.drop 4)) x x)
   | .tokenToEth, .output =>
-    if read 32 (i.data.drop 36) < x then (26, .denied)
+    if (strict = true ∧ read 32 (i.data.drop 36) = x) ∨ read 32 (i.data.drop 36) < x then (26, .denied)
     else (38, .eth x (read 32 (i.data.drop 4)) x)
 
 def Decision.valid (i : Input) : Decision → Prop
@@ -48,8 +61,8 @@ def Decision.valid (i : Input) : Decision → Prop
   | .token n _ _ | .eth n _ _ => n < modulus
   | .refund n => n < i.value
 
-theorem validChoice (i : Input) (x l : Nat) (dir : Direction) (e : Exact) (fit : x < modulus) :
-    Decision.valid i (choose i x l dir e).2 := by
+theorem validChoice (i : Input) (x l : Nat) (dir : Direction) (e : Exact) (fit : x < modulus) (strict : Bool := false) :
+    Decision.valid i (choose i x l dir e strict).2 := by
   have word : read 32 (i.data.drop 4) < modulus := EVM.read_lt 32 _
   cases dir <;> cases e <;> simp only [choose] <;> split
   all_goals try split
@@ -65,8 +78,8 @@ def Decision.frame (out : Targets) (reject : Nat) (i : Input) (caller x t : Nat)
 
 def landing (out : Targets) (reject : Nat) (i : Input) (caller x l t : Nat) (m : Bytes)
     (dir : Direction) (e : Exact) : Nat × EVM.Frame :=
-  let r := choose i x l dir e
-  (r.1,r.2.frame out reject i caller x t m)
+  let r := choose i x l dir e (out.strict i dir e)
+  ((out.rules dir e).extra + r.1,r.2.frame out reject i caller x t m)
 
 /-- The same calldata, caller and storage state span every constituent
     fragment, including the branch which skips a zero refund. -/
@@ -104,10 +117,22 @@ theorem Certificate.refundSite (h : Certificate code queryAt reject exit locks s
       .ethToToken .output).2) (aligned : m.length % 32 = 0) :
     Send.Site p p.env.sender (p.env.value-x) [x,t] := by
   have hi : x < (World.Pure.input p.env).value := excess
-  simp only [landing,choose,ite_eq_right (Nat.not_lt_of_ge (Nat.le_of_lt hi)),
-    ite_eq_right (Nat.ne_of_gt hi)] at cpu
+  simp only [landing,choose,Nat.not_lt_of_ge (Nat.le_of_lt hi), Nat.ne_of_gt hi,
+    and_false,or_self,↓reduceIte] at cpu
   refine ⟨?_,by rw [cpu]; rfl,by rw [cpu]; exact aligned,by simp⟩
   rw [opcode,img,cpu]
   exact h.call
+
+/-- Normalize bitwise guard composition without unfolding calldata reads. -/
+theorem flagAnd (p q : Prop) [Decidable p] [Decidable q] :
+    flag p &&& flag q = flag (p ∧ q) := by
+  by_cases hp : p <;> by_cases hq : q <;> simp [flag,hp,hq]
+
+theorem flagOr (p q : Prop) [Decidable p] [Decidable q] :
+    flag p ||| flag q = flag (p ∨ q) := by
+  by_cases hp : p <;> by_cases hq : q <;> simp [flag,hp,hq]
+
+theorem flagZero (p : Prop) [Decidable p] : flag p = 0 ↔ ¬p := by
+  by_cases h : p <;> simp [flag,h]
 
 end FormalEVM.IR.Auto.ServicePriceLimits

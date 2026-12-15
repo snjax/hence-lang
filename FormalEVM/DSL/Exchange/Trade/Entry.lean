@@ -21,11 +21,11 @@ def destination : Order → Expr
   | .receive => sender
 
 def start (order : Order) (a : Ambient) (s : State) (caller : Nat) (static : Bool)
-    (rs : List Answer) :=
+    (rs : List Answer) (strict : Bool := false) :=
   let t := order.trade a caller
   run (frame a s caller order.args static) (live rs)
     (Term.readReserve :: execution t.direction t.exact (quantity order)
-      (bound order) (destination order) t.silent)
+      (bound order) (destination order) t.silent strict)
     (if t.silent then [] else [.uint])
     (if t.silent then [] else [result t.exact (x t.direction) (y t.direction) (quantity order)])
 

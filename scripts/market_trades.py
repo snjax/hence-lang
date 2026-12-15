@@ -108,7 +108,7 @@ set_option linter.unusedSimpArgs false"""]
         transfer = row["recipient"] is not None
         start, acquire = labels[name + ".body"], labels[lock]
         proof.append(f"""def {key} : Route := ⟨{json.dumps(name)}, {str(ether).lower()},
-    .{exact}, {str(transfer).lower()}, {guards(row["guards"])}, {start}, {acquire}⟩""")
+    .{exact}, {str(transfer).lower()}, {guards(row["guards"])}, {start}, {acquire}, {str(row["strict"]).lower()}⟩""")
         proof.append(checked_path(key, start, labels[path], acquire, code, ops, entry_steps))
     proof.append(checked_path("receiveGuard", labels["receive"], labels["ethCheck"],
                               labels["acquireEI"], code, ops, entry_steps))

@@ -47,14 +47,15 @@ def sellToken (to sold bought : Expr) : List Action := [
   .send to bought, request asset Liquidity.transferFrom [sender,who,sold],
   Term.demand (response 1),purchase "EthPurchase" sold bought]
 
-def tail (d : Direction) (e : Exact) (to n limit p : Expr) (silent : Bool) : List Action :=
+def tail (d : Direction) (e : Exact) (to n limit p : Expr) (silent : Bool) (strict : Bool := false) : List Action :=
   match d,e with
-  | .ethToToken,.input => Term.demand (limit.le p) :: sellETH to n p silent
+  | .ethToToken,.input => Term.demand (if strict then limit.lt p else limit.le p) :: sellETH to n p silent
   | .ethToToken,.output =>
     let refund := limit.sub p
-    Term.check refund :: .send sender refund [(lit 0).lt refund] :: sellETH to p n false
-  | .tokenToEth,.input => Term.demand (limit.le p) :: sellToken to n p
-  | .tokenToEth,.output => Term.demand (p.le limit) :: sellToken to p n
+    let next := Term.check refund :: .send sender refund [(lit 0).lt refund] :: sellETH to p n false
+    if strict then Term.demand (p.lt limit) :: next else next
+  | .tokenToEth,.input => Term.demand (if strict then limit.lt p else limit.le p) :: sellToken to n p
+  | .tokenToEth,.output => Term.demand (if strict then p.lt limit else p.le limit) :: sellToken to p n
 
 def x : Direction → Expr
   | .ethToToken => cash.sub value
@@ -64,35 +65,36 @@ def y : Direction → Expr
   | .ethToToken => response 0
   | .tokenToEth => cash
 
-def execution (d : Direction) (e : Exact) (n limit to : Expr) (silent : Bool) : List Action :=
-  let rest := arithmetic e (x d) (y d) n (tail d e to n limit (result e (x d) (y d) n) silent)
+def execution (d : Direction) (e : Exact) (n limit to : Expr) (silent : Bool) (strict : Bool := false) : List Action :=
+  let rest := arithmetic e (x d) (y d) n (tail d e to n limit (result e (x d) (y d) n) silent strict)
   match d with
   | .ethToToken => Term.check (x d) :: rest
   | .tokenToEth => rest
 
 def timestamp := scalar "$timestamp"
 
-def ether (e : Exact) (q deadline to : Expr) (silent : Bool) : List Action :=
+def ether (e : Exact) (q deadline to : Expr) (silent : Bool) (strict : Bool := false) : List Action :=
   let next := readReserve :: match e with
-    | .input => execution .ethToToken .input value q to silent
-    | .output => execution .ethToToken .output q value to false
+    | .input => execution .ethToToken .input value q to silent strict
+    | .output => execution .ethToToken .output q value to false strict
   Term.check q :: Term.check deadline :: Term.check to :: Term.demand (timestamp.le deadline) ::
     match e with
     | .input => Term.demand ((lit 0).lt value) :: Term.demand ((lit 0).lt q) :: next
     | .output => Term.demand ((lit 0).lt q) :: Term.demand ((lit 0).lt value) :: next
 
-def token (e : Exact) (to : Expr) : List Action :=
-  let next := readReserve :: execution .tokenToEth e (arg 0) (arg 1) to false
+def token (e : Exact) (to : Expr) (strict : Bool := false) : List Action :=
+  let next := readReserve :: execution .tokenToEth e (arg 0) (arg 1) to false strict
   Term.check (arg 0) :: Term.check (arg 1) :: Term.check (arg 2) :: Term.check to ::
     Term.demand (timestamp.le (arg 2)) :: Term.demand ((lit 0).lt (arg 0)) ::
     match e with
     | .input => Term.demand ((lit 0).lt (arg 1)) :: next
     | .output => next
 
-def actions : Order → List Action
-  | .ether e _ _ to => allowed to 2 (ether e (arg 0) (arg 1) (buyer to 2) false)
-  | .token e _ _ _ to => allowed to 3 (token e (buyer to 3))
-  | .receive => ether .input (lit 1) timestamp sender true
+def actions (order : Order) (strict : Bool := false) : List Action :=
+  match order with
+  | .ether e _ _ to => allowed to 2 (ether e (arg 0) (arg 1) (buyer to 2) false strict)
+  | .token e _ _ _ to => allowed to 3 (token e (buyer to 3) strict)
+  | .receive => ether .input (lit 1) timestamp sender true strict
 
 def types : Order → List Ty
   | .ether _ _ _ to => .uint :: .uint :: (if to.isSome then [.address] else [])
@@ -106,8 +108,8 @@ def values : Order → List Expr
   | .token e .. => [result e (x .tokenToEth) (y .tokenToEth) (arg 0)]
   | .receive => []
 
-def entry (order : Order) : Entry :=
+def entry (order : Order) (strict : Bool := false) : Entry :=
   ⟨match order.target with | .named n => n | _ => "",types order,outputs order,
-    order.payable,.finish (actions order) (values order)⟩
+    order.payable,.finish (actions order strict) (values order)⟩
 
 end FormalEVM.DSL.Exchange.Full.Trade.Build

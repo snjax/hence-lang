@@ -7,7 +7,7 @@ MODULE = "FormalEVM.IR.Auto.ServicePayout"
 def claim(labels):
     return (f"IR.Auto.ServicePayout.Certificate code {labels['query']} "
             f"(IR.GatedBucket.rejectPC plan) {labels['priceExit']} locks priceSites "
-            f"⟨{labels['payToken']}, {labels['payEth']}, {labels['refundExcess']}⟩ "
+            f"⟨{labels['payToken']}, {labels['payEth']}, {labels['refundExcess']}, directRules⟩ "
             f"{labels['perform']} {labels['transferGas']} {labels['tokenPaid']}")
 
 

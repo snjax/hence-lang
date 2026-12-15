@@ -84,13 +84,21 @@ private def priceGuard (name : String) (value : Bool) (guards : List (String × 
 private def direct (p : Service.Program) (o : Trade.Order) (path : String) :
     Except String Json := do
   let spec := Trade.Build.entry o
-  let (name, actions, _) ← tradeRole p spec none
+  -- Compare the entire suffix, including the direction of the inequality
+  -- and the position of the refund. Reject an ambiguous implementation.
+  let loose := tradeRole p spec none
+  let tight := tradeRole p (Trade.Build.entry o true) none
+  let (strict, name, actions) ← match loose, tight with
+    | .ok (n, a, _), .error _ => pure (false, n, a)
+    | .error _, .ok (n, a, _) => pure (true, n, a)
+    | .error msg, .error _ => throw msg
+    | _, _ => throw s!"ambiguous price guard in {spec.name}"
   let guards ← actions.filterMapM (guardOp none)
   let fromValue := match o with
     | .ether .input _ _ _ | .receive => true
     | _ => false
   priceGuard name fromValue guards
-  return Json.mkObj [("name", toJson name), ("path", toJson path),
+  return Json.mkObj [("name", toJson name), ("path", toJson path), ("strict", toJson strict),
     ("recipient", toJson (spec.inputs.findIdx? (· == .address))), ("guards", toJson guards)]
 
 private def limitOp (price : Expr) (quote : Option Expr) (a : Service.Action) :
@@ -222,7 +230,8 @@ private def selector (s : Signature) : Export Json := do
 
 private def plan (raw : List Nat) : Export Json := do
   let p ← Service.parse raw imports
-  unless Service.Conjunction.agrees p.receive (Trade.Build.entry .receive).body do
+  let receiveStrict := Service.Conjunction.agrees p.receive (Trade.Build.entry .receive true).body
+  unless receiveStrict || Service.Conjunction.agrees p.receive (Trade.Build.entry .receive).body do
     throw "unsupported receive path"
   let mut paths := #[]
   for eth in [true, false] do
@@ -246,7 +255,7 @@ private def plan (raw : List Nat) : Export Json := do
     let tag ← digest (Signature.mk e.name e.inputs .unit .pure).canonical
     return (name, Json.mkObj [("tag", toJson tag), ("indexed", toJson e.indexed)])
   return Json.mkObj [("surface", ← serviceM p),
-    ("direct", toJson paths), ("events", Json.mkObj events),
+    ("direct", toJson paths), ("receiveStrict", toJson receiveStrict), ("events", Json.mkObj events),
     ("routes", toJson routes), ("selectors", selectors), ("liquidity", ← LPPlan.extract p),
     ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))]
 

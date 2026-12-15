@@ -281,18 +281,18 @@ def ambient (d : Snapshot) : DSL.Ambient := ⟨d.owner,d.balance,d.time,d.input.
     over DSL replies. Quantification includes unavailable and extra replies. -/
 def Agrees (call : Call) (d : Snapshot) : Prop :=
   let t := trade call d
-  ∀ (s : DSL.State) (static : Bool) (answers : List Answer) (tr : Liquidity.Trace) (reserve : Nat),
+  ∀ (s : DSL.State) (static : Bool) (answers : List Answer) (tr : Liquidity.Trace) (reserve : Nat) (strict : Bool),
     Trade.priceThen s answers tr (fun x =>
-      (ServicePriceLimits.choose d.input x t.limit t.direction t.exact).2.interpret
+      (ServicePriceLimits.choose d.input x t.limit t.direction t.exact strict).2.interpret
         (ambient d) s d.caller t.recipient d.input static answers tr)
       (ServiceQuoteResult.quote d t.direction t.exact reserve) =
     Trade.priced (ambient d) s d.caller t static answers tr
-      (DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve t.amount)
+      (DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve t.amount) strict
 
 theorem Arguments.agree (h : Arguments p call d) (empty : call = none → d.input.data = []) :
     Agrees call d := by
   unfold Agrees
-  intro t s static answers tr reserve
+  intro t s static answers tr reserve strict
   have price : ServiceQuoteResult.quote d t.direction t.exact reserve =
       DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve t.amount :=
     congrArg (DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve) h.amount.symm
@@ -301,7 +301,7 @@ theorem Arguments.agree (h : Arguments p call d) (empty : call = none → d.inpu
   | failure => rfl
   | success x =>
     exact ServicePriceLimits.matchesTrade _ _ _ _ _ h.amount h.positive h.tokenLimit h.etherLimit
-      (h.silent_iff empty) static answers tr x
+      (h.silent_iff empty) static answers tr x strict
 
 /-- Resume at acquire, including static violation, failure, child invocation
     and every gas boundary of the reserve request. -/

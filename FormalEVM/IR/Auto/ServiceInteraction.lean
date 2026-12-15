@@ -11,7 +11,7 @@ variable {raw : List Nat} {deps : Imports} {code : Bytes} {q : Bucket.Plan}
   {locks : ServiceReserve.Sites} {r : Route} {p : Program}
 
 def Route.endpoint (r : Route) : Endpoint :=
-  let e := {DSL.Exchange.Full.Trade.Build.entry r.order with name := r.name}
+  let e := {DSL.Exchange.Full.Trade.Build.entry r.order r.strict with name := r.name}
   ⟨e.name,e.canonical,e.inputs⟩
 
 theorem Certificate.named (c : Certificate raw deps code q ts receiver hs rs query locks)

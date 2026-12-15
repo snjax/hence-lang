@@ -28,9 +28,9 @@ private theorem dropReserve (xs : List Action) :
 private theorem start (r : Route) (d : Snapshot) (s : DSL.State) (static : Bool)
     (rs : List Answer) :
     run (frame (ambient d) s d.caller (order (some r) d).args static) (live rs)
-      ((Trade.Build.actions r.order).dropWhile (· != Term.readReserve))
+      ((Trade.Build.actions r.order r.strict).dropWhile (· != Term.readReserve))
       (Trade.Build.outputs r.order) (Trade.Build.values r.order) =
-    Trade.Build.start (order (some r) d) (ambient d) s d.caller static rs := by
+    Trade.Build.start (order (some r) d) (ambient d) s d.caller static rs r.strict := by
   cases r with
   | mk _ ether exact transfer =>
     cases ether <;> cases exact <;> cases transfer <;>
@@ -44,7 +44,7 @@ theorem body (matched : r.matchesEntry e = true) (accepted : accepted (some r) d
     r.name = e.name ∧ e.inputs = r.endpoint.types ∧ e.payable = r.ether ∧
     ∀ s static rs, e.body.run e.outputs
       (frame (ambient d) s d.caller (order (some r) d).args static) {pending := rs} =
-    Trade.Build.start (order (some r) d) (ambient d) s d.caller static rs := by
+    Trade.Build.start (order (some r) d) (ambient d) s d.caller static rs r.strict := by
   unfold Route.matchesEntry at matched
   simp only [Id.run,pure,Trade.Build.entry] at matched
   split at matched <;> try contradiction
@@ -76,7 +76,7 @@ theorem execute (valid : p.valid = true) (member : e ∈ p.methods)
     (s : DSL.State) (static : Bool) (rs : List Answer) :
     p.execute (.named r.name) (ambient d)
       {sender := d.caller, args := (order (some r) d).args, read := s, static} rs =
-    Trade.Build.start (order (some r) d) (ambient d) s d.caller static rs := by
+    Trade.Build.start (order (some r) d) (ambient d) s d.caller static rs r.strict := by
   obtain ⟨base,selected⟩ := ServiceGuardPrefix.selectEntry valid member
   obtain ⟨name,types,pay,suffix⟩ := body matched ok
   obtain ⟨_,clean,args⟩ := (ServiceRoute.decode_iff
@@ -97,7 +97,7 @@ structure Pricing (raw : List Nat) (deps : Imports) (code : EVM.Bytes)
     ∀ s static answers,
     p.execute (.named r.name) (ambient d)
       {sender := d.caller, args := (order (some r) d).args, read := s, static} answers =
-    Trade.Build.start (order (some r) d) (ambient d) s d.caller static answers
+    Trade.Build.start (order (some r) d) (ambient d) s d.caller static answers r.strict
 
 theorem _root_.FormalEVM.IR.Auto.ServiceTradeEntry.Certificate.pricing
     {raw deps code q ts receiver hs rs query locks}
