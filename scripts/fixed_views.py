@@ -19,7 +19,11 @@ def prelude(path):
     ns = path.stem
     fixed.validate_names(ns)
     imports = "".join(f"import FormalEVM.{m}\n" for m in MODULES)
-    return imports + path.read_text() + f"""
+    return imports + path.read_text() + declarations(ns)
+
+
+def declarations(ns):
+    return f"""
 
 namespace FormalEVM.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
@@ -219,6 +223,7 @@ def run(action, path, directory, trust=None):
                 f.write(data)
     print(f"{path.stem} {len(methods)} methods, creation {len(boot)}, runtime {len(code)} bytes, "
           f"trust {trust or 'kernel'}")
+    return files
 
 
 if __name__ == "__main__":

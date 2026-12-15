@@ -325,7 +325,9 @@ def main():
                             help="Nat expression over contract fields, e.g. 'x * y'")
     prop.add_argument("--out", type=Path, help="write the model proof on success")
     prop.add_argument("--package", type=Path, help="also lift the proof to this auto package")
-    up = actions.add_parser("upgrade", help="prove storage compatibility of two auto packages")
+    up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
+    up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
+                    help="fixed executes the two trusted local Lean sources")
     up.add_argument("earlier", type=Path, help="original source")
     up.add_argument("first", type=Path, help="original package")
     up.add_argument("later", type=Path, help="replacement source")
@@ -337,7 +339,10 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "upgrade":
-            from auto_upgrade import upgrade
+            if args.engine == "fixed":
+                from fixed_upgrade import upgrade
+            else:
+                from auto_upgrade import upgrade
             return upgrade(args.earlier, args.first, args.later, args.second, args.out, trust=args.trust)
         if args.command == "prove":
             from property_proof import ORDERS, prove

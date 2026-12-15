@@ -111,6 +111,7 @@ def main():
     for name in ("test_fixed_views", "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
+        run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")
         run(sys.executable, "-B", "scripts/test_auto_batch.py")
 

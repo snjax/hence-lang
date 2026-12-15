@@ -1,0 +1,118 @@
+"""Compose two verified local Fixed images with a zero-extension proof."""
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+import auto_trust
+import fixed_views as views
+
+MODULES = ("IR.Auto.Batch.Migration", "IR.Auto.Batch.Extension")
+VERSIONS = ("Earlier", "Later")
+
+
+def assemble(items, trust):
+    """Use the same sources as the per-image replay. Scope them independently
+    so two versions can have identical contract, method and event names."""
+    imports = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *MODULES))
+    parts, proofs, specifications, names, abi = [], [], [], [], []
+    for version, (source, name, files) in zip(VERSIONS, items, strict=True):
+        program = []
+        for line in source.splitlines():
+            if re.fullmatch(r"import [a-zA-Z_][a-zA-Z_0-9.]*", line):
+                imports[line] = None
+            else:
+                program.append(line)
+        parts.extend((f"namespace {version}DSL", *program, f"end {version}DSL"))
+        ns = version+"DSL."+name
+        names.append(ns)
+        parts.append(views.declarations(ns).replace("FormalEVM.FixedRequest", "FormalEVM."+version))
+        proof = files["Certificate.lean"].removeprefix("import Expected\n")
+        proofs.append(proof.replace("FormalEVM.FixedRequest", "FormalEVM."+version)
+                      .replace("_root_."+name+".", "_root_."+ns+"."))
+        abi.append(json.loads(files["abi.json"]))
+        boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
+        suffix = version[0]
+        specifications.append(f"""
+    Timed.Certified {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
+      router{suffix} {version}.events _root_.{ns}.methods gs{suffix} (Views.ready {version}.slots inv{suffix}) ∧
+    Timed.Total {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
+      router{suffix} _root_.{ns}.methods gs{suffix} (Views.ready {version}.slots inv{suffix}) ∧
+    (∀ a, inv{suffix} a → {version}.condition a) ∧""")
+    old, new = names
+    inputs = f"""
+namespace FormalEVM.Request
+open IR.Auto IR.Auto.Batch
+set_option maxRecDepth 64000
+def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
+  extend_record a to _root_.{new}.State
+def previous := field_names _root_.{old}.State
+def current := field_names _root_.{new}.State
+def Delivery : Prop :=
+  ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
+    Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
+    Timed.Continue Earlier.slots Later.slots invE invL migrate {code}
+      routerL _root_.{new}.methods gsL
+#eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
+end FormalEVM.Request
+"""
+    arithmetic = auto_trust.Tactics(trust).arithmetic
+    link = f"""
+namespace FormalEVM.FixedUpgrade
+open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+set_option linter.unusedSimpArgs false
+
+theorem compatible : Timed.Extension previous current Earlier.slots Later.slots
+    Earlier.Safe Later.Safe migrate := by
+  refine ⟨rfl, fun _ => ⟨rfl, rfl, by change previous.length ≤ modulus; decide⟩, fun _ => rfl, ?_⟩
+  intro a bounds good
+  simp [Earlier.Safe, Earlier.condition, Later.Safe, Later.condition,
+    Surface.Narrow, Earlier.fields, Later.fields, Surface.scalar, Surface.array,
+    Atom.accepts, List.range_succ, List.range_zero, FrameProof.Words,
+    Earlier.slots, modulus, migrate] at bounds good ⊢
+  repeat' apply And.intro
+  all_goals first | assumption | exact True.intro | {arithmetic}
+
+theorem verified : Delivery :=
+  ⟨_, _, _, _, _, _, _, _, Earlier.certified, Earlier.total, fun _ h => h.2,
+    Later.certified, Later.total, fun _ h => h.2, compatible,
+    compatible.resume Later.certified (by decide +kernel)⟩
+end FormalEVM.FixedUpgrade
+"""
+    expected = "\n".join([*imports, *parts, inputs])
+    proof = "\n".join([*proofs, link])
+    binding = """
+namespace FormalEVM.Request
+set_option maxRecDepth 64000
+theorem delivered : Delivery := FixedUpgrade.verified
+#print axioms delivered
+end FormalEVM.Request
+"""
+    return json.dumps(abi), expected, proof, binding
+
+
+def certify(items, trust, out):
+    abi, expected, proof, binding = assemble(items, trust)
+    files = {"Certificate.lean": "import Expected\n"+proof, "abi.json": abi}
+    with TemporaryDirectory() as folder:
+        audit = auto_trust.check(files, Path(folder), expected,
+                                 "import Expected\nimport Certificate\n"+binding,
+                                 trust, (*VERSIONS, "FixedUpgrade"))
+    auto_trust.publish(out, expected+proof+binding, audit)
+
+
+def upgrade(old, first, new, second, out=None, *, trust=None):
+    auto_trust.check_output(out, trust)
+    views.fixed._lake("build", *("FormalEVM."+m for m in MODULES))
+    items = []
+    with TemporaryDirectory() as folder:
+        for label, path, bundle in zip(VERSIONS, (old, new), (first, second)):
+            source = Path(folder) / label / path.name
+            source.parent.mkdir()
+            source.write_bytes(path.read_bytes())
+            files = views.run("verify", source, bundle, trust)
+            items.append((source.read_text(), path.stem, files))
+    certify(items, trust, out)
+    print("Checked both Fixed images, unchanged storage and direct histories after replacement.")
