@@ -45,8 +45,22 @@ private def flagSlot (s : PureQuery.Scope) (condition : Expr) : MetaM Nat := do
   let .slot k ← s.word v | throwError "expected a boolean storage guard"
   return k
 
+/-- The update tail still refers to the symbolic index, with the checked
+Nat replacing the raw Int in its argument environment. The caller may
+specialize the same continuation at each index of the shared computation. -/
+structure Continuation where
+  ctx : Expr
+  encode : Expr
+  method : Expr
+  args : Array Expr
+  slots : Array Expr
+  index : Expr
+  bound : Nat
+  resume : Expr
+
 private def lower (s : PureQuery.Scope) (name : Expr) (inputs : List String)
-    (viewTerm actionTerm actionName : Expr) (extra : Nat) : MetaM Expr := do
+    (viewTerm actionTerm method encode : Expr) (more : Array Expr)
+    (acceptTail : Expr → Continuation → MetaM Expr) : MetaM Expr := do
   let (test, cont) ← binding viewTerm
   unless test.isAppOf ``liftM && test.appArg!.consumeMData.isAppOf ``index do
     throwError "expected an initial signed index check"
@@ -65,7 +79,7 @@ private def lower (s : PureQuery.Scope) (name : Expr) (inputs : List String)
   unless ← isDefEq test check do throwError "different index checks"
   withLocalDeclD `key (mkConst ``Nat) fun key => do
     let (shared, project) ← binding (mkApp cont key)
-    let (shared', _) ← binding (mkApp updateK key)
+    let (shared', resume) ← binding (mkApp updateK key)
     let pairTy ← mkAppM ``Prod #[mkConst ``Nat,mkConst ``Nat]
     unless ← isDefEq (← inferType shared) (← mkAppM ``Flow #[pairTy]) do
       throwError "expected a Flow returning two words"
@@ -76,13 +90,13 @@ private def lower (s : PureQuery.Scope) (name : Expr) (inputs : List String)
         if ← isDefEq (mkApp project v) done then return i
       throwError "expected an unmodified projection of the pair"
     let rows ← (Array.range n).mapM fun i => path s (shared.replaceFVar key (mkNatLit i))
-    mkAppM ``Plan.mk #[name,actionName,toExpr inputs,toExpr extra,toExpr disabled,
+    let plan ← mkAppM ``Plan.mk #[name,method.appFn!.appFn!.appArg!,toExpr inputs,toExpr more.size,toExpr disabled,
       toExpr pos,toExpr field,← mkListLit (mkConst ``Path) rows.toList]
+    acceptTail plan ⟨s.ctx,encode,method,s.params.set! pos key ++ more,s.slots,key,n,resume⟩
 
-elab "infer_indexed_pair " ds:term " selecting " indices:term " using " enc:term
-    " kernels " "[" names:ident,* "]" : term => do
-  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
-  Update.withSelection ds enc (some indices) fun state ctx _ slots methods => do
+def withPair (ds indices enc : Term) (heads : Array Name)
+    (acceptTail : Expr → Continuation → MetaM Expr) : Term.TermElabM Expr :=
+  Update.withSelection ds enc (some indices) fun state ctx encode slots methods => do
     let #[q,a] := methods | throwError "expected one query and one action"
     let a := a.consumeMData
     unless a.isAppOfArity ``action 4 do throwError "expected a Fixed action"
@@ -98,6 +112,11 @@ elab "infer_indexed_pair " ds:term " selecting " indices:term " using " enc:term
       let n := fields.size - viewFields.size
       withLocalDeclsD ((Array.range n).map fun _ => (`arg, fun _ => pure (mkConst ``Nat))) fun more => do
         let body := mkAppN a.appArg! (#[state,ctx] ++ s.params ++ more)
-        lower s name inputs term body a.appFn!.appFn!.appArg! n
+        lower s name inputs term body a encode more acceptTail
+
+elab "infer_indexed_pair " ds:term " selecting " indices:term " using " enc:term
+    " kernels " "[" names:ident,* "]" : term => do
+  let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
+  withPair ds indices enc heads (fun plan _ => pure plan)
 
 end FormalEVM.IR.Auto.IndexedPair
