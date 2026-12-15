@@ -63,16 +63,14 @@ def amplification():
 
 @_plans.plan
 def exchange():
-    return fixed_exchange.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                               6, "FormalEVM.ThreePool.storage", external(), amplification(),
-                               kernels=tuple("FormalEVM.DSL.ThreePool.Math." + k
-                                             for k in ("ramp", "norm", "gross")))
+    return fixed_exchange.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.tradePlan",
+                                external(), amplification())
 
 
 @_plans.plan
 def removal():
-    return fixed_payout.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                             7, "FormalEVM.ThreePool.storage", external())
+    return fixed_payout.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.payoutPlan",
+                                external())
 
 
 def invariant_kernels():
@@ -101,10 +99,8 @@ def single():
 
 @_plans.plan
 def deposit():
-    ns = "FormalEVM.DSL.ThreePool.Math."
-    return fixed_deposit.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                              3, "FormalEVM.ThreePool.storage", external(), amplification(),
-                              kernels=(ns+"ramp", ns+"getD_mem", ns+"mint"))
+    return fixed_deposit.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.depositPlan",
+                                external(), amplification())
 
 
 @_plans.plan

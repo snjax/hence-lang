@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.InferRows
+import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.IR.Auto.InferImbalance
 import FormalEVM.IR.Auto.InferDeposit
 import FormalEVM.IR.Auto.InferProduct
@@ -18,7 +20,7 @@ import FormalEVM.DSL.ThreePool.Contract
 There is no dependency on router, runtime or certificates. -/
 namespace FormalEVM.ThreePool
 open IR.Auto DSL.ThreePool
-set_option maxHeartbeats 3600000
+set_option maxHeartbeats 12000000
 set_option maxRecDepth 64000
 
 -- Row order is physical slot order. A source view may select a subset
@@ -38,39 +40,60 @@ named_storage slotNames, storage (a : Pool) := [
 
 def slot (name : String) := slotNames.idxOf name
 
-/-- Infer public projections from the Fixed views in declaration order. -/
-def fields : List (Surface.FieldRead Pool) := infer_reads (methods.drop 24) using storage
+-- Candidate families are selected by the computations or events used
+-- directly by their bodies. The independent entry proof checks the partition.
+def readRows := infer_rows methods using storage views_with []
+  without_refs [Pool.amp,Pool.quote,Pool.one,Pool.surplus]
+def fields : List (Surface.FieldRead Pool) :=
+  infer_reads (FrameProof.pick methods readRows) using storage
 
-/-- Static actions, including the snapshot fields that feed an event. -/
-def admin : List Nat := [15,18,22,23]
-def applying : List Nat := [14,17]
-def scheduled : List Nat := [13,16]
+def admin := infer_rows methods using storage actions_with [commit] without_refs [Pool.funds,Pool.pay]
+def applying := infer_rows methods using storage actions_with [emit]
+  without_refs [Pool.amp,Pool.redeem,Events.queueFee,Events.queueOwner]
+def scheduled := infer_rows methods using storage actions_with [emit,Math.add] without_refs [Pool.amp,Pool.redeem]
 def updates := infer_updates methods selecting (admin ++ applying ++ scheduled) using storage
 
-def quoteA := [0]
-def changeA := [11]
-def freezeA := [12]
+def quoteA := infer_rows methods using storage views_with [Pool.amp] without_refs [Pool.supply]
+def changeA := infer_rows methods using storage actions_with [Events.ramp] without_refs []
+def freezeA := infer_rows methods using storage actions_with [Events.stop] without_refs []
+def virtualRows := infer_rows methods using storage views_with [Math.getD_mem] without_refs []
+def estimateRows := infer_rows methods using storage views_with [Math.estimate] without_refs []
+def singleRows := infer_rows methods using storage views_with [Pool.one] without_refs []
+def singleWriteRows := infer_rows methods using storage actions_with [Pool.one] without_refs []
+def depositRows := infer_rows methods using storage actions_with [Math.mint] without_refs []
+def imbalanceRows := infer_rows methods using storage actions_with [Math.burn] without_refs []
+def tradeRows := infer_rows methods using storage actions_with [Math.exchange] without_refs []
+def removeRows := infer_rows methods using storage actions_with [Events.withdraw] without_refs []
+
+def depositPlan := infer_deposit methods selecting depositRows using storage
+  with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD_mem, DSL.ThreePool.Math.mint
+def tradePlan := infer_exchange methods selecting tradeRows using storage
+  with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.norm, DSL.ThreePool.Math.gross
+def payoutPlan := infer_payout methods selecting removeRows using storage
+
 def ampPlan := infer_kernel methods selecting (quoteA ++ changeA ++ freezeA)
   using storage with_fn DSL.ThreePool.Math.ramp
 
-def virtualPlans := infer_mixed_queries methods selecting [1] using storage
+def virtualPlans := infer_mixed_queries methods selecting virtualRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
 
-def estimatePlans := infer_choice_queries methods selecting [2] using storage
+def estimatePlans := infer_choice_queries methods selecting estimateRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
 
-def singlePlan := infer_indexed_payout methods selecting [9,10] using storage
+def singlePlan := infer_indexed_payout methods selecting (singleRows ++ singleWriteRows) using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD, DSL.ThreePool.Math.solveY]
 
-def unbalancedPlan := infer_imbalance methods selecting [8] using storage
+def unbalancedPlan := infer_imbalance methods selecting imbalanceRows using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.burn
 
-def quoteRows := [4,5]
+def quoteRows := infer_rows methods using storage views_with [Pool.quote] without_refs []
 def quotePlan := infer_queries methods selecting quoteRows using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getDy]
 
-def remoteRows : List Nat := [19,21]
-def sequenceRows := [20]
+def surplusRows := infer_rows methods using storage views_with [Pool.surplus] without_refs []
+def donationRows := infer_rows methods using storage actions_with [commit,Pool.funds] without_refs []
+def remoteRows := surplusRows ++ donationRows
+def sequenceRows := infer_rows methods using storage actions_with [commit,Pool.pay] without_refs []
 def seriesPlans := infer_series methods selecting (remoteRows ++ sequenceRows) using storage
 
 /-- The compiler infers each external helper on the same symbolic layout,

@@ -9,15 +9,15 @@ set_option maxHeartbeats 36000000
 set_option maxRecDepth 64000
 
 def imbalanceSet (c : Bytes) (p : Bucket.Plan) : Prop :=
-  (pick methods [8]).length = 1 ∧ ∀ d ∈ pick methods [8],
+  (pick methods imbalanceRows).length = 1 ∧ ∀ d ∈ pick methods imbalanceRows,
     Remote.Sequence.Linked c p (Eventful.Ready singleWriteWords storage) storage d
 
 theorem imbalancePaths : verifyWith Remote.Sequence.check code plan (jumpdests code)
-    (pick methods [8]) (pick tags [8]) [imbalanceBody] = true :=
+    (pick methods imbalanceRows) (pick tags imbalanceRows) [imbalanceBody] = true :=
   (Bool.and_eq_true_iff.mp changePaths).2
 
 theorem unbalanced : imbalanceSet code plan := by
-  apply Remote.Sequence.certify (ts := [imbalanceBody]) (indices := [8]) entries rfl allTags
+  apply Remote.Sequence.certify (ts := [imbalanceBody]) (indices := imbalanceRows) entries rfl allTags
     (by decide +kernel) imbalancePaths
   replay_batch_exit Pool.killed using imbalanceBody storage
     with [singleWriteWords,ampWords,remoteWords,Triple.Fits]

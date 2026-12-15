@@ -9,7 +9,7 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool
 set_option maxHeartbeats 40000000
 set_option maxRecDepth 64000
 
-def changeRows := [3,8]
+def changeRows := depositRows ++ imbalanceRows
 
 theorem changePaths : verifyWith Remote.Sequence.check code plan (jumpdests code)
     (pick methods changeRows) (pick tags changeRows) [depositBody,imbalanceBody] = true := by

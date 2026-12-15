@@ -13,8 +13,6 @@ set_option maxRecDepth 64000
 def tradeWords (a : Pool) :=
   ampWords a ∧ remoteWords a ∧ a.fee < modulus ∧ a.adminFee < modulus
 
-def tradeRows := [6]
-
 def tradeSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods tradeRows).length = 1 ∧ ∀ d ∈ pick methods tradeRows,
     Remote.Sequence.Linked c p (Eventful.Ready tradeWords storage) storage d

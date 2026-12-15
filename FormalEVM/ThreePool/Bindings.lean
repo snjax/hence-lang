@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.Local
 import FormalEVM.ThreePool.Storage
 import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.ThreePool.Selectors
@@ -10,7 +11,7 @@ open EVM IR IR.Auto DSL.ThreePool
 set_option maxHeartbeats 3600000
 set_option maxRecDepth 64000
 
-def readSet (c : Bytes) (p : Bucket.Plan) : Prop := Surface.Views c p fields (methods.drop 24)
+def readSet (c : Bytes) (p : Bucket.Plan) : Prop := Surface.Views c p fields (FrameProof.pick methods readRows)
 
 open FrameProof in
 def writeSet (c : Bytes) (p : Bucket.Plan) : Prop :=
@@ -21,9 +22,9 @@ variable {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row} {labels : Li
 theorem publicReadsOf (ts : List WP.Trace)
     (entries : FixedEntry.Checked c p abi.methods rows)
     (destinations : jumpdests c = labels)
-    (paths : Surface.check c p labels fields (tags.drop 24) ts = true)
+    (paths : Surface.check c p labels fields (FrameProof.pick tags readRows) ts = true)
     (lifted : Surface.semantics fields ts) : readSet c p :=
-  Surface.link (ds:=methods) entries destinations paths lifted allTags rfl
+  Batch.Local.readSet (ds:=methods) entries destinations paths lifted allTags rfl
 
 open FrameProof in
 theorem localWritesOf (ts : List FrameProof.Flow)

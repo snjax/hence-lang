@@ -11,8 +11,6 @@ set_option maxRecDepth 64000
 def singleWords (a : Pool) :=
   ampWords a ∧ a.balances.Fits ∧ a.token < 2^160 ∧ a.fee < modulus
 
-def singleRows := [9]
-
 def singleSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods singleRows).length = 1 ∧ ∀ d ∈ pick methods singleRows,
     Remote.Linked c p (Eventful.Ready singleWords storage) storage d

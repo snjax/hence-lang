@@ -8,7 +8,6 @@ set_option maxRecDepth 64000
 
 def removeWords (s : Pool) := remoteWords s ∧ s.token < 2^160
 
-def removeRows := [7]
 def removeSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods removeRows).length = removeRows.length ∧ ∀ d ∈ pick methods removeRows,
     Remote.Sequence.Linked c p (Eventful.Ready removeWords storage) storage d
