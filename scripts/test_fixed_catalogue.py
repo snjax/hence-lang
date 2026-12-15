@@ -1,4 +1,5 @@
 """Check byte stability and exercise the catalogue on changed Lean declarations."""
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -80,14 +81,19 @@ def main():
     assert {k for k in events if topics[k] != events[k]} == {"AddLiquidity"}
     # The committed Code module includes all runtime regions and the creation prefix.
     assert three_pool.artifacts()["Code"] == (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    # The event topic now comes from the inferred deposit action. Vary both
+    # inputs in this emission-only test. test_three_pool_rebuild uses real DSL.
+    deposit = replace(three_pool.deposit(), topic=topics["AddLiquidity"])
     three_pool._interface.cache_clear()
     try:
-        with patch.object(fixed, "load", return_value=(changed, topics)):
+        with (patch.object(fixed, "load", return_value=(changed, topics)),
+              patch.object(three_pool, "deposit", return_value=deposit)):
             code, pc, _ = three_pool.runtime()
     finally:
         three_pool._interface.cache_clear()
     assert changed[name][0].to_bytes(4, "big") in code
     assert topics["AddLiquidity"].to_bytes(32, "big") in code
+    assert events["AddLiquidity"].to_bytes(32, "big") not in code
     assert code[pc[name]:].startswith(bytes.fromhex("5b503460c4361017"))  # length >= 4 + 6 words
     assert code[pc["fee.body"]:].startswith(bytes.fromhex("60015f5d"))  # transient lock
     print("Fixed catalogue: runtime and creation unchanged, ABI variants and ambiguity checks passed")
