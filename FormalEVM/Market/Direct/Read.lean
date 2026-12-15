@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.Direct.Priced
 import FormalEVM.Market.Direct.Launch
 
@@ -16,7 +17,7 @@ variable {o : Origin} {p : Process} {d : Snapshot} {k : Arm} {token : Address}
 /-- Observe the actual static child, including depth refusal, malformed
     replies, child failure, and the complete nested observation trace. -/
 theorem Checks.query {model : Model} (h : Live o p o.source)
-    (cpu : p.cpu = ⟨1203,x::ret::xs,[]⟩)
+    (cpu : p.cpu = ⟨Layout.query,x::ret::xs,[]⟩)
     (slot : (project p.journal p.env.owner).current 0 = token.val)
     (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code)
     (fail : ∀ ex, PeerCall.result ex = none →

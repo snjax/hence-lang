@@ -37,7 +37,8 @@ private def argSites (env : Environment) (name : Name) (args : Array Syntax) : S
     ty := ty.bindingBody!
     let some s := arg | continue
     if dom.isConstOf ``Nat && (`FormalEVM.World.Execution).isPrefixOf ns then
-      if key == `pc then sites := ("pc", s) :: sites
+      if key == `pc || (ns == `FormalEVM.World.Execution.Gate.back && key == `ret) then
+        sites := ("pc", s) :: sites
       if key == `reject then sites := ("jump", s) :: sites
     if process && [`xs, `rest, `stack, `tail].contains key then
       if dom.isAppOf ``List && dom.appArg!.isConstOf ``Nat then
@@ -68,7 +69,9 @@ private def sites (env : Environment) (e : Expr) (s : Syntax) : Sites := Id.run 
   return []
 
 def main (args : List String) : IO Unit := do
-  let [file] := args | throw (IO.userError "expected one Lean source path")
+  let repair := args.head? == some "--repair"
+  let [file] := (if repair then args.drop 1 else args)
+    | throw (IO.userError "expected one Lean source path")
   initSearchPath (← findSysroot)
   let ctx := Parser.mkInputContext (← IO.FS.readFile file) file
   let (header, ps, msg) ← Parser.parseHeader ctx
@@ -76,8 +79,14 @@ def main (args : List String) : IO Unit := do
   -- imported notation and elaborators are initialized exactly once.
   unsafe enableInitializersExecution
   let (env, msg) ← processHeader header {} msg ctx
+  if msg.hasErrors then
+    for m in msg.toList do
+      if m.severity == .error then IO.eprintln (← m.toString)
+    throw (IO.userError "build the module's imports first")
   let result ← IO.processCommands ctx ps (Command.mkState env msg {})
-  if msg.hasErrors || result.commandState.messages.hasErrors then
+  -- In repair mode a proof can have unsolved goals after its dependencies
+  -- move. The caller must elaborate the edited source strictly before writing.
+  if !repair && result.commandState.messages.hasErrors then
     for m in result.commandState.messages.toList do
       if m.severity == .error then IO.eprintln (← m.toString)
     throw (IO.userError "elaboration failed")

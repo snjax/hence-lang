@@ -2,7 +2,9 @@
 
 Run on the *old* checked image and its Lean sources, then rebuild the edited
 modules. Only opt into --continuation NAME for files where that jump label
-denotes the last return address in literal stack tails.
+denotes the last return address in literal stack tails. For dependent proofs
+that stopped elaborating after a migration, use --repair --only NAME after
+rebuilding their imports.
 """
 import argparse
 from collections import defaultdict
@@ -11,6 +13,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 
 import lake_build
 from segments import ROOT, boundaries, read_code
@@ -34,7 +37,7 @@ def layout(root=ROOT):
     return labels, code
 
 
-def references(labels, code, continuations=()):
+def references(labels, code, continuations=(), only=None):
     """An ambiguous or absent label cannot anchor a block or a jump."""
     pcs = list(boundaries(code))
     if pcs.pop() != len(code) or not set(labels.values()).issubset(pcs):
@@ -60,11 +63,18 @@ def references(labels, code, continuations=()):
         if ("jump", pc) not in result:
             raise ValueError(f"expected unique JUMPDEST for continuation {name!r}")
         result["tail", pc] = result["jump", pc]
+    if only:
+        for name in only:
+            if ("pc", labels.get(name)) not in result:
+                raise ValueError(f"expected unique label {name!r}")
+        selected = {labels[name] for name in only}
+        return {key: value for key, value in result.items() if key[1] in selected}
     return result
 
 
-def candidates(path, env):
-    proc = lake_build.read(["lean", "--run", "scripts/MarketPC.lean", path],
+def candidates(path, env, repair=False):
+    flags = ["--repair"] if repair else []
+    proc = lake_build.read(["lean", "--run", "scripts/MarketPC.lean", *flags, path],
                            cwd=ROOT, env=env, text=True, capture_output=True)
     if proc.returncode:
         raise ValueError(f"{path}: {proc.stderr or proc.stdout}")
@@ -92,13 +102,28 @@ def rewrite(source, rows, refs):
     return edited
 
 
+def relocate(path, source, refs, env, repair=False):
+    edited = rewrite(source, candidates(path, env, repair), refs)
+    if repair:
+        # Only accept repaired candidates if the complete file now elaborates.
+        with TemporaryDirectory() as tmp:
+            copy = Path(tmp) / path.name
+            copy.write_bytes(edited)
+            candidates(copy, env)
+    return edited
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="+", type=Path)
     parser.add_argument("--write", action="store_true", help="apply the displayed diff")
     parser.add_argument("--continuation", action="append", default=[], metavar="NAME")
+    parser.add_argument("--repair", action="store_true",
+                        help="allow failing inputs and require the edited files to elaborate")
+    parser.add_argument("--only", action="append", metavar="NAME",
+                        help="select only named exact labels, leaving offsets and other PCs alone")
     args = parser.parse_args()
-    refs = references(*layout(), args.continuation)
+    refs = references(*layout(), args.continuation, args.only)
     env = lake_build.lean_environment(ROOT)
     changes = {}
     for source in args.sources:
@@ -108,7 +133,7 @@ def main():
         old = path.read_bytes()
         if old.startswith(b"-- Generated"):
             parser.error(f"cannot edit generated file {path}")
-        new = rewrite(old, candidates(path, env), refs)
+        new = relocate(path, old, refs, env, args.repair)
         if new != old:
             changes[path] = old, new
             sys.stdout.writelines(difflib.unified_diff(

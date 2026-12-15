@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.Route.Pricing
 
 namespace FormalEVM.Market.Route
@@ -12,7 +13,7 @@ set_option maxRecDepth 32000
 variable {o : Origin} {tr : Trace} {p : Process} {k : Kind} {peer recipient : Address}
   {x ret n : Nat} {xs : List Nat} {m : Bytes}
 
-theorem fetch (h : Live o p o.source) (cpu : p.cpu = ⟨1203,x::ret::xs,m⟩)
+theorem fetch (h : Live o p o.source) (cpu : p.cpu = ⟨Layout.query,x::ret::xs,m⟩)
     (mem : m.length ≤ 64) (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code)
     (cont : Nat → List DSL.Service.Answer → Trace → Verdict)
     (tail : ∀ (q : Process) (r : Nat), Live o q o.source → snapshot q = snapshot p →
@@ -87,7 +88,7 @@ theorem reserveInput (h : Live o p o.source)
     Checks o p tr (fun rs => priced (ambient (snapshot p)) o.source (snapshot p).caller peer.val
       (k.order (snapshot p).input) false (word (snapshot p).input 4) rs tr) := by
   have path : ReadPath code (snapshot p) ⟨2778,[peer.val,recipient.val],m⟩ 17
-      ⟨1203,[peer.val,2786,recipient.val],m⟩ :=
+      ⟨Layout.query,[peer.val,2786,recipient.val],m⟩ :=
     plain fun e s _ => Paths.queryInput _ _ _ _ _ _
   refine Checks.follow h cpu path ?_
   unfold priced
@@ -111,7 +112,7 @@ theorem reserveOutput (h : Live o p o.source)
     Checks o p tr (fun rs => priced (ambient (snapshot p)) o.source (snapshot p).caller peer.val
       (k.order (snapshot p).input) false n rs tr) := by
   have path : ReadPath code (snapshot p) ⟨3087,[peer.val,recipient.val],m⟩ 22
-      ⟨1203,[n,3097,peer.val,recipient.val],m⟩ := by
+      ⟨Layout.query,[n,3097,peer.val,recipient.val],m⟩ := by
     refine plain fun e s _ => ?_
     have ready := Paths.queryOutput (snapshot p).input e s peer.val recipient.val m (by omega)
     rw [List.drop_zero,load] at ready

@@ -1,11 +1,10 @@
 """Check typed Market PC relocation against the checked runtime and proof modules."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import json
-
 import lake_build
-from market_pc import IMPORT, candidates, layout, references, rewrite
+from market_pc import IMPORT, candidates, layout, references, relocate, rewrite
 
 MODULES = ("Query", "QueryReturn", "QuoteBody", "QuoteFinish")
 
@@ -38,6 +37,7 @@ def check (x : EVM.Frame) := x.pc = @query ∧ @query = x.pc ∧ x.stack = [!rep
 def opcode := code[@identity]?
 def jump := @reject ∈ EVM.jumpdests code
 def site := StaticRead.WordGuard code @getGas @reject
+def back (p : Process) := Gate.back p @query [571,!reply] 1203
 def cont (p : Process) (cost : Nat) (xs : List Nat) := (p.cpu,cost,xs)
 def returned (p : Process) := cont p 571 [571,!reply]
 def named (p : Process) := cont p 571 (xs := [!reply])
@@ -74,6 +74,38 @@ def check_layout(tmp):
     assert layout(tmp) == ({"site": 0}, bytes.fromhex("5b00"))
 
 
+def check_repair(f, env, labels, code):
+    # The old literal is definitionally equal but `rw` needs the same syntax.
+    source = f"""import FormalEVM.Market.Layout
+import FormalEVM.EVM.Machine
+
+namespace FormalEVM.Market.Sites
+example (p : EVM.Frame) (h : p = ⟨{labels['query']},[],[]⟩) :
+    p.pc = Layout.query := by rw [h]
+end FormalEVM.Market.Sites
+""".encode()
+    refs = references(labels, code, only=["query"])
+    assert ("pc", labels["identity"]) not in refs
+    assert ("pc", labels["query"] + 6) not in refs
+    f.write_bytes(source)
+    try:
+        candidates(f, env)
+    except ValueError as exc:
+        assert "unsolved goals" in str(exc)
+    else:
+        raise AssertionError("regression requires a failing consumer")
+    assert relocate(f, source, refs, env, repair=True) == source.replace(
+        str(labels["query"]).encode(), b"Layout.query")
+    broken = source.replace(b"p.pc = Layout.query", b"p.pc = Layout.identity")
+    f.write_bytes(broken)
+    try:
+        relocate(f, broken, refs, env, repair=True)
+    except ValueError as exc:
+        assert "unsolved goals" in str(exc)
+    else:
+        raise AssertionError("accepted a repair with unsolved goals")
+
+
 def main():
     labels, code = layout()
     plain = references(labels, code)
@@ -102,6 +134,7 @@ def main():
         assert edited == sample(labels, migrate=True, returns=True)
         f.write_bytes(edited)
         assert rewrite(edited, candidates(f, env), opted) == edited
+        check_repair(f, env, labels, code)
     print("Market PC relocation passed typed, ambiguous, opt-in and idempotence checks")
 
 

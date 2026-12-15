@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.Exact.Read
 import FormalEVM.Market.Route.Exact.Pricing
 import FormalEVM.Market.Route.Quote
@@ -19,7 +20,7 @@ def read (j : State) (p : Process) (asset : Address) (x ret : Nat) (xs : List Na
     (Market.Exact.query j p asset x ret xs (fun q => k q (EVM.read 32 q.cpu.memory)))
 
 theorem read_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨1203,x::ret::xs,m⟩) (mem : m.length ≤ 64)
+    (cpu : p.cpu = ⟨Layout.query,x::ret::xs,m⟩) (mem : m.length ≤ 64)
     (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code) (j : State)
     (k : Process → Nat → Option Outcome)
     (tail : ∀ (q : Process) (r : Nat), Live o q o.source → snapshot q = snapshot p →
@@ -47,7 +48,7 @@ theorem read_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = a
   exact proof.trans (congrArg (k q) kept.mload.symm)
 
 def reserveIn (j : State) (p : Process) (asset peer recipient : Address) :=
-  let q := Gate.back p 1203 [peer.val,2786,recipient.val] 17
+  let q := Gate.back p Layout.query [peer.val,2786,recipient.val] 17
   low j p 17 (read j q asset peer.val 2786 [recipient.val]
     (fun t => inputPrice j t asset peer recipient))
 
@@ -56,7 +57,7 @@ theorem reserveIn_eq (h : Live o p o.source) (token : DSL.Exchange.token o.sourc
     (cash : (snapshot p).balance < 2^256) (positive : 0 < word (snapshot p).input 4)
     (j : State) : eval j p = reserveIn j p asset peer recipient := by
   have path : ReadPath code (snapshot p) ⟨2778,[peer.val,recipient.val],m⟩ 17
-      ⟨1203,[peer.val,2786,recipient.val],m⟩ :=
+      ⟨Layout.query,[peer.val,2786,recipient.val],m⟩ :=
     plain fun e s _ => Paths.queryInput _ _ _ _ _ _
   unfold reserveIn Gate.back
   rw [cpu]
@@ -69,7 +70,7 @@ theorem reserveIn_eq (h : Live o p o.source) (token : DSL.Exchange.token o.sourc
     (snap.symm ▸ cash) (snap.symm ▸ positive) j
 
 def reserveOut (j : State) (p : Process) (asset peer recipient : Address) (n : Nat) :=
-  let q := Gate.back p 1203 [n,3097,peer.val,recipient.val] 22
+  let q := Gate.back p Layout.query [n,3097,peer.val,recipient.val] 22
   low j p 22 (read j q asset n 3097 [peer.val,recipient.val]
     (fun t r => outputPrice j t asset peer recipient r n))
 
@@ -78,7 +79,7 @@ theorem reserveOut_eq (h : Live o p o.source) (token : DSL.Exchange.token o.sour
     (load : EVM.read 32 m = n) (cash : (snapshot p).balance < 2^256) (fit : n < 2^256)
     (j : State) : eval j p = reserveOut j p asset peer recipient n := by
   have path : ReadPath code (snapshot p) ⟨3087,[peer.val,recipient.val],m⟩ 22
-      ⟨1203,[n,3097,peer.val,recipient.val],m⟩ := by
+      ⟨Layout.query,[n,3097,peer.val,recipient.val],m⟩ := by
     refine plain fun e s _ => ?_
     have ready := Paths.queryOutput (snapshot p).input e s peer.val recipient.val m (by omega)
     rw [List.drop_zero,load] at ready
