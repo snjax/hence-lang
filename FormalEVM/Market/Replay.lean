@@ -136,7 +136,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     (project j f.owner).current 0 = token.val → f.codeAt = f.owner →
     j.ledger.balance f.owner < EVM.modulus → f.value ≤ j.ledger.balance f.owner →
     let d := snapshot (start j f)
-    (accepted call d → Arguments p call d) ∧
+    (accepted call d → Arguments p call d ∧ Agrees call d) ∧
       ServiceReplay.Entered j f (accepted call d) fun g =>
         w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)
   firstIssue : ∀ {b : Process} {token factory : World.Address},
@@ -150,7 +150,12 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     Checked actions boot body base total w := by
   refine ⟨h,?_,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
-    refine ⟨(reach h.direct src sel img native asset).2,
+    have decoded := (reach h.direct src sel img native asset).2
+    have empty : call = none → d.input.data = [] := by
+      intro eq
+      subst call
+      exact sel
+    refine ⟨fun ok => ⟨decoded ok,(decoded ok).agree empty⟩,
       (certify h.direct).enter src sel img native asset _ ?_⟩
     intro b ready
     let t := trade call (snapshot b)

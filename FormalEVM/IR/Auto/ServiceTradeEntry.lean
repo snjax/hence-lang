@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServiceInteraction
-import FormalEVM.IR.Auto.ServicePriceLimits
+import FormalEVM.IR.Auto.ServiceTradeDecision
+import FormalEVM.IR.Auto.ServiceQuoteResult
 
 /-! Normalize an entry from the service replay into the operands consumed by
     reserve, price and settlement. Resolve the ABI using the *parsed* method
@@ -275,21 +276,53 @@ theorem Arguments.strict {i : Nat} (a : Arguments p call d) (g : .after i ∈ gu
 theorem Arguments.inclusive {i : Nat} (a : Arguments p call d) (g : .until i ∈ guards call) :
     d.time ≤ arg d i := a.holds _ g
 
-theorem Ready.silent_iff {b : Process} (h : Ready code query reject locks p call j f token b)
-    (sel : Selected rs call f) :
-    (trade call (snapshot b)).silent = true ↔ (snapshot b).input.data.length = 0 := by
+theorem Arguments.silent_iff (h : Arguments p call d) (empty : call = none → d.input.data = []) :
+    (trade call d).silent = true ↔ d.input.data.length = 0 := by
   rw [h.silent]
   cases call with
-  | none =>
-    rw [h.view]
-    change f.data = [] at sel
-    change true = true ↔ f.data.length = 0
-    simp [sel]
+  | none => simp [empty rfl]
   | some r =>
     have size := h.admitted.1
     change false = true ↔ _
     simp only [Bool.false_eq_true,false_iff]
     omega
+
+theorem Ready.silent_iff {b : Process} (h : Ready code query reject locks p call j f token b)
+    (sel : Selected rs call f) :
+    (trade call (snapshot b)).silent = true ↔ (snapshot b).input.data.length = 0 := by
+  refine h.toArguments.silent_iff ?_
+  intro eq
+  subst call
+  rw [h.view]
+  exact sel
+
+def ambient (d : Snapshot) : DSL.Ambient := ⟨d.owner,d.balance,d.time,d.input.value⟩
+
+/-- The same quote and decision as the bytecode continuation, interpreted
+    over DSL replies. Quantification includes unavailable and extra replies. -/
+def Agrees (call : Call) (d : Snapshot) : Prop :=
+  let t := trade call d
+  ∀ (s : DSL.State) (static : Bool) (answers : List Answer) (tr : Liquidity.Trace) (reserve : Nat),
+    Trade.priceThen s answers tr (fun x =>
+      (ServicePriceLimits.choose d.input x t.limit t.direction t.exact).2.interpret
+        (ambient d) s d.caller t.recipient d.input static answers tr)
+      (ServiceQuoteResult.quote d t.direction t.exact reserve) =
+    Trade.priced (ambient d) s d.caller t static answers tr
+      (DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve t.amount)
+
+theorem Arguments.agree (h : Arguments p call d) (empty : call = none → d.input.data = []) :
+    Agrees call d := by
+  unfold Agrees
+  intro t s static answers tr reserve
+  have price : ServiceQuoteResult.quote d t.direction t.exact reserve =
+      DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve t.amount :=
+    congrArg (DSL.Exchange.ordered t.direction t.exact (d.balance - d.input.value) reserve) h.amount.symm
+  rw [← price]
+  cases ServiceQuoteResult.quote d t.direction t.exact reserve with
+  | failure => rfl
+  | success x =>
+    exact ServicePriceLimits.matchesTrade _ _ _ _ _ h.amount h.positive h.tokenLimit h.etherLimit
+      (h.silent_iff empty) static answers tr x
 
 /-- Resume at acquire, including static violation, failure, child invocation
     and every gas boundary of the reserve request. -/

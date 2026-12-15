@@ -220,6 +220,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceDirectEth.Certificate.run", "IR.Auto.ServiceSettlement.Certificate.run",
     "IR.Auto.ServiceReceipt.link", "IR.Auto.ServiceReceipt.payout", "IR.Auto.ServiceReceipt.issue",
     "IR.Auto.ServiceSeed.Certificate.eval", "IR.Auto.ServiceSeed.Certificate.blocked",
+    "IR.Auto.ServicePriceLimits.matchesTrade", "IR.Auto.ServiceTradeEntry.Arguments.agree",
     "IR.Auto.ServiceTradeEntry.certify", "Market.Replay.Stages.verify",
     "IR.Auto.ServiceFirstIssue.eval", "IR.Auto.ServiceFirstIssue.continued",
     "IR.Auto.ServiceSeed.response", "IR.Auto.ServiceSeed.Certificate.charge",
@@ -866,7 +867,7 @@ def checks(args):
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
         "LocalImages", "InferUintAction", "InferRows", "InferReadRows", "InferLocalRows", "PoolABI", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
         "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "RoleEffects", "LPExternal", "Projection",
-        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery", "ServiceReserve", "ServiceCharge"))
+        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation", "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
