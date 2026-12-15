@@ -28,7 +28,7 @@ comparison uses no weights.
 
 ```sh
 LEAN_NUM_THREADS=2 python3 bench/shares/measure.py --write --results .work/shares-weighted \
-  --expected-calls 26 --call-weight send=11 --call-weight joinPool=6 \
+  --verify --expected-calls 26 --call-weight send=11 --call-weight joinPool=6 \
   --call-weight leavePool=5 --call-weight totalSupply=2 --call-weight balanceOf=2
 ```
 
@@ -39,45 +39,61 @@ when it differs from the sum of weights. Repeat the same arguments with
 
 ## Results
 
-The 261-byte forecast build costs **109,912 gas to deploy**. It saves
-13,792 on deployment versus the 325-byte default and spends 1,487 more
-on the 40 calls. Both builds now check the total before reading the
-caller's balance on a join. Compared with the previous uniform forecast
-in commit `d2062532`, the new compiler saves 9,296 gas on deployment and
-2,777 on calls, including 2,139 on `join_total_overflow` alone. All
-40 inputs and the reference images and gas measurements stayed the same.
+The 249-byte uniform forecast build costs **107,288 gas to deploy**
+and **1,255,624 gas including 40 calls**. It saves 13,816 on deployment
+versus the 313-byte default and spends 1,487 more on calls. Compared
+with the previous forecast in commit `d5589f2e`, replacing the local lock
+with a static probe saves 12 bytes, 2,624 deployment gas and 1,665 call
+gas. The 40 inputs, all 34 existing reference settings and their gas
+measurements stayed the same.
 
-The full history costs **1,259,913 gas**, including deployment. The
-forecast beats the best guarded solc build by 43,617 and guarded Lithe
-by 8,946. Guarded Solar wins by 389. Its 1,993 extra deployment gas
-is outweighed by savings of 31 on successful calls and 2,351 on reverts.
-Without guards the best Solar and Lithe builds cost 11,857 and 5,283
-less than the forecast. Unguarded solc costs 27,368 more.
+The closest comparison is the new `probe` policy. It matches transient
+opcode costs on valid inputs and the static exceptions on all tested
+updates. The following numbers use **one build per compiler and policy**
+for deployment and the entire history. Each delta is forecast gas minus
+reference gas, so negative means the forecast is cheaper.
 
-The separate weighted run above costs **1,258,883 gas**, 641 less than
-guarded Solar on this exact history. Moving `send` first saves 88 gas on
-each send and adds 66 to each getter. Runtime size and deployment gas
-stay the same. This result uses the observed mix and may not generalize
-to other workloads.
+| Policy | solc | Solar | Lithe |
+|---|---:|---:|---:|
+| Local static probe | −45,066 | −5,172 | −9,268 |
+| Set and clear lock in source | −47,906 | −3,900 | −13,235 |
+| No transient checks | −31,657 | +7,568 | +994 |
 
-The following table uses the uniform forecast and independent reference
-minima for each transaction.
+Against probe Solar the forecast saves 5,265 gas on deployment and
+1,628 on successful calls. Reverts cost 1,721 more, including 1,400
+gas for 14 entry checks before ABI or value rejection. Probe Solar
+thus costs 93 less on calls alone.
 
-| Transaction | Forecast | Default | Guarded solc | Guarded Solar | Guarded Lithe |
+The forecast costs 0.61% more than the best Solar build without transient
+checks and 0.08% more than unguarded Lithe over the whole history.
+Those builds differ in static failure behavior. Traces show 6,200 gas in
+`TLOAD` and `TSTORE` for accounts, 4,800 for each probe reference and
+zero for local builds. These are raw opcode costs. The receipt deltas
+also reflect dispatch, storage layout, surrounding instructions and
+refunds.
+
+The following table uses the uniform forecast and independent minima
+for each transaction under the probe policy.
+
+| Transaction | Forecast | Default | Probe solc | Probe Solar | Probe Lithe |
 |---|---:|---:|---:|---:|---:|
-| Deployment | 109,912 | 123,704 | 149,815 | 111,905 | 118,963 |
+| Deployment | 107,288 | 121,104 | 148,555 | 112,553 | 116,789 |
 | First totalSupply | 23,345 | 23,369 | 23,420 | 23,343 | 23,410 |
 | First balanceOf | 23,780 | 23,782 | 23,967 | 23,837 | 23,904 |
-| First joinPool | 65,897 | 65,877 | 65,988 | 65,834 | 65,924 |
-| Partial leavePool | 31,713 | 31,671 | 31,889 | 31,656 | 31,778 |
-| send to new recipient | 49,243 | 49,179 | 49,515 | 49,224 | 49,364 |
-| Supply overflow | 23,675 | 23,655 | 23,712 | 23,552 | 23,638 |
+| First joinPool | 65,792 | 65,772 | 65,888 | 65,834 | 65,817 |
+| Partial leavePool | 31,608 | 31,566 | 31,789 | 31,656 | 31,672 |
+| send to new recipient | 49,138 | 49,074 | 49,415 | 49,224 | 49,246 |
+| Supply overflow | 23,674 | 23,654 | 23,712 | 23,656 | 23,637 |
 
-Compared with the guarded references, the forecast wins all 20 successful
-calls against solc and Lithe, and both `balanceOf` calls against Solar.
-Each successful `send` costs 19 more than guarded Solar and 64 more
-than default dispatch. The 14 malformed or value-bearing calls each
-spend 100 gas reading the transient lock before rejecting.
+The forecast wins all 20 successful calls against probe solc and Lithe
+and 18 against probe Solar. Both `totalSupply` calls cost two gas more
+than Solar. Solar and Lithe also beat the forecast on both overflow
+cases and on all 14 invalid inputs.
+
+The separate weighted forecast above costs **1,254,594 gas** on this
+history. It saves 1,030 gas on calls with the same size and deployment
+cost. That puts it 36 below unguarded Lithe and 6,538 above unguarded
+Solar. This result uses the observed mix of methods.
 
 ## Workload
 
@@ -99,10 +115,23 @@ calldata and values. No external calls or events are required.
   and the sender's funds before a withdrawal or transfer. Since supply
   equals the sum of all balances, these checks suffice on reachable states.
   The credit uses the balance after the debit, including self-transfers.
-* `local` runs the sources as written. `guarded` uses
-  [with_lock](../fixed_profile.py) to check a transient lock in every
-  method and set and clear it around changes, as in the accounts package.
-  No callback can occur during a transfer in any of the three sources.
+* Both accounts images read transient slot zero with `TLOAD` at entry,
+  before decoding calldata or checking value. They reject a nonzero
+  lock. Each local update then writes zero to that slot with `TSTORE`
+  after ABI checks and before arithmetic checks. This makes the update
+  fail in a static context even when its arithmetic would fail. There is
+  no external call or callback in Shares, so the update can stop without
+  setting and clearing a lock around its body.
+* The closest reference policy is `probe`. Each accepted method checks
+  the transient lock and each update writes zero before arithmetic checks.
+  The reference compilers place the check after ABI decoding, saving the
+  100 gas for `TLOAD` on each malformed or value-bearing call. The runner
+  checks transient opcode costs and static failures for every probe image.
+* The two other policies keep the historical controls. `local` runs
+  the sources as written with no transient operations. `guarded` uses
+  [with_lock](../fixed_profile.py) to check the lock in every method
+  and surround updates with writes of one and zero. [measure.py](measure.py)
+  derives the probe sources from those same guarded sources.
 * For each policy, solc legacy and viaIR and Solar gas and size run with
   budgets of 1, 200, 10,000 and 1,000,000. Lithe targets Prague. Every
   binary runs on the same Cancun VM. The pinned tools and compiler flags
@@ -133,11 +162,11 @@ costs come from receipts including intrinsic gas and refunds. The
 versions, hashes, transient gas and all settings. Identical reference
 bytecode pairs within each policy share one execution.
 
-Two probes are outside the gas totals. The accounts constructor rejects
-an extra initcode byte. The references accept it. Under STATICCALL
-the 16 successful updates instead produce static violations. The six
-arithmetic failures also become static violations for accounts and
-guarded solc and Lithe. Guarded Solar spends only 200 transient gas on
-successful updates, compared with 300 for accounts, and reverts normally
-on these failures, as do the local builds. The static probes use a
+Two checks are outside the gas totals. The accounts constructor rejects
+an extra initcode byte. The references accept it. Under `STATICCALL`,
+all builds raise a static violation on the 16 otherwise successful
+updates. The six arithmetic failures also raise a static violation in
+accounts, every probe build and guarded solc and Lithe. Guarded Solar
+uses only 200 transient gas on successful updates and reverts normally
+on arithmetic failures, as do the local builds. The static calls use a
 temporary caller wrapper solely in `debug_traceCall`.

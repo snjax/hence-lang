@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from fixed_profile import ROOT, calls, compare, digest, raw, summary
-from run import MAX, chain, check_gas_schedule, hexfile, toolchain, word
+from fixed_profile import ROOT, calls, compare, digest, measure, raw, references, summary, with_lock
+from run import MAX, chain, check_gas_schedule, hexfile, isolated, toolchain, word
 
 ENGINE = "accounts"
 SOURCE = ROOT / "examples/fixed/Shares.lean"
@@ -137,6 +137,53 @@ def checks(rpc, address, tags, initial, kind):
     return check
 
 
+def probes(rpc, result, abi):
+    """Run the same references with a zero write before local business checks."""
+    with TemporaryDirectory() as tmp:
+        for ext in ("sol", "lithe"):
+            filename = "Shares." + ext
+            source = with_lock("Shares", ext, (HERE / filename).read_text())
+            if ext == "sol":
+                assert source.count("locked = 1; _; locked = 0;") == 1
+                source = source.replace("locked = 1; _; locked = 0;", "locked = 0; _;")
+            else:
+                assert source.count("transient.guard.locked := true;") == 3
+                assert source.count("transient.guard.locked := false;") == 3
+                source = source.replace("  transient.guard.locked := false;\n", "")
+                source = source.replace("transient.guard.locked := true;", "transient.guard.locked := false;")
+            (Path(tmp) / filename).write_text(source)
+        hashes, images = references("Shares", False, abi, result["selectors"], sources=Path(tmp))
+    result["source_sha256"]["probe"] = hashes
+    tags = {s.split("(")[0]: bytes.fromhex(h) for s, h in result["selectors"].items()}
+    for (init, runtime), labels in images.items():
+        with isolated(rpc):
+            row = measure(rpc, result["users"], tags, result["initial"], result["cases"],
+                          init, runtime, "guarded", checks=checks)
+        # Keep the static exception on arithmetic failure. Reference
+        # modifiers only run after the ABI decoder has accepted an input.
+        candidate = result["measurements"][0]
+        assert row["static_exceptions"] == candidate["static_exceptions"], labels
+        assert row["transient"] == {
+            k: 0 if c["mode"] == "invalid" else candidate["transient"][k]
+            for k, c in result["cases"].items()
+        }, labels
+        result["measurements"].append(dict(kind="probe", labels=labels, **row))
+
+
+def transactions(contracts):
+    """Append minima for the static probe to the two historical controls."""
+    lines = calls(contracts, ENGINE, variants=("default",)).splitlines()
+    table = [lines[0] + "\tprobe_solc\tprobe_solar\tprobe_lithe\taccounts_minus_probe_best"]
+    probes = [r for r in contracts["Shares"]["measurements"] if r["kind"] == "probe"]
+    for line in lines[1:]:
+        _, key, _, candidate, *_ = line.split("\t")
+        minima = [min((r["gas"] if key in r["gas"] else r)[key] for r in probes
+                      if any(label.startswith(family+"/") for label in r["labels"]))
+                  for family in ("solc", "solar", "lithe")]
+        table.append("\t".join(map(str, [line, *minima, int(candidate) - min(minima)])))
+    return "\n".join(table)+"\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     flags = parser.add_mutually_exclusive_group(required=True)
@@ -164,6 +211,7 @@ def main():
             check_gas_schedule(rpc)
             result = compare(rpc, "Shares", build, ENGINE, history=history, checks=checks, sources=HERE,
                              extra={baseline[3:]: ["default"]})
+            probes(rpc, result, build[2])
     candidate, default = result["measurements"][:2]
     assert candidate["kind"] == default["kind"] == ENGINE
     label = f"{ENGINE}/{args.expected_calls}"
@@ -175,8 +223,8 @@ def main():
     for key, case in result["cases"].items():
         if case["mode"] == "update":
             assert key in candidate["static_exceptions"], key
-            assert candidate["transient"][key] == (300 if case["status"] else 200), key
-        if case["mode"] == "view":
+            assert candidate["transient"][key] == 200, key
+        else:
             assert candidate["transient"][key] == 100, key
     contracts = {"Shares": result}
     report = dict(tools=versions, hardfork="Cancun", engine=ENGINE, trust_policy="kernel",
@@ -187,7 +235,7 @@ def main():
     if args.write:
         args.results.mkdir(parents=True, exist_ok=True)
     for file, text in (("measurements.json", json.dumps(report, indent=2)+"\n"),
-                       ("summary.tsv", table), ("calls.tsv", calls(contracts, ENGINE, variants=("default",)))):
+                       ("summary.tsv", table), ("calls.tsv", transactions(contracts))):
         path = args.results / file
         if args.write:
             path.write_text(text)
