@@ -4,9 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 
+import lake_build
 import verify
 
 ROOT = verify.ROOT
@@ -101,8 +101,7 @@ def main():
     parser.add_argument("--export", action="store_true", help="create a fresh checked package")
     args = parser.parse_args()
     (ROOT / ".work").mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json"],
-                   cwd=ROOT, check=True)
+    lake_build.build("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json")
     if args.export:
         files = export(args.source, args.package)
     else:

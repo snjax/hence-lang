@@ -11,6 +11,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+import lake_build
 import verify
 from verify_market import IMAGES, images, read
 
@@ -147,7 +148,7 @@ def build(*, linked=False):
     modules = [MODULE, "FormalEVM.DSL.Fixed.Json", "FormalEVM.ThreePool.Solvers"]
     if linked:
         modules.append("FormalEVM.ThreePool.Linked")
-    subprocess.run(["lake", "build", *modules], cwd=ROOT, check=True)
+    lake_build.build(*modules)
 
 
 def emit(source):

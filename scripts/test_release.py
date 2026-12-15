@@ -443,7 +443,7 @@ class Bundle(unittest.TestCase):
 
     def test_compiler_manifest_format_follows_pinned_suite(self):
         # Old --revision targets must retain their original, byte-identical wrapper.
-        for version, scope in enumerate((
+        scopes = (
                 "Scalar compiler certificate suite",
                 "Scalar and certified peer compiler certificate suite",
                 "Scalar, Fixed and certified peer compiler certificate suite",
@@ -454,7 +454,14 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
                 "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
                 "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds",
-                "Compiler certificates including all mutable ERC20 requests and final tracked balances"), start=1):
+                "Compiler certificates including all mutable ERC20 requests and final tracked balances",
+                "Compiler certificates including ERC20 state changes and entry-state getter values",
+                "Compiler certificates including independent Product rules and ERC20 values and effects",
+                "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
+        )
+        self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
+        self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
+        for version, scope in enumerate(scopes, start=1):
             source = self.root / f"revision{version}"
             source.mkdir()
             (source / "lean-toolchain").write_text("toolchain")

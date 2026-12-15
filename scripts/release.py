@@ -24,6 +24,21 @@ TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
 FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
 FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4,
                     **dict.fromkeys(range(6, TRUSTED_FORMAT + 1), FIXED_V6)}
+COMPILER_SCOPES = {
+    2: "Scalar and certified peer compiler certificate suite",
+    3: "Scalar, Fixed and certified peer compiler certificate suite",
+    4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
+    5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
+    6: "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
+    7: "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
+    8: "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
+    9: "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
+    10: "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds",
+    11: "Compiler certificates including all mutable ERC20 requests and final tracked balances",
+    12: "Compiler certificates including ERC20 state changes and entry-state getter values",
+    13: "Compiler certificates including independent Product rules and ERC20 values and effects",
+    14: "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
+}
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_RULES = "examples/fixed/Product.rules"
 PRODUCT_BOUNDS_V7 = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
@@ -954,18 +969,7 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
             if version >= 7 and "Product" not in payload["composition"]:
                 raise ValueError("missing Product bounds and linked certificate")
             if compiler_only:
-                manifest["scope"] = {
-                    2: "Scalar and certified peer compiler certificate suite",
-                    3: "Scalar, Fixed and certified peer compiler certificate suite",
-                    4: "Scalar, Fixed, certified peer and linked Fixed compiler certificate suite",
-                    5: "Scalar, Fixed, certified peer, linked and conditional Fixed compiler certificate suite",
-                    6: "Scalar, Fixed, certified peer, getter, conditional bound and ERC20 link certificate suite",
-                    7: "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
-                    8: "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
-                    9: "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
-                    10: "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds",
-                    11: "Compiler certificates including all mutable ERC20 requests and final tracked balances",
-                }[version]
+                manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)
 
 
