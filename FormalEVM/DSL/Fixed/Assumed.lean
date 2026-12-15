@@ -73,12 +73,14 @@ theorem All.ofAll {Q : α → Prop} {m : Flow α} (h : Flow.All Q m) : All law Q
     · exact Flow.All.fail
   | _ => exact h
 
-def getter (target : Nat) (method : String) (args : List Nat) : Request :=
-  ⟨target,⟨method,args.map (fun _ => .scalar .address),[.scalar .uint],true⟩,args⟩
+def getter (target : Nat) (method : String) (args : List Nat)
+    (fields : List Field := args.map (fun _ => .scalar .address)) : Request :=
+  ⟨target,⟨method,fields,[.scalar .uint],true⟩,args⟩
 
-theorem readWordBound {target : Nat} {method : String} {args : List Nat} :
-    Flow.All (fun x => InWord x ∧ law (getter target method args) x)
-      (restrict law (readWord target method args)) := by
+theorem readWordBound {target : Nat} {method : String} {args : List Nat}
+    {fields : List Field} :
+    Flow.All (fun x => InWord x ∧ law (getter target method args fields) x)
+      (restrict law (readWord target method args fields)) := by
   unfold readWord
   rw [restrict]
   rintro (_ | _ | _ | ⟨x, _ | _⟩)

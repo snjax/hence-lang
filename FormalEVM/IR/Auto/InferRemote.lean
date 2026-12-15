@@ -14,17 +14,20 @@ structure RemotePlan where
   tag : Nat
   args : List String
   output : Option Nat
-  inputs : Nat := 0
+  types : List String := []
   deriving Repr, DecidableEq
 
 namespace RemotePlan
 open DSL.Fixed Lean Meta Elab Inference
 
+def inputs (p : RemotePlan) := p.types.length
+
 def exportPlans (plans : List RemotePlan) : IO Unit := do
   let rows := plans.map fun p => Json.mkObj <| [
     ("name", toJson p.name), ("target", toJson p.target), ("tag", toJson p.tag),
     ("args", toJson p.args), ("output", toJson p.output)] ++
-    (if p.inputs == 0 then [] else [("inputs", toJson p.inputs)])
+    (if p.inputs == 0 then [] else [("inputs", toJson p.inputs)]) ++
+    (if p.types.contains "uint256" then [("types", toJson p.types)] else [])
   IO.println (toJson rows).compress
 
 private def position (slots : Array Expr) (addr : Expr) : MetaM Nat := do
@@ -58,21 +61,37 @@ private def destination (slots : Array Expr) (encode cont : Expr) : MetaM Nat :=
     let some i := pos | throwError "readWord result was not stored"
     return i
 
-private def argument (ctx : Expr) (inputs : Array Expr) (a : Expr) : MetaM String := do
-  if ← isDefEq a (mkApp (mkConst ``Context.self) ctx) then return "self"
-  if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
-  for param in inputs, i in [:inputs.size] do
-    if ← isDefEq a param then return "arg" ++ toString i
-  throwError "expected self, sender or an address input as the readWord argument, got {a}"
+private def kind (field : Expr) : MetaM Atom := do
+  let ty ← whnf field
+  if ty.isAppOf ``Field.scalar then
+    let atom ← whnf ty.appArg!
+    if atom.isConstOf ``Atom.uint then return .uint
+    if atom.isConstOf ``Atom.address then return .address
+  throwError "expected a uint256 or address field for readWord, got {field}"
 
-/-- Derive the ABI from the request actually made by readWord.
-Replace the symbolic receiver and address values with closed placeholders;
-the canonical signature depends only on the method and argument types. -/
-private def requestHeader (method : Expr) (arity : Nat) : MetaM Expr := do
+/-- Nat alone cannot distinguish an address from a full ABI word. Match
+each source against the declared external field, even under reordering. -/
+private def argument (ctx : Expr) (inputs : Array (Expr × Atom))
+    (wanted : Atom) (a : Expr) : MetaM String := do
+  if wanted == .address then
+    if ← isDefEq a (mkApp (mkConst ``Context.self) ctx) then return "self"
+    if ← isDefEq a (mkApp (mkConst ``Context.sender) ctx) then return "sender"
+  for (param,ty) in inputs, i in [:inputs.size] do
+    if ← isDefEq a param then
+      unless wanted == ty do throwError "readWord expects {wanted.abi}, input {i} is {ty.abi}"
+      return "arg" ++ toString i
+  throwError "expected an ABI input or address context field for readWord, got {a}"
+
+/-- Keep only the closed header. In legacy calls the default field list
+maps over symbolic arguments, so normalize each field separately. -/
+private def requestHeader (method : Expr) (types : Array Atom) : MetaM Expr := do
   let method ← whnf method
   if method.hasFVar then throwError "expected a static readWord method name"
-  let args := List.replicate arity (0 : Nat)
-  let call ← whnf (← mkAppM ``readWord #[mkNatLit 0,method,toExpr args])
+  let fields ← types.mapM fun ty =>
+    mkAppM ``Field.scalar #[mkConst (if ty == .uint then ``Atom.uint else ``Atom.address)]
+  let args := List.replicate types.size (0 : Nat)
+  let fs ← mkListLit (mkConst ``Field) fields.toList
+  let call ← whnf (← mkAppM ``readWord #[mkNatLit 0,method,toExpr args,fs])
   unless call.isAppOf ``Flow.call do throwError "expected a readWord request"
   whnf (← mkAppM ``Request.method #[call.appFn!.appArg!])
 
@@ -85,31 +104,30 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
   let d := d.consumeMData
   unless (d.find? (·.isConstOf ``readWord)).isSome do return none
-  let view := d.isAppOfArity ``query 5
-  unless view || d.isAppOfArity ``action 4 do throwError "expected a Fixed endpoint"
-  let fields := if view then d.appFn!.appFn!.appArg! else d.appFn!.appArg!
-  let inputs ← elements fields
-  for field in inputs do
-    let ty ← whnf field
-    unless ty.isAppOf ``Field.scalar && (← whnf ty.appArg!).isConstOf ``Atom.address do
-      throwError "expected an address input for readWord, got {field}"
-  if view && !(← whnf d.appFn!.appArg!).isConstOf ``Atom.uint then
+  let isView := d.isAppOfArity ``query 5
+  unless isView || d.isAppOfArity ``action 4 do throwError "expected a Fixed endpoint"
+  let fields := if isView then d.appFn!.appFn!.appArg! else d.appFn!.appArg!
+  let inputs ← (← elements fields).mapM kind
+  if isView && !(← whnf d.appFn!.appArg!).isConstOf ``Atom.uint then
     throwError "expected a uint256 view returning the readWord result"
   let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
   withLocalDeclsD decls fun params => do
     let term := mkAppN d.appArg! (#[state,ctx] ++ params)
     let body := (← zetaReduce term.headBeta).headBeta.consumeMData
-    unless view || body.isAppOf ``Bind.bind do throwError "expected a readWord binding"
-    let call := if view then body else body.appFn!.appArg!.consumeMData
-    unless call.isAppOfArity ``readWord 3 do throwError "expected a direct readWord call"
-    let target ← position slots call.appFn!.appFn!.appArg!
-    let values ← elements call.appArg!
-    let args ← values.mapM (argument ctx params)
-    let header ← requestHeader call.appFn!.appArg! values.size
+    unless isView || body.isAppOf ``Bind.bind do throwError "expected a readWord binding"
+    let call := if isView then body else body.appFn!.appArg!.consumeMData
+    unless call.isAppOfArity ``readWord 4 do throwError "expected a direct readWord call"
+    let target ← position slots call.appFn!.appFn!.appFn!.appArg!
+    let values ← elements call.appFn!.appArg!
+    let types ← (← elements call.appArg!).mapM kind
+    unless types.size == values.size do throwError "readWord argument count differs from ABI"
+    let args ← (types.zip values).mapM fun (wanted,a) => argument ctx (params.zip inputs) wanted a
+    let header ← requestHeader call.appFn!.appFn!.appArg! types
     let tag ← mkAppM ``EVM.methodID #[← mkAppM ``Header.canonical #[header]]
-    let out ← if view then pure none else some <$> destination slots encode body.appArg!
+    let out ← if isView then pure none else some <$> destination slots encode body.appArg!
     let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
-    let plan ← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out,toExpr inputs.size]
+    let plan ← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out,
+      toExpr (inputs.toList.map Atom.abi)]
     return some ⟨plan,header,slots[target]!⟩
 
 /-- All projections retain one entry per remote endpoint in source order.
