@@ -8,7 +8,7 @@ import auto_trust
 from fixed_upgrade import scope
 import fixed_views as views
 
-MODULES = ("IR.Auto.Batch.TokenPeer", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
+MODULES = ("IR.Auto.Batch.TokenCoverage", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
 DEFAULT = views.fixed.ROOT / "backend"
 
 
@@ -54,6 +54,8 @@ def {delivery} : Prop :=
     FixedPeers targets {client}.methods ∧ Interfaces requests {client}.methods ∧
     TokenPeer.Installed initToken peer ∧ Token.Implements peer ∧
     TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
+    Timed.BoundTokenEffects {code} router {client}.methods groups {scope}.slots
+      (Views.ready {scope}.slots inv) requests targets ∧
     Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scope}.abi.json.compress)
@@ -79,7 +81,11 @@ theorem effects : TokenPeer.Effects requests peer :=
 
 theorem verified : {delivery} := by
   refine ⟨_, _, _, _, {scope}.certified, fun _ h => h.2, uses.1, uses.2,
-    TokenPeer.installed, Token.certified, effects, serves, ?_⟩
+    TokenPeer.installed, Token.certified, effects, serves, ?_, ?_⟩
+  · refine Timed.AllTokenEffects.bound ?_ uses.1 uses.2
+    apply {scope}.certified.allTokenEffects effects
+    · intro a b; cases a; cases b; simp [{scope}.slots]
+    · verify_token_actions {client}.methods
   apply {scope}.certified.totalWithCatalog uses.1 uses.2
   intro code mem
   rcases List.mem_singleton.mp mem with rfl
@@ -122,4 +128,4 @@ def link(client, package, out=None, *, trust=None, creation=None, runtime=None):
     auto_trust.publish(out, proof, audit)
     print("Linked the client to the certified ERC20 creation and runtime bytes. "
           "Constructor-selected targets must have these runtime bytes and be outside precompiles. "
-          "Token effects require a reachable, represented token state with separated keys at each call.")
+          "The ordered token effects require initial states and separated storage keys under Calls.Ready and Calls.Separated.")

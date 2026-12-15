@@ -1,5 +1,7 @@
 """Replay a Fixed client against a pinned ERC20 and reject mismatched artifacts."""
 import json
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,7 +18,7 @@ def run(folder):
     token.link(client, package, out, trust="native")
     expected = out.read_text().split("theorem uses", 1)[0]
     for clause in ("Timed.TotalWithCatalog", "TokenPeer.Installed", "Token.Implements",
-                   "TokenPeer.Effects", "Remote.Local.Serves"):
+                   "TokenPeer.Effects", "Remote.Local.Serves", "Timed.BoundTokenEffects"):
         assert clause in expected, clause
     report = json.loads(out.with_suffix(".lean.trust.json").read_text())
     assert report["policy"] == "native"
@@ -40,6 +42,18 @@ def run(folder):
     other = base / "CountCache.lean"
     files = views.run("build", other, folder / other.stem, "native")
     reject("count() on the ERC20", (other.read_text(), other.stem, files), init, code, "false")
+
+    # No hand-written postcondition or outgoing list. Both payments use the
+    # same token, so the proof must thread the first token state into the next.
+    auto = folder / "inferred"
+    subprocess.run([sys.executable, "-B", base.parents[1] / "scripts/fem.py", "certify",
+                    base / "BatchPay.lean", auto, "--engine", "fixed", "--link-token",
+                    "--trust", "native"], check=True, cwd=base.parents[1])
+    inferred = (auto / "TokenLink.lean").read_text()
+    assert "Timed.BoundTokenEffects" in inferred and "_root_.BatchPay.methods" in inferred
+    assert "verify_token_actions _root_.BatchPay.methods" in inferred
+    assert not list(auto.glob("Sends*.lean"))
+    assert json.loads((auto / "TokenLink.lean.trust.json").read_text())["policy"] == "native"
 
 
 if __name__ == "__main__":

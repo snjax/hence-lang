@@ -29,8 +29,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         raise FileExistsError(directory)
     if (creation or runtime) and not link_token:
         raise ValueError("--creation and --runtime require --link-token")
-    if query is None and not posts and not sends:
-        raise ValueError("certify needs a measure, --post or --sends")
+    if query is None and not posts and not sends and not link_token:
+        raise ValueError("certify needs a measure, --post, --sends or --link-token")
     modules = []
     if query is not None:
         prop.observable(query)
@@ -94,8 +94,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         print(f"Post{i}.lean proves {expr} on successful calls to {method}.")
     for i, (method, expr) in enumerate(sends, 1):
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
-    if link_token and sends:
-        print("Ordered token effects proved from the initial token states under Calls.Ready and Calls.Covered.")
     if link_token:
         print("Linked ERC20 bytecode. Targets must be outside precompiles with the pinned code. "
-              "Effects require reachable token state and separated keys at each call.")
+              "Every DSL endpoint was checked for ordered token effects or absence of mutable requests. "
+              "Effects require initial token states and separated storage keys under Calls.Ready and Calls.Separated.")

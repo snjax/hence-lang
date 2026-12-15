@@ -370,7 +370,7 @@ def main():
     certify.add_argument("source", type=Path, help="trusted local Fixed source")
     certify.add_argument("directory", type=Path, help="new output directory")
     certify.add_argument("--engine", choices=("fixed",), required=True)
-    certify.add_argument("--link-token", action="store_true", help="also certify the link to ERC20")
+    certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
     claims = certify.add_mutually_exclusive_group()
     for order in ("nondecreasing", "nonincreasing", "constant"):
