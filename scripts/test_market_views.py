@@ -43,9 +43,9 @@ def rejected(text, names):
         errors = re.findall(r"Settlement\.lean:(\d+):\d+: error:", out)
         failed = {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
                   for n in errors}
-        assert failed == {name + "Body" for name in names}, out
+        assert failed == set(names), out
     else:
-        raise AssertionError("accepted different storage keys or a changed metadata value")
+        raise AssertionError("accepted a changed storage key, return value, memory word or gas bound")
 
 
 def instruction_rules():
@@ -92,10 +92,26 @@ def stale_regions():
         raise AssertionError("accepted a stale opcode or PUSH argument")
 
 
+def word_stores():
+    # Extend by one word, then replace an interior word. Reuse the proof with
+    # two false conclusions while keeping all opcode/byte facts identical.
+    code = bytes.fromhex("604052602052")
+    proof = segments.segment("stores", 0, len(code), "x y", ["a", "b"], code=code, native_region=True)
+    assert "Proof.WordStore.appendWord" in proof and "Proof.WordStore.replaceWord" in proof
+    text = ("import FormalEVM.IR.Region.Steps\nimport FormalEVM.IR.Dispatch\n"
+            "import FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n"
+            f"def code : Bytes := {list(code)}\n" + proof)
+    text += proof.replace("stores", "underpriced").replace("s 15\n", "s 14\n")
+    text += proof.replace("stores", "wrongWord").replace(
+        "write 32 y ++ write 32 x⟩ s :=", "write 32 b ++ write 32 x⟩ s :=")
+    rejected(text + "end FormalEVM\n", ["underpriced", "wrongWord"])
+
+
 def main():
     replay.lake_build.build(market_views.MODULE, replay.BOOT)
     instruction_rules()
     stale_regions()
+    word_stores()
     source = replay.DEFAULT.read_text()
     changed = source.replace("tokenToEthSwapOutput", "exitExactly").replace("addLiquidity", "supplyAssets")
     base, variant = replay.market.trade_plans([source, changed])
@@ -124,7 +140,7 @@ def main():
         assert bad[pc] == old
         bad[pc] = new
     rejected(certificate(changed, variant, bytes(bad), labels),
-             ["totalSupply", "balanceOf", "allowance", "decimals"])
+             ["totalSupplyBody", "balanceOfBody", "allowanceBody", "decimalsBody"])
     print("Market: all eight local getter paths verified on both layouts, four altered bodies rejected")
 
 
