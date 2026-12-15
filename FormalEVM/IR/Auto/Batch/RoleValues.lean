@@ -88,7 +88,7 @@ theorem Reads.tokenAnswers (path : RawReads j f hs ns final obs tr)
   simp at answer
   exact answer ▸ value
 
-private theorem queryBound {name : String} {inputs : List Field} {out : Atom}
+theorem queryBound {name : String} {inputs : List Field} {out : Atom}
     {body : τ → DSL.Fixed.Context → Args inputs (DSL.Fixed.Flow Nat)}
     {s : τ} {c : DSL.Fixed.Context} {xs : List Nat} {x : Nat}
     (h : (query name inputs out body).admit s c xs = .done {state := s, values := [x]}) :
