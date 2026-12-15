@@ -458,6 +458,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including ERC20 state changes and entry-state getter values",
                 "Compiler certificates including independent Product rules and ERC20 values and effects",
                 "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
+                "Compiler certificates including mixed provider roles and observed child state transitions",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -480,6 +481,9 @@ class Bundle(unittest.TestCase):
                 payload["composition"]["TokenLink"] = {}
             if version >= 7:
                 payload["composition"]["Product"] = {}
+            if version >= 15:
+                payload["fixed"]["Portfolio-native"] = {}
+                payload["composition"]["FixedRoles"] = {}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -633,7 +637,8 @@ class Bundle(unittest.TestCase):
         with patch("fixed_views.run", side_effect=compile_fixed) as run:
             fixed = profile["fixed"] = dict(trust_suite.fixed_packages(trusted))
         self.assertEqual({c.args[1].stem for c in run.call_args_list if c.args[0] == "verify"}, {"Bounds", "Settings"})
-        self.assertEqual(set(fixed), release.FIXED_V6)
+        self.assertEqual(set(fixed), release.FIXED_BY_VERSION[release.TRUSTED_FORMAT])
+        fixed.pop("Portfolio-native")
         fixed.pop("Collection-native")  # v4 predates the token link
         with self.assertRaisesRegex(ValueError, "Invalid Fixed inventory for CountCache"):
             verify()

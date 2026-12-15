@@ -10,7 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release import (PRODUCT_SOURCE, PRODUCT_RULES, product_record,
+from release import (ROLES_SOURCE, ROLES_CLIENT, ROLES_PROOF, fixed_roles_record,
+                     PRODUCT_SOURCE, PRODUCT_RULES, product_record,
                      FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
                      fixed_assumed_record, fixed_link_record, fixed_token_record, sha)
@@ -72,7 +73,8 @@ def fixed_packages(root):
     """Pin the deployment, ABI, history theorem and actual SMT inputs."""
     from fixed_views import run as fixed
     for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
-                           ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",))):
+                           ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",)),
+                           ("Portfolio", ("native",))):
         source = ROOT / "examples/fixed" / (name + ".lean")
         first = None
         for policy in policies:
@@ -80,7 +82,7 @@ def fixed_packages(root):
             bundle = root / label
             fixed("build", source, bundle, policy)
             # link and link-token independently verify these packages from source.
-            if label not in (*FIXED_LINK, TOKEN_CLIENT):
+            if label not in (*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT):
                 fixed("verify", source, bundle, policy)
             report = json.loads((bundle / "trust.json").read_bytes())
             facts = report["additional"]
@@ -112,6 +114,26 @@ def fixed_link(root):
     cmd.extend(["--trust", "native", "--out", root / "FixedLink/FixedLink.lean"])
     subprocess.run(cmd, cwd=ROOT, check=True)
     return fixed_link_record(root)
+
+
+def mixed_roles(root):
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-roles", ROLES_SOURCE, root / ROLES_CLIENT,
+                    "--peer", "counter", "examples/fixed/Count.lean", root / FIXED_LINK[1],
+                    "--token", "token", "--trust", "native", "--out", root / ROLES_PROOF],
+                   cwd=ROOT, check=True)
+    # Check the exact joined statement against the independently emitted packages.
+    # This runs in the selected source tree, never by importing the supplied bundle.
+    from fixed_roles import assemble, literal
+    items = []
+    for label in (ROLES_CLIENT, FIXED_LINK[1]):
+        name = label.split("-")[0]
+        items.append(((ROOT / "examples/fixed" / (name + ".lean")).read_text(), name,
+                      {p.name: p.read_text() for p in (root / label).iterdir()}))
+    images = tuple(literal(ROOT / p) for p in TOKEN_IMAGES)
+    _, statement, evidence, binding, _ = assemble(items, ["counter", "token"], images, "native")
+    if (root / ROLES_PROOF).read_bytes() != (statement + evidence + binding).encode():
+        raise ValueError("Mixed role delivery differs from its input packages")
+    return fixed_roles_record(root, ROOT)
 
 
 def fixed_assumed(root):
@@ -161,6 +183,7 @@ def composition(root):
     cases["FixedAssumed"] = fixed_assumed(root)
     cases["TokenLink"] = fixed_token(root)
     cases["Product"] = product(root)
+    cases["FixedRoles"] = mixed_roles(root)
     return cases
 
 

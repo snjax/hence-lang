@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 14  # add checked frame-entry gas bounds to both token links
+TRUSTED_FORMAT = 15  # add a mixed role link with actual child state transitions
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -22,8 +22,12 @@ TOKEN_LINK = "TokenLink/TokenLink.lean"
 TOKEN_SOURCE = "examples/fixed/Collection.lean"
 TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
 FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
+ROLES_CLIENT = "Portfolio-native"
+ROLES_SOURCE = "examples/fixed/Portfolio.lean"
+ROLES_PROOF = "FixedRoles/Portfolio.lean"
 FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4,
-                    **dict.fromkeys(range(6, TRUSTED_FORMAT + 1), FIXED_V6)}
+                    **dict.fromkeys(range(6, 15), FIXED_V6),
+                    15: FIXED_V6 | {ROLES_CLIENT}}
 COMPILER_SCOPES = {
     2: "Scalar and certified peer compiler certificate suite",
     3: "Scalar, Fixed and certified peer compiler certificate suite",
@@ -38,6 +42,7 @@ COMPILER_SCOPES = {
     12: "Compiler certificates including ERC20 state changes and entry-state getter values",
     13: "Compiler certificates including independent Product rules and ERC20 values and effects",
     14: "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
+    15: "Compiler certificates including mixed provider roles and observed child state transitions",
 }
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_RULES = "examples/fixed/Product.rules"
@@ -587,6 +592,52 @@ def fixed_link_record(root):
                 availability="Successful reads return the getter's encoded value. Success is not guaranteed.")
 
 
+def fixed_roles_record(root, source):
+    """Summarize the mixed-role delivery. Full replay independently rebuilds every byte."""
+    proof = ROLES_PROOF
+    report = proof + ".trust.json"
+    files = {path: sha((root / path).read_bytes()) for path in (proof, report)}
+    audit = json.loads((root / report).read_bytes())
+    if (not isinstance(audit, dict) or audit.get("sourceProofSHA256") != files[proof]
+            or audit.get("policy") != "native" or audit.get("theorem") != "FormalEVM.Request.delivered"):
+        raise ValueError("Invalid mixed role trust report")
+    rows = audit.get("additional")
+    if not isinstance(rows, list) or any(
+            not isinstance(r, dict) or r.get("provider") != "native_decide"
+            or not isinstance(r.get("name"), str) for r in rows):
+        raise ValueError("Unexpected mixed role dependencies")
+    names = [r["name"] for r in rows]
+    if ({".".join(n.split(".")[:2]) for n in names} !=
+            {"FormalEVM.Client", "FormalEVM.Peer0", "FormalEVM.RoleLink"} or
+            not all(any(n.startswith(f"FormalEVM.RoleLink.{tag}._native.native_decide.") for n in names)
+                    for tag in ("serves0", "serves1", "values0", "effects1"))):
+        raise ValueError("Missing mixed role dependencies")
+    conditions = json.loads((root / ROLES_CLIENT / "assumptions.json").read_bytes())
+    if (not isinstance(conditions, dict) or conditions.get("profile") != "abi-only" or
+            conditions.get("requires") != "Coverage.SupportedSeries" or
+            conditions.get("totality") != "Timed.TotalWithPeers" or
+            conditions.get("acknowledgement") != "true-only" or
+            not conditions.get("calls") or not conditions.get("staticcalls")):
+        raise ValueError("Missing mixed client assumptions")
+
+    def images(creation, runtime):
+        def digest(path):
+            return sha(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
+        return dict(creationSha256=digest(creation), runtimeSha256=digest(runtime))
+
+    def package(label):
+        return images(root / label / "creation.hex", root / label / "runtime.hex")
+
+    return dict(client=ROLES_CLIENT, clientImages=package(ROLES_CLIENT), clientAssumptions=conditions,
+                roles={"counter": package(FIXED_LINK[1]), "token": images(*(source / p for p in TOKEN_IMAGES))},
+                proof=proof, files=files, policy="native", theorem=audit["theorem"],
+                facts={"native_decide": len(rows)}, observations="Timed.ThreadedRoles",
+                assumptions=["The selected addresses must have the certified code and satisfy Remote.pins.",
+                             "Getter values require represented peer storage. Token effects require valid "
+                             "tracked balances and separated storage keys."],
+                availability="The certificate covers observed calls including rollback. Success is not guaranteed.")
+
+
 def fixed_assumed_record(root):
     """Bind one conditional history theorem to the ABI-only client, independently of FixedLink."""
     client = FIXED_LINK[0]
@@ -968,6 +1019,8 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 raise ValueError("missing certified token link")
             if version >= 7 and "Product" not in payload["composition"]:
                 raise ValueError("missing Product bounds and linked certificate")
+            if version >= 15 and "FixedRoles" not in payload["composition"]:
+                raise ValueError("missing mixed provider roles")
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)

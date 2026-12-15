@@ -124,7 +124,7 @@ def trusted_profile(bundle, files, pinned):
             indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
             required = {"Certificate.lean", "Expected.lean", "Request.lean", "abi.json",
                         "runtime.hex", "creation.hex", "trust.json"}
-            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT):
+            if label in (release.FIXED_LINK[0], release.TOKEN_CLIENT, release.ROLES_CLIENT):
                 required.add("assumptions.json")
             if (not isinstance(record, dict) or record.get("files") != indexed or
                     record.get("policy") != label.split("-")[1] or
@@ -177,6 +177,17 @@ def trusted_profile(bundle, files, pinned):
             expected = release.product_record(bundle / base, bundle, version)
             if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("Mismatched Product claims, code or assumptions")
+            if version >= 15:
+                roles = cases.get("FixedRoles")
+                indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + "FixedRoles/")}
+                required = {release.ROLES_PROOF, release.ROLES_PROOF + ".trust.json"}
+                if (not isinstance(roles, dict) or roles.get("files") != indexed or set(indexed) != required
+                        or fixed[release.ROLES_CLIENT].get("source") != release.ROLES_SOURCE):
+                    raise ValueError("Invalid mixed role inventory")
+                expected = release.fixed_roles_record(bundle / base, bundle)
+                if json.dumps(roles, sort_keys=True) != json.dumps(expected, sort_keys=True):
+                    raise ValueError("Mismatched mixed roles, dependencies or image hashes")
+                return "trusted v15 including mixed provider roles and observed child state transitions"
             if version == 14:
                 return "trusted v14 including ERC20 method gas bounds at client frame entry"
             if version == 13:
@@ -266,6 +277,10 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 print("Product", product["scope"], product["tokens"], product["availability"])
                 for method, condition in product["bounds"].items():
                     print(method, condition)
+            if checks["format"] >= 15:
+                roles = checks["composition"]["FixedRoles"]
+                print("Portfolio", roles["observations"], roles["roles"], roles["availability"])
+                print("Assumptions", *roles["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):
                     coverage = record["boundTokenEffects"]
