@@ -75,9 +75,10 @@ open IR.Auto.FrameProof DSL.Fixed
 def original : IR.Auto.FrameProof.Flow := {before}
 def changed : IR.Auto.FrameProof.Flow := {after}
 def altered := code.set {start + offset} {replacement}
-example : original.check altered (jumpdests code) {start + 4} = false := by
+-- The body starts after taking the lock and must finish with no return data.
+example : original.check altered (jumpdests code) true false {start + 4} = false := by
   rw [destinations]; decide +kernel
-example : changed.check altered (jumpdests code) {start + 4} = true := by
+example : changed.check altered (jumpdests code) true false {start + 4} = true := by
   rw [destinations]; decide +kernel
 
 example : ¬ IR.Auto.FrameProof.Implements storage methods[{idx}] changed := by
