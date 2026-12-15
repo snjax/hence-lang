@@ -1,0 +1,100 @@
+"""Exercise heterogeneous address roles with independently generated ABI and proof inputs."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import account_package
+import fixed_roles as roles
+import fixed_views as views
+from test_fixed_accounts_link import provider
+from test_market import rejected
+
+ROOT = views.fixed.ROOT
+BASE = ROOT / "examples/fixed"
+BOOK = BASE / "Permissions.lean"
+
+
+def source(name, *, mutable):
+    # Both payment methods have the very same wire signature. The projection
+    # onto the target field must decide which verified image serves a call.
+    collect = """  external collect(n : uint256) => do
+    requireTrue s.book Asset.transferFrom(msg.sender, msg.self, n)
+    update s { last = n }
+""" if mutable else ""
+    return ((BASE / "Portfolio.lean").read_text().replace("Portfolio", name)
+            .replace("state counter,", "state counter, book,")
+            .replace("asset : address", "ledger : address, asset : address")
+            .replace("token := asset", "book := ledger, token := asset")
+            .replace("  view balanceOf(", "  view allowance(address, address) : uint256\n  view balanceOf(")
+            .replace("  view cash()", "  view remaining() : uint256 => "
+                     "readFrom s.book Asset.allowance(msg.sender, msg.self)\n  view cash()")
+            .replace("  external deposit(", collect + "  external deposit("))
+
+
+def item(path, folder):
+    text = path.read_text()
+    files = views.generate_package("build", path, folder / "probe", "native", text, mixed_built=True)
+    return text, path.stem, files
+
+
+def check(folder):
+    path = folder / "MixedRoles.lean"
+    path.write_text(source(path.stem, mutable=True))
+    count = BASE / "Count.lean"
+    client, peer, book = (folder / key for key in ("client", "peer", "provider"))
+    views.run("build", path, client, "native")
+    views.run("build", count, peer, "native")
+    record = account_package.run("build", BOOK, book)
+    out = folder / "Joined.lean"
+    command = [sys.executable, ROOT / "scripts/fem.py", "link-roles", path, client,
+               "--token", "token", "--account", "book", BOOK, book, "--peer", "counter", count, peer,
+               "--trust", "native", "--out", out]
+    subprocess.run(command, check=True)
+    proof = out.read_text()
+    for clause in ("Timed.Calls.AccountAnswers s.book role1", "AccountPeer.law Book1.code",
+                   "Timed.Calls.TokenAnswers s.token role2", "Timed.Calls.GetterAnswers s.counter role0",
+                   "Book1.Checked", "AccountPeer.Role role1", "TokenPeer.Effects role2",
+                   "Timed.BoundAnswers", "Timed.BoundRoles", "Timed.ThreadedRoles", "Timed.TotalWithChecks"):
+        assert clause in proof, clause
+    assert "Timed.TokenHistory " not in proof
+    receipt = json.loads(out.with_name(out.name + ".trust.json").read_text())
+    assert receipt["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+    assert {a["provider"] for a in receipt["additional"]} == {"native_decide"}
+    assert any("RoleLink.account1." in a["name"] for a in receipt["additional"])
+    print("Matched a getter and payment to the book and a second payment to the token")
+
+    fields = ["counter", "book", "token"]
+    token = (roles.literal(roles.DEFAULT / "token.creation.hex"),
+             roles.literal(roles.DEFAULT / "token.runtime.hex"))
+    books = [(BOOK.stem, record)]
+    clients = [item(path, folder), item(count, folder)]
+    both, _ = roles.replay(clients, fields, None, "native", accounts=books * 2)
+    assert "AccountPeer.Role role1" in both and "AccountPeer.Role role2" in both
+    print("Two roles bound the same provider without a namespace collision")
+
+    read = folder / "ReadRoles.lean"
+    read.write_text(source(read.stem, mutable=False))
+    clients[0] = item(read, folder)
+    static, _ = roles.replay(clients, fields, token, "native", accounts=books)
+    for clause in ("Timed.TokenRoutes", "Timed.TokenHistory", "Timed.TokenThread", "Timed.BoundTokenEffects"):
+        assert clause in static, clause
+    print("Preserved the full token certificate when accounts are only read")
+
+    wrong = BASE / "Shares.lean"
+    rejected(lambda: roles.replay(clients, fields, token, "native", accounts=[(wrong.stem, provider(wrong))]),
+             "Accounts getter ABI mismatch at book")
+    rejected(lambda: roles.link(path, client, [], ["book"], accounts=[("book", BOOK, book)]), "unique field")
+    fresh = folder / "Invalid.lean"
+    (book / "runtime.hex").write_text("00\n")
+    result = subprocess.run([*command[:-1], fresh], text=True, capture_output=True)
+    assert result.returncode and "differs from local compilation" in (result.stdout + result.stderr)
+    assert not fresh.exists() and not fresh.with_name(fresh.name + ".trust.json").exists()
+    print("Rejected wrong getter, duplicate field and modified package without publishing")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as tmp:
+        check(Path(tmp))

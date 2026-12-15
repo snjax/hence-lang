@@ -4,12 +4,15 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+import account_package
 import auto_trust
+import fixed_views as views
 from fixed_link import join
 from fixed_token_link import DEFAULT, interleaved, literal
 from fixed_upgrade import scope
 
 MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.InferRoles")
+BOOK_MODULES = ("IR.Auto.Batch.AccountRole", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
@@ -29,7 +32,47 @@ def injections(terms):
         yield f"({term}.service.weaken (fun _ _ _ _ _ h => {result}))"
 
 
-def observations(client, code, fields, names):
+def scope_book(index, name, files, imports, parts, proofs, abi):
+    # The proof belongs to a regenerated local package. Only qualify its
+    # references to the source so two fields can even use the same book.
+    book = f"Book{index}"
+    program, declarations = files["Expected.lean"].split("\nnamespace FormalEVM.Request\n", 1)
+    parts.append(f"namespace {book}DSL")
+    for line in program.splitlines():
+        if re.fullmatch(r"import [a-zA-Z_][a-zA-Z_0-9.]*", line):
+            imports[line] = None
+        else:
+            parts.append(line)
+    parts.append(f"end {book}DSL")
+    ns = f"{book}DSL.{name}"
+    declarations = "namespace FormalEVM.Request\n" + declarations
+    declarations = (declarations.replace(f"_root_.{name}", f"_root_.{ns}")
+                    .replace(f"declared_events {name}", f"declared_events {ns}")
+                    .replace(f"declared_invariant {name}", f"declared_invariant {ns}")
+                    .replace('#eval IO.println ("ABI " ++ publicABI.compress)', ''))
+    parts.append(declarations.replace("FormalEVM.Request", "FormalEVM." + book))
+    proof = files["Certificate.lean"].removeprefix("import Expected\n")
+    binding = files["Request.lean"].removeprefix("import Expected\nimport Certificate\n")
+    proofs.append((proof + "\n" + binding.replace("#print axioms delivered", ""))
+                  .replace("FormalEVM.Request", "FormalEVM." + book))
+    abi.append(json.loads(files["abi.json"]))
+
+
+def writes_to_accounts(item, fields):
+    # Only propose the stronger token-only history when non-token roles
+    # serve reads. Lean must still prove TokenRoutes and checkRoles.
+    program, name, files = item
+    calls = json.loads(files["assumptions.json"]).get("calls", [])
+    if not calls:
+        return False
+    query = ("import FormalEVM.IR.Auto.Batch.Extension\n" + views._prelude(name, program) +
+             f"\n#eval IO.println (Lean.toJson (field_names _root_.{name}.State)).compress\n")
+    slots = json.loads(views.fixed._lake("env", "lean", "--stdin", source=query).splitlines()[-1])
+    return any(i not in call.get("reads", []) and slots[step["target"]] in fields
+               for call in calls for i, step in enumerate((call, *call.get("following", []))))
+
+
+def observations(client, code, fields, names, first_token):
     # One ordered execution. Every invocation has a provider law, including
     # calls later followed by a revert. Entry-state answers are an additional
     # corollary only for endpoints proven free of mutable external requests.
@@ -42,6 +85,12 @@ def observations(client, code, fields, names):
             proofs.append(f"path.getterAnswers values{i} rfl a.{field}")
             laws.append(f"Batch.Local.getterLaw image{i} layout{i} {model}.methods caller req j f o")
             services.append(f"values{i}")
+        elif i < first_token:
+            book = f"Book{i}.code Book{i}.columns Book{i}.methods"
+            answers.append(f"Timed.Calls.AccountAnswers s.{field} role{i} {book} j f tr")
+            proofs.append(f"path.accountAnswers account{i} rfl a.{field}")
+            laws.append(f"AccountPeer.law {book} caller req j f o")
+            services.append(f"account{i}")
         else:
             answers.append(f"Timed.Calls.TokenAnswers s.{field} role{i} j f tr")
             proofs.append(f"path.tokenAnswers effects{i} a.{field}")
@@ -78,14 +127,16 @@ theorem results : Timed.BoundAnswers Client.code Client.router {client}.methods 
     return declarations, claims, witnesses, glue
 
 
-def assemble(items, fields, token, trust):
+def assemble(items, fields, token, trust, *, accounts=()):
     validate(fields)
     versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
-    modules = MODULES
+    modules = MODULES + (BOOK_MODULES if accounts else ())
     imports, parts, proofs, specs, names, abi = scope(items, versions, modules)
     if specs[0][-1] != "TotalWithPeers" or any(s[-1] != "Total" for s in specs[1:]):
         raise ValueError("expected a remote Fixed client and local getter providers")
-    if len(fields) < len(items)-1 or bool(token) != (len(fields) >= len(items)):
+    first_book = len(items) - 1
+    first_token = first_book + len(accounts)
+    if len(fields) < first_token or bool(token) != (len(fields) > first_token):
         raise ValueError("role count differs from provider count")
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
@@ -155,11 +206,27 @@ theorem represents{i} : ∀ a s, Views.ready {peer}.slots {peer}.Safe a s →
   intro a s h
   exact (bound{i}.represents_iff h.1 h.2.1 (by simp [{peer}.slots, modulus])).mpr h.2.2.1
 """)
+    for i, (name, files) in enumerate(accounts, first_book):
+        scope_book(i, name, files, imports, parts, proofs, abi)
+        book = f"Book{i}"
+        codes.append(f"{book}.code")
+        role = f"AccountPeer.Role role{i} {book}.code {book}.columns {book}.methods"
+        claims.extend([f"{book}.Checked", role])
+        witnesses.extend([f"{book}.delivered", f"account{i}"])
+        glue.append(f"""
+theorem serves{i} : Remote.Local.Serves role{i} {book}.code :=
+  Remote.Local.servesAll (Remote.Local.totalImage (limit := 384) (by {closed}))
+theorem account{i} : {role} :=
+  ⟨AccountPeer.values {book}.issued.runtime
+     (by first | {closed} | fail "Accounts getter ABI mismatch at {fields[i]}"),
+   AccountPeer.effects {book}.issued.runtime {book}.issued.stable
+     (by first | {closed} | fail "Accounts action ABI mismatch at {fields[i]}")⟩
+""")
+    token_only = token and not (accounts and writes_to_accounts(items[0], fields[first_book:first_token]))
     if token:
         decls.append(f"def tokenInit : Bytes := {token[0]}\ndef tokenBody : Bytes := {token[1]}")
         claims.extend(["TokenPeer.Installed tokenInit tokenBody", "Token.Implements tokenBody"])
         witnesses.extend(["TokenPeer.installed", "Token.certified"])
-        first_token = len(codes)
         token_fields = ", ".join("s." + f for f in fields[first_token:])
         tokens = roles[first_token:]
         decls.append(f"""def tokenTargets (s : {client}.State) : List Nat := [{token_fields}]
@@ -174,6 +241,7 @@ theorem serves{i} : Remote.Local.Serves role{i} tokenBody :=
 theorem effects{i} : TokenPeer.Effects role{i} tokenBody :=
   TokenPeer.effects (hs := role{i}) (by first | {closed} | fail "ERC20 ABI mismatch at {fields[i]}")
 """)
+    if token_only:
         claims += [f"Timed.TokenRoutes tokenABI tokenTargets {client}.methods"]
         witnesses += ["mutableRoutes"]
         glue.append(f"""
@@ -199,7 +267,7 @@ theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.me
   · verify_token_actions {client}.methods
 """)
     decls.append(f"def images := [{', '.join(codes)}]")
-    if token:
+    if token_only:
         claims.append(f"Timed.TokenThread rc {client}.methods gc Client.slots targets images")
         claims.append(f"Timed.TokenHistory {boot} {code} pc {client}.init targets images")
         witnesses.extend(["ledger", "Client.certified.tokenHistory fixed routed providers catalog"])
@@ -208,7 +276,7 @@ theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
 theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups Client.slots targets images :=
   Client.certified.tokenThread routed catalog
 """)
-    declared, results, derived, evidence = observations(client, code, fields, names)
+    declared, results, derived, evidence = observations(client, code, fields, names, first_token)
     decls.append(declared)
     claims.extend(results)
     witnesses.extend(derived)
@@ -219,7 +287,8 @@ theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups 
       (Views.ready Client.slots ic) targets"""]
     witnesses += ["providers", "Client.certified.totalWithRoles fixed routed providers"]
     statement = " ∧\n    ".join(claims)
-    abis = ", ".join(v + ".abi.json" for v in versions)
+    abis = ", ".join([v + ".abi.json" for v in versions] +
+                     [f"Book{i}.publicABI" for i in range(first_book, first_token)])
     decls.append(f"""def Delivery : Prop :=
   ∃ {" ".join(variables)},
     {statement}
@@ -245,8 +314,8 @@ end FormalEVM.Request
             "\n".join([*proofs, *glue]), binding, (*versions, "RoleLink"))
 
 
-def replay(items, fields, token, trust):
-    abi, expected, proof, binding, namespaces = assemble(items, fields, token, trust)
+def replay(items, fields, token, trust, *, accounts=()):
+    abi, expected, proof, binding, namespaces = assemble(items, fields, token, trust, accounts=accounts)
     with TemporaryDirectory() as folder:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         report = auto_trust.check(files, Path(folder), expected,
@@ -255,16 +324,33 @@ def replay(items, fields, token, trust):
     return expected + proof + binding, report
 
 
-def link(client, package, peers, tokens, out=None, *, trust=None):
-    fields = [name for name, _, _ in peers] + tokens
+def link(client, package, peers, tokens, out=None, *, trust=None, accounts=()):
+    fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     validate(fields)
     inputs = [(client, package)] + [(Path(path), Path(directory)) for _, path, directory in peers]
     token = None
     if tokens:
         token = (literal(DEFAULT / "token.creation.hex"), literal(DEFAULT / "token.runtime.hex"))
-    join(inputs, trust, out, MODULES,
-         lambda items, policy: replay(items, fields, token, policy))
+    books = []
+    if accounts:
+        auto_trust.check_output(out, trust)
+        for _, source, directory in accounts:
+            files = account_package.run("verify", Path(source), Path(directory))
+            books.append((Path(source).stem, files))
+
+    def recheck():
+        for (_, _, directory), (_, files) in zip(accounts, books, strict=True):
+            account_package.compare(Path(directory), files)
+
+    join(inputs, trust, out, MODULES + (BOOK_MODULES if books else ()),
+         lambda items, policy: replay(items, fields, token, policy, accounts=books),
+         before_publish=recheck)
     print("Verified external roles:", ", ".join(fields))
+    if accounts:
+        print("Accounts effects require a represented book at each child call, agreement at "
+              "each read or spent pair, and conservation for writes.")
+        if tokens:
+            print("The token-only history applies only when every mutable request targets ERC20.")
     if tokens:
         print("Certified token reads and writes use the ordered observed child frames. "
               "This requires the initial token representation and separated keys.")

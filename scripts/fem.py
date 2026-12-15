@@ -417,10 +417,12 @@ def main():
     pair.add_argument("--peer-engine", choices=("fixed", "accounts"), default="fixed",
                       help="use accounts for indexed getters and delegated transfers")
     pair.add_argument("--out", type=Path, help="write the joint Lean proof on success")
-    roles = actions.add_parser("link-roles", help="prove per-field links to Fixed getters and ERC20 tokens")
+    roles = actions.add_parser("link-roles", help="prove per-field links to Fixed getters, Accounts and ERC20 tokens")
     roles.add_argument("client", type=Path)
     roles.add_argument("package", type=Path)
     roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"), default=[])
+    roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
+                       default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
     roles.add_argument("--token", action="append", metavar="FIELD", default=[])
     roles.add_argument("--out", type=Path, help="write the joint Lean proof on success")
     token_link = actions.add_parser("link-token", help="prove a Fixed client against the certified ERC20 image")
@@ -461,7 +463,8 @@ def main():
                         creation=args.creation, runtime=args.runtime)
         if args.command == "link-roles":
             from fixed_roles import link
-            return link(args.client, args.package, args.peer, args.token, args.out, trust=args.trust)
+            return link(args.client, args.package, args.peer, args.token, args.out,
+                        trust=args.trust, accounts=args.account)
         if args.command == "link":
             if args.peer_engine == "accounts":
                 from fixed_accounts_link import link

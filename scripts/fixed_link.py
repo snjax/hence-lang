@@ -111,7 +111,7 @@ def link(client, package, peer, peer_package, out=None, *, trust=None):
           "provider runtime after deployment and must not be precompiles.")
 
 
-def join(inputs, trust, out, modules, replay):
+def join(inputs, trust, out, modules, replay, *, before_publish=None):
     auto_trust.check_output(out, trust)
     for path, directory in inputs:
         views.validate("verify", path, directory, trust)
@@ -133,4 +133,6 @@ def join(inputs, trust, out, modules, replay):
     # package bytes (including the trust report) changed during verification.
     for (path, directory), (_, _, files), audit in zip(inputs, items, reports, strict=True):
         views.finish("verify", path, directory, trust, files, audit)
+    if before_publish:
+        before_publish()
     auto_trust.publish(out, proof, report)
