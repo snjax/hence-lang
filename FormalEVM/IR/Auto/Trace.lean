@@ -57,9 +57,17 @@ def Op.exec (data : Nat → Nat) (i : Input) (e : Storage.Env) : Op → List Nat
 variable {c : Bytes} {i : Input} {e : Storage.Env} {o : Frame} {pc : Nat}
   {s t u : Storage.State} {Q : Post} {K : Goal} {xs ys : List Nat}
 
-theorem Op.simulateAt (m : Bytes) {op : Op} (ok : Region.sees c pc [op.insn] = true)
+/-- Local step prices. Storage reads include the cold access case. -/
+def Op.maxGas : Op → Nat
+  | .binary b => b.fee
+  | .load => 2100
+  | .label => 1
+  | .caller | .size | .value | .zero | .pop => 2
+  | _ => 3
+
+theorem Op.simulateCap (m : Bytes) {op : Op} (ok : Region.sees c pc [op.insn] = true)
     (run : op.exec (words i) i e xs t = some (ys,u)) :
-    ∃ cost, 0 < cost ∧ Storage.step c i e ⟨pc,xs,m⟩ t =
+    ∃ cost, 0 < cost ∧ cost ≤ op.maxGas ∧ Storage.step c i e ⟨pc,xs,m⟩ t =
       .next cost 0 ⟨pc+op.bytes,ys,m⟩ u := by
   cases op <;> simp only [insn,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   case push w x =>
@@ -68,37 +76,45 @@ theorem Op.simulateAt (m : Bytes) {op : Op} (ok : Region.sees c pc [op.insn] = t
     next hw =>
       cases run
       rw [bytes,← Nat.add_assoc]
-      exact ⟨3,by decide,Storage.step_next (Checked.pushWide hw ok.1 ok.2)⟩
+      exact ⟨3,by decide,Nat.le_refl _,Storage.step_next (Checked.pushWide hw ok.1 ok.2)⟩
   case shr =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
     cases run
-    exact ⟨3, by decide, Storage.step_next (by simp only [step,ok]; rfl)⟩
+    exact ⟨3, by decide, by decide, Storage.step_next (by simp only [step,ok]; rfl)⟩
   case binary b =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     simp only [exec,Option.some.injEq,Prod.mk.injEq] at run
     obtain ⟨rfl,rfl⟩ := run
-    exact ⟨b.fee,by cases b <;> decide,Storage.step_next (b.step x y ok)⟩
+    exact ⟨b.fee,by cases b <;> decide,Nat.le_refl _,Storage.step_next (b.step x y ok)⟩
   case load =>
     cases xs with
     | nil => contradiction
     | cons k xs =>
       simp only [exec,Option.some.injEq,Prod.mk.injEq] at run
       obtain ⟨rfl,rfl⟩ := run
-      refine ⟨Storage.sloadCost (t.warm k), by unfold Storage.sloadCost; split <;> decide, ?_⟩
+      refine ⟨Storage.sloadCost (t.warm k), by unfold Storage.sloadCost; split <;> decide,
+        by unfold Storage.sloadCost; split <;> decide, ?_⟩
       simp only [Storage.step,step,ok]
       rfl
   case caller =>
     cases run
-    refine ⟨2,by decide,?_⟩
+    refine ⟨2,by decide,by decide,?_⟩
     simp only [Storage.step,step,ok]
     rfl
   all_goals
     first | cases run | cases xs <;> first | contradiction | cases run
     first
-    | exact ⟨1,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
-    | exact ⟨2,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
-    | exact ⟨3,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
+    | exact ⟨1,by decide,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
+    | exact ⟨2,by decide,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
+    | exact ⟨3,by decide,by decide,Storage.step_next (by simp only [step,ok]; rfl)⟩
 
+
+theorem Op.simulateAt (m : Bytes) {op : Op} (ok : Region.sees c pc [op.insn] = true)
+    (run : op.exec (words i) i e xs t = some (ys,u)) :
+    ∃ cost, 0 < cost ∧ Storage.step c i e ⟨pc,xs,m⟩ t =
+      .next cost 0 ⟨pc+op.bytes,ys,m⟩ u := by
+  obtain ⟨cost,pos,_,step⟩ := op.simulateCap m ok run
+  exact ⟨cost,pos,step⟩
 
 theorem Op.simulate {op : Op} (ok : Region.sees c pc [op.insn] = true)
     (run : op.exec (words i) i e xs t = some (ys,u)) :
