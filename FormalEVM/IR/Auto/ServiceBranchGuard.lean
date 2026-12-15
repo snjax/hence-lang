@@ -46,5 +46,34 @@ theorem certify {raw : List Nat} {deps : Imports} {rules : List BranchGuard} {r 
       Conjunction.failsOnPath (of_decide_eq_true ok) no.1 no.2 e.outputs rs
   · contradiction
 
+abbrev Checks := List (List (DSL.Expr × Bool) × DSL.Expr)
+
+def rules (name : String) (xs : Checks) : List BranchGuard :=
+  xs.map fun x => ⟨name,x.1,x.2⟩
+
+def Passed (xs : Checks) (c : DSL.Context) : Prop :=
+  ∀ x ∈ xs, Conjunction.follows c x.1 → x.2.eval {c with responses := []} = some 1
+
+/-- Any failing demand on the selected path suffices. The checked table
+    may contain other methods, duplicate guards and unselected paths. -/
+theorem reject {raw : List Nat} {deps : Imports} {allRules : List BranchGuard}
+    {p : Program} {j : State} {f : World.Frame} {st : DSL.State}
+    {args : List Nat} {name : String} {xs : Checks}
+    (h : linked raw deps allRules = true) (src : Translation raw deps p)
+    (valid : p.valid = true) (sub : rules name xs ⊆ allRules)
+    (key : ServiceRoute.route p (World.Pure.input f) = (.named name,args))
+    (evm : refused j f)
+    (no : ¬ Passed xs (frame (frameEnv (snapshot (start j f))) st f.sender.val args f.readOnly)) :
+    RejectedAt p j f st := by
+  apply Classical.byContradiction
+  intro accepted
+  apply no
+  intro x mem follows
+  apply Classical.byContradiction
+  intro failed
+  have member : (⟨name,x.1,x.2⟩ : BranchGuard) ∈ allRules :=
+    sub (List.mem_map.mpr ⟨x,mem,rfl⟩)
+  exact accepted (certify h src valid member key evm ⟨follows,failed⟩)
+
 end BranchGuard
 end FormalEVM.IR.Auto.ServiceReplay
