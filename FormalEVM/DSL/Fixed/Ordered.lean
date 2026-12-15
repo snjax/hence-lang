@@ -14,15 +14,22 @@ def predicted : Flow α → List Request
 def inferred (d : Endpoint σ) : Spec σ :=
   fun s c xs _ => predicted (d.admit s c xs)
 
-/-- Sufficient condition that rejects ignored and non-canonical replies. -/
+/-- Mutable requests only. Reject ignored and non-canonical replies. -/
 inductive Strict : Flow α → Prop where
   | fail : Strict .fail
   | reason {m} : Strict (.reason m)
   | done {x} : Strict (.done x)
-  | call {req k} (stop : ∀ r, r ≠ .returned [1] → k r = .fail)
+  | call {req : Request} {k} (mutable : req.method.view = false)
+      (stop : ∀ r, r ≠ .returned [1] → k r = .fail)
       (next : Strict (k (.returned [1]))) : Strict (.call req k)
 
 variable {flow : Flow α}
+
+theorem Strict.mutableRequests (h : Strict flow) :
+    ∀ req ∈ predicted flow, req.method.view = false := by
+  induction h with
+  | call mutable _ _ ih => simpa [predicted, mutable] using ih
+  | _ => simp [predicted]
 
 theorem Strict.ordered (h : Strict flow) :
     All (fun calls _ => calls = predicted flow) flow := by
@@ -30,7 +37,7 @@ theorem Strict.ordered (h : Strict flow) :
   | fail => exact .failed
   | reason => exact .reason
   | done => exact .done rfl
-  | @call req k stop _ ih =>
+  | @call req k _ stop _ ih =>
     intro tr r ok
     obtain ⟨v,tail,rfl,next⟩ := Flow.required ok
     by_cases hv : v = .returned [1]
@@ -46,15 +53,15 @@ theorem Strict.bind {k : α → Flow β} (h : Strict flow)
   | fail => exact .fail
   | reason => exact .reason
   | done => exact next _
-  | @call req f stop _ ih =>
-    apply Strict.call (k := fun r => (f r).bind k) (req := req) _ ih
+  | @call req f mutable stop _ ih =>
+    apply Strict.call (k := fun r => (f r).bind k) (req := req) mutable _ ih
     intro r bad
     rw [stop r bad]
     rfl
 
-theorem Strict.sent {req} : Strict (send req) := by
+theorem Strict.sent {req : Request} (mutable : req.method.view = false) : Strict (send req) := by
   unfold send
-  refine Strict.call ?_ .done
+  refine Strict.call mutable ?_ .done
   intro r bad
   split <;> first | rfl | contradiction
 
@@ -105,7 +112,7 @@ macro "verify_ordered_action" : tactic =>
     intros
     repeat' first
       | (with_reducible refine Strict.bind ?_ (fun _ => ?_))
-      | (with_reducible exact Strict.sent)
+      | (with_reducible refine Strict.sent ?_; rfl)
       | (with_reducible exact Strict.guard)
       | (with_reducible exact Strict.insist)
       | (with_reducible exact Strict.optional)

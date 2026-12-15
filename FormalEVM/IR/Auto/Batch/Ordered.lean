@@ -20,7 +20,7 @@ def AllTokenEffects (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)
     (groups : List (Group σ)) (encode : σ → List Nat) (ready : σ → Storage.State → Prop)
     (hs : List Header) : Prop :=
   ∀ d ∈ ds, NoSends d ∨
-    (Sends.Claim (fun _ => True) ds d.header.name (Sends.inferred d) ∧
+    (Sends.Ordered d ∧ Sends.Claim (fun _ => True) ds d.header.name (Sends.inferred d) ∧
      TokenOutgoing rt router ds groups encode ready d.header.name (Sends.inferred d) hs)
 
 def Classified (ds : List (Endpoint σ)) (groups : List (Group σ)) (d : Endpoint σ) :=
@@ -37,7 +37,7 @@ theorem Certified.allTokenEffects
   rcases checked d mem with silent | ⟨selected,unique,ordered⟩
   · exact .inl silent
   · have claim := ordered.claim unique
-    exact .inr ⟨claim, (certified.outgoing claim (fun _ _ _ => trivial) selected inj).tokens effects⟩
+    exact .inr ⟨ordered,claim, (certified.outgoing claim (fun _ _ _ => trivial) selected inj).tokens effects⟩
 
 private def Each {α : Type} (P : α → Prop) (xs : List α) : Prop := ∀ y ∈ xs, P y
 
