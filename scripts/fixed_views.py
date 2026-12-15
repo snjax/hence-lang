@@ -186,7 +186,8 @@ def call_methods(dsl, out, sends):
     local_rules = ""
     if any(row.get("reads") for row in sends):
         replay = replay[:-1] + ", DSL.Fixed.readWord]"
-    if any("effect" in row for row in sends):
+    intermediate = any(step.get("before") for row in sends for step in row.get("following", ()))
+    if intermediate or any("effect" in row for row in sends):
         replay = replay[:-1] + ", FrameProof.Words, List.forall_mem_cons, List.not_mem_nil, false_implies]"
         if any(row.get("effect", {}).get("logs") for row in sends):
             narrow = tactic == "replay_sequence_inputs"
@@ -200,7 +201,7 @@ def call_methods(dsl, out, sends):
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
         else:
             replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
-    if any(step.get("before") for row in sends for step in (row, *row.get("following", ()))):
+    if intermediate or any(row.get("before") for row in sends):
         # Keep the same zero tests on both sides of the CALL. Unfolding
         # (x+y = 0) only on the DSL side loses the symbolic branch fact.
         scope = "section\nattribute [-simp] Nat.add_eq_zero_iff Nat.div_eq_zero_iff\n"
