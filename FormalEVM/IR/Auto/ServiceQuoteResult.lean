@@ -47,6 +47,12 @@ def readReserve (j : State) (p : Process) (token : Address) (queryAt : Nat)
   else if q.env.gas < Query.fee q then some ⟨j,.exception,0,p.observations⟩
   else Market.Exact.query j q token head s.reserve xs fun b => cont b (read 32 b.cpu.memory)
 
+private theorem snapshot_eq {q : Process} {ret : Nat} {a : Outcome}
+    (h : Query.Preserved q b token head ret xs a n) : snapshot b = snapshot q := by
+  unfold snapshot
+  rw [h.ledger,h.frame]
+  rfl
+
 end ServiceQuoteResult
 open ServiceQuoteResult
 
@@ -73,9 +79,7 @@ theorem ServiceReserve.Checked.withContinuation (h : ServiceReserve.Checked code
     rw [back.mload]
     refine resume b n ⟨⟨back.image.trans img,?_,size,
       back.readOnly.trans (Bool.eq_false_iff.mpr rw),?_,?_,back.frame⟩,a,ran,ok,rfl,back⟩
-    · unfold snapshot
-      rw [back.ledger,back.frame]
-      rfl
+    · exact snapshot_eq (q := atQuery p queryAt s head xs) back
     · rw [back.owner]
       exact busy
     · rw [back.storage]
