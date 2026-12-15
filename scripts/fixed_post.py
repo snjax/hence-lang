@@ -15,11 +15,11 @@ TOKEN_SENDS = "IR.Auto.Batch.TokenSends"
 def inputs(method, query, *, sends=False):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", method) or len(method) > 255:
         raise ValueError("expected a single method name")
-    chars = r"[A-Za-z0-9_.*+() ,\-]+" if sends else r"[A-Za-z0-9_.*+() =<>!&]+"
+    chars = r"[A-Za-z0-9_.*+() ,\-]+" if sends else r"[A-Za-z0-9_.*+()/ =<>!&\-]+"
     if len(query) > 4096 or not re.fullmatch(chars, query):
         if sends:
             raise ValueError("expected comma-separated token.transfer or token.transferFrom calls")
-        raise ValueError("expected a comparison over fields, result.field, args.name and msg.sender using Nat + and *")
+        raise ValueError("expected a comparison over fields, result.field, args.name and msg.sender using Nat +, -, * and /")
     # Both are string literals. Lean resolves fields and checks the expression
     # and the unique choice of method in the actual endpoint list.
     return json.dumps(method), json.dumps(query)

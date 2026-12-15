@@ -27,10 +27,23 @@ local instance : LE Nat := ⟨fun _ _ => True⟩
 local instance : LT Nat := ⟨fun _ _ => False⟩
 local instance : Add Nat := ⟨fun _ _ => 0⟩
 local instance : Mul Nat := ⟨fun _ _ => 0⟩
+local instance : Sub Nat := ⟨fun _ _ => 9⟩
+local instance : Div Nat := ⟨fun _ _ => 9⟩
+def quoted := fixed_post State from "y - result.y == x * y / (x + 1)"
 def isolated := fixed_post State from "x + 1 <= result.x && y * 3 < result.y"
 end
 
 example : isolated = fun s t => s.x + 1 ≤ t.x ∧ s.y * 3 < t.y := rfl
+
+example : quoted = fun s t =>
+    t.y ≤ s.y ∧ 0 < s.x + 1 ∧ s.y - t.y = s.x * s.y / (s.x + 1) := rfl
+
+-- A false domain must invalidate a comparison even when the enclosing
+-- product vanishes or both sides of the equality would have been zero.
+example : ¬ (fixed_post State from "x - y == 0") ⟨3,4⟩ ⟨0,0⟩ := by decide
+example : ¬ (fixed_post State from "0 == (x / y) * 0") ⟨3,0⟩ ⟨0,0⟩ := by decide
+example : ¬ (fixed_post State from "0 <= x / (y - y)") ⟨1,1⟩ ⟨0,0⟩ := by decide
+example : (fixed_post State from "x / y / 2 == 2") ⟨13,3⟩ ⟨0,0⟩ := by decide
 
 structure Other where
   x : Bool
@@ -47,8 +60,8 @@ example : True := by
   fail_if_success let _p := fixed_post State from "result.x.y == x"
   fail_if_success let _p := fixed_post State from "msg.sender == zero"
   fail_if_success let _p := fixed_post State from "true == false"
-  fail_if_success let _p := fixed_post State from "x - y <= 0"
-  fail_if_success let _p := fixed_post State from "0 < result.x / 2"
+  fail_if_success let _p := fixed_post State from "x - <= 0"
+  fail_if_success let _p := fixed_post State from "0 < result.x // 2"
   fail_if_success let _p := fixed_post State from "x == 2^8"
   fail_if_success let _p := fixed_post State from "x < y || result.x > 0"
   fail_if_success let _p := fixed_post State from "x < y &&"

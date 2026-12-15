@@ -1,7 +1,8 @@
-"""Exercise the one-pass CLI and its auditable outputs on two different clients."""
+"""Exercise the one-pass CLI and its auditable outputs on different clients."""
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import shutil
@@ -86,6 +87,43 @@ def check_product_bundle(out):
         reject("Wrong Product method or rounding bound")
 
 
+def fee_quotes(folder):
+    """Change the DSL formula, then check the exact quotation on the new image."""
+    from test_fixed_product import fee_variant
+    client = fee_variant(folder)
+    out = folder / "fees"
+    flags = ["--engine", "fixed", "--trust", "z3"]
+    args = ["certify", client, out, *flags, "--link-token", "--expected-calls", "100",
+            "--nondecreasing", "x*y"]
+    claims = []
+    for a, b in (("x", "y"), ("y", "x")):
+        price = f"args.d{a} * 997 * {b} / ({a} * 1000 + args.d{a} * 997)"
+        claim = (f"{a} + args.d{a} == result.{a} && {b} - result.{b} == {price} && "
+                 f"args.min{b.upper()} <= {b} - result.{b}")
+        claims.append(claim)
+        args.extend(["--post", "sell" + a.upper(), claim])
+    check(args)
+    for i, claim in enumerate(claims, 1):
+        proof = (out / f"Post{i}.lean").read_bytes()
+        assert claim.encode() in proof and b"Timed.Postcondition" in proof
+        report = json.loads((out / f"Post{i}.lean.trust.json").read_bytes())
+        assert report["sourceProofSHA256"] == sha256(proof).hexdigest()
+        assert {row["provider"] for row in report["additional"]} == {"z3", "native_decide"}
+    assert "Timed.BoundTokenEffects" in (out / "TokenLink.lean").read_text()
+    print("Both fee quotes, reserve product and ordered payments checked", flush=True)
+    if os.environ.get("FIXED_ANVIL") == "1":
+        from allowance_fixture import chain
+        from test_fixed_product import exercise as live
+        with chain.anvil() as rpc:
+            live(rpc, out / "package", True)
+    # A one-unit change in the fee must not certify against this DSL.
+    wrong = folder / "IncorrectFee.lean"
+    check(["prove", client, *flags, "--post", "sellX", claims[0].replace("997", "998"),
+           "--out", wrong], "did not establish unsat")
+    assert not wrong.exists() and not wrong.with_suffix(".lean.trust.json").exists()
+    print("Rejected altered fee", flush=True)
+
+
 def exercise(folder, product):
     contract, expr, trust = ("Product", "x*y", "z3") if product else ("Deposits", "total", "native")
     client = folder / f"{contract}.lean"
@@ -150,6 +188,12 @@ def exercise(folder, product):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--product", action="store_true", help="use Product with Z3 instead of Deposits")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fee", action="store_true", help="check exact fee quotes in both directions")
+    mode.add_argument("--product", action="store_true", help="use Product with Z3 instead of Deposits")
     with TemporaryDirectory() as tmp:
-        exercise(Path(tmp), parser.parse_args().product)
+        args = parser.parse_args()
+        if args.fee:
+            fee_quotes(Path(tmp))
+        else:
+            exercise(Path(tmp), args.product)

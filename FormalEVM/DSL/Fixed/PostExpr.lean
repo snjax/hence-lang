@@ -39,10 +39,29 @@ private def Scope.value (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
   | .lit n => return mkRawNatLit n
   | .add a b => do return mkNatAdd (← ctx.value a) (← ctx.value b)
   | .sub a b => do
-    unless ctx.sends do throwError "subtraction is only available in send amounts"
     return mkNatSub (← ctx.value a) (← ctx.value b)
   | .mul a b => do return mkNatMul (← ctx.value a) (← ctx.value b)
-  | _ => throwError "expected a Nat field, result.field, decimal literal, + or *"
+  | .div a b => do
+    if ctx.sends then throwError "division is only available in postconditions"
+    return mkApp2 (mkConst ``Nat.div) (← ctx.value a) (← ctx.value b)
+  | _ => throwError "expected a Nat field, result.field, decimal literal, +, -, * or /"
+
+-- Postconditions are relations over unbounded Nat. Every subtraction and
+-- division must be defined on a successful transition, including operands
+-- inside a larger product. Never allow a truncated difference or a zero
+-- denominator to turn a wrong quote into an equality. Sends retain Nat.sub.
+private def Scope.domain (ctx : Scope) : DSL.Expr → MetaM (List Lean.Expr)
+  | .sub a b => do
+    let guard := mkApp4 (mkConst ``LE.le [.zero]) (mkConst ``Nat)
+      (mkConst ``instLENat) (← ctx.value b) (← ctx.value a)
+    return (← ctx.domain a) ++ (← ctx.domain b) ++ [guard]
+  | .div a b => do
+    let guard := mkApp4 (mkConst ``LT.lt [.zero]) (mkConst ``Nat)
+      (mkConst ``instLTNat) (mkRawNatLit 0) (← ctx.value b)
+    return (← ctx.domain a) ++ (← ctx.domain b) ++ [guard]
+  | .add a b | .mul a b | .le a b | .lt a b | .eq a b | .ne a b => do
+    return (← ctx.domain a) ++ (← ctx.domain b)
+  | _ => pure []
 
 private def Scope.comparison (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
   | .eq a b => do mkEq (← ctx.value a) (← ctx.value b)
@@ -62,7 +81,7 @@ private def Scope.read (ctx : Scope) : Nat → Source.Tokens → MetaM (Lean.Exp
   | 0, _ => throwError "postcondition exceeds nesting limit"
   | k+1, ts => do
     let (p, rest) ← match Source.condition ctx.types ctx.names ts with
-      | .ok (e, rest) => pure (← ctx.comparison e, rest)
+      | .ok (e, rest) => pure ((← ctx.domain e).foldr mkAnd (← ctx.comparison e), rest)
       | .error err => do
         let "(" :: inner := ts | throwError "{err}"
         let (p, ")" :: tail) ← ctx.read k inner | throwError "expected )"
