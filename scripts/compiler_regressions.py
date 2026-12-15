@@ -144,6 +144,9 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_token_link.py")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_allowances.py", "--anvil", "--trust", "native")
+        run(sys.executable, "-B", "scripts/test_account_package.py")
+        run(sys.executable, "-B", "scripts/test_fixed_account_transfers.py", "--prebuilt",
+            *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_fixed_assumed.py")

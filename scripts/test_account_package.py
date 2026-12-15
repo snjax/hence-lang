@@ -24,14 +24,18 @@ def exercise(folder):
     path = folder / "Shares.lean"
     text = (ROOT / "examples/fixed/Shares.lean").read_text()
     source = text.replace("total", "issued").replace("balance", "units")
+    source = source.replace("units[msg.sender] -= n, units[dst] += n",
+                            "units[dst] += n, units[msg.sender] -= n")
     path.write_text(source)
     package = folder / "checked"
     check("build", path, package)
     check("verify", path, package)
     methods = json.loads((package / "abi.json").read_text())
-    assert [row["name"] for row in methods][:2] == ["issuedSupply", "unitsOf"]
+    assert [row["name"] for row in methods] == ["issuedSupply", "unitsOf", "joinPool", "leavePool", "send"]
+    assert "Accounts.Checked columns" in (package / "Expected.lean").read_text()
+    assert "theorem delivered : Checked" in (package / "Request.lean").read_text()
     print("The renamed address fields and ABI replayed.")
-    for file in ("runtime.hex", "creation.hex", "Certificate.lean", "abi.json"):
+    for file in ("runtime.hex", "creation.hex", "Expected.lean", "Certificate.lean", "Request.lean", "abi.json"):
         item = package / file
         before = item.read_bytes()
         item.write_bytes(before + b"00")
@@ -42,6 +46,8 @@ def exercise(folder):
         ("state issued : Nat", "state issued, extra : Nat", "expected exactly one Nat"),
         ("Nat[address]", "Nat[uint256]", "expected Nat[address]"),
         ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] -= n", "duplicate assignment"),
+        ("units[dst] += n", "units[dst] += 1", "must use the same amount"),
+        ("units[dst] += n", "units[msg.sender] += n", "Certificate.lean:"),
         ("sumsTo s.units s.issued", "s.issued = 0", "Request.lean:"),
         ("issued -= n", "issued += n", "Certificate.lean:"),
     ):

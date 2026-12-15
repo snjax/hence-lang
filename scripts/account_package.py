@@ -57,6 +57,7 @@ def run(action, path, directory):
         print("Methods", ", ".join(plan[0]))
         print("Requires zero initialization and conservation of the sum of balances.")
         return
+    files.update(accounts.statements(source, files, deploy=True, conserve=True, condition=True))
     if action == "verify":
         compare(directory, files)
     size = accounts.check(source, files, deploy=True, conserve=True, condition=True)

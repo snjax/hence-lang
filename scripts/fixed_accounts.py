@@ -198,7 +198,7 @@ def emit(methods, getters, abi, plans=(), *, deploy=False, conserve=False):
     return files
 
 
-def check(model, files, *, deploy=False, conserve=False, condition=False):
+def statements(model, files, *, deploy=False, conserve=False, condition=False):
     if conserve and not deploy:
         raise ValueError("--conserve requires --deploy")
     if ("creation.hex" in files) != deploy:
@@ -225,21 +225,25 @@ def code : EVM.Bytes := {list(code)}
 #eval IO.println ("ABI " ++ publicABI.compress)
 end FormalEVM.Request
 """
-    binding = """import Expected
+    result = """Checked :=
+  ⟨certified.1, certified.2, by
+    intro s sum
+    first | exact sum | exact True.intro⟩""" if condition else "Delivery := certified"
+    binding = f"""import Expected
 import Certificate
 namespace FormalEVM.Request
-theorem delivered : Delivery := certified
+theorem delivered : {result}
 #print axioms delivered
 end FormalEVM.Request
 """
-    if condition:
-        binding = binding.replace("delivered : Delivery := certified", """delivered : Checked :=
-  ⟨certified.1, certified.2, by
-    intro s sum
-    first | exact sum | exact True.intro⟩""")
+    return {"Expected.lean": expected, "Request.lean": binding}
+
+
+def check(model, files, *, deploy=False, conserve=False, condition=False):
+    local = statements(model, files, deploy=deploy, conserve=conserve, condition=condition)
     with TemporaryDirectory() as tmp:
-        verify.replay(files, Path(tmp), expected, binding)
-    return len(code)
+        verify.replay(files, Path(tmp), local["Expected.lean"], local["Request.lean"])
+    return len(bytes.fromhex(files["runtime.hex"].strip().removeprefix("0x")))
 
 
 def main():
