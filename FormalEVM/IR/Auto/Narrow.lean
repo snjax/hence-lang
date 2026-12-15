@@ -12,8 +12,9 @@ def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr
     let first := Bucket.body m.pc size
     let atPC := endPC first tr.tests
     decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
-    scan c (GatedBucket.rejectPC p) tr.tests first && guards c atPC &&
-    tr.flow.check c labels (atPC+4)
+    scan c (GatedBucket.rejectPC p) tr.tests first &&
+    ((guards c atPC && tr.flow.check c labels true (atPC+4)) ||
+     (Region.sees c atPC [.op 95,.op 95,.op 93] && tr.flow.check c labels false (atPC+3)))
 
 variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header}
     {rows : List FixedEntry.Row} {labels : List Nat} {tr : Trace}
@@ -48,8 +49,8 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     (mem : d.header ∈ hs) (dests : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : check c p labels tag d.header.size tr = true)
     (model : Implements pre post d tr) : Linked c p pre post d := by
-  simp only [check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
-  obtain ⟨m,member,⟨⟨⟨eq,gate⟩,widths⟩,lock⟩,valid⟩ := code
+  simp only [check,List.any_eq_true,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at code
+  obtain ⟨m,member,⟨⟨eq,gate⟩,widths⟩,mode⟩ := code
   refine ⟨tr.tests,model.1,?_⟩
   intro j f a img native hit rep
   have installed := GatedBucket.installed ok.router
@@ -65,11 +66,19 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     split
     next clean =>
       rw [ite_eq_left clean] at path
-      have acq := acquireOf lock
-      rw [← img] at acq
-      cases ro : f.readOnly
-      · exact path.acquire acq native ro (Flow.sound img dests free ro valid (model.2 j f a _ rep clean))
-      · exact path.violation acq native ro
+      rcases mode with ⟨lock,valid⟩ | ⟨probe,valid⟩
+      · have acq := acquireOf lock
+        rw [← img] at acq
+        cases ro : f.readOnly
+        · exact path.acquire acq native ro (Flow.sound img dests free ro valid (model.2 j f a _ rep clean))
+        · exact path.violation acq native ro
+      · have zero : Gate.Release c (endPC (Bucket.body m.pc d.header.size) tr.tests) := by
+          simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at probe
+          exact ⟨probe.1,probe.2.1,probe.2.2⟩
+        rw [← img] at zero
+        cases ro : f.readOnly
+        · exact path.probe zero native ro free (Flow.sound img dests free ro valid (model.2 j f a _ rep clean))
+        · exact path.staticProbe zero native ro
     next dirty => rw [ite_eq_right dirty] at path; exact path
   next bad => exact ok.malformed img native free mem hit bad
 

@@ -35,9 +35,9 @@ def EmitOp.after (pc : Nat) : EmitOp → Nat
   | .go dest => dest
   | _ => pc+1
 
-def Emit.check (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
-  | [], pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
-  | op::ops, pc => op.check c labels pc && Emit.check c labels ops (op.after pc)
+def Emit.check (c : Bytes) (labels : List Nat) (held : Bool) : Emit → Nat → Bool
+  | [], pc => Region.sees c pc (finishOps held)
+  | op::ops, pc => op.check c labels pc && Emit.check c labels held ops (op.after pc)
 
 def EmitOp.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     (tail : List Nat → Storage.State → List Nat → Prop) :
@@ -78,7 +78,7 @@ def Emit.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat) (Q
     (ops : Emit) (xs : List Nat) (t : Storage.State) :=
   ops.evalFrom data i e time Q xs t []
 
-variable {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
+variable {held : Bool} {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
     {t : Storage.State} {Q : LocalPost} {ops : Emit}
 
 theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
@@ -86,8 +86,8 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
-    (cont : ∀ ys u zs, tail ys u zs → AtMem j f (op.after pc) ys u zs Q) :
-    AtMem j f pc xs t ws Q := by
+    (cont : ∀ ys u zs, tail ys u zs → AtMem j f (op.after pc) ys u zs Q held) :
+    AtMem j f pc xs t ws Q held := by
   cases op
   case next op =>
     rw [eval] at proof
@@ -156,29 +156,29 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
       split at proof <;> try contradiction
       next h =>
         obtain ⟨rfl,lim⟩ := h
-        exact Suffix.pure (j := inside j f t) (f := f) (cont _ _ _ proof)
+        exact Suffix.pure (j := inside held j f t) (f := f) (cont _ _ _ proof)
           (Checked.jump lim ok.1 ok.2)
 
 theorem Emit.soundFrom
     (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)
-    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) held pc = true)
     (proof : ops.evalFrom (words (World.Pure.input f)) (World.Pure.input f) (context j f)
-      j.ledger.state.timestamp.val Q xs t ws) : AtMem j f pc xs t ws Q := by
+      j.ledger.state.timestamp.val Q xs t ws) : AtMem j f pc xs t ws Q held := by
   induction ops generalizing pc xs t ws with
   | nil =>
-    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [check] at ok
     rw [evalFrom] at proof
     split at proof <;> try contradiction
-    exact AtMem.done free rw ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 (by assumption) proof
+    exact finishLocal free rw ok (by assumption) proof
   | cons op ops ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     exact EmitOp.sound rw first proof (fun _ _ _ h => ih last h)
 
 theorem Emit.sound
     (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)
-    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) held pc = true)
     (proof : ops.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
-      j.ledger.state.timestamp.val Q xs t) : At j f pc xs t Q :=
+      j.ledger.state.timestamp.val Q xs t) : At j f pc xs t Q held :=
   Emit.soundFrom (ws := []) free rw ok proof
 
 end FormalEVM.IR.Auto.FrameProof

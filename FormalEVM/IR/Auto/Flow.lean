@@ -22,20 +22,20 @@ inductive Flow where
   | done | revert
   deriving Repr
 
-def Flow.check (c : Bytes) (labels : List Nat) : Flow → Nat → Bool
-  | .next op tail, pc => Region.sees c pc [op.insn] && tail.check c labels (pc+op.bytes)
-  | .go d tail, pc => Region.sees c pc [.op 86] && decide (d ∈ labels) && tail.check c labels d
+def Flow.check (c : Bytes) (labels : List Nat) (held : Bool) : Flow → Nat → Bool
+  | .next op tail, pc => Region.sees c pc [op.insn] && tail.check c labels held (pc+op.bytes)
+  | .go d tail, pc => Region.sees c pc [.op 86] && decide (d ∈ labels) && tail.check c labels held d
   | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
-      no.check c labels (pc+1) && yes.check c labels d
-  | .store tail, pc => Region.sees c pc [.op 85] && tail.check c labels (pc+1)
-  | .xor tail, pc => Region.sees c pc [.op 24] && tail.check c labels (pc+1)
-  | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
-  | .pre op tail, pc => op.check c labels pc && tail.check c labels (op.after pc)
-  | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
+      no.check c labels held (pc+1) && yes.check c labels held d
+  | .store tail, pc => Region.sees c pc [.op 85] && tail.check c labels held (pc+1)
+  | .xor tail, pc => Region.sees c pc [.op 24] && tail.check c labels held (pc+1)
+  | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels held (pc+1)
+  | .pre op tail, pc => op.check c labels pc && tail.check c labels held (op.after pc)
+  | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels held ret
   | .calc op reject tail, pc => Arithmetic.check c labels pc reject op &&
-      tail.check c labels (Arithmetic.nextPC pc reject op)
-  | .emit ops, pc => ops.check c labels pc
-  | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
+      tail.check c labels held (Arithmetic.nextPC pc reject op)
+  | .emit ops, pc => ops.check c labels held pc
+  | .done, pc => Region.sees c pc (finishOps held)
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
 
 def Flow.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
@@ -68,7 +68,7 @@ def Flow.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | _, _, _ => False
 
 
-variable {j : State} {f : World.Frame} {pc : Nat} {xs labels : List Nat}
+variable {held : Bool} {j : State} {f : World.Frame} {pc : Nat} {xs labels : List Nat}
     {t : Storage.State} {Q : LocalPost} {c : Bytes} {tr : Flow}
 
 def Models (j : State) (f : World.Frame) (Q : LocalPost) (tr : Flow)
@@ -78,7 +78,7 @@ def Models (j : State) (f : World.Frame) (Q : LocalPost) (tr : Flow)
 
 theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
     (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)
-    (ok : tr.check c labels pc = true) (proof : Models j f Q tr xs t) : At j f pc xs t Q := by
+    (ok : tr.check c labels held pc = true) (proof : Models j f Q tr xs t) : At j f pc xs t Q held := by
   subst c labels
   unfold Models at proof
   induction tr generalizing pc xs t with
@@ -100,7 +100,7 @@ theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labe
       split at proof <;> try contradiction
       next h =>
         obtain ⟨rfl,room⟩ := h
-        exact Suffix.pure (j := inside j f t) (f := f) (ih (ok := ok.2) proof)
+        exact Suffix.pure (j := inside held j f t) (f := f) (ih (ok := ok.2) proof)
           (Checked.jump room ok.1.1 ok.1.2)
   | branch d no yes ih jh =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
@@ -147,9 +147,9 @@ theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labe
     rw [eval] at proof
     apply Kernel.resume (World.Pure.input f) [] first proof
     · intro paid ys path deny lim bad
-      exact Suffix.pure (j := inside j f t) (f := f) (At.revert deny lim bad) path
+      exact Suffix.pure (j := inside held j f t) (f := f) (At.revert deny lim bad) path
     · intro paid ys path model
-      exact Suffix.pure (j := inside j f t) (f := f) (ih (ok := last) model) path
+      exact Suffix.pure (j := inside held j f t) (f := f) (ih (ok := last) model) path
   | «calc» op reject tail ih =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
@@ -157,10 +157,10 @@ theorem Flow.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labe
     exact Arithmetic.resume first proof (fun ys h => ih (ok := last) h)
   | emit ops => exact Emit.sound (ops := ops) free rw ok proof
   | done =>
-    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [check] at ok
     rw [eval] at proof
     split at proof <;> try contradiction
-    exact At.done free rw ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 (by assumption) proof
+    exact finishLocal free rw ok (by assumption) proof
   | revert =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof

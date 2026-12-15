@@ -50,16 +50,43 @@ theorem Prefix.violation {extra : Nat} (path : Prefix p h pc j f extra)
 theorem Prefix.acquire {extra : Nat} (path : Prefix p h pc j f extra)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
-    (tail : At j f (pc+4) [] (project j f.owner) Q) : Receipt j f Q := by
+    (tail : At j f (pc+4) [] (project j f.owner) Q true) : Receipt j f Q := by
   apply complete native
   apply Suffix.straight _ path
-  unfold At inside at tail
+  simp only [At, inside, ite_true] at tail
   have eq : patch (writeTransient j f.owner 0 1) f.owner (project j f.owner) =
       writeTransient j f.owner 0 1 := patch_project (writeTransient j f.owner 0 1) f.owner
   rw [eq] at tail
   apply Suffix.straight (cost := 105) tail
   intro gas
   exact Gate.Acquire.path_rw (p := proc f ⟨pc,[],[]⟩ j gas) lock (by simp [proc]) rw
+
+/-- The probe preserves the static-call exception even if the path performs
+    no persistent writes. It is only used after a successful zero-slot check. -/
+theorem Prefix.staticProbe {extra : Nat} (path : Prefix p h pc j f extra)
+    (lock : Gate.Release (j.ledger.code f.codeAt) pc)
+    (native : World.Calls.precompile f.codeAt = false) (ro : f.readOnly = true) :
+    run j f = some ⟨j,.exception,0,[]⟩ := by
+  simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
+  change eval j (proc f {} j f.gas) = _
+  by_cases low : f.gas < FixedEntry.fee p f h + extra
+  · exact (path f.gas).low low j
+  rw [(path f.gas).paid (Nat.le_of_not_gt low)]
+  exact Gate.Release.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - (FixedEntry.fee p f h + extra))) lock (by simp [proc]) ro j
+
+theorem Prefix.probe {extra : Nat} (path : Prefix p h pc j f extra)
+    (probe : Gate.Release (j.ledger.code f.codeAt) pc)
+    (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
+    (free : j.ledger.state.transient f.owner 0 = 0)
+    (tail : At j f (pc+3) [] (project j f.owner) Q false) : Receipt j f Q := by
+  apply complete native
+  apply Suffix.straight _ path
+  simp only [At,inside,Bool.false_eq_true,ite_false,idleSlot free,patch_project] at tail
+  apply Suffix.straight (cost := 104) tail
+  intro gas
+  have step := Gate.Release.path_rw (p := proc f ⟨pc,[],[]⟩ j gas) probe (by simp [proc]) rw
+  simp only [Gate.release,Gate.write,World.Execution.next,proc,idleSlot free] at step
+  exact step
 
 def guards (c : Bytes) (pc : Nat) :=
   Region.sees c pc [.lit 1 1,.op 95,.op 93]
@@ -116,7 +143,7 @@ def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr
   p.methods.any fun m =>
     let atPC := Bucket.body m.pc size
     decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
-    guards c atPC && tr.check c labels (atPC+4)
+    guards c atPC && tr.check c labels true (atPC+4)
 
 theorem linkPost {pre : σ → Storage.State → Prop} {post : PostFor σ}
     {tag : Nat} (ok : FixedEntry.Checked c p hs rows)

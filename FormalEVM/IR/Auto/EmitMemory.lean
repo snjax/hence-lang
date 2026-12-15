@@ -26,32 +26,32 @@ theorem payload_store (ws : List Nat) (v : Nat) :
   simp [slice]
 
 def AtMem (j : State) (f : World.Frame) (pc : Nat) (xs : List Nat) (t : Storage.State)
-    (ws : List Nat) (Q : LocalPost) :=
-  Suffix j f ⟨pc,xs,payload ws⟩ (inside j f t) (observeLocal j f Q)
+    (ws : List Nat) (Q : LocalPost) (held : Bool) :=
+  Suffix j f ⟨pc,xs,payload ws⟩ (inside held j f t) (observeLocal j f Q)
 
-variable {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
+variable {held : Bool} {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
     {t : Storage.State} {Q : LocalPost}
 
 theorem AtMem.localOp {next g v : Nat} {ys zs : List Nat} {u : Storage.State}
-    (tail : AtMem j f next ys u zs Q)
+    (tail : AtMem j f next ys u zs Q held)
     (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
       .next g v ⟨next,ys,payload zs⟩ u)
-    (pos : 0 < g) (room : ys.length ≤ 1024) : AtMem j f pc xs t ws Q := by
-  apply Suffix.localStep (j := inside j f t) (f := f) (s := t) (t := u) _ (project_patch _ _ _) op pos room
+    (pos : 0 < g) (room : ys.length ≤ 1024) : AtMem j f pc xs t ws Q held := by
+  apply Suffix.localStep (j := inside held j f t) (f := f) (s := t) (t := u) _ (project_patch _ _ _) op pos room
   unfold inside
   rw [patch_patch]
   exact tail
 
 theorem AtMem.pureOp {next g : Nat} {ys zs : List Nat}
-    (tail : AtMem j f next ys t zs Q)
+    (tail : AtMem j f next ys t zs Q held)
     (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
       .next g ⟨next,ys,payload zs⟩)
-    (pos : 0 < g) (room : ys.length ≤ 1024) : AtMem j f pc xs t ws Q :=
+    (pos : 0 < g) (room : ys.length ≤ 1024) : AtMem j f pc xs t ws Q held :=
   tail.localOp (Storage.step_next op) pos room
 
 theorem AtMem.mstore {val : Nat} (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 82)
-    (room : xs.length ≤ 1024) (tail : AtMem j f (pc+1) xs t (ws++[val]) Q) :
-    AtMem j f pc (32*ws.length::val::xs) t ws Q := by
+    (room : xs.length ≤ 1024) (tail : AtMem j f (pc+1) xs t (ws++[val]) Q held) :
+    AtMem j f pc (32*ws.length::val::xs) t ws Q held := by
   refine tail.pureOp (g := 3 + expand (payload ws) (32*ws.length) 32) ?_ (by omega) room
   simp only [EVM.step,op,payload_store]
 
@@ -79,14 +79,14 @@ private theorem log_step {img : EVM.Bytes} {e : Storage.Env} {i : Input} {k : Na
 theorem AtMem.log {k : Nat} (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 160+k)
     (limit : k ≤ 4) (present : k ≤ xs.length) (room : (xs.drop k).length ≤ 1024)
     (rw : f.readOnly = false)
-    (tail : AtMem j f (pc+1) (xs.drop k) (recordLog t (context j f) (xs.take k) ws) ws Q) :
-    AtMem j f pc (0::(32*ws.length)::xs) t ws Q :=
+    (tail : AtMem j f (pc+1) (xs.drop k) (recordLog t (context j f) (xs.take k) ws) ws Q held) :
+    AtMem j f pc (0::(32*ws.length)::xs) t ws Q held :=
   tail.localOp (log_step op limit present rw) (by omega) room
 
 theorem AtMem.store {key val : Nat} (rw : f.readOnly = false)
     (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 85) (room : xs.length ≤ 1024)
-    (tail : AtMem j f (pc+1) xs (t.store (context j f) key val) ws Q) :
-    AtMem j f pc (key::val::xs) t ws Q := by
+    (tail : AtMem j f (pc+1) xs (t.store (context j f) key val) ws Q held) :
+    AtMem j f pc (key::val::xs) t ws Q held := by
   refine tail.localOp (g := Storage.sstoreCost (t.warm key) ((context j f).original key)
     (t.current key) val) (v := 2301) ?_ ?_ room
   · simp only [Storage.step,EVM.step,op]
@@ -97,7 +97,7 @@ theorem AtMem.store {key val : Nat} (rw : f.readOnly = false)
 
 theorem AtMem.clock (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 66)
     (room : (j.ledger.state.timestamp.val::xs).length ≤ 1024)
-    (tail : AtMem j f (pc+1) (j.ledger.state.timestamp.val::xs) t ws Q) : AtMem j f pc xs t ws Q := by
+    (tail : AtMem j f (pc+1) (j.ledger.state.timestamp.val::xs) t ws Q held) : AtMem j f pc xs t ws Q held := by
   apply Suffix.single (cost := 2) (guard := 0) tail
   · intro gas
     exact step_timestamp op
@@ -105,27 +105,11 @@ theorem AtMem.clock (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 66)
   · exact room
 
 theorem AtMem.revert (h : Gate.Deny (j.ledger.code f.codeAt) pc)
-    (lim : xs.length ≤ 1022) (post : Q true (project j f.owner)) : AtMem j f pc xs t ws Q := by
-  apply Suffix.pure (j := inside j f t) (f := f) _ (h.path (Pure.input f) xs (payload ws) lim)
+    (lim : xs.length ≤ 1022) (post : Q true (project j f.owner)) : AtMem j f pc xs t ws Q held := by
+  apply Suffix.pure (j := inside held j f t) (f := f) _ (h.path (Pure.input f) xs (payload ws) lim)
   apply terminal (r := true)
   · change EVM.step (j.ledger.code f.codeAt) _ _ = _
     simp [EVM.step,h.revert,expand,slice]
   · exact ⟨_,(patch_project _ _).symm,post⟩
-
-theorem AtMem.done (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)
-    (release : Gate.Release (j.ledger.code f.codeAt) pc)
-    (stop : ((j.ledger.code f.codeAt)[pc+3]?.getD 0).toNat = 0)
-    (lim : xs.length ≤ 1022) (post : Q false t) : AtMem j f pc xs t ws Q := by
-  let k := writeTransient (inside j f t) f.owner 0 0
-  have restored : k = patch j f.owner t := by
-    change patch (writeTransient (writeTransient j f.owner 0 1) f.owner 0 0) f.owner t = _
-    rw [Gate.restored free]
-  apply Suffix.straight (b := ⟨pc+3,xs,payload ws⟩) (k := k) (cost := 104)
-  · apply terminal (r := false)
-    · change EVM.step (j.ledger.code f.codeAt) _ _ = _
-      simp only [EVM.step,stop]
-    · exact ⟨t,restored,post⟩
-  · intro gas
-    exact Gate.Release.path_rw (p := proc f ⟨pc,xs,payload ws⟩ (inside j f t) gas) release lim rw
 
 end FormalEVM.IR.Auto.FrameProof

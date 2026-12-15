@@ -20,7 +20,8 @@ def guarded (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
     let atPC := endPC first tr.tests
     decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p) &&
     widths c (GatedBucket.rejectPC p) tr.tests first &&
-    test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels tr.flow (atPC+4)
+    ((test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true tr.flow (atPC+4)) ||
+     (test c atPC [.op 95,.op 95,.op 93] && flow c labels false tr.flow (atPC+3)))
 
 theorem guarded_eq : WidthGuard.check = guarded := by
   funext c p labels tag size tr
