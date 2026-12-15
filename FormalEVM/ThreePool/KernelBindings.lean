@@ -11,7 +11,7 @@ def ampWords (a : Pool) := a.initialA < modulus ∧ a.futureA < modulus ∧
 
 def ampQuery (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods quoteA).length = quoteA.length ∧
-    ∀ d ∈ pick methods quoteA, Query.Linked c p (Eventful.Ready ampWords storage) [13,12,11,10] d
+    ∀ d ∈ pick methods quoteA, Query.Linked c p (Eventful.Ready ampWords storage) (fun _ _ => [13,12,11,10]) d
 
 def ampAction (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods freezeA).length = freezeA.length ∧
@@ -27,9 +27,9 @@ theorem ampQueryOf (ts : List Query.Trace)
     (entries : FixedEntry.Checked c p abi.methods rows)
     (destinations : jumpdests c = labels)
     (paths : verifyWith Query.check c p labels (pick methods quoteA) (pick tags quoteA) ts = true)
-    (lifted : obligations (Query.Implements (Eventful.Ready ampWords storage) [13,12,11,10])
+    (lifted : obligations (Query.Implements (Eventful.Ready ampWords storage) (fun _ _ => [13,12,11,10]))
       (pick methods quoteA) ts) : ampQuery c p :=
-  certifyWith Query.check (P := Query.Implements (Eventful.Ready ampWords storage) [13,12,11,10])
+  certifyWith Query.check (P := Query.Implements (Eventful.Ready ampWords storage) (fun _ _ => [13,12,11,10]))
     entries destinations allTags (by decide +kernel) paths lifted
     (fun h m s id ok imp => Query.link h m s id ok imp)
 

@@ -109,10 +109,11 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
                 raise ValueError(f"underflow at pc {pc}")
             operator, dest, nxt = match
             return f"(.calc .{operator} {dest} {walk(nxt, stack[:-2] + (None,), seen)})"
-        if effects and 0x80 <= op <= 0x9f:
+        if (effects or query) and 0x80 <= op <= 0x9f:
             out = list(stack)
             hint = lift_emit.shuffle(out, op, pc)
-            return f"(.pre ({hint}) {walk(pc + 1, tuple(out), seen)})"
+            step = f".pre ({hint})" if effects else hint
+            return f"({step} {walk(pc + 1, tuple(out), seen)})"
         if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
             hint, used = lift_emit.scan(code, pc, stack, visited=() if kernels else visited, fuel=left + 1,
                                         terminal=terminal, ops=OPS, effects=EFFECTS, reject=REJECT)

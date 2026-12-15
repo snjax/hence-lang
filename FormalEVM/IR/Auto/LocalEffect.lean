@@ -71,7 +71,7 @@ theorem getter
   subst t
   exact ⟨{state := a, values := [x]},path,by simpa [payload] using ret,initial⟩
 
-theorem query {slots : List Nat}
+theorem query {slots : Query.Reads σ}
     (run : World.Execution.run j f = some o) (free : ¬Gate.locked j f.owner)
     (initial : Fits encode a (project j f.owner))
     (cert : Query.Receipt j f (Query.Agrees slots d a (Surface.message j f)

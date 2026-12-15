@@ -10,6 +10,8 @@ inductive Trace where
   | next (op : WP.Op) (tail : Trace)
   | go (dest : Nat) (tail : Trace)
   | branch (dest : Nat) (no yes : Trace)
+  | dup (depth : Nat) (tail : Trace)
+  | swap (depth : Nat) (tail : Trace)
   | shr (tail : Trace)
   | clock (tail : Trace)
   | invoke (kernel : Kernel) (ret : Nat) (tail : Trace)
@@ -21,6 +23,10 @@ def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .go d tail, pc => Region.sees c pc [.op 86] && decide (d ∈ labels) && tail.check c labels d
   | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
       no.check c labels (pc+1) && yes.check c labels d
+  | .dup n tail, pc => Region.sees c pc [.op (n-1+128)] && decide (1 ≤ n ∧ n ≤ 16) &&
+      tail.check c labels (pc+1)
+  | .swap n tail, pc => Region.sees c pc [.op (n+143)] && decide (1 ≤ n ∧ n ≤ 16) &&
+      tail.check c labels (pc+1)
   | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
@@ -39,6 +45,12 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if k = d ∧ xs.length ≤ 1024 then
       (x = 0 → no.eval data i e time s Q xs t) ∧ (x ≠ 0 → yes.eval data i e time s Q xs t)
     else False
+  | .dup n tail, xs, t =>
+    if n-1 < xs.length ∧ xs.length < 1024 then
+      tail.eval data i e time s Q (xs[n-1]?.getD 0::xs) t else False
+  | .swap n tail, x::xs, t =>
+    if n < (x::xs).length ∧ (x::xs).length ≤ 1024 then
+      tail.eval data i e time s Q (((x::xs)[n]?.getD 0::xs).set n x) t else False
   | .shr tail, k::x::xs, t =>
     if xs.length < 1024 then tail.eval data i e time s Q ((x >>> k)::xs) t else False
   | .clock tail, xs, t =>
@@ -91,6 +103,28 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
         exact (ih (ok := ok.1.2) (proof.1 eq)).pure (.cons path (by simp [room]) (.refl _))
       rw [ite_eq_right eq] at path
       exact (jh (ok := ok.2) (proof.2 eq)).pure (.cons path (by simp [room]) (.refl _))
+  | dup n tail ih =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      have step := Checked.duplicate (i := World.Pure.input f) (m := []) (xs := xs)
+        (tail := []) ok.1.1 ok.1.2.2 h.1
+      simp only [List.append_nil] at step
+      exact (ih (ok := ok.2) proof).pure (.cons step ⟨by decide, by simp; omega⟩ (.refl _))
+  | swap n tail ih =>
+    cases xs with
+    | nil => contradiction
+    | cons x xs =>
+      simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        have step := Checked.permute (i := World.Pure.input f) (m := []) (x := x)
+          (xs := xs) (tail := []) ok.1.1 ok.1.2 h.1
+        simp only [List.append_nil] at step
+        exact (ih (ok := ok.2) proof).pure
+          (.cons step ⟨by decide, by rw [List.length_set]; exact h.2⟩ (.refl _))
   | shr tail ih =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok

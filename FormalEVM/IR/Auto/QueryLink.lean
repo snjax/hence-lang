@@ -4,13 +4,18 @@ namespace FormalEVM.IR.Auto.FrameProof.Query
 open EVM World.Execution DSL.Fixed
 set_option maxHeartbeats 1000000
 
+/-- Exact warm-slot sequence of a successful read. Branches can avoid
+    SLOADs. The schedule depends only on the entry state and call context,
+    never on the gas budget or on a backend-supplied trace of an execution. -/
+abbrev Reads (σ : Type) := σ → Context → List Nat
+
 def Receipt (j : State) (f : World.Frame) (Q : WP.Post) :=
   ∃ cost r data t, Q r data t ∧ ∀ gas, run j {f with gas} = charge j f cost r data t gas
 
 variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header}
     {rows : List FixedEntry.Row} {labels : List Nat} {tr : Trace}
     {j : State} {f : World.Frame} {h : Header} {pc : Nat} {Q : WP.Post}
-    {d : Endpoint σ} {pre : σ → Storage.State → Prop} {slots : List Nat}
+    {d : Endpoint σ} {pre : σ → Storage.State → Prop} {slots : Reads σ}
 
 theorem complete (native : World.Calls.precompile f.codeAt = false)
     (entry : Prefix p h pc j f) (body : From j f ⟨pc,[],[]⟩ (project j f.owner) Q) :
@@ -29,15 +34,15 @@ theorem complete (native : World.Calls.precompile f.codeAt = false)
 
 /-- The list of reads specifies all changes to the storage access set. No
 persistent write, log, refund or incidental warming survives a failed call. -/
-def Agrees (slots : List Nat) (d : Endpoint σ) (a : σ)
+def Agrees (slots : Reads σ) (d : Endpoint σ) (a : σ)
     (ctx : Context) (i : Input) (s : Storage.State) : WP.Post :=
   fun rev data t =>
     let out := d.admit a ctx (Surface.params d.header i)
     if rev then data = [] ∧ t = s ∧ out = .fail
     else ∃ x, x < modulus ∧ data = write 32 x ∧
-      t = slots.foldl Storage.State.touch s ∧ out = .done {state := a, values := [x]}
+      t = (slots a ctx).foldl Storage.State.touch s ∧ out = .done {state := a, values := [x]}
 
-def Implements (pre : σ → Storage.State → Prop) (slots : List Nat)
+def Implements (pre : σ → Storage.State → Prop) (slots : Reads σ)
     (d : Endpoint σ) (tr : Trace) :=
   ∀ (j : State) (f : World.Frame) (a : σ) (s : Storage.State), pre a s →
     tr.eval (WP.words (World.Pure.input f)) (World.Pure.input f) (context j f)
@@ -45,7 +50,7 @@ def Implements (pre : σ → Storage.State → Prop) (slots : List Nat)
       (Agrees slots d a (Surface.message j f) (World.Pure.input f) s) [] s
 
 def Linked (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
-    (slots : List Nat) (d : Endpoint σ) :=
+    (slots : Reads σ) (d : Endpoint σ) :=
   ∀ (j : State) (f : World.Frame) a, j.ledger.code f.codeAt = c →
     World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →

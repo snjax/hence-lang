@@ -7,7 +7,7 @@ set_option maxRecDepth 12000
 set_option maxHeartbeats 1500000
 
 def groups : List (Group Unit) :=
-  [⟨[1,4],.sequence (fun _ => True)⟩,⟨[2],.query (fun _ => True) []⟩,
+  [⟨[1,4],.sequence (fun _ => True)⟩,⟨[2],.query (fun _ => True) (fun _ _ => [])⟩,
    ⟨[3,4],.remote (fun _ => True)⟩]
 example : (List.range 5).map (sequenceEligible groups) = [false,true,false,false,false] := by decide
 

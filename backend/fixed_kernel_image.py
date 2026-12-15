@@ -202,8 +202,9 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
         if query:
             kind = "Query.Trace"
             validate, link = "certifyWith Query.check", "Query.link"
-            claim = f"Query.Implements {pre} {slots}"
-            linked = f"Query.Linked code table {pre} {slots}"
+            reads = f"(fun _ _ => {slots})"
+            claim = f"Query.Implements {pre} {reads}"
+            linked = f"Query.Linked code table {pre} {reads}"
             tactic, extra = "replay_queries", []
         else:
             kind = "FrameProof.Flow"

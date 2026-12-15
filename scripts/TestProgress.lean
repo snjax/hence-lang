@@ -7,7 +7,7 @@ open FormalEVM IR.Auto IR.Auto.Coverage DSL.Fixed World.Execution
 def modes : List (Group Unit) :=
   [⟨[5],.remote (fun _ => True)⟩, ⟨[2],.write⟩, ⟨[4],.narrow⟩,
    ⟨[3],.emit (fun _ => True)⟩, ⟨[0],.getter []⟩,
-   ⟨[1],.query (fun _ => True) []⟩, ⟨[6],.sequence (fun _ => True)⟩]
+   ⟨[1],.query (fun _ => True) (fun _ _ => [])⟩, ⟨[6],.sequence (fun _ => True)⟩]
 
 example : (List.range 8).map (fun i => eligible modes i false) =
     [true,true,true,true,true,false,false,false] := by decide

@@ -12,16 +12,16 @@ def quoteSlots := [6,13,12,11,10,5,4,3]
 
 def quotes (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods quoteRows).length = quoteRows.length ∧
-    ∀ d ∈ pick methods quoteRows, Query.Linked c p (Eventful.Ready quoteWords storage) quoteSlots d
+    ∀ d ∈ pick methods quoteRows, Query.Linked c p (Eventful.Ready quoteWords storage) (fun _ _ => quoteSlots) d
 
 theorem quotesOf {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row} {labels : List Nat}
     (ts : List Query.Trace)
     (entries : FixedEntry.Checked c p abi.methods rows)
     (destinations : jumpdests c = labels)
     (paths : verifyWith Query.check c p labels (pick methods quoteRows) (pick tags quoteRows) ts = true)
-    (lifted : obligations (Query.Implements (Eventful.Ready quoteWords storage) quoteSlots)
+    (lifted : obligations (Query.Implements (Eventful.Ready quoteWords storage) (fun _ _ => quoteSlots))
       (pick methods quoteRows) ts) : quotes c p :=
-  certifyWith Query.check (P := Query.Implements (Eventful.Ready quoteWords storage) quoteSlots)
+  certifyWith Query.check (P := Query.Implements (Eventful.Ready quoteWords storage) (fun _ _ => quoteSlots))
     entries destinations allTags (by decide +kernel) paths lifted
     (fun h m s id ok imp => Query.link h m s id ok imp)
 

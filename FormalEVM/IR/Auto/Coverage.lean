@@ -14,7 +14,7 @@ set_option maxHeartbeats 500000
 /-- The storage projection and list of allowed events are shared by all modes. -/
 inductive Mode (σ : Type) where
   | getter (fields : List (Surface.FieldRead σ))
-  | query (bounds : σ → Prop) (slots : List Nat)
+  | query (bounds : σ → Prop) (slots : Query.Reads σ)
   | write
   | emit (bounds : σ → Prop)
   | narrow

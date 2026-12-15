@@ -41,7 +41,7 @@ example (_h : Ready a s) : True := by
 
 -- A successful row must not hide a missing bound in a later row.
 def withLimit (n : Nat) : List (Coverage.Group Pool) :=
-  [⟨[0], .query ampWords []⟩, ⟨[1], .remote (fun a => a.adminFee < n)⟩]
+  [⟨[0], .query ampWords (fun _ _ => [])⟩, ⟨[1], .remote (fun a => a.adminFee < n)⟩]
 
 example : Coverage.Supplied Ready storage (withLimit (2^256)) := by
   supply_groups withLimit with h =>

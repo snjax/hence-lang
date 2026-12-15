@@ -97,7 +97,7 @@ theorem getter
   · exact absurd h.1 (by simp [r])
   exact ⟨{state := a,values := [x]},path,by simpa [payload] using ret⟩
 
-theorem query {slots : List Nat}
+theorem query {slots : Query.Reads σ}
     (cert : Query.Receipt j f (Query.Agrees slots d a (Surface.message j f)
       (World.Pure.input f) (project j f.owner))) :
     Metered j f false (Remote.program d a j f) := by

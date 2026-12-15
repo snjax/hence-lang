@@ -8,15 +8,15 @@ open EVM DSL.Fixed
 
 namespace Query
 
-def predicts {σ : Type} (slots : List Nat) (d : Endpoint σ) (a : σ)
+def predicts {σ : Type} (slots : Reads σ) (d : Endpoint σ) (a : σ)
     (ctx : Context) (w : Nat → Nat) (s : Storage.State) : WP.Post :=
   fun rev data t =>
     let out := d.admit a ctx (arguments d.header w)
     if rev then data = [] ∧ t = s ∧ out = .fail
     else ∃ x, x < modulus ∧ data = write 32 x ∧
-      t = slots.foldl Storage.State.touch s ∧ out = .done {state := a, values := [x]}
+      t = (slots a ctx).foldl Storage.State.touch s ∧ out = .done {state := a, values := [x]}
 
-theorem arbitrary {σ : Type} {slots : List Nat} {d : Endpoint σ} {a : σ} {ctx : Context}
+theorem arbitrary {σ : Type} {slots : Reads σ} {d : Endpoint σ} {a : σ} {ctx : Context}
     {i : Input} {s : Storage.State} {e : Storage.Env} {time : Nat} {tr : Query.Trace}
     (proof : ∀ w : Nat → Nat, (∀ n, w n < 2^256) →
       tr.eval w i e time s (predicts slots d a ctx w s) [] s) :
