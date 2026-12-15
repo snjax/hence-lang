@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceLimits
 import FormalEVM.DSL.Exchange.Liquidity.Run
-import FormalEVM.DSL.Exchange.Liquidity.Settle
+import FormalEVM.IR.Auto.ServiceGuardPrefix
 
 /-! Carry a checked list of ABI price tests and one actual ABI reply through
     arbitrary continuations of the service interpreter. -/
@@ -46,5 +46,31 @@ theorem run_ask_returned {c : Context} {vs : List Nat} {us : List Update}
     rw [addr,ready]
   rw [step]
   simp [f,Execution.invoke,Service.Invocation.amount,fit,live]
+
+/-- Lift the result of an entry to its actual service program. Validity
+    rules out a base method shadowing the selected service entry. -/
+theorem entry_admits {p : Service.Program} {name : String} {e : Service.Entry}
+    {a : Ambient} {s t : State} {caller : Nat} {args : List Nat} {static : Bool}
+    {verdict : Verdict} {o : Service.Outcome} (base : p.base.contract = DSL.Exchange.contract)
+    (valid : p.valid = true) (found : p.method name = some e)
+    (ok : a.Valid) (pre : Ambient.Clean s) (h : DSL.Exchange.Valid s)
+    (sender : caller < 2^160)
+    (exactly : Matches a s (e.execute a.value (frame a s caller args static) rs) verdict)
+    (result : verdict = some (o,t)) :
+    p.admits (.named name) a {sender := caller,args,read := s,static} rs o t := by
+  have shadow : p.base.contract.method name = none := by
+    unfold Service.Program.method at found
+    have selected := List.find?_some found
+    have label : e.name = name := eq_of_beq selected
+    rw [← label]
+    exact (ServiceGuardPrefix.selectEntry valid (List.mem_of_find?_eq_some found)).1
+  obtain ⟨clean,plan,ran,output,post⟩ := (exactly o t).mpr result
+  refine ⟨valid,ok,pre,clean,decide_eq_true sender,?_,plan,?_,output,?_⟩
+  · rw [base]
+    exact (h.inject ok).pre
+  · simp only [Service.Program.execute,shadow,found]
+    exact ran
+  · rw [base]
+    exact post
 
 end FormalEVM.IR.Auto.ServiceLimits
