@@ -63,8 +63,8 @@ theorem Current.reframe (h : Current cols live a s) (eq : t.current = s.current)
     rw [eq]
     exact h.2
 
-/-- The exact approval footprint of a call. No permission slots are
-required by a transfer from the caller or by a single-key balance read. -/
+/-- Conservative permission footprint from the actual ABI. Only two-key
+reads, potential grants and delegated spends contribute pairs. -/
 def Access (caller : World.Address) (v : Visit) (x y : Nat) : Prop :=
   let req := v.request
   let w := WP.words (World.Pure.input v.frame)
