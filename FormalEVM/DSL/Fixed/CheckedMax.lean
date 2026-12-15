@@ -28,24 +28,86 @@ private partial def ungroup (t : Term) : Term :=
   | `(($x)) => ungroup x
   | _ => t
 
-private def maxOperands (q : Ident) (bound : Term) : MacroM (Term × Term) := do
-  let `($lhs ≤ $n) := ungroup bound
-    | Macro.throwErrorAt bound "expected a product bounded above by ≤"
-  let `($x * $y) := ungroup lhs
-    | Macro.throwErrorAt lhs "expected a product with the bound variable as one factor"
+private def productFactor (q : Ident) (product n : Term) : MacroM Term := do
+  let `($x * $y) := ungroup product
+    | Macro.throwErrorAt product "expected a product with the bound variable as one factor"
   let isVar (t : Term) := (ungroup t).raw.isIdent && (ungroup t).raw.getId == q.getId
   let d ← if isVar x then pure y else if isVar y then pure x
-          else Macro.throwErrorAt lhs "expected the bound variable as a factor"
+          else Macro.throwErrorAt product "expected the bound variable as a factor"
   -- Reject self-reference even when an outer binding has the same name.
   for t in [n, d] do
     if let some use := t.raw.find? (fun s => s.isIdent && q.getId.isPrefixOf s.getId) then
       Macro.throwErrorAt use "the bound variable cannot occur in either operand of division"
-  return (n, d)
+  return d
 
 macro_rules
   | `(doElem| let $q:ident ← checkedMax ($bound:term)) => do
-    let (n, d) ← maxOperands q bound
+    let `($lhs ≤ $n) := ungroup bound
+      | Macro.throwErrorAt bound "expected a product bounded above by ≤"
+    let d ← productFactor q lhs n
     `(doElem| let $q:ident ← checked ($n / $d))
 
+/-- Bind the least Nat satisfying a single product bound. Zero divisors fail,
+including the degenerate case 0 ≤ q * 0. Both inputs are evaluated once. -/
+scoped syntax (priority := high) "let " ident " ← " &"checkedMin" "(" term ")" : doElem
+
+private def operand (k : Ident) (e : Term) : MacroM (TSyntax `doElem) := do
+  match ungroup e with
+  | `($_:ident) | `($_:num) => `(doElem| let $k:ident : Nat := $e)
+  | _ => `(doElem| let $k:ident ← checked ($e))
+
+macro_rules
+  | `(doElem| let $q:ident ← checkedMin ($bound:term)) => do
+    let `($n ≤ $rhs) := ungroup bound
+      | Macro.throwErrorAt bound "expected a product bounded below by ≤"
+    let d ← productFactor q rhs n
+    let numerator ← operand (← `(ident| numerator)) n
+    let denominator ← operand (← `(ident| denominator)) d
+    -- The remainder r is strictly below the divisor. This makes r + 1
+    -- safe even when n + d - 1 would overflow. The correction is 0 or 1.
+    `(doElem| do
+      $numerator:doElem
+      $denominator:doElem
+      let base ← checked (numerator / denominator)
+      let $q:ident ← checked (base + (1 - 1 / (numerator - base * denominator + 1))))
+
 end Fixed
+
+open scoped Fixed
+
+/-- Direct specification of the checkedMin expansion on two computed words. -/
+def Checked.divUp (n d : Nat) : Option Nat := do
+  let q ← checkedMin (n ≤ q * d)
+  return q
+
+@[simp] theorem Checked.divUp_zero (n : Nat) : Checked.divUp n 0 = none := by
+  simp [divUp, div]
+
+/-- Any two words with a positive divisor admit a checked least quotient,
+even if the mathematical product of the answer and divisor exceeds 256 bits. -/
+theorem Checked.divUp_least {n d : Nat} (hn : n < 2^256) (hd : d < 2^256) (pos : 0 < d) :
+    ∃ q, Checked.divUp n d = some q ∧ n ≤ q * d ∧ ∀ r, r < q → r * d < n := by
+  have prod := Nat.div_mul_le_self n d
+  have small := Nat.mod_lt n pos
+  have size : n % d + 1 < 2^256 := Nat.lt_of_le_of_lt small hd
+  simp only [divUp, div, ite_eq_right (Nat.ne_of_gt pos), Option.bind_eq_bind, Option.bind_some,
+    mul, ite_eq_left (Nat.lt_of_le_of_lt prod hn), sub, ite_eq_left prod, ← Nat.mod_eq_sub_div_mul,
+    add, ite_eq_left size, ite_eq_right (Nat.succ_ne_zero _)]
+  by_cases h : n % d = 0
+  · have exactDiv := Nat.mod_add_div n d
+    rw [h, Nat.zero_add, Nat.mul_comm] at exactDiv
+    refine ⟨n / d, ?_, Nat.le_of_eq exactDiv.symm, fun r hr => ?_⟩
+    · simp [h, Nat.lt_of_le_of_lt (Nat.div_le_self n d) hn]
+    · exact Nat.lt_of_lt_of_eq (Nat.mul_lt_mul_of_pos_right hr pos) exactDiv
+  · have rpos := Nat.pos_of_ne_zero h
+    have less := Nat.div_lt_self (Nat.lt_of_lt_of_le rpos (Nat.mod_le ..))
+      (Nat.lt_of_le_of_lt rpos small)
+    have cover := (Nat.div_lt_iff_lt_mul pos).mp (Nat.lt_succ_self (n / d))
+    refine ⟨n / d + 1, ?_, Nat.le_of_lt cover, fun r hr => ?_⟩
+    · simp [Nat.div_eq_of_lt (show 1 < n % d + 1 from Nat.succ_lt_succ rpos),
+        Nat.lt_of_le_of_lt less hn]
+    · rw [Nat.mod_eq_sub_div_mul] at rpos
+      exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right d (Nat.le_of_lt_succ hr))
+        (Nat.lt_of_sub_pos rpos)
+
 end FormalEVM.DSL
