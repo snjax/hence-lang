@@ -69,15 +69,15 @@ private theorem answer {n : Nat} (v : readValue req s = some n) (bound : n < 2^2
 
 /-- The only state assumptions concern the cells queried by this call.
 Every budget is classified using the actual child frame. -/
-theorem readOutcome {hs : List Header} {images : Remote.Images} {caller : World.Address}
+theorem readRuns {hs : List Header} {images : Remote.Images} {caller : World.Address}
     {keys : Token.Scope} (effects : TokenPeer.Effects hs Token.code)
     (called : req.method ∈ hs) (isView : req.method.view = true)
     (valid : req.method.accepts req.args = true)
-    (child : Remote.Child images caller req j f) (ran : World.Execution.run j f = some o)
+    (child : Remote.Child images caller req j f)
     (native : World.Calls.precompile f.codeAt = false) (loaded : images f.codeAt = Token.code)
     (reach : DSL.Examples.Token.Reachable s) (rep : Token.Represents keys (project j f.owner) s)
     (seen : ∀ k ∈ readCells req, keys k) :
-    ReadOutcome req s j f o := by
+    ∃ o, World.Execution.run j f = some o ∧ ReadOutcome req s j f o := by
   obtain ⟨m,entry,tag,exec⟩ := effects _ called
   obtain ⟨dec,args,summary⟩ := exec child native loaded rfl valid
   have covers : Token.Covers keys (World.Pure.input f) (context j f) m := by
@@ -85,9 +85,8 @@ theorem readOutcome {hs : List Header} {images : Remote.Images} {caller : World.
     cases m <;> try (change false = true at isView; contradiction)
     all_goals first | trivial | (simp [readCells,tag,←args, Token.arguments] at seen; exact seen)
   obtain ⟨out,actual,report,_⟩ := summary keys s reach rep covers
-  rw [ran] at actual
-  cases Option.some.inj actual
-  have conclude := @answer req j f o s
+  refine ⟨out,actual,?_⟩
+  have conclude := @answer req j f out s
   have code : j.ledger.code f.codeAt = Token.code := by rw [child.imagesEq,loaded]
   rw [tag] at isView
   cases m <;> try (change false = true at isView; contradiction)
@@ -117,5 +116,19 @@ theorem readOutcome {hs : List Header} {images : Remote.Images} {caller : World.
     simp only [Bill.settle,Token.Metadata.methodTag]
     split <;> simp only [*,↓reduceIte] <;> rfl
   all_goals simp [TokenPeer.entries] at entry
+
+theorem readOutcome {hs : List Header} {images : Remote.Images} {caller : World.Address}
+    {keys : Token.Scope} (effects : TokenPeer.Effects hs Token.code)
+    (called : req.method ∈ hs) (isView : req.method.view = true)
+    (valid : req.method.accepts req.args = true)
+    (child : Remote.Child images caller req j f) (ran : World.Execution.run j f = some o)
+    (native : World.Calls.precompile f.codeAt = false) (loaded : images f.codeAt = Token.code)
+    (reach : DSL.Examples.Token.Reachable s) (rep : Token.Represents keys (project j f.owner) s)
+    (seen : ∀ k ∈ readCells req, keys k) :
+    ReadOutcome req s j f o := by
+  obtain ⟨out,actual,r⟩ := readRuns effects called isView valid child native loaded reach rep seen
+  rw [ran] at actual
+  cases Option.some.inj actual
+  exact r
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls
