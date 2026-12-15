@@ -54,16 +54,19 @@ theorem Sum.credit {funds : Nat → Nat} {supply : Nat}
 
 /-- The full storage and DSL maps are both updated in the same order.
 The two slots may be equal. Individual debits are internal to the action. -/
-def Transfer (cols : Columns σ) (sender to : Nat) (a b : σ) (s t : Storage.State) :=
-  cols.limits b = cols.limits a ∧ cols.total b = cols.total a ∧
+def Movement (cols : Columns σ) (sender to : Nat) (a b : σ) (s t : Storage.State) :=
+  cols.total b = cols.total a ∧
   ∃ paid credited,
     t.current = assign (assign s.current (LP.units sender) paid) (LP.units to) credited ∧
     cols.balance b = assign (assign (cols.balance a) sender paid) to credited ∧
     paid < modulus ∧ credited < modulus
 
-theorem Transfer.ready (ok : Transfer cols sender to a b s t) (rep : Ready cols a s) :
+def Transfer (cols : Columns σ) (sender to : Nat) (a b : σ) (s t : Storage.State) :=
+  cols.limits b = cols.limits a ∧ Movement cols sender to a b s t
+
+theorem Movement.ready (ok : Movement cols sender to a b s t) (rep : Ready cols a s) :
     Ready cols b t := by
-  obtain ⟨_,supply,x,y,slots,funds,hx,hy⟩ := ok
+  obtain ⟨supply,x,y,slots,funds,hx,hy⟩ := ok
   have apart : ∀ k, 1 ≠ LP.units k := by intro k; unfold LP.units; omega
   refine ⟨?_,?_,supply.symm ▸ rep.fits,?_⟩
   · rw [supply,slots]
@@ -79,6 +82,9 @@ theorem Transfer.ready (ok : Transfer cols sender to a b s t) (rep : Ready cols 
     split
     · exact hx
     exact rep.widths _ h
+
+theorem Transfer.ready (ok : Transfer cols sender to a b s t) (rep : Ready cols a s) :
+    Ready cols b t := ok.2.ready rep
 
 theorem sameKey (k l : Nat) : LP.units k = LP.units l ↔ k = l := by simp [LP.units]
 

@@ -78,10 +78,16 @@ def run(action, path, directory, *, expected_calls=None, call_weights=None):
         if match_code is not None and "runtime.hex" in str(e):
             raise ValueError("accounts package differs from local compilation at runtime.hex") from e
         raise
+    # Mirror Accounts.spends on the ABI layout. Separation is scoped to the trace.
+    spends = any(item["type"] == "function" and
+                 [x["type"] for x in item["inputs"]] == ["address", "address", "uint256"]
+                 for item in plan[2])
+    assumption = (" Histories spending a permission require distinct LP.limit slots "
+                  "for the address pairs covered by Accounts.Covers." if spends else "")
     if action == "explain":
         print(f"Accounts {path.stem}, total at slot 1, balances at slot 2 + owner")
         print("Methods", ", ".join(plan[0]))
-        print("Requires zero initialization and conservation of the sum of balances.")
+        print("Requires zero initialization and conservation of the sum of balances." + assumption)
         return
     files.update(accounts.statements(source, files, deploy=True, conserve=True, condition=True))
     if action == "verify":
@@ -97,6 +103,7 @@ def run(action, path, directory, *, expected_calls=None, call_weights=None):
             if directory.is_symlink() or directory.exists():
                 raise FileExistsError(directory)
             stage.rename(directory)
+    scope = "finite direct histories satisfying Accounts.Separated" if spends else "every finite direct history"
     print(f"Verified {path.stem}, {size} runtime bytes, kernel replay. "
-          "Supply equals all balances combined on every finite direct history "
-          "after successful creation outside precompiles.")
+          f"Supply equals all balances combined on {scope} "
+          "after successful creation outside precompiles." + assumption)

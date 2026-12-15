@@ -18,11 +18,18 @@ FormalEVM.DSL.Fixed.Transfer to write its body as follows.
     update s { balance = moved }
 
 Transfers require enough balance even when the recipient is the sender.
-The public accounts profile also admits a Nat[address, address] field
-for assignments of the form limits[msg.sender, spender] = amount. The
-owner/spender pair uses LP.limit. Pair separation is a scoped premise
-for recovering the mathematical table from storage across writes. Supply
-conservation, minting rights and other business rules are separate policies.
+The public accounts profile admits a Nat[address, address] field for
+assignments of the form limits[msg.sender, spender] = amount and getters
+like s.limits owner spender. With --conserve, an action with arguments
+(address, address, uint256) can consume a permission simultaneously:
+
+    update s { balance[owner] -= n, balance[dst] += n, limits[owner, msg.sender] -= n }
+
+Each permission is finite, including 2^256 - 1. A transfer back to the
+owner still consumes it. Pair slots use LP.limit. Recovering the table
+across writes requires distinct slots for the pairs in the history
+(Accounts.Covers). Histories that spend a permission use this same
+separation premise. No global injectivity of Keccak is assumed.
 
 By default, the runtime expects a state satisfying Accounts.Ready. Supply
 --deploy on both commands to also certify a zero-argument constructor named
@@ -31,7 +38,7 @@ init which returns zero for the total and every balance. For example,
     def init : Constructor State := boot [] (fun _ => Flow.done {})
 
 Add --conserve alongside --deploy to prove supply equals the sum of
-balances on every finite direct call history since deployment, including
+balances on finite direct call histories as described above, including
 failures and arbitrary gas. The checker infers the delta for each action.
 The net change across the affected balances must match the supply delta.
 Only this mode can use the proven supply bound to eliminate redundant
@@ -202,13 +209,21 @@ class Updates(fixed_updates.Updates):
     def __init__(self, plans, *, conserve=False):
         # Hash input occupies the first two words. Append the event payload
         # after them and keep LOG sharing restricted to compatible ranges.
-        super().__init__([dict(row, log_offset=64) if self.grant(row) else row for row in plans])
+        super().__init__([dict(row, log_offset=64) if self.grant(row) or self.delegated(row)
+                          else row for row in plans])
         self.conserve = conserve and any(
-            row["types"] == ["address", "uint256"] or self.resize(row) for row in plans)
+            row["types"] == ["address", "uint256"] or self.delegated(row) or self.resize(row)
+            for row in plans)
 
     @staticmethod
     def grant(row):
         return row["types"] == ["address", "uint256"] and row["writes"] == [[2, ["arg", 1]]]
+
+    @staticmethod
+    def delegated(row):
+        return (row["types"] == ["address", "address", "uint256"]
+                and row["writes"] == [[2, ["temp", 0]]]
+                and row["tests"] == [["sub", ["slot", 2], ["arg", 2]]])
 
     @staticmethod
     def resize(row):
@@ -246,6 +261,15 @@ class Updates(fixed_updates.Updates):
                 emit(done)
 
         arm(name, fixed_updates.address_checks(row["types"], reject))
+        if self.delegated(row):
+            if not self.conserve:
+                raise ValueError("delegated transfers require --conserve")
+            emit("68 LOAD 4 LOAD 0 STORE CALLER 32 STORE 64 0 KECCAK 1 161 SHL OR")
+            emit(f"DUP2 DUP2 SLOAD DUP2 DUP2 LT {reject} SUB SWAP1 SSTORE")
+            emit(f"4 LOAD 2 ADD DUP2 DUP2 SLOAD DUP2 DUP2 LT {reject} SUB SWAP1 SSTORE")
+            emit("36 LOAD 2 ADD SWAP1 DUP2 SLOAD ADD SWAP1 SSTORE")
+            finish()
+            return
         if self.grant(row):
             emit("36 LOAD CALLER 0 STORE 4 LOAD 32 STORE 64 0 KECCAK 1 161 SHL OR SSTORE")
             finish()
@@ -398,7 +422,7 @@ def main():
     mode = ("Verified creation with empty balances." if args.deploy
             else "Requires Accounts.Ready, no constructor.")
     if args.conserve:
-        mode += " Supply equals the sum of balances throughout all direct call histories."
+        mode += " Supply equals the sum of balances on direct histories satisfying Accounts.Separated."
     print(f"Verified {size} runtime bytes for local Ledger slots. {mode}")
 
 

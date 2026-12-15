@@ -84,6 +84,7 @@ scoped syntax ident "[" term "]" "+=" term : wireWrite
 scoped syntax ident "[" term "]" "-=" term : wireWrite
 scoped syntax ident "[" term "]" "=" term : wireWrite
 scoped syntax ident "[" term "," term "]" "=" term : wireWrite
+scoped syntax ident "[" term "," term "]" "-=" term : wireWrite
 scoped syntax ident "(" term,* ")" : wireLog
 scoped syntax "update" ident "{" wireWrite,+ "}" (&"emit" wireLog)* : term
 
@@ -99,6 +100,10 @@ private def change (s : Ident) (w : TSyntax `wireWrite) :
     | `(wireWrite| $k:ident -= $x) => pure (k, none, ← `(DSL.Checked.sub), x)
     | `(wireWrite| $k:ident [$i] += $x) => pure (k, some i, ← `(DSL.Checked.add), x)
     | `(wireWrite| $k:ident [$i] -= $x) => pure (k, some i, ← `(DSL.Checked.sub), x)
+    | `(wireWrite| $k:ident [$i, $j] -= $x) =>
+      let tmp := mkIdentFrom k (← withFreshMacroScope <| MonadQuotation.addMacroScope `remaining)
+      return (k, ← `(fun a b => if a = $i ∧ b = $j then $tmp else $s.$k a b),
+        some (tmp, ← `(DSL.Checked.sub ($s.$k $i $j) $x)))
     | `(wireWrite| $k:ident [$i, $j] = $x) =>
       return (k, ← `(fun a b => if a = $i ∧ b = $j then $x else $s.$k a b), none)
     | `(wireWrite| $k:ident [$i] = $x) =>
@@ -125,16 +130,23 @@ private def movement (s : Ident) (debit credit : TSyntax `wireWrite) :
 macro_rules
   | `(update $s:ident { $ws:wireWrite,* } $[emit $ls:wireLog]*) => do
     let logs ← ls.mapM eventTerm
-    if let #[first, second] := ws.getElems then
-      for (a,b) in [(first,second), (second,first)] do
-        if let some (k,move) ← movement s a b then
-          return ← `(do
-            let moved ← $move:term
-            pure {state := {$s with $k:ident := moved}, logs := [$logs,*]})
+    -- Pair opposite deltas on one field even when the same simultaneous
+    -- update also assigns other fields. All reads refer to the entry state.
+    let mut writes := ws.getElems
     let mut names := #[]
     let mut values := #[]
     let mut checks := #[]
-    for w in ws.getElems do
+    for a in ws.getElems do
+      for b in ws.getElems do
+        if let some (k,move) ← movement s a b then
+          if names.any (fun i : Ident => i.getId == k.getId) then
+            Macro.throwErrorAt k "duplicate movement in a simultaneous update"
+          let tmp := mkIdentFrom k (← withFreshMacroScope <| MonadQuotation.addMacroScope `moved)
+          names := names.push k
+          values := values.push (← `($tmp:ident))
+          checks := checks.push (tmp, move)
+          writes := writes.filter (fun w => w.raw != a.raw && w.raw != b.raw)
+    for w in writes do
       let (k,x,check) ← change s w
       if names.any (fun i : Ident => i.getId == k.getId) then
         Macro.throwErrorAt k "duplicate assignment in a simultaneous update"

@@ -27,7 +27,8 @@ def Step (cols : Columns σ) (ds : List (Endpoint σ)) (j : State) (a : σ) (f :
     o.exit = .returned (FrameProof.successBytes (FrameProof.WidthGuard.acknowledges d.header)) ∧
     ∃ r, d.admit a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) = .done r ∧
       r.state = b ∧ applied cols d.header f.sender.val f.owner.val
-        (recipient d.header (Surface.params d.header (World.Pure.input f))) a
+        (recipient d.header (Surface.params d.header (World.Pure.input f)))
+        (route d.header (WP.words (World.Pure.input f))) a
         (project j f.owner) (project o.pending f.owner) (.done r))
 
 private def Next (cols : Columns σ) (ds : List (Endpoint σ)) (code : Bytes) (j : State) (a : σ) (f : World.Frame) :=
@@ -76,7 +77,9 @@ private theorem Reader.effects {c : Bytes} {p : Bucket.Plan} {d : Endpoint σ}
 
 private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe : Stable (Issued cols) ds)
     (h : Valid cols addr code j a) (native : World.Calls.precompile addr = false)
-    (direct : Coverage.Direct addr f) :
+    (direct : Coverage.Direct addr f)
+    (permission : ∀ d ∈ ds, Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
+      spends d.header → PairAt cols a (project j f.owner) (WP.words (World.Pure.input f) 4) f.sender.val) :
     ∃ o b, World.Execution.run j f = some o ∧ Step cols ds j a f o b ∧ Valid cols addr code o.pending b := by
   obtain ⟨image,rfl⟩ := direct
   change Next cols ds code j a f
@@ -114,7 +117,7 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
     exact ⟨currents ▸ h.1.2.shares,fun k hk => by rw [currents,h.1.2.funds k hk],
       h.1.2.fits,h.1.2.widths⟩
   · obtain ⟨_,_,_,guarded⟩ := link
-    have answer := (guarded j f a img pre same ⟨h.1.2,h.2⟩).2 lock
+    have answer := (guarded j f a img pre same ⟨⟨h.1.2,h.2⟩,permission d mem same⟩).2 lock
     split at answer
     case isFalse => unfold FrameProof.WidthGuard.refused at answer; split at answer <;> exact h.unchanged answer rfl
     split at answer
@@ -136,7 +139,7 @@ private theorem Methods.next (cert : Methods cols code ds (Funded cols)) (safe :
       rw [out] at post keep
       have changeBook := post.2.2
       refine ⟨_,r.state,eq,Or.inr ⟨d,mem,same,ite_eq_right ‹_›,r,out,rfl,?_⟩,⟨h.1.1,?_⟩,keep⟩
-      · change applied _ _ _ _ _ _ _ (project (patch j f.owner t) f.owner) _
+      · change applied _ _ _ _ _ _ _ _ (project (patch j f.owner t) f.owner) _
         rw [project_patch]
         exact post
       · change Ready _ _ (project (patch j f.owner t) f.owner)
@@ -160,7 +163,7 @@ instance : Coe (Package cols init code ctor ds)
     split at link <;> rename_i v <;> simp only [v,ite_true]
     · exact link
     obtain ⟨valid,ts,faithful,run⟩ := link
-    exact ⟨valid,ts,faithful,fun j f a img native same book => run j f a img native same book.1⟩
+    exact ⟨valid,ts,faithful,fun j f a img native same book => run j f a img native same ⟨book.1.1,book.2⟩⟩
 
 /-- The obligation is imposed independently of the proposed certificate. -/
 structure Conserved (cols : Columns σ) (init code : Bytes) (ctor : Constructor σ)
@@ -177,7 +180,14 @@ def Covers (ds : List (Endpoint σ)) (live : LP.Scope) (calls : List Invocation)
   ∀ i ∈ calls, ∀ d ∈ ds, Region.sig (World.Pure.input i.frame) = FixedEntry.tag d.header →
     let input := World.Pure.input i.frame
     (∀ z, recipient d.header (Surface.params d.header input) = some z → live i.frame.sender.val z) ∧
-    (pairView d → live (WP.words input 4) (WP.words input 36))
+    (pairView d → live (WP.words input 4) (WP.words input 36)) ∧
+    (spends d.header → live (WP.words input 4) i.frame.sender.val)
+
+/-- Only invocations that spend a hashed permission depend on its stored
+value. A history without these calls still has unconditional conservation. -/
+def Separated (ds : List (Endpoint σ)) (calls : List Invocation) :=
+  ∀ i ∈ calls, ∀ d ∈ ds, Region.sig (World.Pure.input i.frame) = FixedEntry.tag d.header →
+    spends d.header → ∃ live, LP.Separate live ∧ Covers ds live calls
 
 private theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat}
     {r : DSL.Fixed.Result σ} (ok : d.admit a ctx args = .done r) :
@@ -201,13 +211,27 @@ private theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat
 
 private theorem Mutation.aligned {b : σ} {s t : Storage.State} {owner : Nat}
     {dst : Option Nat} {journal : List Storage.Log} {live : LP.Scope}
-    (mutation : Mutation cols owner dst a b s t journal) (src : owner < 2^160)
+    {h : Header} {w : Nat → Nat}
+    (mutation : Mutation cols owner dst (route h w) a b s t journal) (src : owner < 2^160)
     (width : ∀ z, dst = some z → z < 2^160)
-    (scope : ∀ z, dst = some z → live owner z) (sep : LP.Separate live)
+    (scope : ∀ z, dst = some z → live owner z) (via : spends h → live (w 4) owner)
+    (sep : LP.Separate live)
     (start : Aligned cols live a s) : Aligned cols live b t := by
   intro x y hx
   have old := start x y hx
   have diff := (LP.distinct src x y).symm
+  by_cases usePair : spends h
+  · rw [route,ite_eq_left usePair] at mutation
+    obtain ⟨_,src,dest,fits,table,_,_,_,slots,_⟩ := mutation
+    have same : LP.limit x y = LP.limit (w 4) owner ↔ x = w 4 ∧ y = owner :=
+      ⟨sep hx (via usePair),by rintro ⟨rfl,rfl⟩; rfl⟩
+    rw [slots,congrFun (congrFun table x) y]
+    simp only [FrameProof.assign,same,ite_eq_right (LP.distinct src x y).symm,
+      ite_eq_right (LP.distinct dest x y).symm]
+    split
+    · exact ⟨rfl,fits⟩
+    exact old
+  rw [route,ite_eq_right usePair] at mutation
   cases dst with
   | none =>
     have small : LP.limit x y ≠ 1 := Nat.ne_of_gt
@@ -229,28 +253,51 @@ private theorem Mutation.aligned {b : σ} {s t : Storage.State} {owner : Nat}
       · exact ⟨rfl,fits⟩
       exact old
 
-theorem alignedSeries {calls : List Invocation} {receipts : List Outcome} {final : State}
-    {last : σ} {live : LP.Scope}
-    (steps : Explains (Valid cols addr code) (Step cols ds) calls j a receipts final last)
-    (start : Aligned cols live a (project j addr)) (direct : ∀ i ∈ calls, Coverage.Direct addr i.frame)
-    (sep : LP.Separate live) (scope : Covers ds live calls) :
-    Aligned cols live last (project final addr) := by
-  induction steps with
-  | nil => exact start
-  | @cons i rest j z o t receipts final last pre entry exec proof tail ih =>
-    apply ih _ (fun k m => direct k (List.mem_cons_of_mem _ m))
-      (fun k m => scope k (List.mem_cons_of_mem _ m))
-    have own := (direct i (by simp)).2
-    have rep : Aligned cols live z (project (i.enter j) addr) := by
+private theorem execute {calls allCalls : List Invocation}
+    (methods : Methods cols code ds (Funded cols)) (safe : Stable (Issued cols) ds)
+    (native : World.Calls.precompile addr = false)
+    (start : Valid cols addr code j a)
+    (aligned : ∀ live, LP.Separate live → Covers ds live allCalls → Aligned cols live a (project j addr))
+    (direct : ∀ i ∈ calls, Coverage.Direct addr i.frame) (separate : Separated ds allCalls)
+    (subset : ∀ i ∈ calls, i ∈ allCalls) :
+    ∃ receipts final last, series calls j = some (receipts,final) ∧
+      Explains (Valid cols addr code) (Step cols ds) calls j a receipts final last ∧
+      Valid cols addr code final last ∧
+      ∀ live, LP.Separate live → Covers ds live allCalls → Aligned cols live last (project final addr) := by
+  -- Carry the same pair scope through the entire suffix, including when
+  -- the writer of a pair was the only call touching that pair.
+  induction calls generalizing j a with
+  | nil => exact ⟨[],j,a,rfl,.nil start,start,aligned⟩
+  | cons i rest ih =>
+    have entry : Valid cols addr code (i.enter j) a := by
+      unfold Invocation.enter; split; exact start; exact start.opening _
+    have current : ∀ live, LP.Separate live → Covers ds live allCalls →
+        Aligned cols live a (project (i.enter j) i.frame.owner) := by
+      intro live sep scope
+      rw [(direct i (by simp)).2]
       unfold Invocation.enter
-      split <;> exact start
-    rw [← own] at rep ⊢
-    rcases proof with ⟨rfl,eq,_⟩ | ⟨d,mem,tag,_,r,ok,rfl,change⟩
-    · intro x y h
-      rw [eq]
-      exact rep x y h
-    · exact Mutation.aligned change.2.2 i.frame.sender.isLt (admittedWidth ok)
-        (scope i (by simp) d mem tag).1 sep rep
+      split <;> exact aligned live sep scope
+    have member := subset i (by simp)
+    obtain ⟨o,b,run,step,next⟩ := methods.next safe entry native (direct i (by simp)) (by
+      intro d mem hit needed
+      obtain ⟨live,sep,scope⟩ := separate i member d mem hit needed
+      exact current live sep scope _ _ ((scope i member d mem hit).2.2 needed))
+    have keeps : ∀ live, LP.Separate live → Covers ds live allCalls →
+        Aligned cols live b (project o.pending addr) := by
+      intro live sep scope
+      rw [← (direct i (by simp)).2]
+      rcases step with ⟨rfl,eq,_⟩ | ⟨d,mem,tag,_,r,ok,rfl,change⟩
+      · intro x y h
+        rw [eq]
+        exact current live sep scope x y h
+      · have touched := scope i member d mem tag
+        exact Mutation.aligned change.2.2 i.frame.sender.isLt (admittedWidth ok)
+          touched.1 touched.2.2 sep (current live sep scope)
+    obtain ⟨receipts,final,last,runTail,steps,endState,rep⟩ := ih next keeps
+      (fun x hx => direct x (List.mem_cons_of_mem _ hx))
+      (fun x hx => subset x (List.mem_cons_of_mem _ hx))
+    refine ⟨_,_,_,?_,.cons start entry run step steps,endState,rep⟩
+    simp [series,run,runTail]
 
 /-- All direct invocations, including malformed inputs, lock, static or gas
 failures. The support and the equality of sums hold at every boundary of
@@ -260,7 +307,7 @@ def HistoriesFor (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) (ds 
     Creation.run (init ++ data) r = .created code s fee →
     World.Calls.precompile r.addr = false →
     ∀ (peers : World.Calls.Ledger World.Execution.Accounts) (op : Opening)
-      (calls : List Invocation), (∀ i ∈ calls, Coverage.Direct r.addr i.frame) →
+      (calls : List Invocation), (∀ i ∈ calls, Coverage.Direct r.addr i.frame) → Separated ds calls →
     ∃ a receipts final last,
       Timed.invoke ctor r [] = .done a ∧ EmptyBook cols a ∧
       series calls (Creation.activate r.addr code s peers op) = some (receipts,final) ∧
@@ -273,20 +320,19 @@ def HistoriesFor (cols : Columns σ) (init : Bytes) (ctor : Constructor σ) (ds 
 
 theorem Conserved.historiesFor (cert : Conserved cols init code ctor ds) :
     HistoriesFor cols init ctor ds := by
-  intro data deployed r s fee created native peers op calls direct
+  intro data deployed r s fee created native peers op calls direct separate
   obtain ⟨_,_,_,methods,a,ok,empty,blank,online⟩ := cert.toPackage.launch created peers op
   have start : Valid cols r.addr deployed (Creation.activate r.addr deployed s peers op) a :=
     ⟨online,empty.issued⟩
-  obtain ⟨receipts,final,last,actual,steps,h⟩ := explainSeries
-    (allowed := Coverage.Direct r.addr) (step := Step cols ds) Valid.opening
-    (fun h => methods.next cert.stable h native) start direct
-  refine ⟨a,receipts,final,last,ok,empty,actual,steps,h,h.sum,?_⟩
-  intro live sep scope
-  apply alignedSeries steps _ direct sep scope
-  intro x y hx
-  have zero : cols.limits a = fun _ _ => 0 := congrArg Prod.snd empty.2
-  rw [Creation.activated.2,blank,zero]
-  exact ⟨rfl,show 0 < modulus by decide⟩
+  refine ⟨a,?_⟩
+  obtain ⟨receipts,final,last,actual,steps,h,aligned⟩ := execute methods cert.stable native start
+    (by
+      intro live sep scope x y hx
+      have zero : cols.limits a = fun _ _ => 0 := congrArg Prod.snd empty.2
+      rw [Creation.activated.2,blank,zero]
+      exact ⟨rfl,show 0 < modulus by decide⟩)
+    direct separate (fun _ h => h)
+  exact ⟨receipts,final,last,ok,empty,actual,steps,h,h.sum,aligned⟩
 
 /-- Existing package statements hide the ABI list in this projection.
 The accompanying Conserved certificate also proves historiesFor for the

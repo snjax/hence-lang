@@ -61,43 +61,79 @@ theorem Grant.ready {owner spender : Nat} (ok : Grant cols owner spender a b s t
     rw [current,balance]
     simp only [assign,ite_eq_right (LP.distinct h owner spender),rep.funds _ h]
 
-def Mutation (cols : Columns σ) (owner : Nat) (dst : Option Nat) (a b : σ) (s t : Storage.State)
-    (journal : List Storage.Log := []) :=
-  match dst with
-  | none => Change cols owner a b s t journal
-  | some to => t.logs = s.logs ++ journal ∧
-      (Transfer cols owner to a b s t ∨ Grant cols owner to a b s t)
+def Delegated (cols : Columns σ) (agent src dst : Nat) (a b : σ) (s t : Storage.State) :=
+  src < 2^160 ∧ dst < 2^160 ∧ cols.limits b src agent < modulus ∧
+  (cols.limits b = fun x y =>
+    if x = src ∧ y = agent then cols.limits b src agent else cols.limits a x y) ∧
+  Movement cols src dst a b {s with current := assign s.current (LP.limit src agent) (cols.limits b src agent)} t
 
-theorem Mutation.ready {owner : Nat} {dst : Option Nat}
-    (ok : Mutation cols owner dst a b s t journal) (rep : Ready cols a s) : Ready cols b t := by
-  cases dst
-  · exact Change.ready ok rep
-  · exact ok.2.elim (fun h => Transfer.ready h rep) (fun h => Grant.ready h rep)
+theorem Delegated.ready {agent src dst : Nat} (ok : Delegated cols agent src dst a b s t)
+    (rep : Ready cols a s) : Ready cols b t := by
+  apply ok.2.2.2.2.ready
+  have small : 1 ≠ LP.limit src agent := Nat.ne_of_lt
+    (Nat.lt_of_lt_of_le (by decide) (LP.limit_ge src agent))
+  refine ⟨?_,?_,rep.fits,rep.widths⟩
+  · exact (ite_eq_right small).trans rep.shares
+  · intro k h
+    exact (ite_eq_right (LP.distinct h src agent)).trans (rep.funds _ h)
+
+def Mutation (cols : Columns σ) (owner : Nat) (dst : Option Nat) (via : Option (Nat × Nat))
+    (a b : σ) (s t : Storage.State) (journal : List Storage.Log := []) :=
+  match via with
+  | some (src,to) => t.logs = s.logs ++ journal ∧ Delegated cols owner src to a b s t
+  | none => match dst with
+    | none => Change cols owner a b s t journal
+    | some to => t.logs = s.logs ++ journal ∧
+        (Transfer cols owner to a b s t ∨ Grant cols owner to a b s t)
+
+theorem Mutation.ready {owner : Nat} {dst : Option Nat} {via : Option (Nat × Nat)}
+    (ok : Mutation cols owner dst via a b s t journal) (rep : Ready cols a s) : Ready cols b t := by
+  rcases via with _ | ⟨src,to⟩
+  · cases dst
+    · exact Change.ready ok rep
+    · exact ok.2.elim (fun h => Transfer.ready h rep) (fun h => Grant.ready h rep)
+  · exact ok.2.ready rep
+
+def spends (h : Header) := h.layout = [.address,.address,.uint]
+instance (h : Header) : Decidable (spends h) := by unfold spends; infer_instance
+
+def route (h : Header) (w : Nat → Nat) :=
+  if spends h then some (w 4,w 36) else none
+
+def PairAt (cols : Columns σ) (a : σ) (s : Storage.State) (x y : Nat) :=
+  s.current (LP.limit x y) = cols.limits a x y ∧ cols.limits a x y < modulus
+
+def premise (cols : Columns σ) (pre : σ → Storage.State → Prop) (d : Endpoint σ) :
+    WidthGuard.InputPre σ :=
+  fun f a s => pre a s ∧
+    (spends d.header → PairAt cols a s (WP.words (World.Pure.input f) 4) f.sender.val)
 
 def recipient (h : Header) (xs : List Nat) :=
   if h.layout = [.address,.uint] then xs.head? else none
 
-def applied (cols : Columns σ) (h : Header) (owner self : Nat) (dst : Option Nat) (a : σ) (s t : Storage.State) :
+def applied (cols : Columns σ) (h : Header) (owner self : Nat) (dst : Option Nat) (via : Option (Nat × Nat)) (a : σ) (s t : Storage.State) :
     DSL.Fixed.Flow (DSL.Fixed.Result σ) → Prop
   | .done r => r.values = (if WidthGuard.acknowledges h then [1] else []) ∧ r.logs.all (Eventful.legal cols.events) = true ∧
-      Mutation cols owner dst a r.state s t (r.logs.map (Eventful.encodeLog self))
+      Mutation cols owner dst via a r.state s t (r.logs.map (Eventful.encodeLog self))
   | _ => False
 
 def after (cols : Columns σ) : PostFor σ :=
   fun d a ctx i s rev t =>
     let out := d.admit a ctx (Surface.params d.header i)
-    if rev then t = s ∧ out = .fail else applied cols d.header ctx.sender ctx.self (recipient d.header (Surface.params d.header i)) a s t out
+    if rev then t = s ∧ out = .fail else applied cols d.header ctx.sender ctx.self (recipient d.header (Surface.params d.header i)) (route d.header (WP.words i)) a s t out
 
 /-- Generalize recursive byte reads before branching on checked arithmetic. -/
 theorem words {d : Endpoint σ} {ctx : Context} {i : Input} {e : Storage.Env} {time : Nat}
     {flow : FrameProof.Flow}
     (valid : WidthGuard.accepted d.header i = true)
+    (cell : spends d.header → PairAt cols a s (WP.words i 4) ctx.sender)
     (step : ∀ w : Nat → Nat, (∀ k, w k < 2^256) → d.header.accepts (arguments d.header w) = true →
+      (spends d.header → PairAt cols a s (w 4) ctx.sender) →
       flow.eval w i e time s (fun rev t =>
         let out := d.admit a ctx (arguments d.header w)
-        if rev then t = s ∧ out = .fail else applied cols d.header ctx.sender ctx.self (recipient d.header (arguments d.header w)) a s t out) [] s) :
+        if rev then t = s ∧ out = .fail else applied cols d.header ctx.sender ctx.self (recipient d.header (arguments d.header w)) (route d.header w) a s t out) [] s) :
     flow.eval (WP.words i) i e time s (after cols d a ctx i s) [] s :=
-  step (WP.words i) (fun _ => WidthGuard.uint _) valid
+  step (WP.words i) (fun _ => WidthGuard.uint _) valid cell
 
 theorem expandChange {k : Nat} :
     Change cols k a b s t journal ↔
@@ -113,7 +149,7 @@ def Runtime (cols : Columns σ) (c : Bytes) (ds : List (Endpoint σ))
     (pre : σ → Storage.State → Prop := Ready cols) : Prop :=
   ∃ p rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows ∧
     ∀ d ∈ ds, if d.header.view then Reader cols c p d
-      else WidthGuard.LinkedHeader c p pre (after cols) d
+      else WidthGuard.LinkedHeaderFor c p (premise cols pre d) (after cols) d
 
 private theorem combined {selectPair : Endpoint σ → Bool} {pre : σ → Storage.State → Prop} {actions : List WidthGuard.Trace}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
@@ -126,7 +162,7 @@ private theorem combined {selectPair : Endpoint σ → Bool} {pre : σ → Stora
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
     (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
-    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions)
+    (replay : obligations (fun d => WidthGuard.ImplementsFor (premise cols pre d) (after cols) d) (pick ds writes) actions)
     (other : ∀ d ∈ ds, d.header.view = true → selectPair d = true → Reader cols c p d) :
     Runtime cols c ds pre := by
   have read : ∀ d ∈ ((pick ds reads).map propose).map (endpoint cols),
@@ -135,8 +171,8 @@ private theorem combined {selectPair : Endpoint σ → Bool} {pre : σ → Stora
     · rw [same]; exact List.map_subset _ (pick_subset ds)
     · change ((pick ds reads).map propose).map ((fun d => FixedEntry.tag d.header) ∘ endpoint cols) = _
       rw [← List.map_map,same,← wire,pick_map]
-  have write := FrameProof.certifyHeaders WidthGuard.checkHeader (Q := WidthGuard.LinkedHeader c p pre (after cols))
-    ok scan wire length code replay (fun e m s h b a => WidthGuard.linkHeader e m s h b a)
+  have write := FrameProof.certifyHeaders WidthGuard.checkHeader (Q := fun d => WidthGuard.LinkedHeaderFor c p (premise cols pre d) (after cols) d)
+    ok scan wire length code replay (fun e m s h b a => WidthGuard.linkHeaderFor e m s h b a)
   rw [same,readers] at read
   rw [writers] at write
   refine ⟨_,_,ok,?_⟩
@@ -159,7 +195,7 @@ theorem assemble {pre : σ → Storage.State → Prop} {actions : List WidthGuar
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
     (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
-    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions) :
+    (replay : obligations (fun d => WidthGuard.ImplementsFor (premise cols pre d) (after cols) d) (pick ds writes) actions) :
     Runtime cols c ds pre := by
   apply combined (selectPair := fun _ => false) ok scan wire _ writers same paths trace length code replay
   · simp
@@ -177,7 +213,7 @@ theorem assemblePairs {pairs : List Nat} {queries : List FrameProof.Emit}
     (trace : Surface.semantics (((pick ds reads).map propose).map (field cols)) ts)
     (length : (pick ds writes).length = writes.length)
     (code : verifyHeaders WidthGuard.checkHeader c p labels (pick ds writes) (pick tags writes) actions = true)
-    (replay : obligations (WidthGuard.Implements pre (after cols)) (pick ds writes) actions)
+    (replay : obligations (fun d => WidthGuard.ImplementsFor (premise cols pre d) (after cols) d) (pick ds writes) actions)
     (splitPairs : pick ds pairs = ds.filter pairView)
     (count : (pick ds pairs).length = pairs.length)
     (queryCode : verifyHeaders PairRead.check c p labels (pick ds pairs) (pick tags pairs) queries = true)
@@ -211,6 +247,12 @@ theorem deniedDebit {x n : Nat} (short : x < n) :
 
 /-- Match the symbolic opcodes without reducing Keccak on open terms.
 A mismatched key is rejected before expensive definitional equality. -/
+private opaque hashCell (a b : Nat) :
+    {k : Nat // k = keccak (EVM.write 32 a ++ EVM.write 32 b)} := ⟨_,rfl⟩
+private def hashWord (a b : Nat) := (hashCell a b).val
+private theorem wrapHash (a b : Nat) :
+    keccak (EVM.write 32 a ++ EVM.write 32 b) = hashWord a b := (hashCell a b).property.symm
+
 theorem limitKey (x y : Nat) :
     LP.limit x y = (2^161)%modulus ||| keccak (EVM.write 32 x ++ EVM.write 32 y) := rfl
 
@@ -228,7 +270,7 @@ macro "check_account_events" : tactic => `(tactic|
 /- Instantiate the proof on the syntax of the goal. Definitional inference here
 would otherwise run the recursive byte reader and Keccak permutation. -/
 open Lean Meta Elab Tactic in
-elab "generalize_accounts " h:ident : tactic => withMainContext do
+elab "generalize_accounts " h:ident " with " l:ident : tactic => withMainContext do
   let goal ← getMainGoal
   let target := (← instantiateMVars (← goal.getType)).consumeMData
   unless target.isAppOfArity ``FrameProof.Flow.eval 9 do throwError "expected account flow"
@@ -236,7 +278,7 @@ elab "generalize_accounts " h:ident : tactic => withMainContext do
   unless post.consumeMData.isAppOfArity ``Accounts.after 7 do throwError "expected account postcondition"
   let #[ty,cols,d,a,ctx,_,_] := post.consumeMData.getAppArgs | throwError "expected accounts post"
   let valid ← getFVarId h
-  let k := mkAppN (mkConst ``Accounts.words) #[ty,cols,a,s,d,ctx,i,e,time,flow,mkFVar valid]
+  let k := mkAppN (mkConst ``Accounts.words) #[ty,cols,a,s,d,ctx,i,e,time,flow,mkFVar valid,mkFVar (← getFVarId l)]
   let .forallE _ premise _ _ ← inferType k | throwError "expected continuation"
   let sol ← mkFreshExprSyntheticOpaqueMVar premise
   goal.assign (mkApp k sol)
@@ -247,11 +289,15 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
     apply addWrite
     · constructor
       · check_widths [ackAction]
-      intro j f a s ready valid
+      intro j f a s req valid
       have senderWidth := f.sender.isLt
       have key := LP.unitKey senderWidth
-      generalize_accounts valid
-      intro w bound accepted
+      -- Project the two assumptions without generating a cases motive.
+      -- A motive over eval can normalize the whole open Keccak computation.
+      have ready := req.1
+      have pair := req.2
+      generalize_accounts valid with pair
+      intro w bound accepted atPair
       simp [action,ackAction,Header.accepts,Header.layout,Field.layout,
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       simp only [Nat.reducePow] at bound
@@ -272,13 +318,47 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
         have destKey := LP.unitKey dest
         have destFunds := funds _ dest
         have destFits := widths _ dest
+      try
+        have target : w 36 < 2^160 := accepted.2.1
+        have targetKey := LP.unitKey target
+        have targetFunds := funds _ target
+        have targetFits := widths _ target
+        obtain ⟨allowed,limitFits⟩ := atPair (by rfl)
+        simp only [$columns:ident,limitKey,wrapHash,Surface.message] at allowed limitFits
+        have apartSrc := LP.distinct dest (w 4) f.sender.val
+        have apartDst := LP.distinct target (w 4) f.sender.val
+        simp only [limitKey,wrapHash] at apartSrc apartDst
+        have capacity := Sum.credit issued fits dest
+        simp only [$columns:ident] at capacity
+      clear req pair atPair
       normalize_events [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode, List.range_succ,
         Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
-        arguments, applied, recipient, Mutation, expandChange, Transfer, Grant, sameKey, limitKey,
+        arguments, applied, recipient, route, spends, Mutation, expandChange, Transfer, Movement,
+        Grant, Delegated, sameKey, limitKey, wrapHash, MemoryPath.eval,
         transferUnits, Normalize.liftBind, liftedFailure, assign, $columns:ident, $[$rules:ident],*]
       all_goals
         intros
         first
+        | have _ := capacity
+          constructor
+          · intro approved
+            constructor
+            · intro passed
+              have permit := safeDebit (Nat.le_of_not_lt approved)
+              have paid := safeDebit (Nat.le_of_not_lt passed)
+              have enough := capacity (w 36) _ _ paid
+              have budget := exactDebit limitFits (Nat.le_of_not_lt approved)
+              have debit := exactDebit destFits (Nat.le_of_not_lt passed)
+              simp only [permit, paid, budget, debit, safeCredit enough, Nat.mod_eq_of_lt enough,
+                Normalize.liftSome, DSL.Fixed.Flow.bind, true_and, ite_true]
+              check_account_events
+              exact ⟨Nat.lt_of_le_of_lt (Nat.sub_le _ _) limitFits, rfl, _, _, rfl, rfl,
+                Nat.lt_of_le_of_lt (Nat.sub_le _ _) destFits, enough⟩
+            · intro short
+              simp only [deniedDebit short, Normalize.liftNone, DSL.Fixed.Flow.bind]
+          · intro short
+            simp only [deniedDebit short, Normalize.liftNone, DSL.Fixed.Flow.bind,
+              Normalize.bindAssoc, liftedFailure]
         | rfl
         | constructor
           · intro passed
@@ -335,7 +415,11 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
   let pairSignature ← isDefEq d.appFn!.appArg! (← mkListLit (mkConst ``Field)
       [mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address),
        mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint)])
-  unless pairSignature do
+  let delegated ← isDefEq d.appFn!.appArg! (← mkListLit (mkConst ``Field)
+      [mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address),
+       mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address),
+       mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint)])
+  unless pairSignature || delegated do
     for f in fields do
       let field ← whnf f
       unless field.isAppOf ``Field.scalar && (← whnf field.appArg!).isConstOf ``Atom.uint do
@@ -346,6 +430,24 @@ private def plan (cols state ctx d : Expr) : MetaM Expr := do
     let total ← mkAppM ``Columns.total #[cols,state]
     let funds ← mkAppM ``Columns.balance #[cols,state,sender]
     let call := mkAppN d.appArg! (#[state,ctx] ++ args)
+    if delegated then
+      let bind := (← zetaReduce call.headBeta).headBeta.consumeMData
+      unless bind.isAppOf ``Bind.bind do throwError "expected a checked movement"
+      return ← withLocalDeclD `moved (← mkArrow (mkConst ``Nat) (mkConst ``Nat)) fun moved => do
+        let available ← mkAppM ``Columns.limits #[cols,state,args[0]!,sender]
+        Update.withPrefix ctx args #[available] (mkApp bind.appArg! moved) fun temps tests body => do
+          let #[Update.Test.sub (.slot 0) (.arg 2)] := tests |
+            throwError "expected a checked debit of the permission for the current caller"
+          let result ← whnf body
+          unless result.isAppOf ``DSL.Fixed.Flow.done do throwError "expected a local update"
+          let post ← mkAppM ``DSL.Fixed.Result.state #[result.appArg!]
+          let table ← whnf (← mkAppM ``Columns.limits #[cols,post])
+          let updated := (mkApp2 table args[0]! sender).headBeta.consumeMData
+          unless updated.isAppOf ``ite && (← isDefEq updated.appFn!.appArg! temps[0]!) do
+            throwError "expected a pair debit"
+          mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d],
+            toExpr [Update.Test.sub (.slot 2) (.arg 2)], toExpr [(2, Update.Source.temp 0)],
+            ← Update.emissions ctx args result.appArg!]
     if pairSignature then
       let bind := (← zetaReduce call.headBeta).headBeta.consumeMData
       unless bind.isAppOf ``Bind.bind do

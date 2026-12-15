@@ -8,6 +8,7 @@ contract Permissions (s, msg) {
   state total : Nat
   invariant sumsTo s.balance s.total
 
+  event Transfer(indexed address, indexed address, uint256)
   event Approval(indexed address, indexed address, uint256)
   view allowance(owner : address, spender : address) : uint256 => s.limits owner spender
   view totalSupply() : uint256 => s.total
@@ -23,4 +24,8 @@ contract Permissions (s, msg) {
 
   external approve(spender : address, n : uint256) : bool =>
     update s { limits[msg.sender, spender] = n } emit Approval(msg.sender, spender, n)
+
+  external transferFrom(owner : address, dst : address, n : uint256) : bool =>
+    update s { balance[owner] -= n, balance[dst] += n, limits[owner, msg.sender] -= n }
+    emit Transfer(owner, dst, n)
 }
