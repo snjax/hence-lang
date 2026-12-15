@@ -1,0 +1,248 @@
+import FormalEVM.IR.Auto.Remote.Local.Check
+import FormalEVM.IR.Auto.Remote.Catalog
+
+namespace FormalEVM.IR.Auto.FrameProof.Remote.Local
+open EVM
+set_option maxHeartbeats 2200000
+set_option maxRecDepth 10000
+
+private def Matches (a : Option Nat) (v : Nat) : Prop :=
+  ∀ x, a = some x → x = v
+
+private theorem anyWord {v : Nat} : Matches none v := by simp [Matches]
+private theorem literal {v : Nat} : Matches (some v) v := by simp [Matches]
+
+private inductive Shape : Stack → List Nat → Prop
+  | nil : Shape [] []
+  | cons {a x s xs} (head : Matches a x) (tail : Shape s xs) : Shape (a::s) (x::xs)
+
+private theorem Shape.length {a xs} (h : Shape a xs) : a.length = xs.length := by
+  induction h <;> simp_all
+
+private theorem Shape.any (xs : List Nat) : Shape (List.replicate xs.length none) xs := by
+  induction xs with
+  | nil => exact .nil
+  | cons x xs ih => simp only [List.length_cons,List.replicate_succ]; exact .cons anyWord ih
+
+private theorem Shape.drop {a xs} (h : Shape a xs) (n : Nat) :
+    Shape (a.drop n) (xs.drop n) := by
+  induction n generalizing a xs with
+  | zero => exact h
+  | succ n ih => cases h with
+    | nil => simp; exact .nil
+    | cons _ tail => exact ih tail
+
+private theorem Shape.uncons {a s xs} (h : Shape (a::s) xs) :
+    ∃ x t, xs = x::t ∧ Matches a x ∧ Shape s t := by
+  cases h with | cons head tail => exact ⟨_,_,rfl,head,tail⟩
+
+private theorem shift_ok {x y i w} (hx : Matches x i) (hy : Matches y w) :
+    Matches (shift x y) (if i < 256 then (w <<< i)%modulus else 0) := by
+  cases x <;> cases y <;> try exact anyWord
+  rw [← hx _ rfl, ← hy _ rfl]
+  exact literal
+
+private theorem bytes_ok {y w} (k : Option Nat → Bool) (ok : bytes y k = true)
+    (hy : Matches y w) (i : Nat) : ∃ a, k a = true ∧ Matches a (byteAt i w) := by
+  cases y with
+  | none => exact ⟨none,ok,anyWord⟩
+  | some v =>
+    rw [← hy _ rfl]
+    unfold bytes at ok
+    simp only [List.all_eq_true,List.mem_range] at ok
+    by_cases h : i < 32
+    · exact ⟨_,ok i (by omega),literal⟩
+    · refine ⟨_,ok 32 (by decide),?_⟩
+      simp [Matches,byteAt,h]
+
+private def Good (next : Check) : Storage.Action → Prop
+  | .next g _ b _ => 0 < g ∧ ∃ s, next b.pc s = true ∧ Shape s b.stack
+  | .unsupported => False
+  | _ => True
+
+private theorem pure_range {c : Bytes} {pc op : Nat} (i : Input) (m : Bytes)
+    (xs : List Nat) (hop : (c[pc]?.getD 0).toNat = op) (bound : 0x60 ≤ op ∧ op ≤ 0xa4) :
+    EVM.step c i ⟨pc,xs,m⟩ =
+    if 0 < width op then
+      .next 3 ⟨pc+1+width op,read (width op) (c.drop (pc+1))::xs,m⟩
+    else if 0x80 ≤ op ∧ op ≤ 0x8f then
+      match xs[op-0x80]? with
+      | some x => .next 3 ⟨pc+1,x::xs,m⟩
+      | none => .exception
+    else if 0x90 ≤ op ∧ op ≤ 0x9f then
+      match xs, xs[op-0x8f]? with
+      | x::_, some y => .next 3 ⟨pc+1,(xs.set 0 y).set (op-0x8f) x,m⟩
+      | _, _ => .exception
+    else .unsupported := by
+  unfold EVM.step
+  dsimp only
+  rw [hop]
+  split <;> first | omega | rfl
+
+private theorem range_ok {c : Bytes} {pc op : Nat} {a : Stack} {xs : List Nat}
+    (i : Input) (e : Storage.Env) (m : Bytes) (s : Storage.State) (next : Check)
+    (hop : (c[pc]?.getD 0).toNat = op)
+    (ok : inspectRange c pc op a next = true) (shape : Shape a xs) :
+    Good next (Storage.step c i e ⟨pc,xs,m⟩ s) := by
+  unfold inspectRange at ok
+  dsimp only at ok
+  have bound : 0x60 ≤ op ∧ op ≤ 0xa4 := by
+    split at ok
+    next pos => unfold width at pos; split at pos <;> omega
+    · repeat' first | split at ok | contradiction | omega
+  rw [Storage.step, pure_range i m xs hop bound]
+  dsimp only
+  rw [hop]
+  split at ok
+  next push =>
+    rw [ite_eq_left push]
+    exact ⟨by decide,_,ok,.cons literal shape⟩
+  next noPush =>
+    rw [ite_eq_right noPush]
+    split at ok
+    next dup =>
+      rw [ite_eq_left dup]
+      cases xs[op-0x80]?
+      · exact True.intro
+      · exact ⟨by decide,_,ok,.cons anyWord shape⟩
+    next noDup =>
+      rw [ite_eq_right noDup]
+      split at ok
+      next swap =>
+        rw [ite_eq_left swap]
+        cases xs with
+        | nil => exact True.intro
+        | cons x t =>
+          cases (x::t)[op-0x8f]? with
+          | none => exact True.intro
+          | some y =>
+            refine ⟨by decide,_,ok,?_⟩
+            rw [shape.length]
+            simpa only [List.length_set] using Shape.any (((x::t).set 0 y).set (op-0x8f) x)
+      next noSwap =>
+        rw [ite_eq_right noSwap]
+        split at ok
+        next log =>
+          change Good _ (Storage.extra op e _ s)
+          unfold Storage.extra
+          dsimp only
+          split <;> try omega
+          rw [ite_eq_left log]
+          split
+          · split
+            · exact True.intro
+            · refine ⟨by omega,_,ok,?_⟩
+              simpa only [Nat.add_comm 2,← List.drop_drop,List.drop_succ_cons,List.drop_zero] using
+                shape.drop (2 + (op-0xa0))
+          · exact True.intro
+        · contradiction
+
+private def lift (s : Storage.State) (extra : Storage.Action) : EVM.Action → Storage.Action
+  | .next g b => .next g 0 b s
+  | .halt g r d => .halt g r d
+  | .exception => .exception
+  | .unsupported => extra
+
+private theorem checkedStep {c : Bytes} {pc : Nat} {a : Stack} {xs : List Nat}
+    (i : Input) (e : Storage.Env) (m : Bytes) (s : Storage.State) (next : Check)
+    (ok : inspect c pc (c[pc]?.getD 0).toNat a next = true) (shape : Shape a xs) :
+    Good next (Storage.step c i e ⟨pc,xs,m⟩ s) := by
+  generalize hop : (c[pc]?.getD 0).toNat = op at ok
+  unfold inspect at ok
+  dsimp only at ok
+  split at ok
+  case h_39 => exact range_ok i e m s next hop ok shape
+  all_goals try
+    obtain ⟨x,t,rfl,hx,h1⟩ := Shape.uncons shape
+    try
+      obtain ⟨y,u,rfl,hy,h2⟩ := Shape.uncons h1
+      try obtain ⟨z,v,rfl,hz,h3⟩ := Shape.uncons h2
+  all_goals
+    unfold Storage.step EVM.step
+    dsimp only
+    rw [hop]
+  case h_23 =>
+    obtain ⟨_,path,matchByte⟩ := bytes_ok _ ok hy x
+    exact ⟨by decide,_,path,.cons matchByte h2⟩
+  case h_24 => exact ⟨by decide,_,ok,.cons (shift_ok hx hy) h2⟩
+  case h_35 =>
+    change Good next (lift s _ (if x ∈ jumpdests c then .next 8 ⟨x,t,m⟩ else .exception))
+    rw [← hx _ rfl]
+    split at ok
+    next h => rw [ite_eq_left h]; exact ⟨by decide,_,ok,h1⟩
+    next h => rw [ite_eq_right h]; exact True.intro
+  case h_36 =>
+    have pair := Bool.and_eq_true _ _ |>.mp ok
+    change Good next (lift s _ (if y = 0 then .next 10 ⟨pc+1,u,m⟩ else
+      if x ∈ jumpdests c then .next 10 ⟨x,u,m⟩ else .exception))
+    rw [← hx _ rfl]
+    split
+    · exact ⟨by decide,_,pair.1,h2⟩
+    · split
+      · exact ⟨by decide,_,pair.2,h2⟩
+      · exact True.intro
+  case h_34 =>
+    change Good _ (if e.static then _ else _)
+    split
+    · exact True.intro
+    · refine ⟨?_,_,ok,h2⟩
+      simp only [Storage.sstoreCost]
+      repeat' first | split | decide
+  all_goals first
+    | exact True.intro
+    | refine ⟨?_,_,ok,?_⟩
+  all_goals first
+    | exact .cons anyWord h3
+    | exact .cons anyWord h2
+    | exact .cons anyWord h1
+    | exact .cons anyWord shape
+    | exact .cons literal shape
+    | assumption
+    | decide
+    | omega
+    | (simp only [Storage.sloadCost]; split <;> decide)
+
+private theorem drive_ok {c : Bytes} {i : Input} {e : Storage.Env} {entry : Storage.State}
+    {k fuel gas : Nat} {a : Stack} {f : Frame} {s : Storage.State}
+    (ok : analyze c k f.pc a = true) (shape : Shape a f.stack) (budget : gas < fuel) :
+    (Storage.drive c i e entry fuel gas f s).1 ≠ .unsupported := by
+  induction k generalizing fuel gas a f s with
+  | zero => simp [analyze] at ok
+  | succ k ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      cases f with
+      | mk pc xs m =>
+        have progress := checkedStep i e m s (analyze c k) ok shape
+        rw [Storage.drive]
+        cases h : Storage.step c i e ⟨pc,xs,m⟩ s <;> rw [h] at progress
+        · obtain ⟨pos,b,hb,sh⟩ := progress
+          dsimp only
+          split
+          · simp
+          · exact ih hb sh (by omega)
+        · dsimp only; split <;> simp
+        · simp
+        · exact False.elim progress
+
+/-- A successful finite check covers every input, state, static mode and gas.
+It says nothing about which values the peer returns or which calls succeed. -/
+theorem totalImage {c : Bytes} {limit : Nat} (h : check c limit = true) :
+    TotalImage c := by
+  apply TotalImage.storage
+  intro i e gas s
+  exact drive_ok (f := {}) (k := limit) h .nil (Nat.lt_succ_self _)
+
+/-- Check each catalog entry once. Reserved or out-of-range peer addresses
+are rejected even if their code happens to match a supported image. -/
+def accepts (images : Images) (codes : List Bytes) (ns : List Nat) (limit := 256) : Bool :=
+  registered images codes ns && codes.all fun code => check code limit
+
+theorem validate {images : Images} {codes : List Bytes} {ns : List Nat} {limit : Nat}
+    (ok : accepts images codes ns limit = true) : RegistryOn images ns := by
+  obtain ⟨installed,available⟩ := (Bool.and_eq_true _ _).mp ok
+  exact Catalog.checked
+    (fun code h => totalImage (List.all_eq_true.mp available code h)) installed
+
+end FormalEVM.IR.Auto.FrameProof.Remote.Local
