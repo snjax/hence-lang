@@ -145,12 +145,16 @@ macro "replay_guarded" "[" rules:ident,* "]" : tactic => `(tactic|
       intro j f a s fits input
       apply symbolic input
       intro w accepted
+      -- Discharge admission before contextual rewrites such as signer = caller
+      -- substitute a different term for a word with a known ABI bound.
+      unfold expectation Endpoint.admit
+      simp only [accepted,↓reduceIte]
       rw [expand fits]
       simp [action,Header.accepts,Header.layout,Field.layout,
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       as_aux_lemma =>
         normalize_events [Field.decode,Atom.decode,List.range_succ,
-          carry,unwrapped,timeBound,checkedAdd,guardThenFail,expectation,arguments,accepted,$[$rules:ident],*]
+          carry,unwrapped,timeBound,checkedAdd,guardThenFail,arguments,accepted,$[$rules:ident],*]
         finish_events
    exact True.intro))
 
