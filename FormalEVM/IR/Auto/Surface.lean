@@ -23,7 +23,7 @@ def message (j : State) (f : World.Frame) : Context :=
 def origin : EVM.Frame := ⟨5,[],[]⟩
 
 def entryCost (p : Bucket.Plan) (h : Header) (i : Input) :=
-  Bucket.cost p i + Bucket.gateCost h.size
+  GatedBucket.cost p i + Bucket.gateCost h.size
 
 def Entered (c : Bytes) (p : Bucket.Plan) (h : Header) (pc : Nat)
     (i : Input) (e : Storage.Env) (s : Storage.State) :=

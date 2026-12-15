@@ -61,7 +61,7 @@ def check (c : EVM.Bytes) (d : Update) (p : Plan) (r : Bucket.Plan) (m : Bucket.
     (GatedBucket.rejectPC r) ret
 
 def paid (d : Update) (r : Bucket.Plan) (ret : Nat) (i : EVM.Input) :=
-  Bucket.cost r i + Bucket.gateCost d.signature.size + (pushFee ret + 6*d.names.length)
+  GatedBucket.cost r i + Bucket.gateCost d.signature.size + (pushFee ret + 6*d.names.length)
 
 def filtered (d : Update) (p : Plan) (j : State) (f : World.Frame)
     (pc reject paid : Nat) (args : List Nat) :=

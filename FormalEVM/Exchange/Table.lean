@@ -64,7 +64,7 @@ def entry : Method → Bucket.Method
   | .getTokenToEthInputPrice => ⟨0x95b68fe7,856⟩
   | .getTokenToEthOutputPrice => ⟨0x2640f62c,882⟩
 
-def plan : Bucket.Plan := ⟨.divisor 28,rows.map entry,none⟩
+def plan : Bucket.Plan := ⟨.divisor 28,rows.map entry,none,.indexed⟩
 
 def method (m : Method) :=
   DSL.Exchange.program.contract.methods[index m]'(by cases m <;> decide +kernel)

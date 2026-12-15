@@ -65,7 +65,7 @@ theorem Checked.unknown (ok : Checked c plan hs rows)
   GatedBucket.denied ok.router code native free (ok.absent.mpr miss) (.inr ok.closed)
 
 def fee (p : Bucket.Plan) (f : World.Frame) (h : Header) :=
-  115 + (Bucket.cost p (World.Pure.input f) + Bucket.gateCost h.size)
+  115 + (GatedBucket.cost p (World.Pure.input f) + Bucket.gateCost h.size)
 
 theorem Checked.enter (ok : Checked c plan hs rows)
     (code : j.ledger.code f.codeAt = c) (free : j.ledger.state.transient f.owner 0 = 0)

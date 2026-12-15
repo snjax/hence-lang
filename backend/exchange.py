@@ -142,7 +142,7 @@ def index : Method → Nat
 def entry : Method → Bucket.Method
 {entries_lean}
 
-def plan : Bucket.Plan := ⟨{pick},rows.map entry,none⟩
+def plan : Bucket.Plan := ⟨{pick},rows.map entry,none,.indexed⟩
 
 def method (m : Method) :=
   DSL.Exchange.program.contract.methods[index m]'(by cases m <;> decide +kernel)

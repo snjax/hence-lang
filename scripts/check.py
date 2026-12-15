@@ -66,6 +66,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Registry.supported", "IR.Auto.FrameProof.Remote.Receipt.total",
     "IR.Auto.FrameProof.Remote.Sequence.Receipt.total", "IR.Auto.Batch.Views.wireSizes",
     "DSL.Fixed.readWord.bound", "IR.Auto.Batch.Mixed.certify",
+    "IR.GatedBucket.route", "IR.GatedBucket.cost_bound", "IR.GatedBucket.short",
+    "IR.GatedLinear.route", "IR.GatedLinear.route1",
     "IR.Auto.Batch.Local.getterValues", "IR.Auto.Batch.Local.GetterValues.success",
     "IR.Auto.FrameProof.Remote.Local.afterFrame",
     "IR.Auto.Batch.Local.serveGetters", "IR.Auto.Batch.Timed.Certified.totalWithCatalog",

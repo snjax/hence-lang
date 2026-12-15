@@ -31,7 +31,7 @@ theorem selected_iff (checked : GatedBucket.check c q = true) (link : Covers p q
 theorem enter (checked : GatedBucket.check c q = true) (link : Covers p q)
     (valid : p.valid = true) (member : e ∈ p.endpoints)
     (named : route p i = (.named e.name,args)) :
-    ∃ m ∈ q.methods, m.tag = tag e ∧ Path c i ⟨5,[],[]⟩ (Bucket.cost q i) ⟨m.pc,[m.tag],[]⟩ := by
+    ∃ m ∈ q.methods, m.tag = tag e ∧ Path c i ⟨5,[],[]⟩ (GatedBucket.cost q i) ⟨m.pc,[m.tag],[]⟩ := by
   obtain ⟨⟨m,chosen,eq⟩,_⟩ := (selected_iff checked link valid member).mp named
   obtain ⟨mem,hit⟩ := (GatedBucket.selected checked).mp chosen
   exact ⟨m,mem,eq,GatedBucket.enter checked mem hit⟩
@@ -41,7 +41,7 @@ theorem enter (checked : GatedBucket.check c q = true) (link : Covers p q)
 theorem miss (checked : GatedBucket.check c q = true) (link : Covers p q)
     (none : Bucket.select q i = Option.none) (nonempty : i.data ≠ []) :
     route p i = (.invalid,[]) ∧
-    Path c i ⟨5,[],[]⟩ (Bucket.cost q i) ⟨GatedBucket.rejectPC q,[Region.sig i],[]⟩ := by
+    Path c i ⟨5,[],[]⟩ (GatedBucket.cost q i) ⟨GatedBucket.rejectPC q,[Region.sig i],[]⟩ := by
   refine ⟨?_,GatedBucket.refused checked none (.inl (by simpa using nonempty))⟩
   by_cases long : 4 ≤ i.data.length
   · apply Program.miss (by simpa using nonempty)
@@ -84,7 +84,7 @@ theorem invalid_iff (checked : GatedBucket.check c q = true) (link : Covers p q)
 /-- A table with an enabled receiver takes that arm exactly for empty calldata. -/
 theorem receive {pc : Nat} (checked : GatedBucket.check c q = true)
     (enabled : q.fallback = some pc) (data : (route p i).1 = .empty) :
-    Path c i ⟨5,[],[]⟩ (Bucket.cost q i) ⟨pc,[Region.sig i],[]⟩ := by
+    Path c i ⟨5,[],[]⟩ (GatedBucket.cost q i) ⟨pc,[Region.sig i],[]⟩ := by
   exact GatedBucket.empty checked enabled (by simp [empty_iff.mp data])
 
 /-- The three possible destinations of a service that has a receive arm.

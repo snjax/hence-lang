@@ -10,10 +10,17 @@ structure Method where
   pc : Nat
   deriving Repr, DecidableEq
 
+/-- Selector encodings for the transient-gated entry point. The plain
+router continues to use indexed dispatch only. -/
+inductive Encoding
+  | indexed | linear8 | linear16
+  deriving Repr, DecidableEq
+
 structure Plan where
   mode : Mode
   methods : List Method
   fallback : Option Nat := none
+  encoding : Encoding := .indexed
   deriving Repr
 
 /-- Only the 4-byte selector is decoded in this stage. The method retains
