@@ -733,6 +733,7 @@ def checks(args):
     run("lake", "env", "lean", "--trust=0", "scripts/TestSequenceBudget.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestExternalTotal.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestLocalImages.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestLocalMethods.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
