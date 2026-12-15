@@ -1,8 +1,10 @@
 """Keep Lake writers out of Lean readers' .olean files, per project."""
 from contextlib import ExitStack
 import fcntl
+import json
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +27,16 @@ def _locked(command, mode, *, cwd, dependency=None, **kwargs):
 def read(command, **kwargs):
     """Run Lean or leanchecker against shared imports and private outputs."""
     return _locked(command, fcntl.LOCK_SH, **kwargs)
+
+
+def lean_environment(cwd):
+    """Resolve Lake's environment once per read-only batch, never cache results."""
+    # Pass the environment directly to subprocess, including multiline values.
+    # Neither a shell nor a file in the project supplies the helper code.
+    dump = "import json, os; print(json.dumps(dict(os.environ)))"
+    proc = read(["lake", "env", sys.executable, "-I", "-S", "-c", dump],
+                cwd=cwd, check=True, stdout=subprocess.PIPE)
+    return json.loads(proc.stdout)
 
 
 def run(folder, *args, dependency=None, **kwargs):

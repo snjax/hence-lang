@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
+import lake_build
 import os
 import upgrade
 from pathlib import Path
@@ -551,22 +552,60 @@ def check_axioms(output, names):
             raise SystemExit(f"Unexpected axioms for {name}: {sorted(extra)}")
 
 
+def lean_workers():
+    from fixed_views import workers
+    if os.environ.get("LEAN_NUM_THREADS") == "1":
+        return 1
+    return min(2, workers(), int(replay_threads()))
+
+
+def lean_suite(calls):
+    """Run independent inputs with fresh Lean processes and ordered diagnostics."""
+    env = lake_build.lean_environment(ROOT)
+
+    def check(args):
+        return lake_build.read(["lean", *args], cwd=ROOT, env=env, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    with ThreadPoolExecutor(max_workers=lean_workers()) as pool:
+        jobs = [pool.submit(check, args) for args in calls]
+        try:
+            for job in jobs:
+                proc = job.result()
+                print("+ lake env", *proc.args, flush=True)
+                print(proc.stdout, end="", flush=True)
+                proc.check_returncode()
+        finally:
+            for job in jobs:
+                job.cancel()
+
+
 def mutation(tmp):
-    for name, before, after in [("Sample", "/ 2", "/ 3"), ("CheckedSum", "256 - 1", "256 - 2")]:
+    env = lake_build.lean_environment(ROOT)
+
+    def changed_model(case):
+        name, before, after = case
         model = ROOT / f"FormalEVM/DSL/Examples/{name}.lean"
         spec = ROOT / f"examples/cells/{name}.fem"
         path = tmp / f"{name}.lean"
         path.write_text(model.read_text().replace(f"../../../examples/cells/{name}.fem", spec.name))
         source = spec.read_text()
         (tmp / spec.name).write_text(source)
-        run("lake", "env", "lean", path)
+        print("+ lake env lean", path, flush=True)
+        lake_build.read(["lean", path], cwd=ROOT, env=env, check=True)
         if source.count(before) != 1:
             raise SystemExit(f"Stale {name} mutation")
         (tmp / spec.name).write_text(source.replace(before, after))
-        test = subprocess.run(["lake", "env", "lean", path], text=True, capture_output=True)
+        test = lake_build.read(["lean", path], cwd=ROOT, env=env, text=True, capture_output=True)
         if test.returncode == 0 or "decide" not in test.stdout or "false" not in test.stdout:
             raise SystemExit(f"Unexpected {name} mutation result: {test.stdout} {test.stderr}")
         print(f"{name} rejects a changed arithmetic specification", flush=True)
+
+    # Each pair has private .lean and .fem files. Require the unmodified
+    # specification to pass before changing the file at the same path.
+    cases = [("Sample", "/ 2", "/ 3"), ("CheckedSum", "256 - 1", "256 - 2")]
+    with ThreadPoolExecutor(max_workers=lean_workers()) as pool:
+        list(pool.map(changed_model, cases))
     # Keep the original path theorem but change the ADD opcode to STOP.
     # Remove the compiler-equality test so it cannot mask a vacuous path proof.
     lines = (ROOT / "FormalEVM/Certificates/Add.lean").read_text().splitlines()
@@ -581,7 +620,7 @@ def mutation(tmp):
     cut = next(j for j, line in enumerate(lines) if line.startswith("theorem branch "))
     mutated = tmp / "Mutation.lean"
     mutated.write_text("\n".join(lines[:cut] + ["end FormalEVM.Certificates.Add"]) + "\n")
-    test = subprocess.run(["lake", "env", "lean", mutated], text=True, capture_output=True)
+    test = lake_build.read(["lean", mutated], cwd=ROOT, env=env, text=True, capture_output=True)
     if test.returncode == 0 or "Tactic `rfl` failed" not in test.stdout or "pc := 7" not in test.stdout:
         raise SystemExit(f"Unexpected mutation result: {test.stdout}\n{test.stderr}")
     print("ADD → STOP rejected by the instruction proof at pc=7", flush=True)
@@ -739,20 +778,11 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestCoverage.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestBounds.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestConstructor.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestLifetime.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestProgress.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestRemoteBudget.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestSequenceBudget.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestExternalTotal.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestLocalImages.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestLocalMethods.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
-    for name in ("PostExpr", "Post", "Sends"):
-        run("lake", "env", "lean", "--trust=0", f"scripts/TestFixed{name}.lean")
-    run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
+    # Start the long LocalImages pass alongside the shorter controls.
+    lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
+        "LocalImages", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
+        "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Projection",
+        "FixedPostExpr", "FixedPost", "FixedSends", "Preservation"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
@@ -798,8 +828,7 @@ def checks(args):
     for spec, output in segments.items():
         run(sys.executable, "scripts/segments.py", "--spec", spec + ".json",
             "--output", f"FormalEVM/{output}.lean", "--check")
-    for file in sorted((ROOT / "tests").glob("*.lean")):
-        run("lake", "env", "lean", file)
+    lean_suite((file,) for file in sorted((ROOT / "tests").glob("*.lean")))
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
         audit(tmp)

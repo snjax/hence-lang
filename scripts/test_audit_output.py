@@ -1,23 +1,75 @@
-"""A long theorem name can force Lean to wrap the axiom list."""
+"""Exercise axiom reports and grouped Lean controls from check.py."""
+from contextlib import redirect_stdout
+from io import StringIO
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from check import check_axioms
+import check
 
 
 class Reports(unittest.TestCase):
+    # A long theorem name can force Lean to wrap the axiom list.
     name = "IR.Auto.FrameProof.Remote.Sequence.Handles.rollback"
     header = f"'FormalEVM.{name}' "
     wrapped = header + "depends on axioms: [propext,\n Classical.choice,\n Quot.sound]\n"
 
     def test_permitted(self):
-        check_axioms(self.wrapped, [self.name])
-        check_axioms(self.header + "does not depend on any axioms\n", [self.name])
+        check.check_axioms(self.wrapped, [self.name])
+        check.check_axioms(self.header + "does not depend on any axioms\n", [self.name])
 
     def test_invalid(self):
         for text in ("", self.wrapped * 2, self.wrapped.replace("Quot.sound", "sorryAx"),
                      self.wrapped.replace("propext,", "propext, extra,"), self.wrapped[:-2]):
             with self.subTest(text=text), self.assertRaises(SystemExit):
-                check_axioms(text, [self.name])
+                check.check_axioms(text, [self.name])
+
+
+class LeanBatch(unittest.TestCase):
+    def test_shared_environment_without_reused_results(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            lake, lean = root / "lake", root / "lean"
+            lake.write_text(f"""#!{sys.executable}
+import os, sys
+assert sys.argv[1] == "env"
+with open("calls", "a") as f:
+    print("lake", file=f)
+os.environ["TEST_LEAN"] = "line one\\n" + os.environ["TEST_INPUT"]
+os.execv(sys.argv[2], sys.argv[2:])
+""")
+            lean.write_text(f"""#!{sys.executable}
+import os, sys
+from pathlib import Path
+assert os.environ["TEST_LEAN"] == "line one\\n" + os.environ["TEST_INPUT"]
+path = Path(sys.argv[-1])
+with open("calls", "a") as f:
+    print(*sys.argv[1:], file=f)
+print(path.read_text())
+sys.exit(13 if path.read_text() == "changed" else 0)
+""")
+            lake.chmod(0o755)
+            lean.chmod(0o755)
+            for name in ("a.lean", "b.lean"):
+                (root / name).write_text("original")
+            output = StringIO()
+            with patch.dict(os.environ, PATH=folder, TEST_INPUT="first"), \
+                    patch.object(check, "ROOT", root), redirect_stdout(output):
+                calls = [("--trust=0", "a.lean"), ("b.lean",)]
+                check.lean_suite(calls)
+                os.environ["TEST_INPUT"] = "second"
+                (root / "b.lean").write_text("changed")
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    check.lean_suite(calls)
+                self.assertEqual(failure.exception.returncode, 13)
+            calls = (root / "calls").read_text().splitlines()
+            self.assertCountEqual(calls[:3], ["lake", "--trust=0 a.lean", "b.lean"])
+            self.assertCountEqual(calls[3:], calls[:3])
+            self.assertIn("changed", output.getvalue())
 
 
 if __name__ == "__main__":
