@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.AccountHistory
 import FormalEVM.IR.Auto.Batch.Sends
 import FormalEVM.IR.Auto.Batch.AccountDeploy
 import FormalEVM.IR.Auto.Batch.AccountWrites
