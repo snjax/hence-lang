@@ -1,8 +1,9 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.Query
 import FormalEVM.Market.Guards
 import FormalEVM.World.GateSites
 
-/-! Full balance query from the shared JUMPDEST at 1203 through the
+/-! Full balance query from the shared JUMPDEST at `Layout.query` through the
     checked result and SWAP1 JUMP. The external code need not be an ERC-20.
     A successfully decoded amount describes the reply, not its truth. -/
 namespace FormalEVM.Market.Query
@@ -33,7 +34,7 @@ def invoke (j : State) (p : Process) (token : Address) (x ret : Nat) (xs : List 
 
 variable {p : Process} {token : Address} {x ret n : Nat} {xs : List Nat} {a : Outcome}
 
-theorem checked (img : image p = code) (pc : p.cpu.pc = 1203)
+theorem checked (img : image p = code) (pc : p.cpu.pc = Layout.query)
     (stack : p.cpu.stack = x::ret::xs)
     (asset : (project p.journal p.env.owner).current 0 = token.val)
     (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code) (j : State) :
@@ -47,7 +48,7 @@ theorem checked (img : image p = code) (pc : p.cpu.pc = 1203)
     have h := site img asset room
     rw [stack] at h
     have same : image (ready p) = code := img
-    have g : StaticRead.WordGuard (image (ready p)) (ready p).cpu.pc 63 := by
+    have g : StaticRead.WordGuard (image (ready p)) (ready p).cpu.pc Layout.reject := by
       rw [same]; exact Guards.balance
     rw [path.paid (Nat.le_of_not_lt paid) j]
     exact h.returnedWord g (same.symm ▸ valid) j
@@ -137,7 +138,7 @@ theorem Preserved.calldata (h : Preserved p q token x ret xs a n) :
 theorem Preserved.logs (h : Preserved p q token x ret xs a n) :
     q.journal.ledger.state.logs = p.journal.ledger.state.logs := by rw [h.ledger]
 
-theorem success (img : image p = code) (pc : p.cpu.pc = 1203)
+theorem success (img : image p = code) (pc : p.cpu.pc = Layout.query)
     (stack : p.cpu.stack = x::ret::xs)
     (asset : (project p.journal p.env.owner).current 0 = token.val)
     (width : xs.length ≤ 1016) (valid : ret ∈ EVM.jumpdests code)

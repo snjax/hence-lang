@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.QuoteFinish
 import FormalEVM.Market.Request
 
@@ -26,14 +27,14 @@ def Resolution (j : State) (p : Process) (token : Address) (d : Direction) (e : 
   else if r.env.gas < StaticRead.fee r token then actual = some ⟨j,.exception,0,p.observations⟩
   else Request.Binds p (Request.read token p.env.owner) (Query.child p token) ∧
     if r.journal.depth+1 > 1024 then
-      Answered j p (StaticRead.declined r token [n,landing d e,571]) d e n agrees .refused actual
+      Answered j p (StaticRead.declined r token [n,landing d e,Layout.reply]) d e n agrees .refused actual
     else
       let sub := Query.entry p token
       let child := Query.child p token
       match run sub child with
       | none => actual = none
       | some a =>
-          let q := Query.finish p token n (landing d e) [571] a
+          let q := Query.finish p token n (landing d e) [Layout.reply] a
           Answered j p q d e n agrees a.exit actual ∧
           q.observations = p.observations ++ (⟨.staticCall,child,a.exit,a.gasLeft⟩ :: a.observed) ∧
           Gate.Snapshot p.journal.ledger sub child a ∧
@@ -45,7 +46,7 @@ variable {agrees : Exit → Prop}
 
 private theorem refused (d : Direction) (e : Exact) (n : Nat) (p : Process)
     (ok : agrees .refused) :
-    let q := StaticRead.declined (Query.ready p) token [n,landing d e,571]
+    let q := StaticRead.declined (Query.ready p) token [n,landing d e,Layout.reply]
     Answered j p q d e n agrees .refused (Gate.rejected j q 32) := by
   refine ⟨ok,Query.readyLedger p,?_⟩
   rfl
@@ -55,23 +56,23 @@ private theorem returned (img : image p = code) (empty : p.cpu.memory = [])
     (word : n < EVM.modulus) (pos : 0 < n)
     (ran : run (Query.entry p token) (Query.child p token) = some a)
     (d : Direction) (e : Exact) (ok : agrees a.exit) :
-    let q := Query.finish p token n (landing d e) [571] a
+    let q := Query.finish p token n (landing d e) [Layout.reply] a
     Answered j p q d e n agrees a.exit
-      (Gate.settle j q (landing d e) [n,571] (PeerCall.result a.exit).isSome 27 11) := by
+      (Gate.settle j q (landing d e) [n,Layout.reply] (PeerCall.result a.exit).isSome 27 11) := by
   have sub : run (StaticRead.entry (Query.ready p) token)
       (StaticRead.child (Query.ready p) token (Balance.query p.env.owner)) = some a := by
     unfold Query.entry Query.child at ran
     exact ran
   refine ⟨ok,?_,finishCall img empty eth word pos ran d e j⟩
   unfold Query.finish
-  exact (StaticRead.ledger sub [n,landing d e,571]).trans (Query.readyLedger p)
+  exact (StaticRead.ledger sub [n,landing d e,Layout.reply]).trans (Query.readyLedger p)
 
-theorem body (img : image p = code) (cpu : p.cpu = ⟨1203,[n,landing d e,571],[]⟩)
+theorem body (img : image p = code) (cpu : p.cpu = ⟨Layout.query,[n,landing d e,Layout.reply],[]⟩)
     (asset : (project p.journal p.env.owner).current 0 = token.val)
     (eth : p.journal.ledger.balance p.env.owner < EVM.modulus)
     (word : n < EVM.modulus) (pos : 0 < n) (ok : ∀ ex, agrees ex) (j : State) :
     Resolution j p token d e n agrees (eval j p) := by
-  rw [Query.checked (x:=n) (xs:=[571]) img (by rw [cpu]) (by rw [cpu]) asset
+  rw [Query.checked (x:=n) (xs:=[Layout.reply]) img (by rw [cpu]) (by rw [cpu]) asset
     (by decide) (valid d e) j]
   unfold Resolution Query.invoke
   dsimp only

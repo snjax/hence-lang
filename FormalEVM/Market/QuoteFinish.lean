@@ -1,3 +1,4 @@
+import FormalEVM.Market.Layout
 import FormalEVM.Market.QuotePrice
 import FormalEVM.Market.QueryReturn
 
@@ -39,7 +40,7 @@ private theorem finishBack {j : State} {ret cost : Nat} {xs : List Nat} {ex : Ex
   next h => simp only [show q.env.gas - 38 < cost ↔ q.env.gas < 38+cost by omega]
 
 private theorem atPrice {b : EVM.Frame} {x : Nat} (pc : b.pc = landing d e)
-    (stack : b.stack = [x,571]) : b = ⟨landing d e,[x,571],b.memory⟩ := by
+    (stack : b.stack = [x,Layout.reply]) : b = ⟨landing d e,[x,Layout.reply],b.memory⟩ := by
   cases b
   simp_all
 
@@ -50,22 +51,22 @@ theorem finishCall (img : image p = code) (empty : p.cpu.memory = [])
     (word : n < EVM.modulus) (pos : 0 < n)
     (ran : run (Query.entry p token) (Query.child p token) = some a)
     (d : Direction) (e : Exact) (j : State) :
-    let q := Query.finish p token n (landing d e) [571] a
+    let q := Query.finish p token n (landing d e) [Layout.reply] a
     let out := answer d e (p.journal.ledger.balance p.env.owner) n a.exit
-    Gate.settle j q (landing d e) [n,571] (PeerCall.result a.exit).isSome 27 11 =
+    Gate.settle j q (landing d e) [n,Layout.reply] (PeerCall.result a.exit).isSome 27 11 =
       Gate.finalResult j q (returnFee e out) q.journal (discharge out) := by
   dsimp only
   rw [answerRead]
   cases ok : PeerCall.result a.exit with
   | none => rfl
   | some r =>
-    have h := Query.preserved ran ok n (landing d e) [571]
+    have h := Query.preserved ran ok n (landing d e) [Layout.reply]
     have size := h.size (by rw [empty]; decide)
     have fit := h.balance.symm ▸ eth
     have price := priceReturn d e (h.image.trans img) (atPrice h.pc h.stack)
       (by rw [size]; decide) r h.mload fit word pos j
     rw [h.balance] at price
-    exact finishBack (q:=Query.finish p token n (landing d e) [571] a)
-      (ret:=landing d e) (xs:=[n,571]) price
+    exact finishBack (q:=Query.finish p token n (landing d e) [Layout.reply] a)
+      (ret:=landing d e) (xs:=[n,Layout.reply]) price
 
 end FormalEVM.Market.Quote
