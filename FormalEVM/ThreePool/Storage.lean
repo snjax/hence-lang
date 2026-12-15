@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.InferIndexedPair
 import FormalEVM.IR.Auto.InferExchange
 import FormalEVM.IR.Auto.InferChoiceQueries
 import FormalEVM.IR.Auto.InferPayout
@@ -54,6 +55,9 @@ def virtualPlans := infer_mixed_queries methods selecting [1] using storage
 
 def estimatePlans := infer_choice_queries methods selecting [2] using storage
   kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD]
+
+def singlePlan := infer_indexed_pair methods selecting [9,10] using storage
+  kernels [DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD, DSL.ThreePool.Math.solveY]
 
 def quoteRows := [4,5]
 def quotePlan := infer_queries methods selecting quoteRows using storage

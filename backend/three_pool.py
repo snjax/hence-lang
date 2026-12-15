@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -77,6 +77,12 @@ def virtual_price():
 def estimate():
     return fixed_choice_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.estimatePlans",
                                            invariant_kernels())
+
+
+@lru_cache(maxsize=1)
+def single():
+    kernels = invariant_kernels() | {("FormalEVM.DSL.ThreePool.Math.solveY", None): ("solveY", 4)}
+    return fixed_indexed_pair.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.singlePlan", kernels)
 
 
 @lru_cache(maxsize=1)
@@ -207,51 +213,22 @@ def generate_body(image, methods, events):
                     branches=("plus", "estimate", "lpDifference"),
                     scratch=fixed_choice_queries.Scratch((AMP, D0, D1, SUPPLY), X, U))
 
-    # Retain the two non-output coins in their original order (integer
-    # division makes the order of the product terms observable).
-    def yd(site, j):
-        emit(f"@{site} {mem(D1)} {mem(AMP)} 2 {j} EQ @{site}01 JUMPI")
-        emit(f"{mem(X+64)} {j} ISZERO @{site}12 JUMPI {mem(X)} @solveY JUMP")
-        emit(f"{site}01: DEST {mem(X+32)} {mem(X)} @solveY JUMP")
-        emit(f"{site}12: DEST {mem(X+32)} @solveY JUMP {site}: DEST")
-
-    def factor(j):
-        return f"{j} ISZERO ISZERO {SCALE-1} MUL 1 ADD"
-
-    def at(base, i):
-        return f"{i} 5 SHL {base} ADD"
-
     def charge(val, fee):
         return f"{DEN} {val} {fee} MUL! DIV"
 
-    def payout(val, j):
-        return f"{factor(j)} {PREC} MUL {val} {PREC} MUL! DIV"
+    def withdraw_one(outputs):
+        amount, fee = map(mem, outputs)
+        emit(f"{DX} {amount} LT @few JUMPI {charge(fee,'7 SLOAD')} {amount} ADD!")
+        emit(f"{J} 3 ADD SLOAD SUB! {J} 3 ADD SSTORE")
+        emit(f"{call('redeem','burnOne',I)} {call('pay','sendOne',J,amount)}")
+        emit(f"{I} 0 STORE {amount} 32 STORE")
+        event("RemoveLiquidityOne", 2, "CALLER")
 
-    def change(index, val):
-        return f"{val} {index} 3 ADD SSTORE"
-
-    arm("calc_withdraw_one_coin")
-    emit(f"3 {J} LT ISZERO {BAD} @oneView @single JUMP oneView: DEST {mem(TX)} {EXIT}")
-    arm("remove_liquidity_one_coin")
-    emit(f"{LIVE} 3 {J} LT ISZERO {BAD} @oneWrite @single JUMP oneWrite: DEST")
-    emit(f"{DX} {mem(TX)} LT @few JUMPI {charge(mem(TX+32),'7 SLOAD')} {mem(TX)} ADD!")
-    emit(f"{J} 3 ADD SLOAD SUB! {change(J,'')}")
-    emit(f"{call('redeem','burnOne',I)} {call('pay','sendOne',J,mem(TX))}")
-    emit(f"{I} 0 STORE {mem(TX)} 32 STORE")
-    event("RemoveLiquidityOne", 2, "CALLER")
-    emit(f"single: DEST {amp('oneAmp')} {rate()} {supply('oneSupply')}")
-    save3(X, norm(load_storage(3)))
-    emit(f"{calc_d('oneD',load3(X))} DUP1 {D0} STORE {mem(SUPPLY)} SWAP1 {I} MUL! DIV!")
-    emit(f"{mem(D0)} SUB! {D1} STORE")
-    yd("firstY", J)
-    emit(f"{U} STORE {factor(J)} {mem(U)} {at(X,J)} MLOAD SUB! DIV {TX+32} STORE")
-    for i, x in enumerate(load3(X)):
-        emit(f"{DEN} {mem(D0)} {x} {mem(D1)} MUL! DIV! {J} {i} EQ @selected{i} JUMPI")
-        emit(f"{x} @delta{i} JUMP selected{i}: DEST {mem(U)} SWAP1 delta{i}: DEST SUB!")
-        emit(f"{mem(RATE)} MUL! DIV {x} SUB! {X+32*i} STORE")
-    yd("secondY", J)
-    emit(f"{at(X,J)} MLOAD SUB! 1 SWAP1 SUB! {factor(J)} SWAP1 DIV DUP1 {TX} STORE")
-    emit(f"{mem(TX+32)} SUB! {TX+32} STORE JUMP")
+    single().emit(arm, image.emit, withdraw_one, lookup=external().lookup,
+                  helper=("amp", "ramp", amplification()),
+                  sites=("oneAmp", "oneSupply", "oneD", "firstY", "secondY"),
+                  branches=("selected", "delta"), entry="single", returns=("oneView", "oneWrite"),
+                  scratch=fixed_indexed_pair.Scratch((AMP, RATE, SUPPLY, D0, D1, U, TX+32), X, (TX, TX+32)))
 
     plan = quotes()
     for row in plan.rows:

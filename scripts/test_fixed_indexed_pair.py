@@ -2,51 +2,16 @@
 import argparse
 from copy import deepcopy
 import json
-from unittest.mock import patch
 
 from test_fixed_mixed_queries import ROOT, rejected
 from backend import checked, fixed, fixed_calls, fixed_indexed_pair as pair, generate, lift_graph, three_pool
 
 
 def integrated(linked):
-    ns = "FormalEVM.DSL.ThreePool.Math."
-    kernels = {(ns + name, None): (name, n) for name, n in (("ramp", 5), ("getD", 4), ("solveY", 4))}
-    plan = pair.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                     [9, 10], "FormalEVM.ThreePool.storage", kernels)
+    plan = three_pool.single()
     assert (plan.query, plan.action) == ("calc_withdraw_one_coin", "remove_liquidity_one_coin")
     assert (plan.index, plan.extra, plan.disabled, len(plan.rows[0])) == (1, 1, 19, 3)
-    generate_body = three_pool.generate_body
-
-    def inferred(image, methods, events):
-        generate_body(image, methods, events)
-        src, part = image.source, generate.Image()
-
-        def arm(name):
-            _, count, view = methods[name]
-            assert view == (name == plan.query)
-            assert count == len(plan.inputs) + (0 if view else plan.extra)
-            end = src.index(name + ".body:") + 1
-            part.emit(" ".join(src[src.index(name + ":"):end]))
-            if not view:
-                part.emit("1 0 TSTORE")
-
-        def continuation(outputs):
-            assert outputs == (608, 640)
-            part.emit(" ".join(src[src.index("oneWrite:")+2:src.index("single:")]))
-
-        plan.emit(arm, part.emit, continuation, lookup=three_pool.external().lookup,
-                  helper=("amp", "ramp", three_pool.amplification()),
-                  sites=("oneAmp", "oneSupply", "oneD", "firstY", "secondY"),
-                  branches=("selected", "delta"), entry="single", returns=("oneView", "oneWrite"),
-                  scratch=pair.Scratch((128, 192, 160, 224, 256, 416, 640), 320, (608, 640)))
-        start, end = src.index(plan.query + ":"), src.index("get_dy:")
-        src[start:end] = part.source
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4),
