@@ -85,4 +85,16 @@ example (bad : j.ledger.state.original f.owner 0 = EVM.modulus) :
 #print axioms FormalEVM.IR.Auto.Runtime.world
 #print axioms FormalEVM.IR.Auto.Runtime.receipt
 
+example (cert : Runtime d l c) (h : WorldReady d l c j f)
+    (o : Outcome) (exec : run j f = some o) (success : o.exit.success = true) :
+    ∃ a ∈ d.methods, IR.StaticABI.Decodes a (World.Pure.input f) ∧
+      ∃ n trace, d.admits a.name
+        (IR.Auto.context l (project j f.owner) (World.Execution.context j f)
+          a (World.Pure.input f)) [] ⟨.success n,trace⟩
+        (state l (project o.pending f.owner)) ∧ o.exit = .returned (response a n) :=
+  cert.success h o exec success
+
+#print axioms FormalEVM.IR.Auto.Runtime.success
+#print axioms FormalEVM.IR.Auto.Runtime.explains
+
 end TestAutoWorld

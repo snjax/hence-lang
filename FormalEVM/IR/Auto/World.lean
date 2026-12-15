@@ -198,4 +198,115 @@ theorem WorldSpec.dispatch (spec : WorldSpec d l j f)
   · rw [← unique m mem hit]
     exact ⟨unique,post⟩
 
+/-- An exception is attributable to gas only when the *same* call finishes
+    with a return or revert at a strictly higher frame budget. -/
+def Short (j : State) (f : World.Frame) (o : Outcome) :=
+  o.exit = .exception ∧ ∃ gas later, f.gas < gas ∧ run j {f with gas} = some later ∧
+    ∃ data, later.exit = .returned data ∨ later.exit = .reverted data
+
+def WorldReply (d : DSL.Contract) (j : State) (f : World.Frame) (o : Outcome)
+    (m : DSL.Method) (r : DSL.Result) (entries : List Occurrence) : Prop :=
+  match r with
+  | .failure .staticViolation =>
+    f.readOnly = true ∧ o.exit = .exception ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩
+  | .failure .empty => o.exit = .reverted []
+  | .failure (.typed name args) =>
+    ∃ ty, (⟨name,ty⟩ : DSL.ErrorDef) ∈ d.errors ∧ ty.length = args.length ∧
+      o.exit = .reverted (payload ⟨name,ty⟩ args)
+  | .success n =>
+    o.exit = .returned (response m n) ∧
+    o.pending.ledger.state.logs = commitLogs f.owner.val j.ledger.state.logs entries
+
+/-- Classification at the actual budget. On an ABI match the DSL sees
+    the projected final journal, including rollback on semantic failure. -/
+def Explains (d : DSL.Contract) (l : Layout) (j : State) (f : World.Frame) (o : Outcome) :=
+  Short j f o ∨
+  ((∀ a ∈ d.methods, ¬StaticABI.Decodes a (World.Pure.input f)) ∧ o.exit = .reverted []) ∨
+  ∃ m ∈ d.methods, StaticABI.Decodes m (World.Pure.input f) ∧
+    ∃ r trace entries,
+      d.admits m.name (context l (project j f.owner) (World.Execution.context j f)
+        m (World.Pure.input f)) [] ⟨r,trace⟩ (state l (project o.pending f.owner)) ∧
+      Visible d r trace entries ∧ WorldReply d j f o m r entries
+
+variable {o : Outcome}
+
+private theorem actual {cap : Nat} {rev : Bool} {data : Bytes}
+    (b : Gate.Tariff j f cap rev data t) (exec : run j f = some o) :
+    Short j f o ∨ (project o.pending f.owner = t ∧
+      o.exit = if rev then .reverted data else .returned data) := by
+  obtain ⟨cost,need,_,_,all⟩ := b
+  have eq := Option.some.inj (exec.symm.trans (all f.gas))
+  by_cases low : f.gas < need
+  · rw [ite_eq_left low] at eq
+    have later := all need
+    rw [ite_eq_right (Nat.lt_irrefl _)] at later
+    subst o
+    exact .inl ⟨rfl,need,_,low,later,data,by cases rev <;> simp⟩
+  · rw [ite_eq_right low] at eq
+    subst o
+    exact .inr ⟨project_patch ..,rfl⟩
+
+private theorem replied (path : WorldSettles j f m r t d.errors entries)
+    (exec : run j f = some o) :
+    Short j f o ∨ (project o.pending f.owner = t ∧ WorldReply d j f o m r entries) := by
+  cases r with
+  | failure err =>
+    cases err with
+    | staticViolation =>
+      obtain ⟨ro,eq,all⟩ := path
+      have same := Option.some.inj (exec.symm.trans (all f.gas))
+      subst o
+      exact .inr ⟨eq.symm,ro,rfl,all⟩
+    | empty =>
+      obtain ⟨eq,_,b⟩ := path
+      subst t
+      exact actual b exec
+    | typed name args =>
+      obtain ⟨eq,ty,_,mem,arity,b⟩ := path
+      subst t
+      exact (actual b exec).imp_right fun hit => ⟨hit.1,ty,mem,arity,hit.2⟩
+  | success n =>
+    obtain ⟨logs,_,_,b⟩ := path
+    exact (actual b exec).imp_right fun hit =>
+      ⟨hit.1,hit.2,(congrArg Storage.State.logs hit.1).trans logs⟩
+
+/-- Inversion for an actual World receipt, with no guessed method or result. -/
+theorem Runtime.explains (cert : Runtime d l c) (h : WorldReady d l c j f)
+    (exec : run j f = some o) : Explains d l j f o := by
+  rcases cert.world h with
+    ⟨miss,b⟩ | ⟨a,mem,hit,_,result,post,trace,logs,adm,_,path,_,visible⟩
+  · exact (actual b exec).imp_right fun done => .inl ⟨miss,done.2⟩
+  · rcases replied path exec with short | ⟨eq,reply⟩
+    · exact .inl short
+    · exact .inr (.inr ⟨a,mem,hit,result,trace,logs,eq.symm ▸ adm,visible,reply⟩)
+
+-- A successful World execution always has a matching method and a DSL
+-- success over the actual post-state. No selector or semantic result given.
+theorem Runtime.success (cert : Runtime d l c) (h : WorldReady d l c j f)
+    (o : Outcome) (exec : run j f = some o) (success : o.exit.success = true) :
+    ∃ a ∈ d.methods, StaticABI.Decodes a (World.Pure.input f) ∧
+      ∃ n trace, d.admits a.name
+        (context l (project j f.owner) (World.Execution.context j f)
+          a (World.Pure.input f)) [] ⟨.success n,trace⟩
+        (state l (project o.pending f.owner)) ∧ o.exit = .returned (response a n) := by
+  rcases cert.explains h exec with
+    ⟨bad,_⟩ | ⟨_,bad⟩ | ⟨a,mem,hit,r,trace,logs,adm,_,reply⟩
+  · rw [bad] at success; contradiction
+  · rw [bad] at success; contradiction
+  cases r with
+  | success n =>
+    obtain ⟨ret,_⟩ := reply
+    exact ⟨a,mem,hit,n,trace,adm,ret⟩
+  | failure err =>
+    cases err with
+    | staticViolation =>
+      obtain ⟨_,bad,_⟩ := reply
+      rw [bad] at success; contradiction
+    | empty =>
+      change o.exit = .reverted [] at reply
+      rw [reply] at success; contradiction
+    | typed name args =>
+      obtain ⟨_,_,_,bad⟩ := reply
+      rw [bad] at success; contradiction
+
 end FormalEVM.IR.Auto
