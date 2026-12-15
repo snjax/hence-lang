@@ -136,6 +136,10 @@ theorem exactDebit {x n : Nat} (fit : x < modulus) (ok : n ≤ x) :
     (x + modulus - n) % modulus = x - n :=
   Checked.Plain.sub_word fit ok
 
+theorem deniedDebit {x n : Nat} (short : x < n) :
+    DSL.Checked.sub x n = none :=
+  ite_eq_right (Nat.not_le_of_lt short)
+
 macro "replay_accounts " columns:ident : tactic => `(tactic|
   (repeat
     apply addWrite
@@ -152,6 +156,7 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
       try
         change Funded $columns:ident a s at ready
         obtain ⟨ready, issued⟩ := ready
+        have apart : LP.units f.sender.val ≠ 1 := by unfold LP.units; omega
         have senderBound : ($columns:ident).balance a f.sender.val ≤ ($columns:ident).total a :=
           issued.1.bound f.sender.val
         have creditFits := Sum.credit issued ready.fits senderWidth
@@ -173,12 +178,21 @@ macro "replay_accounts " columns:ident : tactic => `(tactic|
         intros
         first
         | rfl
-        | rename_i z ok fit
-          have enough := creditFits (w 4) _ _ ok
-          erw [safeCredit enough]
-          simp only [Nat.mod_eq_of_lt enough, Normalize.liftSome,
-            DSL.Fixed.Flow.bind, true_and]
-          exact ⟨_, _, rfl, rfl, fit, enough⟩
+        | constructor
+          · intro passed
+            have paid := safeDebit (Nat.le_of_not_lt passed)
+            simp (disch := omega) only [safeDebit, exactDebit, Normalize.liftSome,
+              DSL.Fixed.Flow.bind, ite_true, true_and]
+            first
+            | have enough := creditFits (w 4) _ _ paid
+              erw [safeCredit enough]
+              simp only [Nat.mod_eq_of_lt enough, Normalize.liftSome,
+                DSL.Fixed.Flow.bind, true_and]
+              exact ⟨_, _, rfl, rfl, Nat.lt_of_le_of_lt (Nat.sub_le _ _) senderFits, enough⟩
+            | simp only [modulus]
+              exact ⟨rfl, by omega, by omega⟩
+          · intro short
+            simp only [deniedDebit short, Normalize.liftNone, DSL.Fixed.Flow.bind, liftedFailure]
         | rename_i z ok fit
           simp only [DSL.Checked.add, DSL.Checked.sub] at ok
           split at ok <;> simp at ok

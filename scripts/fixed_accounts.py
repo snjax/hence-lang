@@ -183,6 +183,11 @@ class Updates(fixed_updates.Updates):
             return f"{cls.keys[x[1]]} SLOAD"
         return fixed_updates.source_word(x, depth)
 
+    def debit(self, amount, emit, reject):
+        # Keep [balance, amount, key, amount] until the comparison,
+        # then [balance - amount, key, amount] for the pair of writes.
+        emit(f"{amount} {self.keys[1]} DUP2 DUP2 SLOAD DUP2 DUP2 LT {reject} SUB")
+
     def emit(self, name, arm, emit, *, reject, done, event=None):
         row = self.rows[name]
         if event is not None or row["logs"]:
@@ -192,12 +197,11 @@ class Updates(fixed_updates.Updates):
             # Read the recipient *after* debiting, including on aliases.
             # After debiting n the remaining supply bounds every credit base.
             src, dst = self.keys[1], self.recipient
-            guard = f"{checked.GUARDS['SUB!']} {reject}"
             if self.conserve:
-                emit(f"36 LOAD DUP1 {src} SLOAD {guard} {src} SSTORE")
-                emit(f"{dst} SLOAD ADD {dst} SSTORE")
+                self.debit("36 LOAD", emit, reject)
+                emit(f"SWAP1 SSTORE {dst} SWAP1 DUP2 SLOAD ADD SWAP1 SSTORE")
             else:
-                emit(f"36 LOAD {src} SLOAD {guard} {src} SSTORE")
+                emit(f"36 LOAD {src} SLOAD {checked.GUARDS['SUB!']} {reject} {src} SSTORE")
                 emit(f"36 LOAD {dst} SLOAD {checked.GUARDS['ADD!']} {reject} {dst} SSTORE")
             emit(done)
             return
@@ -205,13 +209,14 @@ class Updates(fixed_updates.Updates):
             # The larger operand (supply) controls overflow. The smaller
             # one (balance) controls underflow. Store supply first in both.
             op, delta = resize
-            i = 0 if op == "add" else 1
-            guard = checked.GUARDS[op.upper() + "!"]
-            emit(f"{self.operand(delta)} DUP1 {self.keys[i]} SLOAD {guard} {reject}")
-            emit(f"SWAP1 {self.keys[1-i]} SLOAD {op.upper()}")
-            if i == 0:
-                emit("SWAP1")
-            emit(f"{self.keys[0]} SSTORE {self.keys[1]} SSTORE")
+            amount = self.operand(delta)
+            supply, balance = self.keys
+            if op == "add":
+                emit(f"{amount} DUP1 {supply} SLOAD {checked.GUARDS['ADD!']} {reject}")
+                emit(f"{supply} SSTORE {balance} SWAP1 DUP2 SLOAD ADD SWAP1 SSTORE")
+            else:
+                self.debit(amount, emit, reject)
+                emit(f"SWAP2 {supply} SLOAD SUB {supply} SSTORE SSTORE")
             emit(done)
             return
         for op in fixed_updates.requirements(row["tests"], reject, resolve=self.operand, flip_mul=False):

@@ -24,6 +24,11 @@ def exercise(folder):
     path = folder / "Shares.lean"
     text = (ROOT / "examples/fixed/Shares.lean").read_text()
     source = text.replace("total", "issued").replace("balance", "units")
+    # Rotate the total-first declarations independently of the backend
+    # order, including the burn where the balance must still be tested first.
+    for op in ("+=", "-="):
+        source = source.replace(f"units[msg.sender] {op} n, issued {op} n",
+                                f"issued {op} n, units[msg.sender] {op} n")
     source = source.replace("units[msg.sender] -= n, units[dst] += n",
                             "units[dst] += n, units[msg.sender] -= n")
     path.write_text(source)
