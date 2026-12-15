@@ -160,7 +160,7 @@ python3 scripts/fem.py build examples/fixed/Settlement.lean .work/Settlement --e
 
 ## Связь с проверенным ERC‑20
 
-Для `Collection`, `Treasury` и `BatchPay` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
+Для `Collection`, `Deposits`, `Treasury` и `BatchPay` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
 
 ```sh
 python3 scripts/fem.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native

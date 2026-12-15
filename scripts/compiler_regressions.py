@@ -143,6 +143,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_fixed_assumed.py")
+        run(sys.executable, "-B", "scripts/test_fixed_assumed_args.py", "--linked")
         run(sys.executable, "-B", "scripts/test_auto_parameter.py")
         run(sys.executable, "-B", "scripts/test_auto_batch.py")
 
