@@ -235,6 +235,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceRedemption.certify", "IR.Auto.ServiceMoreIssue.certify", "IR.Auto.ServiceRouteSettlement.eval",
     "IR.Auto.ServiceLiquidityEntry.Certificate.resolution",
     "IR.Auto.ServiceRoutes.Resolution.source", "IR.Auto.ServiceRouteSource.Arguments.agree",
+    "IR.Auto.ServiceRouteSource.Pricing.history", "IR.Auto.ServiceRouteSource.Reads.blocked",
     "IR.Auto.ServiceRouteSource.Arguments.operands", "IR.Auto.ServiceRouteSource.Certificate.pricing",
     "IR.Auto.ServiceRoutes.Execution.resolve", "Market.Replay.Stages.route",
     "IR.Auto.ServiceRoutePrice.Certificate.input", "IR.Auto.ServiceRoutePrice.Certificate.output",
