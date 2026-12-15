@@ -35,6 +35,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .op inst tail, pc => emitOp c labels pc inst && fast c labels tail (inst.after pc)
   | .branch d no yes, pc => test c pc [.op 87] && decide (d ∈ labels) &&
       fast c labels no (pc+1) && fast c labels yes d
+  | .msize tail, pc => test c pc [.op 89] && fast c labels tail (pc+1)
   | .self tail, pc => test c pc [.op 48] && fast c labels tail (pc+1)
   | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)

@@ -15,6 +15,7 @@ inductive Trace where
   | op (step : EmitOp) (tail : Trace)
   | branch (d : Nat) (no yes : Trace)
   | self (tail : Trace)
+  | msize (tail : Trace)
   | word (k : Nat) (tail : Trace)
   | mstore (tail : Trace)
   | mload (tail : Trace)
@@ -36,6 +37,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .branch d no yes, pc => Region.sees c pc [.op 87] && decide (d ∈ labels) &&
       no.check c labels (pc+1) && yes.check c labels d
   | .self tail, pc => Region.sees c pc [.op 48] && tail.check c labels (pc+1)
+  | .msize tail, pc => Region.sees c pc [.op 89] && tail.check c labels (pc+1)
   | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
@@ -86,6 +88,8 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     else False
   | .self tail, xs, t, ws, prog =>
     if xs.length < 1024 then tail.eval data i e time logs Q (e.self::xs) t ws prog else False
+  | .msize tail, xs, t, ws, prog =>
+    if xs.length < 1024 then tail.eval data i e time logs Q (32*ws.length::xs) t ws prog else False
   | .word k tail, off::v::xs, t, ws, prog =>
     if off = 32*k ∧ xs.length ≤ 1024 then
       tail.eval data i e time logs Q xs t (Sparse.put ws k v) prog
@@ -227,6 +231,13 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
       exact Through.path (Sequence.pricedRevert deny lim bad) path
     · intro paid ys path model
       exact Through.path (ih img ready model last) path
+  | msize tail ih =>
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine Through.pureOp (ih img ready proof ok.2) (g:=2) ?_ (by decide) (by simp; omega)
+    simp only [img,EVM.step,ok.1,payload_size,show EVM.words (32*ws.length) = ws.length by
+      unfold EVM.words; omega]
   | self tail ih =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof

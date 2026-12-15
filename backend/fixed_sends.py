@@ -242,7 +242,7 @@ def _cache(call, budget, reuse):
     return keep
 
 
-def emit(calls, arm, emit, *, done, reuse=True):
+def emit(calls, arm, emit, *, done, reuse=True, compact=True):
     if not calls:
         return
     windows = _windows(calls)
@@ -307,8 +307,20 @@ def emit(calls, arm, emit, *, done, reuse=True):
                 return resolve(("arg", int(src[3:])), depth)
             return SOURCES[src]
 
+        # Reuse a live argument at the boundary between the requests and
+        # the commit. With no intermediate bindings all request sources are
+        # absolute, so an extra word cannot change a later DUP's depth.
+        tail = []
+        if compact and not call.reads and not any(s.before for s in (call, *call.following)):
+            tail = [f"{source(src)} {slot} SSTORE" for slot, src in call.writes]
+            if call.effect:
+                tail.extend(fixed_updates.effects(call.effect, reject, depth, reuse=reuse))
+        carried = False
         # Replies overwrite only word zero. The trace checker ensures that
         # retained words still encode exactly the next request's arguments.
+        # CALL and STATICCALL overwrite the first word but never shrink
+        # memory. Only a new high-water mark may use MSIZE as its offset.
+        peak = 0
         previous = ()
         for j, step in enumerate((call, *call.following)):
             if j and step.before:
@@ -318,7 +330,14 @@ def emit(calls, arm, emit, *, done, reuse=True):
             emit(f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
-                    emit(f"{source(src)} {32*k} STORE")
+                    offset = "MSIZE" if compact and k > peak else 32*k
+                    operand = source(src)
+                    if tail and not carried and src.startswith("arg") and tail[0].startswith(operand + " "):
+                        tail[0] = tail[0].removeprefix(operand + " ")
+                        operand += " DUP1"
+                        carried = True
+                    emit(f"{operand} {offset} STORE")
+            peak = max(peak, len(step.args))
             previous = step.args
             if j in call.reads:
                 ret = f"received{i}_{j}"
@@ -334,6 +353,11 @@ def emit(calls, arm, emit, *, done, reuse=True):
                 depth += 1
             else:
                 _call(emit, step, i, j, *windows, target=key(step.target, depth + 1))
+        if tail:
+            for part in tail:
+                emit(part)
+            emit(done)
+            continue
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
         if call.effect and (keys or saved):

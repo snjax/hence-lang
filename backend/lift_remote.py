@@ -54,8 +54,12 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
         raise ValueError("mutable ABI policy requires a guarded entry")
     left = fuel
 
-    def walk(pc, stack, visited):
+    def visit(pc, stack, visited, extent):
         nonlocal left
+
+        def walk(dest, words, seen):
+            return visit(dest, words, seen, extent)
+
         left -= 1
         key = pc, stack
         if left < 0 or key in visited or not 0 <= pc < len(code) or len(stack) > 1024:
@@ -70,6 +74,7 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
             ret = stack[-1-arity]
             if ret is None or not 0 <= ret < len(code) or code[ret] != 0x5b:
                 raise ValueError(f"invalid subroutine return at pc {pc}")
+            extent = None
             out = stack[:-1-arity] + (None,)
             return f"(.kernel {name} {ret} {walk(ret, out, seen)})"
         if effects and (code.startswith(lift.RELEASE, pc) or code[pc:] == lift.RELEASE[:-1]):
@@ -77,9 +82,11 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
         if code.startswith(lift.REJECT, pc):
             return ".revert"
         op, nxt = code[pc], pc + 1
-        if not mixed and op == 0x59:
-            # Keep the size symbolic. Lean uses the actual word list.
-            return f"(.msize {walk(nxt, stack + (None,), seen)})"
+        if op == 0x59:
+            # Infer a static .word index for the offset only. The checker
+            # proves MSIZE from actual memory, including across requests.
+            offset = extent if code[nxt:nxt+1] == b"\x52" else None
+            return f"(.msize {walk(nxt, stack + (offset,), seen)})"
         if not effects and op == 0xf3 and (stack[-2:] == (32, 0) or
                                           not mixed and stack[-2:] == (None, 0)):
             return ".reply"
@@ -88,6 +95,7 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
                 raise ValueError(f"REVERT underflow at pc {pc}")
             return ".reason"
         if mixed and 0xa0 <= op <= 0xa4:
+            extent = None
             count = op - 0xa0
             if len(stack) < count + 2:
                 raise ValueError(f"LOG underflow at pc {pc}")
@@ -103,7 +111,13 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
             name = {0x02: "mul", 0x1b: "shl", 0x1c: "shr"}[op]
             return f"(.{name} {walk(nxt, stack[:-2] + (None,), seen)})"
         if op == 0x5a:
-            if mixed and code.startswith(b"\x5a\xf1", pc):
+            # All recognised requests use [28, 28+4+32*n) and return
+            # into word zero. Larger requests can expand memory as well.
+            call = code.startswith(b"\x5a\xf1", pc)
+            size = 4 if call else 3
+            if extent is not None and len(stack) >= size and stack[-size] is not None:
+                extent = max(extent, 28 + stack[-size])
+            if mixed and call:
                 ack = lift_ack.recover(code, pc, stack)
                 recur = walk(ack.ret, stack[:-ack.popped], seen)
                 return f"(.move {ack.mode} {ack.reject} {ack.ret} {recur})"
@@ -114,6 +128,8 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
             return f"(.invoke {bad} {ret} {walk(ret, stack[:-6] + (None,), seen)})"
         if op == 0x30:
             return f"(.self {walk(nxt, stack + (None,), seen)})"
+        if op in (0x51, 0x52) and stack and extent is not None:
+            extent = None if stack[-1] is None else max(extent, stack[-1] + 32)
         if op == 0x51:
             if not stack or stack[-1] is not None and stack[-1] % 32:
                 raise ValueError(f"expected aligned MLOAD at pc {pc}")
@@ -159,7 +175,7 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
         if not code.startswith(lift.ACQUIRE, start):
             raise ValueError("expected transient acquire")
         start += len(lift.ACQUIRE)
-    return walk(start, (), frozenset())
+    return visit(start, (), frozenset(), 0)
 
 
 def module(namespace, code, starts, *, mixed=False, fuel=512, kernels=None, arithmetic=False):

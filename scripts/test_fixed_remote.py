@@ -62,10 +62,10 @@ def check_inline_width(source, folder):
     remote = compiler.fixed_update_image.fixed_remote
     emit = remote.emit
 
-    def too_wide(reads, arm, send, *, done):
+    def too_wide(reads, arm, send, **options):
         def bad_length(fragment):
             send(fragment.replace("RETURNDATASIZE 32 EQ", "RETURNDATASIZE MSIZE EQ"))
-        emit(reads, arm, bad_length, done=done)
+        emit(reads, arm, bad_length, **options)
 
     bad = folder / "badLength"
     with patch.object(remote, "emit", too_wide):

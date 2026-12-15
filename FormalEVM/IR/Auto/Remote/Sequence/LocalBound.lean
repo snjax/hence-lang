@@ -17,7 +17,7 @@ def Trace.localLimit : Trace → Option Nat
     let a ← no.localLimit
     let b ← yes.localLimit
     return 10 + max a b
-  | .self tail => tail.localLimit.map (2 + ·)
+  | .self tail | .msize tail => tail.localLimit.map (2 + ·)
   | .word k tail => tail.localLimit.map (3 + memCost (32*k+32) + ·)
   | .calc binOp reject tail => tail.localLimit.map ((Checked.Op.bin binOp).fee reject + ·)
   | .mul tail => tail.localLimit.map (5 + ·)
@@ -26,7 +26,7 @@ def Trace.localLimit : Trace → Option Nat
   | _ => none
 
 def Trace.frontier : Trace → List Trace
-  | .op _ tail | .self tail | .word _ tail | .mul tail | .shl tail | .shr tail => tail.frontier
+  | .op _ tail | .self tail | .msize tail | .word _ tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
   | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
@@ -82,6 +82,15 @@ private theorem Trace.within
     split at proof <;> try contradiction
     refine (ih ok.2 proof rest finish).pureOp (g:=3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok.1]
+  | msize tail ih =>
+    simp only [localLimit,Option.map_eq_some_iff] at bound
+    obtain ⟨n,rest,rfl⟩ := bound
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    refine (ih ok.2 proof rest finish).pureOp (g:=2) ?_ (by decide) (by simp; omega)
+    simp only [EVM.step,ok.1,payload_size,show EVM.words (32*ws.length) = ws.length by
+      unfold EVM.words; omega]
   | self tail ih =>
     simp only [localLimit,Option.map_eq_some_iff] at bound
     obtain ⟨n,rest,rfl⟩ := bound

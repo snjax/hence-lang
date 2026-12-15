@@ -67,7 +67,7 @@ STRICT_WORD = ("GAS STATICCALL ISZERO @reject JUMPI "
                "RETURNDATASIZE 32 XOR @reject JUMPI 0 MLOAD SWAP1 JUMP")
 
 
-def emit(reads, arm, emit, *, done, inline=False):
+def emit(reads, arm, emit, *, done, inline=False, compact=True):
     """Inline individual strict reads or reuse the shared STATICCALL helper."""
     if not reads:
         return
@@ -84,7 +84,8 @@ def emit(reads, arm, emit, *, done, inline=False):
         # Right-align the selector at offset 28, immediately before the arguments.
         emit(f"{r.tag} 0 STORE")
         for k, src in enumerate(r.args, 1):
-            emit(f"{SOURCES[src]} {32*k} STORE")
+            offset = "MSIZE" if compact else 32*k
+            emit(f"{SOURCES[src]} {offset} STORE")
         # No argument words means the selector is the only allocated word.
         # Replay must prove MSIZE both here and on return from the child.
         word = "MSIZE" if not shared and not r.args else "32"

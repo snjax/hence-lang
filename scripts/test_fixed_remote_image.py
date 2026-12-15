@@ -42,6 +42,16 @@ def send_image(count, slots, sizes, *, separate=False):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows)
 
 
+def variable_width():
+    # Keep the first and third words across STATICCALL. A later extension
+    # from two to four arguments must reuse the third word before MSIZE.
+    args = [["sender", "self", "sender"], ["self"], ["self", "sender"],
+            ["self", "sender", "temp0", "self"]]
+    steps = [dict(target=0, tag=0xaabbcc00+i, args=v) for i, v in enumerate(args)]
+    row = dict(steps[0], name="vary", types=[], reads=[1], following=steps[1:], writes=[])
+    return compile_runtime(fixed_updates.Updates([]), methods={"vary": (0x11223344, 0, False)}, sends=[row])
+
+
 def checked_request():
     arg = ["arg", 0]
     val = ["slot", 3]
@@ -63,12 +73,12 @@ class RemoteImage(unittest.TestCase):
         self.assertEqual(fixed_sends._cache(call, 2, True), {tuple(val), tuple(arg)})
         old_emit = fixed_sends.emit
         with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
-                          old_emit(*args, **(kw | {"reuse": False}))):
+                          old_emit(*args, **(kw | {"reuse": False, "compact": False}))):
             old = compile_runtime(local, **kw)
         new = compile_runtime(local, **kw)
         self.assertEqual(sha256(old.code).hexdigest(),
                          "541af11c1aa872b9bfb896476ae81060ee4e0c58bb516989d96b48b8f20cf72a")
-        self.assertEqual(len(old.code) - len(new.code), 4)
+        self.assertEqual(len(old.code) - len(new.code), 7)
         load = bytes.fromhex("600435")
         for image, count in ((old, 3), (new, 1)):
             self.assertEqual(image.code.count(load), count)
@@ -85,6 +95,14 @@ class RemoteImage(unittest.TestCase):
             dict(target=1, tag=0x98765432, args=["arg0"])],
             effect=dict(tests=[], writes=[[3, ["temp", 0]]], logs=[]))
         self.assertFalse(fixed_sends._cache(fixed_sends.Send.parse(twice), 2, True))
+
+    def test_msize_across_calls(self):
+        out = variable_width()
+        hint = lift_remote.trace(out.code, out.body_pc[0], effects=True, mixed=True)
+        self.assertEqual(hint.count(".msize "), 4)
+        self.assertEqual(hint.count(".move "), 3)
+        self.assertEqual(hint.count(".invoke "), 1)
+        self.assertEqual([hint.count(f".word {i} ") for i in range(5)], [4, 2, 2, 2, 1])
 
     def test_strict_call_layout(self):
         for count in (1, 2, 3, 16):
@@ -205,18 +223,18 @@ class RemoteImage(unittest.TestCase):
             "5b5afa15601e573d602018601e575f519056"
             "5b5034601e576370a082315f5230602052602260205f6024601c600354602956"
             "5b5034601e576370a082315f5230602052602260205f6024601c600354602956")
-        self.assertEqual(len(old)-len(build(2).code), 5)
+        self.assertEqual(len(old)-len(build(2).code), 7)
         archived = build(2, match_code=old)
         self.assertEqual(archived.code, old)
         self.assertIn(".invoke ", lift_remote.trace(old, archived.body_pc[0]))
 
-        # Three one-argument reads cost five extra bytes to inline. Twenty-three
+        # Three one-argument reads cost five extra bytes to inline. Twenty-four
         # completed reads amortize that cost. A selector miss saves no body gas.
         for n, args, options, direct in (
                 (2, ("self",), {}, True), (3, (), {}, True), (3, ("self",), {}, False),
-                (3, ("self",), dict(expected_calls=22), False),
-                (3, ("self",), dict(call_weights={"g1": 23}), True),
-                (3, ("self",), dict(call_weights={"g1": 22, "0x00000000": 1}), False),
+                (3, ("self",), dict(expected_calls=23), False),
+                (3, ("self",), dict(call_weights={"g1": 24}), True),
+                (3, ("self",), dict(call_weights={"g1": 23, "0x00000000": 1}), False),
                 (4, ("self",), dict(expected_calls=23), False),
                 (4, ("self",), dict(call_weights={"g1": 300}), True)):
             with self.subTest(count=n, args=args, options=options):
@@ -260,7 +278,7 @@ class RemoteImage(unittest.TestCase):
         self.assertRaises(ValueError, lift_remote.trace, code, local, effects=True)
         self.assertIn(".word", lift.trace(code, getter))
         self.assertTrue(code.startswith(lift.ACQUIRE + bytes.fromhex("6318160ddd5f52"), action))
-        self.assertTrue(code.startswith(bytes.fromhex("6370a082315f5230602052"), view))
+        self.assertTrue(code.startswith(bytes.fromhex("6370a082315f52305952"), view))
         self.assertIn(bytes.fromhex("60205f6004601c600554"), code[action:])
         self.assertIn(bytes.fromhex("60205f6024601c600354"), code[view:action])
         read = lift_remote.trace(code, view)
@@ -288,7 +306,7 @@ class RemoteImage(unittest.TestCase):
             if row is read:
                 self.assertIn(".reply", hint)
                 self.assertLess(hint.index(".caller"), hint.index(".self"))
-                self.assertIn(bytes.fromhex("5f5f523360205230604052"), out.code)
+                self.assertIn(bytes.fromhex("5f5f52335952305952"), out.code)
                 self.assertIn(bytes.fromhex("60205f6044601c5f54"), out.code)
             else:
                 self.assertIn(f".push 32 {top-1}", hint)
@@ -316,7 +334,7 @@ class RemoteImage(unittest.TestCase):
                 self.assertNotIn(".mload", hint)
             short = not row["args"]
             self.assertIn(f" {str(short).lower()} ", hint)
-            self.assertEqual(hint.count(".msize"), (1 + int(not effects)) if short else 0)
+            self.assertEqual(hint.count(".msize"), (1 + int(not effects)) if short else len(row["args"]))
             for offset in range(1, 10 if short else 11):
                 changed = bytearray(out.code)
                 changed[pc + offset] ^= 1
@@ -375,6 +393,18 @@ class RemoteImage(unittest.TestCase):
                 self.assertEqual([(c["type"], c["to"], c["input"]) for c in frame["calls"]],
                                  [("CALL", peers[i % slots], f"0xaabbcc0{i}" + word(base["from"]) + word(addr) * (i % sizes))
                                   for i in range(3)])
+
+            out = variable_width()
+            addr = deploy(out.code, [(0, "addr", int(peers[0], 16))])
+            receipt = rpc.send(dict(base, to=addr, data="0x11223344"))
+            self.assertEqual(receipt["status"], "0x1")
+            frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+            owner, me = word(base["from"]), word(addr)
+            self.assertEqual([(c["type"], c["input"]) for c in frame["calls"]], [
+                ("CALL", "0xaabbcc00" + owner + me + owner),
+                ("STATICCALL", "0xaabbcc01" + me),
+                ("CALL", "0xaabbcc02" + me + owner),
+                ("CALL", "0xaabbcc03" + me + owner + word(1) + me)])
 
             # Retain the slot and argument across the checked path, then
             # consume the result of the last addition in the final store.
