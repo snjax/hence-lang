@@ -9,8 +9,8 @@ zero additional native facts. Measurements use Anvil 1.4.4 on Cancun.
 
 | Variant | Runtime bytes | Deployment gas | Gas for 18 calls | Combined gas |
 | --- | ---: | ---: | ---: | ---: |
-| Fixed default | 409 | 208,668 | 594,538 | 803,206 |
-| Fixed `--call-weight current=1200` | 396 | 205,858 | 581,764 | 787,622 |
+| Fixed default | 400 | 206,722 | 594,008 | 800,730 |
+| Fixed `--call-weight current=1200` | 388 | 204,130 | 581,234 | 785,364 |
 | Guarded Solar gas/1 | 402 | 207,553 | 580,742 | 788,295 |
 | Guarded Lithe Prague | 423 | 212,077 | 581,735 | 793,812 |
 | Guarded solc viaIR/1 | 567 | 244,042 | 584,066 | 828,108 |
@@ -23,8 +23,9 @@ gas. All five successful updates cost less than the default build.
 `schedule.zero` costs 3 extra gas. The rejected deployment and overflow
 controls are excluded from totals.
 
-The deployment saving covers a 1,022 gas deficit on calls against guarded
-Solar and a 29 gas deficit against guarded Lithe. Without the transient
+Compared with guarded Solar, profiled Fixed saves 3,423 gas on deployment,
+uses 492 more gas across 18 calls and saves 2,931 overall. Compared with
+guarded Lithe it saves 7,947 on deployment and 501 on calls. Without the transient
 guard Solar and Lithe achieve lower combined totals at 781,169 and 782,586.
 These totals apply to this history only. Each row uses one build throughout.
 

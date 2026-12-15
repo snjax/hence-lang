@@ -41,7 +41,7 @@ the main history total.
 ## Result on the recorded images
 
 Of the 35 settings including Fixed, 13 produced distinct creation/runtime pairs.
-For the guarded comparison Fixed used 803,206 gas across deployment and the
+For the guarded comparison Fixed used 800,730 gas across deployment and the
 18 calls, Solar 788,295, Lithe 793,812 and solc 828,108. Without a guard the
 lowest total was 781,169 for Solar.
 
@@ -51,5 +51,8 @@ frozen and deadline reads each cost 29,720 gas in Fixed and 25,530 in guarded
 Solar. The opcode traces show four SLOADs in Fixed versus two in Solar on
 these calls. The current shared function loads all four inputs before testing
 the deadline. The references read only the deadline and target when expired.
-For successful state changes Solar's guarded source spent 200 gas on transient
-accesses and Fixed spent 300. These are workload-specific results.
+For successful state changes both guarded Solar and Fixed spend 200 gas on
+transient accesses. The Fixed compiler checks the lock and probes writability
+once. These methods make no external calls. The
+[forecast](../schedule-forecast/README.md) measures the same history with
+code selection tuned for frequent reads of `current`.
