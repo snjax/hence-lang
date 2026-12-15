@@ -1,5 +1,9 @@
 # MeasuredMarket on Cancun
 
+This historical A/B isolates body sharing with the earlier checkedMax
+source. The [current compiler comparison](../measured_compilers/README.md)
+uses the capped invariant and two additional arithmetic optimizations.
+
 Sharing the two directions of the swap saves **58,576 gas on deployment**
 and **1,769 on ten calls**. A successful `sellX` costs 274 less and a
 successful `sellY` costs 297 less. The empty-reserve refusal costs 18 more
@@ -45,14 +49,16 @@ history is a differential test. The measured savings apply to these ten calls.
 
 ## Reproduction
 
-Use a checkout containing this benchmark and the same source and checker
-as the shared revision. Run from the repository root with the pinned Anvil
-installed by `python3 bench/toolchain.py`. Build both revisions from the
-same Git history in clean worktrees. Only the two compiler modules and a
-regression test differ between those revisions.
+Run the benchmark in the pinned checkout below. This matters because
+verification compares the original contract declaration with the local
+source, which has since changed. The two compiler revisions used for the
+A/B differ in two compiler modules and a regression test.
 
 ```sh
 export LEAN_NUM_THREADS=2
+git worktree add --detach ../measured-sharing 6baf43552eaf8f1ddfceaf1af0c2f15f8a8b9169
+cd ../measured-sharing
+python3 bench/toolchain.py
 mkdir -p .work
 git worktree add --detach .work/mm-before 98addc8aa4837aa487fb1ce6b09d0e6fa3f9e4fb
 git worktree add --detach .work/mm-after d5c2fb13a55c81730a0b1955940204e800fd7695

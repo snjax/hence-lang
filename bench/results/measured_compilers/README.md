@@ -1,16 +1,17 @@
 # MeasuredMarket across compilers
 
-Fixed has the cheapest deployment and the lowest combined cost in this
-ten-call history. Solar saves **345 gas on the calls**, including **40 on
-each successful sellX and 18 on each successful sellY**. Fixed saves 9,261
-on deployment, leaving an advantage of 8,916 for the whole history.
+Fixed has the cheapest deployment and each of the four cheapest successful
+calls in this history. Against the best Solar build, it saves **12,941 gas
+on deployment** and **40 gas across ten calls**. Each successful sellX saves
+15 and each sellY saves 37. Six reverts together cost 64 more, so the narrow
+call advantage depends on the mix of transactions.
 
 Each row uses a single build with the lowest deployment plus call total
 for that compiler. Gas comes from mined Cancun receipts.
 
 | Compiler and build | Runtime bytes | Deploy | 4 successes | 6 reverts | 10 calls | Deploy + calls |
 |---|---:|---:|---:|---:|---:|---:|
-| Fixed default, v00 | 357 | 176,257 | 240,982 | 232,582 | 473,564 | 649,821 |
+| Fixed default, v00 | 340 | 172,577 | 240,762 | 232,417 | 473,179 | 645,756 |
 | solc viaIR, 1 run, eager, v01 | 510 | 211,167 | 241,602 | 235,291 | 476,893 | 688,060 |
 | Solar gas, 1 run, slots, v19 | 398 | 185,518 | 240,866 | 232,353 | 473,219 | 658,737 |
 | Lithe Prague, lazy, v16 | 698 | 250,173 | 243,238 | 234,047 | 477,285 | 727,458 |
@@ -20,7 +21,8 @@ for that compiler. Gas comes from mined Cancun receipts.
 aggregate comes from one build. For example, the cheapest solc calls cost
 474,268 with v21, whose deployment costs 271,972. Fixed wins against all
 three on empty reserves and insufficient allowance. It trails all three
-on the rejected private selector.
+on the rejected private selector. Solar also saves 30 on the sellX minimum
+failure and 5 each on the two zero-output sellY refusals.
 
 ## Where the difference comes from
 
@@ -32,14 +34,24 @@ memory and CALL overhead. Both successes per direction give the same
 phase vector for a given build.
 
 From the return of the final balance read through the payout CALL,
-Fixed spends 528 gas and Solar v19 spends 411. Fixed saves 57 on sellX
-or 79 on sellY before this interval and another 20 on exit. This points
-to checked arithmetic as a candidate for optimization. In particular,
-[the generic multiplication check](../../../backend/checked.py) reconstructs
-a factor by division even for constants. A compiler could specialize the
-overflow checks for known nonzero constants and use a proven positive
-denominator to simplify the final division. The 117 gas difference also
-includes stack management and transfer encoding.
+Fixed spends 473 gas and Solar v19 spends 411. Fixed saves 57 on sellX
+or 79 on sellY before this interval and another 20 on exit. The 62 gas
+difference includes checked arithmetic, stack management and transfer
+encoding.
+
+The [Fixed compiler](../../../backend/fixed_updates.py) now uses the
+nonzero factors 997 and 1000 as divisors when checking the low products
+for overflow. This saves 15 gas per product. It also tracks positivity
+of immutable values through successful checked additions and products.
+Here the first balance is positive, so the sum of its checked product
+with 1000 and the net input cannot be zero. Omitting the redundant zero
+test saves another 25 gas. A second reply from the same address gets a
+fresh binding, with no inherited positivity assumption. Lean checks
+the resulting code against the original checked calculation.
+
+Seven transactions reach all three operations. Compared with the
+[357-byte shared body](../measured_market/README.md), the smaller checks
+save 17 runtime bytes, 3,680 gas on deployment and 385 on these calls.
 
 ## Comparison and limits
 
@@ -59,7 +71,7 @@ function calldata and reject short and payable calls.
   and loads the second address after the first balance check. A third
   Solidity form passes two storage slot numbers through assembly and
   loads each address at first use, as Fixed does. Omitting this form would
-  make the lowest Solar call total 473,810, reversing the ranking.
+  raise the lowest Solar call total from 473,219 to 473,810.
 * solc 0.9.0 uses legacy and viaIR with metadata disabled. Solar 0.3.1
   uses gas and size optimization. Both target Cancun at 1, 200, 10,000
   and 1,000,000 runs. Lithe 0.7.0 targets Prague. Both Lithe images ran
@@ -106,10 +118,11 @@ child gas, trust and observations.
 
 ## Reproduction
 
-Use this benchmark checkout with engine revision
-`45952c721b254ff0976f7088da54ea9d060dd31d` and the shared driver from
-`6baf43552eaf8f1ddfceaf1af0c2f15f8a8b9169`. From the repository root,
-install the pinned tools and run the build and comparison.
+Use the checkout containing these tables. The measurement uses the Fixed
+compiler with checked constant multiplication and positive-divisor analysis,
+and the shared driver from `6baf43552eaf8f1ddfceaf1af0c2f15f8a8b9169`.
+From the repository root, install the pinned tools and run the build
+and comparison.
 
 ```sh
 export LEAN_NUM_THREADS=2

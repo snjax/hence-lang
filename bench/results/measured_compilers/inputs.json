@@ -67,8 +67,8 @@
         "short": false,
         "suffix": false
       },
-      "creation_sha256": "f40cda0ed5630e611a2b8b623a48019fe89d464b2061b283e0f7b0957a5fd7a4",
-      "runtime_sha256": "dedcc12c24340c7a4bf4d098cc0f0c51ccd0bc9c5610c83c06db82e473b7de51"
+      "creation_sha256": "b2590d306e1dc9400dc8054e87a0236248473dbe6708d45d4291a3f1b72cf34e",
+      "runtime_sha256": "383ea0ce942c9079dd5ee36b200e28485934033c416987bbda04f179cc26e8c6"
     },
     "v01": {
       "checked_swaps": 40,
