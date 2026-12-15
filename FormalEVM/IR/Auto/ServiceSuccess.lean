@@ -29,17 +29,21 @@ variable {code : EVM.Bytes} {p : Process} {token : Address}
 def Priced (code : EVM.Bytes) (p : Process) (token : Address)
     (query reject exit : Nat) (s : ServiceReserve.Site) (resume : Nat)
     (dir : DSL.Exchange.Direction) (e : DSL.Exchange.Exact) (head : Nat) (xs : List Nat)
-    (k : StaticWord.Continuation) (o : Outcome) : Prop :=
+    (k : StaticWord.Continuation) (o : Outcome) (post : Process → Nat → Nat → Prop) : Prop :=
   ∃ b n x, Ready code p token query reject exit s resume dir e head xs b x ∧
     Read p token b.observations n ∧ Locked p.env.owner token p.observations b.observations n ∧
-    EVM.read 32 b.cpu.memory = n ∧ quote (snapshot p) dir e n = .success x ∧ k b x = some o
+    EVM.read 32 b.cpu.memory = n ∧ quote (snapshot p) dir e n = .success x ∧
+    k b x = some o ∧ post b n x
 
-theorem outcome_success (checked : ServiceReserve.Checked code query reject s)
+theorem outcome_success {post : Process → Nat → Nat → Prop}
+    (checked : ServiceReserve.Checked code query reject s)
     (img : image p = code) (owner : p.env.codeAt = p.env.owner)
     (slot : (project p.journal p.env.owner).current 0 = token.val)
     (eq : outcome j p token query reject exit s resume dir e head xs k = some o)
-    (ok : o.exit.success = true) :
-    Priced code p token query reject exit s resume dir e head xs k o := by
+    (ok : o.exit.success = true)
+    (more : ∀ b n x, Ready code p token query reject exit s resume dir e head xs b x →
+      quote (snapshot p) dir e n = .success x → k b x = some o → post b n x) :
+    Priced code p token query reject exit s resume dir e head xs k o post := by
   have localCode : p.journal.ledger.code p.env.owner = code := by rw [←owner]; exact img
   obtain ⟨b,n,h,cont⟩ := readReserve_success img slot eq ok
   unfold priced at cont
@@ -50,8 +54,8 @@ theorem outcome_success (checked : ServiceReserve.Checked code query reject s)
   unfold Market.Exact.low at cont
   prune_failures cont with ok
   rename_i paid
-  exact ⟨_,n,x,h.advance value (Nat.le_of_not_lt paid),h.history,h.reads checked localCode,
-    h.word,value,cont⟩
+  have next := h.advance (resume:=resume) value (Nat.le_of_not_lt paid)
+  exact ⟨_,n,x,next,h.history,h.reads checked localCode,h.word,value,cont,more _ _ _ next value cont⟩
 
 end ServiceQuoteResult
 end FormalEVM.IR.Auto

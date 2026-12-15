@@ -3,8 +3,7 @@ import FormalEVM.IR.Auto.ServiceDispatch
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
-import FormalEVM.IR.Auto.ServiceSuccess
-import FormalEVM.IR.Auto.ServiceSettlement
+import FormalEVM.IR.Auto.ServiceTradeResult
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceLiquidityHistory
 import FormalEVM.IR.Auto.ServiceRouteReserve
@@ -156,6 +155,8 @@ def Witness.priced (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : St
     (w.priceSites t.direction t.exact).resume t.direction t.exact args.head! args.tail
     (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
       w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit) o
+    (fun q n _ => ∀ st, DSL.Exchange.token st = token.val →
+      ServiceSettlement.Delivered actions imports q o st (ServiceSettlement.pricedModel call d n st))
 
 def Witness.routedSwap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
     (token : World.Address) (r : ServiceRoutes.Hop) (fee : ServiceRouteSettlement.Fee) :
@@ -292,7 +293,12 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     intro o ran ok
     obtain ⟨valid,free,g,paid,finish⟩ := reached.success ran ok
     refine ⟨(model valid).1,(model valid).2,free,g,paid,?_⟩
-    exact ServiceQuoteResult.outcome_success (h.direct.reserves.site _ _) img owner asset finish ok
+    refine ServiceQuoteResult.outcome_success (h.direct.reserves.site _ _) img owner asset finish ok ?_
+    intro b n x ready price result st coin
+    let t := trade call d
+    let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+    have addr : to.val = t.recipient := Nat.mod_eq_of_lt (model valid).1.recipient
+    exact h.settlement.deliver (call:=call) owner (model valid).2 addr ready price result ok coin
   · intro b token factory img cpu coin reg j
     exact ServiceFirstIssue.eval h.seed h.settlement.ether.charge h.lpPay.logs img cpu coin reg j
 

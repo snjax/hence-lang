@@ -7,7 +7,7 @@ import market_replay as replay
 import market_reserve as reserve
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceSettlement"
+MODULE = "FormalEVM.IR.Auto.ServiceTradeResult"
 
 
 def exercise(source, plan, code, at):
