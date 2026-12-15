@@ -15,4 +15,6 @@ contract Shares (s, msg) {
 
   external leavePool(n : uint256) =>
     update s { balance[msg.sender] -= n, total -= n }
+  external send(dst : address, n : uint256) =>
+    update s { balance[msg.sender] -= n, balance[dst] += n }
 }

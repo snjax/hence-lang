@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Fixed.Protocol
-import FormalEVM.DSL.Checked
+import FormalEVM.DSL.Fixed.Transfer
 import Lean.Elab.Tactic.ElabTerm
 
 namespace FormalEVM.DSL.Fixed
@@ -102,8 +102,27 @@ private def change (s : Ident) (w : TSyntax `wireWrite) :
     return (name, updated, some (tmp, ← `($op ($s.$name $i) $value)))
   return (name, tmp, some (tmp, ← `($op ($s.$name) $value)))
 
+-- Two deltas on the same book are a single movement. Matching the amount
+-- syntactically avoids choosing one of two potentially different expressions.
+private def movement (s : Ident) (debit credit : TSyntax `wireWrite) :
+    MacroM (Option (Ident × Term)) := do
+  match debit, credit with
+  | `(wireWrite| $k:ident [$src] -= $n), `(wireWrite| $j:ident [$dst] += $m) =>
+    if k.getId != j.getId then return none
+    if n.raw != m.raw then
+      Macro.throwErrorAt m "both balance changes must use the same amount"
+    return some (k, ← `(transferUnits $s.$k $src $dst $n))
+  | _, _ => return none
+
 macro_rules
   | `(update $s:ident { $ws:wireWrite,* } $[emit $ls:wireLog]*) => do
+    let logs ← ls.mapM eventTerm
+    if let #[first, second] := ws.getElems then
+      for (a,b) in [(first,second), (second,first)] do
+        if let some (k,move) ← movement s a b then
+          return ← `(do
+            let moved ← $move:term
+            pure {state := {$s with $k:ident := moved}, logs := [$logs,*]})
     let mut names := #[]
     let mut values := #[]
     let mut checks := #[]
@@ -114,7 +133,6 @@ macro_rules
       names := names.push k
       values := values.push x
       if let some pair := check then checks := checks.push pair
-    let logs ← ls.mapM eventTerm
     let mut out ← `(pure {state := {$s with $[$names:ident := $values],*}, logs := [$logs,*]})
     for (tmp,op) in checks.reverse do
       let t : Ident := ⟨tmp.raw⟩
