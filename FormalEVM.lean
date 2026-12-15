@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Stitch
 import FormalEVM.IR.Auto.Batch.Behavior
 import FormalEVM.ThreePool.Linked
 import FormalEVM.IR.Auto.Batch.Funded

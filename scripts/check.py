@@ -782,7 +782,7 @@ def checks(args):
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in (
         "LocalImages", "Coverage", "Bounds", "Constructor", "Lifetime", "Progress",
-        "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Roles", "Projection",
+        "RemoteBudget", "SequenceBudget", "ExternalTotal", "LocalMethods", "Stitch", "Roles", "Projection",
         "FixedPostExpr", "FixedPost", "FixedSends", "Preservation"))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
