@@ -13,9 +13,9 @@ ROOT = prop.fixed.ROOT
 BASE = ROOT / "examples/fixed"
 
 
-def prove(path, expression, *, trust=None, order="constant", out=None, package=None, reject=None):
+def prove(path, expression, *, trust=None, order="constant", method=None, out=None, package=None, reject=None):
     cmd = [sys.executable, "-B", "scripts/fem.py", "prove", path, "--engine", "fixed",
-           "--" + order, expression]
+           *(["--post", method] if method else ["--" + order]), expression]
     for opt, arg in [("--package", package), ("--out", out), ("--trust", trust)]:
         if arg is not None:
             cmd.extend([opt, arg])
@@ -29,9 +29,10 @@ def prove(path, expression, *, trust=None, order="constant", out=None, package=N
         raise AssertionError(result.stdout + result.stderr)
     print(result.stdout.strip(), flush=True)
     body = out.read_text()
-    assert ("Timed.ExactProperty" in body) == (package is not None)
+    theorem = "Timed.Postcondition" if method else "Timed.ExactProperty"
+    assert (theorem in body) == (package is not None)
     assert ("import FormalEVM.IR." in body) == (package is not None)
-    assert "DSL.Fixed.Property.Claim" in body
+    assert ("DSL.Fixed.Post.Claim" if method else "DSL.Fixed.Property.Claim") in body
     sidecar = out.with_suffix(".lean.trust.json")
     assert sidecar.exists() == bool(trust)
     subprocess.run(["lake", "env", "lean", "--trust=0", out], cwd=ROOT, check=True,
@@ -54,7 +55,20 @@ def test(folder, linked, solver):
             continue
         raise AssertionError(term)
     count = BASE / "Count.lean"
+    if linked:
+        prove(buckets, "result.left <= left && left + right == result.left + result.right",
+              method="move", out=folder / "Move.lean")
+        prove(count, "total <= result.total", method="increasE", reject="increasE",
+              out=folder / "Missing.lean")
+        prove(count, "result.total == total", method="increase", reject="omega could not prove",
+              out=folder / "BadUpdate.lean")
     if solver:
+        if linked:
+            product = BASE / "Product.lean"
+            prove(product, "x*y <= result.x*result.y && result.x*result.y < x*y + result.x",
+                  method="sellX", trust=solver, out=folder / "Rounding.lean")
+            prove(product, "x*y == result.x*result.y", method="sellX", trust=solver,
+                  reject="did not establish unsat", out=folder / "NoDust.lean")
         facts = prove(count, "total * total", order="nondecreasing", trust=solver,
                       out=folder / "Square.lean")
         assert facts and all(x["provider"] == solver and x["result"] == "unsat" and
@@ -68,6 +82,8 @@ def test(folder, linked, solver):
                       out=folder / "Calls.lean")
         if solver:
             assert {x["provider"] for x in facts} == {solver, "native_decide"}
+        prove(count, "total <= result.total", method="increase", package=package,
+              trust=solver, out=folder / "Post.lean")
         # The requested measure is unchanged, the deployed image no longer matches.
         runtime = package / "runtime.hex"
         runtime.write_text("00" + runtime.read_text())

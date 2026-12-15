@@ -325,6 +325,8 @@ def main():
     for order in ("nondecreasing", "nonincreasing", "constant"):
         orders.add_argument("--" + order, metavar="EXPR", dest=order,
                             help="Nat expression over contract fields, e.g. 'x * y'")
+    orders.add_argument("--post", nargs=2, metavar=("METHOD", "CONDITION"),
+                        help="Fixed successful transition, e.g. --post sellX 'x * y <= result.x * result.y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
                         help="Fixed Nat upper bound, including initialization")
     prop.add_argument("--assume", metavar="GETTER<=LIMIT", action="append", default=[],
@@ -381,6 +383,11 @@ def main():
                                            args.out, args.package, trust=args.trust)
             if args.assume:
                 raise ValueError("--assume requires --bound")
+            if args.post is not None:
+                if args.engine != "fixed":
+                    raise ValueError("--post requires --engine fixed")
+                import fixed_post
+                return fixed_post.prove(args.source, *args.post, args.out, args.package, trust=args.trust)
             from property_proof import ORDERS, prove
             order = next(k for k in ORDERS if getattr(args, k) is not None)
             try:

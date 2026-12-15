@@ -161,12 +161,17 @@ python3 scripts/fem.py explain examples/fixed/Product.lean --engine fixed
 python3 scripts/fem.py build examples/fixed/Product.lean .work/Product --engine fixed --trust z3
 python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
   --trust z3 --nondecreasing 'x * y' --out .work/ProductBound.lean
+python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
+  --trust z3 --post sellX 'x*y <= result.x*result.y && result.x*result.y < x*y + result.x' \
+  --out .work/ProductRounding.lean
 python3 scripts/fem.py link-token examples/fixed/Product.lean .work/Product \
   --trust z3 --out .work/ProductTokens.lean
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_product.py --linked
 ```
 
 Проверка `prove` устанавливает неубывание произведения двух полей состояния. Для пакета это свойство переносится на каждый шаг поддерживаемых историй прямых вызовов после успешного создания. Проверка `link-token` отдельно связывает запросы с поведением двух экземпляров конкретного ERC‑20 при выполнении условий о коде и состоянии токенов. Равенство резервов фактическим балансам при произвольных переводах извне из этих двух утверждений не следует.
+
+Условие `--post sellX` проверяется для каждого успешного обмена. Здесь `x` и `y` обозначают резервы на входе, `result.x` и `result.y` обозначают их значения после вызова. Нижняя граница не позволяет выплатить лишнее. Строгая верхняя граница ограничивает недоплату величиной меньше одной минимальной единицы выходного токена при положительном `result.x`. Это локальная оценка. Она ничего не утверждает о накопленной ошибке за серию обменов.
 
 Это тест компилятора. Метод `supply` зачисляет средства без выпуска долей и без права вывода. Не предусмотрены комиссия, проверка отличия адресов токенов или защита от произвольного пополнения. Используйте только в локальном стенде.
 

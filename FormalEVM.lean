@@ -1,3 +1,6 @@
+import FormalEVM.DSL.Fixed.PostExpr
+import FormalEVM.DSL.Fixed.Post
+import FormalEVM.IR.Auto.Batch.Post
 import FormalEVM.IR.Auto.Remote.Sequence.EventReplay
 import FormalEVM.DSL.Fixed.CheckedMax
 import FormalEVM.DSL.Fixed.CheckedMath
