@@ -198,7 +198,7 @@ def _assemble(body, methods, names, tags, mode, width):
 
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
-          inline_calls=False):
+          inline_calls=False, share_mixed=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -269,7 +269,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         done = ack_done if updates.rows[name].get("ack") else local_done
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
-    fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact, inline=inline_calls)
+    fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
+                     inline=inline_calls, share_mixed=share_mixed)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -298,9 +299,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False):
+    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False, share_mixed=True):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
-                             reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls)
+                             reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
+                             share_mixed=share_mixed and compact)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -344,6 +346,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
             linked, best = choice, gains
     if linked is None and match_code is None:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
+    if match_code is not None and linked is None and sum(bool(c.reads) for c in calls) >= 2:
+        # Older mixed batches inlined each method separately.
+        linked = candidate(False, share_mixed=False)
+        if compare and (linked is None or linked[0] != match_code):
+            linked = candidate(False, inline=True, share_mixed=False)
     if match_code is not None and (calls or reads) and (linked is None or linked[0] != match_code):
         # Older packages used explicit byte offsets even for fresh words.
         linked = candidate(False, compact=False)

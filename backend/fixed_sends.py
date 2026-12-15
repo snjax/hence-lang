@@ -150,7 +150,7 @@ class InlineTooDeep(ValueError):
 def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target):
     size = 4 + 32 * len(step.args)
     if not shared:
-        emit(f"32 0 {size} 28 0 {target} SLOAD {DIRECT}")
+        emit(f"32 0 {size} 28 0 {target} {DIRECT}")
         return
 
     # Fall through once. Even with PUSH2 labels, for two calls the strict
@@ -192,27 +192,43 @@ def _shape(call):
     def tests(rows):
         return tuple((op, value(a), value(b)) for op, a, b in rows)
 
-    before = tests(call.before)
-    steps = tuple((key(s.target), s.tag, s.args) for s in (call, *call.following))
-    after = tests(call.effect["tests"])
-    writes = tuple(sorted((key(k), value(v)) for k, v in call.effect["writes"]))
-    return (call.types, before, steps, after, writes), tuple(slots)
+    steps = tuple((tests(s.before), key(s.target), s.tag, s.args) for s in (call, *call.following))
+    commit = None
+    if call.effect:
+        after = tests(call.effect["tests"])
+        writes = tuple(sorted((key(k), value(v)) for k, v in call.effect["writes"]))
+        commit = after, writes
+    return (call.types, call.reads, steps, commit), tuple(slots)
 
 
 def _headroom(call, keys):
-    # Key operands stay below cached words and all arithmetic results.
-    # Allow for a comparison, or a full snapshot for simultaneous assignment.
-    return (16 - keys - max(2, len(call.effect["writes"]))
-            - fixed_updates.results([*call.before, *call.effect["tests"]]))
+    # Live keys sit below all returned words and arithmetic results. A
+    # direct CALL and a STATICCALL both push five words before the target.
+    depth = peak = 0
+    for j, step in enumerate((call, *call.following)):
+        depth += fixed_updates.results(step.before)
+        if call.reads:
+            peak = max(peak, depth + 5)
+        depth += int(j in call.reads)
+    if call.effect:
+        depth += fixed_updates.results(call.effect["tests"])
+    width = len(call.effect["writes"]) if call.effect else 0
+    return 16 - keys - max(peak, depth + max(2, width))
 
 
-def _groups(calls):
-    """Share long arithmetic paths up to a bijective renaming of storage keys."""
+def _groups(calls, *, share_mixed=True):
+    """Share checked paths up to a bijective renaming of storage keys."""
     groups = {}
     for i, call in enumerate(calls):
-        # Only checked tails with distinct scalar destinations are reordered.
-        if (not call.reads and not any(s.before for s in call.following) and call.caller is None and call.before and call.effect and not call.effect["logs"]
-                and fixed_updates.results(call.before) >= 2):
+        # Direct writes, log payloads and caller gates have their own slot
+        # operands. Only admit shapes accounting for every storage use.
+        eligible = call.caller is None and not call.writes and not (call.effect and call.effect["logs"])
+        if call.reads:
+            eligible = eligible and share_mixed
+        else:
+            eligible = (eligible and call.effect and fixed_updates.results(call.before) >= 2
+                        and not any(s.before for s in call.following))
+        if eligible:
             shape, keys = _shape(call)
             if _headroom(call, len(keys)) >= 0:
                 groups.setdefault(shape, []).append((call, keys))
@@ -224,6 +240,8 @@ def _groups(calls):
 def _shared(group, i, arm, emit):
     """Each gate leaves its own constants on the stack. Each trace is re-lifted."""
     varying = [j for j, column in enumerate(zip(*(row[1] for row in group))) if len(set(column)) > 1]
+    if group[0][0].reads:
+        varying.reverse()  # First target on top for an in-place SLOAD.
     for n, (call, keys) in enumerate(group):
         arm(call.name)
         if "address" in call.types:
@@ -235,6 +253,24 @@ def _shared(group, i, arm, emit):
     if len(group) > 1:
         emit(f"sequence{i}: DEST")
     return {group[0][1][j]: pos for pos, j in enumerate(varying)}
+
+
+def _target_cache(call, keys):
+    """Replace a key only if all its uses are request destinations."""
+    if not call.reads or not keys:
+        return set()
+    steps = (call, *call.following)
+    counts = Counter(step.target for step in steps)
+    keep = {slot for slot in keys if counts[slot] > 1}
+    tests = [t for step in steps for t in step.before]
+    if call.effect:
+        tests.extend(call.effect["tests"])
+        for k, (kind, i) in call.effect["writes"]:
+            keep.discard(k)
+            if kind == "slot":
+                keep.discard(i)
+    keep.difference_update(i for _, a, b in tests for kind, i in (a, b) if kind == "slot")
+    return keep
 
 
 def _cache(call, budget, reuse):
@@ -261,15 +297,17 @@ def _cache(call, budget, reuse):
     return keep
 
 
-def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False):
+def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
     read_window = None
     reject = "@reject JUMPI"
-    for i, group in enumerate(_groups(calls)):
+    for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
         keys = _shared(group, i, arm, emit)
+        cached = _target_cache(call, keys)
+        pending_targets = cached.copy()
         if call.caller is not None:
             emit(f"{call.caller} SLOAD CALLER XOR {reject}")
 
@@ -343,9 +381,15 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False):
         previous = ()
         for j, step in enumerate((call, *call.following)):
             if j and step.before:
-                for part in fixed_updates.requirements(step.before, reject, depth):
+                for part in fixed_updates.requirements(step.before, reject, depth, resolve=resolve):
                     emit(part)
                 depth += fixed_updates.results(step.before)
+            # Load only at the first actual request, never across its
+            # guards. Swap back to preserve all existing bind indices.
+            if step.target in pending_targets:
+                n = len(keys) + depth - keys[step.target] - 1
+                emit(f"SWAP{n} SLOAD SWAP{n}" if n else "SLOAD")
+                pending_targets.remove(step.target)
             emit(f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
@@ -358,9 +402,17 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False):
                     emit(f"{operand} {offset} STORE")
             peak = max(peak, len(step.args))
             previous = step.args
+            # Only shared CALL windows load their own slot. All reads
+            # and direct calls consume an address in the same position.
+            at = depth + (1 if windows[0] else 5)
+            if step.target in keys and len(keys) + len(saved) + at - keys[step.target] > 16:
+                raise InlineTooDeep("target outside inline CALL DUP window")
+            target = key(step.target, at)
+            if not windows[0] and step.target not in cached:
+                target += " SLOAD"
             if j in call.reads:
                 ret = f"received{i}_{j}"
-                emit(f"@{ret} 32 0 {4 + 32*len(step.args)} 28 {step.target} SLOAD")
+                emit(f"@{ret} 32 0 {4 + 32*len(step.args)} 28 {target}")
                 if read_window is None:
                     read_window = "capture"
                     emit(f"{read_window}: DEST {STRICT_WORD}")
@@ -371,12 +423,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False):
                 emit(f"{ret}: DEST")
                 depth += 1
             else:
-                # A shared helper takes the target just after its return
-                # address, while an inline CALL pushes five operands first.
-                at = depth + (1 if windows[0] else 5)
-                if step.target in keys and len(keys) + len(saved) + at - keys[step.target] > 16:
-                    raise InlineTooDeep("target outside inline CALL DUP window")
-                _call(emit, step, i, j, *windows, target=key(step.target, at))
+                _call(emit, step, i, j, *windows, target=target)
         if tail:
             for part in tail:
                 emit(part)

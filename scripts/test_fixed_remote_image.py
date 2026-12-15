@@ -62,7 +62,73 @@ def checked_request():
                             writes=[[3, ["temp", 2]]], logs=[]))
 
 
+def twin(name, a, b, *, count=6):
+    # Three reads and two ordinary calls. The two targets and six
+    # checked expressions put the second target at DUP16 on the last call.
+    take = dict(target=a, tag=0x1234ab56, args=["self"])
+    tests = [["add", ["temp", i+2], ["arg", 0]] for i in range(count)]
+    return dict(take, name=name, types=["uint256"], reads=[0, 1, 3], writes=[], following=[
+        dict(take, target=b, before=[["lt", ["lit", 0], ["temp", 0]]]),
+        dict(target=a, tag=0xa011bb22, args=["sender", "self", "arg0"]),
+        take,
+        dict(target=b, tag=0xf01bae99, args=["sender", f"temp{count+2}"], before=tests),
+    ])
+
+
 class RemoteImage(unittest.TestCase):
+    def test_shared_mixed_body(self):
+        methods = {"north": (0x11223344, 1, False), "south": (0x11223345, 1, False)}
+
+        def build(count=6, **kw):
+            rows = [twin("north", 0, 1, count=count), twin("south", 1, 0, count=count)]
+            return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
+
+        groups = fixed_sends._groups
+        with patch.object(fixed_sends, "_groups", lambda calls, **_: groups(calls, share_mixed=False)):
+            prior = build()
+        self.assertEqual(sha256(prior.code).hexdigest(),
+                         "b95432ac9b105ab77aedbe40a1f1dd4688fea20837e8a9e463560708d5e061dc")
+        out = build()
+        self.assertLess(len(out.code), len(prior.code))
+        self.assertEqual(out.code.count(bytes.fromhex("f01bae99")), 1)
+        for image in (prior, out):
+            self.assertEqual(build(match_code=image.code), image)
+            for pc in image.body_pc:
+                hint = lift_remote.trace(image.code, pc, effects=True, mixed=True, arithmetic=True)
+                self.assertEqual(hint.count(".invoke "), 3)
+                self.assertEqual(hint.count(".move "), 2)
+                self.assertEqual(hint.count(".calc "), 6)
+                self.assertEqual(hint.count("(.next .load)"), 2 if image is out else 5)
+                if image is out:
+                    self.assertIn("(.dup 16)", hint)
+        # One more arithmetic result would require DUP17. Keep separate paths.
+        self.assertEqual(build(7).code.count(bytes.fromhex("f01bae99")), 2)
+        with self.assertRaisesRegex(ValueError, "runtime.hex"):
+            build(match_code=out.code.replace(bytes.fromhex("f01bae99"), bytes.fromhex("f01bae98")))
+
+    def test_mixed_slot_aliases(self):
+        def compile_rows(pair):
+            methods = {row["name"]: (0x11223344 + i, 1, False) for i, row in enumerate(pair)}
+            return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=pair)
+
+        pair = [twin("north", 0, 1), twin("south", 1, 0)]
+        # The second target is read as a storage key by an intermediate
+        # arithmetic step. Preserve that key while caching the first target.
+        for i, row in enumerate(pair):
+            row["following"][-1]["before"][0][2] = ["slot", 1-i]
+        out = compile_rows(pair)
+        self.assertEqual(out.code.count(bytes.fromhex("f01bae99")), 1)
+        for pc in out.body_pc:
+            hint = lift_remote.trace(out.code, pc, effects=True, mixed=True, arithmetic=True)
+            self.assertEqual(hint.count("(.next .load)"), 4)
+        for changed in (["slot", 1], ["lit", 0]):
+            pair[1]["following"][-1]["before"][0][2] = changed
+            self.assertEqual(compile_rows(pair).code.count(bytes.fromhex("f01bae99")), 2)
+        # A different read/send split also prohibits sharing.
+        pair[1] = twin("south", 1, 0)
+        pair[0] = twin("north", 0, 1) | dict(reads=[0, 2, 3])
+        self.assertEqual(compile_rows(pair).code.count(bytes.fromhex("f01bae99")), 2)
+
     def test_checked_cache_across_calls(self):
         row = checked_request()
         kw = dict(methods={"redeem": (0x11335577, 1, False)}, sends=[row])
