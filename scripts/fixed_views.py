@@ -19,7 +19,8 @@ MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant"
            "DSL.Fixed.Contract", "IR.Auto.Batch.Infer")
 
 
-MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay", "IR.Auto.Remote.Sequence.Replay")
+MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay", "IR.Auto.Remote.Sequence.Replay",
+         "IR.Auto.Remote.Sequence.EventReplay")
 
 
 def prelude(path):
@@ -155,9 +156,18 @@ def call_methods(dsl, out, sends):
     tactic = "replay_sequence_inputs" if any("address" in r["types"] for r in sends) else "replay_sequence"
     replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
               "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
+    local_rules = ""
     if any("effect" in row for row in sends):
         replay = replay[:-1] + ", FrameProof.Words, List.forall_mem_cons, List.not_mem_nil, false_implies]"
-        if tactic == "replay_sequence":
+        if any(row.get("effect", {}).get("logs") for row in sends):
+            narrow = tactic == "replay_sequence_inputs"
+            replay = replay.replace(tactic, "replay_sequence_events events" + (" narrow" if narrow else ""))
+            if narrow:
+                # Reduce each stack step before visiting its continuation under ABI guards.
+                local_rules = ("open Remote.Sequence in\n"
+                               "attribute [local simp ↓] nextStep arithmeticAdd arithmeticSub in\n")
+                replay = replay[:-1] + ", DSL.Checked.add, modulus]"
+        elif tactic == "replay_sequence":
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
         else:
             replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
@@ -171,7 +181,7 @@ def call_methods(dsl, out, sends):
     return f"""
 {scope}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
-theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
+{local_rules}theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
     ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
