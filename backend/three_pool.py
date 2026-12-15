@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_exchange, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -82,7 +82,8 @@ def estimate():
 @lru_cache(maxsize=1)
 def single():
     kernels = invariant_kernels() | {("FormalEVM.DSL.ThreePool.Math.solveY", None): ("solveY", 4)}
-    return fixed_indexed_pair.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.singlePlan", kernels)
+    return fixed_indexed_payout.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.singlePlan",
+                                          kernels, external())
 
 
 @lru_cache(maxsize=1)
@@ -108,7 +109,6 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-DEN = 10**10
 PREC = 10**18
 SCALE = 10**12
 BAD = "@reject JUMPI"
@@ -150,9 +150,6 @@ def generate_body(image, methods, events):
             emit(checks)
         if not view:
             emit("1 0 TSTORE")
-
-    def event(name, words, *topics, offset=0):
-        emit(f"{' '.join(reversed(topics))} {events[name]} {words*32} {offset} LOG{1+len(topics)} {END}")
 
     def error(name, reason):
         b = reason.encode()
@@ -220,18 +217,8 @@ def generate_body(image, methods, events):
                     branches=("plus", "estimate", "lpDifference"),
                     scratch=fixed_choice_queries.Scratch((AMP, D0, D1, SUPPLY), X, U))
 
-    def charge(val, fee):
-        return f"{DEN} {val} {fee} MUL! DIV"
-
-    def withdraw_one(outputs):
-        amount, fee = map(mem, outputs)
-        emit(f"{DX} {amount} LT @few JUMPI {charge(fee,'7 SLOAD')} {amount} ADD!")
-        emit(f"{J} 3 ADD SLOAD SUB! {J} 3 ADD SSTORE")
-        emit(f"{call('redeem','burnOne',I)} {call('pay','sendOne',J,amount)}")
-        emit(f"{I} 0 STORE {amount} 32 STORE")
-        event("RemoveLiquidityOne", 2, "CALLER")
-
-    single().emit(arm, image.emit, withdraw_one, lookup=external().lookup,
+    single().emit(arm, image.emit, lookup=external().lookup, call=call, pay="pay",
+                  send_sites=("burnOne", "sendOne"), done=END, failure="few",
                   helper=("amp", "ramp", amplification()),
                   sites=("oneAmp", "oneSupply", "oneD", "firstY", "secondY"),
                   branches=("selected", "delta"), entry="single", returns=("oneView", "oneWrite"),
@@ -289,7 +276,7 @@ def generate_body(image, methods, events):
                          amp=mem(AMP), rate=mem(RATE), admin="7 SLOAD", initial=mem(D0), final=mem(D1))
     error("slip","Slippage screwed you")
     error("swapSlip", exchange().reason)
-    error("few","Not enough coins removed")
+    error("few", single().reason)
     error("proSlip", removal().reason)
 
 

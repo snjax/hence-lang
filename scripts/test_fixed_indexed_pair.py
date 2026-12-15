@@ -8,7 +8,7 @@ from backend import checked, fixed, fixed_calls, fixed_indexed_pair as pair, gen
 
 
 def integrated(linked):
-    plan = three_pool.single()
+    plan = three_pool.single().shared
     assert (plan.query, plan.action) == ("calc_withdraw_one_coin", "remove_liquidity_one_coin")
     assert (plan.index, plan.extra, plan.disabled, len(plan.rows[0])) == (1, 1, 19, 3)
     code, labels, _ = three_pool.runtime()

@@ -2,7 +2,6 @@
 import argparse
 from copy import deepcopy
 import json
-from unittest.mock import patch
 
 from test_fixed_mixed_queries import ROOT, rejected
 from backend import checked, fixed, fixed_indexed_pair, fixed_indexed_payout as payout, generate, lift_graph, three_pool
@@ -18,35 +17,8 @@ def integrated(helpers, linked):
     assert plan.reason == "Not enough coins removed" and plan.base == 3
     assert [target for target, _ in plan.sends] == ["redeem", None]
     pair = plan.shared
-    generate_body = three_pool.generate_body
-
-    def inferred(image, methods, events):
-        assert methods[pair.action][0] == plan.selector
-        assert events[plan.log["name"]] == plan.log["tag"]
-        generate_body(image, methods, events)
-        src, part = image.source, generate.Image()
-
-        def arm(name):
-            # Preserve the host's ABI prefix only.
-            _, count, view = methods[name]
-            assert view == (name == pair.query) and count == len(pair.inputs) + (0 if view else pair.extra)
-            part.emit(" ".join(src[src.index(name + ":"):src.index(name+".body:")+1]))
-            if not view:
-                part.emit("1 0 TSTORE")
-
-        plan.emit(arm, part.emit, lookup=helpers.lookup, call=three_pool.call, pay="pay",
-                  send_sites=("burnOne", "sendOne"), done=three_pool.END, failure="few",
-                  helper=("amp", "ramp", three_pool.amplification()),
-                  sites=("oneAmp", "oneSupply", "oneD", "firstY", "secondY"),
-                  branches=("selected", "delta"), entry="single", returns=("oneView", "oneWrite"),
-                  scratch=fixed_indexed_pair.Scratch((128, 192, 160, 224, 256, 416, 640), 320, (608, 640)))
-        src[src.index(pair.query+":"):src.index("get_dy:")] = part.source
-
-    baseline = three_pool.runtime()
-    with patch.object(three_pool, "generate_body", inferred):
-        candidate = three_pool.runtime()
-    assert candidate == baseline, "different linked bytes, labels or dispatch mode"
-    code, labels, _ = candidate
+    assert plan == three_pool.single()
+    code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4),
