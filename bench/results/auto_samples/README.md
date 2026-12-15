@@ -9,6 +9,7 @@ with the project's Lean toolchain installed, run
 python3 bench/toolchain.py
 python3 scripts/test_auto_binary.py
 python3 scripts/test_auto_uniform.py
+python3 scripts/test_auto_compact.py
 python3 bench/auto_samples.py --check
 ```
 
@@ -19,7 +20,10 @@ It changes a quotient shift from 72 to 71 and a capacity limit from 255 to
 254 bits in separate tests. Each mutation updates both runtime and
 initcode and must fail in Lean. The third checks common
 calldata gates and shared operands. It alters the width threshold, the
-argument position and the constant in fresh delivery proofs.
+argument position and the constant in fresh delivery proofs. It also
+swaps selector shifts on three dispatcher layouts and requires Lean to
+reject each mutation. The fourth tests the compact dispatcher over
+several table sizes and selector distributions.
 The benchmark runs
 `scripts/fem.py build SOURCE DIRECTORY --engine auto` for each contract
 with default trust. Use `--packages DIR` to run the independent
@@ -35,7 +39,7 @@ and last commands there. The baseline retains the full JSON and summary.
 
 | Contract | Runtime bytes | Deployment gas | Successful calls, sum | Reverted calls, sum |
 |---|---:|---:|---:|---:|
-| FractionalMeter | 110 → 74 | 76,839 → 69,247 | 166,484 → 166,412 | 198,803 → 198,776 |
+| FractionalMeter | 110 → 73 | 76,839 → 69,031 | 166,484 → 166,382 | 198,803 → 198,731 |
 | ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,068 | 170,990 → 171,100 |
 | SpotValue | 83 → 52 | 70,855 → 64,489 | 108,053 → 107,998 | 150,998 → 150,980 |
 
@@ -44,7 +48,7 @@ remainder is requested. The scheduler also tries two upper-bound checks
 as shifts followed by OR. Candidate selection compares both code length and
 execution costs. Invariant matching folds constant expressions before
 looking for redundant checks. Against the baseline, 19 successful calls
-cost less and 4 cost the same. Of the 24 rejected calls, 6 cost less, 10
+cost less and 4 cost the same. Of the 24 rejected calls, 12 cost less, 4
 the same and 8 more. All reference images and gas measurements stayed
 unchanged.
 
@@ -59,11 +63,27 @@ than `2^256`. The backend tries this for widths of at least 48 bits to
 save a long literal. It keeps the result on the stack for the store
 and return, and disallows reloading an overwritten slot.
 
-Compared with commit `91db64a`, FractionalMeter drops from 89 to 74
+Between `91db64a` and `a4df489`, FractionalMeter dropped from 89 to 74
 runtime bytes and from 72,489 to 69,247 deployment gas. Each of six
-successful calls costs the same. The three rejected credits above the
-limit each cost six more gas, now three above Lithe and one above Solar.
-The other six rejected calls and both other programs are unchanged.
+successful calls cost the same. The three rejected credits above the
+limit each cost six more gas, three above Lithe and one above Solar.
+The other six rejected calls and both other programs were unchanged.
+
+### Rejecting invalid calls with a selector shift
+
+For compact dispatch the compiler can shift the four-byte selector by
+the rejection flag, which is the call value, optionally combined with
+a short-calldata flag. Zero leaves the selector unchanged. When every
+ABI selector is odd, any nonzero left shift produces an even word.
+When every selector has bit 31 set, any nonzero right shift clears it.
+Lean checks the selected opcode and the corresponding property of every
+tag against the final image. Other masked tables keep `ISZERO MUL` and
+reserve tag zero for invalid requests.
+
+Compared with `a4df489` the single shift saves one byte, 216 deployment
+gas and five gas on each of the 15 calls to FractionalMeter. This brings
+the rejected credits two gas below Lithe's best result. Both other
+programs and all reference images and receipts are unchanged.
 
 ### Deploy versus repeated calls
 
@@ -124,8 +144,8 @@ recorded separately.
 | Compiler | Deployments | Successful calls | Reverted calls |
 |---|---:|---:|---:|
 | solc | 3/3 | 23/23 | 14/24 |
-| Solar | 3/3 | 19/23 | 7/24 |
-| Lithe | 3/3 | 23/23 | 7/24 |
+| Solar | 3/3 | 19/23 | 14/24 |
+| Lithe | 3/3 | 23/23 | 14/24 |
 
 * [summary.tsv](summary.tsv) picks the single image per family minimizing
   one successful deployment plus all calls in order. Each transaction uses
@@ -134,11 +154,11 @@ recorded separately.
 * [calls.tsv](calls.tsv) gives each reference family its own minimum per
   transaction, potentially combining different settings. Positive
   `auto_minus_best` means auto costs more. Auto beat the best of the 17
-  on 19 of 23 successful calls and 5 of 24 rejected calls. The four
+  on 19 of 23 successful calls and 10 of 24 rejected calls. The four
   successful exceptions were `ParcelIndex.batch`, where Solar used 21
   less gas per call. Among single reference images, the cheapest sums
   for successful calls alone were 166,478, 257,144 and 108,103 gas in the
-  contract order above. Auto reduced deployment gas by 712, 496 and
+  contract order above. Auto reduced deployment gas by 928, 496 and
   1,360 against the cheapest deployment per contract in the same order.
 * [measurements.json](measurements.json) includes source and bytecode hashes,
   every compiler label, input, expected output and post-state, individual gas

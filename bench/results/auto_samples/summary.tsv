@@ -1,5 +1,5 @@
 contract	setting	runtime_B	deploy	ok_calls	reverted_calls	all_gas
-FractionalMeter	auto	74	69247	166412	198776	434435
+FractionalMeter	auto	73	69031	166382	198731	434144
 FractionalMeter	solc/viaIR/1	130	81561	166930	199056	447547
 FractionalMeter	solar/gas/1	77	69959	166528	198645	435132
 FractionalMeter	lithe/prague	86	72026	166520	198661	437207
