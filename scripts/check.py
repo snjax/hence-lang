@@ -45,6 +45,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Coverage.Complete.strictHistory", "IR.Auto.Coverage.StrictStep.rejection",
     "IR.Auto.Coverage.StrictStep.exception", "IR.Auto.Coverage.StrictStep.noRevert",
     "IR.Auto.Coverage.Complete.progress", "IR.Auto.Coverage.StrictStep.progress",
+    "IR.Auto.Batch.Timed.Certified.totalWithRegistry", "IR.Auto.Coverage.SupportedSeries.pinned",
+    "IR.Auto.Coverage.SupportedSeries.ofDependencies", "ThreePool.fixedPeers",
     "IR.Auto.Batch.Timed.Certified.totalWithPeers", "IR.Auto.Coverage.Complete.totalHistory",
     "IR.Auto.Coverage.SupportedSeries.ofRegistry", "IR.Auto.Coverage.Classification.existsReceipt",
     "IR.Auto.FrameProof.Remote.Registry.supported", "IR.Auto.FrameProof.Remote.Receipt.total",
@@ -723,6 +725,7 @@ def checks(args):
     run("lake", "env", "lean", "--trust=0", "scripts/TestProgress.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestRemoteBudget.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestSequenceBudget.lean")
+    run("lake", "env", "lean", "--trust=0", "scripts/TestExternalTotal.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))

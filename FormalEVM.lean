@@ -1,3 +1,4 @@
+import FormalEVM.ThreePool.Peers
 import FormalEVM.IR.Auto.Batch.Invariant
 import FormalEVM.IR.Auto.Batch.Local
 import FormalEVM.Examples.FixedVault
