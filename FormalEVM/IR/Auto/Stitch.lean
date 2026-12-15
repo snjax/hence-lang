@@ -1,0 +1,110 @@
+import Lean
+import FormalEVM.IR.Bounded
+
+/- Compose already verified basic blocks, keeping the machine and gas
+   preconditions in the proof term. The index is only a search hint. -/
+namespace FormalEVM.IR.Auto.Stitch
+open Lean Meta Elab Tactic
+
+private abbrev Index := Std.HashMap Nat (Array Name)
+
+private def index (mods : Array Ident) : MetaM Index := do
+  let env ← getEnv
+  let mut paths : Index := {}
+  for m in mods do
+    let some id := env.getModuleIdx? m.getId
+      | throwErrorAt m "import the block module before stitching"
+    for c in env.header.moduleData[id.toNat]!.constants do
+      let tp := c.type.getForallBody
+      unless tp.isAppOfArity ``EVM.Storage.Plain 8 do continue
+      let fr := tp.getAppArgs[3]!
+      unless fr.isAppOfArity ``EVM.Frame.mk 3 do continue
+      let pc := fr.getAppArgs[0]!
+      if pc.hasLooseBVars then continue
+      if let some off ← getNatValue? pc then
+        paths := paths.insert off ((paths.getD off #[]).push c.name)
+  return paths
+
+private def extend (h : FVarId) (tp : Expr) (rule : Name) : TacticM Unit := do
+  let f ← mkConstWithFreshMVarLevels rule
+  let (xs,_,result) ← forallMetaTelescope (← inferType f)
+  for key in #[1,2,3,6,7], arg in result.getAppArgs do
+    unless ← isDefEq arg tp.getAppArgs[key]! do throwError "{rule} does not apply"
+  let path ← instantiateMVars (mkAppN f xs)
+  if path.hasMVar then throwError "{rule} needs extra inputs"
+  let next ← mkAppM ``ReachedFrom.fixed #[mkFVar h, path]
+  let (_,g) ← (← getMainGoal).note (← h.getUserName) next
+  replaceMainGoal [← g.clear h]
+
+private def opcode (c : EVM.Bytes) (pc : Nat) : Nat := (c[pc]?.getD 0).toNat
+
+private def allGoals (t : TacticM Unit) : TacticM Unit := do
+  let mut out := #[]
+  for g in ← getUnsolvedGoals do
+    setGoals [g]
+    t
+    out := out ++ (← getUnsolvedGoals).toArray
+  setGoals out.toList
+
+private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) :
+    TacticM Unit := withMainContext do
+  let id ← getFVarId h
+  let raw := (← instantiateMVars (← id.getType)).consumeMData
+  let tp ← if raw.isAppOf ``Reached then unfoldDefinition raw else pure raw
+  unless tp.isAppOfArity ``ReachedFrom 8 do throwError "expected IR.ReachedFrom, got {tp}"
+  let fr ← whnf tp.getAppArgs[6]!
+  unless fr.isAppOfArity ``EVM.Frame.mk 3 do throwError "expected a concrete output frame"
+  let pc := fr.getAppArgs[0]!
+  if pc.isAppOf ``ite then
+    evalTactic (← `(tactic| split at $h:ident))
+    allGoals (go paths h cuts visited)
+    return
+  let some n ← getNatValue? (← whnf pc)
+    | throwError "not a resolved block position: {pc}"
+  if n ∈ cuts then return
+  if n ∈ visited then throwError "cycle at pc {n}, specify a cut"
+  if let some candidates := paths[n]? then
+    let mut matched := false
+    for rule in candidates do
+      let state ← saveState
+      try
+        extend id tp rule
+        matched := true
+        break
+      catch ex =>
+        if candidates.size == 1 then throw ex
+        state.restore
+    unless matched do throwError "no matching block for pc {n} among {candidates}"
+  else
+    let op ← whnf (mkApp2 (mkConst ``opcode) tp.getAppArgs[1]! (mkNatLit n))
+    match ← getNatValue? op with
+    | some 0x54 =>
+      evalTactic (← `(tactic| have $h := ReachedFrom.load $h (by decide +kernel) (by simp)))
+      replaceMainGoal [← (← getMainGoal).clear id]
+    | some 0x55 =>
+      let arm ← `(tactic| first
+        | have $h := ReachedFrom.store $h (by decide +kernel) (by first | assumption | rfl) (by simp)
+        | have $h := ReachedFrom.staticWrite $h (by decide +kernel) (by first | assumption | rfl))
+      try withoutRecover (evalTactic arm)
+      catch _ =>
+        let expr ← Term.exprToSyntax (← mkAppM ``EVM.Storage.Env.static #[tp.getAppArgs[3]!])
+        evalTactic (← `(tactic| cases staticMode : $expr))
+        allGoals (evalTactic arm)
+      allGoals do
+        replaceMainGoal [← (← getMainGoal).clear id]
+        let next ← withMainContext do instantiateMVars (← (← getFVarId h).getType)
+        if next.consumeMData.isAppOf ``ReachedFrom then go paths h cuts (n :: visited)
+      return
+    | _ => throwError "missing verified block at pc {n}"
+  go paths h cuts (n :: visited)
+
+/-- Follow verified `Storage.Plain` blocks from imports until a cut.
+    Branches split the goal, SLOAD/SSTORE are discharged against the actual
+    code, and a static SSTORE produces a rollback proof for every gas supply.
+    An unknown block, unproved side condition or loop without a cut fails. -/
+elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " to " "[" cuts:num,* "]" :
+    tactic => do
+  let paths ← index mods.getElems
+  withoutRecover <| focus do go paths h (cuts.getElems.toList.map (·.getNat)) []
+
+end FormalEVM.IR.Auto.Stitch
