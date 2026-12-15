@@ -79,6 +79,7 @@ def exercise(folder, product):
             args.extend(["--post", name, bound])
     else:
         args.extend(["--post", "deposit", "result.total == total + args.amount && token == result.token"])
+        args.extend(["--sends", "deposit", "token.transferFrom(msg.sender, msg.self, args.amount)"])
     start = monotonic()
     check(["certify", client, out, *args])
     print(f"certify {contract} in {monotonic() - start:.2f}s", flush=True)
@@ -98,6 +99,10 @@ def exercise(folder, product):
     for name in names[2:]:
         assert reports[name] == reports["Property"]
         assert "Timed.Postcondition" in (out / f"{name}.lean").read_text()
+    if not product:
+        proof = (out / "Sends1.lean").read_bytes()
+        report = json.loads((out / "Sends1.lean.trust.json").read_bytes())
+        assert b"Timed.Outgoing" in proof and report["sourceProofSHA256"] == sha256(proof).hexdigest()
     check(["verify", client, out / "package", "--engine", "fixed", "--trust", trust])
     # A different image in the last obligation must prevent publishing anything.
     wrong = folder / "changed.hex"
@@ -110,6 +115,10 @@ def exercise(folder, product):
     check(["certify", client, fail, "--engine", "fixed", "--trust", trust, "--post", *false],
           "Post1Certificate.lean")
     assert not fail.exists()
+    if not product:
+        check(["certify", client, fail, "--engine", "fixed", "--trust", trust, "--sends", "deposit",
+               "token.transferFrom(msg.sender, msg.sender, args.amount)"], "Sends1Certificate.lean")
+        assert not fail.exists()
     # No prior result becomes a cache entry for the same source path.
     snapshot = {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
     client.write_text("changed")

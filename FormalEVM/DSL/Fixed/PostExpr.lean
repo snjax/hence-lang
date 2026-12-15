@@ -15,6 +15,7 @@ private structure Scope where
   output : Lean.Expr
   actuals : List (String × Lean.Expr) := []
   message : Option Lean.Expr := none
+  sends : Bool := false
 
 private def Scope.project (ctx : Scope) (s : Lean.Expr) (field : String) : MetaM Lean.Expr := do
   let some proj := ctx.fields.lookup field | throwError "unknown field {field}"
@@ -37,6 +38,9 @@ private def Scope.value (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
     mkAppM ``DSL.Fixed.Context.self #[c]
   | .lit n => return mkRawNatLit n
   | .add a b => do return mkNatAdd (← ctx.value a) (← ctx.value b)
+  | .sub a b => do
+    unless ctx.sends do throwError "subtraction is only available in send amounts"
+    return mkNatSub (← ctx.value a) (← ctx.value b)
   | .mul a b => do return mkNatMul (← ctx.value a) (← ctx.value b)
   | _ => throwError "expected a Nat field, result.field, decimal literal, + or *"
 
@@ -125,7 +129,33 @@ private def messageTokens : Source.Tokens → Source.Tokens
   | t :: rest => t :: messageTokens rest
   | [] => []
 
-private def compile (σ : Ident) (q : StrLit) (call : Option (Ident × StrLit)) :
+/-- Closed ABI constructors keep the expected calls independent of the
+    interface used by the implementation. Amount differences are Nat.sub. -/
+def payment (token dst amount : Nat) : Request :=
+  ⟨token, ⟨"transfer", [.scalar .address, .scalar .uint], [.scalar .bool], false⟩, [dst, amount]⟩
+
+def collect (token src dst amount : Nat) : Request :=
+  ⟨token, ⟨"transferFrom", [.scalar .address, .scalar .address, .scalar .uint],
+    [.scalar .bool], false⟩, [src, dst, amount]⟩
+
+private def Scope.requests (ctx : Scope) : Nat → Source.Tokens → MetaM (List Lean.Expr)
+  | 0, _ => throwError "too many sends"
+  | n+1, target :: "." :: method :: ts => do
+    let token ← ctx.project ctx.input target
+    let .ok (args, tail) := Source.arguments (Source.value ctx.types ctx.names) ts
+      | throwError "expected send arguments"
+    let words ← args.mapM fun v => ctx.value v.expr
+    let req ← match method, words with
+      | "transfer", [dst, amount] => pure (mkApp3 (mkConst ``payment) token dst amount)
+      | "transferFrom", [src, dst, amount] => pure (mkApp4 (mkConst ``collect) token src dst amount)
+      | _, _ => throwError "expected transfer(to, amount) or transferFrom(from, to, amount)"
+    if tail.isEmpty then return [req]
+    let "," :: rest := tail | throwError "expected , between sends"
+    return req :: (← ctx.requests n rest)
+  | _, _ => throwError "expected token.transfer or token.transferFrom"
+
+private def compile (σ : Ident) (q : StrLit) (call : Option (Ident × StrLit))
+    (sends : Bool := false) :
     Term.TermElabM Lean.Expr := withRef q do
   let type ← Term.elabType σ
   let some name := type.constName? | throwErrorAt σ "expected a state record"
@@ -157,7 +187,10 @@ private def compile (σ : Ident) (q : StrLit) (call : Option (Ident × StrLit)) 
         let names : Source.Bindings :=
           ("$sender", ⟨.nat, .sender, false⟩) :: ("msg", ⟨.entity "msg", .arg 2, false⟩) ::
           ("args", ⟨.entity "args", .arg 1, false⟩) :: names
-        let full := {ctx with types, names, actuals, message := some c}
+        let full := {ctx with types, names, actuals, message := some c, sends}
+        if sends then
+          let calls ← full.requests 16 (messageTokens ts)
+          return ← mkLambdaFVars #[s, c, xs, t] (← mkListLit (mkConst ``Request) calls)
         let (p, []) ← full.read 64 (messageTokens ts) | throwError "trailing input in postcondition"
         mkLambdaFVars #[s, c, xs, t] p
 
@@ -165,5 +198,8 @@ elab "fixed_post " σ:ident " from " q:str : term => compile σ q none
 
 elab "fixed_call_post " σ:ident " using " methods:ident label:str " from " q:str : term =>
   compile σ q (some (methods, label))
+
+elab "fixed_sends " σ:ident " using " methods:ident label:str " from " q:str : term =>
+  compile σ q (some (methods, label)) true
 
 end FormalEVM.DSL.Fixed.PostExpr

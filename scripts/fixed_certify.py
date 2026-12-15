@@ -23,14 +23,14 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
 
 
 def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False,
-            creation=None, runtime=None, posts=(), expected_calls=None):
+            creation=None, runtime=None, posts=(), sends=(), expected_calls=None):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
     if (creation or runtime) and not link_token:
         raise ValueError("--creation and --runtime require --link-token")
-    if query is None and not posts:
-        raise ValueError("certify needs a measure or at least one --post METHOD CONDITION")
+    if query is None and not posts and not sends:
+        raise ValueError("certify needs a measure, --post or --sends")
     modules = []
     if query is not None:
         prop.observable(query)
@@ -40,6 +40,10 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         for method, expr in posts:
             post.inputs(method, expr)
         modules.extend([*post.MODEL, post.LINK])
+    if sends:
+        for method, expr in sends:
+            post.inputs(method, expr, sends=True)
+        modules.extend([*post.SENDS_MODEL, post.SENDS_LINK])
     if link_token:
         init = token.literal(creation or token.DEFAULT / "token.creation.hex")
         peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
@@ -55,6 +59,9 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     for i, (method, expr) in enumerate(posts, 1):
         parts = post.obligation(source, method, expr, trust, files, delivery="PostDelivery")
         jobs.append(extension(f"Post{i}", *parts, files, trust, "FixedModel"))
+    for i, (method, expr) in enumerate(sends, 1):
+        parts = post.obligation(source, method, expr, trust, files, delivery="SendDelivery", sends=True)
+        jobs.append(extension(f"Sends{i}", *parts, files, trust, "FixedModel"))
     if link_token:
         if "assumptions.json" not in files:
             raise ValueError("token link requires a Fixed client with external requests")
@@ -82,6 +89,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         print(f"Every DSL transition from an invariant state {prop.ORDERS[order]} {query}.")
     for i, (method, expr) in enumerate(posts, 1):
         print(f"Post{i}.lean proves {expr} on successful calls to {method}.")
+    for i, (method, expr) in enumerate(sends, 1):
+        print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
     if link_token:
         print("Linked ERC20 bytecode. Targets must be outside precompiles with the pinned code. "
               "Effects require reachable token state and separated keys at each call.")

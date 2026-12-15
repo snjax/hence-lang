@@ -346,6 +346,9 @@ def main():
                                help="Nat expression over contract fields, e.g. 'x * y'")
     certify.add_argument("--post", nargs=2, action="append", default=[], metavar=("METHOD", "CONDITION"),
                          help="check a successful transition, repeat for multiple claims")
+    for group, options in ((orders, {}), (certify, dict(action="append", default=[]))):
+        group.add_argument("--sends", nargs=2, metavar=("METHOD", "CALLS"), **options,
+                           help="exact ordered transfer/transferFrom calls with true replies on success")
     orders.add_argument("--post", nargs=2, metavar=("METHOD", "CONDITION"),
                         help="Fixed successful transition, e.g. --post sellX 'result.y + args.minY <= y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
@@ -389,7 +392,7 @@ def main():
             from property_proof import ORDERS
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
             query = getattr(args, order) if order else None
-            return fixed_certify.certify(args.source, args.directory, query, order=order, posts=args.post,
+            return fixed_certify.certify(args.source, args.directory, query, order=order, posts=args.post, sends=args.sends,
                                          trust=args.trust, link_token=args.link_token,
                                          creation=args.creation, runtime=args.runtime,
                                          expected_calls=args.expected_calls)
@@ -416,6 +419,11 @@ def main():
                                            args.out, args.package, trust=args.trust)
             if args.assume:
                 raise ValueError("--assume requires --bound")
+            if args.sends is not None:
+                if args.engine != "fixed":
+                    raise ValueError("--sends requires --engine fixed")
+                import fixed_post
+                return fixed_post.prove(args.source, *args.sends, args.out, args.package, trust=args.trust, sends=True)
             if args.post is not None:
                 if args.engine != "fixed":
                     raise ValueError("--post requires --engine fixed")

@@ -750,6 +750,8 @@ def checks(args):
     run("lake", "env", "lean", "--trust=0", "scripts/TestLocalImages.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestLocalMethods.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestProjection.lean")
+    for name in ("PostExpr", "Post", "Sends"):
+        run("lake", "env", "lean", "--trust=0", f"scripts/TestFixed{name}.lean")
     run("lake", "env", "lean", "--trust=0", "scripts/TestPreservation.lean")
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
     run(sys.executable, "-B", "scripts/test_lift_ack.py")

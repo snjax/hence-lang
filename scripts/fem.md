@@ -62,12 +62,14 @@ python3 scripts/fem.py prove examples/fixed/Buckets.lean --engine fixed \
 python3 scripts/fem.py certify examples/fixed/Product.lean .work/ProductChecks \
   --engine fixed --trust z3 --link-token --nondecreasing 'x*y' \
   --post sellX 'x + args.dx == result.x && result.y + args.minY <= y && x*y <= result.x*result.y && result.x*result.y < x*y + result.x' \
-  --post sellY 'y + args.dy == result.y && result.x + args.minX <= x && x*y <= result.x*result.y && result.x*result.y < x*y + result.y'
+  --post sellY 'y + args.dy == result.y && result.x + args.minX <= x && x*y <= result.x*result.y && result.x*result.y < x*y + result.y' \
+  --sends sellX 'coinX.transferFrom(msg.sender, msg.self, args.dx), coinY.transfer(msg.sender, y - result.y)' \
+  --sends sellY 'coinY.transferFrom(msg.sender, msg.self, args.dy), coinX.transfer(msg.sender, x - result.x)'
 ```
 
-В примере доказывается, что прирост входного резерва равен переданному количеству, а уменьшение выходного резерва достигает минимума пользователя. Утверждения относятся к внутренним резервам обменника. Фактическое зачисление токенов получателю зависит от условий на внешний контракт.
+В примере доказывается, что прирост входного резерва равен переданному количеству, а уменьшение выходного резерва достигает минимума пользователя. Опция `--sends` проверяет точный порядок всех прямых переводов на успешном пути. Менять получателя, подменять токен, добавлять или пропускать вызов нельзя. Для каждого вызова требуется возврат ABI-слова `true`. В выражениях разрешено вычитание `Nat` с отсечением в нуле. Проверка минимума в `--post` одновременно доказывает направление изменения резерва. Фактическое зачисление токенов получателю зависит от условий на внешний контракт.
 
-Каталог `package/` подходит для обычного `verify`. Отдельно сохраняются `Property.lean` для свойства всех переходов, `Post1.lean` и `Post2.lean` для успешных вызовов выбранных методов в порядке командной строки и `TokenLink.lean` для связи с токенами. В доверенном режиме у каждого файла свой отчёт `.trust.json`. Можно указать только `--post`. Если опустить `--link-token`, вывод о поведении внешнего токена отсутствует. Условия для внешних вызовов перечислены в [примере обменника](../examples/fixed/README.md).
+Каталог `package/` подходит для обычного `verify`. Отдельно сохраняются `Property.lean` для свойства всех переходов, `Post1.lean` и `Post2.lean` для успешных вызовов выбранных методов в порядке командной строки, `Sends1.lean` и `Sends2.lean` для вызовов токенов и `TokenLink.lean` для связи с токенами. В доверенном режиме у каждого файла свой отчёт `.trust.json`. Обе опции `--post` и `--sends` доступны и в `prove` без байткода. В `--sends` поддержаны действия из `requireTrue` с `transfer` и `transferFrom` без дополнительных внешних чтений. Если опустить `--link-token`, вывод о поведении внешнего токена отсутствует. Условия для внешних вызовов перечислены в [примере обменника](../examples/fixed/README.md).
 
 Для `prove` без привязки к методу выбери одно сравнение с исходным значением выражения. Например, `--nonincreasing reserve` проверит, что резерв не растёт, `--constant 'total()'` проверит сохранение суммы, а `--nondecreasing 'x * y'` проверит неубывание произведения. Выражение должно вычисляться для всех состояний над `Nat`. Проверка `--nonincreasing reserve` не требует выбирать верхнюю границу резерва.
 
