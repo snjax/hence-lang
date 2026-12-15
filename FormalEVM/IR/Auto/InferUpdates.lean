@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Inference
 import FormalEVM.DSL.Fixed.Protocol
 import FormalEVM.DSL.Checked
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 
 /-! Untrusted lowering for local Fixed actions. Apply each source lambda to a
 free state, context and arguments. Compare both encodings on these same symbols,

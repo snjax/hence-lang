@@ -1,4 +1,4 @@
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 
 /-! Trusted arithmetic queries. This opt-in tactic adds an individually named
 axiom per successful query. It never reconstructs an SMT proof in Lean. The

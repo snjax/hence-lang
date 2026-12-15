@@ -1,4 +1,4 @@
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 import FormalEVM.DSL.Check
 
 namespace FormalEVM.DSL.Syntax

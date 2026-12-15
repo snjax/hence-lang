@@ -88,7 +88,8 @@ def instrument(binding, trust, namespaces):
     audit = None
     if trust is not None:
         audit = Audit(trust, namespaces)
-        binding = ("import Lean\n" + binding.replace("#print axioms delivered", "") +
+        binding = ("import Lean.Elab.Tactic.ElabTerm\nimport Lean.Util.CollectAxioms\n" +
+                   binding.replace("#print axioms delivered", "") +
                    "#print axioms FormalEVM.Request.delivered\n" + REPORT)
     return binding, audit
 

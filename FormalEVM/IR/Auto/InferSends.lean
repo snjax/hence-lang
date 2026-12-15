@@ -1,7 +1,7 @@
 import FormalEVM.DSL.Fixed.Peer
 import FormalEVM.EVM.Keccak
 import FormalEVM.IR.Auto.InferUpdates
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 
 /-! Untrusted lowering for a sequence of strict external calls per action. Plans describe
 the requested call and the local result on success. They assume no token

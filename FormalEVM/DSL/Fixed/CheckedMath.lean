@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Checked
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 
 namespace FormalEVM.DSL.Fixed
 open Lean

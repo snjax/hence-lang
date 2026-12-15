@@ -1,4 +1,4 @@
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 import FormalEVM.IR.Auto.Batch.Meaning
 import FormalEVM.DSL.Fixed.Normalize
 

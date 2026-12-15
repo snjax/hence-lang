@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Fixed.Core
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 
 namespace FormalEVM.DSL.Fixed
 open Lean Meta Elab

@@ -1,7 +1,7 @@
 import FormalEVM.DSL.Fixed.Read
 import FormalEVM.EVM.Keccak
 import FormalEVM.IR.Auto.Inference
-import Lean
+import Lean.Elab.Tactic.ElabTerm
 
 /-! Candidate plans for Fixed endpoints reading one external word. This is
 an untrusted producer. In particular, a plan says nothing about which value
