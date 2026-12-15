@@ -97,6 +97,7 @@ class Group:
     pay: Call
     pull: Call
     measured: tuple[int, ...]
+    count: int
 
     @classmethod
     def parse(cls, data, *, reader, writes):
@@ -118,7 +119,7 @@ class Group:
             else:
                 raise ValueError("expected amount or a checked difference of the same query")
         return cls((reader, _single(first, "word", "word")), strict, query, pay, pull,
-                   tuple(measured))
+                   tuple(measured), len(queries))
 
     def lookup(self, slot, tag):
         """Bind only strict nullary queries for this exact (target,selector)."""
