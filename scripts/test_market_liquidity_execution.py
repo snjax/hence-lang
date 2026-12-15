@@ -12,13 +12,17 @@ import market_replay as replay
 import market_seed
 from test_market_more_issue import source_claim
 
-MODULE = "FormalEVM.IR.Auto.ServiceLPResult"
+MODULE = "FormalEVM.IR.Auto.ServiceLiquidityHistory"
 
 
 def exercise(plan, at, strict_add):
     add, burn = (plan["liquidity"][key] for key in ("issue", "burn"))
     entries = replay.market.entries(plan)
     issue, withdraw = (entries[row["name"]][0] for row in (add, burn))
+    layout = f"""raw code plan targets {at['receive']} gates readers
+    {market_seed.site(at)} {at['query']} {market_proportion.site(at, True)} {market_proportion.site(at, False)}
+    {at['addPriced']} {at['removePriced']} {at['refundShares']} {at['perform']} {at['transferGas']} {at['removed']}
+    {replay.bounds(add)} {replay.bounds(burn)} {json.dumps(add['name'])} {json.dumps(burn['name'])}"""
     return f"""section
 open World World.Execution IR.Auto
 
@@ -41,10 +45,7 @@ def Settlements : Prop :=
 theorem settlements : Settlements := ServiceLPResult.certify charge.shared liquidityLogs
 
 def Closed : Prop :=
-  ServiceLiquidityEntry.Execution raw code plan targets {at['receive']} gates readers
-    {market_seed.site(at)} {at['query']} {market_proportion.site(at, True)} {market_proportion.site(at, False)}
-    {at['addPriced']} {at['removePriced']} {at['refundShares']} {at['perform']} {at['transferGas']} {at['removed']}
-    {replay.bounds(add)} {replay.bounds(burn)} {json.dumps(add['name'])} {json.dumps(burn['name'])}
+  ServiceLiquidityEntry.Execution {layout}
 
 theorem closed : Closed :=
   liquidityEntry.resolution.execute parsed seed charge liquidityLogs
@@ -52,11 +53,16 @@ theorem closed : Closed :=
     (ServiceRedemption.certify lpPrice removed removeGuard removeOwner removeFunds
       (by native_decide) liquidityPay)
 
--- Every probe starts with calldata at PC 0. The token returns 13 for
--- balanceOf and either true or false for the final payment.
+def History : Prop := ServiceLiquidityEntry.History {layout}
+
+theorem history : History :=
+  ServiceLiquidityEntry.Execution.history closed settlements lpPrice
+
+-- Every probe starts with calldata at PC 0. The token returns a configurable
+-- balanceOf word and either true or false for the final payment.
 def probe (seed burn : Bool) (budget : Nat) (warm : Bool) (pay := true) (edge := false)
-    (ro := false) (busy := false) :=
-  let token : EVM.Bytes := [54,96,36,20,96,12,2,96,1,1,95,82,96,32,95,243]
+    (ro := false) (busy := false) (reserve : UInt8 := 13) (short := false) :=
+  let token : EVM.Bytes := [54,96,36,20,96,reserve-1,2,96,1,1,95,82,96,if short then 31 else 32,95,243]
   let shares := if seed then 0 else 13
   let value := if seed then 1000000000 else if burn then 0 else 7
   let data := if burn then EVM.write 4 {withdraw} ++ [7,if edge then 7 else 6,1,1].flatMap (EVM.write 32)
@@ -75,9 +81,9 @@ def probe (seed burn : Bool) (budget : Nat) (warm : Bool) (pay := true) (edge :=
       o.pending.ledger.state.transient 200 0, o.pending.ledger.state.current 200 1,
       o.pending.ledger.state.current 200 (LP.units 100),o.pending.ledger.state.logs)
 
-def expected (seed burn : Bool) :=
+def expected (seed burn : Bool) (tokens : Nat) :=
   let units := if seed then 1000000000 else 7
-  let args := [100, if burn then 7 else units, if burn then 7 else if seed then 9 else 8]
+  let args := [100, if burn then 7 else units, tokens]
   let shares := if burn then [100,0,units] else [0,100,units]
   let event := if burn then "RemoveLiquidity" else "AddLiquidity"
   [encodeLog 200 ⟨ServiceCompletion.event raw DSL.Exchange.Full.imports event,args⟩,
@@ -101,7 +107,19 @@ def executionOK : Bool :=
     let some (.returned _,0,_,0,_,_,again) := probe seed burn fee warm | return false
     let some (edge,_,trace,_,_,_,_) := probe seed burn 150000 warm (edge:=true) | return false
     let refused := !seed && burn != {str(strict_add).lower()}
-    return logs == expected seed burn && again == logs && seen == calls && failed == calls && ret == data && a == post && b == post &&
+    if !seed then
+      -- Same input and supply, but a new answer changes both the token
+      -- amount in the event and the second return word of a redemption.
+      let some (.returned changed,_,visits,0,_,_,events) :=
+        probe seed burn 150000 warm (reserve:=11) | return false
+      let words := EVM.write 32 7 ++ (if burn then EVM.write 32 5 else [])
+      if changed != words || visits != calls || events != expected seed burn (if burn then 5 else 6) then
+        return false
+      -- An incomplete answer stops before either send or any committed log.
+      let some (.reverted [],_,[(400,true)],0,u,v,[]) :=
+        probe seed burn 150000 warm (short:=true) | return false
+      if u != prior || v != prior then return false
+    return logs == expected seed burn (if seed then 9 else if burn then 7 else 8) && again == logs && seen == calls && failed == calls && ret == data && a == post && b == post &&
       x == prior && y == prior && r == prior && s == prior &&
       (if refused then edge == Exit.reverted [] && trace == [(400,true)]
        else edge == Exit.returned data && trace == calls)
@@ -111,8 +129,8 @@ end
 end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : Closed ∧ Settlements ∧ executionOK = true :=
-  ⟨closed,settlements,checkedExecution⟩
+theorem delivered : Closed ∧ Settlements ∧ History ∧ executionOK = true :=
+  ⟨closed,settlements,history,checkedExecution⟩
 end FormalEVM.Request
 """
 
