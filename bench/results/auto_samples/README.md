@@ -8,13 +8,17 @@ with the project's Lean toolchain installed, run
 ```sh
 python3 bench/toolchain.py
 python3 scripts/test_auto_binary.py
+python3 scripts/test_auto_uniform.py
 python3 bench/auto_samples.py --check
 ```
 
 The first command installs digest-pinned tools under `.work/bench`. The
 second verifies mixed unsigned bounds and a strict capacity constraint.
 It also changes a quotient shift from 72 to 71 in both the runtime and the
-deployed image and requires rejection in Lean. The benchmark runs
+deployed image and requires rejection in Lean. The third checks common
+calldata gates and shared operands. It alters the width threshold, the
+argument position and the constant in fresh delivery proofs.
+The benchmark runs
 `scripts/fem.py build SOURCE DIRECTORY --engine auto` for each contract
 with default trust. Use `--packages DIR` to run the independent
 `fem.py verify` on previously built `DIR/<contract>` packages instead.
@@ -25,20 +29,73 @@ Use `--write` in place of `--check` to refresh all three result files.
 The baseline is commit `89c6e41`. Its benchmark uses the same inputs and
 reference compilers. To replay it in isolation, run
 `git worktree add --detach ../formal-evm-baseline 89c6e41` and run the first
-and third commands there. The baseline retains the full JSON and summary.
+and last commands there. The baseline retains the full JSON and summary.
 
 | Contract | Runtime bytes | Deployment gas | Successful calls, sum | Reverted calls, sum |
 |---|---:|---:|---:|---:|
 | FractionalMeter | 110 → 89 | 76,839 → 72,489 | 166,484 → 166,412 | 198,803 → 198,758 |
-| ParcelIndex | 116 → 95 | 78,077 → 73,785 | 257,116 → 257,100 | 170,990 → 170,990 |
+| ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,068 | 170,990 → 171,100 |
 | SpotValue | 83 → 52 | 70,855 → 64,489 | 108,053 → 107,998 | 150,998 → 150,980 |
 
 A quotient by a binary constant can use a short shift even when no
 remainder is requested. The scheduler also tries two upper-bound checks
 as shifts followed by OR. Candidate selection compares both code length and
 execution costs. Invariant matching folds constant expressions before
-looking for redundant checks. Against the baseline 25 calls cost less and
-22 cost the same. All reference images and gas measurements were unchanged.
+looking for redundant checks. Against the baseline, 19 successful calls
+cost less and 4 cost the same. Of the 24 rejected calls, 6 cost less, 10
+the same and 8 more. All reference images and gas measurements stayed
+unchanged.
+
+### Deploy versus repeated calls
+
+The same ParcelIndex inputs isolate two independent routing changes.
+The remaining contracts were unchanged after the first row.
+
+| Version | Runtime bytes | Deploy | 12 successful calls | 8 reverts | One deployment + one run |
+|---|---:|---:|---:|---:|---:|
+| Binary quotients, 3832bda | 95 | 73,785 | 257,100 | 170,990 | 501,875 |
+| Common gate, cada311 | 81 | 70,759 | 257,020 | 171,028 | 498,807 |
+| Common gate with preload | 77 | 69,895 | 257,068 | 171,100 | 498,063 |
+| Solar gas, runs 1 | 79 | 70,391 | 257,252 | 170,561 | 498,204 |
+
+The shared length and nonpayable check maps bad calls to the absent
+selector zero. This requires a common positive ABI arity and nonzero
+selectors. The new pass can lift one common unsigned argument, optionally
+with a one-byte literal, before this gate. It accepts straight-line method
+bodies with matching loads. Lean checks the final instruction prefix, the
+selector comparisons, the stack delivered to each arm and each result.
+The code size drops by two bytes per distinct nonterminal arm.
+
+Compared with 3832bda each district or batch invocation saves four gas
+and page is unchanged. Rejections increase by 9, 17 or 39 gas. Compared
+with the common gate alone, preload saves 864 gas at deployment and
+costs 120 extra per complete run. Keeping the 81-byte version becomes
+cheaper on the eighth run of this stateless workload. Select it with
+`--router grouped` or have `fem.py build --engine auto --workload FILE`
+score the candidates on weighted receipts. On the 20 recorded transactions,
+the search found eight distinct images and selected the 77-byte image at
+weight 1. At weight 8 it selected the 81-byte image for 3,495,143 gas
+versus 3,495,239 for the 77-byte image. To reproduce the second choice,
+run the following after the toolchain setup. Change `weight` to 1 for
+the single-run profile.
+
+```sh
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+casefile = Path("bench/results/auto_samples/measurements.json")
+data = json.loads(casefile.read_text())["contracts"]["ParcelIndex"]
+calls = [dict(name=name, input=tx["input"], value=tx["value"], sender=i%2,
+              expect="success" if tx["status"] else "revert",
+              output=tx["output"], weight=8)
+         for i, (name, tx) in enumerate(data["cases"].items())]
+Path(".work/parcel.json").write_text(json.dumps(dict(
+    version=1, calls=calls, source_sha256=data["source_sha256"]["fem"])))
+PYTHON
+python3 scripts/fem.py build bench/auto_samples/ParcelIndex.fem .work/parcel \
+    --engine auto --workload .work/parcel.json
+```
 
 ## How to read the comparison
 
@@ -50,12 +107,12 @@ looking for redundant checks. Against the baseline 25 calls cost less and
   transaction, potentially combining different settings. Positive
   `auto_minus_best` means auto costs more. Auto beat the best of the 17
   on 19 of 23 successful calls and 8 of 24 rejected calls. The four
-  successful exceptions were `ParcelIndex.batch`, where Solar used 25
+  successful exceptions were `ParcelIndex.batch`, where Solar used 21
   less gas per call. Among single reference images, the cheapest sums
   for successful calls alone were 166,478, 257,144 and 108,103 gas in the
   contract order above. Solar also beat auto on deployment by 2,530 gas
-  for FractionalMeter and 3,394 for ParcelIndex. SpotValue deployed
-  for 1,360 less than the best reference.
+  for FractionalMeter. ParcelIndex and SpotValue deployed for 496 and
+  1,360 less than their respective best references.
 * [measurements.json](measurements.json) includes source and bytecode hashes,
   every compiler label, input, expected output and post-state, individual gas
   and the separately measured constructor rejection. Identical images share
