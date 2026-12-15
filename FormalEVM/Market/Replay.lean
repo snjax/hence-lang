@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
-import FormalEVM.IR.Auto.ServiceRefusal
+import FormalEVM.IR.Auto.ServiceEarly
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
@@ -92,10 +92,16 @@ def Witness.describe (w : Witness) : Role → DSL.Service.Endpoint
 def Witness.covered (w : Witness) (actions : List Nat) :=
   ServiceReplay.aligned actions imports w.roles w.describe
 
+def Witness.early (w : Witness) : List ServiceReplay.Early :=
+  ⟨none,[.value]⟩ ::
+    ((w.trades.map fun r => ⟨some r.endpoint,r.guards⟩) ++
+     (w.hops.map fun r => ⟨some r.endpoint,r.reader.guards⟩))
+
 abbrev Witness.reject (w : Witness) := GatedBucket.rejectPC w.plan
 
 structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop where
   covered : w.covered actions = true
+  earlyLinked : ServiceReplay.Early.linked actions imports w.early = true
   entry : ServiceReplay.Entry actions imports boot body base total
   views : GetterReplay.Certificate actions body w.plan w.targets w.receiver w.gates w.readers
   updates : UpdateReplay.Certificate actions body w.plan w.targets w.receiver w.gates w.readers
@@ -132,6 +138,18 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName
 
 open World.Execution ServiceTradeEntry
+
+theorem Stages.early {actions boot body base total w} (h : Stages actions boot body base total w) :
+    ServiceReplay.Early.Failures actions imports body w.early := by
+  apply ServiceReplay.Early.certify h.views.decoding.admission.router h.earlyLinked
+  intro p src row mem d hit bad
+  simp only [Witness.early,List.mem_cons,List.mem_append,List.mem_map] at mem
+  rcases mem with rfl | ⟨r,m,rfl⟩ | ⟨r,m,rfl⟩
+  · exact (h.direct.toCertificate.empty d hit).denied fun yes => bad ⟨yes,trivial⟩
+  · obtain ⟨_,_,_,_,path⟩ := h.direct.toCertificate.named src m d hit
+    exact path.denied fun yes => bad yes.2.2
+  · obtain ⟨_,_,_,_,path⟩ := h.routed.toCertificate.named src m d hit
+    exact path.denied fun yes => bad yes.2.2
 
 /-- The public input determines the direction, quantity, limit, recipient,
     and return convention. Only the cost of the prefix depends on layout. -/
@@ -300,6 +318,7 @@ def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
 structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop
     extends Stages actions boot body base total w where
   safety : ServiceReplay.Safety actions imports body
+  earlyFailures : ServiceReplay.Early.Failures actions imports body w.early
   dispatch : ServiceReplay.Dispatch actions imports body w.plan w.targets w.receiver w.roles w.describe
   quotes : ServiceQuotes.History actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.quotes w.query w.reply w.priceExit
@@ -340,7 +359,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
   have payments := ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs
   have liquidity := h.lpEntry.resolution.execute h.liquidity.parsed h.seed
     h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
-  refine ⟨h,h.views.decoding.safety,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
+  refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
     h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,

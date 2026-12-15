@@ -494,6 +494,7 @@ def witness : Market.Replay.Witness where
 
 theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   covered := by native_decide
+  earlyLinked := by native_decide
   entry := IR.Auto.ServiceReplay.entry creation decoding
   views := views
   updates := updates

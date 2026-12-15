@@ -23,6 +23,17 @@ COVERAGE = """
 example : IR.Auto.ServiceReplay.Safety actions DSL.Exchange.Full.imports body :=
   Candidate.stages.verify.safety
 
+example : IR.Auto.ServiceReplay.Early.Failures actions DSL.Exchange.Full.imports body
+    Candidate.witness.early := Candidate.stages.verify.earlyFailures
+
+private def condition : IR.Auto.ServiceReplay.Guard → String
+  | .nonzero i => s!"arg[{i}] != 0"
+  | .notSelf i => s!"arg[{i}] != self"
+  | .after i => s!"arg[{i}] > block.timestamp"
+  | .until i => s!"arg[{i}] >= block.timestamp"
+  | .positive i => s!"arg[{i}] > 0"
+  | .value => "msg.value > 0"
+
 private def coverageField : Market.Replay.Role → String
   | .getter _ => "views"
   | .update _ => "updates"
@@ -34,14 +45,16 @@ private def coverageField : Market.Replay.Role → String
 #eval show IO Unit from do
   let w := Candidate.witness
   let rows := w.roles.map fun r => ((w.describe r).canonical, coverageField r)
-  IO.println ("FEM_ROLES " ++ (Lean.toJson rows).compress)
+  let guards := w.early.map fun r =>
+    (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
+  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards)).compress)
 """
 
 
 class MarketAudit(auto_trust.Audit):
     def __init__(self):
         super().__init__("native", ("Candidate",))
-        self.rows = None
+        self.rows = self.guards = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -49,7 +62,7 @@ class MarketAudit(auto_trust.Audit):
                 if line.startswith("FEM_ROLES ")]
         if len(rows) != 1:
             raise ValueError("Missing or ambiguous Market roles")
-        self.rows = json.loads(rows[0])
+        self.rows, self.guards = json.loads(rows[0])
 
     def coverage(self, abi):
         methods = [item["name"] + "(" + ",".join(a["type"] for a in item["inputs"]) + ")"
@@ -62,7 +75,11 @@ class MarketAudit(auto_trust.Audit):
         if sum(item["type"] == "receive" for item in abi) != 1:
             raise ValueError("Expected a single Market receive endpoint")
         groups.setdefault("swap", []).append("receive()")
+        expected = groups["swap"] + groups["routedResult"]
+        if Counter(name for name, _ in self.guards) != Counter(expected):
+            raise ValueError("Market guard coverage differs from the checked method roles")
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",
+                    earlyRequirements=dict(self.guards),
                     checkedFailures=["invalidABI", "nonpayableValue", "lockedEntry"],
                     rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=False)
 

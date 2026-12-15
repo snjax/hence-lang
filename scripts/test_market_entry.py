@@ -40,6 +40,10 @@ def main():
         assert any(sig.startswith("issueUnits(") for sig in groups["liquidityRun.success"])
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
+        guards = coverage["earlyRequirements"]
+        assert set(guards) == set(groups["swap"] + groups["routedResult"])
+        assert guards["receive()"] == ["msg.value > 0"]
+        assert "arg[1] >= block.timestamp" in guards["ethToTokenSwapInput(uint256,uint256)"]
         assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
         assert not coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
         trust = report["trust"]
@@ -65,7 +69,11 @@ def main():
         audit.rows = [(sig, field) for field, names in groups.items()
                       for sig in names if sig != "receive()"]
         abi = json.loads(files["abi.json"])
+        audit.guards = list(guards.items())
         assert audit.coverage(abi) == coverage
+        audit.guards[0] = audit.guards[1]
+        reject(lambda: audit.coverage(abi), "guard coverage differs")
+        audit.guards = list(guards.items())
         audit.rows[0] = audit.rows[1]
         reject(lambda: audit.coverage(abi), "roles differ")
         assert entry.run(source, folder) == report

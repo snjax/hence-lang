@@ -76,6 +76,14 @@ def main():
         text += """
 namespace FormalEVM.Candidate
 example : IR.Auto.ServiceReplay.Safety raw DSL.Exchange.Full.imports code := stages.verify.safety
+example : IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code witness.early :=
+  stages.verify.earlyFailures
+-- Same method and ABI. A new guard using a missing calldata word cannot
+-- justify a refusal, even when the EVM would read zero.
+example : IR.Auto.ServiceReplay.Early.linked raw DSL.Exchange.Full.imports
+    [⟨some trade0.endpoint,[.positive trade0.endpoint.types.length]⟩] = false := by native_decide
+example : IR.Auto.ServiceReplay.Early.linked raw DSL.Exchange.Full.imports
+    [⟨some trade0.endpoint,[.notSelf 0]⟩] = false := by native_decide
 example : stages.verify.toStages.RoutedResult := stages.verify.routedResult
 example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
     (hops.map fun h => {h with exact := if h.exact == .input then .output else .input}) = false :=
