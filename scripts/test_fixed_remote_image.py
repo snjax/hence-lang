@@ -82,7 +82,73 @@ def twin(name, a, b, *, count=6):
     ])
 
 
+def arithmetic_path(tests, outputs, **kwargs):
+    # Read a word, execute the checked bindings, then send selected results.
+    send = dict(target=1, tag=0xaabbcc02, before=tests, args=[f"temp{i}" for i in outputs])
+    row = dict(name="batch", types=["uint256"], target=0, tag=0xaabbcc01, args=["arg0"],
+               reads=[0], following=[send], writes=[])
+    return compile_runtime(fixed_updates.Updates([]), methods={"batch": (0x11223344, 1, False)},
+                           sends=[row], **kwargs)
+
+
+def without_last_use():
+    emit = fixed_sends.emit
+    return patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                        emit(*args, **(kw | dict(last_use=False))))
+
+
+def arithmetic_cases():
+    # name, bindings, final arguments, DUP savings, echo input -> expected words (None = revert)
+    a, b, c = (["temp", i] for i in range(3))
+    yield "same operands", [["add", a, a], ["mul", b, b]], [2], 2, {
+        0: [0], 3: [36], 2**127: None, 2**255: None}
+    yield "live until multiply", [["add", a, ["lit", 3]], ["mul", a, b],
+                                  ["sub", ["lit", 50], c]], [3], 2, {4: [22], 6: None}
+    yield "live twice in call", [["add", a, ["lit", 3]], ["sub", ["lit", 20], b],
+                                 ["div", ["lit", 80], c]], [1, 1, 3], 2, {
+        13: [16, 16, 20], 17: None, 18: None}
+    yield "known divisor", [["add", ["lit", 3], a], ["div", ["lit", 37], b],
+                            ["add", c, ["lit", 8]]], [3], 3, {5: [12], 38: [8]}
+    yield "later guard", [["add", a, ["lit", 1]], ["lt", ["lit", 0], a], ["le", a, ["lit", 10]],
+                          ["div", ["lit", 84], b]], [2], 1, {0: None, 2: [28], 10: [7], 11: None}
+    yield "left sub and div", [["sub", a, ["lit", 2]], ["div", b, ["lit", 2]]], [2], 0, {
+        9: [3], 1: None}
+
+
+def deep_path(extra, **kwargs):
+    # Retire temp1, keeping the read (temp0) across the whole chain.
+    tests = [["add", ["temp", 0], ["lit", 1]], ["add", ["temp", 1], ["lit", 1]]]
+    tests.extend(["add", ["arg", 0], ["lit", k+3]] for k in range(extra))
+    return arithmetic_path(tests, [0, 2, 2+extra], **kwargs)
+
+
 class RemoteImage(unittest.TestCase):
+    def test_last_use(self):
+        for name, tests, outputs, saved, _ in arithmetic_cases():
+            with self.subTest(case=name):
+                with without_last_use():
+                    old = arithmetic_path(tests, outputs)
+                new = arithmetic_path(tests, outputs)
+                self.assertEqual(len(old.code) - len(new.code), saved)
+                for image in (old, new):
+                    self.assertEqual(arithmetic_path(tests, outputs, match_code=image.code), image)
+                    hint = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True,
+                                             arithmetic=True)
+                    self.assertEqual(hint.count(".invoke "), 1)
+                    self.assertEqual(hint.count(".move "), 1)
+
+    def test_last_use_window(self):
+        with without_last_use():
+            old = deep_path(13)
+            with self.assertRaisesRegex(ValueError, "outside EVM DUP window"):
+                deep_path(14)
+        self.assertEqual(deep_path(13, match_code=old.code), old)
+        for image, index in ((old, 16), (deep_path(13), 15), (deep_path(14), 16)):
+            hint = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
+            self.assertIn(f"(.dup {index})", hint)
+        with self.assertRaisesRegex(ValueError, "outside EVM DUP window"):
+            deep_path(15)
+
     def test_shared_mixed_body(self):
         methods = {"north": (0x11223344, 1, False), "south": (0x11223345, 1, False)}
 
@@ -98,8 +164,7 @@ class RemoteImage(unittest.TestCase):
                 prior = build()
         self.assertEqual(sha256(prior.code).hexdigest(),
                          "b95432ac9b105ab77aedbe40a1f1dd4688fea20837e8a9e463560708d5e061dc")
-        with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
-                          emit(*args, **(kw | dict(last_use=False)))):
+        with without_last_use():
             cached = build()
         out = build()
         self.assertLess(len(archived.code), len(prior.code))
@@ -571,6 +636,44 @@ class RemoteImage(unittest.TestCase):
 
             # Check the four possible CALL windows using two actual callees.
             peers = [deploy(bytes.fromhex("60015f5260205ff3")) for _ in range(2)]
+            # Echo the first input through STATICCALL. Observe the actual CALL
+            # data, including omitted calls on checked arithmetic failures.
+            echo = deploy(bytes.fromhex("6004355f5260205ff3"))
+
+            def exercise(image, samples):
+                addr = deploy(image.code, [(0, "addr", int(echo, 16)), (1, "addr", int(peers[0], 16))])
+                gas = {}
+                for n, words in samples.items():
+                    tx = dict(base, to=addr, data="0x11223344"+word(n))
+                    self.assertEqual(rpc.query(tx), (words is not None, "0x"))
+                    receipt = rpc.send(tx)
+                    self.assertEqual(receipt["status"], "0x0" if words is None else "0x1")
+                    frame = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+                    expected = [("STATICCALL", echo, "0xaabbcc01"+word(n))]
+                    if words is not None:
+                        expected.append(("CALL", peers[0], "0xaabbcc02"+"".join(map(word, words))))
+                    self.assertEqual([(c["type"], c["to"], c["input"]) for c in frame["calls"]], expected)
+                    gas[n] = int(receipt["gasUsed"], 16)
+                return gas
+
+            for name, tests, outputs, saved, samples in arithmetic_cases():
+                with self.subTest(case=name):
+                    with without_last_use():
+                        old = arithmetic_path(tests, outputs)
+                    prior = exercise(old, samples)
+                    current = exercise(arithmetic_path(tests, outputs), samples)
+                    for n, values in samples.items():
+                        if values is not None:
+                            self.assertEqual(prior[n] - current[n], 3 * saved)
+                        else:
+                            self.assertLessEqual(current[n], prior[n])
+
+            with without_last_use():
+                old = deep_path(13)
+            exercise(old, {5: [5, 7, 20]})
+            exercise(deep_path(13), {5: [5, 7, 20]})
+            exercise(deep_path(14), {5: [5, 7, 21]})
+
             # Exactly the largest passing argument and its successor.
             # A wrapped product must be rejected before calling the peer.
             for k in (17, 2**256 - 1):
