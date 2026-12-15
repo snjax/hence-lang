@@ -8,16 +8,23 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(action, source, folder, error=None, *, options=()):
+def check(action, source, folder, error=None, *, stage=None, options=()):
     cmd = [sys.executable, "-B", "scripts/fem.py", action, source, folder, "--engine", "accounts", *options]
     run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     log = run.stdout + run.stderr
     if error is None:
         assert run.returncode == 0 and "kernel replay" in log, log
     else:
-        assert run.returncode and error in log, log
+        assert run.returncode, log
         if action == "build":
+            # Lean can report cascading failures. Check the first diagnostic,
+            # including the obligation when its type spans several lines.
+            prefix, marker, detail = log.partition(": error: ")
+            assert marker and f"{stage}:" in prefix.splitlines()[-1], log
+            assert error in detail.partition(": error: ")[0], log
             assert not folder.exists()
+        else:
+            assert error in log, log
 
 
 def exercise(folder):
@@ -49,22 +56,26 @@ def exercise(folder):
         item = package / file
         before = item.read_bytes()
         item.write_bytes(before + b"00")
-        check("verify", path, package, f"differs from local compilation at {file}")
+        check("verify", path, package, f"accounts package differs from local compilation at {file}")
         item.write_bytes(before)
     print("Rejected changes in code, certificate and ABI.")
-    for before, after, failure in (
-        ("state issued : Nat", "state issued, extra : Nat", "expected exactly one Nat"),
-        ("Nat[address]", "Nat[uint256]", "expected Nat[address]"),
-        ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] -= n", "duplicate assignment"),
-        ("units[dst] += n", "units[dst] += 1", "must use the same amount"),
-        ("units[dst] += n", "units[msg.sender] += n", "Certificate.lean:"),
-        ("sumsTo s.units s.issued", "s.issued = 0", "Request.lean:"),
-        ("issued -= n", "issued += n", "Certificate.lean:"),
+    for before, after, stage, failure in (
+        ("state issued : Nat", "state issued, extra : Nat", "<stdin>", "duplicate Nat field"),
+        ("Nat[address]", "Nat[uint256]", "<stdin>", "expected Nat[address] for an indexed state field"),
+        ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] += n",
+         "<stdin>", "duplicate assignment in a simultaneous update"),
+        # Opposite deltas are a self-transfer. Combining it with supply
+        # growth is unsupported by the accounts profile at inference.
+        ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] -= n",
+         "<stdin>", "expected checked arithmetic, got transferUnits"),
+        ("units[dst] += n", "units[dst] += 1", "<stdin>", "both balance changes must use the same amount"),
+        ("units[dst] += n", "units[msg.sender] += n", "Certificate.lean", "FrameProof.obligations"),
+        ("sumsTo s.units s.issued", "s.issued = 0", "Request.lean", "invariantOfSource s"),
+        ("issued -= n", "issued += n", "Certificate.lean", "omega could not prove the goal"),
     ):
-        variant = source.replace(before, after)
-        assert variant != source
-        path.write_text(variant)
-        check("build", path, folder / "rejected", failure)
+        assert source.count(before) == 1, before
+        path.write_text(source.replace(before, after))
+        check("build", path, folder / "rejected", failure, stage=stage)
     print("Rejected unsupported storage, duplicate updates, a false source invariant and an inconsistent delta.")
 
 
