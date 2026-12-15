@@ -201,7 +201,7 @@ def trusted_profile(bundle, files, pinned):
                         or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
                     raise ValueError("Mismatched MeasuredMarket history, dependencies or images")
                 if version >= 17:
-                    return "trusted v17 including MeasuredMarket token history and successful DSL dialogues"
+                    return "trusted v17 including MeasuredMarket token history, DSL dialogues and both product bounds"
                 return "trusted v16 including MeasuredMarket interleaved ERC20 reads, transfers and token history"
             if version == 14:
                 return "trusted v14 including ERC20 method gas bounds at client frame entry"
@@ -301,6 +301,9 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 print("MeasuredMarket", market["history"], market["roles"], market["availability"])
                 if checks["format"] >= 17:
                     print("MeasuredMarket", market["dialogue"])
+                    for rule in market["products"]:
+                        print(f'MeasuredMarket {rule["property"]} {rule["method"]} '
+                              f'{rule["input"]} to {rule["output"]} at {rule["fee"]}/{rule["scale"]}')
                 print("Assumptions", *market["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):

@@ -460,7 +460,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including ERC20 effects, getter values and frame-entry gas bounds",
                 "Compiler certificates including mixed provider roles and observed child state transitions",
                 "Compiler certificates including interleaved ERC20 reads, transfers and token history",
-                "Compiler certificates including interleaved ERC20 token history and successful DSL dialogues",
+                "Compiler certificates including ERC20 token history, DSL dialogues and two-sided measured product bounds",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -490,7 +490,8 @@ class Bundle(unittest.TestCase):
                 payload["fixed"]["MeasuredMarket-native"] = {}
                 payload["composition"]["MeasuredMarket"] = {"history": "Timed.TokenHistory"}
             if version >= 17:
-                payload["composition"]["MeasuredMarket"]["dialogue"] = "Timed.DialogueHistory"
+                payload["composition"]["MeasuredMarket"].update(
+                    dialogue="Timed.DialogueHistory", products=release.market_products())
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -505,6 +506,12 @@ class Bundle(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "missing MeasuredMarket dialogue history"):
                             release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
                     source = self.root / f"revision{version}-with-dialogue"
+                    source.mkdir()
+                    (source / "lean-toolchain").write_text("toolchain")
+                    with patch.dict(payload["composition"]["MeasuredMarket"], products=release.market_products()[:1]):
+                        with self.assertRaisesRegex(ValueError, "MeasuredMarket product histories"):
+                            release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+                    source = self.root / f"revision{version}-with-products"
                     source.mkdir()
                     (source / "lean-toolchain").write_text("toolchain")
                 release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
@@ -1071,7 +1078,7 @@ theorem delivered : {delivery} := TokenLink.verified
         profile["composition"]["FixedRoles"] = release.fixed_roles_record(root, self.root)
         return profile
 
-    def test_v17_requires_both_token_roles_and_dialogue_history(self):
+    def test_v17_requires_both_token_roles_dialogue_and_product_histories(self):
         import fixed_roles
         profile = self.fixed_v15()
         root = self.root / "artifacts/Trusted"
@@ -1102,33 +1109,47 @@ theorem delivered : {delivery} := TokenLink.verified
                 dict(signature="transfer(address,uint256)", target=1 - i, tag=0xa9059cbb, args=["sender", "temp8"])]))
         abi = dict(profile="abi-only", totality="Timed.TotalWithPeers", requires="Coverage.SupportedSeries",
                    acknowledgement="true-only", staticcalls=[], calls=calls)
+        release.dump(package / "abi.json", [
+            dict(type="function", name=name, stateMutability="nonpayable",
+                 inputs=[{"type": "uint256"}, {"type": "uint256"}], outputs=[])
+            for name in ("sellX", "sellY")])
         release.dump(package / "assumptions.json", abi)
         release.dump(package / "trust.json", self.role_report(["FixedRequest." + t for t in tags]))
         client["files"] = {p.name: verifier.digest(p) for p in package.iterdir()}
         with self.assertRaisesRegex(ValueError, "Invalid MeasuredMarket inventory"):
             verify()
 
-        # Let the real linker emit the public conjunction from tiny scoped inputs.
-        scope = ({}, [], [], [(None, None, [0], [0], "TotalWithPeers")], ["ClientDSL.MeasuredMarket"], [])
+        # Let the real linker emit the public conjunction from tiny inputs.
+        rules = (("sellX", "coinX", "coinY", "997", "1000"),
+                 ("sellY", "coinY", "coinX", "997", "1000"))
         proof = root / "MeasuredMarket/MeasuredMarket.lean"
         proof.parent.mkdir()
         report = proof.with_suffix(".lean.trust.json")
         roles = ["catalog", "effects0", "effects1", "serves0", "serves1"]
         audit = self.role_report(["Client." + t for t in tags] + ["RoleLink." + t for t in roles])
-        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run, \
-                patch.object(fixed_roles, "scope", return_value=scope):
+        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
             files = {p.name: p.read_text() for p in package.iterdir()}
             _, expected, body, binding, _ = fixed_roles.assemble(
-                [("MeasuredMarket", "MeasuredMarket", files)], ["coinX", "coinY"], ([96, 1], [2]), "native")
+                [("MeasuredMarket", "MeasuredMarket", files)], ["coinX", "coinY"], ([96, 1], [2]), "native",
+                products=rules)
             proof.write_text(expected + body + binding)
             release.dump(report, dict(audit, sourceProofSHA256=verifier.digest(proof)))
             market = cases["MeasuredMarket"] = trust_suite.measured_market(root)
             run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-roles",
-                client["source"], package, "--token", "coinX", "--token", "coinY", "--trust", "native",
-                "--out", proof], cwd=self.root, check=True)
+                client["source"], package, "--token", "coinX", "--token", "coinY",
+                "--product", *rules[0], "--product", *rules[1], "--trust", "native", "--out", proof],
+                cwd=self.root, check=True)
         self.assertIn("v17", verify())
         self.assertEqual(market["history"], "Timed.TokenHistory")
         self.assertEqual(market["dialogue"], "Timed.DialogueHistory")
+        self.assertEqual(market["products"], [
+            dict(property="Timed.ProductHistory", method=method, input=src, output=dst, fee=997, scale=1000)
+            for method, src, dst, _, _ in rules])
+        first, second = market["products"]
+        for rows in ([first], [second, second], [second, first], [dict(first, fee=998), second]):
+            with self.subTest(products=rows), patch.dict(market, products=rows), self.assertRaisesRegex(
+                    ValueError, "Mismatched MeasuredMarket"):
+                verify()
         self.assertEqual(market["facts"], {"native_decide": 11})
         with patch.dict(market, dialogue="Timed.TokenHistory"), self.assertRaisesRegex(ValueError, "Mismatched"):
             verify()
@@ -1147,11 +1168,14 @@ theorem delivered : {delivery} := TokenLink.verified
         ns = "_root_.ClientDSL.MeasuredMarket"
         dialogue = f"    Timed.DialogueHistory [0] [0] pc {ns}.init targets images {ns}.methods ∧\n"
         self.assertEqual(original.count(dialogue), 1)
+        products = [line for line in original.splitlines(keepends=True) if "Timed.ProductHistory " in line]
+        self.assertEqual(len(products), 2)
         # The old public statement and inventory must still replay at v16,
         # but must not satisfy v17 even when the files are freshly resealed.
-        reseal(original.replace(dialogue, ""), audit)
+        reseal(original.replace(dialogue + "".join(products), ""), audit)
         legacy = release.measured_market_record(root, self.root, 16)
         self.assertNotIn("dialogue", legacy)
+        self.assertNotIn("products", legacy)
         with patch.dict(profile, format=16), patch.dict(cases, MeasuredMarket=legacy):
             self.assertIn("v16", verify(16))
             with self.assertRaisesRegex(ValueError, "Expected trusted v17"):
@@ -1166,6 +1190,23 @@ theorem delivered : {delivery} := TokenLink.verified
                     release.measured_market_record(root, self.root)
                 with self.assertRaisesRegex(ValueError, "Timed.DialogueHistory"):
                     verify()
+        # Keep the same proof bodies and reseal all digests. Even copying
+        # a missing conjunct elsewhere cannot satisfy the public target.
+        for i, line in enumerate(products):
+            method, src, dst, _, _ = rules[i]
+            for replacement in ("", line * 2, products[1 - i],
+                                line.replace(f"methods[{i}]", f"methods[{1-i}]"),
+                                line.replace(method, rules[1 - i][0]),
+                                line.replace(f"State.{src} {ns}.State.{dst}", f"State.{dst} {ns}.State.{src}"),
+                                line.replace("997 1000", "998 1000"), line.replace("997 1000", "997 1001"),
+                                line.replace("[0] [0]", "[0] [9]"), line.replace("∧", "∨")):
+                with self.subTest(method=method, replacement=replacement):
+                    self.assertNotEqual(line, replacement)
+                    reseal(original.replace(line, replacement) + (line if not replacement else ""), audit)
+                    with self.assertRaisesRegex(ValueError, "Timed.ProductHistory"):
+                        release.measured_market_record(root, self.root)
+                    with self.assertRaisesRegex(ValueError, "Timed.ProductHistory"):
+                        verify()
         for i in range(len(tags), len(audit["additional"])):
             with self.subTest(fact=i), self.assertRaisesRegex(ValueError, "catalog or ERC20 facts"):
                 rows = audit["additional"].copy()

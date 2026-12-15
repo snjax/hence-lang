@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from release import (ROLES_SOURCE, ROLES_CLIENT, ROLES_PROOF, fixed_roles_record,
-                     MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, measured_market_record,
+                     MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, MARKET_PRODUCTS, measured_market_record,
                      PRODUCT_SOURCE, PRODUCT_RULES, product_record,
                      FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
@@ -117,12 +117,14 @@ def fixed_link(root):
     return fixed_link_record(root)
 
 
-def link_roles(root, source, client, proof, peers, tokens):
+def link_roles(root, source, client, proof, peers, tokens, *, products=()):
     cmd = [sys.executable, "-B", "scripts/fem.py", "link-roles", source, root / client]
     for field, label in peers.items():
         cmd.extend(["--peer", field, "examples/fixed/" + label.split("-")[0] + ".lean", root / label])
     for field in tokens:
         cmd.extend(["--token", field])
+    for rule in products:
+        cmd.extend(["--product", *rule])
     subprocess.run([*cmd, "--trust", "native", "--out", root / proof], cwd=ROOT, check=True)
     # Check the exact joined statement against the independently emitted packages.
     # This runs in the selected source tree, never by importing the supplied bundle.
@@ -133,7 +135,7 @@ def link_roles(root, source, client, proof, peers, tokens):
         items.append(((ROOT / "examples/fixed" / (name + ".lean")).read_text(), name,
                       {p.name: p.read_text() for p in (root / label).iterdir()}))
     images = tuple(literal(ROOT / p) for p in TOKEN_IMAGES)
-    _, statement, evidence, binding, _ = assemble(items, [*peers, *tokens], images, "native")
+    _, statement, evidence, binding, _ = assemble(items, [*peers, *tokens], images, "native", products=products)
     if (root / proof).read_bytes() != (statement + evidence + binding).encode():
         raise ValueError(f"{client} role delivery differs from its input packages")
 
@@ -144,7 +146,7 @@ def mixed_roles(root):
 
 
 def measured_market(root):
-    link_roles(root, MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, {}, ["coinX", "coinY"])
+    link_roles(root, MARKET_SOURCE, MARKET_CLIENT, MARKET_PROOF, {}, ["coinX", "coinY"], products=MARKET_PRODUCTS)
     return measured_market_record(root, ROOT)
 
 
