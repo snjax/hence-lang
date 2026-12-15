@@ -332,7 +332,7 @@
       "backend/flash.py": "1b476e831a9f68c6ab90d2c95b50b98019800b01cb4f16e131513c9e1cdad63e",
       "backend/flash.runtime.hex": "9457e4b59c5d85f5c5cbcc76985283d219b61accaa55dede81fb34419f309bc4",
       "backend/flash_client.runtime.hex": "46f78c0892fc390b2e4e0056139c1601f93d18b12d454ba4dd82daa33f23c69a",
-      "backend/generate.py": "68f89d10e7a200670abfdfdc4407a6adf5e6c435f2176f0799fb37d5a031625d",
+      "backend/generate.py": "d5e7edffb4d1e088da029d4e923647fece6939d2f1aca4313336d7d4360df503",
       "backend/token.creation.hex": "5db2fa139c86c1f75a24890ab81542f93f598bf5984b63739c4d79778dddc216",
       "backend/token.runtime.hex": "742169cc5915f3361b18180923a3d34a255247684b4bc5cc618304bc0e004daa",
       "bench/Flash.lithe": "b5442b45b9c5e5571039c7eadae341f289b7e32389cc4be74b9ed5fbd2abfce4",
@@ -341,7 +341,7 @@
       "bench/flash_compare.py": "afff9cb5e16b99409c9e5a21422b1767a938e067895588a60dc333605806d1d4",
       "bench/flash_grant.py": "83a11e4fbab4d768fda42011e2262ca42c6a08de0a89246aa7bd0d179d1ea005",
       "bench/run.py": "47b7da33467a47f88c6c98da3dcf6160450a91e46336e6d4940769c032c4df15",
-      "bench/toolchain.py": "4fc83c169268935201e1ab9b57344d623fb54469e0a1856267518c160bbf1674",
+      "bench/toolchain.py": "1ef8983a8830f71a1984e69b7887d8c1a9ba873e918a6907bda52d0204376bbf",
       "bench/v1.py": "6ffea2a70a10d97b916df8b8ca55ec2d3a2d46cac49829e795572500cbdf1470",
       "experiment/erc20/chain.py": "b9ef62f8d59176d83753971285b522a307ad30a2c8018c8bc3a3fe91c1643fe9"
     },
