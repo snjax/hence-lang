@@ -1,0 +1,13 @@
+import "std/uint";
+
+storage is record { total : uint; }
+deploy() is {}
+
+external view function count() : uint is storage.total
+
+external function increase(const n : uint) raises forwarded is {
+  const prior : uint := storage.total;
+  const next : uint := Uint.wrappingAdd(prior, n);
+  if next < prior then { const err : bytes := 0x; forward err; }
+  storage.total := next;
+}

@@ -1,0 +1,53 @@
+import "std/uint";
+import "std/evm";
+
+event Updated of record { indexed next : address; amount : uint; }
+
+storage is record { owner : address; left : uint; right : uint; reserve : uint; }
+deploy() is {
+  storage.owner := Evm.sender();
+  storage.left := 1000000;
+}
+
+external view function manager() : address is storage.owner
+
+external function rotateLeft() raises forwarded is {
+  if storage.owner <> Evm.sender() then { const err : bytes := 0x; forward err; }
+  const first : uint := storage.left;
+  storage.left := storage.right;
+  storage.right := storage.reserve;
+  storage.reserve := first;
+}
+
+external function appoint(const next : address) raises forwarded is {
+  if storage.owner <> Evm.sender() then { const err : bytes := 0x; forward err; }
+  storage.owner := next;
+  emit Updated { next = next; amount = storage.right; };
+}
+
+external view function available() : uint is storage.left
+
+external function rotateRight() raises forwarded is {
+  const sender : address := Evm.sender();
+  if storage.owner <> sender then { const err : bytes := 0x; forward err; }
+  const prior : uint := storage.right;
+  storage.right := storage.left;
+  storage.left := storage.reserve;
+  storage.reserve := prior;
+  emit Updated { next = sender; amount = prior; };
+}
+
+external function move(const amount : uint) raises forwarded is {
+  const sender : address := Evm.sender();
+  if storage.owner <> sender then { const err : bytes := 0x; forward err; }
+  const balance : uint := storage.left;
+  if amount > balance then { const err : bytes := 0x; forward err; }
+  const prior : uint := storage.right;
+  const credit : uint := Uint.wrappingAdd(prior, amount);
+  if credit < prior then { const err : bytes := 0x; forward err; }
+  storage.left := Uint.wrappingSub(balance, amount);
+  storage.right := credit;
+  emit Updated { next = sender; amount = credit; };
+}
+
+external view function pending() : uint is storage.right
