@@ -23,7 +23,7 @@ def matchesEntry (actual model : Entry) : Bool :=
     actual.outputs = model.outputs ∧ actual.payable = model.payable) &&
     agrees actual.body model.body
 
-private def pass (c : Context) : Action → Bool
+def pass (c : Context) : Action → Bool
   | .rule ⟨[], .check p⟩ none => (p.eval c).isSome
   | .rule ⟨[], .require p none⟩ none => decide (p.eval c = some 1)
   | _ => false
@@ -77,6 +77,15 @@ private theorem front (xs : List Action) (c : Context) (f : Execution)
         have tail := ih (drain f) live
         simpa [ok,h,drain] using tail
     · simp [ok]
+
+/-- Starting from a service entry, a successful read-only prefix leaves
+    the initial frame untouched. Reuse the same semantics for early exits. -/
+theorem initial_fold (xs : List Action) (c : Context) (rs : List Answer) :
+    xs.foldlM (Execution.step c) {pending := rs} =
+      if (xs.takeWhile plain).all (pass {c with responses := []}) then
+        (xs.dropWhile plain).foldlM (Execution.step c) {pending := rs}
+      else some ({pending := rs} : Execution).fail := by
+  simpa [drain] using front xs c {pending := rs} rfl
 
 private theorem sameBlock_fold {xs ys : List Action} (h : sameBlock xs ys = true)
     (c : Context) (f : Execution) :
