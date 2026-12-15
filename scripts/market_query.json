@@ -1,10 +1,13 @@
 {
   "runtime":"../backend/market.runtime.hex",
+  "labels":"../backend/market.json",
   "namespace":"FormalEVM.Market.Quote.Paths",
   "imports":["FormalEVM.Market.Code","FormalEVM.Proof.Blocks"],
   "fragments":[
-    ["buyInput",1089,1099,""],["buyOutput",1118,1128,""],
-    ["sellInput",1147,1157,""],["sellOutput",1176,1186,""],
-    ["amount",1194,1203,"r reply"]
+    ["buyInput","getEthToTokenInputPrice.body","getEthToTokenInputPrice.price",""],
+    ["buyOutput","getEthToTokenOutputPrice.body","getEthToTokenOutputPrice.price",""],
+    ["sellInput","getTokenToEthInputPrice.body","getTokenToEthInputPrice.price",""],
+    ["sellOutput","getTokenToEthOutputPrice.body","getTokenToEthOutputPrice.price",""],
+    ["amount","reserve","query","r reply"]
   ]
 }

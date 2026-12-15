@@ -51,3 +51,41 @@ An aligned MSTORE can skip unallocated words. Their bytes are zero and the path
 includes the quadratic memory expansion cost. An aligned MLOAD from this memory
 reuses the symbolic word and requires a proof that it fits in 256 bits. Use
 `["*"]` to describe an arbitrary byte buffer with a minimum length instead.
+
+## Linked paths
+
+Use an optional `"labels": "../backend/market.json"` next to `runtime` for
+linker-relative specifications. Both files are relative to the specification.
+The linker supplies a JSON object mapping labels to instruction boundaries.
+With labels enabled, replace the two numbers in every fragment with a pair
+of label names, or a start label followed by a run number.
+
+```json
+[
+  ["amount", "reserve", "query", "r reply"],
+  ["addLimit", "addPriced", "addPriced.checked", "tokens minted shares", ["*"]],
+  ["addFits", "addPriced.checked", {"run": 0}, "tokens minted shares", ["*"]]
+]
+```
+
+The first two rows span half-open ranges. The last selects the first nonempty
+straight-line run before the next label. Runs include a closing JUMP or JUMPI.
+Instructions handled by separate proofs, such as SLOAD, LOG and CALL, split
+the runs and are excluded. For MSTORE the preceding literal offset, if any,
+also belongs to the memory proof. The scanner skips PUSH payloads.
+
+A label pair is useful for a variable-length guard, including one reduced to
+JUMPDEST. Run numbers depend on the placement of branches, effects and labels.
+If that structure changes, revisit the selected runs and initial stacks. Lean
+rechecks the generated local steps. Composing them into a full method still
+requires checking that its entry points and continuations agree.
+
+```sh
+python3 scripts/test_market_segments.py
+python3 scripts/test_market_segments.py --linked
+```
+
+The first command checks byte-for-byte reproduction of the Market paths and
+Exchange query paths. The second also recompiles changed LP guards from DSL
+and a variant with no post-quote limits. It regenerates all local paths and
+replays the two guard paths, their successors and a later route in Lean.
