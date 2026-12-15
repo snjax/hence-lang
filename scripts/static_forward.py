@@ -6,6 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import checked
+import lake_build
 import formula
 import library
 import place
@@ -23,8 +24,7 @@ MODULE = "FormalEVM.Proof.StaticForward.Certified"
 
 def build_modules():
     WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", MODULE, "FormalEVM.DSL.Json", "FormalEVM.DSL.Checked.Solver"],
-                   cwd=ROOT, check=True)
+    lake_build.build(MODULE, "FormalEVM.DSL.Json", "FormalEVM.DSL.Checked.Solver")
 
 
 def target(address):

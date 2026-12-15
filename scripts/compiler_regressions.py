@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from backend.constructor import creation, lean_plan
+from scripts import lake_build
 
 
 def constructor_probe(infer):
@@ -104,7 +105,7 @@ def main():
         probe = Path(tmp) / "ConstructorProbe.lean"
         probe.write_text(constructor_probe(args.linked))
         modules = ["Infer", "Replay"] if args.linked else ["Timed"]
-        run("lake", "build", *("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
+        lake_build.build(*("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
         run("lake", "env", "lean", "--trust=0", probe)
     print("timed constructor and seven byte mutations checked", flush=True)
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
@@ -115,11 +116,11 @@ def main():
         modules.extend(["IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer"])
         probes.extend(["TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
-    run("lake", "build", *("FormalEVM." + mod for mod in modules))
+    lake_build.build(*("FormalEVM." + mod for mod in modules))
     run("lake", "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean")
     for probe in probes:
         run("lake", "env", "lean", "--trust=0", f"scripts/Test{probe}.lean")
-    for script in ("test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
+    for script in ("test_lake_build.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))

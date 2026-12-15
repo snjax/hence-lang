@@ -4,8 +4,12 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
+
+if __package__:
+    from . import lake_build
+else:
+    import lake_build
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
@@ -13,7 +17,7 @@ ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 def run(folder, *args):
     env = {**os.environ, "LEAN_NUM_THREADS": "2"} if "leanchecker" in args else None
-    proc = subprocess.run(["lake", *args], cwd=folder, text=True, capture_output=True, env=env)
+    proc = lake_build.run(folder, *args, text=True, capture_output=True, env=env)
     if proc.returncode:
         raise SystemExit(proc.stdout + proc.stderr)
     return proc.stdout

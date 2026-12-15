@@ -1,10 +1,10 @@
 """Compile and replay read-only routers with ABI, assumed or certified results."""
 import hashlib
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
 
 import checked
+import lake_build
 import prove
 import static_forward
 import verify
@@ -123,7 +123,7 @@ def deliver(folder, views, module, package, expected, binding, *, verify_only, a
             if (folder / k).read_bytes() != v.encode():
                 raise ValueError(f"forwarding package differs from reconstruction in {k}")
     checked.WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", module, REPORT], cwd=checked.ROOT, check=True)
+    lake_build.build(module, REPORT)
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         reports = verify.replay(package, Path(tmp), expected, binding, trust_audit=audit)
     if audit is not None:

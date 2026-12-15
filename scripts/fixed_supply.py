@@ -12,6 +12,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+if __package__:
+    from . import lake_build
+else:
+    import lake_build
+
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 SUPPLY = 10**24
@@ -33,8 +38,7 @@ def parse(source):
     if len(source.encode("utf-8")) > 4096 or not source.isascii():
         raise ValueError("Expected an ASCII token contract of at most 4096 bytes")
     if re.match(r"\s*contract\s+[A-Z][A-Za-z0-9_]*\s+implements\s+TokenABI\s*\{", source):
-        subprocess.run(["lake", "build", "FormalEVM.DSL.TokenSource"], cwd=ROOT,
-                       stdout=subprocess.DEVNULL, check=True)
+        lake_build.build("FormalEVM.DSL.TokenSource", stdout=subprocess.DEVNULL)
         proc = subprocess.run(["lake", "env", "lean", "--trust=0", "--run", "scripts/TokenProfile.lean"],
                               cwd=ROOT, input=source.encode("ascii"), capture_output=True)
         if proc.returncode:
@@ -245,7 +249,7 @@ def delivery(folder, source, name):
 
 def run(folder, *args):
     env = {**os.environ, "LEAN_NUM_THREADS": "2"} if "leanchecker" in args else None
-    proc = subprocess.run(["lake", *args], cwd=folder, text=True, capture_output=True, env=env)
+    proc = lake_build.run(folder, *args, text=True, capture_output=True, env=env)
     if proc.returncode:
         raise SystemExit(proc.stdout + proc.stderr)
     return proc.stdout

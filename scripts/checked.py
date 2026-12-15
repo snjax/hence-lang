@@ -10,6 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+import lake_build
 import prove
 import verify
 
@@ -29,8 +30,7 @@ def fees(solver):
 
 def build():
     WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Solver", "FormalEVM.DSL.Json"],
-                   cwd=ROOT, check=True)
+    lake_build.build("FormalEVM.IR.Checked.Solver", "FormalEVM.DSL.Json")
 
 
 def describe(source, *, solver=False):

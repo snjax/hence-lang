@@ -6,6 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import checked
+import lake_build
 import prove
 import verify
 from backend.prepared import compile_prepared
@@ -13,9 +14,8 @@ from backend.prepared import compile_prepared
 
 def build():
     checked.WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Prepared.Contract",
-                    "FormalEVM.IR.Checked.Prepared.Json", "FormalEVM.DSL.Json"],
-                   cwd=checked.ROOT, check=True)
+    lake_build.build("FormalEVM.IR.Checked.Prepared.Contract",
+                     "FormalEVM.IR.Checked.Prepared.Json", "FormalEVM.DSL.Json")
 
 
 def describe(source):

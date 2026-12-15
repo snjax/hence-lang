@@ -6,6 +6,7 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
+import lake_build
 from verify import ALLOWED, ROOT, environment, unique
 
 
@@ -220,7 +221,7 @@ def generate(path, output, check=False):
 
 
 def build():
-    subprocess.run(["lake", "build", "FormalEVM.Proof.Bundle"], cwd=ROOT, check=True)
+    lake_build.build("FormalEVM.Proof.Bundle")
 
 
 def main():

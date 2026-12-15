@@ -1,10 +1,10 @@
 """Build and independently replay a public subset of one certified pure library."""
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
 
 import binary_source
 import checked
+import lake_build
 import library
 import prove
 import static_forward
@@ -187,7 +187,7 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
             raise ValueError("expected a certified library client meter")
         layout = meter["libraryLayout"]
     checked.WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", *SUPPORT], cwd=checked.ROOT, check=True)
+    lake_build.build(*SUPPORT)
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         variant, files = reconstruct(other, Path(tmp), approved, layout)
         package = propose(address, views, variant, files)

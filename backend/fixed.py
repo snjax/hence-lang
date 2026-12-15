@@ -6,6 +6,11 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:  # Also used by standalone backend scripts.
+    import sys
+    sys.path.insert(0, str(ROOT))
+from scripts import lake_build
+
 DRIVER = ROOT / "scripts/FixedCatalogue.lean"
 CONSTRUCTOR = ROOT / "scripts/FixedConstructor.lean"
 GETTERS = ROOT / "scripts/FixedGetters.lean"
@@ -30,8 +35,7 @@ def catalogue(rows):
 
 
 def _lake(*args, source=None):
-    result = subprocess.run(["lake", *args], cwd=ROOT, input=source, text=True,
-                            stdout=subprocess.PIPE)
+    result = lake_build.run(ROOT, *args, input=source, text=True, stdout=subprocess.PIPE)
     if result.returncode:
         raise RuntimeError(f"lake {' '.join(args)} failed:\n{result.stdout}")
     return result.stdout
