@@ -161,8 +161,8 @@ inductive Change (keys : Keys) (v : Visit) (book : Books) : Books → Prop
 /-- The execution path is independent of the abstract book. A new family of
 services supplies a representation, a single-call relation and a local rule
 below. Branches and subsequent invocations are handled once. -/
-inductive ReplayBy (ready : State → Books → Prop) (effect : Visit → Books → Books → Prop) :
-    List Visit → Books → Books → Prop
+inductive ReplayBy {β : Type} (ready : State → β → Prop) (effect : Visit → β → β → Prop) :
+    List Visit → β → β → Prop
   | done {b} : ReplayBy ready effect [] b b
   | step {v vs b next last} (start : ready v.entry b)
       (change : effect v b next)
@@ -173,8 +173,8 @@ inductive ReplayBy (ready : State → Books → Prop) (effect : Visit → Books 
 abbrev Replay (peers : Peers) (keys : Keys) (caller : World.Address) :=
   ReplayBy (Aligned peers keys caller) (Change keys)
 
-structure BookRules (P : Remote.EffectLaw) (caller : World.Address) (images : Remote.Images)
-    (ready : State → Books → Prop) (effect : Visit → Books → Books → Prop)
+structure BookRules {β : Type} (P : Remote.EffectLaw) (caller : World.Address) (images : Remote.Images)
+    (ready : State → β → Prop) (effect : Visit → β → β → Prop)
     (includeVisit : Visit → Prop) : Prop where
   reframe : ∀ ⦃j k b⦄, ready j b → Remote.Off caller j k → ready k b
   step : ∀ ⦃req j f o b⦄, Remote.Child images caller req j f →
@@ -182,7 +182,7 @@ structure BookRules (P : Remote.EffectLaw) (caller : World.Address) (images : Re
     ready j b → includeVisit ⟨req,j,f,o⟩ →
     ∃ next, effect ⟨req,j,f,o⟩ b next ∧ ready o.pending next
 
-theorem Scan.replayBy {P ready effect includeVisit}
+theorem Scan.replayBy {β : Type} {book : β} {P} {ready : State → β → Prop} {effect includeVisit}
     (path : Scan P images caller final j front vs)
     (rules : BookRules P caller images ready effect includeVisit)
     (entry : ready j book) (covered : ∀ v ∈ vs, includeVisit v) :

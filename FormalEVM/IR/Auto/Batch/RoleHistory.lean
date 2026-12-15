@@ -65,11 +65,11 @@ inductive Timeline (P : Remote.EffectLaw) (caller : World.Address) :
 abbrev Sessions := Timeline readOrToken
 
 /-- Apply the book of tentative token changes exactly on parent success. -/
-def settle (o : Outcome) (before tentative : Books) : Books :=
+def settle {β : Type} (o : Outcome) (before tentative : β) : β :=
   if o.exit.success then tentative else before
 
-inductive StatementsBy (ready : State → Books → Prop) (effect : Visit → Books → Books → Prop) :
-    List Outcome → List (List Visit) → Books → Books → Prop
+inductive StatementsBy {β : Type} (ready : State → β → Prop) (effect : Visit → β → β → Prop) :
+    List Outcome → List (List Visit) → β → β → Prop
   | nil {b} : StatementsBy ready effect [] [] b b
   | cons {o receipts vs chunks b tentative last}
       (within : ReplayBy ready effect vs b tentative)
@@ -95,7 +95,7 @@ theorem Scan.empty {P : Remote.EffectLaw} {images : Remote.Images} {front : List
 
 /-- The parent may fail after successful external operations. Its settled book
 is threaded across all subsequent frames, including empty transactions. -/
-theorem Timeline.replayBy {P images ready effect includeVisit}
+theorem Timeline.replayBy {β : Type} {book : β} {P images} {ready : State → β → Prop} {effect includeVisit}
     (history : Timeline P caller calls j receipts final chunks)
     (rules : BookRules P caller images ready effect includeVisit)
     (start : ready j book) (code : j.ledger.code = images)

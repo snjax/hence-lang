@@ -98,7 +98,7 @@ inductive Movement (p : Leaf.Profile Scope) (live : World.Address → Scope)
       Movement p live keys caller v book
         (settle v.outcome book (put book v.frame.owner ans.2))
 
-private theorem Change.frame (h : Change keys v book next)
+theorem Change.frame (h : Change keys v book next)
     (ran : World.Execution.run v.entry v.frame = some v.outcome)
     (code : v.entry.ledger.code v.frame.codeAt = Token.code) :
     Remote.Off v.frame.owner v.entry v.outcome.pending ∧

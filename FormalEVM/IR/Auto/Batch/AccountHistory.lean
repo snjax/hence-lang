@@ -189,7 +189,7 @@ def Separated (ds : List (Endpoint σ)) (calls : List Invocation) :=
   ∀ i ∈ calls, ∀ d ∈ ds, Region.sig (World.Pure.input i.frame) = FixedEntry.tag d.header →
     spends d.header → ∃ live, LP.Separate live ∧ Covers ds live calls
 
-private theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat}
+theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat}
     {r : DSL.Fixed.Result σ} (ok : d.admit a ctx args = .done r) :
     ∀ z, recipient d.header args = some z → z < 2^160 := by
   unfold Endpoint.admit at ok
@@ -209,7 +209,7 @@ private theorem admittedWidth {d : Endpoint σ} {ctx : Context} {args : List Nat
     · contradiction
   · contradiction
 
-private theorem Mutation.aligned {b : σ} {s t : Storage.State} {owner : Nat}
+theorem Mutation.aligned {b : σ} {s t : Storage.State} {owner : Nat}
     {dst : Option Nat} {journal : List Storage.Log} {live : LP.Scope}
     {h : Header} {w : Nat → Nat}
     (mutation : Mutation cols owner dst (route h w) a b s t journal) (src : owner < 2^160)

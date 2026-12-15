@@ -70,7 +70,7 @@ cell, at the first ABI argument paired with this client. -/
 variable {caller : World.Address} {req : Request}
 
 /-- A canonical delegated call uses the owner supplied on the wire. -/
-private theorem ownerOf (via : spends d.header)
+theorem ownerOf (via : spends d.header)
     (args : params d.header (World.Pure.input f) = req.args) :
     WP.words (World.Pure.input f) 4 = req.args.headD 0 := by
   have first (w : Nat → Nat) (h : Header) (len : h.layout = [.address,.address,.uint]) :
