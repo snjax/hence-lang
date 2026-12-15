@@ -5,7 +5,6 @@ updated reserves in storage and the other results in scratch. The host holds
 the gate, binds the helpers and checks the final bytes by Sequence replay.
 """
 from dataclasses import dataclass, replace
-import json
 
 if __package__:
     from . import fixed, fixed_calls, fixed_deposit, fixed_payout, fixed_queries, fixed_updates
@@ -21,9 +20,10 @@ def driver(module):
 
 
 def _load(module, expr, helpers, amplification):
-    fixed._lake("build", module, INFERENCE, "FormalEVM.EVM.Keccak")
-    source = driver(module) + f"#eval FormalEVM.IR.Auto.Imbalance.exportPlan ({expr})\n"
-    data = json.loads(fixed._lake("env", "lean", "--stdin", source=source))
+    data = fixed.query(module, f"FormalEVM.IR.Auto.Imbalance.exportPlan ({expr})",
+                       INFERENCE, fixed_payout.INFERENCE, "FormalEVM.EVM.Keccak",
+                       drivers=(fixed_updates.DRIVER, fixed_payout.DRIVER, DRIVER),
+                       options=fixed_payout.OPTIONS)
     return Imbalance.parse(data, helpers, amplification)
 
 

@@ -1,13 +1,17 @@
 """Untrusted candidate for DSL.ThreePool, targeting Cancun."""
 from functools import lru_cache
+import json
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
-@lru_cache(maxsize=1)
+_plans = fixed.Batch()
+
+
+@_plans.plan
 def _interface():
     methods, events = fixed.load("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.ThreePool.abi")
     if len(methods) != 38 or len(events) != 11:
@@ -20,22 +24,22 @@ def catalogue():
     return methods.copy(), events.copy()
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def getters():
     return fixed.load_getters("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.fields")
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def updates():
     return fixed_updates.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.updates")
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def series():
     return fixed_series.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.seriesPlans")
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def external():
     group = fixed_calls.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.externalCalls",
                              reader="supply", writes=("issue", "redeem"))
@@ -43,12 +47,12 @@ def external():
     return group
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def amplification():
     return fixed_kernel.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.ampPlan")
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def exchange():
     return fixed_exchange.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
                                6, "FormalEVM.ThreePool.storage", external(), amplification(),
@@ -56,7 +60,7 @@ def exchange():
                                              for k in ("ramp", "norm", "gross")))
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def removal():
     return fixed_payout.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
                              7, "FormalEVM.ThreePool.storage", external())
@@ -67,26 +71,26 @@ def invariant_kernels():
     return {(ns + "ramp", None): ("ramp", 5), (ns + "getD", None): ("getD", 4)}
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def virtual_price():
     return fixed_mixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.virtualPlans",
                                           invariant_kernels())
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def estimate():
     return fixed_choice_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.estimatePlans",
                                            invariant_kernels())
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def single():
     kernels = invariant_kernels() | {("FormalEVM.DSL.ThreePool.Math.solveY", None): ("solveY", 4)}
     return fixed_indexed_payout.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.singlePlan",
                                           kernels, external())
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def deposit():
     ns = "FormalEVM.DSL.ThreePool.Math."
     return fixed_deposit.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
@@ -94,27 +98,27 @@ def deposit():
                               kernels=(ns+"ramp", ns+"getD_mem", ns+"mint"))
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def imbalance():
     return fixed_imbalance.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.unbalancedPlan",
                                      external(), amplification())
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def liquidity():
     ns = "FormalEVM.DSL.ThreePool.Math."
     return fixed_liquidity.load("FormalEVM.DSL.ThreePool.Liquidity", normalize=ns+"getD_mem",
                                 price=ns+"getD", settle=ns+"settle", mint=ns+"mint", burn=ns+"burn")
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def settlement():
     name = "FormalEVM.DSL.ThreePool.Math."
     return fixed_product.load("FormalEVM.DSL.ThreePool.Liquidity", name + "settle",
                               {(name + "getD", None): ("getD", 4)})
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def quotes():
     ns = "FormalEVM.DSL.ThreePool.Math."
     kernels = {(ns + "ramp", None): ("ramp", 5),
@@ -141,7 +145,7 @@ def call(name, site, *args):
     return f"@{site} {' '.join(reversed(args))} @{name} JUMP {site}: DEST"
 
 
-@lru_cache(maxsize=1)
+@_plans.plan
 def creation_plan():
     """Obtain hints from the source constructor and storage projection."""
     _, plan = fixed.infer_constructor("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.init",
@@ -149,10 +153,12 @@ def creation_plan():
     return plan
 
 
+@_plans.compile
 def creation(code):
     return constructor.creation(code, **creation_plan())
 
 
+@_plans.compile
 def generate_body(image, methods, events):
     def emit(text):
         image.emit(three_math.checked(text, "reject"))
@@ -253,21 +259,35 @@ def generate_body(image, methods, events):
 SOLVERS = fixed.ROOT / "examples/checked/solvers"
 
 
-@lru_cache(maxsize=1)
-def _compile_loops(inv, reserve):
-    """Derive both recurrences from checked DSL. Lean independently decodes
-    the same source bytes when checking the linked image and its public calls."""
-    def propose(raw, invariant):
-        return three_math.Update.compile(raw, checked_source.describe(raw, solver=True), invariant=invariant)
-
-    fixed._lake("build", "FormalEVM.IR.Checked.Contract", "FormalEVM.DSL.Checked.Solver")
-    return propose(inv, True), propose(reserve, False)
+def _solver(name, invariant):
+    raw = (SOLVERS / name).read_bytes()
+    plan = fixed.query("FormalEVM.IR.Checked.Contract", f'describeBytes {list(raw)} ["solver"]',
+                       "FormalEVM.DSL.Checked.Solver", drivers=(fixed.ROOT / "scripts/CheckedSource.lean",))
+    return _schedule(raw, json.dumps(plan), invariant)
 
 
+@lru_cache(maxsize=2)
+def _schedule(raw, plan, invariant):
+    # Scheduling is pure. Both the input and the fresh Lean AST are in the key.
+    return three_math.Update.compile(raw, json.loads(plan), invariant=invariant)
+
+
+@_plans.plan
+def _invariant():
+    return _solver("Invariant.fem", True)
+
+
+@_plans.plan
+def _reserve():
+    return _solver("Reserve.fem", False)
+
+
+@_plans.compile
 def recurrence_plans():
-    return _compile_loops(*((SOLVERS / name).read_bytes() for name in ("Invariant.fem", "Reserve.fem")))
+    return _invariant(), _reserve()
 
 
+@_plans.compile
 def runtime(*, updates=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     methods, events = catalogue()
@@ -290,6 +310,7 @@ def runtime(*, updates=None):
     return prefix + data[len(stub):], image.labels, mode
 
 
+@_plans.compile
 def artifacts():
     plans = recurrence_plans()
     runtime_code, labels, mode = runtime(updates=plans)
@@ -458,6 +479,11 @@ def main():
     flags.add_argument("--write",action="store_true")
     flags.add_argument("--check",action="store_true")
     opts = parser.parse_args()
+    _run(opts)
+
+
+@_plans.compile
+def _run(opts):
     code, labels, mode = runtime()
     print(f"runtime {len(code)}, creation {len(creation(code))}, mode {mode}")
     if opts.write or opts.check:

@@ -10,6 +10,40 @@ sys.path.insert(0, str(ROOT))
 from backend import fixed
 
 
+def pool():
+    from backend import three_pool
+
+    with TemporaryDirectory() as tmp, patch.object(fixed, "_lake", wraps=fixed._lake) as lake:
+        def phases(*expected):
+            actual = [call.args[0] for call in lake.call_args_list]
+            assert actual == list(expected), actual
+            lake.reset_mock()
+
+        code = three_pool.runtime()[0]
+        phases("build", "env")
+        three_pool.creation(code)
+        phases("build")
+        files = three_pool.artifacts()
+        phases("build")
+        for name, text in files.items():
+            assert text == (ROOT / f"FormalEVM/ThreePool/{name}.lean").read_text(), name
+
+        inv, reserve = three_pool.recurrence_plans()
+        phases("build")
+        # A real input change, same path and size, with an observable effect.
+        root = Path(tmp)
+        (root / "Invariant.fem").write_bytes(inv.source)
+        other = reserve.source.replace(b"2 * y", b"3 * y")
+        assert other != reserve.source
+        (root / "Reserve.fem").write_bytes(other)
+        with patch.object(three_pool, "SOLVERS", root):
+            assert three_pool.runtime()[0] != code
+            phases("build", "env")
+            assert three_pool.recurrence_plans()[1].source == other
+            phases("build")
+    print("ThreePool reused one evaluation, matched all artifacts and noticed a solver edit")
+
+
 def main():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -78,3 +112,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if "--linked" in sys.argv:
+        pool()
