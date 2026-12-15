@@ -8,9 +8,9 @@ from dataclasses import dataclass
 import json
 
 if __package__:
-    from . import fixed
+    from . import fixed, fixed_calls
 else:
-    import fixed
+    import fixed, fixed_calls
 
 
 INFERENCE = "FormalEVM.IR.Auto.InferSeries"
@@ -107,16 +107,13 @@ class Series:
 
     def emit_reader(self, emit, *, reader):
         """Provide [slot, ret] -> [value] by falling through into the shared reader."""
-        address = "ADDRESS" if self.arg == "self" else "CALLER"
-        emit(f"{reader}: DEST {self.tag:#010x} 0 STORE {address} 32 STORE "
-             f"SLOAD 32 SWAP1 0 SWAP1 36 SWAP1 28 SWAP1")
+        emit(fixed_calls.Call(0, self.tag, (self.arg,), "word").read(reader))
 
     def emit_payer(self, emit, *, payer, ack):
         """Issue [slot, amount, ret] through the empty-or-true continuation."""
         if self.payer is None:
             raise ValueError("no inferred payment interface")
-        emit(f"{payer}: DEST SLOAD SWAP1 64 STORE {self.payer:#010x} 0 STORE CALLER 32 STORE "
-             f"32 0 68 28 0 DUP6 GAS CALL @{ack} JUMP")
+        emit(fixed_calls.Call(0, self.payer, ("sender", "amount"), "optional").send(payer, ack=ack))
 
     def emit(self, arm, emit, *, reader, arg, reject, reply, done, sites=None,
              payer=None, skip=None, sent=None):

@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, fixed_calls, fixed_kernel, fixed_queries, fixed_series, fixed_updates, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -33,6 +33,14 @@ def updates():
 @lru_cache(maxsize=1)
 def series():
     return fixed_series.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.seriesPlans")
+
+
+@lru_cache(maxsize=1)
+def external():
+    group = fixed_calls.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.externalCalls",
+                             reader="supply", writes=("issue", "redeem"))
+    group.check_series(series())
+    return group
 
 
 @lru_cache(maxsize=1)
@@ -124,24 +132,8 @@ def generate_body(image, methods, events):
                  "revert_transfer_ownership", "kill_me", "unkill_me"):
         updates().emit(name, arm, emit, reject=BAD, done=END, stage=True, defer_inputs=True)
 
-    # External calls use bytes [0,128). For a read, accept exactly one word.
-    # Coin writes can return no data. LP writes must explicitly return true.
-    emit("supply: DEST 0x18160ddd 0 STORE 32 0 4 28 9 SLOAD @read JUMP")
-    series().emit_reader(emit, reader="funds")
-    emit(f"read: DEST GAS STATICCALL ISZERO {BAD} RETURNDATASIZE 32 XOR {BAD} 0 MLOAD SWAP1 JUMP")
-    # [index,receiver-amount,ret] or [amount,ret] for LP.
-    series().emit_payer(emit, payer="pay", ack="coinReply")
-    emit("pull: DEST SLOAD SWAP1 96 STORE 0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE")
-    emit("32 0 100 28 0 DUP6 GAS CALL coinReply: DEST")
-    emit(f"ISZERO {BAD} POP RETURNDATASIZE ISZERO @ack JUMPI @truth JUMP")
-    emit("issue: DEST 0x40c10f19 @lp JUMP redeem: DEST 0x79cc6790")
-    emit("lp: DEST 0 STORE 64 STORE CALLER 32 STORE 32 0 68 28 0 9 SLOAD GAS CALL")
-    emit(f"ISZERO {BAD} truth: DEST RETURNDATASIZE 32 XOR {BAD} 0 MLOAD 1 XOR {BAD} ack: DEST JUMP")
-    # [index,n,ret] → [received]. Measure coin 2 before and after the debit.
-    emit("collect: DEST DUP1 2 EQ @measure JUMPI DUP2 SWAP2 SWAP1 @taken SWAP2 SWAP1 @pull JUMP")
-    emit("taken: DEST SWAP1 JUMP measure: DEST POP")
-    emit(f"{call('funds','before','2')} SWAP1 @pulled SWAP1 2 @pull JUMP pulled: DEST")
-    emit(f"{call('funds','after','2')} SUB! SWAP1 JUMP")
+    external().emit(emit, reject=BAD, call=call, query="funds", pay="pay", pull="pull",
+                    collect="collect", shared="lp")
     series().emit(arm, emit, reader="funds", payer="pay", sites=("surplus", "donation", "admin"),
                   skip="skip", sent="sent", arg=I, reject=BAD, reply=EXIT, done=END)
 
