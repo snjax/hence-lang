@@ -40,7 +40,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required :=
   ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
-    Candidate.witness, Candidate.stages⟩
+    Candidate.witness, Candidate.stages.verify⟩
 end FormalEVM.Request
 """
     return expected, binding

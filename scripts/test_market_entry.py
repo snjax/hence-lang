@@ -45,7 +45,7 @@ def main():
                 "liquidityLogs", "lpSource", "liquidityEntry", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "Market.Replay.Required shares base actions boot body" in expected
-        assert "Candidate" not in expected and "Candidate.witness, Candidate.stages" in binding
+        assert "Candidate" not in expected and "Candidate.witness, Candidate.stages.verify" in binding
         methods = [row["name"] for row in json.loads(files["abi.json"]) if row["type"] == "function"]
         assert len(methods) == 34 and "issueUnits" in methods and "addLiquidity" not in methods
         assert entry.run(source, folder) == report

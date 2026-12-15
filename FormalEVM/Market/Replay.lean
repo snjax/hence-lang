@@ -1,12 +1,12 @@
 import FormalEVM.IR.Auto.ServiceEntry
-import FormalEVM.IR.Auto.ServiceInteraction
+import FormalEVM.IR.Auto.ServiceTradeEntry
 import FormalEVM.IR.Auto.ServiceSettlement
 import FormalEVM.IR.Auto.ServiceRouteEntry
 import FormalEVM.IR.Auto.ServiceRoutedPrice
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
 import FormalEVM.IR.Auto.ServicePeerCompletion
-import FormalEVM.IR.Auto.ServiceSeed
+import FormalEVM.IR.Auto.ServiceFirstIssue
 import FormalEVM.IR.Auto.ServiceLiquidityPay
 import FormalEVM.IR.Auto.ServiceProportion
 import FormalEVM.Market.SetupReplay
@@ -108,10 +108,67 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   liquidity : Market.Liquidity.Replay.Certificate actions body w.adds w.removes w.addPriced w.collect
     w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName
 
+open World.Execution ServiceTradeEntry
+
+/-- The public input determines the direction, quantity, limit, recipient,
+    and return convention. Only the cost of the prefix depends on layout. -/
+def Witness.swap (w : Witness) (actions : List Nat) (body : EVM.Bytes) (j : State)
+    (token : World.Address) (call : ServiceTradeEntry.Call) (b : Process) :=
+  let d := snapshot b
+  let t := trade call d
+  let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+  let args := stack call d
+  ServiceQuoteResult.outcome j b token w.query w.reject w.priceExit (site w.locks call d)
+    (w.priceSites t.direction t.exact).resume t.direction t.exact args.head! args.tail
+    (ServiceSettlement.outcome actions imports body w.reject w.limits w.perform w.transferGas
+      w.sendEth w.collect w.ethPaid w.tokenPaid j token to t.direction t.exact t.limit)
+
+def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
+  ⟨w.acquireFirst,w.find,w.factoryGas,w.registry,w.collect,w.issued⟩
+
+/-- These conclusions are part of the requested proposition. Certificates
+    for disconnected segments alone do not satisfy it. -/
+structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop
+    extends Stages actions boot body base total w where
+  swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
+    DSL.Service.Translation actions imports p → Selected w.trades call f →
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    (project j f.owner).current 0 = token.val → f.codeAt = f.owner →
+    j.ledger.balance f.owner < EVM.modulus → f.value ≤ j.ledger.balance f.owner →
+    let d := snapshot (start j f)
+    (accepted call d → Arguments p call d) ∧
+      ServiceReplay.Entered j f (accepted call d) fun g =>
+        w.swap actions body j token call (ServiceTradeEntry.entry j f w.locks call g)
+  firstIssue : ∀ {b : Process} {token factory : World.Address},
+    image b = body → b.cpu = ⟨w.acquireFirst,[],[]⟩ →
+    (ServiceSeed.book b).current 0 = token.val →
+    (ServiceSeed.book b).current Market.Find.slot = factory.val →
+    ∀ j, eval j b = ServiceFirstIssue.result actions imports body w.seedSite w.perform
+      w.transferGas j b factory token
+
+theorem Stages.verify {actions boot body base total w} (h : Stages actions boot body base total w) :
+    Checked actions boot body base total w := by
+  refine ⟨h,?_,?_⟩
+  · intro p call j f token src sel img native asset owner bound paid d
+    refine ⟨(reach h.direct src sel img native asset).2,
+      (certify h.direct).enter src sel img native asset _ ?_⟩
+    intro b ready
+    let t := trade call (snapshot b)
+    let to : World.Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+    have addr : to.val = t.recipient := Nat.mod_eq_of_lt ready.recipient
+    have cpu := ready.cpu
+    rw [← stack_restore call (snapshot b)] at cpu
+    exact h.settlement.trade (to:=to) t.direction t.exact t.limit ready.img
+      (by rw [ready.frame]; exact owner) cpu (by rw [addr]; exact stack_restore call _)
+      ready.asset (by rw [ready.view]; exact bound) (by rw [ready.view]; exact paid)
+      ready.free ready.toArguments.pricePositive j
+  · intro b token factory img cpu coin reg j
+    exact ServiceFirstIssue.eval h.seed h.settlement.ether.charge h.lpPay.logs img cpu coin reg j
+
 def Required (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop :=
   lp = DSL.LP.raw ∧ exchange = DSL.Exchange.raw ∧
   DSL.Source.Translation lp DSL.LP.program ∧
   DSL.Source.Translation exchange DSL.Exchange.program DSL.Exchange.imports ∧
-  ∃ w, Stages actions boot body base total w
+  ∃ w, Checked actions boot body base total w
 
 end FormalEVM.Market.Replay

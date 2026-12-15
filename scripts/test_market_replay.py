@@ -58,6 +58,7 @@ def main():
         if model != source:
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
         text = certificate(model, plan, runtime, labels)
+        assert "witness, stages.verify⟩" in text
         # Independent role checks. Keep the ABI table and code unchanged when
         # dropping a route or duplicating a role, then omit a table entry.
         if model == source:

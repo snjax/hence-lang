@@ -220,6 +220,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceDirectEth.Certificate.run", "IR.Auto.ServiceSettlement.Certificate.run",
     "IR.Auto.ServiceReceipt.link", "IR.Auto.ServiceReceipt.payout", "IR.Auto.ServiceReceipt.issue",
     "IR.Auto.ServiceSeed.Certificate.eval", "IR.Auto.ServiceSeed.Certificate.blocked",
+    "IR.Auto.ServiceTradeEntry.certify", "Market.Replay.Stages.verify",
+    "IR.Auto.ServiceFirstIssue.eval", "IR.Auto.ServiceFirstIssue.continued",
     "IR.Auto.ServiceSeed.response", "IR.Auto.ServiceSeed.Certificate.charge",
     "IR.Auto.ServiceLiquidityEntry.enter", "IR.Auto.ServiceLiquidityPay.Certificate.run",
     "IR.Auto.ServiceLiquidityPay.Certificate.bound",
@@ -822,6 +824,8 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_market_routed_price.py")
     run(sys.executable, "-B", "scripts/test_market_find.py")
     run(sys.executable, "-B", "scripts/test_market_seed.py")
+    run(sys.executable, "-B", "scripts/test_market_first_issue.py")
+    run(sys.executable, "-B", "scripts/test_market_trade_entry.py")
     run(sys.executable, "-B", "scripts/test_market_routes.py")
     run(sys.executable, "-B", "scripts/test_market_replay.py")
     run(sys.executable, "-B", "scripts/test_market_views.py")
