@@ -12,7 +12,7 @@ import market_replay as replay
 import market_seed
 from test_market_more_issue import source_claim
 
-MODULE = "FormalEVM.IR.Auto.ServiceLiquidityExecution"
+MODULE = "FormalEVM.IR.Auto.ServiceLPResult"
 
 
 def exercise(plan, at, strict_add):
@@ -33,6 +33,12 @@ theorem liquidityPay : {market_liquidity_pay.claim(at)} where
   logs := liquidityLogs
   shared := charge.shared
   checked := by native_decide
+
+def Settlements : Prop :=
+  ServiceLPResult.Settlements raw DSL.Exchange.Full.imports code
+    {at['perform']} {at['transferGas']} {at['issued']} {at['removed']}
+
+theorem settlements : Settlements := ServiceLPResult.certify charge.shared liquidityLogs
 
 def Closed : Prop :=
   ServiceLiquidityEntry.Execution raw code plan targets {at['receive']} gates readers
@@ -67,7 +73,15 @@ def probe (seed burn : Bool) (budget : Nat) (warm : Bool) (pay := true) (edge :=
   (World.Execution.run j ⟨200,200,100,value,data,budget,ro⟩).map fun o =>
     (o.exit,o.gasLeft,o.observed.map fun t => (t.frame.codeAt.val,t.frame.readOnly),
       o.pending.ledger.state.transient 200 0, o.pending.ledger.state.current 200 1,
-      o.pending.ledger.state.current 200 (LP.units 100),o.pending.ledger.state.logs.length)
+      o.pending.ledger.state.current 200 (LP.units 100),o.pending.ledger.state.logs)
+
+def expected (seed burn : Bool) :=
+  let units := if seed then 1000000000 else 7
+  let args := [100, if burn then 7 else units, if burn then 7 else if seed then 9 else 8]
+  let shares := if burn then [100,0,units] else [0,100,units]
+  let event := if burn then "RemoveLiquidity" else "AddLiquidity"
+  [encodeLog 200 ⟨ServiceCompletion.event raw DSL.Exchange.Full.imports event,args⟩,
+   encodeLog 200 ⟨ServiceLiquidityLogs.transfer,shares⟩]
 
 def executionOK : Bool :=
   [(true,false),(false,false),(false,true)].all fun (seed,burn) =>
@@ -78,16 +92,16 @@ def executionOK : Bool :=
       else EVM.write 32 7
     let calls := [(if seed then 300 else 400,true)] ++
       (if burn then [(100,false)] else []) ++ [(400,false)]
-    let some (.returned ret,left,seen,0,a,b,2) := probe seed burn 150000 warm | return false
-    let some (.reverted [],_,failed,0,x,y,0) := probe seed burn 150000 warm false | return false
-    let some (.exception,0,[],0,_,_,0) := probe seed burn 150000 warm (ro:=true) | return false
-    let some (.reverted [],0,[],2,_,_,0) := probe seed burn 120 warm (busy:=true) | return false
+    let some (.returned ret,left,seen,0,a,b,logs) := probe seed burn 150000 warm | return false
+    let some (.reverted [],_,failed,0,x,y,[]) := probe seed burn 150000 warm false | return false
+    let some (.exception,0,[],0,_,_,[]) := probe seed burn 150000 warm (ro:=true) | return false
+    let some (.reverted [],0,[],2,_,_,[]) := probe seed burn 120 warm (busy:=true) | return false
     let fee := 150000-left
-    let some (.exception,0,_,0,r,s,0) := probe seed burn (fee-1) warm | return false
-    let some (.returned _,0,_,0,_,_,2) := probe seed burn fee warm | return false
+    let some (.exception,0,_,0,r,s,[]) := probe seed burn (fee-1) warm | return false
+    let some (.returned _,0,_,0,_,_,again) := probe seed burn fee warm | return false
     let some (edge,_,trace,_,_,_,_) := probe seed burn 150000 warm (edge:=true) | return false
     let refused := !seed && burn != {str(strict_add).lower()}
-    return seen == calls && failed == calls && ret == data && a == post && b == post &&
+    return logs == expected seed burn && again == logs && seen == calls && failed == calls && ret == data && a == post && b == post &&
       x == prior && y == prior && r == prior && s == prior &&
       (if refused then edge == Exit.reverted [] && trace == [(400,true)]
        else edge == Exit.returned data && trace == calls)
@@ -97,7 +111,8 @@ end
 end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : Closed ∧ executionOK = true := ⟨closed,checkedExecution⟩
+theorem delivered : Closed ∧ Settlements ∧ executionOK = true :=
+  ⟨closed,settlements,checkedExecution⟩
 end FormalEVM.Request
 """
 
