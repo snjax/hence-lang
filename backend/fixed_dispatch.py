@@ -1,4 +1,4 @@
-"""Compare linked Fixed runtimes for a uniform mix of valid calls on Cancun.
+"""Compare linked Fixed runtimes for a forecast mix of selector hits on Cancun.
 
 Routing is a compiler hint. The ordinary Fixed checker still validates all
 selected bytes, method destinations, arm guards and the constructor.
@@ -23,14 +23,43 @@ def deployment(code, plan):
             + 2 * ((len(init) + 31) // 32) + 6 * copied + copied**2 // 512)
 
 
-def hits(tags, mode, encoding):
-    """Sum of routing gas, excluding the common lock check and arm prologues."""
-    n = len(tags)
+def profile(methods, weights):
+    """Map public names to selectors. Omitted names have zero weight."""
+    if not isinstance(weights, dict) or not weights or any(
+            type(n) is not int or n < 0 for n in weights.values()) or not any(weights.values()):
+        raise ValueError("expected nonnegative integer call weights with positive total")
+    for name in weights:
+        if name not in methods:
+            raise ValueError(f"unknown Fixed method in call weights: {name!r}")
+    if not supported(len(methods)):
+        raise ValueError("call weights require 4–10 Fixed methods")
+    return {tag: weights.get(name, 0) for name, (tag, _, _) in methods.items()}
+
+
+def hits(tags, mode, encoding, weights=None):
+    """Weighted routing gas, excluding the common lock check and arm prologues."""
     if encoding.startswith("linear"):
-        # Selector extraction, then 22 gas per comparison in declaration order.
-        return 11 * n * (n + 2)
-    total = bucket.score(tags, False, mode, sized_arms=True)["sum"]
+        # Selector extraction, then 22 gas per comparison in dispatch order.
+        return sum((11 + 22 * i) * (1 if weights is None else weights[tag])
+                   for i, tag in enumerate(tags, 1))
+    total = bucket.score(tags, False, mode, weights, sized_arms=True)["sum"]
+    n = len(tags) if weights is None else sum(weights.values())
     return total - 6 * n if encoding == "absolute" else total
+
+
+def linear_order(code, tags):
+    """Guess a permutation from a linear prefix for independent recompilation.
+
+    Only take selector order as a hint. Jump targets, guards and bodies must
+    be generated locally and the complete image must match byte for byte.
+    """
+    for size in (10, 11):  # DUP1 PUSH4 EQ PUSH1/2 JUMPI
+        end = 10 + size * len(tags)
+        if len(code) >= end and code[3] == end:
+            order = [int.from_bytes(code[i+2:i+6], "big") for i in range(10, end, size)]
+            if set(order) == set(tags):
+                return order
+    return None
 
 
 def alternatives(tags, default, assemble):
@@ -44,16 +73,16 @@ def alternatives(tags, default, assemble):
             yield assemble(mode, 0)
 
 
-def choose(tags, default, assemble, plan, calls, match_code):
+def choose(tags, default, assemble, plan, calls, match_code, weights=None):
     """Choose by deployment + N * average hit gas, breaking ties by hit gas.
 
-    During package verification infer a possible N from the supplied runtime.
-    Never load a routing plan, proof or cost model from the package.
+    During package verification, recover only the selector order and infer
+    an admissible layout. No profile or proof is loaded from the package.
     """
     plan = {k: v for k, v in plan.items() if k != "width"} if plan else dict(types=[], bindings=[])
     options = []
     for image in alternatives(tags, default, assemble):
-        code, mode, _, encoding = image
+        code, mode, _, encoding, _ = image
         if len(code) <= 24576:
             options.append((len(tags) * deployment(code, plan), hits(tags, mode, encoding), image))
     if not options:
@@ -62,13 +91,38 @@ def choose(tags, default, assemble, plan, calls, match_code):
     def winner(n):
         return min(options, key=lambda row: (row[0] + n * row[1], row[1]))[2]
 
+    def eligible(cost, hit, image):
+        # First integral N where this image beats all slower alternatives.
+        # If a faster or tied one already wins there, it always will.
+        n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in options if h > hit])
+        return winner(n) == image
+
+    if weights is not None:
+        # Keep the same indexed candidates that a verifier can already
+        # reproduce for some uniform forecast. A linear layout has constant
+        # deployment cost under permutation, so sort hot selectors first.
+        # Equal frequencies retain source order. Bodies never move.
+        ranked = sorted(tags, key=lambda tag: -weights[tag])
+        volume = sum(weights.values())
+        ranked_options = []
+        for row in options:
+            image = row[2]
+            if image != default and not eligible(*row):
+                continue
+            if image[3].startswith("linear") and ranked != tags:
+                image = assemble("high", 1, ranked)
+            code, mode, _, encoding, order = image
+            hit = hits(order, mode, encoding, weights)
+            ranked_options.append((volume * deployment(code, plan) + calls * hit, hit, image))
+        return min(ranked_options, key=lambda row: row[:2])[2]
     if calls is not None:
         return winner(calls)
-    for cost, hit, image in options:
-        if image[0] == match_code:
-            # First integral N where this image beats all slower alternatives.
-            # If a faster or tied one already wins there, it always will.
-            n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in options if h > hit])
-            if winner(n) == image:
-                return image
+    for row in options:
+        image = row[2]
+        if image[3].startswith("linear"):
+            order = linear_order(match_code, tags)
+            if order and order != tags:
+                image = assemble("high", 1, order)
+        if image[0] == match_code and eligible(*row):
+            return image
     raise ValueError("runtime.hex differs from local compilation")

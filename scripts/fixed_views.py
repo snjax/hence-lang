@@ -192,8 +192,8 @@ def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 
 def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=()):
     code = out.code
-    targets = {tag: pc for tag, pc, _, _ in out.arms}
-    sizes = [arm[3] for arm in out.arms]
+    tags = [arm[0] for arm in out.arms]
+    sizes = [arm[3] for arm in out.route_arms]
     writes = list(out.action_indices)
     reads = [i for i in range(len(sizes)) if i not in writes and i not in out.remote_indices and i not in out.send_indices]
     traces = ",\n".join(lift.trace(code, out.body_pc[i]) for i in reads)
@@ -201,7 +201,7 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=()):
     plan = plan.copy()
     width = plan.pop("width")
     boot = constructor.creation(code, **plan)
-    nodes = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc in targets.items())
+    nodes = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in out.route_arms)
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
     remote = bool(out.remote_indices or out.send_indices)
@@ -228,7 +228,7 @@ def code : Bytes := {list(code)}
 def router : Bucket.Plan := {{ {out.routing}, methods := [{nodes}], fallback := none }}
 def rows : List FixedEntry.Row := router.methods.zip {sizes}
 def paths : List WP.Trace := [{traces}]
-def tags : List Nat := {list(targets)}
+def tags : List Nat := {tags}
 theorem destinations : jumpdests code = {generate.jumpdests(code)} := by decide +kernel
 theorem wired : {dsl}.methods.map (fun d => FixedEntry.tag d.header) = tags := by decide +kernel
 theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.header) rows := by
@@ -364,7 +364,8 @@ def explain_checks(tests):
             print(f"    require {expr}")
 
 
-def generate_package(action, path, directory, trust, program, *, mixed_built=False, expected_calls=None):
+def generate_package(action, path, directory, trust, program, *, mixed_built=False,
+                     expected_calls=None, call_weights=None):
     """Generate from the pinned local source. Never elaborate code from the package."""
     source = _prelude(path.stem, program)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
@@ -402,8 +403,12 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                              order=list(methods), remotes=reads, sends=sends,
                                              expected_calls=expected_calls, match_code=match_code,
-                                             creation_plan=plan)
-    if expected_calls is not None:
+                                             creation_plan=plan, call_weights=call_weights)
+    if call_weights is not None:
+        count = expected_calls if expected_calls is not None else sum(call_weights.values())
+        print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
+              f"with method weights {call_weights}")
+    elif expected_calls is not None:
         if fixed_dispatch.supported(len(methods)):
             print(f"Fixed dispatch {out.encoding} ({out.mode}), {expected_calls} expected calls "
                   f"uniformly distributed over {len(methods)} methods")
@@ -489,7 +494,7 @@ def _verify(path, directory, trust, program):
         return finish("verify", path, directory, trust, pending.result(), report)
 
 
-def run(action, path, directory, trust=None, *, expected_calls=None):
+def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None):
     validate(action, path, directory, trust)
     program = path.read_text()
     if action == "verify" and workers() >= 2:
@@ -497,7 +502,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None):
         if verified is not None:
             return verified
     build_modules()
-    files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls)
+    files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
+                             call_weights=call_weights)
     if action != "explain":
         return finish(action, path, directory, trust, files, replay(files, trust))
 

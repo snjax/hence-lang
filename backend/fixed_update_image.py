@@ -20,6 +20,13 @@ class Runtime:
     remote_indices: tuple[int, ...] = ()
     encoding: str = "indexed"
     send_indices: tuple[int, ...] = ()
+    dispatch_tags: tuple[int, ...] = ()
+
+    @property
+    def route_arms(self):
+        """Physical selector order. Trace indices always refer to DSL order."""
+        by_tag = {arm[0]: arm for arm in self.arms}
+        return tuple(by_tag[tag] for tag in self.dispatch_tags) if self.dispatch_tags else self.arms
 
     @property
     def routing(self):
@@ -44,9 +51,9 @@ class Runtime:
         their own certificate for these same code, table and entry objects.
         """
         fixed.validate_names(methods, storage, events, namespace)
-        entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.arms)
+        entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.route_arms)
         tags = [tag for tag, _, _, _ in self.arms]
-        widths = [width for _, _, _, width in self.arms]
+        widths = [width for _, _, _, width in self.route_arms]
         hints = ",\n  ".join(lift.guarded(self.code, self.body_pc[i], arithmetic=True) for i in self.action_indices)
         pre = f"(Eventful.Ready (Words {storage}) {storage})" if self.bounded else f"(Fits {storage})"
         claim_type = "VerifiedAt " + pre if self.bounded else "Verified"
@@ -119,7 +126,7 @@ def _prefix(targets, mode, width, absolute):
     return bytes(code) + bucket.refusal(None)
 
 
-def _link(body, methods, names, expected_calls, match_code, creation_plan):
+def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -140,13 +147,19 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan):
     if expected_calls is not None and (type(expected_calls) is not int or expected_calls < 0):
         raise ValueError("expected calls must be a nonnegative integer")
 
-    def assemble(mode, width):
-        return _assemble(body, methods, names, tags, mode, width)
+    weights = None
+    if call_weights is not None:
+        weights = fixed_dispatch.profile(methods, call_weights)
+        if expected_calls is None:
+            expected_calls = sum(weights.values())
+
+    def assemble(mode, width, order=tags):
+        return _assemble(body, methods, names, order, mode, width)
 
     default = assemble(mode, width)
     mismatch = match_code is not None and default[0] != match_code
     if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
-        return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code)
+        return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights)
     if len(default[0]) > 24576:
         raise ValueError("invalid runtime size")
     return default
@@ -177,21 +190,25 @@ def _assemble(body, methods, names, tags, mode, width):
             # Widen the whole dispatcher, then relocate every body reference.
             width = 2
             continue
-        prefix = _prefix(targets, mode, width, absolute)
+        prefix = _prefix({tag: targets[tag] for tag in tags}, mode, width, absolute)
         if len(prefix) != len(stub):
             raise ValueError("invalid runtime size")
         encoding = "absolute" if absolute else ("indexed", "linear8", "linear16")[width]
-        return prefix + data[len(stub):], mode, arms, encoding
+        return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
-                    expected_calls=None, match_code=None, creation_plan=None):
+                    expected_calls=None, match_code=None, creation_plan=None, call_weights=None):
     """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
     alphabetically sorted catalogue. The default order is getters, local updates,
     then remote reads. A remote plan has name, target slot, external tag,
     args (self/sender), and output slot (None for views).
+
+    For 4–10 methods, call_weights maps public names to nonnegative hit
+    counts. They set the call mix and, unless expected_calls is explicit,
+    the forecast volume. Package replay only requires match_code.
     """
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
@@ -260,7 +277,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
         image.source.pop()
-    code, mode, arms, encoding = _link(image, methods, names, expected_calls, match_code, creation_plan)
+    code, mode, arms, encoding, dispatch_tags = _link(
+        image, methods, names, expected_calls, match_code, creation_plan, call_weights)
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)
@@ -271,7 +289,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                   for r in updates.rows.values())
     send_names = {r.name for r in calls}
     send_indices = tuple(i for i, name in enumerate(methods) if name in send_names)
-    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices)
+    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices, dispatch_tags)
 
 
 def infer(module, methods, storage, *, indices=None):
