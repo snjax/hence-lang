@@ -3,7 +3,6 @@ import argparse
 import json
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 
 import lake_build
@@ -50,9 +49,8 @@ def read_code(folder, file, limit):
 
 
 def derive(sender, nonce, size):
-    proc = subprocess.run(["lake", "env", "lean", "--run", "scripts/ComputeBundle.lean",
-                           str(sender), str(nonce), str(size)], cwd=ROOT,
-                          text=True, capture_output=True)
+    proc = lake_build.run(ROOT, "env", "lean", "--run", "scripts/ComputeBundle.lean",
+                          str(sender), str(nonce), str(size), text=True, capture_output=True)
     if proc.returncode or len(proc.stdout.splitlines()) != size:
         raise ValueError(proc.stdout + proc.stderr)
     return [nat(int(v), 160) for v in proc.stdout.splitlines()]
@@ -181,9 +179,9 @@ def replay(code, roots):
         path = folder / (module + ".lean")
         path.write_text(code)
         env = environment(folder)
-        proc = subprocess.run(["lean", "--trust=0", f"--root={folder}", "-o",
-                               path.with_suffix(".olean"), path], env=env, cwd=ROOT,
-                              text=True, capture_output=True)
+        proc = lake_build.read(["lean", "--trust=0", f"--root={folder}", "-o",
+                                path.with_suffix(".olean"), path], env=env, cwd=ROOT,
+                               text=True, capture_output=True)
         if proc.returncode:
             raise ValueError("Lean rejected deployment plan\n" + proc.stdout + proc.stderr)
         results = re.findall(r"^'FormalEVM\.GeneratedBundle\.(\w+)' "
@@ -192,8 +190,8 @@ def replay(code, roots):
         if ([name for name, _ in results] != roots or
                 any(set(values.split(", ")) - ALLOWED for _, values in results if values)):
             raise ValueError("Missing theorem or unexpected axioms\n" + proc.stdout)
-        check = subprocess.run(["leanchecker", "-v", module], env=env, cwd=ROOT,
-                               capture_output=True, text=True)
+        check = lake_build.read(["leanchecker", "-v", module], env=env, cwd=ROOT,
+                                capture_output=True, text=True)
         if check.returncode or re.findall(r"^replaying (\S+)$", check.stdout, re.M) != [module]:
             raise ValueError("Kernel replay failed\n" + check.stdout + check.stderr)
 

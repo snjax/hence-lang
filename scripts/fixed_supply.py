@@ -39,8 +39,8 @@ def parse(source):
         raise ValueError("Expected an ASCII token contract of at most 4096 bytes")
     if re.match(r"\s*contract\s+[A-Z][A-Za-z0-9_]*\s+implements\s+TokenABI\s*\{", source):
         lake_build.build("FormalEVM.DSL.TokenSource", stdout=subprocess.DEVNULL)
-        proc = subprocess.run(["lake", "env", "lean", "--trust=0", "--run", "scripts/TokenProfile.lean"],
-                              cwd=ROOT, input=source.encode("ascii"), capture_output=True)
+        proc = lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "scripts/TokenProfile.lean",
+                              input=source.encode("ascii"), capture_output=True)
         if proc.returncode:
             raise ValueError((proc.stderr + proc.stdout).decode("utf-8", "replace").strip())
         p = Parameters(**json.loads(proc.stdout))
@@ -249,7 +249,7 @@ def delivery(folder, source, name):
 
 def run(folder, *args):
     env = {**os.environ, "LEAN_NUM_THREADS": "2"} if "leanchecker" in args else None
-    proc = lake_build.run(folder, *args, text=True, capture_output=True, env=env)
+    proc = lake_build.run(folder, *args, dependency=ROOT, text=True, capture_output=True, env=env)
     if proc.returncode:
         raise SystemExit(proc.stdout + proc.stderr)
     return proc.stdout

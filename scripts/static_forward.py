@@ -2,7 +2,6 @@
 import argparse
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 
 import checked
@@ -238,8 +237,8 @@ def mutations(raw, address, peer, package, folder):
                          f"  fail_if_success have bad : Test{i} := Request.delivered\n  trivial")
     path = folder / "Changes.lean"
     path.write_text("\n".join(lines)+"\nend FormalEVM\n")
-    subprocess.run(["lean", "--trust=0", f"--root={folder}", path], cwd=ROOT, check=True,
-                   env=verify.environment(folder))
+    lake_build.read(["lean", "--trust=0", f"--root={folder}", path], cwd=ROOT, check=True,
+                    env=verify.environment(folder))
     print(f"Lean rejected {len(cases)-1} altered deliveries.")
 
 

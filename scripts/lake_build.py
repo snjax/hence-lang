@@ -1,4 +1,5 @@
-"""Serialize only Lake builds that write the same project's artifacts."""
+"""Keep Lake writers out of Lean readers' .olean files, per project."""
+from contextlib import ExitStack
 import fcntl
 from pathlib import Path
 import subprocess
@@ -6,18 +7,33 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(folder, *args, **kwargs):
+def _locked(command, mode, *, cwd, dependency=None, **kwargs):
+    # A temporary Lake project can also rebuild its local FormalEVM dependency.
+    # Deduplicate aliases and always take both locks in the same order.
+    # Replays never wait for other tasks or run generators inside this scope.
+    caches = {(Path(folder) / ".lake").resolve() for folder in (cwd, dependency) if folder is not None}
+    with ExitStack() as stack:
+        for cache in sorted(caches):
+            cache.mkdir(exist_ok=True)
+            # A fresh descriptor protects threads too. Close on all exits and
+            # never unlink a lock with waiters. Only hold it for this process.
+            lock = stack.enter_context((cache / "fem-build.lock").open("a"))
+            fcntl.flock(lock, mode)
+        return subprocess.run(command, cwd=cwd, **kwargs)
+
+
+def read(command, **kwargs):
+    """Run Lean or leanchecker against shared imports and private outputs."""
+    return _locked(command, fcntl.LOCK_SH, **kwargs)
+
+
+def run(folder, *args, dependency=None, **kwargs):
     command = ["lake", *args]
-    if args[:1] != ("build",):
-        return subprocess.run(command, cwd=folder, **kwargs)
-    # Targets can share transitive .oleans. Lock the project, not each target.
-    # A fresh descriptor per invocation also protects threads in one process.
-    # Closing releases the lock on failure. Never unlink a lock with waiters.
-    cache = Path(folder) / ".lake"
-    cache.mkdir(exist_ok=True)
-    with (cache / "fem-build.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        return subprocess.run(command, cwd=folder, **kwargs)
+    if args[:1] == ("build",):
+        return _locked(command, fcntl.LOCK_EX, cwd=folder, dependency=dependency, **kwargs)
+    if args[:2] in (("env", "lean"), ("env", "leanchecker")):
+        return read(command, cwd=folder, dependency=dependency, **kwargs)
+    return subprocess.run(command, cwd=folder, **kwargs)
 
 
 def build(*modules, **kwargs):

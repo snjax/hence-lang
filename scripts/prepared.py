@@ -22,9 +22,9 @@ def describe(source):
     with TemporaryDirectory(dir=checked.WORK) as folder:
         f = Path(folder) / "source.fem"
         f.write_bytes(source)
-        return json.loads(subprocess.check_output(
+        return json.loads(lake_build.read(
             ["lean", "--run", "scripts/PreparedSource.lean", f], cwd=checked.ROOT,
-            env=verify.environment(folder)))
+            env=verify.environment(folder), check=True, stdout=subprocess.PIPE).stdout)
 
 
 def compile_ast(details, **options):
@@ -75,7 +75,7 @@ def controls(source, package):
     with TemporaryDirectory(dir=checked.WORK) as tmp:
         f = Path(tmp) / "Controls.lean"
         f.write_text("\n".join(lines) + "\n")
-        subprocess.run(["lean", "--trust=0", f], cwd=checked.ROOT, env=verify.environment(tmp), check=True)
+        lake_build.read(["lean", "--trust=0", f], cwd=checked.ROOT, env=verify.environment(tmp), check=True)
     print(f"Rejected {len(tests)} substituted claims in the kernel.")
 
 

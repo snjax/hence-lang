@@ -17,7 +17,7 @@ ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 def run(folder, *args):
     env = {**os.environ, "LEAN_NUM_THREADS": "2"} if "leanchecker" in args else None
-    proc = lake_build.run(folder, *args, text=True, capture_output=True, env=env)
+    proc = lake_build.run(folder, *args, dependency=ROOT, text=True, capture_output=True, env=env)
     if proc.returncode:
         raise SystemExit(proc.stdout + proc.stderr)
     return proc.stdout

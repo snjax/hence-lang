@@ -10,6 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import binary_source
+import lake_build
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -194,8 +195,8 @@ def check(source, package, folder, *, make_obligation=obligation):
 
 
 def _check_modules(env, *modules):
-    check = subprocess.run(["leanchecker", "-v", *modules], cwd=ROOT, env=env,
-                           capture_output=True, text=True)
+    check = lake_build.read(["leanchecker", "-v", *modules], cwd=ROOT, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     seen = re.findall(r"^replaying (\S+)$", check.stdout, re.M)
     if check.returncode or sorted(seen) != sorted(modules):
         raise SystemExit("Replay failed\n" + check.stdout + check.stderr)
@@ -209,9 +210,9 @@ def replay(package, folder, expected, binding, *, trust_audit=None):
     (folder / "Request.lean").write_text(binding)
 
     def elaborate(module):
-        proc = subprocess.run(["lean", "--trust=0", f"--root={folder}", "-o",
-                               folder / f"{module}.olean", folder / f"{module}.lean"],
-                              env=env, cwd=ROOT, capture_output=True, text=True)
+        proc = lake_build.read(["lean", "--trust=0", f"--root={folder}", "-o",
+                                folder / f"{module}.olean", folder / f"{module}.lean"],
+                               env=env, cwd=ROOT, capture_output=True, text=True)
         if proc.returncode:
             raise SystemExit(proc.stdout + proc.stderr)
         return proc.stdout

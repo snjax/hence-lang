@@ -106,7 +106,7 @@ def main():
         probe.write_text(constructor_probe(args.linked))
         modules = ["Infer", "Replay"] if args.linked else ["Timed"]
         lake_build.build(*("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
-        run("lake", "env", "lean", "--trust=0", probe)
+        lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
     probes = ["FixedMeasure", "FixedProperties"]
@@ -117,9 +117,9 @@ def main():
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer"])
         probes.extend(["TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer"])
     lake_build.build(*("FormalEVM." + mod for mod in modules))
-    run("lake", "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     for probe in probes:
-        run("lake", "env", "lean", "--trust=0", f"scripts/Test{probe}.lean")
+        lake_build.run(ROOT, "env", "lean", "--trust=0", f"scripts/Test{probe}.lean", check=True)
     for script in ("test_lake_build.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):

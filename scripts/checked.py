@@ -37,9 +37,9 @@ def describe(source, *, solver=False):
     with TemporaryDirectory(dir=WORK) as folder:
         f = Path(folder) / "source.fem"
         f.write_bytes(source)
-        return json.loads(subprocess.check_output(
+        return json.loads(lake_build.read(
             ["lean", "--run", "scripts/CheckedSource.lean", f] + (["solver"] if solver else []), cwd=ROOT,
-            env=verify.environment(folder)))
+            env=verify.environment(folder), check=True, stdout=subprocess.PIPE).stdout)
 
 
 def runtime(tag, block, *, labels=None):
@@ -281,7 +281,7 @@ def controls(source, package, *, solver=False):
     with TemporaryDirectory(dir=WORK) as tmp:
         f = Path(tmp) / "Controls.lean"
         f.write_text("\n".join(lines) + "\n")
-        subprocess.run(["lean", "--trust=0", f], cwd=ROOT, env=verify.environment(tmp), check=True)
+        lake_build.read(["lean", "--trust=0", f], cwd=ROOT, env=verify.environment(tmp), check=True)
     print(f"Rejected {len(tests)} substituted claims in the kernel.")
 
 
