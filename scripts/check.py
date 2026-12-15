@@ -583,6 +583,12 @@ def lean_suite(calls):
                 job.cancel()
 
 
+def inference_suite():
+    names = ("InferReadRows", "InferLocalRows", "InferKernelRows", "InferSeriesRows",
+             "InferQueryRows", "InferUintAction", "LocatePair", "LocatePayout")
+    lean_suite(("--trust=0", ROOT / "scripts" / f"Test{name}.lean") for name in names)
+
+
 def mutation(tmp):
     env = lake_build.lean_environment(ROOT)
 
@@ -851,6 +857,7 @@ def checks(args):
     for spec, output in segments.items():
         run(sys.executable, "scripts/segments.py", "--spec", spec + ".json",
             "--output", f"FormalEVM/{output}.lean", "--check")
+    inference_suite()
     lean_suite((file,) for file in sorted((ROOT / "tests").glob("*.lean")))
     with TemporaryDirectory(dir=WORK) as folder:
         tmp = Path(folder)
