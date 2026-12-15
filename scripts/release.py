@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 10  # v2 peer, v3 Fixed, v4 getter, v5 conditional bound, v6 certified token, v7 rounding, v8 swap limits, v9 ordered sends, v10 token effects
+TRUSTED_FORMAT = 11  # v9 ordered sends, v10 explicit token effects, v11 all endpoints
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -22,7 +22,8 @@ TOKEN_LINK = "TokenLink/TokenLink.lean"
 TOKEN_SOURCE = "examples/fixed/Collection.lean"
 TOKEN_IMAGES = ("backend/token.creation.hex", "backend/token.runtime.hex")
 FIXED_V6 = FIXED_V4 | {TOKEN_CLIENT}
-FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4, 6: FIXED_V6, 7: FIXED_V6, 8: FIXED_V6, 9: FIXED_V6, 10: FIXED_V6}
+FIXED_BY_VERSION = {3: FIXED_V3, 4: FIXED_V4, 5: FIXED_V4,
+                    **dict.fromkeys(range(6, TRUSTED_FORMAT + 1), FIXED_V6)}
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_BOUNDS_V7 = (("sellX", "x*y <= result.x*result.y && result.x*result.y < x*y + result.x"),
                   ("sellY", "x*y <= result.x*result.y && result.x*result.y < x*y + result.y"))
@@ -611,7 +612,48 @@ def fixed_assumed_record(root):
                 availability="Successful replies are bounded by assumption. Success is not guaranteed.")
 
 
-def fixed_token_record(root, source):
+def bound_token_effects(body, package, source, *, delivery, client, scope, calls):
+    """Pin the conjunction in the delivered proposition before independent replay."""
+    def literal(path):
+        return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
+
+    boot, code = (literal(package / name) for name in ("creation.hex", "runtime.hex"))
+    init, peer = (literal(source / name) for name in TOKEN_IMAGES)
+    # A matching expression in a helper lemma or comment must not substitute
+    # for the conjunct in the public statement with the same client and peer.
+    expected = f"""
+def initToken : Bytes := {init}
+def peer : Bytes := {peer}
+def {delivery} : Prop :=
+  ∃ p inv router groups,
+    Timed.Certified {boot} {code} p {client}.init {scope}.slots inv router
+      {scope}.events {client}.methods groups (Views.ready {scope}.slots inv) ∧
+    (∀ a, inv a → {scope}.condition a) ∧
+    FixedPeers targets {client}.methods ∧ Interfaces requests {client}.methods ∧
+    TokenPeer.Installed initToken peer ∧ Token.Implements peer ∧
+    TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
+    Timed.BoundTokenEffects {code} router {client}.methods groups {scope}.slots
+      (Views.ready {scope}.slots inv) requests targets ∧
+    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
+      {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
+#eval IO.println ("ABI " ++ {scope}.abi.json.compress)
+"""
+    if (not all((boot, code, init, peer)) or body.count(expected) != 1
+            or body.count(f"def {delivery} : Prop :=") != 1
+            or f"theorem delivered : {delivery} := TokenLink.verified" not in body.splitlines()):
+        raise ValueError(f"Missing or mismatched Timed.BoundTokenEffects in {client} {delivery}")
+    return dict(property="Timed.BoundTokenEffects", methods=[c["name"] for c in calls],
+                guarantee="On successful direct calls from a valid client state, all mutable ERC20 requests "
+                          "are checked in order and the final tracked balances reflect their debits and credits. "
+                          "Calls.Covered follows from the inferred targets and touched keys.",
+                requires="Calls.Ready requires distinct client and token addresses, peers outside precompiles, "
+                         "certified token code, reachable initial token states and storage representation. "
+                         "Calls.Separated requires each touched token key to be separate from the other "
+                         "tracked keys on that token.",
+                views="Read-only methods issue no mutable requests. This property does not establish view results.")
+
+
+def fixed_token_record(root, source, version=TRUSTED_FORMAT):
     """Inventory the native link and both images. The token files live in the Git snapshot."""
     package = root / TOKEN_CLIENT
     report = TOKEN_LINK + ".trust.json"
@@ -656,7 +698,8 @@ def fixed_token_record(root, source):
         raise ValueError("Missing or mismatched client, token effects or service facts")
 
     # Fast consistency check only. Rebuilding the joint proof from Git is mandatory.
-    lines = (root / TOKEN_LINK).read_text().splitlines()
+    body = (root / TOKEN_LINK).read_text()
+    lines = body.splitlines()
 
     def image(path, name):
         data = bytes.fromhex(path.read_text().strip().removeprefix("0x"))
@@ -664,7 +707,12 @@ def fixed_token_record(root, source):
             raise ValueError(f"Token link bytecode differs for {name}")
         return sha(data)
 
-    return dict(client=TOKEN_CLIENT, peer="Token", policy="native", theorem=theorem,
+    coverage = {}
+    if version >= 11:
+        coverage["boundTokenEffects"] = bound_token_effects(
+            body, package, source, delivery="Delivery", client="_root_.ClientDSL.Collection",
+            scope="Client", calls=conditions["calls"])
+    return dict(client=TOKEN_CLIENT, peer="Token", policy="native", theorem=theorem, **coverage,
                 proof=TOKEN_LINK, report=report, files=files, inputs=inputs, sources=sources,
                 facts={"native_decide": len(linked)}, clientAssumptions=conditions,
                 clientCreationSha256=image(package / "creation.hex", "boot"),
@@ -685,7 +733,7 @@ def fixed_token_record(root, source):
 
 def product_record(root, source, version=TRUSTED_FORMAT):
     """Check the identity and scope of the claims before independent rebuild."""
-    if version not in (7, 8, 9, 10):
+    if not 7 <= version <= TRUSTED_FORMAT:
         raise ValueError("Unsupported Product version")
     bounds = PRODUCT_BOUNDS_V7 if version == 7 else PRODUCT_BOUNDS
     folder = root / "Product"
@@ -718,6 +766,7 @@ def product_record(root, source, version=TRUSTED_FORMAT):
     if not base or not all(row["provider"] == "native_decide" for row in base):
         raise ValueError("Unexpected Product package facts")
     facts = {}
+    coverage = {}
     for name in proofs:
         filename = name + ".lean"
         report = read(folder / (filename + ".trust.json"))
@@ -736,6 +785,10 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                     not r["name"].startswith("FormalEVM.TokenLink.") for r in extra)
                     or "Timed.TotalWithCatalog " not in body or "TokenPeer.Effects requests peer" not in body):
                 raise ValueError("Missing Product token coverage")
+            if version >= 11:
+                coverage["boundTokenEffects"] = bound_token_effects(
+                    body, package, source, delivery="TokenDelivery", client="_root_.Product",
+                    scope="FixedRequest", calls=assumptions["calls"])
         elif name.startswith("Sends"):
             method, expr = PRODUCT_SENDS[int(name[-1]) - 1]
             expected = (f'def relation := fixed_sends _root_.Product.State '
@@ -772,11 +825,12 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                         f'Product.methods "{method}" relation' not in body or "Timed.Postcondition " not in body):
                     raise ValueError("Wrong Product method or rounding bound")
         facts[name] = {k: sum(r["provider"] == k for r in rows) for k in ("native_decide", "z3")}
-    return dict(files=files, policy="z3", theorem=theorem, facts=facts,
+    return dict(files=files, policy="z3", theorem=theorem, facts=facts, **coverage,
                 sources={f: sha((source / f).read_bytes()) for f in (PRODUCT_SOURCE, *TOKEN_IMAGES)},
                 bounds=dict(bounds), measure="x*y", order="nondecreasing",
                 **({"sends": dict(PRODUCT_SENDS)} if version >= 9 else {}),
-                **({"effects": "Ordered token transitions and logs under Calls.Ready and Calls.Covered."}
+                **({"effects": ("Additional properties for sellX and sellY. " if version >= 11 else "") +
+                    "Ordered token transitions and logs under Calls.Ready and Calls.Covered."}
                    if version >= 10 else {}),
                 scope="Supported direct histories after successful creation. Bounds concern successful calls only.",
                 tokens="Constructor targets require the certified ERC20 code and token state and key premises.",
@@ -835,6 +889,7 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                     8: "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
                     9: "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
                     10: "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds",
+                    11: "Compiler certificates including all mutable ERC20 requests and final tracked balances",
                 }[version]
         dump(target / "manifest.json", manifest)
 

@@ -127,7 +127,7 @@ def fixed_token(root):
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-token", TOKEN_SOURCE, root / TOKEN_CLIENT,
                     "--creation", TOKEN_IMAGES[0], "--runtime", TOKEN_IMAGES[1],
                     "--trust", "native", "--out", root / TOKEN_LINK], cwd=ROOT, check=True)
-    return fixed_token_record(root, ROOT)
+    return fixed_token_record(root, ROOT, TRUSTED_FORMAT)
 
 
 def product(root):
@@ -139,7 +139,7 @@ def product(root):
     for method, expr in PRODUCT_SENDS:
         cmd.extend(["--sends", method, expr])
     subprocess.run(cmd, cwd=ROOT, check=True)
-    return product_record(root, ROOT)
+    return product_record(root, ROOT, TRUSTED_FORMAT)
 
 
 def composition(root):

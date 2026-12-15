@@ -447,7 +447,8 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including two-sided exchange rounding bounds and ERC20 calls",
                 "Compiler certificates including exchange inputs, reserve limits, rounding and ERC20 calls",
                 "Compiler certificates including ordered ERC20 calls, swap limits and rounding bounds",
-                "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds"), start=1):
+                "Compiler certificates including ordered ERC20 effects, swap limits and rounding bounds",
+                "Compiler certificates including all mutable ERC20 requests and final tracked balances"), start=1):
             source = self.root / f"revision{version}"
             source.mkdir()
             (source / "lean-toolchain").write_text("toolchain")
@@ -783,20 +784,8 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid conditional Fixed inventory"):
             verify()
 
-    def test_token_link_and_rehashed_tampering(self):
+    def collection_client(self, profile):
         trusted = self.root / "artifacts/Trusted"
-        profile = self.fixed_v5()
-        cases = profile["composition"]
-
-        def verify():
-            files = self.seal_trusted(profile)
-            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": 6})
-
-        with self.assertRaisesRegex(ValueError, "trusted v6"):
-            verify()
-        profile["format"] = 6
-        with self.assertRaisesRegex(ValueError, "Missing Fixed"):
-            verify()
         client = trusted / "Collection-native"
         receipt = profile["fixed"][client.name] = self.fixed_receipt(client.name)
         receipt["source"] = "examples/fixed/Collection.lean"
@@ -820,22 +809,43 @@ class Bundle(unittest.TestCase):
         for name, record in (("assumptions.json", calls), ("trust.json", audit)):
             release.dump(client / name, record)
             receipt["files"][name] = verifier.digest(client / name)
-        with self.assertRaisesRegex(ValueError, "token link inventory"):
-            verify()
+        return client, receipt, calls, audit
+
+    def collection_proof(self, audit, text):
+        trusted = self.root / "artifacts/Trusted"
         proof = trusted / "TokenLink/TokenLink.lean"
         proof.parent.mkdir()
-        proof.write_text("def initToken : Bytes := [96, 1]\ndef peer : Bytes := [2]\n"
-                         "def boot : Bytes := [0]\ndef code : Bytes := [0]\n")
+        proof.write_text("def boot : Bytes := [0]\ndef code : Bytes := [0]\n" + text)
         report = proof.with_suffix(".lean.trust.json")
-        facts = [fact("Client.certified"), fact("TokenLink.effects"), fact("TokenLink.serves")]
+        facts = [dict(audit["additional"][0], name=f"FormalEVM.{name}._native.native_decide.ax_1_1")
+                 for name in ("Client.certified", "TokenLink.effects", "TokenLink.serves")]
         joint = dict(audit, sourceProofSHA256=verifier.digest(proof), additional=facts)
         release.dump(report, joint)
-        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
-            link = cases["TokenLink"] = trust_suite.fixed_token(trusted)
-        run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-token",
-                                     receipt["source"], client, "--creation", "backend/token.creation.hex",
-                                     "--runtime", "backend/token.runtime.hex", "--trust", "native", "--out", proof],
-                                    cwd=self.root, check=True)
+        return proof, report, facts, joint
+
+    def test_token_link_and_rehashed_tampering(self):
+        trusted = self.root / "artifacts/Trusted"
+        profile = self.fixed_v5()
+        cases = profile["composition"]
+
+        def pinned_record(root, source):
+            return release.fixed_token_record(root, source, 6)
+
+        def verify():
+            files = self.seal_trusted(profile)
+            return verifier.trusted_profile(self.root, files, {"TRUSTED_FORMAT": 6, "fixed_token_record": pinned_record})
+
+        with self.assertRaisesRegex(ValueError, "trusted v6"):
+            verify()
+        profile["format"] = 6
+        with self.assertRaisesRegex(ValueError, "Missing Fixed"):
+            verify()
+        client, receipt, calls, audit = self.collection_client(profile)
+        with self.assertRaisesRegex(ValueError, "token link inventory"):
+            verify()
+        proof, report, facts, joint = self.collection_proof(
+            audit, "def initToken : Bytes := [96, 1]\ndef peer : Bytes := [2]\n")
+        link = cases["TokenLink"] = pinned_record(trusted, self.root)
         self.assertIn("v6", verify())
         for version in (7, 8, 9, 10):
             with patch.dict(profile, format=version), self.assertRaisesRegex(ValueError, "Product certificate inventory"):
@@ -860,6 +870,8 @@ class Bundle(unittest.TestCase):
                 (self.root / "backend/token.runtime.hex", b"03", "bytecode differs"),
                 (self.root / "backend/token.creation.hex", b"03", "bytecode differs"),
                 (client / "assumptions.json", dict(calls, acknowledgement="anything"), "Collection requests"),
+                (client / "assumptions.json", dict(calls, calls=[{k: v for k, v in calls["calls"][0].items()
+                                                                 if k != "signature"}]), "Collection requests"),
                 (client / "trust.json", dict(audit, additional=[]), "dependencies"),
                 (report, dict(joint, policy="z3"), "trust report"),
                 (report, dict(joint, standard=["unknown"]), "trust report"),
@@ -894,10 +906,144 @@ class Bundle(unittest.TestCase):
         original = self.seal_trusted(profile)
         proof.write_text(proof.read_text() + "-- weakened theorem\n")
         release.dump(report, dict(joint, sourceProofSHA256=verifier.digest(proof)))
-        cases["TokenLink"] = release.fixed_token_record(trusted, self.root)
+        cases["TokenLink"] = pinned_record(trusted, self.root)
         self.assertIn("v6", verify())
         with self.assertRaisesRegex(ValueError, "Rebuilt release: changed"):
             verifier.compare("Rebuilt release", self.seal_trusted(profile), original)
+
+    @staticmethod
+    def token_declaration(delivery, client, scope):
+        # A fixed statement fixture independent of the generator and its checker.
+        return f"""
+def initToken : Bytes := [96, 1]
+def peer : Bytes := [2]
+def {delivery} : Prop :=
+  ∃ p inv router groups,
+    Timed.Certified [0] [0] p {client}.init {scope}.slots inv router
+      {scope}.events {client}.methods groups (Views.ready {scope}.slots inv) ∧
+    (∀ a, inv a → {scope}.condition a) ∧
+    FixedPeers targets {client}.methods ∧ Interfaces requests {client}.methods ∧
+    TokenPeer.Installed initToken peer ∧ Token.Implements peer ∧
+    TokenPeer.Effects requests peer ∧ Remote.Local.Serves requests peer ∧
+    Timed.BoundTokenEffects [0] router {client}.methods groups {scope}.slots
+      (Views.ready {scope}.slots inv) requests targets ∧
+    Timed.TotalWithCatalog [0] [0] p {client}.init {scope}.slots inv router
+      {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
+#eval IO.println ("ABI " ++ {scope}.abi.json.compress)
+theorem delivered : {delivery} := TokenLink.verified
+"""
+
+    def product_fixture(self, trusted, audit):
+        self.write(release.PRODUCT_SOURCE, "product source")
+        folder = trusted / "Product"
+        package = folder / "package"
+        package.mkdir(parents=True)
+        for name in ("creation.hex", "runtime.hex", "abi.json", "Expected.lean", "Request.lean", "Certificate.lean"):
+            (package / name).write_text("00" if name.endswith(".hex") else name)
+        release.dump(package / "assumptions.json", dict(
+            profile="abi-only", requires="Coverage.SupportedSeries", totality="Timed.TotalWithPeers",
+            acknowledgement="true-only", calls=[dict(name=m) for m in ("supply", "sellX", "sellY")]))
+        audit = dict(audit, policy="z3")
+        release.dump(package / "trust.json", audit)
+
+        def proof(name, text, extra=()):
+            path = folder / (name + ".lean")
+            path.write_text("Expected.lean\nCertificate.lean\n" + text)
+            release.dump(path.with_suffix(".lean.trust.json"), dict(
+                audit, sourceProofSHA256=verifier.digest(path), additional=[*audit["additional"], *extra]))
+
+        solver = [dict(name="FormalEVM.FixedModel.check", provider="z3", result="unsat",
+                       query="q", sha256=release.sha(b"q"))]
+        proof("Property", 'fixed_measure _root_.Product.State from "x*y"\n'
+              'measure .nondecreasing\nTimed.ExactPeerProperty ...', solver)
+        for i, (method, expr) in enumerate(release.PRODUCT_BOUNDS, 1):
+            proof(f"Post{i}", f'def relation := fixed_call_post _root_.Product.State using '
+                  f'_root_.Product.methods "{method}" from "{expr}"\n'
+                  f'Timed.Postcondition Product.methods "{method}" relation', solver)
+        proof("TokenLink", self.token_declaration("TokenDelivery", "_root_.Product", "FixedRequest"),
+              [dict(name="FormalEVM.TokenLink." + n, provider="native_decide") for n in ("effects", "serves")])
+        for i, (method, expr) in enumerate(release.PRODUCT_SENDS, 1):
+            proof(f"Sends{i}", f'def relation := fixed_sends _root_.Product.State using '
+                  f'_root_.Product.methods "{method}" from "{expr}"\nTimed.Outgoing ...\n'
+                  f'DSL.Fixed.Sends.Claim condition _root_.Product.methods "{method}" relation\n'
+                  'def tokenInit : EVM.Bytes := [96, 1]\ndef tokenImage : EVM.Bytes := [2]\n'
+                  'tokenInit = Token.init ∧ tokenImage = Token.code\n'
+                  'IR.Auto.Batch.Timed.TokenOutgoing [0] router _root_.Product.methods '
+                  f'groups slots ready "{method}" relation sendInterfaces\n')
+
+    def test_v11_requires_bound_effects_in_both_deliveries(self):
+        trusted = self.root / "artifacts/Trusted"
+        profile = self.fixed_v5()
+        profile["format"] = 11
+        cases = profile["composition"]
+        client, receipt, _, audit = self.collection_client(profile)
+        proof, *_ = self.collection_proof(audit, self.token_declaration(
+            "Delivery", "_root_.ClientDSL.Collection", "Client"))
+        self.product_fixture(trusted, audit)
+        with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
+            cases["TokenLink"] = trust_suite.fixed_token(trusted)
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-token",
+                                        receipt["source"], client, "--creation", "backend/token.creation.hex",
+                                        "--runtime", "backend/token.runtime.hex", "--trust", "native",
+                                        "--out", proof], cwd=self.root, check=True)
+            cases["Product"] = trust_suite.product(trusted)
+            self.assertEqual(run.call_args.args[0].count("--sends"), 2)
+            self.assertEqual(set(cases["Product"]["sends"]), {"sellX", "sellY"})
+
+        def verify(version=11):
+            return verifier.trusted_profile(self.root, self.seal_trusted(profile), {"TRUSTED_FORMAT": version})
+
+        def replace(label, text):
+            # Refresh every inventory, including the joint proof's own audit.
+            path = trusted / label / "TokenLink.lean"
+            report = path.with_suffix(".lean.trust.json")
+            path.write_text(text)
+            release.dump(report, dict(json.loads(report.read_bytes()), sourceProofSHA256=verifier.digest(path)))
+            base = trusted if label == "TokenLink" else trusted / "Product"
+            for name in (path, report):
+                cases[label]["files"][name.relative_to(base).as_posix()] = verifier.digest(name)
+
+        self.assertIn("v11", verify())
+        with self.assertRaisesRegex(ValueError, "trusted v10"):
+            verify(10)
+        legacy = {}
+        for label, methods in (("TokenLink", ["collect"]), ("Product", ["supply", "sellX", "sellY"])):
+            coverage = cases[label]["boundTokenEffects"]
+            self.assertEqual(coverage["property"], "Timed.BoundTokenEffects")
+            self.assertEqual(coverage["methods"], methods)
+            self.assertIn("Calls.Ready", coverage["requires"])
+            self.assertIn("Calls.Separated", coverage["requires"])
+            self.assertIn("Calls.Covered", coverage["guarantee"])
+            self.assertIn("tracked balances", coverage["guarantee"])
+            self.assertIn("does not establish view results", coverage["views"])
+            with patch.dict(coverage, views="all results certified"), self.assertRaisesRegex(ValueError, "Mismatched"):
+                verify()
+            original = (trusted / label / "TokenLink.lean").read_text()
+            start = original.index("    Timed.BoundTokenEffects ")
+            stop = original.index("    Timed.TotalWithCatalog ")
+            claim = original[start:stop]
+            legacy[label] = original.replace(claim, "")
+            for wrong in (legacy[label], legacy[label] + "/-\n" + claim + "-/\n",
+                          original.replace(claim, claim.replace("[0]", "[1]")),
+                          original.replace(claim, claim.replace(" requests targets", " requests")),
+                          original.replace(claim, claim.replace("BoundTokenEffects", "AllTokenEffects")),
+                          original.replace(claim, claim.replace(".methods", ".otherMethods")),
+                          original.replace(claim, claim.replace(".slots", ".differentSlots")),
+                          original.replace(" := TokenLink.verified", " := other")):
+                with self.subTest(label=label, wrong=wrong):
+                    replace(label, wrong)
+                    with self.assertRaisesRegex(ValueError, "BoundTokenEffects"):
+                        verify()
+            replace(label, original)
+            self.assertIn("v11", verify())
+        for label, old in legacy.items():
+            replace(label, old)
+            del cases[label]["boundTokenEffects"]
+        cases["Product"]["effects"] = "Ordered token transitions and logs under Calls.Ready and Calls.Covered."
+        profile["format"] = 10
+        self.assertIn("v10", verify(10))
+        with self.assertRaisesRegex(ValueError, "trusted v11"):
+            verify()
 
     def test_linked_profile(self):
         self.write("artifacts/manifest.json", json.dumps({"commit": self.revision, "linked": {}}))

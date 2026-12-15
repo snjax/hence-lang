@@ -156,7 +156,12 @@ def trusted_profile(bundle, files, pinned):
         required = {release.TOKEN_LINK, release.TOKEN_LINK + ".trust.json"}
         if not isinstance(token, dict) or token.get("files") != indexed or set(indexed) != required:
             raise ValueError("Invalid certified token link inventory")
-        expected = release.fixed_token_record(bundle / base, bundle)
+        # v6 predates the canonical CALL signature field in some revisions.
+        # Only the independently selected Git revision determines its form.
+        if version == 6:
+            expected = pinned["fixed_token_record"](bundle / base, bundle)
+        else:
+            expected = release.fixed_token_record(bundle / base, bundle, version)
         client = fixed[release.TOKEN_CLIENT]
         # The joint report adds the two token obligations to the client's facts.
         standalone = {"native_decide": expected["facts"]["native_decide"] - 2}
@@ -172,6 +177,8 @@ def trusted_profile(bundle, files, pinned):
             expected = release.product_record(bundle / base, bundle, version)
             if json.dumps(product, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("Mismatched Product claims, code or assumptions")
+            if version == 11:
+                return "trusted v11 including all mutable ERC20 requests and conditional final tracked balances"
             if version == 10:
                 return "trusted v10 including ordered ERC20 effects under initial token state and key assumptions"
             if version == 9:
@@ -253,6 +260,11 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 print("Product", product["scope"], product["tokens"], product["availability"])
                 for method, condition in product["bounds"].items():
                     print(method, condition)
+            if checks["format"] >= 11:
+                for label, record in (("Collection", token), ("Product", product)):
+                    coverage = record["boundTokenEffects"]
+                    print(label, coverage["property"], ", ".join(coverage["methods"]))
+                    print(coverage["guarantee"], coverage["requires"], coverage["views"], sep="\n  ")
     print(f"Verified {revision} including Lean replay, bytecode and ABI"
           + (f", solver controls, {description}" if trusted else "") + ("" if compiler_only else ", benchmark tables"))
 
