@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from . import bucket, constructor, fixed, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, constructor, fixed, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, constructor, fixed, generate, regions, checked_source, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 @lru_cache(maxsize=1)
@@ -342,6 +342,24 @@ def generate_body(image, methods, events):
     error("proSlip","Withdrawal resulted in fewer coins than expected")
 
 
+SOLVERS = fixed.ROOT / "examples/checked/solvers"
+
+
+@lru_cache(maxsize=1)
+def _compile_loops(inv, reserve):
+    """Derive both recurrences from checked DSL. Lean independently decodes
+    the same source bytes when checking the linked image and its public calls."""
+    def propose(raw, invariant):
+        return three_math.Update.compile(raw, checked_source.describe(raw, solver=True), invariant=invariant)
+
+    fixed._lake("build", "FormalEVM.IR.Checked.Contract", "FormalEVM.DSL.Checked.Solver")
+    return propose(inv, True), propose(reserve, False)
+
+
+def recurrence_plans():
+    return _compile_loops(*((SOLVERS / name).read_bytes() for name in ("Invariant.fem", "Reserve.fem")))
+
+
 def runtime(*, updates=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     methods, events = catalogue()
@@ -353,7 +371,7 @@ def runtime(*, updates=None):
     generate_body(image, methods, events)
     three_math.emit_ramp(image)
     three_math.emit_quote(image)
-    inv, out = updates or (None, None)
+    inv, out = recurrence_plans() if updates is None else updates
     three_math.emit_d(image, update=inv)
     three_math.emit_y(image, update=out)
     data = image.link()
@@ -365,7 +383,8 @@ def runtime(*, updates=None):
 
 
 def artifacts():
-    runtime_code, labels, mode = runtime()
+    plans = recurrence_plans()
+    runtime_code, labels, mode = runtime(updates=plans)
     init = creation(runtime_code)
     methods, _ = catalogue()
     rows = ",\n    ".join(f"⟨0x{tag:08x}, {labels[n]}⟩" for n,(tag,_,_) in methods.items())
@@ -380,7 +399,8 @@ def artifacts():
     code = code[:first] + regions.image(runtime_code, anchor) + code[last:]
     ns = "FormalEVM.ThreePool"
     ramp, live, up, reject = lift_kernel.amplification(runtime_code)
-    solvers = three_math.binding(ns,labels,window=True).replace(f"import {ns}.Math",f"import {ns}.Math.Ramp\nimport {ns}.Math")
+    solvers = (f"import {ns}.Math.Ramp\n" +
+               three_math.binding(ns, labels, window=True, updates=plans))
     solvers = solvers.replace(f"end {ns}",f"""theorem checkTime :
     checkRamp code {ramp} {live} {up} reject = true := by
   verify_regions destinations from regionStart using
@@ -414,7 +434,7 @@ end FormalEVM.ThreePool
                                     name="proposals")
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
                              "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
-    calls = lift_kernel.module(ns, runtime_code, [amp, *lift_kernel.solvers(runtime_code)],
+    calls = lift_kernel.module(ns, runtime_code, [amp, *lift_kernel.solvers(runtime_code, updates=True)],
                                imports=[f"{ns}.Solvers"],
                                queries={"ampReads": [labels["A.body"]]},
                                actions={"ampStops": [labels["stop_ramp_A.body"]],
@@ -426,7 +446,7 @@ end FormalEVM.ThreePool
         "withdrawBody": (labels["withdraw_admin_fees.body"], True)}, mixed=True)
     remove = lift_remote.module(ns, runtime_code, {
         "removeBody": (labels["remove_liquidity.body"], True)}, mixed=True, arithmetic=True)
-    targets = {k.pc: (k.name,k.arity) for k in lift_kernel.solvers(runtime_code)}
+    targets = {k.pc: (k.name,k.arity) for k in lift_kernel.solvers(runtime_code, updates=True)}
     def remote_trace(method, name, *, effects=False, extra=None):
         entries = {**targets, ramp: ("amplifier",5)}
         if extra:

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from backend.checked import Block, compile_ast, compile_loop
 from backend.generate import Image
+from backend.checked_source import describe
 
 WORK = ROOT / ".work"
 FILES = ("creation.hex", "runtime.hex", "abi.json", "meter.json", "Certificate.lean", "plan.json")
@@ -31,15 +32,6 @@ def fees(solver):
 def build():
     WORK.mkdir(exist_ok=True)
     lake_build.build("FormalEVM.IR.Checked.Solver", "FormalEVM.DSL.Json")
-
-
-def describe(source, *, solver=False):
-    with TemporaryDirectory(dir=WORK) as folder:
-        f = Path(folder) / "source.fem"
-        f.write_bytes(source)
-        return json.loads(lake_build.read(
-            ["lean", "--run", "scripts/CheckedSource.lean", f] + (["solver"] if solver else []), cwd=ROOT,
-            env=verify.environment(folder), check=True, stdout=subprocess.PIPE).stdout)
 
 
 def runtime(tag, block, *, labels=None):

@@ -24,12 +24,12 @@ def amplifier : Kernel where
 def invariantD : Kernel :=
   FormalEVM.ThreePool.Math.invariantKernel (c := code)
     (pc := 7910) (start := 7943) (reject := 56)
-    FormalEVM.ThreePool.Math.reference checkInv
+    (FormalEVM.ThreePool.Math.Auto.valid invUpdate) checkInv
 
 def solveY : Kernel :=
   FormalEVM.ThreePool.Math.reserveKernel (c := code)
-    (pc := 8268) (reject := 56)
-    FormalEVM.ThreePool.Math.reference checkOut
+    (pc := 8262) (reject := 56)
+    (FormalEVM.ThreePool.Math.Auto.valid outUpdate) checkOut
 
 def ampReads : List Query.Trace :=
   [(.next (.push 2 603) (.clock (.next (.push 1 13) (.next .load (.next (.push 1 12) (.next .load (.next (.push 1 11) (.next .load (.next (.push 1 10) (.next .load (.next (.push 2 7265) (.go 7265 (.invoke amplifier 603 (.next .label .word))))))))))))))]

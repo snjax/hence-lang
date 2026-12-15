@@ -18,12 +18,18 @@ def controls(package):
             raise AssertionError(f"Control did not mutate {name}")
         rejected(lambda: pool.certify({**files, name: changed}), "decide")
         print(f"Lean rejected {name}", flush=True)
+    # Bypass the inventory comparison and exercise the statement itself.
+    for name in pool.RECURRENCES:
+        bad = files[name].replace(b"255", b"254", 1)
+        assert bad != files[name]
+        rejected(lambda: pool.certify({**files, name: bad}), "decide")
+        print(f"Lean rejected a changed iteration limit in {name}", flush=True)
     rejected(lambda: pool.certify({**files, "abi.json": b"[]"}), "ABI differs")
     with TemporaryDirectory(dir=pool.verify.WORK) as tmp:
         folder = Path(tmp)
         for name, data in files.items():
             (folder / name).write_bytes(data)
-        for name in pool.SOURCES:
+        for name in (*pool.SOURCES, *pool.RECURRENCES):
             (folder / name).write_bytes(files[name] + b"\n")
             rejected(lambda: pool.load(pool.APPROVED, folder), "Packaged DSL differs")
             (folder / name).write_bytes(files[name])

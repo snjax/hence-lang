@@ -78,7 +78,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Batch.Timed.Certified.total", "IR.Auto.Batch.Views.certify",
     "IR.Auto.Coverage.Classification.localReceipt", "IR.Auto.Coverage.StrictStep.sequenceReceipt",
     "IR.Auto.Coverage.Complete.sequenceReceipt", "IR.Auto.Coverage.StrictStep.sequenceException",
-    "ThreePool.certified", "ThreePool.lifetime",
+    "ThreePool.certified", "ThreePool.lifetime", "ThreePool.compiled",
     "ThreePool.Ready.transition", "ThreePool.Ready.closed", "ThreePool.Ready.history",
     "IR.Auto.Coverage.sourceHistory", "ThreePool.Words.maintained",
     "ThreePool.constructorVerified", "ThreePool.constructorBytes", "ThreePool.projection", "ThreePool.represents_iff",

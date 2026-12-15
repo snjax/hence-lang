@@ -285,10 +285,13 @@ class Bundle(unittest.TestCase):
 
     def test_three_pool_export(self):
         texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
+        loops = ("Invariant.fem", "Reserve.fem")
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
-                 **{k: "model " + k for k in texts}}
+                 **{k: "model " + k for k in (*texts, *loops)}}
         for key, text in files.items():
             self.write(".work/ThreePool/" + key, text)
+            if key in loops:
+                self.write("examples/checked/solvers/" + key, text)
             if key in texts:
                 self.write("FormalEVM/DSL/ThreePool/" + key, text)
         hashes = {k: release.sha(v.encode()) for k, v in files.items()}
@@ -297,12 +300,15 @@ class Bundle(unittest.TestCase):
             image = release.export_three_pool(self.root, Path(tmp), evidence)
             self.assertEqual(image["runtime"]["sha256"], release.sha(bytes([1])))
             self.assertEqual(image["creation"]["file"], "ThreePool/creation.hex")
-            self.assertEqual(image["sources"], ["ThreePool/" + k for k in texts])
+            self.assertEqual(image["sources"], ["ThreePool/" + k for k in (*texts, *loops)])
         for key, text in files.items():
             self.write(".work/ThreePool/" + key, text + " ")
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Unexpected ThreePool proof"):
                 release.export_three_pool(self.root, self.root / "artifacts", evidence)
             self.write(".work/ThreePool/" + key, text)
+        self.write("examples/checked/solvers/Reserve.fem", "changed")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "ThreePool recurrence changed"):
+            release.export_three_pool(self.root, Path(tmp), evidence)
         self.write("FormalEVM/DSL/ThreePool/Math.lean", "changed")
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "ThreePool source changed"):
             release.export_three_pool(self.root, Path(tmp), evidence)

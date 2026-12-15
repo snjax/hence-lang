@@ -18,8 +18,10 @@ ROOT = verify.ROOT
 LABEL = "ThreePool"
 APPROVED = ROOT / "FormalEVM/DSL" / LABEL
 SOURCES = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
-FILES = {*SOURCES, *IMAGES, "abi.json"}
-MODULE = "FormalEVM.ThreePool.Lifetime"
+RECURRENCES = ("Invariant.fem", "Reserve.fem")
+FORMULAS = ROOT / "examples/checked/solvers"
+FILES = {*SOURCES, *RECURRENCES, *IMAGES, "abi.json"}
+MODULE = "FormalEVM.ThreePool.External"
 
 
 def literal(name, bs):
@@ -34,6 +36,7 @@ def literal(name, bs):
 def request(files):
     init, runtime = images(files)
     expected = f"""import {MODULE}
+import FormalEVM.ThreePool.Solvers
 import FormalEVM.DSL.Fixed.Json
 namespace FormalEVM.Request
 open ThreePool IR.Auto.Batch.Timed
@@ -42,11 +45,21 @@ set_option maxHeartbeats 80000000
 
 {literal("boot", init)}
 {literal("body", runtime)}
+def invSource : List Nat := {list(files["Invariant.fem"])}
+def reserveSource : List Nat := {list(files["Reserve.fem"])}
 def Required : Prop :=
   Certified boot body creationPlan DSL.ThreePool.init storage Bounds
     plan DSL.ThreePool.Events.all DSL.ThreePool.methods groups Ready ∧
   Lifetime boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods groups Ready ∧
-  DSL.ThreePool.abi.valid = true
+  TotalWithRegistry boot body creationPlan DSL.ThreePool.init storage Bounds
+    plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses ∧
+  TotalWithChecks (IR.Auto.FrameProof.Remote.InterfacesOn ThreePool.peerMethods)
+    boot body creationPlan DSL.ThreePool.init storage Bounds
+    plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses ∧
+  DSL.ThreePool.abi.valid = true ∧
+  ∃ (pc start out reject : Nat) (inv res : IR.Checked.Loop.Update),
+    inv.source = invSource ∧ res.source = reserveSource ∧
+    ThreePool.Math.Auto.Certified body pc start out reject inv res
 
 #eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
 end FormalEVM.Request
@@ -60,7 +73,9 @@ theorem delivered : Required := by
   have bodyBytes : body = ThreePool.code := by decide +kernel
   unfold Required
   rw [bootBytes,bodyBytes]
-  exact ⟨ThreePool.certified,ThreePool.lifetime,DSL.ThreePool.valid⟩
+  refine ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
+    ThreePool.totalWithInterfaces, DSL.ThreePool.valid, _, _, _, _,
+    ThreePool.invUpdate, ThreePool.outUpdate, ?_, ?_, ThreePool.compiled⟩ <;> decide +kernel
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -71,7 +86,7 @@ def approved(source):
     files = read(source, SOURCES)
     if files != read(APPROVED, SOURCES):
         raise ValueError("Selected DSL differs from the local certified modules")
-    return files
+    return files | read(FORMULAS, RECURRENCES)
 
 
 def load(source, folder):

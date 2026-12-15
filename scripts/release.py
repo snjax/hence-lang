@@ -110,11 +110,16 @@ def export_market(source, target, evidence):
 
 def export_three_pool(source, target, evidence):
     texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
-    files = {*texts, "abi.json", "creation.hex", "runtime.hex"}
+    loops = ("Invariant.fem", "Reserve.fem")
+    files = {*texts, *loops, "abi.json", "creation.hex", "runtime.hex"}
     data = export_checked(source, target, evidence, "ThreePool", files)
     if any(data[k] != (source / "FormalEVM/DSL/ThreePool" / k).read_bytes() for k in texts):
         raise ValueError("ThreePool source changed")
-    info = {"sources": [f"ThreePool/{k}" for k in texts], "abi": "ThreePool/abi.json",
+    if any(data[k] != (source / "examples/checked/solvers" / k).read_bytes() for k in loops):
+        raise ValueError("ThreePool recurrence changed")
+    info = {"sources": [f"ThreePool/{k}" for k in (*texts, *loops)], "abi": "ThreePool/abi.json",
+            "recurrences": "FormalEVM.ThreePool.compiled",
+            "peers": ["FormalEVM.ThreePool.totalWithPeers", "FormalEVM.ThreePool.totalWithInterfaces"],
             "theorem": "FormalEVM.ThreePool.lifetime",
             "coverage": "38 methods. Fresh standalone creation, supported direct histories, supported children."}
     for kind in ("creation", "runtime"):
