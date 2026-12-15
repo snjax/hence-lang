@@ -199,7 +199,7 @@ def _assemble(body, methods, names, tags, mode, width):
 
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
-          inline_calls=False, share_mixed=True, scale=True):
+          inline_calls=False, share_mixed=True, scale=True, simplify_div=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -271,7 +271,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name))
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
-                     inline=inline_calls, share_mixed=share_mixed, scale=scale)
+                     inline=inline_calls, share_mixed=share_mixed, scale=scale, simplify_div=simplify_div)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -300,10 +300,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False, share_mixed=True, scale=False):
+    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False,
+                  share_mixed=True, scale=False, simplify_div=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
-                             share_mixed=share_mixed and compact, scale=scale)
+                             share_mixed=share_mixed and compact, scale=scale, simplify_div=simplify_div)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -329,12 +330,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.
     linked, best = None, {}
-    # Archived packages used the generic checked MUL even for a nonzero
-    # literal. Try that encoding only when matching an existing image.
-    variants = (True, False) if match_code is not None and calls else (True,)
-    for scale, (direct, flat, gains) in product(variants, layouts):
+    # Earlier packages retained all DIV guards, then also the generic MUL.
+    # Regenerate these versions only when matching an existing image.
+    variants = ((True, True), (True, False), (False, False)) if match_code is not None and calls else ((True, True),)
+    for (scale, simplify_div), (direct, flat, gains) in product(variants, layouts):
         try:
-            choice = candidate(False, inline=direct, inline_calls=flat, scale=scale)
+            choice = candidate(False, inline=direct, inline_calls=flat, scale=scale, simplify_div=simplify_div)
         except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):
             continue
         if choice is None:

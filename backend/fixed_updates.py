@@ -63,11 +63,26 @@ def _scale(a, b, depth, resolve):
             return args + " DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR"
 
 
-def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True):
+def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None):
+    def known(x):
+        return 0 < x[1] < 2**256 if x[0] == "lit" else tuple(x) in positive
+
     i = 0
     while i < len(tests):
         op, a, b = tests[i]
         i += 1
+        if positive is not None:
+            # Retain facts about immutable arguments and bound results only.
+            # A fresh read gets a fresh index even for the same address.
+            if op == "lt" and a == ["lit", 0] and b[0] in ("arg", "temp"):
+                positive.add(tuple(b))
+            if ((op == "add" and (known(a) or known(b))) or
+                    (op == "mul" and known(a) and known(b))):
+                positive.add(("temp", depth))
+            if op == "div" and known(b):
+                yield f"{resolve(b, depth)} {resolve(a, depth+1)} DIV"
+                depth += 1
+                continue
         if op in ARITHMETIC:
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.
@@ -158,9 +173,9 @@ def event_tail(log, offset=0):
     return f"{log['tag']} {size} {offset} LOG{1 + topics}"
 
 
-def effects(row, reject, depth=0, *, flip_mul=True, reuse=False, scale=True):
+def effects(row, reject, depth=0, *, flip_mul=True, reuse=False, scale=True, positive=None):
     """Checked transition with any pre-call values still on the stack."""
-    yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul, scale=scale)
+    yield from requirements(row["tests"], reject, depth, flip_mul=flip_mul, scale=scale, positive=positive)
     depth += results(row["tests"])
     yield from _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0), reuse=reuse)
 

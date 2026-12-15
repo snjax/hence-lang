@@ -161,6 +161,36 @@ class RemoteImage(unittest.TestCase):
         code, = fixed_updates.requirements([["mul", ["temp", 0], ["lit", 17]]], "fail", 16)
         self.assertTrue(code.startswith("DUP16 17 SWAP1 "))
 
+    def test_nonzero_divisor(self):
+        arg, zero, k = ["arg", 0], ["lit", 0], ["lit", 9]
+        first, second, x, y = (["temp", i] for i in range(4))
+
+        def build(denominator, guard=True, match=None):
+            # The same peer may return zero on the second read. An earlier
+            # positive reply stays valid only under its own binding.
+            ask = dict(target=0, tag=0x12345678, args=["self"])
+            tests = [["mul", first, k], ["add", second, x], ["div", arg, denominator]]
+            send = dict(target=0, tag=0x76543210, before=tests, args=["sender", "temp4"])
+            row = dict(ask, name="ratio", types=["uint256"], reads=[0, 1], writes=[],
+                       following=[dict(ask, before=[["lt", zero, first]] if guard else []), send])
+            return compile_runtime(fixed_updates.Updates([]), methods={"ratio": (0x11335577, 1, False)},
+                                   sends=[row], match_code=match)
+
+        for divisor, guard, direct in ((first, True, True), (second, True, False), (x, True, True),
+                                       (y, True, True), (y, False, False), (zero, True, False),
+                                       (arg, True, False), (k, False, True)):
+            image = build(divisor, guard)
+            hint = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
+            self.assertEqual(".calc .div " in hint, not direct)
+            self.assertEqual(hint.count("(.binary .div)"), 1 + int(direct))  # also the MUL witness
+        emit = fixed_sends.emit
+        for scale in (True, False):
+            with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
+                              emit(*args, **(kw | dict(scale=scale, simplify_div=False)))):
+                prior = build(y)
+            self.assertEqual(build(y, match=prior.code), prior)
+            self.assertEqual(len(prior.code) - len(build(y).code), 7 if scale else 12)
+
     def test_checked_cache_across_calls(self):
         row = checked_request()
         kw = dict(methods={"redeem": (0x11335577, 1, False)}, sends=[row])
