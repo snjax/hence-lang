@@ -112,4 +112,31 @@ theorem Shared.checked (h : Shared code reject perform gas) (img : image p = cod
     · rw [same]; exact h.guard
     · rw [same]; exact valid
 
+theorem Shared.sendLocked (h : Shared code reject perform gas) (img : image p = code) (owner : p.env.codeAt = p.env.owner)
+    (busy : Gate.locked p.journal p.env.owner) (to : Address) (n : Nat) :
+    let j := Send.entry p to n
+    Gate.locked j p.env.owner ∧ ∀ a, run j (Send.child p to n) = some a →
+      Gate.Covered p.env.owner j (Send.child p to n) a := by
+  intro j
+  have codes : j.ledger.code = p.journal.ledger.code := by
+    simp only [j,Send.entry,Calls.Ledger.transfer]; split <;> rfl
+  have transient : j.ledger.state.transient = p.journal.ledger.state.transient := by
+    simp only [j,Send.entry,Calls.Ledger.transfer]; split <;> rfl
+  have gate : Gate.Installed (j.ledger.code p.env.owner) reject := by
+    rw [codes,← owner]; change Gate.Installed (image p) reject; rw [img]; exact h.gate
+  have held : Gate.locked j p.env.owner := by
+    rw [Gate.locked, transient]; exact busy
+  exact ⟨held, fun _ ran => Gate.covered (j:=j) gate held (fun e => e) ran⟩
+
+
+theorem Shared.transferLocked (h : Shared code reject perform gas)
+    (img : image p = code) (owner : p.env.codeAt = p.env.owner)
+    (busy : Gate.locked p.journal p.env.owner) {a : Outcome}
+    (ran : run (Transfer.entry p token) (Transfer.child p token r) = some a) (rest : List Nat) :
+    Gate.Covered p.env.owner (Transfer.entry p token) (Transfer.child p token r) a ∧
+    Gate.Interval p (Transfer.finish p token r rest a) := by
+  have gate : Gate.Installed (p.journal.ledger.code p.env.owner) reject := by
+    rw [← owner]; change Gate.Installed (image p) reject; rw [img]; exact h.gate
+  exact Gate.transfer gate busy ran rest
+
 end FormalEVM.IR.Auto.ServicePayout
