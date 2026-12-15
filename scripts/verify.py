@@ -1,6 +1,6 @@
 """Verify a pure method or library against a separate byte-exact .fem source."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -205,7 +205,6 @@ def replay(package, folder, expected, binding, *, trust_audit=None):
     env = environment(folder)
     if trust_audit is not None:
         env["FEM_SOLVER_PYTHON"] = sys.executable
-    (folder / "Certificate.lean").write_text(package["Certificate.lean"])
     (folder / "Expected.lean").write_text(expected)
     (folder / "Request.lean").write_text(binding)
 
@@ -218,6 +217,11 @@ def replay(package, folder, expected, binding, *, trust_audit=None):
         return proc.stdout
 
     expected_report = elaborate("Expected")
+    # A producer may regenerate the package while the independent specification
+    # is being elaborated. Only materialise its certificate after it succeeds.
+    if isinstance(package, Future):
+        package = package.result()
+    (folder / "Certificate.lean").write_text(package["Certificate.lean"])
     certificate = elaborate("Certificate")
     inputs = ("Expected", "Certificate")
 

@@ -1,6 +1,8 @@
 """Compile a trusted local Fixed contract. Treat exported files solely as data."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -19,10 +21,13 @@ MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay")
 
 
 def prelude(path):
-    ns = path.stem
+    return _prelude(path.stem, path.read_text())
+
+
+def _prelude(ns, program):
     fixed.validate_names(ns)
     imports = "".join(f"import FormalEVM.{m}\n" for m in MODULES)
-    return imports + path.read_text() + declarations(ns)
+    return imports + program + declarations(ns)
 
 
 def interface(ns):
@@ -226,7 +231,32 @@ def replay(files, trust):
                                 trust, ("FixedRequest",))
 
 
-def run(action, path, directory, trust=None):
+def workers():
+    """Bound simultaneous Lean replays, each of which can run two processes."""
+    try:
+        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        # Small Linux containers may report all the host's physical memory.
+        limit = Path("/sys/fs/cgroup/memory.max")
+        if limit.is_file():
+            bound = limit.read_text().strip()
+            if bound != "max":
+                ram = min(ram, int(bound))
+        gib = ram // 2**30
+    except (AttributeError, ValueError, OSError):
+        return 1
+    if cpus >= 12 and gib >= 24:
+        return 3
+    return 2 if cpus >= 4 and gib >= 12 else 1
+
+
+def build_modules(*extra):
+    # One Lake invocation per batch. Never reuse readiness between commands.
+    modules = dict.fromkeys(("IR.Auto.InferRemote", *MODULES, *extra))
+    fixed._lake("build", *("FormalEVM." + m for m in modules))
+
+
+def validate(action, path, directory, trust):
     if path.suffix != ".lean" or "." in path.stem:
         raise ValueError("fixed requires trusted Namespace.lean source")
     if trust is not None and trust not in auto_trust.POLICIES:
@@ -235,8 +265,11 @@ def run(action, path, directory, trust=None):
         raise ValueError("unknown action")
     if action == "build" and directory.exists() and any(directory.iterdir()):
         raise FileExistsError("output folder must be empty")
-    fixed._lake("build", "FormalEVM.IR.Auto.InferRemote", *("FormalEVM." + m for m in MODULES))
-    source = prelude(path)
+
+
+def generate_package(action, path, directory, trust, program, *, mixed_built=False):
+    """Generate from the pinned local source. Never elaborate code from the package."""
+    source = _prelude(path.stem, program)
     plan, getters, updates, methods, abi, remotes = propose(source, path.stem)
     if action == "explain":
         print(f"Fixed {path.stem}, {plan['width']} storage words")
@@ -251,7 +284,7 @@ def run(action, path, directory, trust=None):
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
         return
-    if remotes:
+    if remotes and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
     reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
@@ -271,9 +304,12 @@ def run(action, path, directory, trust=None):
         for name, data in files.items():
             if (directory / name).read_bytes() != data.encode():
                 raise ValueError(f"{name} differs from local compilation")
-    report = replay(files, trust)
+    return files
+
+
+def finish(action, path, directory, trust, files, report):
     if report is not None:
-        files["trust.json"] = json.dumps(report, sort_keys=True, indent=2)+"\n"
+        files = files | {"trust.json": json.dumps(report, sort_keys=True, indent=2)+"\n"}
     if action == "verify":
         if {f.name for f in directory.iterdir()} != set(files):
             raise ValueError("unexpected or missing package files")
@@ -287,9 +323,59 @@ def run(action, path, directory, trust=None):
         for name, data in files.items():
             with (directory / name).open("x") as f:
                 f.write(data)
-    print(f"{path.stem} {len(methods)} methods, creation {len(boot)}, runtime {len(code)} bytes, "
+    count = sum(e.get("type") == "function" for e in json.loads(files["abi.json"]))
+    boot, code = (bytes.fromhex(files[key+".hex"]) for key in ("creation", "runtime"))
+    print(f"{path.stem} {count} methods, creation {len(boot)}, runtime {len(code)} bytes, "
           f"trust {trust or 'kernel'}")
     return files
+
+
+def _verify(path, directory, trust, program):
+    """Overlap reconstructing the image and elaborating its independent goal.
+
+    Only literal bytes and the choice of Total/TotalWithPeers are speculative.
+    The locally generated obligation must match before any proof is consumed.
+    """
+    def image(key):
+        with (directory / f"{key}.hex").open("rb") as src:
+            # Limit speculative work even for invalid or oversized packages.
+            data = src.read(2 * 49152 + 2)
+        if len(data) > 2 * 49152 + 1:
+            raise ValueError("oversized bytecode")
+        return bytes.fromhex(data.decode("ascii"))
+
+    try:
+        boot, code = image("creation"), image("runtime")
+    except (OSError, ValueError):
+        return None  # use the normal mismatch diagnostics
+    remote = (directory / "assumptions.json").is_file()
+    build_modules(*(MIXED if remote else ()))
+    expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
+                                    remote=remote)
+
+    def regenerate():
+        files = generate_package("verify", path, directory, trust, program, mixed_built=True)
+        if files["Expected.lean"] != expected or files["Request.lean"] != binding:
+            raise ValueError("candidate differs from local compilation")
+        return files
+
+    with ThreadPoolExecutor(max_workers=1) as worker, TemporaryDirectory() as tmp:
+        pending = worker.submit(regenerate)
+        report = auto_trust.check(pending, Path(tmp), expected, binding, trust, ("FixedRequest",))
+        return finish("verify", path, directory, trust, pending.result(), report)
+
+
+def run(action, path, directory, trust=None):
+    validate(action, path, directory, trust)
+    program = path.read_text()
+    if action == "verify" and workers() >= 2:
+        verified = _verify(path, directory, trust, program)
+        if verified is not None:
+            return verified
+    build_modules()
+    files = generate_package(action, path, directory, trust, program)
+    if action != "explain":
+        return finish(action, path, directory, trust, files, replay(files, trust))
 
 
 if __name__ == "__main__":

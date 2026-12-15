@@ -1,11 +1,12 @@
 """Join independent Fixed deployment certificates at verified getter calls."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
-from fixed_upgrade import checked_sources, scope
-from fixed_views import fixed
+from fixed_upgrade import scope
+import fixed_views as views
 
 VERSIONS = ("Client", "Provider")
 MODULES = ("IR.Auto.Batch.GetterValues", "IR.Auto.InferRemote")
@@ -88,20 +89,43 @@ end FormalEVM.Request
     return json.dumps(abi), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 
 
-def certify(items, trust, out):
+def _replay_link(items, trust):
     abi, expected, proof, binding = assemble(items, trust)
     with TemporaryDirectory() as folder:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         report = auto_trust.check(files, Path(folder), expected,
                                   "import Expected\nimport Certificate\n" + binding,
                                   trust, (*VERSIONS, "FixedLink"))
-    auto_trust.publish(out, expected + proof + binding, report)
+    return expected + proof + binding, report
+
+
+def certify(items, trust, out):
+    auto_trust.publish(out, *_replay_link(items, trust))
 
 
 def link(client, package, peer, peer_package, out=None, *, trust=None):
     auto_trust.check_output(out, trust)
-    fixed._lake("build", *("FormalEVM." + m for m in MODULES))
-    items = checked_sources(VERSIONS, (client, peer), (package, peer_package), trust)
-    certify(items, trust, out)
+    inputs = ((client, package), (peer, peer_package))
+    for path, directory in inputs:
+        views.validate("verify", path, directory, trust)
+    views.build_modules(*views.MIXED, *MODULES)
+    # Pin each source once. Only regenerated, byte-matched files enter the
+    # replays. The standalone and namespaced obligations remain independent.
+    programs = [path.read_text() for path, _ in inputs]
+    with ThreadPoolExecutor(max_workers=views.workers()) as pool:
+        packages = [pool.submit(views.generate_package, "verify", path, directory, trust,
+                                program, mixed_built=True)
+                    for (path, directory), program in zip(inputs, programs, strict=True)]
+        items = [(program, path.stem, future.result())
+                 for (path, _), program, future in zip(inputs, programs, packages, strict=True)]
+        linked = pool.submit(_replay_link, items, trust)
+        checks = [pool.submit(views.replay, files, trust) for _, _, files in items]
+        reports = [task.result() for task in checks]
+        proof, report = linked.result()
+    # Never publish a joint certificate if either original receipt fails, or
+    # package bytes (including the trust report) changed during verification.
+    for (path, directory), (_, _, files), audit in zip(inputs, items, reports, strict=True):
+        views.finish("verify", path, directory, trust, files, audit)
+    auto_trust.publish(out, proof, report)
     print("Linked both Fixed images and proved successful getter values for represented provider states. Constructor-selected addresses must contain the verified "
           "provider runtime after deployment and must not be precompiles.")
