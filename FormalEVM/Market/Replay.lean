@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
-import FormalEVM.IR.Auto.ServiceDispatch
+import FormalEVM.IR.Auto.ServiceRefusal
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
@@ -299,6 +299,7 @@ def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
     for disconnected segments alone do not satisfy it. -/
 structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop
     extends Stages actions boot body base total w where
+  safety : ServiceReplay.Safety actions imports body
   dispatch : ServiceReplay.Dispatch actions imports body w.plan w.targets w.receiver w.roles w.describe
   quotes : ServiceQuotes.History actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.quotes w.query w.reply w.priceExit
@@ -339,7 +340,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
   have payments := ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs
   have liquidity := h.lpEntry.resolution.execute h.liquidity.parsed h.seed
     h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
-  refine ⟨h,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
+  refine ⟨h,h.views.decoding.safety,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
     h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,((h.routed.resolve h.factory).source.pricing h.routedBounds).history,
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,

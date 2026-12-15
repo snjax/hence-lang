@@ -38,6 +38,8 @@ def main():
             "routedResult": 8, "liquidityRun.success": 2}
         assert "receive()" in groups["swap"]
         assert any(sig.startswith("issueUnits(") for sig in groups["liquidityRun.success"])
+        assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
+        assert coverage["rollback"] == "completedFramesAndChildren"
         assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
         assert not coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
         trust = report["trust"]

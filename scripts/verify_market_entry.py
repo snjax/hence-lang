@@ -20,6 +20,9 @@ ABI = "FormalEVM.DSL.Service.Json"
 # Inspect the same witness that closes Required. A new role forces this
 # match to be updated, and every signature is checked against Expected.
 COVERAGE = """
+example : IR.Auto.ServiceReplay.Safety actions DSL.Exchange.Full.imports body :=
+  Candidate.stages.verify.safety
+
 private def coverageField : Market.Replay.Role → String
   | .getter _ => "views"
   | .update _ => "updates"
@@ -60,7 +63,8 @@ class MarketAudit(auto_trust.Audit):
             raise ValueError("Expected a single Market receive endpoint")
         groups.setdefault("swap", []).append("receive()")
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI",
-                    completeFailureCoverage=False, sufficientGasForCalls=False)
+                    checkedFailures=["invalidABI", "nonpayableValue", "lockedEntry"],
+                    rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=False)
 
 
 def request(files, base, total):

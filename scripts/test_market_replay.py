@@ -75,6 +75,7 @@ def main():
         # gate addresses. The arithmetic must still match each DSL method.
         text += """
 namespace FormalEVM.Candidate
+example : IR.Auto.ServiceReplay.Safety raw DSL.Exchange.Full.imports code := stages.verify.safety
 example : stages.verify.toStages.RoutedResult := stages.verify.routedResult
 example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
     (hops.map fun h => {h with exact := if h.exact == .input then .output else .input}) = false :=
