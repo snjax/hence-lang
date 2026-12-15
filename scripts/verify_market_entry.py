@@ -25,6 +25,7 @@ import {replay.market_trades.MODULE}
 import {replay.market_price_limits.MODULE}
 import {replay.market_updates.MODULE}
 import {replay.market_pay_eth.MODULE}
+import {replay.market_payout.MODULE}
 import {replay.market_routes.MODULE}
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
