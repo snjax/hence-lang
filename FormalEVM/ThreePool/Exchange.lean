@@ -16,8 +16,7 @@ theorem exchangeBlocks (b : Triple) (amp fee admin i j received : Nat) :
       return (dy,retained)) := by
   simp only [exchange,Math.Quote.amount,bind_assoc]
 
-theorem swapped : tradeSet code plan := by
-  apply tradeOfMachine tradeRejected
+theorem tradeAdmitted : ∀ u v, distinct 3 u v → tradeCase u v := by
   split_pairs
   all_goals
     replay_indexed Pool.killed using tradeBody storage
@@ -28,5 +27,7 @@ theorem swapped : tradeSet code plan := by
       arith_rules exchange [exchangeBlocks,Math.mulDiv,Math.unit,Math.rate,Math.precision,
         Math.Triple.get,Math.charge,Math.payout,Math.feeDenominator]
       post_rules [Pool.pay,Assets.move,Assets.transfer,emit,Events.swap,Math.Triple.set,Math.Triple.get]
+
+theorem swapped : tradeSet code plan := tradeOfMachine tradeRejected tradeAdmitted
 
 end FormalEVM.ThreePool

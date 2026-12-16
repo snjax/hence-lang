@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Batch.MoveEstimates
 import FormalEVM.ThreePool.Sequence
+import FormalEVM.ThreePool.Exchange
 
 namespace FormalEVM.ThreePool.MoveGas
 open EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.ThreePool
@@ -13,5 +14,11 @@ theorem funded : Calls.moveRows code plan (Eventful.Ready remoteWords storage) s
     Calls.optionalMoves
 
 def checked := Calls.moveEstimates funded
+
+/-- Exchange may read the inbound balance both before and after collection.
+    The same price tree includes both the measured and nominal input paths. -/
+def tradeChecked := Calls.moveEstimates
+  (Calls.moveSchedule (indices:=tradeRows) entries rfl allTags tradePaths
+    (tradeMeaning tradeRejected tradeAdmitted) Calls.optionalMoves)
 
 end FormalEVM.ThreePool.MoveGas
