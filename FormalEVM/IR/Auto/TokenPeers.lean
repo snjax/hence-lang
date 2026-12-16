@@ -20,31 +20,31 @@ def calls (target : Address) (qs : List RecordedCall) : List Token.Boundary :=
   qs.flatMap fun q => (q.receipt.observed.filter fun o =>
     decide (o.frame.owner = target)).map fun o => boundary o.frame
 
-def ready (target : Address) (keys : Token.Scope) (j : State) :=
-  j.ledger.code target = Token.code ∧
-    ∃ s, Reachable s ∧ Token.Represents keys (project j target) s
+def ready (target : Address) (keys : Token.Scope) (j : State) (s : DSL.State) :=
+  j.ledger.code target = Token.code ∧ Reachable s ∧ Token.Represents keys (project j target) s
 
-def post (keys : Token.Scope) : Inspection := fun j f a =>
-  ∃ s, TokenReceipts.Inputs keys s j f ∧ TokenReceipts.Post keys s j f a
+def post (keys : Token.Scope) (j : State) (f : Frame) (a : Outcome) (s t : DSL.State) :=
+  TokenReceipts.Inputs keys s j f ∧ TokenReceipts.Post keys s j f a ∧
+    Token.Explains (j.ledger.code f.codeAt) keys (Token.External.message j f) (project j f.owner) s t
 
-def peer (target : Address) (keys : Token.Scope) : LeafSpec where
+def peer (target : Address) (keys : Token.Scope) : LeafSpec DSL.State where
   target := target
   accepts f := ∀ (j : State) m, Token.Decodes m (Pure.input f) →
     Token.Covers keys (Pure.input f) (context j f) m
   ready := ready target keys
   post := post keys
   transport := by
-    rintro j k ⟨image,s,valid,rep⟩ code slots
-    refine ⟨code.trans image,s,valid,?_⟩
+    rintro j k s ⟨image,valid,rep⟩ code slots
+    refine ⟨code.trans image,valid,?_⟩
     intro c live
     exact (congrFun slots c.slot).trans (rep c live)
   certify := by
-    rintro j f a ⟨image,s,valid,rep⟩ own atCode scope ran
+    rintro j f a s ⟨image,valid,rep⟩ own atCode scope ran
     have input : TokenReceipts.Inputs keys s j f :=
       ⟨valid,by rw [own]; exact rep,scope j⟩
     have result := TokenReceipts.executed ran (atCode ▸ image) input
-    obtain ⟨t,_,next,after⟩ := result.exactHistory
-    refine ⟨result.leaf,⟨s,input,result⟩,?_,t,next,?_⟩
+    obtain ⟨t,desc,next,after⟩ := result.exactHistory
+    refine ⟨result.leaf,t,⟨input,result,desc⟩,?_,next,?_⟩
     · rw [result.isolated]
       exact image
     · rw [← own]; exact after
@@ -79,7 +79,7 @@ def Certified (target creator : Address) (extra : List Token.Cell) (s : DSL.Stat
   Calls.precompile target = false ∧ j.ledger.code target = Token.code ∧
     calls target qs ≠ [] ∧ Token.separated ks = true ∧ Reachable s ∧
     Token.Represents (Token.tracked ks) (project j target) s ∧
-    Linked (peer target (Token.tracked ks)) qs k
+    Linked (peer target (Token.tracked ks)) s qs k
 
 theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some (qs,k))
     (away : ∀ q ∈ qs, q.frame.owner ≠ target)
@@ -93,7 +93,8 @@ theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some
       intro c mem
       change j.ledger.state.current target c.slot = s c.key
       exact decide_eq_true_eq.mp (List.all_eq_true.mp matchesAll c mem)
-  refine ⟨native,installed,(by intro h; rw [h] at seen; contradiction),apart,valid,rep,link _ ⟨installed,s,valid,rep⟩ played away ?_⟩
+  refine ⟨native,installed,(by intro h; rw [h] at seen; contradiction),apart,valid,rep,
+    link _ (s := s) ⟨installed,valid,rep⟩ played away ?_⟩
   intro q hq o ho own journal m dec
   have mem : boundary o.frame ∈ calls target qs :=
     List.mem_flatMap.mpr ⟨q,hq,List.mem_map.mpr

@@ -24,6 +24,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Batch.Timed.Certified.property", "IR.Auto.Batch.Timed.Total.exact",
     "DSL.Property.Factory.Claim.histories", "DSL.Property.Factory.Claim.resolve",
     "IR.Auto.Runtime.histories", "IR.Auto.Runtime.worldHistories",
+    "IR.Auto.instruction", "IR.Auto.rejectDestination",
     "DSL.Property.Claim.histories", "IR.Auto.Verified.histories", "IR.Checked.Prepared.certify",
     "IR.Auto.productFits", "IR.Auto.Compatible.migrate", "IR.Auto.Verified.fresh",
     "IR.Auto.Version.program", "IR.Auto.Compatible.migrateVersion",
@@ -1036,6 +1037,7 @@ AUTO_TESTS = (
     ("auto_routing",),
     ("auto_gas",),
     ("auto_leaf",),
+    ("auto_instruction",),
     ("auto_constructor_gas",),
     ("auto_denials",),
     ("affine_ranges", "--linked"),
@@ -1116,6 +1118,7 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fem_protocol.py", *protocol_args)
     run(sys.executable, "-B", "scripts/test_market_history.py")
     run(sys.executable, "-B", "scripts/test_example_market_token.py")
+    run(sys.executable, "-B", "scripts/test_market_token_composition.py")
     run(sys.executable, "-B", "scripts/test_fem_market.py", "--explain-only")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")

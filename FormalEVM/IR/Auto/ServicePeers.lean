@@ -65,18 +65,31 @@ theorem collect.sound (cheap : FrameTest)
             · exact all q mem
     · contradiction
 
-def Linked (l : LeafSpec) (qs : List RecordedCall) (k : State) : Prop :=
-  (∀ q ∈ qs, Watched l.inspect q.entry (start q.entry q.frame) q.receipt) ∧ l.ready k
+variable {α : Type}
 
-theorem link (l : LeafSpec) (initial : l.ready j)
+/-- A single chain of model states, shared across siblings and transactions.
+    Both unsuccessful execution and an outer discard restore the entry model. -/
+inductive Sequence (l : LeafSpec α) : α → List RecordedCall → α → Prop
+  | nil {s} : Sequence l s [] s
+  | cons {q : RecordedCall} {qs s u v} (entry : l.ready q.entry s)
+      (calls : l.Flow q.entry (start q.entry q.frame) q.receipt s s u)
+      (pending : l.ready q.receipt.pending u)
+      (tail : Sequence l (if q.keep && q.receipt.exit.success then u else s) qs v) :
+      Sequence l s (q :: qs) v
+
+def Linked (l : LeafSpec α) (s : α) (qs : List RecordedCall) (k : State) : Prop :=
+  (∀ q ∈ qs, Watched l.inspect q.entry (start q.entry q.frame) q.receipt) ∧
+    ∃ v, Sequence l s qs v ∧ l.ready k v
+
+theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
     (played : driveJournal j inputs = some (qs,k))
     (away : ∀ q ∈ qs, q.frame.owner ≠ l.target)
-    (covers : ∀ q ∈ qs, l.acceptsAll q.receipt.observed) : Linked l qs k := by
-  induction inputs generalizing j qs with
+    (covers : ∀ q ∈ qs, l.acceptsAll q.receipt.observed) : Linked l s qs k := by
+  induction inputs generalizing j qs s with
   | nil =>
     simp only [driveJournal,Option.some.injEq,Prod.mk.injEq] at played
     obtain ⟨rfl,rfl⟩ := played
-    exact ⟨by simp,initial⟩
+    exact ⟨by simp,s,.nil,initial⟩
   | cons i rest ih =>
     simp only [driveJournal,bind,Option.bind,pure,Pure.pure] at played
     split at played
@@ -90,20 +103,19 @@ theorem link (l : LeafSpec) (initial : l.ready j)
       next result tail =>
         obtain ⟨tailQs,last⟩ := result
         cases played
-        have entry : l.ready (i.credit j) :=
+        have entry : l.ready (i.credit j) s :=
           l.transport initial (congrFun (i.images j) _) (congrFun (i.slots j) _)
-        have opened : l.ready (i.enter j) :=
+        have opened : l.ready (i.enter j) s :=
           l.transport initial (congrFun (i.opened j).1 _) (congrFun (i.opened j).2 _)
         have tree := (watchRun (protect := Executed) (fun _ h => h) rfl ran).2.1
-        obtain ⟨watch,pending⟩ := l.watch tree entry entry (away _ (.head _)) (covers _ (.head _))
-        have settled : l.ready (i.settle j o) := by
-          unfold Request.settle Attempt.finish
-          split
-          · split <;> assumption
-          · exact opened
-        obtain ⟨next,finish⟩ := ih settled tail (fun q h => away q (.tail _ h))
+        obtain ⟨watch,u,flow,pending⟩ := l.watch tree entry entry (away _ (.head _)) (covers _ (.head _))
+        have settled : l.ready (i.settle j o) (if i.keep && o.exit.success then u else s) := by
+          cases keep : i.keep <;> cases exit : o.exit.success <;>
+            simp only [Request.settle,Attempt.finish,keep,exit,Bool.and_true,Bool.and_false,
+              Bool.false_eq_true,ite_false,ite_true] <;> assumption
+        obtain ⟨next,v,tailFlow,finish⟩ := ih settled tail (fun q h => away q (.tail _ h))
           (fun q h => covers q (.tail _ h))
-        refine ⟨?_,finish⟩
+        refine ⟨?_,v,.cons entry flow pending tailFlow,finish⟩
         intro q mem
         rcases List.mem_cons.mp mem with rfl|mem
         · exact watch
