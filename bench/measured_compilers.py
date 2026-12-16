@@ -52,6 +52,11 @@ def reference_sources(ext, distinct=False, quoted=False):
                 "\n  if first = second then { const err : bytes := 0x; forward err; }")
         assert eager.count(head) == 1
         eager = eager.replace(head, guarded)
+    return alternatives(eager, sol, quoted)
+
+
+def alternatives(eager, sol, quoted):
+    """Compare equivalent eager/lazy/slot variants of the same exchange methods."""
     before = "address input, address output" if sol else "const input : address; const output : address"
     after = "bool fromX" if sol else "const fromX : bool"
     helpers = ("sell", "quote") if quoted else ("sell",)
@@ -120,6 +125,11 @@ def candidates(path, verify, distinct=False, quoted=False):
         signatures = [m+SIG for m in METHODS] + ([q+QSIG for q in QUOTES] if quoted else [])
         tags = {sig: rpc.keccak(sig.encode())[2:10] for sig in signatures}
     refs = {ext: reference_sources(ext, distinct, quoted) for ext in ("sol", "lithe")}
+    add_references(name, refs, tags, lambda abi: surface(abi, quoted), info, images)
+    return images, info
+
+
+def add_references(name, refs, tags, check_abi, info, images):
     with TemporaryDirectory() as tmp:
         for order in ("eager", "lazy", "slots"):
             for ext, variants in refs.items():
@@ -128,13 +138,12 @@ def candidates(path, verify, distinct=False, quoted=False):
                 text = variants[order]
                 (Path(tmp)/f"{name}.{ext}").write_text(text)
                 info["sources"][order+"."+ext] = digest(text.encode())
-            builds = toolchain.builds(name, Path(tmp), check_abi=lambda abi: surface(abi, quoted))
+            builds = toolchain.builds(name, Path(tmp), check_abi=check_abi)
             # The final setting is Lithe. Explicit .slot operands are Solidity-specific.
             for setting, (init, rt, ids) in islice(builds, 16 if order == "slots" else 17):
                 assert ids == tags
                 images.setdefault((bytes.fromhex(init), bytes.fromhex(rt)), []).append(setting+"/"+order)
     assert len(set(label for labels in images.values() for label in labels)) == 51
-    return images, info
 
 
 class History(Receipts):
