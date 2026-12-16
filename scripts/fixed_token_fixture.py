@@ -26,6 +26,11 @@ class TokenChain:
         self.deployer = rpc.call("eth_accounts")[0]
         self.base = {"from": self.deployer, "gas": hex(1_000_000)}
 
+    def dsl_token(self, package, supply):
+        init = hexfile(package / "creation.hex") + bytes.fromhex(word(supply))
+        runtime = hexfile(package / "runtime.hex")
+        return create(self.rpc, self.deployer, runtime, init, gas=1_000_000)
+
     def send(self, sender, target, data, *, ok=True, reply="0x", logs=()):
         tx = {**self.base, "from": sender, "to": target, "data": data}
         assert self.rpc.query(tx) == (ok, reply), tx

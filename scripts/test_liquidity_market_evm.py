@@ -1,10 +1,13 @@
 """Replay a two-provider liquidity history and transient-lock probes on Cancun.
 
     python3 -B scripts/test_liquidity_market_evm.py .work/LiquidityMarket
+    python3 -B scripts/test_liquidity_market_evm.py .work/LiquidityMarket .work/Token --check-scope examples/fixed
+
+Use --write-scope examples/fixed to refresh LiquidityToken.scope.json.
 """
 import json
 
-from allowance_fixture import ROOT, encode, hexfile, signature, standalone, word
+from allowance_fixture import ROOT, encode, hexfile, signature, word
 from backend.constructor import creation
 from backend.generate import Image, SUPPLY
 from fixed_token_fixture import TRUE, TokenChain, check_call
@@ -18,30 +21,45 @@ METHODS = {**VIEWS, "seed": 2, "addLiquidity": 3, "removeLiquidity": 3, "sellX":
 PUBLIC = {name: name+"("+",".join(["uint256"]*n)+")" for name, n in METHODS.items()}
 
 
-def exercise(rpc, package, *, history_only=False):
+def exercise(rpc, package, token_package=None, *, history_only=False):
     """Use the same valid-ABI calls, balances and allowance checks for other compilers."""
     f = TokenChain(rpc)
     f.base["gas"] = hex(2_000_000)
-    owner, alice = rpc.call("eth_accounts")[:2]
-    mint, token = (hexfile(ROOT / f"backend/token.{k}.hex") for k in ("creation", "runtime"))
+    owner, alice, creator = rpc.call("eth_accounts")[:3]
+    ax, ay, minted = 100_003, 173_999, 11_359
+    linked = token_package is not None
+    if linked:
+        from test_fixed_token import check_abi as token_abi
+        token_abi(json.loads((token_package / "abi.json").read_bytes()))
+    else:
+        mint, token = (hexfile(ROOT / f"backend/token.{k}.hex") for k in ("creation", "runtime"))
     init, runtime = (hexfile(package / f"{k}.hex") for k in ("creation", "runtime"))
 
-    def asset():
+    def asset(capacity=SUPPLY):
+        if linked:
+            return f.dsl_token(token_package, capacity)
         receipt = rpc.send(dict(f.base, data="0x"+mint.hex()))
         a = receipt["contractAddress"]
         assert receipt["status"] == "0x1" and rpc.call("eth_getCode", a, "latest") == "0x"+token.hex()
         return a
 
-    assets = x, y, lp = asset(), asset(), asset()
+    capacity = ax + minted if linked else SUPPLY
+    assets = x, y, lp = asset(), asset(), asset(capacity)
+    assert len(set(assets)) == 3
+    issued = {x: SUPPLY, y: SUPPLY, lp: capacity}
 
     def deploy(peers):
         tx = dict(f.base, data="0x"+init.hex()+encode(peers))
+        if linked:
+            tx["from"] = creator
         receipt = execute(rpc, tx, (True, "0x"+runtime.hex()))
         pool = receipt["contractAddress"]
         assert rpc.call("eth_getCode", pool, "latest") == "0x"+runtime.hex()
         return pool
 
-    pool = deploy(assets)
+    # Approve the future client before activation. No direct token transaction
+    # is interleaved with the linked market history.
+    pool = next_creation(rpc, creator) if linked else deploy(assets)
     signatures = [*PUBLIC.values(), "transfer(address,uint256)", "transferFrom(address,address,uint256)",
                   "approve(address,uint256)", "allowance(address,address)", "balanceOf(address)", "totalSupply()"]
     tags = {sig.split("(")[0]: rpc.keccak(sig.encode())[:10] for sig in signatures}
@@ -53,7 +71,7 @@ def exercise(rpc, package, *, history_only=False):
     def log(a, name, src, dst, n):
         return dict(address=a, topics=[topics[name], "0x"+word(src), "0x"+word(dst)], data="0x"+word(n))
 
-    balances = {u: {a: SUPPLY if u == owner else 0 for a in assets} for u in (owner, alice, pool)}
+    balances = {u: {a: issued[a] if u == owner else 0 for a in assets} for u in (owner, alice, pool)}
     limits = {u: dict.fromkeys(assets, 0) for u in (owner, alice)}
     reserve = balances[pool]
     supply = 0
@@ -61,9 +79,14 @@ def exercise(rpc, package, *, history_only=False):
     def state(label):
         reads = [(pool, tags["totalShares"], supply)]
         for a in assets:
-            assert sum(wallet[a] for wallet in balances.values()) == SUPPLY
+            assert sum(wallet[a] for wallet in balances.values()) == issued[a]
+            if linked:
+                reads.append((a, data("totalSupply"), issued[a]))
             reads.extend((a, data("balanceOf", u), wallet[a]) for u, wallet in balances.items())
             reads.extend((a, data("allowance", u, pool), allowed[a]) for u, allowed in limits.items())
+        if linked:
+            reads.extend([(lp, data("allowance", owner, alice), 7),
+                          (lp, data("allowance", alice, owner), 0)])
         rpc.check([("eth_call", [{"to": dst, "data": query}, "latest"], "0x"+word(value))
                    for dst, query, value in reads], label)
 
@@ -101,7 +124,7 @@ def exercise(rpc, package, *, history_only=False):
                 balances[dst][a] += n
                 if a == lp:
                     supply += n if src == pool else -n
-            assert supply + reserve[lp] == SUPPLY
+            assert supply + reserve[lp] == capacity
         state((method, args))
         return frames
 
@@ -110,48 +133,80 @@ def exercise(rpc, package, *, history_only=False):
         dy = payout(reserve[a], reserve[b], n, 997)
         assert 0 < dy < reserve[b]
         call(u, "quote"+direction, n, answer=dy)
-        call(u, "sell"+direction, n, dy+1)
+        refused = call(u, "sell"+direction, n, dy+1)
+        if linked:
+            debit, = [frame for frame in refused if frame["type"] == "CALL"]
+            assert not check_call(debit, "CALL", pool, a, data("transferFrom", u, pool, n), TRUE)
         call(u, "sell"+direction, n, dy, moves=[(a, n), (b, -dy)])
         assert reserve[x] * reserve[y] >= product
 
-    state("created")
+    if not linked:
+        state("created")
     for a in (x, y):
         fund(a, alice, 100_000)
         approve(owner, a, 400_000)
     approve(owner, lp, MAX)
     approve(alice, x, 100_000)
     approve(alice, lp, 100_000)
-    ax, ay = 100_003, 173_999
+    if linked:
+        fund(lp, pool, capacity)
+        approve(alice, y, 60_000)
+        # This cell is touched during setup only, never by the market.
+        assert not f.send(owner, lp, data("approve", alice, 7), reply=TRUE,
+                          logs=[log(lp, "Approval", owner, alice, 7)])
+        assert deploy(assets) == pool
+        state("activated")
     call(owner, "addLiquidity", 1, MAX, MAX)
     call(owner, "removeLiquidity", 1, 0, 0)
-    call(owner, "seed", ax, ay)  # Missing LP inventory.
-    fund(lp, pool, SUPPLY-1)
-    call(owner, "seed", ax, ay)  # One share outside the pool is enough to prevent bootstrap.
-    fund(lp, pool, 1)
+    if not linked:
+        call(owner, "seed", ax, ay)  # Missing LP inventory.
+        fund(lp, pool, SUPPLY-1)
+        call(owner, "seed", ax, ay)  # One share outside the pool is enough to prevent bootstrap.
+        fund(lp, pool, 1)
     call(owner, "seed", 0, ay)
     call(owner, "seed", ax, 0)
-    call(owner, "seed", ax, ay, moves=[(x, ax), (y, ay), (lp, -ax)])
+    seed = call(owner, "seed", ax, ay, moves=[(x, ax), (y, ay), (lp, -ax)])
+    if linked:
+        inventory, total, *_ = seed
+        assert not check_call(inventory, "STATICCALL", pool, lp, data("balanceOf", pool), "0x"+word(capacity))
+        assert not check_call(total, "STATICCALL", pool, lp, data("totalSupply"), "0x"+word(capacity))
     call(owner, "seed", ax, ay)
     call(owner, "totalShares", answer=ax)
     trade(owner, x, y, "X", 9_007)
 
-    minted = 11_359
+    def deposit(n):
+        return tuple(-(-n*reserve[a] // supply) for a in (x, y))
+
     assert all(minted*reserve[a] % supply for a in (x, y))
-    dx, dy = (-(-minted*reserve[a] // supply) for a in (x, y))
+    dx, dy = deposit(minted)
     call(alice, "addLiquidity", 0, MAX, MAX)
     call(alice, "addLiquidity", minted, dx-1, dy)
     call(alice, "addLiquidity", minted, dx, dy-1)
     # First pull succeeds, second fails. Both balances and the first allowance must roll back.
-    refusal = call(alice, "addLiquidity", minted, dx, dy)
+    denied = 50_000 if linked else minted
+    rx, ry = deposit(denied)
+    assert rx <= limits[alice][x] and limits[alice][y] < ry <= balances[alice][y]
+    refusal = call(alice, "addLiquidity", denied, rx, ry)
     first, second = [child for child in refusal if child["type"] == "CALL"]
-    assert not check_call(first, "CALL", pool, x, data("transferFrom", alice, pool, dx), TRUE)
+    assert not check_call(first, "CALL", pool, x, data("transferFrom", alice, pool, rx), TRUE)
     assert second["to"] == y and second["error"] == "execution reverted"
-    approve(alice, y, 100_000)
+    if linked:
+        assert not check_call(second, "CALL", pool, y, data("transferFrom", alice, pool, ry), ok=False)
+        # Both debits succeed. The final transfer is one LP unit short.
+        rx, ry = deposit(minted+1)
+        refusal = call(alice, "addLiquidity", minted+1, rx, ry)
+        first, second, last = [child for child in refusal if child["type"] == "CALL"]
+        for child, asset, n in ((first, x, rx), (second, y, ry)):
+            assert not check_call(child, "CALL", pool, asset, data("transferFrom", alice, pool, n), TRUE)
+        assert not check_call(last, "CALL", pool, lp, data("transfer", alice, minted+1), ok=False)
+    else:
+        approve(alice, y, 100_000)
     call(alice, "addLiquidity", minted, dx, dy, moves=[(x, dx), (y, dy), (lp, -minted)])
     trade(alice, y, x, "Y", 31_003)
 
     burned = 2_015
     assert all(burned*reserve[a] % supply for a in (x, y))
+    assert reserve[x] < supply  # A one-unit redemption would return zero X.
     dx, dy = (burned*reserve[a] // supply for a in (x, y))
     call(alice, "removeLiquidity", 0, 0, 0)
     call(alice, "removeLiquidity", 1, 0, 0)  # Rounded X output would be zero.
@@ -168,6 +223,10 @@ def exercise(rpc, package, *, history_only=False):
     if history_only:
         return
     check_abi(f, package, pool, assets, init, data)
+    if linked:
+        print("LiquidityMarket + three DSL Tokens on Cancun OK, LP inventory, both trades, "
+              "rounded deposits and withdrawals, rollback, full exit and reseed")
+        return
     check_lp_replies(f, deploy, assets, data, log)
     callbacks(f, deploy, data)
     print("LiquidityMarket Cancun OK, two providers, both trades, rounded deposits and withdrawals, rollback, callbacks")
@@ -183,7 +242,11 @@ def check_abi(f, package, pool, assets, init, data):
         for e in abi if e["type"] == "function"
     } == {sig: ("view", ["uint256"]) if name in VIEWS else ("nonpayable", []) for name, sig in PUBLIC.items()}
     x, y, lp = assets
-    payloads = [encode((x, x, lp)), encode((x, y, x)), encode((x, y, y)), encode(assets)[:-2], encode(assets)+"00"]
+    from fixed_views import _suffix_hint
+    payloads = [encode((x, x, lp)), encode((x, y, x)), encode((x, y, y)), encode(assets)[:-2]]
+    suffix = "0x"+init.hex()+encode(assets)+"00"
+    execute(f.rpc, dict(f.base, data=suffix),
+            (True, f.rpc.call("eth_getCode", pool, "latest")) if _suffix_hint(init) else (False, "0x"))
     for i, a in enumerate(assets):
         dirty = list(assets)
         dirty[i] = int(a, 16) + (1 << 160)
@@ -312,4 +375,5 @@ def callbacks(f, deploy, data, *, local_shares=False):
 
 
 if __name__ == "__main__":
-    standalone(exercise, __doc__)
+    from token_scope_fixture import run
+    run(exercise, __doc__, client="LiquidityMarket", provider="LiquidityToken", local_pairs=False, optional=True)

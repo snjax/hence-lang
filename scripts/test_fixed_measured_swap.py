@@ -23,12 +23,10 @@ def launch(rpc, package, *, book=None, deploy_gas=500_000, token_package=None):
     else:
         from backend.generate import SUPPLY
         assert book is None
-        init = hexfile(token_package / "creation.hex") + bytes.fromhex(word(SUPPLY))
-        runtime = hexfile(token_package / "runtime.hex")
 
     def token():
         if token_package is not None:
-            return create(rpc, owner, runtime, init, gas=1_000_000)
+            return f.dsl_token(token_package, SUPPLY)
         address = rpc.send(dict(f.base, data=mint))["contractAddress"]
         assert rpc.call("eth_getCode", address, "latest") == "0x"+hexfile(ROOT / "backend/token.runtime.hex").hex()
         return address
