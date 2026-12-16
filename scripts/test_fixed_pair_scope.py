@@ -34,6 +34,7 @@ def main():
         certify(source, result, None, trust="native", pair_scope=calls, allow_constructor_suffix=True)
         proof = (result/"PairScope.lean").read_text()
         assert "Batch.PairScope.Covered _root_.Grants.methods" in proof
+        assert "Coverage.NoPeers _root_.Grants.methods gs" in proof
         assert "p.allowSuffix = true" in proof and "Batch.PairHistory.Total" in proof
         extra = json.loads((result/"PairScope.lean.trust.json").read_text())["additional"]
         assert any(x["name"].startswith("FormalEVM.ScopeProof.") for x in extra)

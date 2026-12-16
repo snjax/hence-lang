@@ -17,4 +17,12 @@ theorem SupportedSeries.ofLocalRows {σ : Type} {addr : World.Address} {code : B
     simpa [active] using List.all_eq_true.mp h g group
   simp [pick, empty] at member
 
+/-- No hypotheses on peer behavior, even for an arbitrary ledger and history. -/
+def NoPeers {σ : Type} (ds : List (Endpoint σ)) (gs : List (Group σ)) : Prop :=
+  ∀ addr code ready images calls, SupportedSeries addr code ready ds gs images calls
+
+theorem NoPeers.ofLocalRows {σ : Type} {ds : List (Endpoint σ)} {gs : List (Group σ)}
+    (h : localRows gs = true) : NoPeers ds gs :=
+  fun _ _ _ _ _ => SupportedSeries.ofLocalRows h
+
 end FormalEVM.IR.Auto.Coverage

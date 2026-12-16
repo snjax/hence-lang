@@ -88,14 +88,23 @@ def assumptions(remote):
     }
 
 
-def obligations(source, ns, boot, code, *, allow_constructor_suffix=False):
+def local_claim(dsl, local):
+    if not local:
+        return "", "", ""
+    return ("import FormalEVM.IR.Auto.Batch.LocalSeries\n",
+            f"IR.Auto.Coverage.NoPeers {dsl}.methods gs ∧\n    ",
+            "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl), ")
+
+
+def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False):
     """Pin the same deployment, state encoding, routing and partition for both claims."""
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     dsl = "_root_." + ns
     inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes"""
-    expected = "import FormalEVM.IR.Auto.Batch.PairHistory\n" + source + f"""
+    imports, claim, witness = local_claim(dsl, local)
+    expected = imports + "import FormalEVM.IR.Auto.Batch.PairHistory\n" + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
@@ -103,11 +112,11 @@ def Delivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
-    p.allowSuffix = {str(allow_constructor_suffix).lower()}
+    {claim}p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace FormalEVM.Request
 set_option maxHeartbeats 4000000
@@ -116,7 +125,7 @@ theorem delivered : Delivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact ⟨FixedRequest.certified, FixedRequest.certified.total, rfl⟩
+  exact ⟨FixedRequest.certified, FixedRequest.certified.total, {witness}rfl⟩
 #print axioms delivered
 end FormalEVM.Request
 """

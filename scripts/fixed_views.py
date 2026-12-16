@@ -176,8 +176,8 @@ end FormalEVM.FixedRequest
     if address:
         actions.extend(dict(row, senderBase=plan["width"]) for row in json.loads(out.splitlines()[-12]))
         actions.sort(key=lambda row: names.index(row["name"]))
-    if address and ((not sends and not pairs) or any(r["output"] is not None for r in remotes)):
-        raise ValueError("a caller-indexed balance currently requires checked external actions")
+    if address and any(r["output"] is not None for r in remotes):
+        raise ValueError("indexed balances do not yet support remote return values")
     tails = {row["name"]: row for row in effects}
     if len(tails) != len(effects):
         raise ValueError("duplicate post-call continuation")
@@ -194,8 +194,6 @@ end FormalEVM.FixedRequest
             if effect.get("before"):
                 row["before"] = effect["before"]
             row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
-    if address and not pairs and not any("senderBase" in row for row in sends):
-        raise ValueError("a caller-indexed balance needs a caller-indexed call sequence")
     if tails:
         raise ValueError("post-call continuation without a CALL")
     # Preserve the exact declared ABI for review, independently of the wire plan.
@@ -375,13 +373,13 @@ def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False):
     code = out.code
     tags = [arm[0] for arm in out.arms]
     sizes = [arm[3] for arm in out.route_arms]
     writes = list(out.action_indices)
     reads = [i for i in range(len(sizes)) if i not in writes and i not in out.remote_indices and i not in out.send_indices]
-    address = pairs is not None or any("senderBase" in row for row in sends)
+    address = book or pairs is not None or any("senderBase" in row for row in sends)
     if pairs is not None:
         import fixed_pair_certificate
         pairs = fixed_pair_certificate.select(pairs, reads, writes)
@@ -404,8 +402,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
     extra = " remotes calls" if remote else ""
     if typed:
-        if not address or not remote:
-            raise ValueError("typed local reply requires a mixed indexed API")
+        if not address:
+            raise ValueError("typed local reply requires an indexed API")
         ids += " true"
         param += " (typed := true)"
     relation = "WithReply" if typed else "Agrees"
@@ -426,6 +424,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     bounds = "verify_slot_bounds slots"
     lengths = f"(by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)"
     if address:
+        if not remote:
+            result = "certified.total (by rfl)"
         if writes:
             # Avoid enumerating the address domain when reducing Surface.Narrow.
             # Gas estimation can reuse the checked obligations directly.
@@ -538,6 +538,8 @@ end FormalEVM.FixedRequest
     if out.round_up:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
     if address and writes:
+        if not remote:
+            proof = "import FormalEVM.IR.Auto.Remote.Replay\n" + proof
         proof = "import FormalEVM.IR.Auto.Batch.AddressLocal\n" + proof
     return boot, proof.replace("decide +kernel", tactics.closed)
 
@@ -547,7 +549,7 @@ def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffi
     # the candidate package supplied its assumptions manifest.
     if pair_layout(source):
         import fixed_pair_certificate
-        return fixed_pair_certificate.obligations(source, ns, boot, code,
+        return fixed_pair_certificate.obligations(source, ns, boot, code, local=not remote,
                                                   allow_constructor_suffix=allow_constructor_suffix)
     # The trusted proposition pins the opt-in separately from the compiler's
     # proposed plan. Exact packages retain their original obligation and bytes.
@@ -629,6 +631,10 @@ def build_modules(*extra, gas=False):
         arithmetic = "DSL.Fixed.Arithmetic" in extra
         extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra or arithmetic, arithmetic))
     local = ("IR.Auto.Batch.AddressMoves", "IR.Auto.Batch.AddressLocal") if "IR.Auto.Batch.AddressReplay" in extra else ()
+    if "IR.Auto.Batch.PairLayout" in extra:
+        local += ("IR.Auto.Batch.LocalSeries",)
+    if local:
+        local += ("IR.Auto.Remote.Replay",)
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", *local,
                              "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
@@ -773,7 +779,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     typed = any(r.get("ack") for r in updates.rows.values())
     args = path.stem, plan, out, trust, methods, remotes, sends, typed
     # Only the legacy scalar and single-table profiles had inline packages.
-    boot, proof = certificate(*args, split=paired or action != "renew", pairs=groups)
+    boot, proof = certificate(*args, split=paired or action != "renew", pairs=groups,
+                              book=bool(address_modules(program)))
     code = out.code
     expected, binding = obligations(source, path.stem, boot, code, remote=remote,
                                     allow_constructor_suffix=allow_constructor_suffix)
@@ -801,7 +808,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         if remote and not paired:
             supplied = (directory / "Certificate.lean").read_bytes()
             if supplied != proof.encode():
-                _, legacy = certificate(*args, split=False)
+                _, legacy = certificate(*args, split=False, book=bool(address_modules(program)))
                 files["Certificate.lean"] = legacy if supplied == legacy.encode() else inline_semantics(legacy)
         for name, data in files.items():
             target = directory / name
@@ -854,7 +861,15 @@ def _verify(path, directory, trust, program, *, gas=False):
         boot, code = _image(directory, "creation"), _image(directory, "runtime")
     except (OSError, ValueError):
         return None  # use the normal mismatch diagnostics
-    remote = (directory / "assumptions.json").is_file()
+    manifest = directory / "assumptions.json"
+    remote = manifest.is_file()
+    if remote and pair_layout(program):
+        # Speculative only. regenerate() below must reproduce the precise
+        # manifest, obligation and proof from the locally elaborated DSL.
+        try:
+            remote = json.loads(manifest.read_text())["profile"] != "local"
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
     extra = ("IR.Auto.Batch.PairHistory",) if pair_layout(program) else ()
     build_modules(*(MIXED if remote or extra else ()), *extra, *shared_modules(program),
                   *address_modules(program), gas=gas)
