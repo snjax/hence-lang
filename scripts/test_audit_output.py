@@ -71,7 +71,7 @@ class LeanBatch(unittest.TestCase):
         self.assertCountEqual(check.market_cases(False), paths - {"denial"})
 
     def test_auto_inventory(self):
-        linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select " \
+        linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select auto_grouped auto_workload " \
                  "auto_quotient auto_product auto_muldiv auto_fees"
         cases = [("auto", "--full"), ("auto_routing",), ("auto_denials",),
                  ("auto_arguments",), ("auto_entity",), ("auto_issuance",),

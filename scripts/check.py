@@ -1045,6 +1045,8 @@ AUTO_TESTS = (
     ("auto_word", "--linked"),
     ("auto_packing", "--linked"),
     ("auto_select", "--linked"),
+    ("auto_grouped", "--linked"),
+    ("auto_workload", "--linked"),
     ("auto_quotient", "--linked"),
     ("auto_product", "--linked"),
     ("auto_muldiv", "--linked"),
