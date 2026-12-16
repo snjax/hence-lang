@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from test_fixed_pair_certificate import GRANTS
 from test_pair_replay import SMALL as TICKETS
-from verify_pair_bundle import compare, verify
+from verify_pair_bundle import compare, role_claims, verify
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +93,7 @@ def exercise(folder, name, text, proof, profile):
     assert "Coverage.SupportedSeries" not in result.stdout
     reject(lambda: verify(output / "package/Expected.lean", output, pair_scope=SCOPE), "trusted inputs")
     reject(lambda: verify(source, output, pair_scope=output / "package/abi.json"), "trusted inputs")
+    reject(lambda: verify(source, output, rules=output / "package/Expected.lean"), "trusted inputs")
     link = output / source.name
     link.symlink_to(source)
     reject(lambda: verify(link, output, pair_scope=SCOPE), "trusted inputs")
@@ -100,11 +101,31 @@ def exercise(folder, name, text, proof, profile):
     mutations(folder, output, proof)
 
 
+def rule_inputs(folder):
+    path = folder / "SharePool.rules"
+    path.write_text((ROOT / "examples/fixed/PoolShares.rules").read_text().replace("\nfunded\n", "\n"))
+    tokens, distinct, products, liquidity = role_claims(path, (), ())
+    assert tokens == ("coinX", "coinY") and distinct == (("coinX", "coinY"),)
+    assert [row[0] for row in products] == ["sellX", "sellY"]
+    assert [row[0] for row in liquidity] == ["seed", "add", "remove"]
+    reject(lambda: role_claims(path, tokens, ()), "cannot be combined")
+    reject(lambda: role_claims(path, (), distinct), "cannot be combined")
+    path.write_text("nondecreasing x*y\n")
+    reject(lambda: role_claims(path, (), ()), "requires token FIELD")
+    for unsupported in ["nondecreasing x*y", "post sellX x == x",
+                        "sends sellY coinY.transfer(msg.sender, x)", "funded"]:
+        path.write_text(f"token coinY\n{unsupported}\n")
+        reject(lambda: role_claims(path, (), ()), "does not support")
+
+
 def main():
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        rule_inputs(folder)
         exercise(folder, "Grants", GRANTS, "PairScope.lean", ["--call-weight", "approve=7"])
-        exercise(folder, "Tickets", TICKETS, "RoleLink.lean", ["--token", "asset", "--allow-constructor-suffix"])
+        rules = folder / "Tickets.rules"
+        rules.write_text("token asset\n")
+        exercise(folder, "Tickets", TICKETS, "RoleLink.lean", ["--rules", rules, "--allow-constructor-suffix"])
     print("Both pair bundle forms rebuilt. Altered and incomplete trees rejected.")
 
 

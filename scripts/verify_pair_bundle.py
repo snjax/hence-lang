@@ -1,6 +1,6 @@
 """Rebuild a Fixed pair-table certify bundle in a trusted checkout.
 
-Supply an independently trusted source, request scope and profile. The candidate
+Supply an independently trusted source, rules, request scope and profile. The candidate
 directory is only compared as data, never used as a Lean or Python input.
 """
 import argparse
@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 import auto_trust
 from fem import method_weights
 import fixed_certify
+import fixed_rules
 from fixed_views import pair_layout
 
 
@@ -56,19 +57,33 @@ def compare(reference, candidate):
         os.close(root)
 
 
-def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=None,
+def role_claims(path, tokens, distinct):
+    if path is None:
+        return tokens, distinct, (), ()
+    if tokens or distinct:
+        raise ValueError("--rules cannot be combined with --token or --distinct")
+    claims = fixed_rules.read(path)
+    if not claims.tokens:
+        raise ValueError("--rules requires token FIELD")
+    if claims.query is not None or claims.posts or claims.sends or claims.funded:
+        raise ValueError("pair storage does not support measure, post, sends or funded rules")
+    return claims.tokens, claims.distinct, claims.products, claims.liquidity
+
+
+def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=None, rules=None,
            expected_calls=None, call_weights=None, allow_constructor_suffix=False):
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("expected the certify output directory, without symlinks")
     candidate = bundle.resolve()
-    for path in (source, pair_scope):
+    for path in (source, pair_scope, rules):
         if path is not None and (path.parent.resolve().is_relative_to(candidate) or
                                  path.resolve().is_relative_to(candidate)):
             raise ValueError("trusted inputs must be supplied independently of the bundle")
     if expected_calls is not None and expected_calls < 0:
         raise ValueError("--expected-calls must be nonnegative")
+    tokens, distinct, products, liquidity = role_claims(rules, tokens, distinct)
     if not tokens and pair_scope is None:
-        raise ValueError("supply --token FIELD and/or --pair-scope REQUESTS.json")
+        raise ValueError("supply --token FIELD, --rules FILE or --pair-scope REQUESTS.json")
     with TemporaryDirectory() as tmp:
         snapshot = Path(tmp) / source.name
         snapshot.write_bytes(source.read_bytes())
@@ -78,6 +93,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=Non
         # Do not announce success on a temporary result before comparison.
         with redirect_stdout(StringIO()):
             fixed_certify.certify(snapshot, reference, None, trust=trust, tokens=tokens, distinct=distinct,
+                                  products=products, liquidity=liquidity,
                                   pair_scope=pair_scope, expected_calls=expected_calls, call_weights=call_weights,
                                   allow_constructor_suffix=allow_constructor_suffix)
         compare(reference, bundle)
@@ -93,6 +109,8 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=Non
         print("Installed runtime code must match the pinned ERC20 at " + ", ".join(tokens) + ". Calls can revert.")
         for left, right in distinct:
             print(f"Successful creation implies {left} ≠ {right}.")
+        if products or liquidity:
+            print(f"Rebuilt {len(products)} product and {len(liquidity)} liquidity rules.")
     elif assumptions["profile"] == "abi-only":
         print("External contracts are ABI-only. Requires Coverage.SupportedSeries.")
 
@@ -105,13 +123,18 @@ def main():
     parser.add_argument("--trust", choices=auto_trust.POLICIES, help="same policy as certify, default kernel")
     parser.add_argument("--token", action="append", metavar="FIELD", default=[], help="pin repository ERC20 in field")
     parser.add_argument("--distinct", action="append", nargs=2, metavar=("LEFT", "RIGHT"), default=[])
+    parser.add_argument("--rules", action="append", type=Path, metavar="FILE",
+                        help="trusted token, distinct, product and liquidity clauses")
     parser.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json", help="trusted list of direct calls")
     parser.add_argument("--expected-calls", type=int, metavar="N")
     parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
     parser.add_argument("--allow-constructor-suffix", action="store_true")
     args = parser.parse_args()
+    if args.rules and len(args.rules) != 1:
+        parser.error("specify --rules only once")
     try:
         verify(args.source, args.bundle, trust=args.trust, tokens=args.token, distinct=args.distinct,
+               rules=args.rules[0] if args.rules else None,
                pair_scope=args.pair_scope, expected_calls=args.expected_calls, call_weights=method_weights(args.call_weight),
                allow_constructor_suffix=args.allow_constructor_suffix)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
