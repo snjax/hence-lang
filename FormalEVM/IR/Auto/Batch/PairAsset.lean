@@ -26,7 +26,7 @@ theorem move {before : Nat → Nat} {src dst n : Nat} :
   grind only
 
 def Balance (book : σ → Nat → Nat) (d : Endpoint σ) :=
-  ∀ a ctx owner, Flow.All (fun r => r.values = [book a owner] ∧ book r.state = book a)
+  ∀ a ctx owner, Flow.All (fun r => r.values = [book a owner] ∧ book r.state = book a ∧ book a owner < 2^256)
     (d.admit a ctx [owner])
 
 def Payment (book : σ → Nat → Nat) (d : Endpoint σ) :=
@@ -62,7 +62,9 @@ macro "verify_asset_method " table:ident : tactic =>
       applyArgs, Field.decode, Atom.decode, Field.layout, List.headD_cons, List.length_cons,
       List.length_nil, List.drop_succ_cons, List.drop_zero]
     first
-    | (simp only [Bind.bind, Pure.pure, Flow.bind, require]; split <;> first | exact ⟨rfl,rfl⟩ | trivial)
+    | (simp only [Bind.bind, Pure.pure, Flow.bind, require]; split <;> first
+      | (refine ⟨rfl,rfl,?_⟩; simp only [Atom.accepts,decide_eq_true_eq] at *; assumption)
+      | trivial)
     | (apply ack; derive_with [move]; all_goals assumption)))
 
 macro "verify_asset " table:ident " at " read:num "," send:num "," take:num : tactic =>
@@ -83,7 +85,7 @@ def Settles (book : σ → Nat → Nat) (ds : List (Endpoint σ)) (slots : σ �
     o.exit.success = true →
     let args := Surface.params d.header (World.Pure.input f)
     (∀ k, d.header = TokenPeer.interface .balanceOf → args = [k] →
-      o.exit = .returned (payload [book a k]) ∧ book b = book a) ∧
+      o.exit = .returned (payload [book a k]) ∧ book b = book a ∧ book a k < 2^256) ∧
     (∀ dst n, d.header = TokenPeer.interface .transfer → args = [dst,n] →
       o.exit = .returned (payload [1]) ∧ Moves (book a) (book b) f.sender.val dst n) ∧
     (∀ src dst n, d.header = TokenPeer.interface .transferFrom → args = [src,dst,n] →
