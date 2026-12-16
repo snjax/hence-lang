@@ -14,20 +14,56 @@ variable {raw : List Nat} {deps : DSL.Service.Imports} {body : EVM.Bytes}
   {allowed : Domain} {scope : Frame → Prop}
   {j : State} {f : Frame} {s : DSL.State} {o : Outcome} {bs : EVM.Bytes}
 
+/-- A read-only service can admit callbacks. Every launched query and its
+    descendants must see the *entry ledger* on both entry and return. A
+    depth refusal consumes an answer without creating an observation. -/
+inductive SnapshotReads (j : State) (pool : Address) :
+    List DSL.Service.Answer → List DSL.Service.Effect → List Observation → Prop where
+  | nil : SnapshotReads j pool [] [] []
+  | declined {req : DSL.Service.Invocation} {rs tr os}
+      (deep : j.depth+1 > 1024) (ro : req.static false = true)
+      (tail : SnapshotReads j pool rs tr os) :
+      SnapshotReads j pool (.abi .reverted :: rs) (.call req (.abi .reverted) :: tr) os
+  | child {entry : State} {f : Frame} {a : Outcome} {req ans rs tr os}
+      (ran : run entry f = some a)
+      (same : Gate.Snapshot j.ledger entry f a ∧
+        Watched (Gate.Snapshot j.ledger) entry (start entry f) a)
+      (matched : ServiceRouteSource.matchRead pool req ans ⟨.staticCall,f,a.exit,a.gasLeft⟩ = true)
+      (tail : SnapshotReads j pool rs tr os) :
+      SnapshotReads j pool (ans :: rs) (.call req ans :: tr)
+        ((⟨.staticCall,f,a.exit,a.gasLeft⟩ :: a.observed) ++ os)
+
+inductive Protection where
+  | gated
+  | snapshot
+  deriving DecidableEq
+
+def Protection.trace (mode : Protection) (j : State) (pool : Address) :=
+  match mode with
+  | .gated => ServiceAttempt.Trace pool
+  | .snapshot => SnapshotReads j pool
+
+theorem Protection.empty (mode : Protection) : mode.trace j f.owner [] [] [] := by
+  cases mode
+  · exact ServiceAttempt.Trace.reads .nil
+  · exact SnapshotReads.nil
+
+variable {mode : Protection}
+
 /-- The DSL consumes exactly the recovered prefix of answers. It admits
     just the failed result, the effects that were attempted and no changes. -/
 def SourceRevert (p : DSL.Service.Program) (j : State) (f : Frame)
-    (s : DSL.State) (o : Outcome) (bs : EVM.Bytes) : Prop :=
+    (s : DSL.State) (o : Outcome) (bs : EVM.Bytes) (mode : Protection := .gated) : Prop :=
   let d := snapshot (start j f)
   let key := ServiceRoute.route p (Pure.input f)
-  bs = [] ∧ ∃ rs tr, ServiceAttempt.Trace f.owner rs tr o.observed ∧
+  bs = [] ∧ ∃ rs tr, mode.trace j f.owner rs tr o.observed ∧
     ∀ suffix out t, p.admits key.1 (frameEnv d) (frameArgs d f.readOnly s key.2)
       (rs ++ suffix) out t ↔ suffix = [] ∧ out = ⟨.failure .empty,tr⟩ ∧ t = s
 
-theorem SourceRevert.blocked (h : SourceRevert p j f s o bs) :
+theorem SourceRevert.blocked (h : SourceRevert p j f s o bs .gated) :
     ∀ obs ∈ o.observed, Gate.Blocked f.owner obs := by
   obtain ⟨_,_,_,trace,_⟩ := h
-  exact trace.blocked
+  exact ServiceAttempt.Trace.blocked trace
 
 /-- A completed local REVERT identifies the branch of its metered receipt.
     A low budget can only produce an exceptional exit. -/
@@ -44,21 +80,21 @@ theorem localRevert {cap rev data st} (bill : LocalReceipt j f cap rev data st)
 theorem Rejected.sourceRevert (rejected : Rejected p j f)
     (env : (frameEnv (snapshot (start j f))).Valid) (clean : DSL.Ambient.Clean s)
     (inv : p.base.contract.invariant ((frameEnv (snapshot (start j f))).inject s))
-    (ran : run j f = some o) (stop : o.exit = .reverted bs) : SourceRevert p j f s o bs := by
+    (ran : run j f = some o) (stop : o.exit = .reverted bs) : SourceRevert p j f s o bs mode := by
   obtain ⟨⟨_,eq⟩,model⟩ := rejected
   rw [ran] at eq
   split at eq <;> cases Option.some.inj eq <;> cases stop
-  exact ⟨rfl,[],[],.reads .nil,fun suffix => (model s suffix).2 env clean inv⟩
+  exact ⟨rfl,[],[],mode.empty (f:=f),fun suffix => (model s suffix).2 env clean inv⟩
 
 def Classified (p : DSL.Service.Program) (j : State) (f : Frame)
-    (s : DSL.State) (o : Outcome) (bs : EVM.Bytes) : Prop :=
+    (s : DSL.State) (o : Outcome) (bs : EVM.Bytes) (mode : Protection := .gated) : Prop :=
   (Gate.locked j f.owner ∧ o = Gate.refusal j f.gas) ∨
-  (¬ Gate.locked j f.owner ∧ SourceRevert p j f s o bs)
+  (¬ Gate.locked j f.owner ∧ SourceRevert p j f s o bs mode)
 
 def RevertRule (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
-    (ready : EVM.Storage.State → DSL.State → Prop) (scope : Frame → Prop) : Prop :=
+    (ready : EVM.Storage.State → DSL.State → Prop) (scope : Frame → Prop) (mode : Protection := .gated) : Prop :=
   ∀ {j f s o bs}, Installed body j f → allowed j f → ready (project j f.owner) s →
-    scope f → run j f = some o → o.exit = .reverted bs → Classified p j f s o bs
+    scope f → run j f = some o → o.exit = .reverted bs → Classified p j f s o bs mode
 
 theorem Safety.revertRule (safe : Safety raw deps body) (src : DSL.Service.Translation raw deps p)
     (pre : ∀ {j f s}, allowed j f → ready (project j f.owner) s →
@@ -66,8 +102,8 @@ theorem Safety.revertRule (safe : Safety raw deps body) (src : DSL.Service.Trans
       a.Valid ∧ DSL.Ambient.Clean s ∧ p.base.contract.invariant (a.inject s))
     (entered : ∀ {j f s o bs}, Installed body j f → allowed j f → ready (project j f.owner) s →
       scope f → run j f = some o → o.exit = .reverted bs →
-      ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) → SourceRevert p j f s o bs) :
-    RevertRule body p allowed ready scope := by
+      ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) → SourceRevert p j f s o bs mode) :
+    RevertRule body p allowed ready scope mode := by
   intro j f s o bs img fit st sel ran stop
   by_cases lock : Gate.locked j f.owner
   · exact .inl ⟨lock,Option.some.inj (ran.symm.trans (safe.locked img.image img.native lock))⟩
@@ -78,8 +114,8 @@ theorem Safety.revertRule (safe : Safety raw deps body) (src : DSL.Service.Trans
   exact entered img fit st sel ran stop lock bad
 
 def ClassifiedAt (p : DSL.Service.Program) (ready : EVM.Storage.State → DSL.State → Prop)
-    (q : RecordedCall) (bs : EVM.Bytes) : Prop :=
-  ∃ a, ready q.before a ∧ Classified p q.entry q.frame a q.receipt bs ∧
+    (q : RecordedCall) (bs : EVM.Bytes) (mode : Protection := .gated) : Prop :=
+  ∃ a, ready q.before a ∧ Classified p q.entry q.frame a q.receipt bs mode ∧
       Rollback.Restored q.entry q.frame.gas q.receipt ∧ ready q.atExit a
 
 /-- Bind the rule to the actual prestate of an arbitrary recorded call,
@@ -87,9 +123,9 @@ def ClassifiedAt (p : DSL.Service.Program) (ready : EVM.Storage.State → DSL.St
 theorem Audit.revertAt {step : Relation DSL.State} {owner : Address} {qs : List RecordedCall}
     {initial last : EVM.Storage.State} {t : DSL.State} {q : RecordedCall}
     (audit : Audit p ready step s qs t) (record : Recorded body owner allowed initial qs last)
-    (rule : RevertRule body p allowed ready scope)
+    (rule : RevertRule body p allowed ready scope mode)
     (mem : q ∈ qs) (sel : scope q.frame) (stop : q.receipt.exit = .reverted bs) :
-    ClassifiedAt p ready q bs := by
+    ClassifiedAt p ready q bs mode := by
   induction audit generalizing initial with
   | nil => simp at mem
   | cons pre ran transition post _ ih =>
@@ -106,15 +142,15 @@ open EVM.Deployment
 /-- Starting from the deployed storage, no extra invariant witness or
     successful decoding assumption is needed for a selected receipt. -/
 def RevertHistory (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
-    (ready : EVM.Storage.State → DSL.State → Prop) (scope : Frame → Prop) : Prop :=
+    (ready : EVM.Storage.State → DSL.State → Prop) (scope : Frame → Prop) (mode : Protection := .gated) : Prop :=
   ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q bs},
     Recorded body owner allowed (initial owner.val access) qs last →
-    q ∈ qs → scope q.frame → q.receipt.exit = .reverted bs → ClassifiedAt p ready q bs
+    q ∈ qs → scope q.frame → q.receipt.exit = .reverted bs → ClassifiedAt p ready q bs mode
 
 theorem FromCreation.reverts {boot base total} {step : Relation DSL.State}
     (deployed : FromCreation boot body base total p allowed ready step s)
-    (rule : RevertRule body p allowed ready scope) :
-    RevertHistory body p allowed ready scope := by
+    (rule : RevertRule body p allowed ready scope mode) :
+    RevertHistory body p allowed ready scope mode := by
   intro owner qs access last q bs record mem sel stop
   -- Deployment establishes the same initial storage for every sender
   -- and every sufficient budget. These parameters do not enter Recorded.

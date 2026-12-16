@@ -53,8 +53,11 @@ def main():
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
         classified = history["classifiedReverts"]
-        assert classified["signatures"] == groups["views"] + groups["updates"] + groups["routedResult"]
-        assert len(set(classified["signatures"])) == 20
+        gated = groups["views"] + groups["updates"] + groups["routedResult"]
+        snapshot = groups["quotes.observed"]
+        assert classified["reentry"] == {"blocked": gated, "sameEntryLedger": snapshot}
+        assert classified["signatures"] == gated + snapshot
+        assert len(set(classified["signatures"])) == 24
         assert classified["requires"] == ["matchingSelector", "separateKeys"]
         assert classified["locked"] == "gateRefusal"
         assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
@@ -121,7 +124,7 @@ def main():
         audit = entry.MarketAudit()
         audit.rows = [(sig, field) for field, names in groups.items()
                       for sig in names if sig != "receive()"]
-        audit.classified = classified["signatures"].copy()
+        audit.classified = [gated.copy(), snapshot.copy()]
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
@@ -168,9 +171,12 @@ def main():
         audit.floor = (False, (7000000001, 7000000001))
         assert audit.coverage(abi) == coverage
         # A covered selector cannot be replaced by a different valid ABI entry.
-        audit.classified[0] = groups["swap"][0]
+        # Swapping two protection policies is invalid even with the same selector set.
+        audit.classified[0][0], audit.classified[1][0] = snapshot[0], gated[0]
         reject(lambda: audit.coverage(abi), "REVERT classifier differs")
-        audit.classified = classified["signatures"].copy()
+        audit.classified[0][0], audit.classified[1][0] = groups["swap"][0], snapshot[0]
+        reject(lambda: audit.coverage(abi), "REVERT classifier differs")
+        audit.classified = [gated.copy(), snapshot.copy()]
         # A new role must not silently inherit program admission.
         i = audit.rows.index((groups["views"][0], "views"))
         audit.rows[i] = (groups["views"][0], "other")

@@ -98,21 +98,21 @@ example {p : DSL.Service.Program}
 -- Verify the exact selector scope reported below and its public counterpart.
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
-    (sep : LP.Separate live) :
+    (sep : LP.Separate live) (mode : IR.Auto.ServiceReplay.Protection) :
     IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
-      (Market.Replay.StateAt p live) Candidate.witness.classifiedSelector := by
+      (Market.Replay.StateAt p live) (Candidate.witness.classifiedSelector mode) mode := by
   have parsed := Candidate.sources.translation.mp src
   intro owner qs access last q bs record mem sel stop
   exact (Candidate.stages.verify.stateHistory parsed sep).reverts
-    (Candidate.stages.verify.classifiedRule parsed sep) record mem sel stop
+    (Candidate.stages.verify.classifiedRule parsed sep mode) record mem sel stop
 
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
-    (sep : LP.Separate live) :
+    (sep : LP.Separate live) (mode : IR.Auto.ServiceReplay.Protection) :
     ∃ w : Market.Replay.Witness, IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
-      (Market.Replay.StateAt p live) w.classifiedSelector := by
+      (Market.Replay.StateAt p live) (w.classifiedSelector mode) mode := by
   obtain ⟨_,w,_,_,history⟩ := delivered.classifiedHistory src
-  exact ⟨w,history sep⟩
+  exact ⟨w,history sep mode⟩
 
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
@@ -169,7 +169,9 @@ private def coverageField : Market.Replay.Role → String
 #eval show IO Unit from do
   let w := Candidate.witness
   let rows := w.roles.map fun r => ((w.describe r).canonical, coverageField r)
-  let classified := (w.roles.filter (·.classified)).map fun r => (w.describe r).canonical
+  let signatures := fun mode : IR.Auto.ServiceReplay.Protection =>
+    (w.roles.filter (fun r => r.protection == some mode)).map fun r => (w.describe r).canonical
+  let classified := (signatures .gated,signatures .snapshot)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
@@ -220,7 +222,9 @@ class MarketAudit(auto_trust.Audit):
         returns = methods + ["receive()"]
         if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
-        if Counter(self.classified) != Counter(groups["views"] + groups["updates"] + groups["routedResult"]):
+        gated, snapshot = self.classified
+        if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["routedResult"])
+                or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
         strict, (amount, minimum) = self.floor
@@ -282,7 +286,8 @@ class MarketAudit(auto_trust.Audit):
                                                reasons=["localRefusal", *child_failures]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
-                       classifiedReverts=dict(signatures=self.classified, requires=["matchingSelector", "separateKeys"],
+                       classifiedReverts=dict(signatures=gated + snapshot, requires=["matchingSelector", "separateKeys"],
+                                              reentry=dict(blocked=gated, sameEntryLedger=snapshot),
                                               locked="gateRefusal", unlocked="sourceFailureWithObservedCallTree"),
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])

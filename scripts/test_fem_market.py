@@ -186,8 +186,11 @@ def main():
                 name: ["price >= arg[2]"] if "Input" in name else ["price <= arg[1]", "peerQuote <= arg[2]"]
                 for name in signatures}
             classified = report["coverage"]["storageHistory"]["classifiedReverts"]
-            assert len(classified["signatures"]) == 20
-            assert set(classified["signatures"]) == {*getters, *updates, *signatures}
+            quotes = report["coverage"]["checkedFields"]["quotes.observed"]
+            assert len(classified["signatures"]) == 24
+            assert set(classified["signatures"]) == {*getters, *updates, *signatures, *quotes}
+            assert set(classified["reentry"]["blocked"]) == {*getters, *updates, *signatures}
+            assert classified["reentry"]["sameEntryLedger"] == quotes
             assert classified["requires"] == ["matchingSelector", "separateKeys"]
             assert classified["locked"] == "gateRefusal"
             assert classified["unlocked"] == "sourceFailureWithObservedCallTree"

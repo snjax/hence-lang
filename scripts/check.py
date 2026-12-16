@@ -276,6 +276,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.Safety.revertRule", "IR.Auto.ServiceReplay.FromCreation.reverts",
     "IR.Auto.ServiceReplay.SourceRevert.blocked", "IR.Auto.ServiceReplay.Rejected.sourceRevert",
     "IR.Auto.ServiceReplay.localRevert", "Market.Replay.Checked.localRevert",
+    "DSL.Service.Program.inheritedRevert", "IR.Auto.ServiceQuotes.receipt_reverted",
+    "Market.Replay.Checked.quoteRevert",
     "Market.Replay.Checked.classifiedRule", "Market.Replay.Required.classifiedHistory",
     "IR.Auto.ServiceReplay.Returned.inherited",
     "Market.Replay.Applied.returnBytes",

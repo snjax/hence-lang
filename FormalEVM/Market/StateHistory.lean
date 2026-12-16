@@ -5,6 +5,7 @@ import FormalEVM.Market.BasePost
 import FormalEVM.Market.SwapResult
 import FormalEVM.Market.InheritedReturn
 import FormalEVM.Market.LocalOutcomes
+import FormalEVM.Market.QuoteRevert
 import FormalEVM.Market.LiquidityReturn
 import FormalEVM.Market.LiquidityRefusal
 
@@ -14,7 +15,7 @@ import FormalEVM.Market.LiquidityRefusal
     covered separately by Checked, to the extent stated there. -/
 namespace FormalEVM.Market.Replay
 open IR IR.Auto DSL.Exchange.Full World World.Execution
-open ServiceReplay (SuccessRule FromCreation Returned)
+open ServiceReplay (SuccessRule FromCreation Returned Protection)
 
 set_option maxRecDepth 16000
 set_option maxHeartbeats 500000
@@ -200,14 +201,15 @@ theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base
       st.clean (fit.2 _ (h.decodeUpdate tr allowed mem selected)) sep gas
 
 /-- The reporter uses this very filter on the certified method table. -/
-def Role.classified : Role → Bool
-  | .getter _ | .update _ | .routed _ => true
-  | .quote _ | .direct _ | .liquidity _ => false
+def Role.protection : Role → Option Protection
+  | .getter _ | .update _ | .routed _ => some .gated
+  | .quote _ => some .snapshot
+  | .direct _ | .liquidity _ => none
 
 /-- Select by calldata alone. The ABI decoder is part of the proof, so
     truncated or ill-typed arguments need no successful decode premise. -/
-def Witness.classifiedSelector (w : Witness) (f : Frame) : Prop :=
-  4 ≤ f.data.length ∧ ∃ r ∈ w.roles, r.classified = true ∧
+def Witness.classifiedSelector (w : Witness) (mode : Protection) (f : Frame) : Prop :=
+  4 ≤ f.data.length ∧ ∃ r ∈ w.roles, r.protection = some mode ∧
     Region.sig (Pure.input f) = ServiceRoute.tag (w.describe r)
 
 /-- Recover header acceptance from ABI admission and the dispatch table
@@ -273,8 +275,9 @@ private theorem Checked.routedRevert (h : Checked actions boot body base total w
 /-- Invert dispatch once for the selected role. The checked table determines
     the handler independently of names, argument values and gas. -/
 theorem Checked.classifiedRule (h : Checked actions boot body base total w)
-    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
-    ServiceReplay.RevertRule body p (Inputs live) (StateAt p live) w.classifiedSelector := by
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live)
+    (mode : Protection) :
+    ServiceReplay.RevertRule body p (Inputs live) (StateAt p live) (w.classifiedSelector mode) mode := by
   have pre {j f s} (fit : Inputs live j f) (st : StateAt p live (project j f.owner) s) :
       p.base.contract.invariant ((Exchange.ambient j f).inject s) := by
     rw [(h.program src).2]
@@ -293,12 +296,15 @@ theorem Checked.classifiedRule (h : Checked actions boot body base total w)
       (c : Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m))) :=
     h.localRevert src localMem c allowed img free fit.1 st.represented st.valid st.clean
       (fit.2 m) sep ran stop
-  cases r with
-  | getter _ => exact inherited (.inl (Witness.member mem)) chosen
-  | update _ => exact inherited (.inr (Witness.member mem)) chosen
-  | routed r =>
+  cases r <;> simp only [Role.protection,Option.some.injEq] at covered <;>
+    first | contradiction | subst mode
+  case getter => exact inherited (.inl (Witness.member mem)) chosen
+  case update => exact inherited (.inr (Witness.member mem)) chosen
+  case routed r =>
     exact h.routedRevert src img fit st (pre fit st) ran stop free allowed r (Witness.member mem) chosen
-  | quote _ | direct _ | liquidity _ => contradiction
+  case quote =>
+    exact h.quoteRevert src (Witness.member mem) chosen allowed img free fit.1
+      st.represented st.valid st.clean ran stop
 
 /-- The history and the rejection classifier use the same generated
     selectors, translated imports and representation of persistent state. -/
@@ -307,10 +313,10 @@ theorem Required.classifiedHistory {lp exchange}
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ standalone w, Sources lp exchange actions standalone ∧
       StateHistory standalone boot body base total w (dependencies lp exchange) actions ∧
-      ∀ {live}, LP.Separate live →
-        ServiceReplay.RevertHistory body p (Inputs live) (StateAt p live) w.classifiedSelector := by
+      ∀ {live}, LP.Separate live → ∀ mode,
+        ServiceReplay.RevertHistory body p (Inputs live) (StateAt p live) (w.classifiedSelector mode) mode := by
   obtain ⟨raw,w,sources,checked,_,history⟩ := h.checked
-  exact ⟨raw,w,sources,history,fun {_} sep =>
-    (history src sep).reverts (checked.classifiedRule (sources.translation.mp src) sep)⟩
+  exact ⟨raw,w,sources,history,fun {_} sep mode =>
+    (history src sep).reverts (checked.classifiedRule (sources.translation.mp src) sep mode)⟩
 
 end FormalEVM.Market.Replay
