@@ -57,6 +57,12 @@ class Rules(unittest.TestCase):
                        "liquidity add join x x lp issued", "liquidity add join x y unknown issued",
                        "liquidity remove exit x y lp x", "liquidity remove exit x y lp s.issued",
                        "liquidity add _ x y lp issued", "liquidity add join x y lp _",
+                       "liquidity add join x y issued[msg.sender] issued",
+                       "liquidity add join x y lp[msg.sender] issued",
+                       "liquidity add join x y local[msg.self] issued",
+                       "liquidity add join x z local[msg.sender] issued",
+                       "liquidity add join x x local[msg.sender] issued",
+                       "liquidity add join x y [msg.sender] issued",
                        first + "\n" + first, first + "\nproduct join x y 1 1"):
             with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "Count.rules"):
                 self.doc.write_text(header + clause)
@@ -84,6 +90,25 @@ class Rules(unittest.TestCase):
         self.assertEqual(proof.count("verify_liquidity _root_.Routing.methods"), 2)
         self.assertEqual(proof.count("certified.liquidityHistory"), 2)
         self.assertIn("could not verify liquidity remove exit x y lp issued", proof)
+
+    def test_local_shares(self):
+        from test_fixed_product_roles import item, method, TOKEN
+        rules = fixed_rules.read(EXAMPLES / "PoolShares.rules")
+        self.assertEqual(rules.tokens, ("coinX", "coinY"))
+        self.assertEqual(rules.distinct, (rules.tokens,))
+        fields = (*rules.tokens, "shares[msg.sender]", "supply")
+        self.assertEqual(rules.liquidity, (("add", "addLiquidity", *fields),
+                                           ("remove", "removeLiquidity", *fields)))
+        methods = [method(row[1], *(["uint256"] * 3)) for row in reversed(rules.liquidity)]
+        imports, spec, proof, _ = fixed_roles.obligation(item(*methods), rules.tokens, TOKEN, None,
+                                                         liquidity=rules.liquidity)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleShares", imports)
+        self.assertEqual(spec.count("Timed.SharesHistory [96, 2] [96, 1] pc "), 2)
+        self.assertEqual(spec.count("Routing.State.shares _root_.Routing.State.supply"), 2)
+        self.assertIn('Routing.methods[2] "addLiquidity" .add ', spec)
+        self.assertIn('Routing.methods[1] "removeLiquidity" .remove ', spec)
+        self.assertEqual(proof.count("verify_shares _root_.Routing.methods"), 2)
+        self.assertEqual(proof.count("certified.sharesHistory"), 2)
 
     def test_markets(self):
         for name in ("QuotedMarket", "LiquidityMarket"):

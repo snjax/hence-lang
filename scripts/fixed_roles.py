@@ -21,7 +21,7 @@ ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 def modules(accounts, products, distinct=(), *, funded=False, liquidity=()):
     return (MODULES + (BOOK_MODULES if accounts else ()) + (fixed_product.MODULES if products else ())
-            + (fixed_liquidity_rule.MODULES if liquidity else ())
+            + fixed_liquidity_rule.modules(liquidity)
             + (("IR.Auto.Batch.Apart",) if distinct else ()) + (fuel.MODULES if funded else ()))
 
 
