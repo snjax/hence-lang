@@ -31,6 +31,13 @@ class Workload:
             report["replays"] = [r.report() for r in self.replays]
         return report
 
+    def scope(self, client):
+        """Leave key decoding to the actual DSL endpoints and pair metadata in Lean."""
+        sources = [r.workload for r in self.replays] or [self]
+        return list(dict.fromkeys(q for source in sources
+                                  for i, requests in enumerate(source.requests) if (i == 0) == client
+                                  for q in requests))
+
 
 def read(path, client, fields, indices):
     if not isinstance(client, str) or not client or client in fields:

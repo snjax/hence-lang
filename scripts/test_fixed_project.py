@@ -28,6 +28,14 @@ class TestProject(unittest.TestCase):
         self.assertEqual([(r["transactions"], r["nested"], r["gasUsed"]) for r in records],
                          [(63, 112, 3749019), (117, 313, 6306827)])
         self.assertEqual(history.requests, project.read(GUIDED).history.requests)
+        self.assertIsNone(plan.requests)
+        self.assertEqual(set(plan.peer_requests),
+                         {q for rec in history.replays for q in rec.workload.requests[1]})
+        self.assertGreater(len(plan.peer_requests), len(set(history.requests[1])))
+        pool = project.read(EXAMPLES / "PoolReplay.json")
+        self.assertEqual(set(pool.requests), set(pool.history.requests[0]))
+        self.assertEqual(set(pool.peer_requests), set(pool.history.requests[1]))
+        self.assertEqual(pool.history.report()["replays"][0]["gasUsed"], 3552682)
         self.assertEqual([len(r.steps) for r in history.replays], [63, 117])
         replay = project.fixed_project_replay
         for data in (b"", b"index\tx\tx\n1\t1\t2", b"index\tx\n2\t1", b"index\tx\n",
@@ -177,7 +185,7 @@ def reject_short_scope(tmp):
 
 def reject_receipts(tmp):
     spec = json.loads(REPLAY.read_bytes())
-    for field in ("client", "providers", "rules", "peerScope"):
+    for field in ("client", "providers", "rules"):
         spec[field] = str(EXAMPLES / spec[field])
     h = spec["history"]
     log = EXAMPLES / h["file"]

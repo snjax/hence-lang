@@ -130,8 +130,6 @@ def read(source):
         if (not isinstance(h, dict) or not {"file", "clientRole"} <= h.keys()
                 or h.keys() - {"file", "clientRole", "optimize", "replay"} or type(h.get("optimize", False)) is not bool):
             raise ValueError("history requires file, clientRole and optionally optimize, replay")
-        if primary["peer_requests"] is None or (views.pair_layout(paths[0].read_text()) and primary["requests"] is None):
-            raise ValueError("history requires a scope for each pair table")
         guided = h.get("optimize", False)
         if guided and any(opt.keys() & {"expected_calls", "call_weights", "zero_transfer_percent"}
                           for opt in hints.values()):
@@ -148,6 +146,18 @@ def read(source):
                 workload = (fixed_project_history.read(path(item["file"]), h["clientRole"], rules.tokens, indices)
                             if i else history)
                 history.replays.append(fixed_project_replay.Replay(workload, path(item["gas"]), item["column"]))
+        # Explicit domains are assertions. Never widen them from the trace.
+        for key, client in (("peer_requests", False), ("requests", True)):
+            if primary[key] is None and (not client or views.pair_layout(paths[0].read_text())):
+                rows = history.scope(client)
+                for option in (primary, *checks.values()):
+                    if option[key] is None:
+                        option[key] = rows
+        seen = [primary]
+        for option in checks.values():
+            if any(same_obligations(option, other) for other in seen):
+                raise ValueError("duplicate set of proof obligations after inferring history scope")
+            seen.append(option)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

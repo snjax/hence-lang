@@ -2,8 +2,6 @@
   "client": "SharePool.lean",
   "providers": "Token.lean",
   "rules": "SharePool.rules",
-  "clientScope": "SharePool.scope.json",
-  "peerScope": "Token.scope.json",
   "history": {
     "file": "../../bench/results/project_pool/history.jsonl",
     "clientRole": "pool",
