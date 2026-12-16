@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceFirstRead
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceTradeRefusal
 import FormalEVM.IR.Auto.ServiceRefusal
@@ -89,12 +90,147 @@ private theorem receipt (src : Source prog r (snapshot (start j f))) {fee : Nat}
   rw [record]
   simpa only [List.append_nil] using reads (.nil (pool := f.owner))
 
+open ServiceFirstRead (site request Failed)
+open ServiceRouteSource (replies)
+variable {p : Process} {token peer to : Address} {ex : Exit} {launched : Bool}
+
+theorem Source.failedRead (src : Source prog r (snapshot p))
+    (direct : r.lookup = false → peer.val = r.target (snapshot p))
+    (passed : passesAt (snapshot p) peer.val r.shared)
+    (bad : PeerCall.result ex = none) {s : DSL.State}
+    (factory : r.lookup = true → s (.scalar "factory") < 2^160)
+    (coin : DSL.Exchange.token s = token.val)
+    (clean : DSL.Ambient.Clean s) (valid : DSL.Exchange.Valid s) :
+    Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceReserveHistory.answer ex :: rs))
+      (history r (snapshot p) s peer.val ++ [.call (request p token peer r.exact) (ServiceReserveHistory.answer ex)]) s := by
+  obtain ⟨_,_,shape⟩ := src.shape
+  refine src.stopped clean valid ?_
+  intro rs
+  rw [src.args.pricing shape src.scope s false peer.val direct factory peer.isLt passed]
+  let d := snapshot p
+  let c := ServiceRouteSource.entry r d s false
+  let vs := replies r peer.val
+  rw [Hop.suffix]
+  cases r.exact
+  · have asset : Liquidity.Term.asset.output .address {c with responses := vs} = some token.val := by
+      rw [← coin]
+      exact Trade.tokenAddress (a := ambient d) (caller := d.caller)
+        (args := (ServiceRouteSource.order r d).args) (static := false) (vs := vs) valid
+    have ready : DSL.wireArgs {c with responses := vs}
+        Liquidity.balanceOf.inputs [Liquidity.Term.who] = some [p.env.owner.val] := by
+      have fit : p.env.owner.val < 2^160 := p.env.owner.isLt
+      simp [c,ServiceRouteSource.entry,d,Liquidity.balanceOf,Liquidity.Term.who,DSL.wireArgs,DSL.Expr.output,DSL.Expr.eval,
+        ServiceRouteSource.context,DSL.Ambient.inject,ambient,DSL.Ty.fits,snapshot,fit]
+    simp only [ServiceRoutes.resolvedSteps,ServiceRoutes.pricedSteps,Liquidity.Term.readReserve]
+    rw [ServiceSourceSteps.readFailed (sig:=Liquidity.balanceOf) asset ready bad]
+    rfl
+  · have target : Trade.Eval c vs (ServiceRouteSource.peer r) peer.val :=
+      fun later => (src.args.operands s false _ direct later).2.2.1
+    have ready : DSL.wireArgs {c with responses := vs} Route.peerPrice.inputs
+        [.arg 0] = some [(ServiceRouteSource.order r d).amount] := by
+      let n := (ServiceRouteSource.order r d).amount
+      have qty : Trade.Eval c vs (.arg 0) n := fun _ => rfl
+      have amt : DSL.Ty.uint.fits n = true := decide_eq_true src.args.valid.amount
+      change (do let a ← DSL.Expr.output (.arg 0) .uint {c with responses := vs}; some [a]) = _
+      rw [qty.output amt (by decide)]
+      rfl
+    simp only [ServiceRoutes.resolvedSteps]
+    rw [ServiceSourceSteps.readFailed (sig:=Route.peerPrice)
+      (target.output (t:=.address) (decide_eq_true peer.isLt) (by decide)) ready bad]
+    rfl
+
+/-- A failed depth check contributes no child to the existing history.
+    The attempted read is still visible in the model's trace. -/
+def ReadReceipt (j : State) (f : World.Frame) (prog : Program) (r : Hop) (p b : Process)
+    (token peer : Address) (ex : Exit) (launched : Bool) : Prop :=
+  ∃ o, run j f = some o ∧ Gate.rejected j b 32 = some o ∧ o.pending = j ∧ o.exit.success = false ∧
+    ∀ s, sameFactory j f r s →
+      let tr := history r (snapshot p) s peer.val
+      let attempted := tr ++ [.call (request p token peer r.exact) (ServiceReserveHistory.answer ex)]
+      (if launched then Reads f.owner (answers r peer.val [ServiceReserveHistory.answer ex]) attempted o.observed
+       else o.observed = p.observations ∧ Reads f.owner (answers r peer.val []) tr o.observed) ∧
+      (DSL.Exchange.token s = token.val → DSL.Ambient.Clean s → DSL.Exchange.Valid s →
+        Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceReserveHistory.answer ex :: rs)) attempted s)
+
+def ReadFailures (j : State) (f : World.Frame) (prog : Program) (r : Hop)
+    (l : ServiceFirstRead.Layout) (token : Address) (p : Process) (peer to : Address) : Prop :=
+  let s := site l p token peer to r.exact
+  s.afford → ∀ {ex b launched}, Failed s ex b launched →
+    ReadReceipt j f prog r p b token peer ex launched
+
+structure Reached (j : State) (f : World.Frame) (r : Hop) (p : Process) (peer : Address) : Prop where
+  book : p.journal.ledger = (writeTransient j f.owner 0 1).ledger
+  frame : p.env = {f with gas := p.env.gas}
+  obs : ServiceRoutes.Observed j f r peer p.observations
+  direct : r.lookup = false → peer.val = r.target (snapshot (start j f))
+
+def resumePrice (j : State) (l : ServiceFirstRead.Layout) (reject : Nat) (token : Address) (r : Hop) :
+    ServiceRoutes.Continue := fun p peer to =>
+  ServiceRoutePrice.replay j p l.query reject l.exit l.gas l.ends token peer to r.exact
+    (fun b _ _ => eval j b)
+
+theorem Reached.readFailures {l : ServiceFirstRead.Layout} (h : Reached j f r p peer)
+    (src : Source prog r (snapshot (start j f)))
+    (pass : passesAt (snapshot p) peer.val r.shared)
+    (gate : Gate.Installed (j.ledger.code f.owner) reject)
+    (parent : run j f = resumePrice j l reject token r p peer to) :
+    ReadFailures j f prog r l token p peer to := by
+  intro paid ex fin launched failed
+  have snap : snapshot p = snapshot (start j f) := by rw [snapshot,h.book,h.frame]; rfl
+  have own : p.env.owner = f.owner := by rw [h.frame]
+  obtain ⟨o,eq,restore,denied,record⟩ := rollback j fin 32
+  have rejected := failed.replay (reject:=reject) paid j (fun b _ _ => eval j b)
+  refine ⟨o,parent.trans (rejected.trans eq),eq,restore,denied,?_⟩
+  obtain ⟨bad,reads⟩ := failed.reads (reject:=reject) (by rw [own,h.book]; exact gate)
+    (by rw [Gate.locked,h.book,own]; exact Gate.acquired (start j f))
+  intro st slot
+  obtain ⟨factory,extend⟩ := ServiceRouteSource.observedReads h.obs slot
+  refine ⟨?_,?_⟩
+  · rw [record,snap]
+    cases launched
+    · change fin.observations = p.observations ∧ _
+      rw [show fin.observations = p.observations from reads]
+      exact ⟨rfl,by simpa only [List.append_nil] using extend Reads.nil⟩
+    · simp only [↓reduceIte,own] at reads
+      obtain ⟨logs,seen,tail⟩ := reads
+      rw [seen]
+      exact extend tail
+  · rw [←snap] at src
+    exact src.failedRead (by rw [snap]; exact h.direct) pass bad factory
+
 /-- The exact charge of the generated check sequence, including the jump to
     REVERT. Running out of gas here still restores the outer journal. -/
-def Denial (path : ServiceRoutes.EntryPath r code reject find)
-    (j : State) (f : World.Frame) (prog : Program) (b : Process) (x to : Address) : Prop :=
-  ¬ passesAt (snapshot (start j f)) x.val r.shared →
-    Receipt j f prog r b x ((path.guard (snapshot b) x.val to.val b.cpu.memory).ticks + 5)
+noncomputable def Denial (path : ServiceRoutes.EntryPath r code reject find)
+    (j : State) (f : World.Frame) (prog : Program) (b : Process) (x to : Address)
+    (post : Process → Address → Address → Prop) : Prop :=
+  let cost := (path.guard (snapshot b) x.val to.val b.cpu.memory).ticks
+  if passesAt (snapshot b) x.val r.shared then
+    cost ≤ b.env.gas → post (Gate.back b r.pricing [x.val,to.val] cost) x to
+  else Receipt j f prog r b x (cost + 5)
+
+def Continues (j : State) (f : World.Frame) (r : Hop) (k : ServiceRoutes.Continue)
+    (post : Process → Address → Address → Prop) : Prop :=
+  ∀ p peer to, Reached j f r p peer → passesAt (snapshot p) peer.val r.shared →
+    run j f = k p peer to → post p peer to
+
+private theorem afterGuard {path : ServiceRoutes.EntryPath r code reject find}
+    {k : ServiceRoutes.Continue} {post : Process → Address → Address → Prop}
+    (src : Source prog r (snapshot (start j f))) (h : Reached j f r b x)
+    (parent : run j f = path.guarded j k to b x)
+    (next : Continues j f r k post) : Denial path j f prog b x to post := by
+  unfold Denial
+  intro cost
+  rw [ServiceRoutes.EntryPath.guarded] at parent
+  split
+  next passed =>
+    intro paid
+    rw [ite_eq_left passed,Market.Exact.low] at parent
+    refine next _ _ _ ⟨h.book,?_,h.obs,h.direct⟩ passed (parent.trans (ite_eq_right (Nat.not_lt.mpr paid)))
+    exact congrArg (fun e : World.Frame => {e with gas := b.env.gas - cost}) h.frame
+  next bad =>
+    rw [ite_eq_right bad] at parent
+    have snap : snapshot b = snapshot (start j f) := by rw [snapshot,h.book,h.frame]; rfl
+    exact receipt src parent h.obs h.direct (by rwa [snap] at bad)
 
 /-- A depth refusal does not launch a child. Every completed child,
     even one that returned malformed data, must have its complete trace. -/
@@ -123,7 +259,8 @@ theorem Source.lookupReceipt (src : Source prog r (snapshot (start j f)))
     ((slot find).trans reg) word bad)
 
 def Guarded (path : ServiceRoutes.EntryPath r code reject find)
-    (j : State) (f : World.Frame) (prog : Program) (factory : Address) (gas g : Nat) : Prop :=
+    (j : State) (f : World.Frame) (prog : Program) (factory : Address) (gas : Nat)
+    (post : Process → Address → Address → Prop) (g : Nat) : Prop :=
   let d := snapshot (start j f)
   let p := atEntry j f g r.reader.finish (r.stack d)
   let b := r.arrival find p
@@ -141,13 +278,8 @@ def Guarded (path : ServiceRoutes.EntryPath r code reject find)
       match StaticRead.answer a.exit with
       | none => LookupReceipt j f prog r fin factory asset a.exit true
       | some n => 65 ≤ fin.env.gas →
-        Denial path j f prog (ServiceFind.back b gas factory asset r.resume [to.val] a n) (address n) to
-  else Denial path j f prog b asset to
-
-private theorem snapshot_eq {t : Process} (ledger : t.journal.ledger = b.journal.ledger)
-    (frame : t.env = {b.env with gas := t.env.gas}) : snapshot t = snapshot b := by
-  rw [snapshot,ledger,frame]
-  rfl
+        Denial path j f prog (ServiceFind.back b gas factory asset r.resume [to.val] a n) (address n) to post
+  else Denial path j f prog b asset to post
 
 private theorem checked (path : ServiceRoutes.EntryPath r code reject find)
     (registry : ServiceFind.Certificate code reject find gas input output)
@@ -155,12 +287,12 @@ private theorem checked (path : ServiceRoutes.EntryPath r code reject find)
     (img : j.ledger.code f.codeAt = code) (owner : f.codeAt = f.owner)
     (reg : r.lookup = true → (project j f.owner).current Find.slot = factory.val)
     (write : f.readOnly = false) {g : Nat} {k : ServiceRoutes.Continue}
+    {post : Process → Address → Address → Prop} (next : Continues j f r k post)
     (parent : run j f = path.outcome j
       (atEntry j f g r.reader.finish (r.stack (snapshot (start j f)))) gas factory k) :
-    Guarded path j f prog factory gas g := by
+    Guarded path j f prog factory gas post g := by
   unfold Guarded
   intro d p b asset to enough
-  have original : snapshot b = d := rfl
   have width : asset.val = r.target d := Nat.mod_eq_of_lt src.args.valid.address
   change run j f = path.outcome j p gas factory k at parent
   have rw : p.env.readOnly = false := write
@@ -203,22 +335,18 @@ private theorem checked (path : ServiceRoutes.EntryPath r code reject find)
           (target:=factory) (localOwner.trans pool)) .nil
         rw [←pool]; exact cov
       | some n =>
-        intro left bad
+        intro left
         rw [value] at parent
         dsimp only at parent
         rw [ite_eq_right (Nat.not_lt.mpr left)] at parent
         let t := ServiceFind.back b gas factory asset r.resume [to.val] a n
         have ledger : t.journal.ledger = b.journal.ledger :=
           (StaticRead.ledger ran [r.resume,to.val]).trans (ServiceFind.readyLedger b gas asset r.resume [to.val])
-        have frame : t.env = {b.env with gas := t.env.gas} := by
-          dsimp only [t,ServiceFind.back,ServiceFind.finish,Gate.back,next,StaticRead.finish,
-            Find.readyAt,applyStorage]
-        have snap : snapshot t = d := (snapshot_eq (b:=b) (t:=t) ledger frame).trans original
+        have stable : t.env = {b.env with gas := t.env.gas} := rfl
         have peer : (address n).val = n := Nat.mod_eq_of_lt (StaticRead.clean value)
-        have fail : ¬ passesAt (snapshot t) (address n).val r.shared := by rw [snap]; exact bad
         change run j f = path.guarded j k to t (address n) at parent
-        rw [ServiceRoutes.EntryPath.guarded,ite_eq_right fail] at parent
-        refine receipt src parent ?_ (by simp [yes]) bad
+        refine afterGuard src ⟨ledger.trans book,?_,?_,by simp [yes]⟩ parent next
+        · exact stable.trans (congrArg (fun e : World.Frame => {e with gas := t.env.gas}) env)
         rw [ServiceRoutes.Observed,ite_eq_left yes]
         refine ⟨q,factory,asset,a,reg yes,width,localOwner.trans pool,ran,?_,by rw [peer]; exact value,?_⟩
         · rw [← pool]; exact cov
@@ -226,18 +354,15 @@ private theorem checked (path : ServiceRoutes.EntryPath r code reject find)
           rw [first,List.nil_append]
   next no =>
     rw [ite_eq_right no] at parent
-    intro bad
     change run j f = path.guarded j k to b asset at parent
-    have fail : ¬ passesAt (snapshot b) asset.val r.shared := by rw [original]; exact bad
-    rw [ServiceRoutes.EntryPath.guarded,ite_eq_right fail] at parent
-    refine receipt src parent ?_ (fun _ => width) bad
+    refine afterGuard src ⟨rfl,rfl,?_,fun _ => width⟩ parent next
     rw [ServiceRoutes.Observed,ite_eq_right no]
     rfl
 
 /-- This obligation ranges over every generated Hop in a checked program.
     Initial decoder failures are handled separately by Early.Failures. -/
 def Failures (prog : Program) (code : EVM.Bytes) (ts : Targets) (hs : List Header)
-    (hops : List Hop) (reject find gas : Nat) : Prop :=
+    (hops : List Hop) (reject find gas : Nat) (l : ServiceFirstRead.Layout) : Prop :=
   ∀ r ∈ hops, ∀ (j : State) (f : World.Frame) (token factory : Address),
     j.ledger.code f.codeAt = code → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = ServiceRoute.tag r.endpoint →
@@ -249,17 +374,31 @@ def Failures (prog : Program) (code : EVM.Bytes) (ts : Targets) (hs : List Heade
       h.accepts d = true → r.valid d → ¬ Gate.locked j f.owner → f.readOnly = false →
       ∃ path : ServiceRoutes.EntryPath r code reject find,
         Resumed j f (fun g => path.outcome j (atEntry j f g r.reader.finish (r.stack d))
-          gas factory (fun b _ _ => eval j b)) (Guarded path j f prog factory gas)
+          gas factory (resumePrice j l reject token r))
+          (Guarded path j f prog factory gas (ReadFailures j f prog r l token))
 
-theorem certify {raw deps q ts receiver hs rs hops sites query collect settlements}
+theorem certify {raw deps q ts receiver hs rs hops sites query collect settlements exit peerGas}
     (c : ServiceRouteSource.Certificate raw deps code q ts receiver hs rs hops find sites
       query collect settlements gas)
+    (prices : ServiceRoutePrice.Certificate code sites settlements query (GatedBucket.rejectPC q) exit peerGas)
     (bounds : hops.all bounded = true) (src : Translation raw deps prog)
     (parsed : prog.valid = true ∧ prog.base.contract = DSL.Exchange.contract) :
-    Failures prog code ts hs hops (GatedBucket.rejectPC q) find gas := by
+    Failures prog code ts hs hops (GatedBucket.rejectPC q) find gas ⟨query,exit,peerGas,settlements⟩ := by
   intro r mem j f token factory img native hit owner cash slot reg
+  let l := ServiceFirstRead.Layout.mk query exit peerGas settlements
+  let k := resumePrice j l (GatedBucket.rejectPC q) token r
+  have agree : ∀ p peer to, ServiceRoutes.Ready code sites j f r token peer to p →
+      eval j p = k p peer to := by
+    intro p peer to ready
+    have ctx : ServiceRoutePrice.Site code token p :=
+      ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
+    have cpu := ready.cpu
+    unfold k resumePrice
+    cases side : r.exact <;> rw [side] at cpu
+    · exact prices.input ctx cpu (ready.positive side) j (fun b _ _ => eval j b) (by intros; rfl)
+    · exact prices.output ctx cpu j (fun b _ _ => eval j b) (by intros; rfl)
   obtain ⟨h,member,matched,before,path⟩ := c.methods src r mem j f token factory img native hit
-    owner cash slot reg (fun b _ _ => eval j b) (by intros; rfl)
+    owner cash slot reg k agree
   refine ⟨h,member,matched,before,?_⟩
   intro d admit ok free write
   obtain ⟨e,front,shape,decode⟩ := c.entries src r mem
@@ -273,6 +412,8 @@ theorem certify {raw deps q ts receiver hs rs hops sites query collect settlemen
     ⟨parsed.1,parsed.2,⟨e,front,shape⟩,List.all_eq_true.mp bounds r mem,args,env⟩
   refine ⟨c.routes.paths r mem,path.resume ⟨admit,ok⟩ free ?_⟩
   intro g parent
-  exact checked (c.routes.paths r mem) c.registry link img owner reg write parent
+  refine checked (c.routes.paths r mem) c.registry link img owner reg write ?_ parent
+  intro p peer to reached passed ran
+  exact reached.readFailures link passed (by rw [←owner,img]; exact prices.peer.gate) ran
 
 end FormalEVM.IR.Auto.ServiceRouteRefusal

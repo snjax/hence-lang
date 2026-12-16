@@ -31,6 +31,7 @@ def main():
                 text = split_prices(text.decode()).encode()
                 text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
                         .replace(b"tokenToTokenSwapInput", b"bridgeInput")
+                        .replace(b"tokenToExchangeSwapOutput", b"remainingToken")
                         .replace(b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity"))
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
@@ -123,7 +124,10 @@ def main():
         lookups = coverage["routedGuardFailures"]["factoryRefusals"]["signatures"]
         assert len(lookups) == 4 and renamed in lookups
         assert set(lookups) == {sig for sig, row in routes.items() if row["stage"] == "afterFactory"}
-        audit.routes = [(name, (row["stage"] == "afterFactory", row["conditions"]))
+        reads = coverage["routedGuardFailures"]["firstPriceReadRefusals"]["bySignature"]
+        assert reads[renamed] == "balanceOf"
+        assert reads["remainingToken(uint256,uint256,uint256,uint256,address)"] == "getEthToTokenOutputPrice"
+        audit.routes = [(name, (row["stage"] == "afterFactory", (reads[name] == "balanceOf", row["conditions"])))
                         for name, row in routes.items()]
         audit.routes.append(audit.routes[0])
         reject(lambda: audit.coverage(abi), "routed guard coverage differs")

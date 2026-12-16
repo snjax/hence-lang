@@ -401,6 +401,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
   routedRefusals : ∀ {p}, DSL.Service.Translation actions imports p →
     ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas
+        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩
   routedPricing : ServiceRoutePrice.History body w.peerSites w.settlements w.query w.reject w.priceExit w.peerQuote
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
@@ -423,7 +424,8 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
   refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
     h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,(routes.pricing h.routedBounds).history,
-    fun {_} src => ServiceRouteRefusal.certify routes h.routedBounds src (h.program src),
+    fun {_} src => ServiceRouteRefusal.certify routes
+      ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,
     h.lpEntry.resolution,liquidity.history payments h.lpPrice,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d

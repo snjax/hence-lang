@@ -166,6 +166,11 @@ def main():
             signatures = routes["bySignature"]
             assert set(signatures) == set(report["coverage"]["checkedFields"]["routedResult"])
             assert len(signatures) == 8
+            first_read = routes["firstPriceReadRefusals"]
+            assert first_read["requires"] == factory["requires"]
+            assert first_read["reasons"] == factory["reasons"][:-1]
+            assert first_read["bySignature"] == {
+                name: "balanceOf" if "Input" in name else "getEthToTokenOutputPrice" for name in signatures}
             for signature, row in signatures.items():
                 lookup = signature.startswith("tokenToToken")
                 assert row["stage"] == ("afterFactory" if lookup else "afterLock")

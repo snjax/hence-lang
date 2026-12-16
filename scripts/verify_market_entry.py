@@ -76,7 +76,8 @@ example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
 example {p : DSL.Service.Program}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
     let w := Candidate.witness
-    IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas :=
+    IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas
+        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ :=
   Candidate.stages.verify.routedRefusals (Candidate.sources.translation.mp src)
 
 -- Check both the concrete reporting witness and the public certificate.
@@ -84,7 +85,8 @@ example {p : DSL.Service.Program}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
     ∃ w : Market.Replay.Witness,
       IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body w.early ∧
-      IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas := by
+      IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas
+        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
   obtain ⟨_,w,_,_,early,late⟩ := delivered.routedRefusals src
   exact ⟨w,early,late⟩
 
@@ -146,7 +148,7 @@ private def coverageField : Market.Replay.Role → String
   let floor := (w.floor.strict, w.floor.amount, w.lpLayout.minimum)
   let lp := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
     ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
-  let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, r.shared.map routedCondition)
+  let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, (r.exact matches .input), r.shared.map routedCondition)
   IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor,lp,routes)).compress)
 """
 
@@ -209,13 +211,18 @@ class MarketAudit(auto_trust.Audit):
         # Lookup routes can run the next checks only after the actual child
         # returns an ABI address. Keep the two phases distinct in the report.
         stages = {name: dict(stage="afterFactory" if lookup else "afterLock", conditions=checks)
-                  for name, (lookup, checks) in self.routes}
+                  for name, (lookup, (_, checks)) in self.routes}
+        first_read = {name: "balanceOf" if exact_input else "getEthToTokenOutputPrice"
+                      for name, (_, (exact_input, _)) in self.routes}
         lookup = [name for name, (find, _) in self.routes if find]
+        read_requires = ["gasToStaticCall", "completedChildIfLaunched"]
+        read_reasons = ["depthLimit", "revert", "exception", "empty", "short"]
         routed = dict(bySignature=stages, rollback="meteredParentFrame",
                       requires=["admittedUnlockedWritableFrame", "gasToReachChecks"],
-                      factoryRefusals=dict(signatures=lookup,
-                          requires=["gasToStaticCall", "completedChildIfLaunched"],
-                          reasons=["depthLimit", "revert", "exception", "empty", "short", "dirtyAddress"]))
+                      factoryRefusals=dict(signatures=lookup, requires=read_requires,
+                                           reasons=read_reasons + ["dirtyAddress"]),
+                      firstPriceReadRefusals=dict(bySignature=first_read, requires=read_requires,
+                                                  reasons=read_reasons))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,
