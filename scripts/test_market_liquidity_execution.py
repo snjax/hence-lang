@@ -1,5 +1,6 @@
 """Certify both LP selectors from run through settlement on relocated images."""
 import json
+import re
 import subprocess
 
 import market_find
@@ -44,14 +45,25 @@ def Settlements : Prop :=
 
 theorem settlements : Settlements := ServiceLPResult.certify charge.shared liquidityLogs
 
+def Priced (c : ServiceLiquidityEntry.Costs) : Prop :=
+  ServiceMoreIssue.ExecutionAt raw code {replay.bounds(add)} {at['query']} reject
+    {market_proportion.site(at, True)} {at['addPriced']} {at['collect']} {at['issued']} {at['perform']} {at['transferGas']}
+    c.addGuard c.overflow (some c.addWrite) ∧
+  ServiceRedemption.ExecutionAt raw code {replay.bounds(burn)} {at['query']} reject
+    {market_proportion.site(at, False)} {at['removePriced']} {at['refundShares']} {at['perform']} {at['transferGas']} {at['removed']}
+    c.removeGuard c.owner c.funds (some c.removeWrite)
+
+theorem priced : Priced lpCosts :=
+  ⟨ServiceMoreIssue.certifyAt lpPrice added addGuard addFits charge liquidityLogs,
+    ServiceRedemption.certifyAt lpPrice removed removeGuard removeOwner removeFunds
+      (by native_decide) liquidityPay⟩
+
 def Closed : Prop :=
   ServiceLiquidityEntry.Execution {layout}
 
 theorem closed : Closed :=
   liquidityEntry.resolution.execute parsed seed charge liquidityLogs
-    (ServiceMoreIssue.certify lpPrice added addGuard addFits charge liquidityLogs)
-    (ServiceRedemption.certify lpPrice removed removeGuard removeOwner removeFunds
-      (by native_decide) liquidityPay)
+    priced.1.forget priced.2.forget
 
 def History : Prop := ServiceLiquidityEntry.History {layout}
 
@@ -129,22 +141,25 @@ end
 end FormalEVM.Candidate
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : Closed ∧ Settlements ∧ History ∧ executionOK = true :=
-  ⟨closed,settlements,history,checkedExecution⟩
+theorem delivered : Priced lpCosts ∧ Closed ∧ Settlements ∧ History ∧ executionOK = true :=
+  ⟨priced,closed,settlements,history,checkedExecution⟩
 end FormalEVM.Request
 """
 
 
 def check(source, plan, code, at, strict_add):
-    parts = [f"import {MODULE}", replay.prelude(source, plan, code, at),
+    costs = {}
+    fragments = [*replay.fragments(code, at, plan["liquidity"]["issue"], "add", costs=costs),
+                 *replay.fragments(code, at, plan["liquidity"]["burn"], "remove", costs=costs)]
+    header = replay.prelude(source, plan, code, at)
+    parts = [f"import {MODULE}", header,
              replay.admission(plan, at), replay.decoding(plan, code, at),
              market_liquidity_entry.generate(plan, code, at, replay.OPS),
              market_quotes.generate(plan, code, at),
              market_proportion.generate(plan, code, at, replay.OPS, replay.entry_steps),
              market_find.generate(plan, code, at), market_seed.generate(plan, code, at),
              market_liquidity_logs.generate(plan, code, at),
-             *replay.fragments(code, at, plan["liquidity"]["issue"], "add"),
-             *replay.fragments(code, at, plan["liquidity"]["burn"], "remove"),
+             *fragments, replay.liquidity_prices(costs),
              exercise(plan, at, strict_add)]
     text = replay.auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:
@@ -154,6 +169,26 @@ def check(source, plan, code, at, strict_add):
     names = {item["name"].split(".")[2] for item in report["additional"]}
     assert {"parsed", "lpSource", "pairKernel", "seed", "charge", "liquidityPay",
             "checkedExecution"} <= names, names
+    if strict_add:
+        # Keep the same valid bytecode, reduce each write allowance by one
+        # in the storage proof itself. Both calls must fail at their own cap.
+        trial = "\n".join([header, *fragments, "end FormalEVM.Candidate"])
+        for side in ("addWrite", "removeWrite"):
+            cap = costs[side]
+            old = f"reject (some {cap}) := by"
+            assert old in trial
+            trial = trial.replace(old, f"reject (some {cap-1}) := by", 1)
+        try:
+            replay.check(trial)
+        except subprocess.CalledProcessError as err:
+            output = err.stdout + err.stderr
+            errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
+            rejected = [trial.splitlines()[int(n)-1].split()[0] for n, msg in errors
+                        if "omega could not prove" in msg]
+            assert sorted(rejected) == ["replay_add", "replay_remove"] and len(errors) == 2, output
+        else:
+            raise AssertionError("underpriced storage paths accepted")
+    return costs
 
 
 def main():
@@ -168,13 +203,19 @@ def main():
                      "event RemoveLiquidity(address, Nat, Nat)"),
     ]
     assert "amount < maxTokens" in sources[0] and "eth > minEth" in sources[1]
+    prices = []
     positions = set()
     for source, plan in zip(sources, replay.market.trade_plans(sources), strict=True):
         code, at, _ = replay.market.link_runtime(plan)
         positions.add(tuple(at[key] for key in market_liquidity_entry.LOCKS))
-        check(source, plan, code, at, source == sources[0])
+        prices.append(check(source, plan, code, at, source == sources[0]))
     assert len(positions) == 2
-    print("LP run verified for both selectors, three branches and two altered DSL layouts")
+    add, burn = prices
+    for side in ("add", "remove"):
+        delta = add[side + "Guard"] - burn[side + "Guard"]
+        assert delta != 0 and add[side + "Write"] - burn[side + "Write"] == delta
+    assert all(add[key] == burn[key] for key in ("overflow", "owner", "funds"))
+    print("LP run and storage limits verified on two altered layouts, both underpriced writes rejected")
 
 
 if __name__ == "__main__":
