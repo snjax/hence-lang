@@ -73,7 +73,7 @@ class Sender(unittest.TestCase):
     def test_invalid_move(self):
         row = move(3)
         for bad in (move(0), move(-1), move(True), move(2**256 - 2**160 + 1),
-                    dict(row, types=["uint256", "address"]), dict(row, ack=True),
+                    dict(row, types=["uint256", "address"]), dict(row, ack=1),
                     dict(row, before=[["lt", ["lit", 0], ["arg", 1]]]),
                     dict(row, writes=[[0, ["arg", 1]]]),
                     dict(row, tests=[["eq", ["arg", 1], ["lit", 0]]]),
@@ -90,8 +90,10 @@ class Sender(unittest.TestCase):
             maximum, last = 2**256 - 1, 2**160 - 1
             sig = rpc.keccak(b"send(address,uint256)")[:10]
             topic = rpc.keccak(b"Moved(address,address,uint256)")
-            for base, tag in ((3, None), (maximum - last, int(topic, 16))):
-                rt = fixed_update_image.compile_runtime(fixed_updates.Updates([move(base, tag)])).code
+            for base, tag, ack in ((3, None, False), (maximum-last, int(topic, 16), False),
+                                   (4, None, True), (maximum-last, int(topic, 16), True)):
+                row = dict(move(base, tag), ack=ack)
+                rt = fixed_update_image.compile_runtime(fixed_updates.Updates([row])).code
                 at = create(rpc, alice, rt, constructor.creation(rt, types=[], bindings=[]))
                 # An intentionally overfunded pair exercises rollback after the debit.
                 state = {base - 1: 99, base: 0, base+a: maximum, base+b: 1, base+last: 0}
@@ -100,7 +102,7 @@ class Sender(unittest.TestCase):
 
                 def send(src, dst, n, ok=True):
                     tx = {"from": src, "to": at, "gas": hex(200000), "data": sig + encode([dst, n])}
-                    self.assertEqual(rpc.query(tx), (ok, "0x"))
+                    self.assertEqual(rpc.query(tx), (ok, "0x" + (word(1) if ok and ack else "")))
                     receipt = rpc.send(tx)
                     self.assertEqual(receipt["status"], hex(int(ok)))
                     if ok:

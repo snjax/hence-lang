@@ -416,7 +416,7 @@ class Updates:
             if type(base) is not int or not 0 < base <= 2**256 - 2**160:
                 raise ValueError("invalid address range for local move")
             if (row["types"] != ["address", "uint256"] or row["tests"] or row["writes"]
-                    or row.get("before") or row.get("ack")
+                    or row.get("before") or type(row.get("ack", False)) is not bool
                     or any(kind not in ("arg", "caller", "time", "lit")
                            or (kind == "arg" and (type(i) is not int or i not in (0, 1)))
                            for log in row["logs"] for _, (kind, i) in log["args"])):
