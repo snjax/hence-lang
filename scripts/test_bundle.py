@@ -58,6 +58,12 @@ def rejection_controls(config, folder):
                         ("opcode", "part0 5 .static")]:
         expected[len(lines)+1] = label
         lines.append(f"example : Binds plan part1 {link} := by bind_bundle")
+    for label, parts in [
+            ("missing leaf", "[part1,part2]"),
+            ("dynamic target", "[{part0 with image := [0x33,0x5a,0xfa]}]"),
+            ("unsupported opcode", "[{part0 with image := [0x00,0xf0]}]")]:
+        expected[len(lines)+1] = label
+        lines.append(f"example : Proof.Bundle.Closed {parts} = true := by decide +kernel")
     lines.append("end FormalEVM.GeneratedBundle")
     path = folder / "Wrong.lean"
     path.write_text("\n".join(lines) + "\n")
@@ -72,12 +78,45 @@ def rejection_controls(config, folder):
     print("Lean rejected", ", ".join(expected.values()))
 
 
+def implicit_calls(folder):
+    path = folder / "unlisted.json"
+    image = folder / "other.hex"
+    spec = dict(sender=SENDER, nonce=0, items=[dict(name="Cycle", runtime=image.name)])
+    path.write_text(json.dumps(spec))
+    # Neither an explicit site nor an acyclic graph is required.
+    image.write_text("5f5f5f5f73" + FIRST[2:] + "5afa00")
+    cycle = bundle.generate(path, folder / "recursive")
+    assert cycle["closed"] and not cycle["links"]
+    image.write_text("5f5f5f5f335afa00")
+    rejected = folder / "rejected"
+    try:
+        bundle.generate(path, rejected)
+    except ValueError as exc:
+        assert "Lean rejected deployment plan" in str(exc) and "Closed" in str(exc), str(exc)
+        assert not rejected.exists()
+    else:
+        raise AssertionError("Implicit dynamic call passed as closed")
+    path.write_text(json.dumps(spec | dict(closed=False)))
+    partial = bundle.generate(path, folder / "partial")
+    assert not partial["closed"] and "execution assumed" in bundle.scope(partial)
+    assert "theorem executes" not in (folder / "partial/BundleRequest.lean").read_text()
+    path.write_text(json.dumps(spec | dict(closed=0)))
+    try:
+        bundle.plan(path)
+    except ValueError as exc:
+        assert "boolean for closed" in str(exc)
+    else:
+        raise AssertionError("Non-boolean disabled execution proof")
+    print("Proved unlisted self-call, rejected implicit dynamic call, checked explicit partial mode")
+
+
 def main():
     bundle.build()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         path, out = fixture(folder), folder / "package"
         config = bundle.generate(path, out)
+        assert config["closed"] and "theorem executes" in (out / "BundleRequest.lean").read_text()
         assert config["items"][1]["address"] == SECOND
         assert len(config["links"]) == 3
         assert bundle.generate(path, out, check=True) == config
@@ -91,6 +130,7 @@ def main():
         else:
             raise AssertionError("Changed output was accepted")
         rejection_controls(config, folder)
+        implicit_calls(folder)
 
 
 if __name__ == "__main__":

@@ -65,6 +65,9 @@ def exercise(root, engine, source, *, explain_only=False):
         run(work, "build", src, out, success=False, contains="--at")
         run(work, "build", src, out, *options[:2], success=False, contains="--peer")
     report = run(work, "build", src, out, *options, contains="Verified  ")
+    if engine == "bundle":
+        assert "all invocation sequences rooted in the plan" in report
+        assert "theorem executes" in (work / out / "BundleRequest.lean").read_text()
     if engine == "static":
         # Neither the address nor the source of the peer may come from the delivery.
         run(work, "verify", src, out, "--at", target[:-1] + "1", "--peer", peer.name,

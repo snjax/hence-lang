@@ -168,10 +168,11 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
             build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust,
                   candidate=candidate, pack=pack, gas=gas)
     elif engine == "bundle":
-        from bundle import generate
+        from bundle import generate, scope
         plan = generate(source, folder, check=verify)
         print(f"{len(plan['items'])} creations, {len(plan['links'])} linked calls, "
               f"{plan['total']} deployment gas")
+        print("Execution coverage  " + scope(plan))
     else:
         raise ValueError("unknown compiler profile")
 
@@ -229,6 +230,7 @@ def perform(args, source):
         print(f"Profile  {engine} ({ENGINES[engine]})", flush=True)
         if args.command == "explain":
             plan = bundle.plan(source)
+            print("Requested coverage  " + bundle.scope(plan))
             for item in plan["items"]:
                 print(f"  {item['name']}  {item['address']}  nonce {item['nonce']}")
             return

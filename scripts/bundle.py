@@ -73,7 +73,10 @@ def price(image):
 
 def plan(path):
     spec = json.loads(path.read_bytes(), object_pairs_hook=unique)
-    fields(spec, ("sender", "nonce", "items"))
+    fields(spec, ("sender", "nonce", "items"), ("closed",))
+    closed = spec.get("closed", True)
+    if type(closed) is not bool:
+        raise ValueError("Expected a boolean for closed")
     folder = path.resolve().parent
     sender = addr(spec["sender"])
     nonce = nat(spec["nonce"], 64)
@@ -126,7 +129,7 @@ def plan(path):
         limit = nat(item.get("limit", paid), 64)
         rows.append(dict(name=item["name"], nonce=nonce+i, address=address(targets[i]),
                          limit=limit, paid=paid, stores=stores, creation=init.hex(), runtime=image.hex()))
-    return dict(sender=address(sender), nonce=nonce, items=rows, links=sites,
+    return dict(sender=address(sender), nonce=nonce, closed=closed, items=rows, links=sites,
                 total=sum(row["paid"] for row in rows))
 
 
@@ -154,6 +157,12 @@ def source(config):
                   f"theorem certified : Certified sender {config['nonce']} plan := by certify_bundle",
                   f"theorem gas : cost plan = {config['total']} := by rfl"])
     roots = ["certified", "gas"]
+    if config["closed"]:
+        lines.extend([
+            "", "theorem closed : Proof.Bundle.Closed plan = true := by decide +kernel",
+            "theorem executes : Executes sender plan := certified.execute closed",
+        ])
+        roots.extend(["closed", "executes"])
     for n, site in enumerate(config["links"]):
         src, dst = f"part{site['source']}", f"part{site['target']}"
         pc, mode = site["pc"], MODES[site["kind"]]
@@ -183,7 +192,9 @@ def replay(code, roots):
                                 path.with_suffix(".olean"), path], env=env, cwd=ROOT,
                                text=True, capture_output=True)
         if proc.returncode:
-            raise ValueError("Lean rejected deployment plan\n" + proc.stdout + proc.stderr)
+            scope = (" (including all runtime opcodes and fixed call targets)"
+                     if "closed" in roots else "")
+            raise ValueError(f"Lean rejected deployment plan{scope}\n" + proc.stdout + proc.stderr)
         results = re.findall(r"^'FormalEVM\.GeneratedBundle\.(\w+)' "
                              r"(?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)$",
                              proc.stdout, re.M)
@@ -222,6 +233,11 @@ def build():
     lake_build.build("FormalEVM.Proof.Bundle")
 
 
+def scope(config):
+    return ("all invocation sequences rooted in the plan, including failed exits"
+            if config["closed"] else "supported histories only, execution assumed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
@@ -235,6 +251,7 @@ def main():
         raise SystemExit(str(exc)) from exc
     print(f"Certified {len(result['items'])} creations, {len(result['links'])} call sites, "
           f"{result['total']} deployment gas")
+    print("Execution coverage  " + scope(result))
 
 
 if __name__ == "__main__":

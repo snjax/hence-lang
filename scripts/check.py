@@ -71,6 +71,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "World.Execution.Coverage.network_total", "World.Execution.Coverage.network_children",
     "World.Execution.Coverage.Direct.target", "World.Execution.Coverage.Direct.network",
     "World.Execution.Coverage.Direct.total",
+    "Proof.Bundle.Installed.total", "Proof.Bundle.Certified.execute",
     "World.Execution.Coverage.Network.of_catalog", "World.Execution.Coverage.Network.receipt",
     "IR.Auto.FrameProof.Remote.Local.validate", "IR.Auto.FrameProof.Remote.Local.fromCatalog",
     "IR.Auto.FrameProof.Remote.Local.fromBytes",
@@ -991,6 +992,7 @@ def main():
     run("lake", "build")
     run(sys.executable, "-B", "scripts/check_evm_closure.py")
     run(sys.executable, "-B", "scripts/test_code_coverage.py")
+    run(sys.executable, "-B", "scripts/test_bundle.py")
     with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
         checks(args)
     print(f"Replayed {len(sources)} local modules", flush=True)

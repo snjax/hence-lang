@@ -1,4 +1,5 @@
 import FormalEVM.Proof.Bundle.Link
+import FormalEVM.Proof.Bundle.Network
 
 /-! Small proof scripts for closed deployment plans. These expand to ordinary
     Lean proofs. The generator never supplies reduction axioms. -/

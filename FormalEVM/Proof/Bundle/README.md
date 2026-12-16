@@ -28,11 +28,16 @@ Each item is one zero-value CREATE transaction, in nonce order. Names identify a
 
 Links use the byte offset of a `PUSH20` followed by `GAS` and `CALL`, `DELEGATECALL` or `STATICCALL`. They check fixed bytes by default. Set `fill` only for a zero placeholder and an automatic constructor. The resulting transaction and runtime bytes are in `plan.json` and individual hex files.
 
+By default the generator scans **every** linked image, including call sites absent from `links`. Each opcode must be supported and each call must use a literal target inside the plan followed by a gas argument from `GAS` or a push. The check follows instruction boundaries and skips push data. Cycles and self-calls are allowed. A failed check stops package creation.
+
+Set the top-level JSON field `"closed": false` only when requesting the narrower deployment and link certificate, for example when a target comes from storage. The CLI states the remaining execution assumption. The chosen mode is recorded in the regenerated plan. Rebuild older packages to obtain the new format.
+
 ## Scope
 
 * `certified.deployed ledger free` gives all constructor receipts and activations, installed code, exact storage at each new account, balances and the unchanged state of other addresses. It assumes validated outer transactions and vacancy as defined by `Proof.Account.vacant`. The model projects out fee settlement and EOA nonce updates.
 * `certified.lifetime` transports installation and proven runtime behaviours through each supported `World.series`, including nested and reverted frames. An unsupported history does not satisfy the premise.
+* In the default mode `executes` supplies the receipts and final journal for every finite sequence of frame invocations rooted at plan addresses. It proves one receipt per invocation and preserves `certified.lifetime`'s observations. The proof needs no prior results or gas lower bounds. A receipt can record a revert or an exceptional halt. Method semantics still require the corresponding `Implements` certificate. This result uses frame inputs and omits transaction signatures, fees and upfront value transfers.
 * `invoke0` and subsequent site lemmas start at the declared PC of the actual caller. They express `eval` through `dispatch` for arbitrary stacks, budgets, memory, warmth, depth and static flags. A callee certificate is required, for example `Implements.pure cert.actual` with a verified library. The proof propagates `none` when the child is unsupported. It makes no reachability or call-site coverage claim.
 * `certify_bundle` uses local constructor receipts if present and otherwise checks by reduction. `bind_bundle` checks literal links. Both expand to ordinary Lean proofs. The output has no runtime assertions about uncertified business logic.
 
-The test fixture uses a constructor writing a slot, all three call modes and a 256-byte runtime. Negative cases alter the placement, code, gas, post-state and call-site declarations directly in Lean, bypassing the manifest validator.
+The tests cover a constructor writing a slot, all three call modes, a 256-byte runtime and an unlisted recursive call. Negative cases alter the placement, code, gas, post-state, call-site declarations and network directly in Lean, bypassing the manifest validator. A separate CLI check rejects a dynamic target in default mode.
