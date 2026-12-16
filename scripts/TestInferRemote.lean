@@ -4,7 +4,7 @@ import FormalEVM.IR.Auto.InferRemote
 import FormalEVM.IR.Auto.Interfaces
 
 open FormalEVM DSL.Fixed IR.Auto
-open scoped DSL.Fixed
+open scoped DSL.Fixed DSL.Fixed.Peer
 
 namespace TestInferRemote
 structure State where
@@ -33,10 +33,10 @@ def methods : List (Endpoint State) := api (s, msg) {
 def remotes := infer_remotes methods using slots
 #eval RemotePlan.exportPlans remotes
 #guard remotes == [
-  ⟨"live", 1, 0x70a08231, ["self"], none, [], none⟩,
-  ⟨"sync", 3, EVM.methodID "price()", [], some 0, [], none⟩,
-  ⟨"mine", 1, 0x70a08231, ["sender"], none, [], none⟩,
-  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, [], none⟩]
+  ⟨"live", 1, 0x70a08231, ["self"], none, [], none, []⟩,
+  ⟨"sync", 3, EVM.methodID "price()", [], some 0, [], none, []⟩,
+  ⟨"mine", 1, 0x70a08231, ["sender"], none, [], none, []⟩,
+  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, [], none, []⟩]
 
 def relocated := infer_remotes methods.reverse using moved
 #guard relocated.map (·.name) == ["pull", "mine", "sync", "live"]
@@ -99,8 +99,8 @@ def allowance : List (Endpoint State) := api (s, msg) {
     update s { cached = n }
 }
 #guard (infer_remotes allowance using slots) == [
-  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, [], none⟩,
-  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, [], none⟩]
+  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, [], none, []⟩,
+  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, [], none, []⟩]
 #guard (infer_interfaces allowance using slots).map Header.canonical ==
   ["allowance(address,address)", "allowance(address,address)"]
 
@@ -187,6 +187,63 @@ def guarded : List (Endpoint State) := api (s, msg) {
   some ⟨[.eq (.arg 0) .caller], [], .temp 0⟩,
   some ⟨[], [.mul (.arg 0) (.temp 0)], .temp 0⟩]
 
+interface Rates {
+  view quote(uint256, address) : uint256
+  view pair(uint256, uint256) : uint256
+}
+
+-- A reply, calculation, two more replies and a final calculation all
+-- share one temporary namespace. Guards do not advance it.
+def chain : List (Endpoint State) := api (s, msg) {
+  view estimate(owner : address, n : uint256) : uint256 => do
+    require (0 < n)
+    let x ← readWord s.token "balanceOf" [msg.self]
+    let d ← checked (x + n)
+    require (d ≤ s.cached)
+    let y ← readFrom s.oracle Rates.quote(d, owner)
+    let z ← readFrom s.oracle Rates.pair(y, x)
+    require (0 < z)
+    let result ← checked (z - d)
+    return result
+  view localValue() : uint256 => s.amount
+  view repeated() : uint256 => do
+    let y ← readWord s.token "balanceOf" [msg.self]
+    require (0 < y)
+    readWord s.oracle "price" []
+  view forwardedReply() : uint256 => do
+    let y ← readWord s.oracle "price" []
+    readFrom s.token Rates.quote(y, msg.sender)
+}
+
+def chains := infer_remotes chain using slots
+#guard chains.map (·.name) == ["estimate","repeated","forwardedReply"]
+#guard chains.map (·.following) == [
+  [⟨3, EVM.methodID "quote(uint256,address)", ["temp1","arg0"],
+     [.add (.temp 0) (.arg 1), .le (.temp 1) (.slot 2)]⟩,
+   ⟨3, EVM.methodID "pair(uint256,uint256)", ["temp2","temp0"], []⟩],
+  [⟨3, EVM.methodID "price()", [], [.lt (.lit 0) (.temp 0)]⟩],
+  [⟨1, EVM.methodID "quote(uint256,address)", ["temp0","sender"], []⟩]]
+#guard chains.map (·.continuation) == [
+  some ⟨[.lt (.lit 0) (.arg 1)], [.lt (.lit 0) (.temp 3), .sub (.temp 3) (.temp 1)], .temp 4⟩,
+  some ⟨[], [], .temp 1⟩, some ⟨[], [], .temp 1⟩]
+#guard ((RemotePlan.json pricing[0]).getObjVal? "following").isOk == false
+#guard ((RemotePlan.json chains[2]).getObjVal? "following").toOption ==
+  some (Lean.Json.arr #[Lean.Json.mkObj [
+    ("target", Lean.toJson 1), ("tag", Lean.toJson (EVM.methodID "quote(uint256,address)")),
+    ("args", Lean.toJson ["temp0","sender"]), ("before", .arr #[])]])
+def chainGroups := infer_read_groups chain using moved
+#guard chainGroups.map (·.map Header.canonical) == [
+  ["balanceOf(address)", "quote(uint256,address)", "pair(uint256,uint256)"],
+  ["balanceOf(address)", "price()"], ["price()", "quote(uint256,address)"]]
+def chainHeaders := infer_interfaces chain using slots
+def chainTargets (s : State) := infer_targets chain using moved at s
+#guard chainHeaders.map Header.canonical == chainGroups.flatten.map Header.canonical
+#guard chainTargets ⟨13,7,19,0⟩ == [13,19,19,13,19,19,13]
+#guard (infer_remotes chain using moved).map (·.following.map (·.target)) == [[0,0], [0], [2]]
+
+example : FixedPeers chainTargets chain ∧ Interfaces chainHeaders chain := by
+  verify_interfaces chain with chainTargets and chainHeaders [readWord] [readWord]
+
 def unsupportedViews : List (Endpoint State) := api (s, msg) {
   view unchecked(n : uint256) : uint256 => do
     let y ← readWord s.token "balanceOf" [msg.self]
@@ -196,17 +253,21 @@ def unsupportedViews : List (Endpoint State) := api (s, msg) {
     let y ← readWord s.token "balanceOf" [msg.self]
     let z ← checked (x + y)
     return z
-  view repeated() : uint256 => do
-    let y ← readWord s.token "balanceOf" [msg.self]
-    require (0 < y)
-    readWord s.oracle "price" []
+  view uncheckedAddress() : uint256 => do
+    let y ← readWord s.oracle "price" []
+    readWord s.token "balanceOf" [y]
+  view dynamicPeer() : uint256 => do
+    let y ← readWord s.oracle "price" []
+    readWord y "balanceOf" [msg.sender]
 }
 #guard_msgs (drop info) in
 #check_failure (infer_remotes (unsupportedViews.take 1) using slots)
 #guard_msgs (drop info) in
 #check_failure (infer_remotes ((unsupportedViews.drop 1).take 1) using slots)
 #guard_msgs (drop info) in
-#check_failure (infer_remotes (unsupportedViews.drop 2) using slots)
+#check_failure (infer_remotes ((unsupportedViews.drop 2).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes (unsupportedViews.drop 3) using slots)
 
 def invalid : List (Endpoint State) := api (s, msg) {
   view wideParam(who : uint256) : uint256 => readWord s.token "balanceOf" [who]
