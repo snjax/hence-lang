@@ -36,10 +36,10 @@ def Stopped (prog : Program) (d : Snapshot) (supply : List Answer → List Answe
   ∀ rs o t, prog.admits key.1 (ambient d) (frameArgs d false s key.2) (supply rs) o t ↔
     rs = [] ∧ o = ⟨.failure .empty,tr⟩ ∧ t = s
 
-theorem Source.stopped (src : Source prog r d) {s : DSL.State} {supply : List Answer → List Answer}
+theorem Source.stoppedMatches (src : Source prog r d) {s : DSL.State} {supply : List Answer → List Answer}
     {tr : Liquidity.Trace} (clean : DSL.Ambient.Clean s) (valid : DSL.Exchange.Valid s)
-    (step : ∀ rs, prog.execute (.named r.reader.name) (ambient d)
-      (ServiceRouteSource.context r d s false) (supply rs) = Liquidity.done rs tr []) :
+    (step : ∀ rs, Liquidity.Matches (ambient d) s (prog.execute (.named r.reader.name) (ambient d)
+      (ServiceRouteSource.context r d s false) (supply rs)) (Liquidity.stop s rs tr)) :
     Stopped prog d supply tr s := by
   unfold Stopped
   rw [src.args.resolved]
@@ -47,10 +47,20 @@ theorem Source.stopped (src : Source prog r d) {s : DSL.State} {supply : List An
   intro rs o t
   change prog.admits (.named r.reader.name) (ambient d) (ServiceRouteSource.context r d s false) _ o t ↔ _
   have addr : DSL.Ty.address.fits d.caller = true := decide_eq_true src.args.sender
-  rw [DSL.Service.Program.admits,src.base,step]
+  rw [DSL.Service.Program.admits,src.base]
   simp only [ServiceRouteSource.context,src.parsed,src.valid,clean,addr,(valid.inject src.valid).pre,true_and]
-  rw [Liquidity.Matches.done (a := ambient d) clean rs tr [] .empty o t]
+  refine (step rs o t).trans ?_
   cases rs <;> simp [Liquidity.stop,eq_comm]
+
+theorem Source.stopped (src : Source prog r d) {s : DSL.State} {supply : List Answer → List Answer}
+    {tr : Liquidity.Trace} (clean : DSL.Ambient.Clean s) (valid : DSL.Exchange.Valid s)
+    (step : ∀ rs, prog.execute (.named r.reader.name) (ambient d)
+      (ServiceRouteSource.context r d s false) (supply rs) = Liquidity.done rs tr []) :
+    Stopped prog d supply tr s := by
+  refine src.stoppedMatches clean valid ?_
+  intro rs
+  rw [step]
+  exact Liquidity.Matches.done clean rs tr [] .empty
 
 def Denied (prog : Program) (r : Hop) (d : Snapshot) (x : Nat) (s : DSL.State) : Prop :=
   Stopped prog d (answers r x) (history r d s x) s
@@ -64,7 +74,7 @@ theorem Source.denied (src : Source prog r d) (direct : r.lookup = false → x.v
   intro rs
   rw [src.args.resolution shape src.scope s false x.val direct factory x.isLt rs,ite_eq_right bad]
 
-private theorem rollback (j : State) (b : Process) (fee : Nat) :
+theorem rollback (j : State) (b : Process) (fee : Nat) :
     ∃ o, Gate.rejected j b fee = some o ∧
       o.pending = j ∧ o.exit.success = false ∧ o.observed = b.observations := by
   unfold Gate.rejected

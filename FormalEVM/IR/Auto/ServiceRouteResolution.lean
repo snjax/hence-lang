@@ -267,7 +267,7 @@ private theorem EntryPath.shared (path : EntryPath r code reject find)
   · simp only [next]
     conv => lhs; rw [frame]
 
-private theorem EntryPath.arrived (path : EntryPath r code reject find)
+theorem EntryPath.arrived (path : EntryPath r code reject find)
     (registry : ServiceFind.Certificate code reject find gas (sites .input).1 (sites .output).1)
     (img : j.ledger.code f.codeAt = code) (owner : f.codeAt = f.owner)
     (cash : j.ledger.balance f.owner < modulus)

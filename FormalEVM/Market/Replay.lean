@@ -8,7 +8,7 @@ import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
 import FormalEVM.IR.Auto.ServiceTradeRefusal
-import FormalEVM.IR.Auto.ServiceRouteRefusal
+import FormalEVM.IR.Auto.ServiceCollection
 import FormalEVM.IR.Auto.ServiceLiquidityHistory
 import FormalEVM.IR.Auto.ServiceRouteReserve
 import FormalEVM.IR.Auto.ServiceFind
@@ -402,6 +402,9 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   routedRefusals : ∀ {p}, DSL.Service.Translation actions imports p →
     ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
         ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩
+  routedCollection : ∀ {p}, DSL.Service.Translation actions imports p →
+    ServiceCollection.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
+      w.perform w.transferGas ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩
   routedPricing : ServiceRoutePrice.History body w.peerSites w.settlements w.query w.reject w.priceExit w.peerQuote
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.acquireFirst w.addReserve.acquire w.removeReserve.acquire w.issueName w.burnName
@@ -426,6 +429,9 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     ?_,h.route,h.routedResult,(routes.pricing h.routedBounds).history,
     fun {_} src => ServiceRouteRefusal.certify routes
       ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),
+    fun {_} src => ServiceCollection.certify routes
+      ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.settlement.ether.charge h.payment
+      h.routedBounds src (h.program src),
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,
     h.lpEntry.resolution,liquidity.history payments h.lpPrice,?_⟩
   · intro p call j f token src sel img native asset owner bound paid d
