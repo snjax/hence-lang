@@ -239,6 +239,51 @@ theorem Execution.funded
   rw [h.quotes r route j f token img native hit asset eth]
   exact receiptFunded (hit.trans (h.paths r route).selector) paid peer
 
+/-- For an unpriced call only termination of the actual reserve read
+    matters. A completed supported execution supplies that fact whenever
+    the child is reached, independently of what it returned. -/
+private theorem actualReply {x reject : Nat} {o : Outcome}
+    (paid : queryBudget + callBudget none (priceBudget r) ≤ p.env.gas)
+    (ran : assessment j p token r x reply exit reject = some o)
+    (depth : (Query.ready p).journal.depth + 1 ≤ 1024) : Reply p token none := by
+  have fee := queryCold p
+  have save : (Query.ready p).env.gas = p.env.gas - Query.fee p := rfl
+  have cold := Reserve.cold (Query.ready p) token
+  have localCost := callCold none (priceBudget r)
+  simp only [assessment,ite_eq_right (show ¬ p.env.gas < Query.fee p by omega),
+    ite_eq_right (show ¬ (Query.ready p).env.gas < StaticRead.fee (Query.ready p) token by omega),
+    ite_eq_right (Nat.not_lt.mpr depth)] at ran
+  intro _
+  cases e : run (Query.entry p token) (Query.child p token) with
+  | none => simp only [e,Option.bind] at ran; contradiction
+  | some a => exact ⟨a,rfl,by simp⟩
+
+theorem Execution.unpriced {o : Outcome}
+    (h : Execution raw deps code plan ts receiver hs rs routes pc reply exit)
+    (r : Route) (route : r ∈ routes) (j : State) (f : World.Frame) (token : Address)
+    (img : j.ledger.code f.codeAt = code) (native : Calls.precompile f.codeAt = false)
+    (hit : Region.sig (Pure.input f) = EVM.methodID r.method.toSignature.canonical)
+    (asset : (project j f.owner).current 0 = token.val) (eth : j.ledger.balance f.owner < modulus)
+    (paid : budget plan r none ≤ f.gas) (ran : run j f = some o) :
+    o.exit = .reverted [] ∨ ∃ data, o.exit = .returned data := by
+  have peer : Peer j f plan token r pc reply none := by
+    intro unlocked allowed nonzero depth
+    have tag := hit.trans (h.paths r route).selector
+    have total : budget plan r none = prefixFee plan f + 43 + queryBudget +
+        callBudget none (priceBudget r) := by
+      simp only [budget,prefixFee,GatedBucket.cost,Bucket.groupCost,GatedLinear.cost,tag,
+        Batch.Timed.Calls.routing]
+    have gas : (asking j f plan r pc reply).env.gas = f.gas - (prefixFee plan f + 43) := rfl
+    rw [h.quotes r route j f token img native hit asset eth] at ran
+    simp only [receipt,unlocked,allowed,ite_true,ite_eq_right nonzero,
+      ite_eq_right (show ¬ f.gas < prefixFee plan f + 43 by omega)] at ran
+    exact actualReply (by omega) ran depth
+  obtain ⟨a,eq,ret,_⟩ := h.funded r route j f token img native hit asset eth none paid peer
+  obtain rfl := Option.some.inj (eq.symm.trans ran)
+  rcases ret with rev | ⟨n,ok⟩
+  · exact .inl rev
+  · exact .inr ⟨_,ok⟩
+
 /-- One threshold for every certified route. -/
 theorem Execution.fundedAll
     (h : Execution raw deps code plan ts receiver hs rs routes pc reply exit)
