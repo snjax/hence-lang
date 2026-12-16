@@ -9,11 +9,14 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "fixed"
 COUNT = (EXAMPLES / "Count.lean").read_text()
 NEW = (EXAMPLES / "CountV2.lean").read_text()
 CACHE = (EXAMPLES / "CountCache.lean").read_text()
+POOL = (EXAMPLES / "SharePool.lean").read_text()
+PAIR_MODULES = ("IR.Auto.Batch.PairExtension", "IR.Auto.Batch.AddressTail",
+                "DSL.Fixed.CheckedMax", "DSL.Fixed.Balances", "DSL.Fixed.Peer")
 ALTERED = NEW.replace("total += n", "total += 1")
 REFUSED = "could not preserve the behavior of a published method"
 
 
-def sample(k, old, new):
+def sample(k, old, new, checks=""):
     # A fresh pair of DSL modules for each attempt, even when names coincide.
     imports, parts = [], []
     for label, source in zip(("A", "B"), (old, new)):
@@ -23,26 +26,34 @@ def sample(k, old, new):
         parts.append(f"end V{k}{label}")
     earlier, later = (f"V{k}{label}." + source.split("contract ")[1].split()[0]
                       for label, source in zip(("A", "B"), (old, new)))
-    projection, claim, proof, witness = up.behavior(earlier, later)
-    parts.append(f"""namespace V{k}
-open FormalEVM IR.Auto.Batch
-def migrate (a : {earlier}.State) : {later}.State := extend_record a to {later}.State
+    paired = up.views.pair_layout(old)
+    projection, claim, proof, witness = up.behavior(earlier, later, address=paired, pairs=paired)
+    for version, ns in zip(up.VERSIONS, (earlier, later)):
+        layout = up.views.declarations(ns, address=paired, pairs=paired)
+        parts.append(layout.replace("FormalEVM.FixedRequest", f"FormalEVM.V{k}.{version}"))
+    extend, columns = ("extend_pair_record", "pair_names") if paired else ("extend_record", "field_names")
+    parts.append(f"""namespace FormalEVM.V{k}
+open IR.Auto.Batch
+set_option maxHeartbeats 16000000
+set_option maxRecDepth 64000
+def migrate (a : {earlier}.State) : {later}.State := {extend} a to {later}.State
 {projection}
-def previous := field_names {earlier}.State
-def Earlier.slots := flat_slots {earlier}.State
-def Later.slots := flat_slots {later}.State
+def previous := {columns} {earlier}.State
+{checks}
+{up.ABI_PROOF}
 {proof}
 example : {claim}True := ⟨{witness}True.intro⟩
-end V{k}
+end FormalEVM.V{k}
 """)
     return imports, parts
 
 
 def check_variants(pairs):
     imports = ["import FormalEVM.IR.Auto.Batch.Extension", "import FormalEVM.IR.Auto.Batch.Behavior"]
+    imports.extend("import FormalEVM." + module for module in PAIR_MODULES)
     parts = []
-    for k, (old, new) in enumerate(pairs):
-        more, body = sample(k, old, new)
+    for k, variant in enumerate(pairs):
+        more, body = sample(k, *variant)
         imports.extend(more)
         parts.extend(body)
     program = "\n".join([*dict.fromkeys(imports), *parts])
@@ -55,10 +66,27 @@ def quick():
     event = COUNT.replace("  view count", "  event Add(indexed uint256)\n  view count").replace(
         "total += n }", "total += n } emit Add(n)")
     more = CACHE.replace("saved, counter :", "saved, counter, extra :")
-    check_variants([(COUNT, NEW), (COUNT, reordered), (event, event), (CACHE, more)])
+    # A boolean acknowledgement wraps a checked update, even on a flat record.
+    def ack(source):
+        entry = "external increase(n : uint256)"
+        assert source.count(entry) == 1
+        return source.replace(entry, entry + " : bool")
+
+    shares = "  view totalShares() : uint256 => s.supply\n"
+    assert POOL.count(shares) == POOL.count(" unless max") == POOL.count("emit Transfer(owner, dst, n)") == 1
+    with_supply = POOL.replace(shares, shares + shares.replace("totalShares", "totalSupply"))
+    # Check the interfaces elaborated from the DSL. A mutation must pass
+    # exact ABI equality before it can fail the behavior check.
+    extended = "#guard Earlier.abi.methods.length == 13\n#guard Later.abi.methods.length == 14"
+    same = "#guard Earlier.abi = Later.abi"
+    check_variants([(COUNT, NEW), (COUNT, reordered), (event, event), (CACHE, more),
+                    (ack(COUNT), ack(NEW)), (POOL, with_supply, extended)])
     mutations = [(COUNT, ALTERED), (COUNT, NEW.replace(getter, getter.replace("s.total", "s.checkpoint"))),
                  (event, event.replace("emit Add(n)", "emit Add(s.total)")),
-                 (CACHE, more.replace('s.counter "count"', 's.extra "count"'))]
+                 (CACHE, more.replace('s.counter "count"', 's.extra "count"')),
+                 (ack(NEW), ack(ALTERED), same),
+                 (POOL, POOL.replace(" unless max", ""), same),
+                 (POOL, POOL.replace("emit Transfer(owner, dst, n)", "emit Transfer(owner, msg.sender, n)"), same)]
     try:
         check_variants(mutations)
     except RuntimeError as e:
@@ -66,6 +94,7 @@ def quick():
             raise
     else:
         raise AssertionError("unexpectedly proved incompatible upgrades")
+    print("SharePool 13 to 14 methods passed. Changed unlimited approvals and Transfer logs were rejected.")
     print("Fixed behavior retained across reordering and extensions, rejected changed updates, views, logs and calls")
 
 
@@ -106,7 +135,7 @@ if __name__ == "__main__":
     if not __debug__:
         parser.error("assertions must be enabled")
     up.views.fixed._lake("build", *("FormalEVM." + m for m in (
-        *up.MODULES, *up.BEHAVIOR, "DSL.Fixed.Contract", "DSL.Fixed.Read")))
+        *up.MODULES, *up.BEHAVIOR, *PAIR_MODULES, "DSL.Fixed.Contract", "DSL.Fixed.Read")))
     quick()
     if args.linked:
         with TemporaryDirectory() as tmp:
