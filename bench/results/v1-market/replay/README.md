@@ -33,3 +33,15 @@ python3 -B bench/v1_market_history.py --check
 ```
 
 The [runner](../../../v1_market_history.py) checks both executions against the [pinned observations](../record.json) and [per-transaction costs](../gas.tsv). It requires a byte-for-byte match of the exported files. Use `--write` to regenerate them.
+
+## Lean replay
+
+With a clean output directory, build the package once and replay both histories.
+
+```sh
+python3 -B scripts/verify_market.py examples/historical .work/Market --export
+python3 -B scripts/verify_market_history.py examples/historical .work/Market \
+  bench/results/v1-market/replay .work/MarketTrace.lean --compare
+```
+
+The certificate checks the linked deployment, both executions and the comparison up to the first observable difference. Each execution continues through transaction 173. The trust report records native computation. The historical code is supplied independently of the paths in the receipt manifests.
