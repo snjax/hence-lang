@@ -95,14 +95,19 @@ class Replay:
         return dict(**self.workload.summary(), gasSha256=self.digest, column=self.column,
                     gasUsed=sum(self.used))
 
-    def render(self, index, fields, indices, client, closed, *, targets="targets"):
+    def render(self, index, fields, indices, client, closed, *, targets="targets",
+               slots="Client.slots", tables=False):
         tag = f"trace{index}"
         peers = ", ".join(f"({i}, {self.workload.addresses[f]})"
                           for f, i in zip(fields, indices, strict=True))
         images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
         steps = ",\n  ".join(self.steps)
         definition = f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]"
+        model = f"{{ctor := {client}.init, methods := {client}.methods, slots := {slots}}}"
+        if tables:
+            model = (f"(Batch.ProjectReplay.withTables {model} Client.accountBase Client.pairBase "
+                     f"Client.pairReadIds Client.pairWriteIds {tag})")
         claim = (f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
-                 f"Batch.ProjectReplay.firstFailure [{images}] {tag} = none")
+                 f"Batch.ProjectReplay.firstDivergence [{images}] {model} {tag} = none")
         proof = f"theorem {tag}Checked : {claim} := by\n  {closed}"
         return definition, f"({claim})", proof, tag + "Checked"

@@ -74,7 +74,37 @@ def formula_sources(files):
             f'def reserveSource : List Nat := {list(files["Reserve.fem"])}\n')
 
 
-def request(files, *, peers=None, native_images=False):
+ROLES = ("lp", "coin0", "coin1", "coin2")
+PROVIDERS = (2, 1, 1, 1)
+
+
+def receipts(folder):
+    from fixed_project_history import read as read_history
+    from fixed_project_replay import Replay
+    trace = read_history(folder / "history.jsonl", "pool", ROLES, PROVIDERS)
+    if any("timestamp" not in row for row in trace.trace):
+        raise ValueError("ThreePool history requires each block timestamp")
+    return Replay(trace, folder / "gas.tsv", LABEL)
+
+
+def trace_binding(history):
+    # Keep the literal images in the statement. Execution must use these
+    # exact bytes even when the caller supplied different peer image files.
+    definition, claim, _, _ = history.render(
+        0, ROLES, PROVIDERS, "DSL.ThreePool", "native_decide", targets="ThreePool.peerAddresses",
+        slots="ThreePool.storage")
+    coins = literal("init1", peer_image(ROOT / "backend/token.creation.hex"))
+    lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
+    defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
+            "def image1 := coinImage\ndef image2 := lpImage\n" + coins + lp + definition + "\n")
+    return ("import FormalEVM.IR.Auto.Batch.ModelReplay\n", defs,
+            f"  (init1 = Token.init ∧ init2 = CurveLP.init ∧ {claim}) ∧\n",
+            "  refine ⟨?_, ?_⟩\n  · native_decide\n")
+
+
+def request(files, *, peers=None, native_images=False, history=None):
+    if history is not None and peers is None:
+        raise ValueError("--replay requires --link-peers")
     if native_images and peers is None:
         raise ValueError("--native-images requires --link-peers")
     compare = "native_decide" if native_images else "decide +kernel"
@@ -98,6 +128,12 @@ def request(files, *, peers=None, native_images=False):
   rw [lpBytes,coinBytes]
   refine ⟨ThreePool.link (by native_decide), ?_⟩
 """
+    if history is not None:
+        mod, extra, prop, step = trace_binding(history)
+        imports += mod
+        defs += extra
+        claim += prop
+        proof += step
     mod, source, constraint, binding = rate_binding(files[RATE])
     imports += mod
     defs += source
@@ -188,16 +224,16 @@ def decode_peer(data, path):
     return bytes.fromhex(data.decode("ascii"))
 
 
-def certify(files, *, peers=None, out=None, native_images=False):
-    abi, _ = replay(files, peers=peers, out=out, native_images=native_images, publish=True)
+def certify(files, *, peers=None, out=None, native_images=False, history=None):
+    abi, _ = replay(files, peers=peers, out=out, native_images=native_images, publish=True, history=history)
     return abi
 
 
-def replay(files, *, peers=None, out=None, native_images=False, publish=False):
+def replay(files, *, peers=None, out=None, native_images=False, publish=False, history=None):
     if {k: files[k] for k in SOURCES} != read(APPROVED, SOURCES):
         raise ValueError("Packaged DSL differs from the local certified modules")
     package = {"Certificate.lean": "import Expected\n"}
-    expected, binding = request(files, peers=peers, native_images=native_images)
+    expected, binding = request(files, peers=peers, native_images=native_images, history=history)
     audit = None
     if peers is not None:
         import auto_trust
@@ -214,6 +250,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False):
         auto_trust.publish(out, proof, audit.report)
         print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
               "coin effects require valid represented token states and key premises.")
+        if history is not None:
+            print("Verified exact gas and effects for this trace only", json.dumps(history.report(), sort_keys=True))
     return abi, audit.report if audit else None
 
 
@@ -252,7 +290,10 @@ def prepare(source, folder, *, export, linked, rebuild=False, extra=()):
     return files
 
 
-def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None, native_images=False):
+def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None, native_images=False,
+        trace=None):
+    if trace is not None and link is None:
+        raise ValueError("--replay requires --link-peers")
     if native_images and link is None:
         raise ValueError("--native-images requires --link-peers")
     if rebuild and source.resolve() != APPROVED.resolve():
@@ -273,7 +314,10 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
     # Only explicit local rebuilds may overwrite generated modules. When
     # checking a delivery we only read bytes, before starting the Lean build.
     files = prepare(source, folder, export=export, rebuild=rebuild, linked=peers is not None)
-    files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images)
+    history = receipts(trace) if trace is not None else None
+    if history is not None:
+        lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay")
+    files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images, history=history)
     if export:
         folder.mkdir(parents=True)
         for name, data in files.items():
@@ -300,10 +344,13 @@ def main():
                              "and record them in PROOF.trust.json")
     parser.add_argument("--lp", type=Path, help="LP runtime in hex, default backend/curve_lp.runtime.hex")
     parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
+    parser.add_argument("--replay", type=Path, metavar="DIR",
+                        help="with --link-peers, certify timed history.jsonl and gas.tsv (ThreePool column)")
     args = parser.parse_args()
     try:
         run(args.source, args.package, export=args.export, rebuild=args.rebuild,
-            link=args.link_peers, lp=args.lp, coin=args.coin, native_images=args.native_images)
+            link=args.link_peers, lp=args.lp, coin=args.coin, native_images=args.native_images,
+            trace=args.replay)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Verification failed: {exc}\n")
 

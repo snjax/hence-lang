@@ -231,7 +231,7 @@ def generate_many(sources, trust, *, extra_modules=()):
     views.build_modules(*views.MIXED, *extra_modules,
                         *(m for plan, _ in sources for m in link.dependencies(plan.rules)),
                         *(("IR.Auto.Batch.PairObserved",) if any(p.history for p, _ in sources) else ()),
-                        *(("IR.Auto.Batch.ProjectReplay",) if any(p.history and p.history.replays
+                        *(("IR.Auto.Batch.ModelReplay",) if any(p.history and p.history.replays
                                                                 for p, _ in sources) else ()),
                         *(m for p in programs for m in views.address_modules(p)),
                         *(m for p in programs for m in views.shared_modules(p)))

@@ -268,7 +268,7 @@ def replay(package, tmp, anvil, source):
             assert cert.count(b"theorem trace") == 2
             for i in range(2):
                 assert f"ProjectReplay.requests trace{i} 1".encode() in cert
-            assert cert.count(b"Batch.ProjectReplay.firstFailure ") == 4
+            assert cert.count(b"Batch.ProjectReplay.firstDivergence ") == 4
             assert cert.count(b"Batch.ProjectReplay.binds ") == 4
             assert [r["gasUsed"] for r in history["replays"]] == [3749019, 6306827]
     if source == CHECKS:
