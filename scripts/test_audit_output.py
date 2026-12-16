@@ -1,11 +1,12 @@
 """Exercise axiom reports and grouped Lean controls from check.py."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -68,13 +69,63 @@ class LeanBatch(unittest.TestCase):
         self.assertCountEqual(check.market_cases(True), paths)
         self.assertCountEqual(check.market_cases(False), paths - {"denial"})
 
+    def test_auto_inventory(self):
+        linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select " \
+                 "auto_quotient auto_product auto_muldiv auto_fees"
+        cases = [("auto", "--full"), ("auto_routing",), ("auto_denials",),
+                 ("auto_arguments",), ("auto_curves", "--linked", "--history"),
+                 *((case, "--linked") for case in linked.split())]
+        for name, *_ in cases:
+            path = Path(__file__).with_name(f"test_{name}.py")
+            self.assertTrue(path.is_file(), str(path))
+        with patch.object(check, "run") as run:
+            check.auto_suite()
+        self.assertCountEqual([call.args for call in run.call_args_list],
+                              [(sys.executable, "-B", "scripts/test_auto_suite.py", *case)
+                               for case in cases])
+
+    def test_parallel_isolation(self):
+        with TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+            paths = [Path(folder) / str(i) for i in range(3)]
+            code = "import os,sys; open(sys.argv[1], 'x').write(str(os.getpid()))"
+            check.parallel_tests((("-c", code, str(path)) for path in paths), 2)
+            pids = {int(path.read_text()) for path in paths}
+            self.assertNotIn(os.getpid(), pids)
+            self.assertEqual(len(pids), len(paths))
+
+    def test_parallel_failures(self):
+        # A later case must reach stderr even while the first case is
+        # still running. Its sibling's diagnostic must survive cancellation.
+        started, reported = Event(), Event()
+
+        class Errors(StringIO):
+            def flush(self):
+                reported.set()
+                super().flush()
+
+        def fail(*args, cwd):
+            if args[-1] == "slow":
+                started.set()
+                self.assertTrue(reported.wait(timeout=5))
+            else:
+                self.assertTrue(started.wait(timeout=5))
+            raise RuntimeError(f"{args[-1]} failed")
+
+        errors = Errors()
+        with patch.object(check, "run", fail), redirect_stderr(errors), \
+                self.assertRaisesRegex(RuntimeError, "quick failed"):
+            check.parallel_tests([("slow",), ("quick",)], 2)
+        self.assertIn("quick failed", errors.getvalue())
+        self.assertIn("slow failed", errors.getvalue())
+
     def test_prebuilt_imports(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             path = root / ".lake/build/lib/lean/FormalEVM/Market.olean"
             path.parent.mkdir(parents=True)
+            env = {"LEAN_PATH": str(path.parent.parent)}
             with patch.object(lake_build, "ROOT", root), \
-                    patch.object(lake_build, "lean_environment", return_value={"TEST": "fresh"}) as resolve, \
+                    patch.object(lake_build, "lean_environment", return_value=env) as resolve, \
                     patch.object(lake_build, "_locked") as locked:
                 with lake_build.prebuilt_imports():
                     with self.assertRaises(FileNotFoundError):
@@ -87,11 +138,49 @@ class LeanBatch(unittest.TestCase):
                     for arg in ("a.lean", "b.lean"):
                         lake_build.run(root, "env", "lean", "--trust=0", arg)
                         self.assertEqual(locked.call_args.args[0], ["lean", "--trust=0", arg])
-                        self.assertEqual(locked.call_args.kwargs["env"], {"TEST": "fresh"})
+                        self.assertEqual(locked.call_args.kwargs["env"], env)
                     self.assertEqual(locked.call_count, 2)
                 resolve.assert_called_once_with(root)
                 lake_build.build("FormalEVM.Market")
                 self.assertEqual(locked.call_args.args[0], ["lake", "build", "FormalEVM.Market"])
+
+    def test_auto_dependencies(self):
+        import verify_auto
+        import verify_fixed
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            lib = root / ".lake/build/lib/lean"
+            with patch.object(lake_build, "ROOT", root), patch.object(verify_auto, "ROOT", root), \
+                    patch.object(verify_auto, "WORK", root), patch.object(verify_fixed, "ROOT", root), \
+                    patch.object(lake_build, "lean_environment") as resolve, \
+                    patch.object(lake_build, "_locked") as locked:
+                resolve.return_value = {"LEAN_PATH": str(root) + os.pathsep + str(lib)}
+                with self.assertRaisesRegex(ValueError, "frozen FormalEVM"), lake_build.prebuilt_imports():
+                    self.fail("wrong LEAN_PATH accepted")
+                resolve.return_value = {"LEAN_PATH": str(lib)}
+                locked.return_value = subprocess.CompletedProcess([], 0, "{}", "")
+                with lake_build.prebuilt_imports():
+                    modules = (*verify_auto.SUPPORT, "FormalEVM.IR.Auto.Export")
+                    for name in modules:
+                        path = lib.joinpath(*name.split(".")).with_suffix(".olean")
+                        with self.assertRaises(FileNotFoundError):
+                            verify_auto.parse(b"source")
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.touch()
+                    locked.assert_not_called()
+                    for raw in (b"first", b"second"):
+                        self.assertEqual(verify_auto.parse(raw), {})
+                        self.assertEqual(locked.call_args.args[0][:3], ["lean", "--run", "scripts/Auto.lean"])
+                        self.assertEqual(locked.call_args.kwargs["env"], resolve.return_value)
+                    self.assertEqual(locked.call_count, 2)
+                    for args in [("build", "Certificate"), ("env", "lean"), ("env", "leanchecker")]:
+                        verify_fixed.run(root / "package", *args)
+                        self.assertEqual(locked.call_args.args[0], ["lake", *args])
+                locked.return_value = subprocess.CompletedProcess([], 1, "", "build failed")
+                with self.assertRaisesRegex(SystemExit, "build failed"):
+                    verify_auto.parse(b"source")
+                self.assertEqual(locked.call_args.args[0], ["lake", "build", *modules])
 
     def test_shared_environment_without_reused_results(self):
         with TemporaryDirectory() as folder:

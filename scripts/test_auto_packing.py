@@ -10,6 +10,7 @@ import auto_pack
 import auto_tune
 import auto_upgrade
 import auto_workload
+import lake_build
 import verify_auto as check
 
 FIRST = b"""contract Bounds {
@@ -108,8 +109,8 @@ def bad_shift(path, data, image, init):
     for filename, buf in (("runtime.hex", rt), ("creation.hex", init[:-len(rt)] + rt)):
         (path / filename).write_text(f"0x{buf.hex()}\n")
     check.evidence(path, FIRST, data, create=True)
-    proc = subprocess.run(["lake", "env", "lean", "--trust=0", str(path / "AutoProof.lean")],
-                          cwd=check.ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    proc = lake_build.run(check.ROOT, "env", "lean", "--trust=0", str(path / "AutoProof.lean"),
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if proc.returncode != 1 or not any(s in proc.stdout for s in
                                       ("omega could not prove", "unsolved goals", "is not true")):
         raise AssertionError("expected failure of high-field equality in Lean\n" + proc.stdout)
