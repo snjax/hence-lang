@@ -89,6 +89,12 @@ def check_split(baseline, candidate):
     return before, after
 
 
+def certified_split(folder, *, fast_guards):
+    source = ROOT / "examples/auto/SplitPay.fem"
+    auto.build(source, folder, fast_guards=fast_guards)
+    return literal(folder, "creation.hex", 49152), literal(folder, "runtime.hex", 24576)
+
+
 def main(anvil=False):
     inferred = EXPLICIT.replace(b"src.balance += amount", b"src.balance = ?")
     credit = inferred.replace(b"to.balance += amount", b"to.balance = ?")
@@ -153,20 +159,20 @@ def main(anvil=False):
         assert actual.runtime == compile_ast(parse(reserve.replace(b"u.held = ?", b"u.held += amount"))).runtime
         trial(base / "fixed", "Fixed supply with event and error", sample("FixedUnits"))
         split = sample("SplitPay")
-        detected = trial(base / "split", "Three owners and two debits", split)
+        candidate = certified_split(base / "split", fast_guards=True)
         direct = split.replace(b"to.balance = ?", b"to.balance += amount")
-        assert detected.runtime == compile_ast(parse(direct)).runtime
+        assert candidate[1] == compile_ast(parse(direct)).runtime
+        early = (split.replace(b"    to.balance = ?\n", b"")
+                 .replace(b"    u.balance -= amount", b"    to.balance = ?\n    u.balance -= amount"))
+        assert early != split
+        assert trial(base / "early", "Credit specified before both debits", early).runtime == candidate[1]
         trial(base / "fault", "Reversed shared debit comparison", split,
               reject=True, fault=reverse_shared_guard)
         # A shorter method puts the shared rollback block after the body.
         single = (direct.replace(b"referrer: Wallet, ", b"")
                   .replace(b"referrer.balance", b"to.balance"))
         trial(base / "single", "Two debits with one recipient", single)
-        plain = base / "baseline"
-        plain.mkdir()
-        auto.prepare(plain, split, parse(split), fast_guards=False)
-        baseline = literal(plain, "creation.hex", 49152), literal(plain, "runtime.hex", 24576)
-        candidate = literal(base / "split", "creation.hex", 49152), detected.runtime
+        baseline = certified_split(base / "baseline", fast_guards=False)
         assert all(len(new) < len(old) for old, new in zip(baseline, candidate))
         if anvil:
             before, after = check_split(baseline, candidate)
