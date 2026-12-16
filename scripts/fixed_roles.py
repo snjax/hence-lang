@@ -170,9 +170,10 @@ def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=()
     distinct = tuple(distinct)
     validate(fields, distinct, products=products, liquidity=liquidity,
              token_only=token and len(items) == 1 and not accounts)
-    if products and not interleaved(items[0][2]):
+    has_reads = interleaved(items[0][2])
+    if products and not has_reads:
         raise ValueError("--product requires interleaved token reads and payments")
-    if liquidity and not interleaved(items[0][2]):
+    if any(row[0] != "seed" for row in liquidity) and not has_reads:
         raise ValueError("liquidity requires interleaved token reads and payments")
     dependencies = modules(accounts, products, distinct, funded=table is not None, liquidity=liquidity)
     if extension:
@@ -320,7 +321,7 @@ theorem mutableRoutes : Timed.TokenRoutes tokenABI tokenTargets {client}.methods
 """)
         # The predictive claim uses only strict acknowledgements. Arbitrary
         # read replies instead use the observed TokenThread relation below.
-        if not interleaved(items[0][2]):
+        if not has_reads:
             claims.append(f"""Timed.BoundTokenEffects {code} rc {client}.methods gc {base}.slots
       (Views.ready {base}.slots ic) tokenABI tokenTargets""")
             witnesses.append("payments")
@@ -344,7 +345,7 @@ theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
 theorem ledger : Timed.TokenThread {base}.router {client}.methods {base}.groups {base}.slots targets images :=
   {base}.certified.tokenThread routed catalog
 """)
-        if interleaved(items[0][2]):
+        if has_reads or liquidity:
             claims.append(f"Timed.DialogueHistory {boot} {code} pc {client}.init targets images {client}.methods")
             witnesses.append(f"{base}.certified.dialogueHistory fixed routed providers catalog ordered")
             glue.append(f"""

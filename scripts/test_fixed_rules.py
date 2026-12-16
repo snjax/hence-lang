@@ -142,6 +142,34 @@ class Rules(unittest.TestCase):
                                                   ("sellY", "coinY", "coinX", "997", "1000")))
                 self.assertTrue(rules.funded)
 
+    def test_seed_without_reads(self):
+        from test_fixed_product_roles import item, method, TOKEN
+        rules = fixed_rules.read(ROOT / "tests/FixedSeedOnly.rules")
+        client = item(method("initial", "uint256", "uint256"), reads=False)
+        imports, spec, proof, _ = fixed_roles.obligation(client, rules.tokens, TOKEN, None,
+                                                        liquidity=rules.liquidity)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleSeed", imports)
+        self.assertNotIn("import FormalEVM.IR.Auto.Batch.RoleShares", imports)
+        for claim in ("BoundTokenEffects", "DialogueHistory", "SeedHistory"):
+            self.assertIn("Timed." + claim, spec)
+        self.assertIn("verify_dialogues _root_.Routing.methods", proof)
+        self.assertIn("verify_seed _root_.Routing.methods", proof)
+
+    @unittest.skipUnless("--lean" in sys.argv, "requires Lean")
+    def test_seed_certify(self):
+        source = ROOT / "tests/FixedSeedOnly.lean"
+        self.doc.write_text(source.with_suffix(".rules").read_text())
+        args = ("certify", source, self.out, "--engine", "fixed", "--trust", "native")
+        good = self.cli(*args)
+        self.assertEqual(good.returncode, 0, good.stdout)
+        proof = (self.out / "RoleLink.lean").read_text()
+        claim = proof.split("def RoleDelivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        self.assertIn("Timed.BoundTokenEffects", claim)
+        self.assertIn("Timed.SeedHistory", claim)
+        self.assertIn('methods[0] "initial" _root_.FixedSeedOnly.State.first', claim)
+        self.assertIn("Timed.DeployedApart", claim)
+        self.assertIn("funded ", claim)
+
     def test_document(self):
         source = EXAMPLES / "Product.lean"
         rules = fixed_rules.read(source.with_suffix(".rules"))
