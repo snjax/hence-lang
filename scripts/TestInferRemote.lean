@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Fixed.Syntax
+import FormalEVM.DSL.Fixed.CheckedMath
 import FormalEVM.IR.Auto.InferRemote
 import FormalEVM.IR.Auto.Interfaces
 
@@ -32,10 +33,10 @@ def methods : List (Endpoint State) := api (s, msg) {
 def remotes := infer_remotes methods using slots
 #eval RemotePlan.exportPlans remotes
 #guard remotes == [
-  ⟨"live", 1, 0x70a08231, ["self"], none, []⟩,
-  ⟨"sync", 3, EVM.methodID "price()", [], some 0, []⟩,
-  ⟨"mine", 1, 0x70a08231, ["sender"], none, []⟩,
-  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, []⟩]
+  ⟨"live", 1, 0x70a08231, ["self"], none, [], none⟩,
+  ⟨"sync", 3, EVM.methodID "price()", [], some 0, [], none⟩,
+  ⟨"mine", 1, 0x70a08231, ["sender"], none, [], none⟩,
+  ⟨"pull", 3, EVM.methodID "score(address)", ["sender"], some 2, [], none⟩]
 
 def relocated := infer_remotes methods.reverse using moved
 #guard relocated.map (·.name) == ["pull", "mine", "sync", "live"]
@@ -98,8 +99,8 @@ def allowance : List (Endpoint State) := api (s, msg) {
     update s { cached = n }
 }
 #guard (infer_remotes allowance using slots) == [
-  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, []⟩,
-  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, []⟩]
+  ⟨"first", 1, 0xdd62ed3e, ["sender", "self"], none, [], none⟩,
+  ⟨"second", 1, 0xdd62ed3e, ["self", "sender"], some 2, [], none⟩]
 #guard (infer_interfaces allowance using slots).map Header.canonical ==
   ["allowance(address,address)", "allowance(address,address)"]
 
@@ -134,6 +135,78 @@ def mixedHeaders := infer_interfaces mixed using slots
   [["arg1","arg0","arg1"],["arg0","arg1","sender"],["arg0","self"]]
 example : FixedPeers mixedTargets mixed ∧ Interfaces mixedHeaders mixed := by
   verify_interfaces mixed with mixedTargets and mixedHeaders [readWord] [readWord]
+
+-- One storage reserve and one external reserve. The price checks must stay
+-- after the call even if they refer only to local operands.
+def quotes : List (Endpoint State) := api (s, msg) {
+  view quoteIn(n : uint256) : uint256 => do
+    require (0 < n)
+    let y ← readWord s.token "balanceOf" [msg.self]
+    require (0 < s.amount ∧ 0 < y)
+    let net ← checked (n * 997)
+    let price ← checked (net * y / (s.amount * 1000 + net))
+    return price
+  view quoteOut(n : uint256) : uint256 => do
+    require (0 < n)
+    let y ← readWord s.token "balanceOf" [msg.self]
+    require (0 < s.amount ∧ n < y)
+    let price ← checked (s.amount * n * 1000 / ((y - n) * 997) + 1)
+    return price
+}
+
+def pricing := infer_remotes quotes using slots
+#eval RemotePlan.exportPlans pricing
+#guard pricing.map (·.continuation) == [
+  some ⟨[.lt (.lit 0) (.arg 0)],
+    [.lt (.lit 0) (.slot 0), .lt (.lit 0) (.temp 0),
+     .mul (.arg 0) (.lit 997), .mul (.temp 1) (.temp 0), .mul (.slot 0) (.lit 1000),
+     .add (.temp 3) (.temp 1), .div (.temp 2) (.temp 4)], .temp 5⟩,
+  some ⟨[.lt (.lit 0) (.arg 0)],
+    [.lt (.lit 0) (.slot 0), .lt (.arg 0) (.temp 0),
+     .mul (.slot 0) (.arg 0), .mul (.temp 1) (.lit 1000), .sub (.temp 0) (.arg 0),
+     .mul (.temp 3) (.lit 997), .div (.temp 2) (.temp 4), .add (.temp 5) (.lit 1)], .temp 6⟩]
+#guard (infer_targets quotes using moved at ⟨13,7,19,0⟩) == [13,13]
+#guard (infer_interfaces quotes using moved).map Header.canonical ==
+  ["balanceOf(address)", "balanceOf(address)"]
+#guard ((RemotePlan.json remotes[0]).getObjVal? "before").isOk == false
+#guard ((RemotePlan.json pricing[0]).getObjVal? "result").toOption ==
+  some (Update.Source.temp 5).json
+
+-- A terminal read can follow guards with no continuation. Conversely a
+-- discarded arithmetic result still has to fit, even when returning the reply.
+def guarded : List (Endpoint State) := api (s, msg) {
+  view gated(a : address) : uint256 => do
+    require (a = msg.sender)
+    readWord s.token "balanceOf" [a]
+  view bounded(n : uint256) : uint256 => do
+    let y ← readWord s.oracle "price" []
+    let _fit ← checked (n * y)
+    return y
+}
+#guard (infer_remotes guarded using moved).map (·.continuation) == [
+  some ⟨[.eq (.arg 0) .caller], [], .temp 0⟩,
+  some ⟨[], [.mul (.arg 0) (.temp 0)], .temp 0⟩]
+
+def unsupportedViews : List (Endpoint State) := api (s, msg) {
+  view unchecked(n : uint256) : uint256 => do
+    let y ← readWord s.token "balanceOf" [msg.self]
+    return y + n
+  view early(n : uint256) : uint256 => do
+    let x ← checked (n * 2)
+    let y ← readWord s.token "balanceOf" [msg.self]
+    let z ← checked (x + y)
+    return z
+  view repeated() : uint256 => do
+    let y ← readWord s.token "balanceOf" [msg.self]
+    require (0 < y)
+    readWord s.oracle "price" []
+}
+#guard_msgs (drop info) in
+#check_failure (infer_remotes (unsupportedViews.take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes ((unsupportedViews.drop 1).take 1) using slots)
+#guard_msgs (drop info) in
+#check_failure (infer_remotes (unsupportedViews.drop 2) using slots)
 
 def invalid : List (Endpoint State) := api (s, msg) {
   view wideParam(who : uint256) : uint256 => readWord s.token "balanceOf" [who]

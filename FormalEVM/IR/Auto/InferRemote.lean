@@ -1,12 +1,20 @@
 import FormalEVM.DSL.Fixed.Peer
 import FormalEVM.EVM.Keccak
-import FormalEVM.IR.Auto.Inference
+import FormalEVM.IR.Auto.InferUpdates
 import Lean.Elab.Tactic.ElabTerm
 
 /-! Candidate plans for Fixed endpoints reading one external word. This is
 an untrusted producer. In particular, a plan says nothing about which value
 the external contract returns or whether the read succeeds. -/
 namespace FormalEVM.IR.Auto
+
+/-- The reply occupies temp 0. Only post-call arithmetic allocates further
+temporaries, in evaluation order. Guards never consume a temporary index. -/
+structure ReadContinuation where
+  before : List Update.Test
+  after : List Update.Test
+  result : Update.Source
+  deriving Repr, Lean.ToExpr, DecidableEq
 
 structure RemotePlan where
   name : String
@@ -15,6 +23,7 @@ structure RemotePlan where
   args : List String
   output : Option Nat
   types : List String := []
+  continuation : Option ReadContinuation := none
   deriving Repr, DecidableEq
 
 /-- A mutable endpoint with embedded reads is lowered as one ordered sequence. -/
@@ -27,13 +36,20 @@ open DSL.Fixed Lean Meta Elab Inference
 
 def inputs (p : RemotePlan) := p.types.length
 
-def exportPlans (plans : List RemotePlan) : IO Unit := do
-  let rows := plans.map fun p => Json.mkObj <| [
+def json (p : RemotePlan) : Json :=
+  Json.mkObj <| [
     ("name", toJson p.name), ("target", toJson p.target), ("tag", toJson p.tag),
     ("args", toJson p.args), ("output", toJson p.output)] ++
     (if p.inputs == 0 then [] else [("inputs", toJson p.inputs)]) ++
-    (if p.types.contains "uint256" then [("types", toJson p.types)] else [])
-  IO.println (toJson rows).compress
+    (if p.types.contains "uint256" then [("types", toJson p.types)] else []) ++
+    (match p.continuation with
+    | none => []
+    | some k => [("before", toJson (k.before.map Update.Test.json)),
+                 ("after", toJson (k.after.map Update.Test.json)),
+                 ("result", k.result.json)])
+
+def exportPlans (plans : List RemotePlan) : IO Unit := do
+  IO.println (toJson (plans.map json)).compress
 
 private def position (slots : Array Expr) (addr : Expr) : MetaM Nat := do
   let mut pos := none
@@ -100,6 +116,29 @@ def requestHeader (method : Expr) (types : Array Atom) : MetaM Expr := do
   unless call.isAppOf ``Flow.call do throwError "expected a readWord request"
   whnf (← mkAppM ``Request.method #[call.appFn!.appArg!])
 
+/-- Lower one read and its view continuation over a fresh, arbitrary answer.
+Keep the direct read plan unchanged, including its JSON representation. -/
+private def viewRead (ctx : Expr) (args slots : Array Expr) (term : Expr) :
+    MetaM (Expr × Option ReadContinuation) :=
+  Update.withPrefix ctx args slots term fun temps before body => do
+    unless temps.isEmpty do throwError "only guards are supported before readWord"
+    if body.isAppOfArity ``readWord 4 then
+      return (body, if before.isEmpty then none else some ⟨before.toList, [], .temp 0⟩)
+    unless body.isAppOf ``Bind.bind do throwError "expected a readWord binding"
+    let call := body.appFn!.appArg!.consumeMData
+    unless call.isAppOfArity ``readWord 4 do throwError "expected a single readWord call"
+    withLocalDeclD `reply (mkConst ``Nat) fun reply =>
+      Update.withTemps ctx args slots #[reply] (mkApp body.appArg! reply) fun values after tail => do
+        -- Lean elides the final bind in `let n ← checked (...); return n`.
+        -- Capture its operation even when closed operands would reduce.
+        if tail.isAppOf ``liftM then
+          let last ← Update.calculation ctx args slots values tail.appArg!.consumeMData
+          return (call, some ⟨before.toList, (after.push last).toList, .temp values.size⟩)
+        unless tail.isAppOf ``Pure.pure || tail.isAppOf ``Flow.done do
+          throwError "expected a uint256 result after readWord and checked operations"
+        let #[result] ← Update.sources ctx args slots values #[tail.appArg!] | unreachable!
+        return (call, some ⟨before.toList, after.toList, result⟩)
+
 private structure Inferred where
   plan : Expr
   header : Expr
@@ -121,7 +160,8 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     let term := mkAppN d.appArg! (#[state,ctx] ++ params)
     let body := (← zetaReduce term.headBeta).headBeta.consumeMData
     unless isView || body.isAppOf ``Bind.bind do throwError "expected a readWord binding"
-    let call := if isView then body else body.appFn!.appArg!.consumeMData
+    let (call, continuation) ← if isView then viewRead ctx params slots body
+      else pure (body.appFn!.appArg!.consumeMData, none)
     unless call.isAppOfArity ``readWord 4 do throwError "expected a direct readWord call"
     let target ← position slots call.appFn!.appFn!.appFn!.appArg!
     let values ← elements call.appFn!.appArg!
@@ -133,7 +173,7 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
     let out ← if isView then pure none else some <$> destination slots encode body.appArg!
     let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
     let plan ← mkAppM ``RemotePlan.mk #[name,toExpr target,tag,toExpr args.toList,toExpr out,
-      toExpr (inputs.toList.map Atom.abi)]
+      toExpr (inputs.toList.map Atom.abi),toExpr continuation]
     return some ⟨plan,header,slots[target]!⟩
 
 /-- All projections retain one entry per remote endpoint in source order.
