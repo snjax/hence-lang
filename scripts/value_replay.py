@@ -74,6 +74,12 @@ def transaction(t, deploy, accounts, used):
 
 class Replay:
     def __init__(self, directory, indices, column, images):
+        try:
+            self._read(directory, indices, column, images)
+        except (KeyError, AttributeError, TypeError, RecursionError) as exc:
+            raise ValueError(f"invalid ETH replay in {directory}") from exc
+
+    def _read(self, directory, indices, column, images):
         m = json.loads(bounded(directory / "inputs.json", 100_000), object_pairs_hook=unique)
         data = bounded(directory / "history.jsonl", 16_000_000)
         gas = bounded(directory / "gas.tsv", 1_000_000)
@@ -96,7 +102,7 @@ class Replay:
         if (self.addresses.keys() != indices.keys() or not isinstance(roles, list)
                 or len(set(self.addresses.values())) != len(indices)
                 or not set(self.addresses.values()) <= accounts
-                or sorted(roles) != sorted(indices)):
+                or roles != list(indices)):
             raise ValueError("expected one address and deployment per role")
         rows = [json.loads(line, object_pairs_hook=unique) for line in data.splitlines()]
         used = gas_column(gas, column, len(rows))
@@ -104,6 +110,7 @@ class Replay:
         for i, (t, cost) in enumerate(zip(rows, used, strict=True)):
             role = t["role"]
             if (uint(t["index"]) != i + 1 or self.addresses[role] != account(t["to"])
+                    or t["from"] != account(t["from"])
                     or (i < len(roles) and role != roles[i])):
                 raise ValueError(f"wrong account or receipt order at {i+1}")
             step, count = transaction(t, indices[role] if i < len(roles) else None, accounts, cost)
