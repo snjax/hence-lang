@@ -31,8 +31,20 @@ def expr(item):
     raise ValueError(f"unsupported expression {kind}")
 
 
-def nat_step(op, x, y):
-    """Reduce defined arithmetic only. The intermediate Nat has no word bound."""
+def nat_step(op, x, y, *, guarded=False):
+    """Fold exact Nat identities. Discard a partial operand only after checking it."""
+    zero, one = ("lit", 0), ("lit", 1)
+    if (op in ("add", "sub") and y == zero) or (op in ("mul", "div") and y == one):
+        return x
+    if (op == "add" and x == zero) or (op == "mul" and x == one):
+        return y
+    if op == "mul" and zero in (x, y):
+        if guarded or not any(obligations(y if x == zero else x)):
+            return zero
+    if op == "sub" and x == y and (guarded or not any(obligations(x))):
+        return zero
+    if guarded and op == "div" and x == zero:
+        return zero
     if x[0] == y[0] == "lit":
         a, b = x[1], y[1]
         if op == "sub" and b <= a:
@@ -46,11 +58,12 @@ def nat_step(op, x, y):
     return op, x, y
 
 
-def fold_nat(t):
-    """Candidate terms only. Keep expr and rules intact for source replay."""
+def fold_nat(t, *, guarded=False):
+    """Set guarded only where obligations on the original tree are retained."""
     if len(t) != 3:
         return t
-    return nat_step(t[0], fold_nat(t[1]), fold_nat(t[2]))
+    x, y = (fold_nat(child, guarded=guarded) for child in t[1:])
+    return nat_step(t[0], x, y, guarded=guarded)
 
 
 def invariant_terms(spec):

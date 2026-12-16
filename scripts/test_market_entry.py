@@ -132,6 +132,8 @@ def main():
         assert second["bySignature"] == {
             name: "balanceOf" for name, first in reads.items() if first == "getEthToTokenOutputPrice"}
         assert "remainingToken(uint256,uint256,uint256,uint256,address)" in second["bySignature"]
+        prices = coverage["routedGuardFailures"]["priceFailures"]["bySignature"]
+        assert prices == {name: "input" if first == "balanceOf" else "output" for name, first in reads.items()}
         audit.routes = [(name, (row["stage"] == "afterFactory", (reads[name] == "balanceOf", row["conditions"])))
                         for name, row in routes.items()]
         audit.routes.append(audit.routes[0])

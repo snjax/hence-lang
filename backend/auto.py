@@ -75,6 +75,13 @@ def proven(check, guards):
     if check in guards:
         return True
     op, x, base = check
+    if op == "le" and (x == ("lit", 0) or x == base):
+        return True
+    if op == "le" and base[0] == "add":
+        # Checking d <= x + d with a word ADD would wrap at large x.
+        # The summands' own domains are established independently.
+        if any(x == v or (x[0] == v[0] == "lit" and x[1] <= v[1]) for v in base[1:]):
+            return True
     if op == "le" and base[0] == "lit":
         if ("lt", x, base) in guards:
             return True
@@ -335,8 +342,11 @@ def conditions(m, invariants, skip=None, *, totals=()):
     for cost in covered_debits(costs, totals):
         require(cost)
     if m["output"] != "unit":
-        result = auto_word.constants(expr(m["result"]))
-        defined(result)
+        # Discharging division and subtraction belongs to the original
+        # expression. Only its value may erase a partial operand of * 0.
+        source = expr(m["result"])
+        defined(source)
+        result = auto_word.constants(source, guarded=True)
         # Conversion can fail only after the explicit guards and the
         # static-effect barrier. Keep it separate from Nat definedness.
         if m["output"] == "uint":
@@ -585,7 +595,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         else:
             emit(denied if static_sensitive else reject, "JUMPI")
 
-    answers = [] if m["output"] == "unit" else [auto_word.constants(expr(m["result"]))]
+    answers = [] if m["output"] == "unit" else [auto_word.constants(expr(m["result"]), guarded=True)]
     # All expressions refer to the same entry state. Keep payload words,
     # then indexed topics, in declaration order under the pending writes.
     fields = [arg for mask, _, args in emissions for indexed in (False, True)
@@ -595,10 +605,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     reasons, implicit = lower_tests(reasons, implicit, prior)
     checks = list(reasons)
     answers = [auto_word.quotient(t, premises) for t in answers]
-    # Apply the same literal reductions after inference and packing, without
+    # Apply the same Nat reductions after inference and packing, without
     # erasing the original expression's debit checks or static barrier.
-    writes = {k: auto_word.quotient(fold_nat(t), premises) for k, t in writes.items()}
-    fields = [auto_word.quotient(fold_nat(t), premises) for t in fields]
+    writes = {k: auto_word.quotient(fold_nat(t, guarded=True), premises) for k, t in writes.items()}
+    fields = [auto_word.quotient(fold_nat(t, guarded=True), premises) for t in fields]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
     # For a large binary radix, the remainder can use a short generated

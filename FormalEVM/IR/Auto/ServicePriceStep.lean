@@ -15,21 +15,12 @@ theorem advance (e : Exact) {c : Context} {vs : List Nat} {x y n : Expr} {u w am
       ∀ (rs : List Answer) (tr : Trace) (xs : List Service.Action) (ts : List Ty) (ys : List Expr),
         run c (live rs tr vs) (Build.arithmetic e x y n xs) ts ys =
           run c (live rs tr vs) xs ts ys := by
-  refine ⟨Market.Direct.quoteFits priced, ?_⟩
-  cases e <;> simp only [price] at priced <;> split at priced <;> try contradiction
-  all_goals
-    rename_i guards
-    obtain ⟨hu, hw, top, bottom⟩ := guards
-    cases priced
-  case' input.isTrue => have nz : u * 1000 ≠ 0 := by omega
-  case' output.isTrue => have nz : (w - amount) * 997 ≠ 0 := by omega
-  all_goals
-    constructor
-    · intro tail
-      simp [Build.result, Build.top, Build.bottom, Expr.eval, hx tail, hy tail, hn tail, Nat.le_of_lt hw, nz]
-    · intro rs tr xs ts ys
-      simp [Build.arithmetic, Term.fits, run_check, run_demand,
-        Build.result, Build.top, Build.bottom, Expr.eval, hx.now, hy.now, hn.now]
-      simp [hw, Nat.ne_of_gt hu, Nat.ne_of_gt (Nat.zero_lt_of_lt hw), Nat.le_of_lt hw, top, bottom, nz]
+  have step (rs : List Answer) (tr : Trace) (xs : List Service.Action) (ts : List Ty) (ys : List Expr) :=
+    priceCases (xs := xs) (rs := rs) (tr := tr) (ts := ts) (ys := ys) e hx hy hn
+      (fun plan r => r = .success p → p < 2^256 ∧ Eval c vs (Build.result e x y n) p ∧
+        plan = run c (live rs tr vs) xs ts ys)
+      (fun h => by contradiction) (fun _ fit done h => by cases h; exact ⟨fit,done,rfl⟩) priced
+  have facts := step [] [] [] [] []
+  exact ⟨facts.1,facts.2.1,fun rs tr xs ts ys => (step rs tr xs ts ys).2.2⟩
 
 end FormalEVM.IR.Auto.ServicePriceStep

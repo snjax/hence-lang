@@ -12,20 +12,17 @@ from scripts.auto_ast import nat_step
 MAX = (1 << 256) - 1
 
 
-def constants(t):
-    """Fold only defined literal subtrees of a guard or return. E.g. the
-    written upper limit 2^256 - 1 must not require pushing 2^256."""
+def constants(t, *, guarded=False):
+    """Keep guard inputs defined. Return values can reuse earlier checks."""
     if len(t) != 3:
         return t
     op, x, y = t
-    x, y = constants(x), constants(y)
-    if op == "div" and y == ("lit", 1):
-        return x
+    x, y = constants(x, guarded=guarded), constants(y, guarded=guarded)
     if (op == "sub" and x[0] == "add" and x[2][0] == y[0] == "lit"
             and x[2][1] >= y[1]):
         # x*y + d - 1 and x*y + (d-1) have identical definedness for d>0.
-        return "add", x[1], ("lit", x[2][1] - y[1])
-    return nat_step(op, x, y)
+        return nat_step("add", x[1], ("lit", x[2][1] - y[1]), guarded=guarded)
+    return nat_step(op, x, y, guarded=guarded)
 
 
 def upper(t, bounds):
