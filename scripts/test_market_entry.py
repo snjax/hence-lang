@@ -32,6 +32,7 @@ def main():
                 text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
                         .replace(b"tokenToTokenSwapInput", b"bridgeInput")
                         .replace(b"tokenToExchangeSwapOutput", b"remainingToken")
+                        .replace(b"sold <= maxTokens && eth <= maxEth", b"eth < maxEth && sold <= maxTokens")
                         .replace(b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity"))
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
@@ -134,7 +135,11 @@ def main():
         assert "remainingToken(uint256,uint256,uint256,uint256,address)" in second["bySignature"]
         prices = coverage["routedGuardFailures"]["priceFailures"]["bySignature"]
         assert prices == {name: "input" if first == "balanceOf" else "output" for name, first in reads.items()}
-        audit.routes = [(name, (row["stage"] == "afterFactory", (reads[name] == "balanceOf", row["conditions"])))
+        limits = coverage["routedGuardFailures"]["priceLimitFailures"]["bySignature"]
+        assert limits == {name: ["price >= arg[2]"] if first == "balanceOf"
+                          else ["peerQuote < arg[2]", "price <= arg[1]"] for name, first in reads.items()}
+        audit.routes = [(name, (row["stage"] == "afterFactory",
+                                (reads[name] == "balanceOf", (row["conditions"], limits[name]))))
                         for name, row in routes.items()]
         audit.routes.append(audit.routes[0])
         reject(lambda: audit.coverage(abi), "routed guard coverage differs")

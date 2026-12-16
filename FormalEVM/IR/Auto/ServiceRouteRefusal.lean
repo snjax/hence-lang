@@ -1,4 +1,6 @@
 import FormalEVM.IR.Auto.ServiceQuotedRead
+import FormalEVM.IR.Auto.ServiceBoundedQuote
+import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.DSL.Exchange.Route.Paid
 import FormalEVM.IR.Auto.ServiceRefusal
@@ -90,12 +92,12 @@ private theorem receipt (src : Source prog r (snapshot (start j f))) {fee : Nat}
   rw [record]
   simpa only [List.append_nil] using reads (.nil (pool := f.owner))
 
-open ServiceFirstRead (Attempt Prior events DeniedAt charge)
+open ServiceFirstRead (Attempt Prior events DeniedAt charge rules budget)
 open ServiceRouteSource (replies)
 variable {p : Process} {token peer to : Address} {ex : Exit} {launched : Bool}
 
 /-- The checked reserve expression fails either at its external read
-    or in the following arithmetic. The continuation is arbitrary. -/
+    in the following arithmetic or at a user-defined limit. -/
 theorem reserveDenied {c : DSL.Context} {vs : List Nat} {rs : List Answer} {tr : Liquidity.Trace}
     {xs : List DSL.Service.Action} {ys : List DSL.Expr} {ts : List DSL.Ty}
     {e : DSL.Exchange.Exact} {n balance : Nat} {qty : DSL.Expr} {pool : Address}
@@ -103,9 +105,12 @@ theorem reserveDenied {c : DSL.Context} {vs : List Nat} {rs : List Answer} {tr :
     (args : DSL.wireArgs {c with responses := vs} Liquidity.balanceOf.inputs [Liquidity.Term.who] = some [pool.val])
     (amount : Trade.Eval c vs qty n)
     (cash : Trade.Eval c vs Liquidity.Term.cash balance)
-    (bad : ServiceFirstRead.denied e balance n ex) :
+    {gs : List ServiceLimits.Bound} {i : EVM.Input}
+    (decoded : ∀ g ∈ gs, c.args[g.idx]? = some (Token.arg i (4+32*g.idx)))
+    (bad : ServiceFirstRead.denied ⟨gs,i⟩ e balance n ex) :
     Liquidity.run c (Liquidity.live (ServiceReserveHistory.answer ex :: rs) tr vs)
-      (Liquidity.Term.readReserve :: Trade.Build.arithmetic e (.response vs.length) Liquidity.Term.cash qty xs) ts ys =
+      (Liquidity.Term.readReserve :: Trade.Build.arithmetic e (.response vs.length) Liquidity.Term.cash qty
+        (gs.map (fun g => Liquidity.Term.demand (g.test (Route.Build.price e vs.length qty) qty)) ++ xs)) ts ys =
       Liquidity.done rs (tr ++ [ServiceReserveHistory.event pool token ex]) [] := by
   unfold Liquidity.Term.readReserve
   cases result : PeerCall.result ex with
@@ -116,12 +121,20 @@ theorem reserveDenied {c : DSL.Context} {vs : List Nat} {rs : List Answer} {tr :
     simp only [ServiceFirstRead.denied,result] at bad
     simp only [ServiceReserveHistory.event,ServiceReserveHistory.answer,reply]
     rw [ServiceSourceSteps.read (sig:=Liquidity.balanceOf) asset args fit]
-    exact Trade.priceDenied e (Route.newest _ vs value) (cash.append [value]) (amount.append [value]) bad
+    cases priced : DSL.Exchange.price e value balance n with
+    | failure =>
+      exact Trade.priceDenied e (Route.newest _ vs value) (cash.append [value]) (amount.append [value]) priced
+    | success x =>
+      simp only [priced,ServiceFirstRead.refused,ServiceFirstRead.Limits.accepts] at bad
+      obtain ⟨_,hx,skip⟩ := ServicePriceStep.advance e (Route.newest _ vs value)
+        (cash.append [value]) (amount.append [value]) priced
+      rw [skip,Route.Build.price,ServiceSourceSteps.limitCases hx (amount.append [value]) decoded,bad]
+      rfl
 
 theorem Source.failedRead {prior : Option Nat} (src : Source prog r (snapshot p))
     (direct : r.lookup = false → peer.val = r.target (snapshot p))
     (passed : passesAt (snapshot p) peer.val r.shared)
-    (prefixOk : Prior r.exact prior) (bad : DeniedAt p r.exact prior ex) {s : DSL.State}
+    (prefixOk : Prior r.exact prior) (bad : DeniedAt (rules r p) p r.exact prior ex) {s : DSL.State}
     (factory : r.lookup = true → s (.scalar "factory") < 2^160)
     (coin : DSL.Exchange.token s = token.val)
     (clean : DSL.Ambient.Clean s) (valid : DSL.Exchange.Valid s) :
@@ -133,6 +146,8 @@ theorem Source.failedRead {prior : Option Nat} (src : Source prog r (snapshot p)
   rw [src.args.pricing shape src.scope s false peer.val direct factory peer.isLt passed]
   let d := snapshot p
   let c := ServiceRouteSource.entry r d s false
+  have decoded : ∀ g ∈ r.limits, c.args[g.idx]? = some (Token.arg (snapshot p).input (4+32*g.idx)) :=
+    ServiceRouteModel.limitWords shape (snapshot p)
   let vs := replies r peer.val
   rw [Hop.suffix]
   have asset (more : List Nat) :
@@ -158,7 +173,7 @@ theorem Source.failedRead {prior : Option Nat} (src : Source prog r (snapshot p)
       rw [side] at bad
       have qty : Trade.Eval c vs (.arg 0) (arg (snapshot p) 0) := fun _ => rfl
       simp only [ServiceRoutes.resolvedSteps,ServiceRoutes.pricedSteps,ServiceFirstRead.replies,List.singleton_append]
-      rw [reserveDenied (e:=.input) (ex:=ex) (asset vs) (args vs) qty (cash vs) bad]
+      rw [reserveDenied (e:=.input) (ex:=ex) (asset vs) (args vs) qty (cash vs) decoded bad]
       rfl
   | output =>
     have target : Trade.Eval c vs (ServiceRouteSource.peer r) peer.val :=
@@ -187,7 +202,7 @@ theorem Source.failedRead {prior : Option Nat} (src : Source prog r (snapshot p)
       have len : vs.length + 1 = (vs ++ [n]).length := by simp
       rw [ServiceSourceSteps.read (sig:=Route.peerPrice) addr ready fit,len,
         reserveDenied (e:=.output) (ex:=ex) (asset (vs ++ [n])) (args (vs ++ [n]))
-          (Route.newest _ vs n) (cash (vs ++ [n])) bad,
+          (Route.newest _ vs n) (cash (vs ++ [n])) decoded bad,
         List.append_assoc]
       rfl
 
@@ -205,9 +220,11 @@ def ReadReceipt (j : State) (f : World.Frame) (prog : Program) (r : Hop) (p b : 
         Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceFirstRead.replies ex prior ++ rs)) attempted s)
 
 def ReadFailures (j : State) (f : World.Frame) (prog : Program) (r : Hop)
-    (l : ServiceFirstRead.Layout) (reject : Nat) (token : Address) (p : Process) (peer to : Address) : Prop :=
-  ∀ {prior ex b launched}, Attempt l p token peer to r.exact prior ex b launched →
-    ReadReceipt j f prog r p b token peer prior ex launched (charge r.exact reject l.exit ex)
+    (l : ServiceFirstRead.Layout) (reject : Nat) (fee : ServiceRouteSettlement.Fee)
+    (token : Address) (p : Process) (peer to : Address) : Prop :=
+  ∀ {prior n ex b launched}, Attempt (rules r p) l p token peer to r.exact prior n ex b launched →
+    ReadReceipt j f prog r p b token peer prior ex launched (charge (budget fee p peer to)
+      r.exact reject l.exit (snapshot p).balance n ex b.cpu.memory)
 
 structure Reached (j : State) (f : World.Frame) (r : Hop) (p : Process) (peer : Address) : Prop where
   book : p.journal.ledger = (writeTransient j f.owner 0 1).ledger
@@ -215,22 +232,23 @@ structure Reached (j : State) (f : World.Frame) (r : Hop) (p : Process) (peer : 
   obs : ServiceRoutes.Observed j f r peer p.observations
   direct : r.lookup = false → peer.val = r.target (snapshot (start j f))
 
-def resumePrice (j : State) (l : ServiceFirstRead.Layout) (reject : Nat) (token : Address) (r : Hop) :
-    ServiceRoutes.Continue := fun p peer to =>
+def resumePrice (j : State) (l : ServiceFirstRead.Layout) (reject : Nat) (token : Address) (r : Hop)
+    (fee : ServiceRouteSettlement.Fee) : ServiceRoutes.Continue := fun p peer to =>
   ServiceRoutePrice.replay j p l.query reject l.exit l.gas l.ends token peer to r.exact
-    (fun b _ _ => eval j b)
+    ((rules r p).resume (budget fee p peer to) j)
 
-theorem Reached.readFailures {l : ServiceFirstRead.Layout} (h : Reached j f r p peer)
+theorem Reached.readFailures {fee : ServiceRouteSettlement.Fee} {l : ServiceFirstRead.Layout} (h : Reached j f r p peer)
     (src : Source prog r (snapshot (start j f)))
     (pass : passesAt (snapshot p) peer.val r.shared)
     (gate : Gate.Installed (j.ledger.code f.owner) reject)
-    (parent : run j f = resumePrice j l reject token r p peer to) :
-    ReadFailures j f prog r l reject token p peer to := by
-  intro prior ex fin launched failed
+    (parent : run j f = resumePrice j l reject token r fee p peer to) :
+    ReadFailures j f prog r l reject fee token p peer to := by
+  intro prior n ex fin launched failed
   have snap : snapshot p = snapshot (start j f) := by rw [snapshot,h.book,h.frame]; rfl
   have own : p.env.owner = f.owner := by rw [h.frame]
-  obtain ⟨o,eq,restore,denied,record⟩ := rollback j fin (charge r.exact reject l.exit ex)
-  have rejected := failed.replay (reject:=reject) j (fun b _ _ => eval j b)
+  obtain ⟨o,eq,restore,denied,record⟩ := rollback j fin (charge (budget fee p peer to)
+      r.exact reject l.exit (snapshot p).balance n ex fin.cpu.memory)
+  have rejected := failed.replay (reject:=reject) j (budget fee p peer to)
   refine ⟨o,parent.trans (rejected.trans eq),eq,restore,denied,?_⟩
   obtain ⟨prefixOk,bad,reads⟩ := failed.reads (reject:=reject) (by rw [own,h.book]; exact gate)
     (by rw [Gate.locked,h.book,own]; exact Gate.acquired (start j f))
@@ -413,7 +431,7 @@ private theorem checked (path : ServiceRoutes.EntryPath r code reject find)
 /-- This obligation ranges over every generated Hop in a checked program.
     Initial decoder failures are handled separately by Early.Failures. -/
 def Failures (prog : Program) (code : EVM.Bytes) (ts : Targets) (hs : List Header)
-    (hops : List Hop) (reject find gas : Nat) (l : ServiceFirstRead.Layout) : Prop :=
+    (hops : List Hop) (reject find gas collect : Nat) (l : ServiceFirstRead.Layout) : Prop :=
   ∀ r ∈ hops, ∀ (j : State) (f : World.Frame) (token factory : Address),
     j.ledger.code f.codeAt = code → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = ServiceRoute.tag r.endpoint →
@@ -424,9 +442,10 @@ def Failures (prog : Program) (code : EVM.Bytes) (ts : Targets) (hs : List Heade
       let d := snapshot (start j f)
       h.accepts d = true → r.valid d → ¬ Gate.locked j f.owner → f.readOnly = false →
       ∃ path : ServiceRoutes.EntryPath r code reject find,
+      ∃ fee, ServiceRouteSettlement.Paths code reject collect l.ends r fee ∧
         Resumed j f (fun g => path.outcome j (atEntry j f g r.reader.finish (r.stack d))
-          gas factory (resumePrice j l reject token r))
-          (Guarded path j f prog factory gas (ReadFailures j f prog r l reject token))
+          gas factory (resumePrice j l reject token r fee))
+          (Guarded path j f prog factory gas (ReadFailures j f prog r l reject fee token))
 
 theorem certify {raw deps q ts receiver hs rs hops sites query collect settlements exit peerGas}
     (c : ServiceRouteSource.Certificate raw deps code q ts receiver hs rs hops find sites
@@ -434,20 +453,26 @@ theorem certify {raw deps q ts receiver hs rs hops sites query collect settlemen
     (prices : ServiceRoutePrice.Certificate code sites settlements query (GatedBucket.rejectPC q) exit peerGas)
     (bounds : hops.all bounded = true) (src : Translation raw deps prog)
     (parsed : prog.valid = true ∧ prog.base.contract = DSL.Exchange.contract) :
-    Failures prog code ts hs hops (GatedBucket.rejectPC q) find gas ⟨query,exit,peerGas,settlements⟩ := by
+    Failures prog code ts hs hops (GatedBucket.rejectPC q) find gas collect ⟨query,exit,peerGas,settlements⟩ := by
   intro r mem j f token factory img native hit owner cash slot reg
   let l := ServiceFirstRead.Layout.mk query exit peerGas settlements
-  let k := resumePrice j l (GatedBucket.rejectPC q) token r
+  obtain ⟨fee,paths⟩ := ServiceRouteSettlement.paths (sites:=settlements) (c.routes.priced r mem)
+  let k := resumePrice j l (GatedBucket.rejectPC q) token r fee
   have agree : ∀ p peer to, ServiceRoutes.Ready code sites j f r token peer to p →
       eval j p = k p peer to := by
     intro p peer to ready
     have ctx : ServiceRoutePrice.Site code token p :=
       ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
     have cpu := ready.cpu
+    have tag : Region.sig (snapshot p).input = ServiceRoute.tag r.endpoint := by rw [ready.snap]; exact hit
     unfold k resumePrice
     cases side : r.exact <;> rw [side] at cpu
-    · exact prices.input ctx cpu (ready.positive side) j (fun b _ _ => eval j b) (by intros; rfl)
-    · exact prices.output ctx cpu j (fun b _ _ => eval j b) (by intros; rfl)
+    · refine prices.input ctx cpu (ready.positive side) j ((rules r p).resume (budget fee p peer to) j) ?_
+      intro b x done
+      exact ServiceFirstRead.resume paths prices.peer.gate tag done.img done.snap (by rw [side]; exact done.cpu) j
+    · refine prices.output ctx cpu j ((rules r p).resume (budget fee p peer to) j) ?_
+      intro b x n done
+      exact ServiceFirstRead.resume paths prices.peer.gate tag done.img done.snap (by rw [side]; exact done.cpu) j
   obtain ⟨h,member,matched,before,path⟩ := c.methods src r mem j f token factory img native hit
     owner cash slot reg k agree
   refine ⟨h,member,matched,before,?_⟩
@@ -461,7 +486,7 @@ theorem certify {raw deps q ts receiver hs rs hops sites query collect settlemen
     exact Nat.zero_le _
   have link : Source prog r d :=
     ⟨parsed.1,parsed.2,⟨e,front,shape⟩,List.all_eq_true.mp bounds r mem,args,env⟩
-  refine ⟨c.routes.paths r mem,path.resume ⟨admit,ok⟩ free ?_⟩
+  refine ⟨c.routes.paths r mem,fee,paths,path.resume ⟨admit,ok⟩ free ?_⟩
   intro g parent
   refine checked (c.routes.paths r mem) c.registry link img owner reg write ?_ parent
   intro p peer to reached passed ran

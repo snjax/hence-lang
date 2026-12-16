@@ -99,6 +99,18 @@ theorem destination (hop : Hop) (d : Snapshot) :
     Route.Build.destination hop.order = Route.Build.destination (order hop d) := by
   cases t : hop.transfer <;> simp [Route.Build.destination,Trade.Build.buyer,order,Hop.order,t]
 
+theorem limitWords (shape : ServiceRouteSource.Shape program hop src front) (v : Snapshot) :
+  ∀ g ∈ hop.limits, (order hop v).args[g.idx]? =
+      some (Token.arg v.input (4+32*g.idx)) := by
+    intro g member
+    have lt := shape.limits g member
+    have eq := ServiceRouteSource.words hop v
+    rw [show (order hop v).args = _ from eq,List.getElem?_eq_getElem (by
+      rw [ServiceRoute.values_length]
+      simp [Hop.endpoint,Route.Build.entry,Route.Build.types]
+      split <;> simp <;> omega)]
+    simp [ServiceRoute.values,Token.arg]
+
 theorem replay (args : ServiceRouteSource.Arguments program hop (snapshot b))
     (shape : ServiceRouteSource.Shape program hop src front)
     (direct : hop.lookup = false → pool.val = hop.target (snapshot b))
@@ -120,16 +132,7 @@ theorem replay (args : ServiceRouteSource.Arguments program hop (snapshot b))
       (ServiceRouteSource.peer hop) pool.val :=
     ⟨ok,clean,valid,args.sender,args.valid,pool.isLt,
       fun tail => (args.operands s false pool.val direct tail).2.2.1⟩
-  have decoded : ∀ g ∈ hop.limits, ord.args[g.idx]? =
-      some (Token.arg v.input (4+32*g.idx)) := by
-    intro g member
-    have lt := shape.limits g member
-    have eq := ServiceRouteSource.words hop v
-    rw [show ord.args = _ from eq,List.getElem?_eq_getElem (by
-      rw [ServiceRoute.values_length]
-      simp [Hop.endpoint,Route.Build.entry,Route.Build.types]
-      split <;> simp <;> omega)]
-    simp [ServiceRoute.values,Token.arg]
+  have decoded := limitWords shape v
   have count := (args.operands s false pool.val direct []).2.2.2.1
   have trace : calls (ambient v) s pool.val ord n r =
       ServiceRoutePrice.effects b asset pool hop.exact n r := by

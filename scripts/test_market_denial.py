@@ -66,7 +66,7 @@ def rejected(rpc, request, labels, route, *, token, slot, reply, error=None):
 
 
 def routed_denials(rpc, m, tx, routes):
-    """Check route reads and arithmetic, nested observations, rollback and costs."""
+    """Check route reads, arithmetic, limits, nested observations, rollback and costs."""
     pool, factory = v1.address(m.p[0]), v1.address(m.f)
     asset, peer = m.t[1], m.p[1]
     query = v1.calldata(m.s, "getExchange", [asset])
@@ -78,7 +78,7 @@ def routed_denials(rpc, m, tx, routes):
                  + bytes.fromhex("5f5f6004601c335afa50"))  # STATICCALL caller, no output
     eth = v1.balance(rpc, m.p[0])
     word = v1.word(peer)
-    checks = 0
+    checks = strict_quotes = 0
     failures = [(b"", 0xf3, 32), (word[:31], 0xf3, 32), (word, 0xfd, 32), (b"", 0xfe, 32)]
     factory_read = ("STATICCALL", pool, factory, query, 0, None, "0x" + word.hex())
 
@@ -158,6 +158,9 @@ def routed_denials(rpc, m, tx, routes):
             boundary = v1.MAX // 1000
             assert boundary * 1000 <= v1.MAX < boundary * 1000 + 997
             check(target, data, previous, [(v1.word(n), 0xf3, cost) for n in (0, boundary, v1.MAX)])
+            # One sold token is worth zero ETH. The minimum is one.
+            assert v1.quote(False, 2 * eth, eth, 1) == 0
+            check(target, data, previous, [(v1.word(2 * eth), 0xf3, 229)])
             continue
 
         # Keep the whole peer subtree when balanceOf or the subsequent
@@ -177,9 +180,24 @@ def routed_denials(rpc, m, tx, routes):
         quoted(1, [(v1.word(v1.MAX), 0xf3, arithmetic + 47)])  # numerator overflow
         for quote in (eth, eth + 1):  # zero denominator and reserve underflow
             quoted(quote, [(v1.word(1), 0xf3, arithmetic + 47)])
+        # A price above maxTokens, then a price within the bound but
+        # a peer quote above maxEth. Neither may attempt a token transfer.
+        assert v1.quote(True, 2 * eth, eth, 1) > 1
+        tight = any(test["slot"] == 2 and test["strict"] for test in row["limits"])
+        output_cost = 269 if tight else 266
+        quoted(1, [(v1.word(2 * eth), 0xf3, output_cost)])
+        assert v1.quote(True, 1, eth, 2) == 1
+        quoted(2, [(v1.word(1), 0xf3, output_cost)])
+        if tight:
+            # Only the modified bound fails at equality on both operands.
+            assert v1.quote(True, 1, eth, 1) == 1
+            quoted(1, [(v1.word(1), 0xf3, output_cost)])
+            strict_quotes += 1
+    assert strict_quotes in (0, 4)
+    limits = 4 + 4 * 2 + strict_quotes
     reads, prices = 4 * 5 + 8 * 4 + 4 * 4, 4 * 3 + 4 * 4
-    assert checks == reads + prices
-    print(f"Verified {reads} read failures and {prices} price failures with blocked views, gas and rollback")
+    assert checks == reads + prices + limits
+    print(f"Verified {reads} read, {prices} arithmetic and {limits} limit failures with blocked views, gas and rollback")
 
 
 def exercise(plan, strict):
@@ -270,7 +288,9 @@ if __name__ == "__main__":
     guarded = source.replace("let target = findExchange(asset)",
                              "require asset != zero\n    let target = findExchange(asset)")
     assert guarded != source
-    variants = [source, split_prices(guarded), split_prices(source, False, False)]
+    reordered = source.replace("sold <= maxTokens && eth <= maxEth", "eth < maxEth && sold <= maxTokens")
+    assert reordered != source
+    variants = [source, split_prices(guarded), split_prices(reordered, False, False)]
     policies = [None, "ethToTokenTransferInput", "ethToTokenSwapInput"]
     for plan, strict in zip(market.trade_plans(variants), policies, strict=True):
         exercise(plan, strict)

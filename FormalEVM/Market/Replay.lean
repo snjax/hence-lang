@@ -400,7 +400,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   routedSource : ServiceRouteSource.Witness actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.hops w.find w.peerSites w.query w.collect w.settlements w.factoryGas
   routedRefusals : ∀ {p}, DSL.Service.Translation actions imports p →
-    ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas
+    ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
         ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩
   routedPricing : ServiceRoutePrice.History body w.peerSites w.settlements w.query w.reject w.priceExit w.peerQuote
   lpResolution : ServiceLiquidityEntry.Resolution actions imports body w.plan w.targets w.receiver
