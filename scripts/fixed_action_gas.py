@@ -20,10 +20,13 @@ def source(ns, *, shared, files):
         entry, wire = "entries", "wired"
         invariant = "(fun a => FrameProof.Words slots a ∧ Safe a)"
         rules = " using [Safe, fields, condition]"
+    witness = f"(by replay_updates slots with events{rules})"
+    if not shared and "theorem localSemantics :" in files["Certificate.lean"]:
+        witness = "FixedRequest.localSemantics"
     return f"""
 def actions := Calls.widthEstimates (Calls.widthSchedule
   (ds := _root_.{ns}.methods) (indices := {ids}) (ts := {traces})
   (pre := Eventful.Ready {invariant} slots) (post := Eventful.Agrees events slots)
-  {entry} destinations {wire} (by verify_guard_paths) (by replay_updates slots with events{rules}))
+  {entry} destinations {wire} (by verify_guard_paths) {witness})
 def actionIds : List Nat := if actions.isSome then {ids} else []
 """

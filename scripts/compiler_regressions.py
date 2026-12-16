@@ -183,6 +183,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
         run(sys.executable, "-B", "scripts/test_fixed_deposits.py")
         anvil = ["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []
+        run(sys.executable, "-B", "scripts/test_fixed_vault_admin.py", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py", "--funded", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_staged.py", *anvil)

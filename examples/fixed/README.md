@@ -300,6 +300,8 @@ external seed(ax : uint256, ay : uint256) => do
 
 Конструктор задаёт адреса токенов. Все балансы и счётчик изначально равны нулю. Инвариант [sumsTo](../../FormalEVM/DSL/Fixed/Balances.lean) охватывает все адреса. Перечислять их или проверять сумму в EVM не требуется. В этом профиле одна таблица `Nat[address]` идёт последней. Слот баланса равен числу предшествующих полей плюс адрес. Менять баланс можно у `msg.sender` текущего кадра, читать его можно у любого адреса.
 
+Локальные методы могут менять скалярные поля того же контракта. В [FixedVaultAdmin.lean](../../tests/FixedVaultAdmin.lean) метод `handoff` меняет управляющего после проверки отправителя. Автопрувер проверяет сохранность всей таблицы балансов и повторно использует доказанную семантику метода при вычислении границы газа. Команда `python3 -B scripts/test_fixed_vault_admin.py --anvil` проверяет смену управляющего между двумя пополнениями и отказ прежнему управляющему.
+
 ```sh
 python3 -B scripts/fem.py certify examples/fixed/PoolShares.lean .work/PoolShares \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules

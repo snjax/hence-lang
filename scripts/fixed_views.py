@@ -124,7 +124,7 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
-    if address and (not sends or actions or any(r["output"] is not None for r in remotes)):
+    if address and (not sends or any(r["output"] is not None for r in remotes)):
         raise ValueError("a caller-indexed balance currently requires checked external actions")
     tails = {row["name"]: row for row in effects}
     if len(tails) != len(effects):
@@ -350,6 +350,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     read_rows, read_layout, read_set = "infer_reads", "slots", "Local"
     projection = "verify_projection fields"
     group_modifier = ""
+    update_proof = ""
+    update_witness = "(by replay_updates slots with events using [Safe, fields, condition])"
     deployment = f"""theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
   verify_constructor_core with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array] finish {tactics.arithmetic}"""
     preserve = f"""Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
@@ -358,6 +360,16 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     bounds = "verify_slot_bounds slots"
     lengths = f"(by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)"
     if address:
+        if writes:
+            # Avoid enumerating the address domain when reducing Surface.Narrow.
+            # Gas estimation can reuse the checked obligations directly.
+            update_proof = f"""theorem localSemantics : obligations (WidthGuard.Implements
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) (Eventful.Agrees events slots))
+    (pick {dsl}.methods writeIds) changes := by
+  replay_updates slots with events using [safe_eq, condition, scalarSlots, accountBase,
+    AddressTail.limits, AddressTail.store, Remote.addrBound]
+"""
+            update_witness = "localSemantics"
         read_rows, read_layout, read_set = "infer_address_reads", "scalarSlots with_book accountBase", "AddressReads"
         projection = "verify_address_projection fields, slots, scalarSlots, accountBase"
         group_modifier = "noncomputable "
@@ -406,13 +418,13 @@ def ready := Batch.Views.ready slots Safe
 theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
   Batch.{read_set}.readSet (tags := tags) (ts := paths) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl
-theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
+{update_proof}theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
     ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
       (Eventful.Agrees events slots) d :=
   IR.Auto.Update.certifySelected (pre := Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
     writeIds changes entries destinations wired
-    rfl (by verify_guard_paths) (by replay_updates slots with events using [Safe, fields, condition])
+    rfl (by verify_guard_paths) {update_witness}
 theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
   {preserve}
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
