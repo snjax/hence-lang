@@ -90,12 +90,38 @@ def check_total(package):
     print("Lean rejected the wrong total in the constructor proof", flush=True)
 
 
+def check_physical():
+    # Repeat the linker's physical witness without replaying the three images.
+    # At address 17 this layout writes slot 19, the original Token writes 18.
+    lean = "import FormalEVM.IR.Auto.Batch.PairNet\n" + views.prelude(CREDITS) + """
+namespace FormalEVM.FixedRequest
+open EVM IR.Auto.Batch IR.Auto.FrameProof
+example (a : FixedCredits.State) (s : Storage.State) (h : Fits slots a s) :
+    s.current 19 = a.holdings 17 := by
+  fail_if_success have wrong : Asset.Physical accountBase slots 1 :=
+    Asset.physical (fields := scalarSlots) (fun _ => rfl)
+  have actual : Asset.Physical accountBase slots 2 :=
+    Asset.physical (fields := scalarSlots) (fun _ => rfl)
+  fail_if_success have wrong : s.current 18 = a.holdings 17 := actual a s h 17 (by decide)
+  exact actual a s h 17 (by decide)
+end FormalEVM.FixedRequest
+"""
+    views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=lean)
+    print("Lean rejected the old balance base and verified the shifted slot", flush=True)
+
+
 def check_delivery(out):
     statement = out.read_text().split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
     assert statement.count("Batch.PairHistory.Flow ") == 5
     for i, name in enumerate((TOKEN.stem, CREDITS.stem), 1):
         v = f"Provider{i}"
-        inputs = f"{v}.accountBase _root_.{v}DSL.{name}.methods"
+        ns = f"_root_.{v}DSL.{name}"
+        inputs = f"{v}.accountBase {ns}.methods"
+        base = f"({v}.scalarSlots ({{}} : {ns}.State)).length"
+        guarded = "false" if f"Batch.PairHistory.FromActivation init{i} " in statement else "true"
+        assert f"Batch.Asset.Physical {v}.accountBase {v}.slots {base}" in statement
+        assert (f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
+                f"{v}.pairBase r{i} {v}.events {ns}.methods gs{i} rd{i} wr{i} ") in statement
         assert f"Batch.Asset.Standard {inputs}" in statement
         assert f"Batch.Asset.Settles {inputs} {v}.slots {v}.pairBase {v}.events" in statement
     receipt = json.loads(out.with_name(out.name + ".trust.json").read_text())
@@ -120,6 +146,7 @@ def main():
         source, package = build(root, CREDITS, args.token, reordered=True)
         for base, path in enumerate((args.token, package), 1):
             assert f"credit := some ({base}, .arg 0)" in (path / "Certificate.lean").read_text()
+        check_physical()
         check_total(package)
         out = root / "Linked.lean"
         link(args.pool, args.token, source, package, out)
