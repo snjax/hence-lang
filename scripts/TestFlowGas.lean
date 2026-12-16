@@ -36,6 +36,38 @@ example : Flow.localLimit (.branch 2 .done (.memory [])) = none := by decide +ke
 example : Emit.limit 0 [.mstore,.mstore,.logFrom 2 1] =
     Emit.limit 0 [.mstore,.mstore] + 375 + 2*375 + 8*32 := by decide +kernel
 
+-- Reuse the existing ThreePool proof with header-selected return conventions.
+def headerProposals := Calls.widthHeaderEstimates
+  (Calls.widthHeaderSchedule (indices:=scheduled) entries rfl allTags
+    (by rw [destinations]; verify_guard_paths) proposalMeaning)
+example : headerProposals.map (·.val) = proposalChecked.map (·.val) := by native_decide
+
+-- Two method bodies in one table. The first stops, the second returns true.
+-- Exercise both the held and probe paths without requiring another router.
+def mixedReplies (held : Bool) : Bool := Id.run do
+  let empty : DSL.Fixed.Endpoint Unit := DSL.Fixed.action "empty" [] fun s _ => .done {state:=s}
+  let ack : DSL.Fixed.Endpoint Unit := DSL.Fixed.ackAction "ack" [] fun s _ => .done {state:=s}
+  let ds := [empty,ack]
+  let tags := ds.map fun d => FixedEntry.tag d.header
+  let gate : Bytes := [91,80,52,96,56,87]
+  let guardOps : Bytes := if held then [96,1,95,93,95,95,93] else [95,95,93]
+  let first := gate ++ guardOps ++ [0]
+  let c := first ++ gate ++ guardOps ++ [96,1,95,82,96,32,95,243]
+  let p : Bucket.Plan := {mode:=.low, methods:=[
+    ⟨FixedEntry.tag empty.header,0⟩, ⟨FixedEntry.tag ack.header,first.length⟩]}
+  let trace : WidthGuard.Trace := ⟨[],.done⟩
+  let valid := fun code rows => verifyHeaders WidthGuard.checkHeader code p (jumpdests code)
+    rows tags [trace,trace]
+  let prices := ds.map fun d =>
+    (Calls.priceLocal c p d.header trace.flow 0 (WidthGuard.acknowledges d.header)).map (·.body)
+  let wrong := {ack with header := {ack.header with outputs := []}}
+  let unsupported := {empty with header := {empty.header with outputs := [.scalar .uint]}}
+  return valid c ds && !valid (c.set (c.length-7) 0) ds &&
+    !valid c [empty,wrong] && !valid c [unsupported,ack] && prices == [some 104,some 120]
+
+example : mixedReplies true && mixedReplies false := by native_decide
+
+#print axioms headerProposals
 #print axioms writesChecked
 #print axioms proposalChecked
 #print axioms freezeChecked
