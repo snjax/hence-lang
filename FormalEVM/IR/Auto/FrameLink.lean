@@ -6,7 +6,7 @@ open World.Execution EVM DSL.Fixed
 set_option maxHeartbeats 1800000
 set_option maxRecDepth 16000
 
-variable {ack : Bool} {j : State} {f : World.Frame} {Q : LocalPost} {c : Bytes}
+variable {gated : Bool} {ack : Bool} {j : State} {f : World.Frame} {Q : LocalPost} {c : Bytes}
     {p : Bucket.Plan} {h : Header} {m : Bucket.Method} {hs : List Header}
     {rows : List FixedEntry.Row} {pc : Nat} {labels : List Nat} {tr : FrameProof.Flow}
 
@@ -23,31 +23,31 @@ theorem complete (native : World.Calls.precompile f.codeAt = false)
   exact proof gas
 
 def Prefix (p : Bucket.Plan) (h : Header) (pc : Nat) (j : State) (f : World.Frame)
-    (extra : Nat := 0) :=
-  let fee := FixedEntry.fee p f h + extra
+    (extra : Nat := 0) (gated : Bool := true) :=
+  let fee := FixedEntry.fee p f h gated + extra
   ∀ gas, Gate.Linear (proc f {} j gas) fee (proc f ⟨pc,[],[]⟩ j (gas-fee))
 
-theorem dispatch (ok : FixedEntry.Checked c p hs rows)
+theorem dispatch (ok : FixedEntry.Checked c p hs rows gated)
     (img : j.ledger.code f.codeAt = c) (free : j.ledger.state.transient f.owner 0 = 0)
-    (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p) = true)
+    (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p gated) = true)
     (hit : Region.sig (World.Pure.input f) = m.tag) (allow : Region.allowed h.size (World.Pure.input f)) :
-    Prefix p h (Bucket.body m.pc h.size) j f := by
+    Prefix p h (Bucket.body m.pc h.size) j f 0 gated := by
   have path := ok.allowedPath (h := h) mem hit gate allow
   intro gas
-  exact GatedBucket.prepend (f := {f with gas}) ok.router img free path
+  exact GatedBucket.prependAt (f := {f with gas}) ok.router img free path
 
-theorem Prefix.violation {extra : Nat} (path : Prefix p h pc j f extra)
+theorem Prefix.violation {extra : Nat} (path : Prefix p h pc j f extra gated)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (ro : f.readOnly = true) :
     run j f = some ⟨j,.exception,0,[]⟩ := by
   simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
   change eval j (proc f {} j f.gas) = _
-  by_cases low : f.gas < FixedEntry.fee p f h + extra
+  by_cases low : f.gas < FixedEntry.fee p f h gated + extra
   · exact (path f.gas).low low j
   rw [(path f.gas).paid (Nat.le_of_not_gt low)]
-  exact Gate.Acquire.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - (FixedEntry.fee p f h + extra))) lock (by simp [proc]) ro j
+  exact Gate.Acquire.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - (FixedEntry.fee p f h gated + extra))) lock (by simp [proc]) ro j
 
-theorem Prefix.acquire {extra : Nat} (path : Prefix p h pc j f extra)
+theorem Prefix.acquire {extra : Nat} (path : Prefix p h pc j f extra gated)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
     (tail : At j f (pc+4) [] (project j f.owner) Q true ack) : Receipt j f Q ack := by
@@ -63,18 +63,18 @@ theorem Prefix.acquire {extra : Nat} (path : Prefix p h pc j f extra)
 
 /-- The probe preserves the static-call exception even if the path performs
     no persistent writes. It is only used after a successful zero-slot check. -/
-theorem Prefix.staticProbe {extra : Nat} (path : Prefix p h pc j f extra)
+theorem Prefix.staticProbe {extra : Nat} (path : Prefix p h pc j f extra gated)
     (lock : Gate.Release (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (ro : f.readOnly = true) :
     run j f = some ⟨j,.exception,0,[]⟩ := by
   simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
   change eval j (proc f {} j f.gas) = _
-  by_cases low : f.gas < FixedEntry.fee p f h + extra
+  by_cases low : f.gas < FixedEntry.fee p f h gated + extra
   · exact (path f.gas).low low j
   rw [(path f.gas).paid (Nat.le_of_not_gt low)]
-  exact Gate.Release.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - (FixedEntry.fee p f h + extra))) lock (by simp [proc]) ro j
+  exact Gate.Release.static (p := proc f ⟨pc,[],[]⟩ j (f.gas - (FixedEntry.fee p f h gated + extra))) lock (by simp [proc]) ro j
 
-theorem Prefix.probe {extra : Nat} (path : Prefix p h pc j f extra)
+theorem Prefix.probe {extra : Nat} (path : Prefix p h pc j f extra gated)
     (probe : Gate.Release (j.ledger.code f.codeAt) pc)
     (native : World.Calls.precompile f.codeAt = false) (rw : f.readOnly = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
@@ -139,7 +139,7 @@ def LinkedPost (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
       else World.Execution.run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
-theorem Prefix.direct {extra : Nat} (path : Prefix p h pc j f extra)
+theorem Prefix.direct {extra : Nat} (path : Prefix p h pc j f extra gated)
     (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
     (tail : At j f pc [] (project j f.owner) Q false ack) : Receipt j f Q ack := by
@@ -154,7 +154,7 @@ def Flow.guarded (tr : FrameProof.Flow) (c : Bytes) (labels : List Nat) (ack : B
   (Region.sees c pc [.op 95,.op 95,.op 93] && tr.check c labels false ack (pc+3)) ||
   (tr.forcesWrite && tr.check c labels false ack pc)
 
-theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra)
+theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra gated)
     (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0) (scan : jumpdests c = labels)
     (mode : tr.guarded c labels ack pc = true)
@@ -178,7 +178,7 @@ theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra)
     · exact path.direct native free (Flow.sound img scan free ro valid model)
     · simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
       change eval j (proc f {} j f.gas) = _
-      by_cases low : f.gas < FixedEntry.fee p f h + extra
+      by_cases low : f.gas < FixedEntry.fee p f h gated + extra
       · exact (path f.gas).low low j
       rw [(path f.gas).paid (Nat.le_of_not_gt low)]
       exact Flow.staticFault img scan ro valid model forced _

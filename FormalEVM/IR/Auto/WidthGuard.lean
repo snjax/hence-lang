@@ -75,17 +75,17 @@ def refused (j : State) (f : World.Frame) (cost : Nat) :=
 /-- Size and call value are checked first. The width tests then either
 reach the lock with an empty stack, or the first failure takes the shared
 revert branch, including for static frames. -/
-theorem route (ok : FixedEntry.Checked c p hs rows)
+theorem route {guarded : Bool} (ok : FixedEntry.Checked c p hs rows guarded)
     (code : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
-    (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p) = true)
+    (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p guarded) = true)
     (hit : Region.sig (World.Pure.input f) = m.tag) (allow : Region.allowed h.size (World.Pure.input f))
-    (valid : scan c (GatedBucket.rejectPC p) ts (Bucket.body m.pc h.size) = true)
+    (valid : scan c (GatedBucket.rejectPC p guarded) ts (Bucket.body m.pc h.size) = true)
     (same : Faithful h ts) :
     let amount := charge (World.Pure.input f) ts
     if accepted h (World.Pure.input f) then
-      Prefix p h (endPC (Bucket.body m.pc h.size) ts) j f amount
-    else run j f = refused j f (FixedEntry.fee p f h + amount) := by
+      Prefix p h (endPC (Bucket.body m.pc h.size) ts) j f amount guarded
+    else run j f = refused j f (FixedEntry.fee p f h guarded + amount) := by
   have pre := ok.allowedPath (h := h) mem hit gate allow
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp (GatedBucket.deny ok.router)).2
   have full := pre.trans (path valid dest)
@@ -95,24 +95,24 @@ theorem route (ok : FixedEntry.Checked c p hs rows)
   next clean =>
     rw [ite_eq_left clean] at full
     intro gas
-    have result := GatedBucket.prepend (f := {f with gas}) ok.router code free full
+    have result := GatedBucket.prependAt (f := {f with gas}) ok.router code free full
     rw [← Nat.add_assoc] at result
     exact result
   next bad =>
     rw [ite_eq_right bad] at full
-    have deny := (GatedBucket.installed ok.router).deny
+    have deny := GatedBucket.rejection ok.router
     have tail := deny.path (World.Pure.input f) [] [] (by decide)
-    have whole := GatedBucket.prepend ok.router code free (full.trans tail)
-    rw [← Nat.add_assoc,← Nat.add_assoc 115] at whole
+    have whole := GatedBucket.prependAt ok.router code free (full.trans tail)
+    rw [← Nat.add_assoc,← Nat.add_assoc (GatedBucket.gateFee guarded)] at whole
     simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte,refused]
     split
     · exact whole.low (by assumption) j
     next enough =>
       refine Eq.trans (whole.paid (Nat.le_of_not_lt enough) j) ?_
-      let q := next (start j f) (FixedEntry.fee p f h + charge (World.Pure.input f) ts + 5)
-        ⟨GatedBucket.rejectPC p+3,[0,0],[]⟩ j
+      let q := next (start j f) (FixedEntry.fee p f h guarded + charge (World.Pure.input f) ts + 5)
+        ⟨GatedBucket.rejectPC p guarded+3,[0,0],[]⟩ j
       have done : EVM.step (image q) (World.Pure.input q.env) q.cpu = .halt 0 true [] := by
-        change EVM.step (j.ledger.code f.codeAt) _ ⟨GatedBucket.rejectPC p+3,[0,0],[]⟩ = _
+        change EVM.step (j.ledger.code f.codeAt) _ ⟨GatedBucket.rejectPC p guarded+3,[0,0],[]⟩ = _
         simp only [code,EVM.step,deny.revert]
         rfl
       exact halt (halt_pure (p := q) done (Nat.zero_le _)) j
