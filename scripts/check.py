@@ -63,6 +63,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Batch.Timed.Extension.switch", "IR.Auto.Batch.Timed.Extension.resume",
     "IR.Auto.Batch.Timed.Certified.totalWithRegistry", "IR.Auto.Coverage.SupportedSeries.pinned",
     "IR.Auto.FrameProof.Remote.Catalog.checked", "IR.Auto.FrameProof.Remote.Local.totalImage",
+    "IR.Auto.FrameProof.Remote.TotalImage.scanned",
+    "EVM.supported_step", "EVM.step_destination", "World.Execution.supported_extra",
+    "World.Execution.extra_destination", "World.Execution.call_destination",
+    "World.Execution.Coverage.jump", "World.Execution.Coverage.run_total",
+    "World.Execution.Coverage.local_total",
     "IR.Auto.FrameProof.Remote.Local.validate", "IR.Auto.FrameProof.Remote.Local.fromCatalog",
     "IR.Auto.FrameProof.Remote.Local.fromBytes",
     "IR.Auto.FrameProof.Remote.Local.tagged", "IR.Auto.FrameProof.Remote.Local.serves",
@@ -784,7 +789,7 @@ LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "Rea
 def protocol_probes(bundle):
     # Row inference has a dedicated suite below in both modes.
     return (
-        "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
+        "Underflow", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal",
         "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
@@ -975,6 +980,7 @@ def main():
     check_batch_imports.check()
     run("lake", "build")
     run(sys.executable, "-B", "scripts/check_evm_closure.py")
+    run(sys.executable, "-B", "scripts/test_code_coverage.py")
     with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
         checks(args)
     print(f"Replayed {len(sources)} local modules", flush=True)

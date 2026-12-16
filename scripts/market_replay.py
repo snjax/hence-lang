@@ -573,6 +573,7 @@ def witness : Market.Replay.Witness where
   burnName := {json.dumps(remove['name'])}
 
 theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
+  opcodes := by native_decide
   covered := by native_decide
   earlyLinked := by native_decide
   entry := IR.Auto.ServiceReplay.entry creation decoding

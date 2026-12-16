@@ -1,3 +1,4 @@
+import FormalEVM.World.CodeProgress
 import FormalEVM.IR.Auto.ServiceTradeFrame
 import FormalEVM.IR.Auto.ServiceTradeTiming
 import FormalEVM.IR.Auto.ServiceLiquidityFunding
@@ -157,6 +158,7 @@ def liquidityGuards (w : Witness) : Bool :=
     l.funded ⊆ [.positive 0] ∧ l.redeemed ⊆ [.positive 0, .after 3, .positive 1, .positive 2])
 
 structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop where
+  opcodes : World.Execution.Coverage.accepts body = true
   covered : w.covered actions = true
   earlyLinked : ServiceReplay.Early.linked actions imports w.early = true
   entry : ServiceReplay.Entry actions imports boot body base total
