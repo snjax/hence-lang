@@ -39,6 +39,12 @@ private theorem committed {cap : Nat} {rev : Bool} {data : EVM.Bytes} {st : EVM.
 private theorem projectionLogs (j : State) (a : Address) :
     (project j a).logs = j.ledger.state.logs := by unfold project; rfl
 
+theorem getterShape (mem : m ∈ GetterReplay.methods) (n : Nat) :
+    Exchange.output m n = EVM.write 32 n ∧
+    LP.Emitted (context j f) (project j f.owner) [] (Exchange.changes j f m).logs ∧
+    (Exchange.changes j f m).current = (project j f.owner).current := by
+  cases m <;> first | exact absurd mem (by decide) | exact ⟨rfl,.none,rfl⟩
+
 theorem Checked.getterResult (h : Checked actions boot body base total w)
     (mem : m ∈ GetterReplay.methods) (img : j.ledger.code f.codeAt = body)
     (native : Calls.precompile f.codeAt = false) (free : ¬ Gate.locked j f.owner)
@@ -48,10 +54,7 @@ theorem Checked.getterResult (h : Checked actions boot body base total w)
     BaseReturn j f s o s m ∧ (project o.pending f.owner).current = (project j f.owner).current := by
   obtain ⟨n,spec,tariff⟩ := h.views.run mem img native (Decidable.of_not_not free) decoded rep valid uses
   obtain ⟨_,post,returned,observed⟩ := committed tariff.current ran ok
-  have shape : Exchange.output m n = EVM.write 32 n ∧
-      LP.Emitted (context j f) (project j f.owner) [] (Exchange.changes j f m).logs ∧
-      (Exchange.changes j f m).current = (project j f.owner).current := by
-    cases m <;> first | exact absurd mem (by decide) | exact ⟨rfl,.none,rfl⟩
+  have shape := getterShape (j := j) (f := f) mem n
   refine ⟨⟨n,[],(spec _ _).mpr ⟨rfl,rfl⟩,by rwa [shape.1],?_,observed⟩,?_⟩
   · rw [← projectionLogs _ f.owner,post]
     exact shape.2.1

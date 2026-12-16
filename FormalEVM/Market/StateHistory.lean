@@ -4,6 +4,7 @@ import FormalEVM.Market.Selection
 import FormalEVM.Market.BasePost
 import FormalEVM.Market.SwapResult
 import FormalEVM.Market.InheritedReturn
+import FormalEVM.Market.LocalOutcomes
 import FormalEVM.Market.LiquidityReturn
 import FormalEVM.Market.LiquidityRefusal
 

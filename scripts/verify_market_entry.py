@@ -26,9 +26,39 @@ end FormalEVM.Candidate
 """
 
 
+# One quantified obligation per role covers every member of the checked
+# list, without assuming a successful execution or individual DSL proofs.
+# The reported caps must be the very same numbers checked in Lean.
+LOCAL_FRAME_CAPS = {"views": 2942, "updates": 76115}
+
+
+def _local_coverage(role, cap):
+    update = role == "update"
+    separate = "(sep : LP.Separate live)" if update else ""
+    argument = "sep " if update else ""
+    return f"""
+example {{p : DSL.Service.Program}} {{live : LP.Scope}} {{j : World.Execution.State}}
+    {{f : World.Frame}} {{s : DSL.State}} {{m : Exchange.Method}}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (mem : m ∈ Market.{role.title()}Replay.methods)
+    (selected : Market.Replay.Chosen p (World.Pure.input f) (Candidate.witness.describe (.{role} m)))
+    (allowed : ¬ IR.Auto.ServiceReplay.denied p (World.Pure.input f))
+    (img : j.ledger.code f.codeAt = body) (native : World.Calls.precompile f.codeAt = false)
+    (free : ¬ World.Execution.Gate.locked j f.owner)
+    (fit : Market.Replay.Inputs live j f)
+    (st : Market.Replay.StateAt p live (World.Execution.project j f.owner) s)
+    {separate} (gas : {cap} ≤ f.gas) : Market.Replay.LocalOutcomes p live j f s m {cap} := by
+  have h := Candidate.stages.verify
+  have tr := Candidate.sources.translation.mp src
+  exact h.{role}Outcomes tr mem selected allowed img native free fit.1 st.represented st.valid
+    st.clean (fit.2 _ (h.decode{role.title()} tr allowed mem selected)) {argument}gas
+"""
+
+
 # Inspect the same witness that closes Required. A new role forces this
 # match to be updated, and every signature is checked against Expected.
-COVERAGE = """
+COVERAGE = (_local_coverage("getter", LOCAL_FRAME_CAPS["views"]) +
+            _local_coverage("update", LOCAL_FRAME_CAPS["updates"])) + """
 example : IR.Auto.ServiceReplay.Safety actions (DSL.Exchange.Full.dependencies shares base) body :=
   delivered.safety
 
@@ -162,6 +192,8 @@ class MarketAudit(auto_trust.Audit):
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed,
+                    localFrameGasCaps={name: cap for role, cap in LOCAL_FRAME_CAPS.items()
+                                       for name in groups[role]},
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
                                            sourceDemands=dict(self.lp), rollback="meteredParentFrame"),
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",

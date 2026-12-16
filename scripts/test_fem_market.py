@@ -142,6 +142,13 @@ def main():
                        for item in report["trust"]["additional"]) == 3
             assert report["coverage"]["initialPayment"] == {
                 "comparison": ">=", "amount": 7000000001, "effectiveMinimum": 7000000001}
+            caps = report["coverage"]["localFrameGasCaps"]
+            getters = ("name()", "symbol()", "decimals()", "totalSupply()", "balanceOf(address)",
+                       "allowance(address,address)", "factoryAddress()", "tokenAddress()")
+            updates = ("setup(address)", "transfer(address,uint256)", "approve(address,uint256)",
+                       "transferFrom(address,address,uint256)")
+            assert caps == {**dict.fromkeys(getters, 2942), **dict.fromkeys(updates, 76115)}
+            assert not report["coverage"]["completeFailureCoverage"]
             assert market.read(folder, market.SOURCES) == changed
             assert set(report["sha256"]) == market.FILES
             assert report["sha256"] == {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
