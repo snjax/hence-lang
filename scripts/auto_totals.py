@@ -99,8 +99,17 @@ def preserve(image, st, candidates, extra="", *, initial=False, field_owners=Non
                 yield f"      simp [{dest}, DSL.replace, apart])"
             else:
                 yield "      by_cases within : a < 2^160"
-                for k, y in enumerate(owners[:-1]):
-                    yield f"      all_goals by_cases same{k} : {y} = a"
+                if initial and owners[:-1]:
+                    # Close the matching arm by substitution. Avoid comparisons
+                    # between large balances before resolving the account key.
+                    cases = "skip"
+                    for k, y in reversed(list(enumerate(owners[:-1]))):
+                        cases = (f"(by_cases same{k} : {y} = a <;> first | "
+                                 f"(have revSame{k} := Ne.symm same{k}; {cases}) | subst a)")
+                    yield f"      all_goals {cases}"
+                else:
+                    for k, y in enumerate(owners[:-1]):
+                        yield f"      all_goals by_cases same{k} : {y} = a"
                 yield f"      all_goals simp [{', '.join(mids)}, {simp}, *]"
                 yield "      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
                 yield "      all_goals try omega)"

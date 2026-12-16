@@ -92,6 +92,9 @@ def shared_owners(base):
     creator = raw.replace(b"first: address, ", b"").replace(b"first", b"msg.sender")
     trial(base / "creatorCredits", "Credit to creator and an assignment",
           creator.replace(b"b.points += 60", b"b.points = 60"))
+    maximum = 2**256 - 1
+    wide = raw.replace(b"= 100", f"= {maximum}".encode()).replace(b"+= 60", f"+= {maximum-40}".encode())
+    trial(base / "lastWord", "Largest representable overlapping sum", wide)
     trial(base / "wrongCredit", "Incorrect equality for accumulating grants", raw,
           reject=True, reason="false", creation_fault=change(67, 0x14, 0x18))
     for invalid in (raw.replace(b"+= 40", f"+= {2**256-1}".encode()),
